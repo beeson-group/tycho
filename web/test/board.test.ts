@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
-import { Board, type PanelView, type PullDetail, type Sketch, type SketchDetail } from '../src/runtime/board';
+import { Board, type BoardDetail, type PanelView, type PullDetail, type Sketch, type SketchDetail } from '../src/runtime/board';
 import { mixHex, PALETTES } from '../src/runtime/colors';
 import type { PanelAreaRenderer, PanelPlane } from '../src/runtime/renderer';
 import { closure, ends, LIVE_SAMPLES, subsample } from '../src/runtime/sketch';
@@ -58,7 +58,7 @@ describe('the calls of the board', () => {
   type Shown = Record<string, { declared: string; axes: [number, number] | null }>;
 
   function fake(shown: Shown, at: () => PanelPlane | null = () => plane) {
-    const events: (SketchDetail | PullDetail)[] = [];
+    const events: (SketchDetail | PullDetail | BoardDetail)[] = [];
     const drawn = new Map<string, boolean>();
     const renderer = {
       plane: (pid: string) => (shown[pid]?.axes ? at() : null),
@@ -91,7 +91,7 @@ describe('the calls of the board', () => {
     }
     expect(() => board.view('nope')).toThrow(RangeError);
     expect(board.view('solid')).toBeNull();
-    expect(() => board.setMode('flat', 'draw' as 'sketch')).toThrow(/"off", "sketch", or "pull"/);
+    expect(() => board.setMode('flat', 'draw' as 'sketch')).toThrow(/"off", "show", "sketch", or "pull"/);
     expect(() => board.close('flat', 7)).toThrow(/does not have a sketch 7/);
     expect(() => board.add('flat', [0, 0, 0, 1, 1])).toThrow(RangeError);
     expect(() => board.add('flat', [0, 0, 0])).toThrow(RangeError);
@@ -156,6 +156,8 @@ describe('the calls of the board', () => {
     const kept = board.sketches.flat![0]!;
     expect([...kept.controlPoints]).toEqual(before);
     expect([...kept.knots.slice(0, 5)]).toEqual([0, 0, 0, 0, 1]);
+    board.mark('flat');
+    board.mark('flat');
     board.undo('flat');
     expect([...events[1]!.sketch!.controlPoints]).toEqual(before);
     expect(events[1]!.sketch!.knots).toBeInstanceOf(Float64Array);
@@ -202,14 +204,18 @@ describe('the calls of the board', () => {
     expect(events[5]!.join!.gap).toBeCloseTo(200 * Math.sin(1.5), 0);
     expect(events[5]!.join!.radius).toBeCloseTo(24, 0);
     events[5]!.join!.gap = 0;
+    board.mark('flat');
+    board.mark('flat');
     board.undo('flat');
+    expect(events[6]).toMatchObject({ change: 'undo', sketch: { id: open.id } });
     expect(events[6]!.join!.gap).toBeGreaterThan(190);
+    board.clear('flat');
     board.add('flat', circle(0.5, 3), { closed: true });
     expect(() => board.close('flat', open.id)).toThrow(RangeError);
     const again = board.sketches.flat!.at(-1)!;
     expect(board.close('flat', again.id)).toEqual(again);
     expect(board.sketches.flat!.at(-1)).toEqual(again);
-    expect(events).toHaveLength(8);
+    expect(events).toHaveLength(9);
   });
 
   it('cut the tail of points that run on beside their start, and give the gap of a closed sketch from the cut', () => {
@@ -303,20 +309,34 @@ describe('the calls of the board', () => {
     expect(new Set([...sketch.controlPoints].filter((_, i) => i % 3 === 0).map((v) => v.toFixed(3))).size).toBeGreaterThan(1);
   });
 
-  it('remove the active sketch with undo, and every sketch with clear', () => {
+  it('remove every sketch with clear', () => {
     const { board, events } = fake(panels());
-    const first = board.add('flat', circle(0.5, 3));
-    const second = board.add('flat', circle(0.7, 2));
-    board.undo('flat');
-    expect(events[2]).toMatchObject({ change: 'undo', live: false, sketch: second });
-    expect(board.sketches.flat).toEqual([first]);
-    board.add('flat', circle(0.3, 2));
+    board.add('flat', circle(0.5, 3));
+    board.add('flat', circle(0.7, 2));
     board.clear('flat');
-    expect(events[4]).toEqual({ panel: 'flat', change: 'clear', live: false, sketch: null, join: null, error: 0 });
+    expect(events[2]).toEqual({ panel: 'flat', change: 'clear', live: false, sketch: null, join: null, error: 0 });
     expect(board.sketches.flat).toEqual([]);
     board.clear('flat');
-    board.undo('flat');
-    expect(events).toHaveLength(5);
+    expect(events).toHaveLength(3);
+  });
+
+  it('leave the left button to the camera in the mode show, as in the mode off, and do not send an event for a mode that they set', () => {
+    const { board, events, drawn } = fake(panels());
+    for (const [mode, taken] of [
+      ['show', false],
+      ['sketch', true],
+      ['show', false],
+      ['pull', true],
+      ['off', false],
+    ] as const) {
+      board.setMode('flat', mode);
+      expect(board.mode('flat'), mode).toBe(mode);
+      expect(drawn.get('flat'), mode).toBe(taken);
+    }
+    expect(events).toEqual([]);
+    board.setMode('flat', 'show');
+    board.tell('flat');
+    expect(events).toEqual([{ panel: 'flat', mode: 'show' }]);
   });
 
   it('keep the sketches of a panel while its key shows the same declared panel with a 2d camera of the same plane', () => {
@@ -342,13 +362,437 @@ describe('the calls of the board', () => {
     board.keep();
     expect(board.mode('flat')).toBe('off');
     expect(drawn.get('flat')).toBe(false);
-    expect(events).toHaveLength(2);
+    expect(events.slice(2)).toEqual([{ panel: 'flat', mode: 'off' }]);
     board.add('flat', circle(0.5, 3));
     events.length = 0;
     shown.flat = { declared: 'v', axes: [0, 2] };
     board.keep();
     expect(board.sketches).toEqual({ flat: [] });
     expect(events).toEqual([{ panel: 'flat', ...gone }]);
+  });
+});
+
+const drawnPlane: PanelPlane = {
+  view: { x0: -2, x1: 2, y0: -1, y1: 1, w: 800, h: 400, stepX: 1, stepY: 1 },
+  rect: { x: 10, y: 20, w: 800, h: 400 },
+  frame: 'root',
+};
+const drawnPanels = {
+  flat: { declared: 'v', axes: [0, 1] as [number, number] },
+  side: { declared: 'w', axes: [0, 2] as [number, number] },
+  solid: { declared: 'u', axes: null },
+};
+
+function drawing(heard: (detail: SketchDetail) => void = () => undefined) {
+  const events: SketchDetail[] = [];
+  const renderer = { plane: (pid: string) => (pid === 'solid' ? null : drawnPlane), setBoard: () => undefined } as unknown as PanelAreaRenderer;
+  const board = new Board({
+    renderer: () => renderer,
+    panels: () => Object.keys(drawnPanels),
+    shown: (pid) => drawnPanels[pid as keyof typeof drawnPanels] ?? null,
+    inert: () => false,
+    invalidate: () => undefined,
+    emit: (_type, detail) => {
+      events.push(detail as SketchDetail);
+      heard(detail as SketchDetail);
+    },
+  });
+  const handlers = new Map<string, (ev: PointerEvent) => void>();
+  board.listen({
+    addEventListener: (type: string, handler: (ev: PointerEvent) => void) => handlers.set(type, handler),
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000 }),
+    offsetWidth: 1000,
+    setPointerCapture: () => undefined,
+  } as unknown as HTMLElement);
+  const pointer = (type: 'down' | 'move' | 'up' | 'cancel', [x, y]: [number, number], pid = 'flat'): void =>
+    handlers.get(`pointer${type}`)!({
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      button: 0,
+      clientX: drawnPlane.rect.x + ((x - drawnPlane.view.x0) / (drawnPlane.view.x1 - drawnPlane.view.x0)) * drawnPlane.rect.w,
+      clientY: drawnPlane.rect.y + ((drawnPlane.view.y1 - y) / (drawnPlane.view.y1 - drawnPlane.view.y0)) * drawnPlane.rect.h,
+      target: { closest: () => ({ parentElement: { dataset: { id: pid } } }) },
+    } as unknown as PointerEvent);
+  const stroke = (path: [number, number][], end: 'up' | 'cancel' = 'up', pid = 'flat'): void => {
+    pointer('down', path[0]!, pid);
+    for (const at of path.slice(1)) pointer('move', at, pid);
+    pointer(end, path[path.length - 1]!, pid);
+  };
+  const pointOf = (index: number, pid = 'flat'): [number, number] => {
+    const s = board.sketches[pid]![index]!;
+    return [s.controlPoints[0]!, s.controlPoints[pid === 'flat' ? 1 : 2]!];
+  };
+  const dragPoint = (index: number, by: [number, number], end: 'up' | 'cancel' = 'up', pid = 'flat'): void => {
+    const [x, y] = pointOf(index, pid);
+    stroke([[x, y], ...Array.from({ length: 5 }, (_, i): [number, number] => [x + (by[0] * (i + 1)) / 5, y + (by[1] * (i + 1)) / 5])], end, pid);
+  };
+  board.setMode('flat', 'sketch');
+  return { board, events, pointer, stroke, dragPoint };
+}
+
+const line = (y: number, x0 = -1.5, x1 = 1.5): [number, number][] => Array.from({ length: 40 }, (_, i) => [x0 + ((x1 - x0) * i) / 39, y]);
+const ring = (radius: number, a1: number, count = 80): number[] =>
+  Array.from({ length: count }, (_, i) => [radius * Math.cos((a1 * i) / (count - 1)), radius * Math.sin((a1 * i) / (count - 1)), 0]).flat();
+
+describe('the sketch history of a board', () => {
+  it('keeps one state for each stroke and each drag of a control point, to which undo goes back and from which redo returns', () => {
+    const { board, events, stroke, dragPoint } = drawing();
+    expect(board.history('flat')).toEqual({ undo: 0, redo: 0, at: 0 });
+    const states = [{ sketches: board.sketches.flat!, history: board.history('flat') }];
+    const keep = (): number => states.push({ sketches: board.sketches.flat!, history: board.history('flat') });
+    stroke(line(0.5));
+    keep();
+    stroke(line(-0.5));
+    keep();
+    dragPoint(0, [0.1, 0.2]);
+    keep();
+    expect(states.map((s) => s.sketches.length)).toEqual([0, 1, 2, 2]);
+    expect(states.map((s) => [s.history.undo, s.history.redo])).toEqual([
+      [0, 0],
+      [1, 0],
+      [2, 0],
+      [3, 0],
+    ]);
+    expect(new Set(states.map((s) => s.history.at)).size).toBe(4);
+    expect(states[3]!.sketches[0]).not.toEqual(states[2]!.sketches[0]);
+    expect(states[3]!.sketches[1]).toEqual(states[2]!.sketches[1]);
+    events.length = 0;
+    for (const k of [2, 1, 0]) {
+      board.undo('flat');
+      expect(board.sketches.flat, `undo to ${k}`).toEqual(states[k]!.sketches);
+      expect(board.history('flat'), `undo to ${k}`).toEqual({ undo: k, redo: 3 - k, at: states[k]!.history.at });
+    }
+    board.undo('flat');
+    expect(board.history('flat')).toEqual({ undo: 0, redo: 3, at: 0 });
+    for (const k of [1, 2, 3]) {
+      board.redo('flat');
+      expect(board.sketches.flat, `redo to ${k}`).toEqual(states[k]!.sketches);
+      expect(board.history('flat'), `redo to ${k}`).toEqual({ undo: k, redo: 3 - k, at: states[k]!.history.at });
+    }
+    board.redo('flat');
+    expect(board.history('flat')).toEqual(states[3]!.history);
+    expect(events.map((e) => [e.change, e.live, e.sketch?.id ?? null])).toEqual([
+      ['undo', false, states[2]!.sketches[1]!.id],
+      ['undo', false, states[1]!.sketches[0]!.id],
+      ['undo', false, null],
+      ['redo', false, states[1]!.sketches[0]!.id],
+      ['redo', false, states[2]!.sketches[1]!.id],
+      ['redo', false, states[3]!.sketches[0]!.id],
+    ]);
+    expect(events[2]).toEqual({ panel: 'flat', change: 'undo', live: false, sketch: null, join: null, error: 0 });
+    expect(events[5]!.sketch).toEqual(states[3]!.sketches[0]);
+  });
+
+  it('names the present state before the event of a gesture is sent', () => {
+    const seen: number[] = [];
+    const { board, stroke } = drawing((detail) => {
+      if (!detail.live) seen.push(board.history('flat').at);
+    });
+    stroke(line(0.5));
+    expect(seen).toEqual([board.history('flat').at]);
+    expect(seen[0]).not.toBe(0);
+  });
+
+  it('keeps no state for a stroke that is cancelled or has fewer than three samples, for a press on a control point without a move, and for a cancelled drag', () => {
+    const { board, stroke, dragPoint, pointer } = drawing();
+    stroke(line(0.5));
+    const before = { sketches: board.sketches.flat, history: board.history('flat') };
+    stroke(line(-0.5), 'cancel');
+    stroke([
+      [0, -0.5],
+      [0.004, -0.5],
+    ]);
+    dragPoint(0, [0, 0]);
+    dragPoint(0, [0.2, 0.2], 'cancel');
+    pointer('down', [0, -0.5]);
+    for (const at of line(-0.5).slice(1, 20)) pointer('move', at);
+    board.setMode('flat', 'show');
+    board.setMode('flat', 'sketch');
+    expect({ sketches: board.sketches.flat, history: board.history('flat') }).toEqual(before);
+  });
+
+  it('drops the states that redo would return to at a new gesture', () => {
+    const { board, stroke } = drawing();
+    stroke(line(0.5));
+    stroke(line(0));
+    stroke(line(-0.5));
+    board.undo('flat');
+    board.undo('flat');
+    expect(board.history('flat')).toMatchObject({ undo: 1, redo: 2 });
+    stroke(line(0.8));
+    const after = board.history('flat');
+    expect(after).toMatchObject({ undo: 2, redo: 0 });
+    const sketches = board.sketches.flat;
+    board.redo('flat');
+    expect([board.sketches.flat, board.history('flat')]).toEqual([sketches, after]);
+  });
+
+  it('holds 100 states to go back to, hence 101 drags leave 100 undos', () => {
+    const { board, stroke, dragPoint } = drawing();
+    stroke(line(0));
+    const first = board.sketches.flat;
+    dragPoint(0, [0, 0.03]);
+    const second = board.sketches.flat;
+    for (let k = 1; k <= 100; k++) dragPoint(0, [0, k % 2 === 1 ? -0.03 : 0.03]);
+    expect(board.history('flat')).toMatchObject({ undo: 100, redo: 0 });
+    for (let k = 0; k < 100; k++) board.undo('flat');
+    expect(board.history('flat')).toMatchObject({ undo: 0, redo: 100 });
+    expect(board.sketches.flat).toEqual(second);
+    expect(board.sketches.flat).not.toEqual(first);
+    board.undo('flat');
+    expect(board.sketches.flat).toEqual(second);
+  });
+
+  it('takes a call of the page into the present state, and keeps it as a state of its own after markSketchHistory', () => {
+    const { board, stroke, events } = drawing();
+    const a = board.add('flat', ring(0.5, 3));
+    expect(board.history('flat')).toEqual({ undo: 0, redo: 0, at: 0 });
+    const marked = board.mark('flat');
+    expect(marked).not.toBe(0);
+    expect(board.history('flat')).toEqual({ undo: 1, redo: 0, at: marked });
+    expect(events.map((e) => e.change)).toEqual(['add']);
+    const b = board.add('flat', ring(0.3, 2));
+    board.close('flat', b.id);
+    const called = board.sketches.flat!;
+    expect(board.history('flat')).toEqual({ undo: 1, redo: 0, at: marked });
+    stroke(line(-0.8));
+    expect(board.history('flat')).toMatchObject({ undo: 2, redo: 0 });
+    board.undo('flat');
+    expect(board.sketches.flat).toEqual(called);
+    expect(board.history('flat')).toEqual({ undo: 1, redo: 1, at: marked });
+    board.undo('flat');
+    expect(board.sketches.flat).toEqual([]);
+    expect(board.history('flat')).toEqual({ undo: 0, redo: 2, at: 0 });
+    board.redo('flat');
+    expect(board.sketches.flat).toEqual(called);
+    board.clear('flat');
+    board.undo('flat');
+    board.redo('flat');
+    expect(board.sketches.flat).toEqual([]);
+    expect(board.history('flat')).toEqual({ undo: 1, redo: 1, at: marked });
+    board.undo('flat');
+    const again = board.add('flat', ring(0.5, 3));
+    expect(again.id).not.toBe(a.id);
+    const second = board.mark('flat');
+    const third = board.mark('flat');
+    expect(new Set([0, marked, second, third]).size).toBe(4);
+    expect(board.history('flat')).toEqual({ undo: 2, redo: 0, at: third });
+    board.undo('flat');
+    expect(board.sketches.flat).toEqual([again]);
+    expect(board.history('flat')).toEqual({ undo: 1, redo: 1, at: second });
+    board.undo('flat');
+    expect(board.sketches.flat).toEqual([]);
+  });
+
+  it('keeps the history of each board apart, and gives a board without a state the name 0, also after its history is dropped', () => {
+    const { board, stroke } = drawing();
+    board.setMode('side', 'sketch');
+    stroke(line(0.5));
+    stroke(line(0.5), 'up', 'side');
+    stroke(line(-0.5), 'up', 'side');
+    expect([board.history('flat').undo, board.history('side').undo]).toEqual([1, 2]);
+    expect(board.history('flat').at).not.toBe(board.history('side').at);
+    board.undo('side');
+    expect([board.sketches.flat!.length, board.sketches.side!.length]).toEqual([1, 1]);
+    board.forget('side');
+    expect(board.history('side')).toEqual({ undo: 0, redo: 0, at: 0 });
+    expect(board.sketches.side).toHaveLength(1);
+    expect(board.history('flat')).toMatchObject({ undo: 1, redo: 0 });
+  });
+
+  it('throws a RangeError for a panel that is not shown and for a panel with a 3d camera', () => {
+    const { board } = drawing();
+    for (const call of [board.history, board.mark, board.undo, board.redo, board.forget]) {
+      expect(() => call.call(board, 'nowhere')).toThrow(RangeError);
+      expect(() => call.call(board, 'solid')).toThrow(/3d camera/);
+    }
+  });
+});
+
+describe('the options of a board, and the calls that replace and sample a sketch', () => {
+  const loop: [number, number][] = Array.from({ length: 60 }, (_, i) => [0.5 * Math.cos((6.2 * i) / 59), 0.5 * Math.sin((6.2 * i) / 59)]);
+  const final = (events: SketchDetail[]): string[] => events.filter((e) => !e.live).map((e) => e.change);
+
+  it('keep one sketch on a board with the option single, where a stroke and addSketch replace the sketches as one state and with one event', () => {
+    const { board, events, stroke } = drawing();
+    board.setMode('flat', 'sketch', { single: true });
+    stroke(line(0.5));
+    const first = board.sketches.flat!;
+    stroke(line(-0.5));
+    const second = board.sketches.flat!;
+    expect([first.length, second.length]).toEqual([1, 1]);
+    expect(second[0]!.id).not.toBe(first[0]!.id);
+    expect(final(events)).toEqual(['add', 'add']);
+    expect(board.history('flat')).toMatchObject({ undo: 2, redo: 0 });
+    board.undo('flat');
+    expect(board.sketches.flat).toEqual(first);
+    board.redo('flat');
+    events.length = 0;
+    const added = board.add('flat', ring(0.3, 2));
+    expect(board.sketches.flat).toEqual([added]);
+    expect(final(events)).toEqual(['add']);
+    stroke(line(0.2), 'cancel');
+    expect(board.sketches.flat).toEqual([added]);
+  });
+
+  it('keep each option until it is set again, also when the mode stays, and across a change of mode', () => {
+    const { board, stroke } = drawing();
+    board.setMode('flat', 'sketch', { single: true });
+    board.setMode('flat', 'show');
+    board.setMode('flat', 'sketch', { closingRule: false });
+    stroke(line(0.5));
+    stroke(loop);
+    expect(board.sketches.flat!.map((s) => s.closed)).toEqual([false]);
+    board.setMode('flat', 'sketch', { single: false });
+    stroke(loop.map(([x, y]): [number, number] => [x + 1, y]));
+    expect(board.sketches.flat!.map((s) => s.closed)).toEqual([false, false]);
+    board.setMode('flat', 'sketch', { closingRule: true });
+    stroke(loop.map(([x, y]): [number, number] => [x - 1, y]));
+    expect(board.sketches.flat!.map((s) => s.closed)).toEqual([false, false, true]);
+    board.setMode('flat', 'sketch', {});
+    board.forget('flat');
+    board.keep();
+    board.setMode('flat', 'sketch', { single: true });
+    stroke(line(-0.8));
+    expect(board.sketches.flat).toHaveLength(1);
+  });
+
+  it('leave every stroke open without the closing rule, and the points of addSketch too unless the option closed is true', () => {
+    const { board, events, stroke } = drawing();
+    board.setMode('flat', 'sketch', { closingRule: false });
+    stroke(loop);
+    expect(events.at(-1)).toMatchObject({ change: 'add', live: false, join: null, sketch: { closed: false } });
+    const points = loop.flatMap(([x, y]) => [x, y, 0]);
+    expect(board.add('flat', points).closed).toBe(false);
+    expect(board.add('flat', points, { closed: true }).closed).toBe(true);
+    expect(events.at(-1)!.join).toMatchObject({ how: 'gap' });
+    board.setMode('side', 'sketch');
+    expect(
+      board.add(
+        'side',
+        loop.flatMap(([x, y]) => [x, 0, y]),
+      ).closed,
+    ).toBe(true);
+  });
+
+  it('throw a RangeError for an option that is not true or false, and then leave the mode and the options as they were', () => {
+    const { board, stroke } = drawing();
+    board.setMode('flat', 'sketch', { single: true });
+    for (const options of [{ single: 1 }, { closingRule: 'no' }, { single: null }]) {
+      expect(() => board.setMode('flat', 'show', options as never), JSON.stringify(options)).toThrow(RangeError);
+    }
+    expect(() => board.setMode('flat', 'show', { single: false, closingRule: 0 } as never)).toThrow(/closingRule/);
+    expect(board.mode('flat')).toBe('sketch');
+    stroke(line(0.5));
+    stroke(line(-0.5));
+    expect(board.sketches.flat).toHaveLength(1);
+  });
+
+  it('replace the points of a sketch with setSketch, which keeps its id, its place among the sketches, and the active sketch', () => {
+    const { board, events, stroke } = drawing();
+    stroke(line(0.5));
+    stroke(line(0));
+    stroke(line(-0.5));
+    const [a, b, c] = board.sketches.flat!;
+    const history = board.history('flat');
+    events.length = 0;
+    const fitted = board.set('flat', b!.id, ring(0.4, 6.2));
+    expect(fitted).toMatchObject({ id: b!.id, closed: true });
+    expect(board.sketches.flat).toEqual([a, fitted, c]);
+    expect(events).toEqual([
+      { panel: 'flat', change: 'edit', live: false, sketch: fitted, join: expect.objectContaining({ how: 'gap' }), error: expect.any(Number) },
+    ]);
+    expect(board.history('flat')).toEqual(history);
+    const exact = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0];
+    const taken = board.set('flat', b!.id, exact, { controlPoints: true });
+    expect([taken.id, taken.closed, [...taken.controlPoints]]).toEqual([b!.id, false, exact]);
+    expect(board.set('flat', b!.id, ring(0.4, 6.2), { closed: false }).closed).toBe(false);
+    const marked = board.mark('flat');
+    board.set('flat', a!.id, exact, { controlPoints: true, closed: true });
+    board.undo('flat');
+    expect(board.sketches.flat).toEqual([a, b, c]);
+    board.redo('flat');
+    expect(board.history('flat').at).toBe(marked);
+    expect(board.sketches.flat!.map((s) => [s.id, s.closed])).toEqual([
+      [a!.id, true],
+      [b!.id, false],
+      [c!.id, false],
+    ]);
+    stroke(line(0.8));
+    board.undo('flat');
+    expect(board.sketches.flat!.map((s) => s.id)).toEqual([a!.id, b!.id, c!.id]);
+  });
+
+  it('throw a RangeError from setSketch for an unknown sketch and for points that addSketch refuses, and then leave the sketch as it was', () => {
+    const { board, events, stroke } = drawing();
+    stroke(line(0.5));
+    const kept = board.sketches.flat;
+    events.length = 0;
+    expect(() => board.set('flat', 999, ring(0.4, 3))).toThrow(/does not have a sketch 999/);
+    expect(() => board.set('side', kept![0]!.id, ring(0.4, 3))).toThrow(RangeError);
+    expect(() => board.set('flat', kept![0]!.id, [0, 0, 0])).toThrow(RangeError);
+    expect(() => board.set('flat', kept![0]!.id, [0, 0, 0, 1, NaN, 0])).toThrow(RangeError);
+    expect(() => board.set('flat', kept![0]!.id, ring(0.4, 3), { pixelsPerUnit: -1 })).toThrow(RangeError);
+    expect(() => board.set('solid', 1, ring(0.4, 3))).toThrow(/3d camera/);
+    expect(board.sketches.flat).toEqual(kept);
+    expect(events).toEqual([]);
+  });
+
+  it('cancels the drag of a control point of the panel at setSketch, hence the release does not move the new points', () => {
+    const { board, pointer } = drawing();
+    const exact = [0, 0, 0, 1, 0, 0, 1, 0.5, 0, 0, 0.5, 0];
+    const s = board.add('flat', exact, { controlPoints: true });
+    const history = board.history('flat');
+    pointer('down', [0, 0]);
+    pointer('move', [0.2, 0.2]);
+    const moved = exact.map((v, i) => (i % 3 === 2 ? 0 : v - 0.5));
+    board.set('flat', s.id, moved, { controlPoints: true });
+    pointer('move', [0.3, 0.3]);
+    pointer('up', [0.3, 0.3]);
+    expect([...board.sketches.flat![0]!.controlPoints]).toEqual(moved);
+    expect(board.history('flat')).toEqual(history);
+  });
+
+  it('sample a sketch along its curve in x, y, and z, an open one from end to end and a closed one once around', () => {
+    const { board } = drawing();
+    const open = board.add('flat', Array.from({ length: 80 }, (_, i) => [-1.5 + (3 * i) / 79, 0.4 * Math.sin(i / 6), 0]).flat());
+    const n = open.controlPoints.length / 3;
+    expect(n).toBeGreaterThan(5);
+    const sampled = board.sampleOf('flat', open.id);
+    expect(sampled).toBeInstanceOf(Float64Array);
+    expect(sampled.length).toBe(3 * ((n - 3) * 16 + 1));
+    for (const i of [0, 1, 16, 17, (n - 3) * 16]) {
+      const at = splineAt(open, i / 16);
+      for (let k = 0; k < 3; k++) expect(sampled[3 * i + k], `sample ${i}, coordinate ${k}`).toBeCloseTo(at[k]!, 12);
+    }
+    expect([...sampled.slice(0, 3)]).toEqual([...open.controlPoints.slice(0, 3)].map((v) => expect.closeTo(v, 12)));
+    expect(board.sampleOf('flat', open.id, 2).length).toBe(3 * ((n - 3) * 2 + 1));
+    expect(board.sampleOf('flat', open.id)).not.toBe(board.sampleOf('flat', open.id));
+    board.setMode('side', 'off');
+    const closed = board.add(
+      'side',
+      ring(0.5, 6.2).map((_, i, all) => (i % 3 === 1 ? 0 : i % 3 === 2 ? all[i - 1]! : all[i]!)),
+    );
+    const m = closed.controlPoints.length / 3;
+    const around = board.sampleOf('side', closed.id, 4);
+    expect(closed.closed).toBe(true);
+    expect(around.length).toBe(3 * 4 * m);
+    for (const i of [0, 1, 5, 4 * m - 1]) {
+      const at = splineAt(closed, 3 + i / 4);
+      for (let k = 0; k < 3; k++) expect(around[3 * i + k], `sample ${i}, coordinate ${k}`).toBeCloseTo(at[k]!, 12);
+    }
+    expect(around.filter((_, i) => i % 3 === 1).every((v) => v === 0)).toBe(true);
+    expect(Math.hypot(around[0]! - around[3 * (4 * m - 1)]!, around[2]! - around[3 * (4 * m - 1) + 2]!)).toBeGreaterThan(1e-3);
+  });
+
+  it('throw a RangeError from sampleSketch for an unknown sketch and for a count per span that is not a positive whole number', () => {
+    const { board } = drawing();
+    const s = board.add('flat', ring(0.5, 3));
+    expect(() => board.sampleOf('flat', 999)).toThrow(/does not have a sketch 999/);
+    expect(() => board.sampleOf('side', s.id)).toThrow(RangeError);
+    expect(() => board.sampleOf('solid', s.id)).toThrow(/3d camera/);
+    for (const perSpan of [0, -1, 1.5, NaN, Infinity]) expect(() => board.sampleOf('flat', s.id, perSpan), String(perSpan)).toThrow(RangeError);
   });
 });
 
@@ -376,6 +820,8 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
 </style><script>
 window.early = [];
 document.addEventListener('tycho-sketch', (e) => early.push({ panel: e.detail.panel, change: e.detail.change, live: e.detail.live, join: e.detail.join, error: e.detail.error }));
+window.boards = [];
+document.addEventListener('tycho-board', (e) => boards.push({ ...e.detail }));
 window.errors = [];
 addEventListener('error', (e) => errors.push(String(e.message)));
 addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
@@ -505,6 +951,20 @@ ${head}</script><script src="tycho.js"></script></head><body>
     call(`((c, a) => [...c.getContext('2d').getImageData(Math.round((${x} - a.left) * c.width / a.width), Math.round((${y} - a.top) * c.height / a.height), 1, 1).data])
       (v.shadowRoot.querySelector('canvas.paint'), v.shadowRoot.querySelector('.panel-area').getBoundingClientRect())`);
   const ORANGE = [240, 160, 80, 255];
+  const marks = (p: PanelView, s: Omit<PlainSketch, 'id'>): { curve: [number, number]; point: [number, number] } => {
+    const count = s.controlPoints.length / 3;
+    const curve = Array.from({ length: 201 }, (_, i) => splineAt({ id: 0, ...s }, ((count - 3) * i) / 200)).map(([x, y]) => onPage(p, x, y));
+    const away = ([x, y]: [number, number]): number => Math.min(...curve.map(([a, b]) => Math.hypot(a - x, b - y)));
+    const point = Array.from({ length: count }, (_, i) => onPage(p, s.controlPoints[3 * i]!, s.controlPoints[3 * i + 1]!)).sort(
+      (a, b) => away(b) - away(a),
+    )[0]!;
+    expect(away(point)).toBeGreaterThan(6);
+    return { curve: curve[100]!, point };
+  };
+  const painted = async (at: { curve: [number, number]; point: [number, number] }): Promise<[boolean, boolean]> => [
+    (await pixel(at.curve))[3]! > 150,
+    (await pixel(at.point))[3] === 255,
+  ];
   const near = (a: PanelView, b: PanelView): void => {
     for (const key of ['x0', 'x1', 'y0', 'y1', 'left', 'top', 'width', 'height'] as const) expect(a[key], key).toBeCloseTo(b[key], 9);
   };
@@ -666,7 +1126,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(log.every((e) => e.error === 0 && e.join === null)).toBe(true);
   }, 60000);
 
-  it('paints the sketches of a panel in the mode sketch alone, keeps them in the other modes, and leaves the camera to a double click in the mode off alone', async () => {
+  it('paints the sketches of a panel with their control points in the mode sketch and as bare curves in the mode show, keeps them in the other modes, and leaves the camera to a double click in the modes off and show', async () => {
     await open();
     await call(`v.setBoardMode('p1', 'sketch')`);
     const p = await view();
@@ -682,10 +1142,10 @@ ${head}</script><script src="tycho.js"></script></head><body>
       (a, b) => away(b) - away(a),
     )[0]!;
     expect(away(farthest)).toBeGreaterThan(6);
-    for (const mode of ['sketch', 'pull', 'off', 'sketch']) {
+    for (const mode of ['sketch', 'show', 'pull', 'off', 'show', 'sketch']) {
       await call(`v.setBoardMode('p1', '${mode}')`);
       await frames();
-      if (mode === 'sketch') expect((await pixel(curve[100]!))[3], mode).toBeGreaterThan(150);
+      if (mode === 'sketch' || mode === 'show') expect((await pixel(curve[100]!))[3], mode).toBeGreaterThan(150);
       else expect((await pixel(curve[100]!))[3], mode).toBe(0);
       expect((await pixel(farthest))[3], mode).toBe(mode === 'sketch' ? 255 : 0);
       expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1, mode).toEqual([s]);
@@ -722,6 +1182,42 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await double();
     const fitted = await view();
     expect(fitted.x1 - fitted.x0).toBeCloseTo(p.x1 - p.x0, 9);
+    await call(`v.setBoardMode('p1', 'show')`);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -300 });
+    await frames();
+    expect((await view()).x1 - (await view()).x0).toBeLessThan(0.9 * (p.x1 - p.x0));
+    await double();
+    expect((await view()).x1 - (await view()).x0).toBeCloseTo(p.x1 - p.x0, 9);
+    expect(await call(`boards`)).toEqual([]);
+  }, 60000);
+
+  it('moves the view with a drag in the mode show, also from a control point, and does not change a sketch there', async () => {
+    await open();
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const p = await view();
+    const [cx, cy] = center(p);
+    await drag(arc(cx, cy, 80, 3.6, 5.8));
+    const s = (await events<SketchEvent>()).pop()!.sketch!;
+    await call(`v.setBoardMode('p1', 'show')`);
+    await frames();
+    expect(await call(`v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody').classList.contains('board')`)).toBe(false);
+    expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).not.toBe('crosshair');
+    const from = onPage(p, s.controlPoints[6]!, s.controlPoints[7]!);
+    await drag(Array.from({ length: 11 }, (_, i) => [from[0] + 8 * i, from[1] + 3 * i]));
+    expect(await events()).toEqual([]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([s]);
+    const moved = await view();
+    const scale = p.width / (p.x1 - p.x0);
+    expect((p.x0 - moved.x0) * scale).toBeGreaterThan(60);
+    expect((moved.y0 - p.y0) * scale).toBeGreaterThan(20);
+    expect(await painted(marks(moved, s))).toEqual([true, false]);
+    await drag(arc(cx, cy, 40, 0, 2));
+    expect(await events()).toEqual([]);
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    await frames();
+    const at = onPage(await view(), s.controlPoints[6]!, s.controlPoints[7]!);
+    await drag(Array.from({ length: 6 }, (_, i) => [at[0] + 4 * i, at[1]]));
+    expect((await events<SketchEvent>()).pop()).toMatchObject({ change: 'edit', live: false, sketch: { id: s.id } });
   }, 60000);
 
   it('sends a pull from its origin to the pointer, and moves the origin when a listener of its start sets it', async () => {
@@ -1550,7 +2046,16 @@ ${head}</script><script src="tycho.js"></script></head><body>
   const early = (): Promise<{ panel: string; change: string; live: boolean; join: SketchDetail['join']; error: number }[]> => call(`early`);
   const resetScene = `v.shadowRoot.querySelector('[aria-label="Reset scene"]').click()`;
 
-  it('shows a pencil in the header of every panel that shows the declared panel of the attribute board, which enters and leaves the mode sketch', async () => {
+  const told = (): Promise<BoardDetail[]> => call(`boards.splice(0)`);
+  const press = async (key: string, modifiers = 0): Promise<void> => {
+    const sent = { key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), modifiers };
+    await chrome.send('Input.dispatchKeyEvent', { type: modifiers === 0 ? 'keyDown' : 'rawKeyDown', ...sent, ...(modifiers === 0 ? { text: key } : {}) });
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', ...sent });
+    await frames();
+  };
+  const [CTRL, META, SHIFT] = [2, 4, 8];
+
+  it('shows a pencil in the header of every panel that shows the declared panel of the attribute board, which switches between the modes sketch and show', async () => {
     await open('pencil-two.html');
     expect(await pressed('p1')).toBeNull();
     expect(await pressed('p2')).toBe('false');
@@ -1564,13 +2069,18 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await click(await middle(pencil('p2')));
     expect(await pressed('p2')).toBe('true');
     expect(await boarded('p2')).toBe(true);
+    expect(await told()).toEqual([{ panel: 'p2', mode: 'sketch' }]);
     await drag(arc(cx, cy, 60, 3.3, 6.1));
     const drawn = await events<SketchEvent>();
     expect(drawn[drawn.length - 1]).toMatchObject({ panel: 'p2', change: 'add', live: false });
     near(await view('p2'), p);
+    const at = marks(p, drawn[drawn.length - 1]!.sketch!);
+    expect(await painted(at)).toEqual([true, true]);
     await click(await middle(pencil('p2')));
     expect(await pressed('p2')).toBe('false');
     expect(await boarded('p2')).toBe(false);
+    expect(await told()).toEqual([{ panel: 'p2', mode: 'show' }]);
+    expect(await painted(at)).toEqual([true, false]);
     await drag(arc(cx, cy, 60, 3.3, 6.1));
     expect(await events()).toEqual([]);
     const moved = await view('p2');
@@ -1580,14 +2090,199 @@ ${head}</script><script src="tycho.js"></script></head><body>
       ['sketch', 'true'],
       ['pull', 'false'],
       ['sketch', 'true'],
+      ['show', 'false'],
       ['off', 'false'],
     ] as const) {
       await call(`v.setBoardMode('p2', '${mode}')`);
       expect(await pressed('p2'), mode).toBe(state);
     }
+    expect(await told()).toEqual([]);
+    for (const from of ['off', 'pull', 'show']) {
+      await call(`v.setBoardMode('p2', '${from}')`);
+      await click(await middle(pencil('p2')));
+      expect(await told(), from).toEqual([{ panel: 'p2', mode: 'sketch' }]);
+    }
     await call(`v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel: 'w' }, p2: { ...s.panels.p2, panel: 'v' } } }))`);
     await frames();
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', null]);
+  }, 60000);
+
+  it('switches between the modes sketch and show with the key E, on the panel under the pointer or else on the first panel with a pencil', async () => {
+    await open('pencil.html');
+    const [cx, cy] = center(await view('p2'));
+    await call(`v.focus()`);
+    await mouse('mouseMoved', [cx, cy], false);
+    await press('e');
+    expect([await pressed('p1'), await pressed('p2'), await boarded('p2')]).toEqual(['false', 'true', true]);
+    expect(await told()).toEqual([{ panel: 'p2', mode: 'sketch' }]);
+    await press('E', SHIFT);
+    expect([await pressed('p2'), await boarded('p2')]).toEqual(['false', false]);
+    expect(await told()).toEqual([{ panel: 'p2', mode: 'show' }]);
+    await mouse('mouseMoved', await middle(`v.shadowRoot.querySelector('header')`), false);
+    await press('e');
+    expect([await pressed('p1'), await pressed('p2')]).toEqual(['true', 'false']);
+    expect(await told()).toEqual([{ panel: 'p1', mode: 'sketch' }]);
+    for (const modifiers of [CTRL, META]) await press('e', modifiers);
+    expect(await pressed('p1')).toBe('true');
+    expect(await told()).toEqual([]);
+    await call(`(window.outer = [], document.addEventListener('keydown', (e) => outer.push(e.key)))`);
+    await press('e');
+    expect([await pressed('p1'), await call(`outer`)]).toEqual(['false', []]);
+    await open('pencil-two.html');
+    await call(`v.focus()`);
+    await mouse('mouseMoved', center(await view('p1')), false);
+    await press('e');
+    expect([await pressed('p1'), await pressed('p2')]).toEqual([null, 'true']);
+    for (const name of ['page.html', 'pencil-kiosk.html']) {
+      await open(name);
+      await call(`(v.focus(), window.outer = [], document.addEventListener('keydown', (e) => outer.push(e.key)))`);
+      await press('e');
+      expect([await call(`outer`), await told(), await boarded('p1')], name).toEqual([['e'], [], false]);
+    }
+  }, 60000);
+
+  const history = (panel = 'p1'): Promise<{ undo: number; redo: number; at: number }> => call(`v.sketchHistory('${panel}')`);
+  const changes = async (): Promise<[string, string][]> => (await events<SketchEvent>()).filter((e) => !e.live).map((e) => [e.panel, e.change]);
+
+  it('goes back in the sketch history with Ctrl+Z and Cmd+Z, and returns with Ctrl+Shift+Z, Cmd+Shift+Z, and Ctrl+Y, after a stroke on the board', async () => {
+    await open('pencil.html');
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const [cx, cy] = center(await view());
+    await drag(arc(cx, cy, 60, 3.3, 6.1));
+    await drag(arc(cx, cy, 90, 0.2, 2.5));
+    const both = await kept();
+    const ats = [0, (await history()).at];
+    expect(await history()).toMatchObject({ undo: 2, redo: 0 });
+    await events();
+    await call(`(window.outer = [], document.addEventListener('keydown', (e) => outer.push(e.key)))`);
+    await press('z', CTRL);
+    expect([await kept(), await history()]).toEqual([[both[0]], { undo: 1, redo: 1, at: expect.any(Number) }]);
+    ats.splice(1, 0, (await history()).at);
+    await press('z', META);
+    expect([await kept(), await history()]).toEqual([[], { undo: 0, redo: 2, at: 0 }]);
+    await press('z', META);
+    expect(await history()).toEqual({ undo: 0, redo: 2, at: 0 });
+    await press('z', CTRL | SHIFT);
+    expect([await kept(), await history()]).toEqual([[both[0]], { undo: 1, redo: 1, at: ats[1] }]);
+    await press('Z', META | SHIFT);
+    expect([await kept(), await history()]).toEqual([both, { undo: 2, redo: 0, at: ats[2] }]);
+    await press('z', CTRL);
+    await press('y', CTRL);
+    expect([await kept(), await history()]).toEqual([both, { undo: 2, redo: 0, at: ats[2] }]);
+    expect(await changes()).toEqual([
+      ['p1', 'undo'],
+      ['p1', 'undo'],
+      ['p1', 'redo'],
+      ['p1', 'redo'],
+      ['p1', 'undo'],
+      ['p1', 'redo'],
+    ]);
+    expect(await call(`outer`)).toEqual([]);
+    await press('y', META);
+    await press('z', CTRL | 1);
+    expect(await history()).toEqual({ undo: 2, redo: 0, at: ats[2] });
+    expect(await call(`outer`)).toEqual(['y', 'z']);
+    expect(await call(`errors`)).toEqual([]);
+  }, 60000);
+
+  it('reads the keys of the sketch history for the board in the mode sketch that was pressed last, or else for the first one, and leaves them to the page without such a board', async () => {
+    await open('pencil.html');
+    await call(`(v.setBoardMode('p1', 'sketch'), v.setBoardMode('p2', 'sketch'))`);
+    const [one, two] = [center(await view('p1')), center(await view('p2'))];
+    await drag(arc(...one, 60, 3.3, 6.1));
+    await drag(arc(...two, 60, 3.3, 6.1));
+    await press('z', CTRL);
+    expect([(await kept('p1')).length, (await kept('p2')).length]).toEqual([1, 0]);
+    await press('z', CTRL | SHIFT);
+    await drag(arc(...one, 90, 0.2, 2.5));
+    await press('z', CTRL);
+    expect([(await kept('p1')).length, (await kept('p2')).length]).toEqual([1, 1]);
+    await call(`v.setBoardMode('p1', 'show')`);
+    await press('z', CTRL);
+    expect([(await kept('p1')).length, (await kept('p2')).length]).toEqual([1, 0]);
+    await call(`(v.setBoardMode('p2', 'show'), window.outer = [], document.addEventListener('keydown', (e) => outer.push([e.key, e.defaultPrevented])))`);
+    await press('z', CTRL);
+    await press('z', CTRL | SHIFT);
+    expect([(await kept('p1')).length, (await kept('p2')).length]).toEqual([1, 0]);
+    expect(await call(`outer`)).toEqual([
+      ['z', false],
+      ['z', false],
+    ]);
+    await open('pencil-kiosk.html');
+    await call(`(v.focus(), v.setBoardMode('p1', 'sketch'), v.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }))`);
+    await call(
+      `(v.markSketchHistory('p1'), v.markSketchHistory('p1'), window.outer = [], document.addEventListener('keydown', (e) => outer.push([e.key, e.defaultPrevented])))`,
+    );
+    const marked = await history();
+    expect(marked).toMatchObject({ undo: 2, redo: 0 });
+    await press('z', CTRL);
+    expect([await history(), await call(`outer`)]).toEqual([marked, [['z', false]]]);
+  }, 60000);
+
+  it('leaves Ctrl+Z to a text field of the page and to a text field in the viewer, and reads it from a button of the viewer', async () => {
+    await open('pencil.html');
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const [cx, cy] = center(await view());
+    await drag(arc(cx, cy, 60, 3.3, 6.1));
+    await drag(arc(cx, cy, 90, 0.2, 2.5));
+    const drawn = await history();
+    await call(`(window.outer = [], addEventListener('keydown', (e) => outer.push([e.key, e.defaultPrevented])))`);
+    await call(`(window.field = document.createElement('input'), field.value = 'abc', document.body.append(field), field.focus())`);
+    expect(await call(`document.activeElement === field`)).toBe(true);
+    await press('z', CTRL);
+    await press('z', CTRL | SHIFT);
+    await press('y', CTRL);
+    expect(await history()).toEqual(drawn);
+    await call(`(v.shadowRoot.append(field), field.focus())`);
+    expect(await call(`v.shadowRoot.activeElement === field`)).toBe(true);
+    await press('z', CTRL);
+    await press('z', META);
+    expect(await history()).toEqual(drawn);
+    expect(await call(`outer`)).toEqual(Array.from({ length: 5 }, (_, i) => [i === 2 ? 'y' : 'z', false]));
+    await call(
+      `(window.area = document.createElement('div'), area.contentEditable = 'true', area.textContent = 'abc', v.shadowRoot.append(area), area.focus())`,
+    );
+    await press('z', CTRL);
+    expect(await history()).toEqual(drawn);
+    await call(`(outer.length = 0, ${pencil('p2')}.focus())`);
+    expect(await call(`v.shadowRoot.activeElement?.tagName`)).toBe('BUTTON');
+    await press('z', CTRL);
+    expect(await history()).toMatchObject({ undo: 1, redo: 1 });
+    expect(await call(`outer`)).toEqual([]);
+  }, 60000);
+
+  it('replaces and samples a sketch from the page, and keeps one open sketch on a board with the options single and closingRule', async () => {
+    await open('pencil.html');
+    await call(`v.setBoardMode('p1', 'sketch', { single: true, closingRule: false })`);
+    const p = await view();
+    const [cx, cy] = center(p);
+    await drag(arc(cx, cy, 60, 3.3, 6.1));
+    await drag(arc(cx, cy, 70, 0, 2 * Math.PI - 0.1));
+    const [drawn] = await call<PlainSketch[]>(`v.sketches.p1`);
+    expect([(await kept()).length, drawn!.closed]).toEqual([1, false]);
+    expect(await history()).toMatchObject({ undo: 2, redo: 0 });
+    await events();
+    const exact = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, -1, 2, 0];
+    const set = await call<PlainSketch>(`v.setSketch('p1', ${drawn!.id}, ${JSON.stringify(exact)}, { controlPoints: true, closed: true })`);
+    expect(set).toEqual({ id: drawn!.id, closed: true, degree: 3, controlPoints: exact, knots: Array.from({ length: 12 }, (_, i) => i) });
+    expect(await call(`v.sketches.p1`)).toEqual([set]);
+    expect(await changes()).toEqual([['p1', 'edit']]);
+    expect(await history()).toMatchObject({ undo: 2, redo: 0 });
+    const sampled = await call<{ typed: boolean; values: number[] }>(
+      `((s) => ({ typed: s instanceof Float64Array, values: [...s] }))(v.sampleSketch('p1', ${drawn!.id}, 4))`,
+    );
+    expect([sampled.typed, sampled.values.length]).toEqual([true, 3 * 4 * 5]);
+    for (const i of [0, 7, 19]) {
+      const at = splineAt(set, 3 + i / 4);
+      for (let k = 0; k < 3; k++) expect(sampled.values[3 * i + k], `sample ${i}, coordinate ${k}`).toBeCloseTo(at[k]!, 12);
+    }
+    expect(await call(`v.sampleSketch('p1', ${drawn!.id}).length`)).toBe(3 * 16 * 5);
+    await settle();
+    await open('pencil.html', false, true);
+    expect(await kept()).toEqual([{ closed: true, degree: 3, controlPoints: exact, knots: set.knots }]);
+    await drag(arc(cx, cy, 70, 0, 2 * Math.PI - 0.1));
+    expect((await kept()).map((s) => s.closed)).toEqual([true, true]);
+    expect(await call(`errors`)).toEqual([]);
   }, 60000);
 
   it('does not show a pencil without the attribute board, for a panel with a 3d camera, and on a kiosk viewer, and shows it alone under minimal', async () => {
@@ -1685,22 +2380,35 @@ ${head}</script><script src="tycho.js"></script></head><body>
     ]);
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['true', 'false']);
     expect([await boarded('p1'), await boarded('p2')]).toEqual([true, false]);
-    const first = before[0]![0]!;
-    expect((await pixel(onPage(await view(), first.controlPoints[0]!, first.controlPoints[1]!)))[3]).toBe(255);
-    await call(`v.undoSketch('p1')`);
+    expect(await told()).toEqual([{ panel: 'p1', mode: 'sketch' }]);
+    const at = marks(await view(), before[0]![0]!);
+    expect(await painted(at)).toEqual([true, true]);
+    expect(await call(`v.sketchHistory('p1')`)).toEqual({ undo: 0, redo: 0, at: 0 });
+    await call(
+      `((first) => { v.clearSketches('p1'); v.addSketch('p1', first.controlPoints, { controlPoints: true, closed: first.closed }); })(v.sketches.p1[0])`,
+    );
     await click(await middle(pencil()));
+    await told();
     await open('pencil.html', false, true);
     expect([await kept('p1'), await kept('p2')]).toEqual([[before[0]![0]], before[1]]);
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', 'false']);
+    expect([await boarded('p1'), await boarded('p2')]).toEqual([false, false]);
+    expect(await told()).toEqual([{ panel: 'p1', mode: 'show' }]);
+    expect(await painted(at)).toEqual([true, false]);
     await click(await middle(pencil('p2')));
+    await told();
     await call(`v.store.update((s) => ({ ...s, layout: { ...s.layout, ratio: 0.4 } }))`);
     const initial = `JSON.stringify(v.state) === JSON.stringify(v.scene.initial)`;
     expect(await call(initial)).toBe(false);
     await call(`(window.atClear = [], document.addEventListener('tycho-sketch', (e) => { if (e.detail.change === 'clear') atClear.push(${initial}); }))`);
     await events();
+    await call(`(v.markSketchHistory('p1'), v.markSketchHistory('p1'), v.undoSketch('p1'))`);
+    expect(await call(`v.sketchHistory('p1')`)).toMatchObject({ undo: 1, redo: 1 });
     await call(resetScene);
     await frames();
+    expect(await call(`v.sketchHistory('p1')`)).toEqual({ undo: 0, redo: 0, at: 0 });
     expect((await events<SketchEvent>()).map((e) => [e.panel, e.change])).toEqual([
+      ['p1', 'undo'],
       ['p1', 'clear'],
       ['p2', 'clear'],
     ]);
@@ -1708,9 +2416,14 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', 'false']);
     expect(await boarded('p2')).toBe(false);
+    expect(await told()).toEqual([
+      { panel: 'p1', mode: 'off' },
+      { panel: 'p2', mode: 'off' },
+    ]);
     await open('pencil.html', false, true);
     expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
     expect(await early()).toEqual([]);
+    expect(await told()).toEqual([]);
     expect(await call(`Object.keys(localStorage).filter((k) => k.startsWith('tycho:boards:'))`)).toEqual([]);
   }, 60000);
 
@@ -1766,14 +2479,40 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await settle();
     const [key] = await boardKeys();
     expect(await call(`JSON.parse(localStorage.getItem('${key}'))`)).toEqual({
-      p2: { panel: 'w', axes: [0, 1], pencil: false, sketches: [{ closed: false, points: square }] },
+      p2: { panel: 'w', axes: [0, 1], mode: 'off', sketches: [{ closed: false, points: square }] },
     });
-    const record = (panel: string) => ({ panel, axes: [0, 1], pencil: true, sketches: [{ closed: false, points: square }] });
-    await chrome.evaluate(`(() => { v.remove(); localStorage.setItem('${key}', ${JSON.stringify(JSON.stringify({ p1: record('v'), p2: record('w') }))}); })()`);
+    const record = (panel: string, mode: object = { mode: 'sketch' }) => ({ panel, axes: [0, 1], ...mode, sketches: [{ closed: false, points: square }] });
+    const store = (key: string, boards: object): Promise<void> =>
+      chrome.evaluate(`(() => { v.remove(); localStorage.setItem('${key}', ${JSON.stringify(JSON.stringify(boards))}); })()`);
+    await store(key!, { p1: record('v'), p2: record('w') });
     await open('pencil-two.html', false, true);
     expect([(await kept('p1')).length, await boarded('p1'), await pressed('p1')]).toEqual([0, false, null]);
     expect([(await kept('p2')).length, await boarded('p2'), await pressed('p2')]).toEqual([1, true, 'true']);
     expect((await early()).map((e) => e.panel)).toEqual(['p2']);
+    expect(await told()).toEqual([{ panel: 'p2', mode: 'sketch' }]);
+    for (const [stored, mode] of [
+      [{ mode: 'show' }, 'show'],
+      [{ pencil: true }, 'sketch'],
+      [{ pencil: false }, 'off'],
+      [{ mode: 'off' }, 'off'],
+      [{ mode: 'pull' }, 'off'],
+      [{ mode: 'draw' }, 'off'],
+    ] as const) {
+      await store(key!, { p2: record('w', stored) });
+      await open('pencil-two.html', false, true);
+      expect([(await kept('p2')).length, await pressed('p2')], JSON.stringify(stored)).toEqual([1, String(mode === 'sketch')]);
+      expect(await told(), JSON.stringify(stored)).toEqual(mode === 'off' ? [] : [{ panel: 'p2', mode }]);
+      expect(await call(`v.board.mode('p2')`), JSON.stringify(stored)).toBe(mode);
+    }
+    await call(`v.setBoardMode('p2', 'show')`);
+    await settle();
+    expect(await call(`JSON.parse(localStorage.getItem('${key}')).p2.mode`)).toBe('show');
+    await call(`(v.clearSketches('p2'), v.setBoardMode('p2', 'pull'))`);
+    await settle();
+    expect(await boardKeys()).toEqual([]);
+    await call(`v.setBoardMode('p2', 'show')`);
+    await settle();
+    expect(await call(`JSON.parse(localStorage.getItem('${key}'))`)).toEqual({ p2: { panel: 'w', axes: [0, 1], mode: 'show', sketches: [] } });
     await open('pencil.html');
     await call(`v.addSketch('p1', [${square}], { controlPoints: true })`);
     await settle();
@@ -1828,7 +2567,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const key = await call<string>(`Object.keys(localStorage).find((k) => k.startsWith('tycho:boards:'))`);
     expect(key).toMatch(/^tycho:boards:[0-9a-f]{8}:\d+$/);
     expect(await call(`JSON.parse(localStorage.getItem('${key}'))`)).toEqual({
-      p1: { panel: 'v', axes: [0, 1], pencil: false, sketches: [{ closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0] }] },
+      p1: { panel: 'v', axes: [0, 1], mode: 'off', sketches: [{ closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0] }] },
     });
     const good = { closed: true, points: [0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0] };
     const stored: unknown[] = [

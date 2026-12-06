@@ -4,17 +4,43 @@ import type { PanelAreaRenderer, PanelPlane } from './renderer.js';
 import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, LIVE_SAMPLES, samplePoints, SPACING, subsample, thin } from './sketch.js';
 
 /**
- * What a press on a board, i.e. a shown panel with a 2d camera, does. In `off`, the mode of every panel at first, it moves the camera. In
- * `sketch`, it draws a {@link Sketch} or drags a control point. In `pull`, it draws a pull ({@link PullDetail}).
+ * What a press on a board, i.e. a shown panel with a 2d camera, does, and whether its sketches are drawn. In `off`, the mode of every
+ * panel at first, and in `show`, a press moves the camera. In `sketch`, it draws a {@link Sketch} or drags a control point. In `pull`, it
+ * draws a pull ({@link PullDetail}).
  *
- * On a board, the left button and one finger draw, and the wheel, the other buttons, and two fingers move the camera. A second finger, the
- * removal of the viewer, and an error shown in place of the panels cancel a stroke or a pull under way.
+ * In `sketch` and `pull`, the left button and one finger draw, and the wheel, the other buttons, and two fingers move the camera. A second
+ * finger, the removal of the viewer, and an error shown in place of the panels cancel a stroke or a pull under way.
  *
- * Sketches are drawn, with their control polygons, only in `sketch`. There, a press within 12 px of a control point with a mouse, or 22 px
- * with a finger or a pen, drags it, and any other press starts a stroke. The sketch pressed or drawn last is the active sketch, drawn
- * stronger.
+ * Sketches are drawn in `show` and in `sketch`, and are kept but hidden in `off` and `pull`. In `show`, only their curves are drawn. In
+ * `sketch`, they are drawn with their control polygons, a press within 12 px of a control point with a mouse, or 22 px with a finger or a
+ * pen, drags it, and any other press starts a stroke. The sketch pressed or drawn last is the active sketch, drawn stronger.
  */
-export type BoardMode = 'off' | 'sketch' | 'pull';
+export type BoardMode = 'off' | 'show' | 'sketch' | 'pull';
+
+/**
+ * The detail of the event `tycho-board`, fired when the mode of a board changes without a call of `setBoardMode`. The mode is changed by
+ * the pencil and the key E, by a stored board after a reload, by `reset`, and when the board is dropped.
+ */
+export interface BoardDetail {
+  /** The key of the panel in `state.panels`. */
+  panel: string;
+  /** The mode of the board after the change, which is `off` for a dropped board. */
+  mode: BoardMode;
+}
+
+/** The options of a board, given with `setBoardMode`. Each option is kept until it is given again, also across the modes of the board. */
+export interface BoardOptions {
+  /**
+   * True keeps one sketch on the board. A stroke that becomes a sketch, and `addSketch`, then replace the sketches of the board, as one
+   * state of the {@link SketchHistory} and with one event of change `add`. False by default.
+   */
+  single?: boolean;
+  /**
+   * False leaves every stroke open, without the closing rule of {@link SketchJoin} and without its ring. `addSketch` and `setSketch` then
+   * leave their points open as well, unless they are called with `closed: true`. True by default.
+   */
+  closingRule?: boolean;
+}
 
 /**
  * How the ends of a closed sketch were joined. On release, the closing rule decides whether a stroke of on-screen length L is closed.
@@ -37,7 +63,7 @@ export interface SketchJoin {
   radius: number;
 }
 
-/** The options of `addSketch`. */
+/** The options of `addSketch` and `setSketch`. */
 export interface SketchOptions {
   /** True closes the sketch even when the closing rule does not join its ends, and false leaves it open. By default, the rule decides. */
   closed?: boolean;
@@ -93,18 +119,43 @@ export interface SketchDetail {
   /** The key of the panel in `state.panels`. */
   panel: string;
   /**
-   * `add` for a new sketch, `edit` for a dragged or closed one, `remove` for a stroke that does not become a sketch, `undo` for
-   * `undoSketch`, and `clear` for `clearSketches`, `reset`, or a dropped board.
+   * `add` for a new sketch, `edit` for a dragged, closed, or replaced one, `remove` for a stroke that does not become a sketch, `undo` and `redo` for
+   * a state of the {@link SketchHistory} that was brought back, and `clear` for `clearSketches`, `reset`, or a dropped board.
    */
-  change: 'add' | 'edit' | 'remove' | 'clear' | 'undo';
+  change: 'add' | 'edit' | 'remove' | 'clear' | 'undo' | 'redo';
   /** True during a drag, and false on release and after a call. */
   live: boolean;
-  /** The sketch after the change, or the sketch that was removed. It is null with `clear`. */
+  /**
+   * The sketch after the change, or the sketch that was removed. With `undo` and `redo`, it is the active sketch of the state that was
+   * brought back. It is null with `clear`, and with `undo` and `redo` to a state without a sketch.
+   */
   sketch: Sketch | null;
-  /** How the sketch was closed, or null for an open sketch and with `clear`. */
+  /** How the sketch was closed, or null for an open sketch and without a sketch. */
   join: SketchJoin | null;
   /** The largest distance in px between a sample of the stroke and the spline, at the scale of the panel. */
   error: number;
+}
+
+/**
+ * The sketch history of a board, i.e. the states of its sketches to which `undoSketch` goes back and `redoSketch` returns. A state holds
+ * every sketch of the board with its id, and which sketch is active.
+ *
+ * A state is kept after each stroke that became a sketch, after each drag of a control point, and at each call of `markSketchHistory`. A
+ * cancelled stroke or drag keeps none. Any other change by a call, e.g. of `addSketch` or `clearSketches`, becomes part of the present
+ * state. A board holds the 100 states before the present one, and a newly kept state drops the states that `redoSketch` would return to.
+ *
+ * The history is dropped with its board and by `reset`, and is not stored over a reload.
+ */
+export interface SketchHistory {
+  /** How many states `undoSketch` can go back. */
+  undo: number;
+  /** How many states `redoSketch` can return. */
+  redo: number;
+  /**
+   * The name of the present state, a number that no other state of the viewer has, and 0 on a board without a kept state. `undoSketch` and
+   * `redoSketch` bring the name back with its state, hence a page can file its own data for a state under it.
+   */
+  at: number;
 }
 
 /**
@@ -152,7 +203,7 @@ export interface BoardHost {
   shown(pid: string): { declared: string; axes: [number, number] | null } | null;
   inert(): boolean;
   invalidate(): void;
-  emit(type: 'tycho-sketch' | 'tycho-pull', detail: SketchDetail | PullDetail): void;
+  emit(type: 'tycho-sketch' | 'tycho-pull' | 'tycho-board', detail: SketchDetail | PullDetail | BoardDetail): void;
 }
 
 interface Stored {
@@ -165,12 +216,23 @@ interface Stored {
   error: number;
 }
 
+interface State {
+  at: number;
+  sketches: Stored[];
+  active: number | null;
+}
+
 interface PanelBoard {
   declared: string;
   readonly axes: [number, number];
   mode: BoardMode;
   sketches: Stored[];
   active: number | null;
+  present: State;
+  past: State[];
+  future: State[];
+  single: boolean;
+  closingRule: boolean;
 }
 
 interface Held {
@@ -213,7 +275,9 @@ interface Pull extends Held {
 const CONTROL_POINT_REACH_PX = { mouse: 12, coarse: 22 } as const;
 const DRAG_SLACK_PX = 4;
 const SAMPLES_PER_SPAN_ON_CLOSE = 8;
+const SAMPLES_PER_SPAN = 16;
 const ACTIVE_SKETCH_PREFERENCE_PX = 2;
+const HISTORY_STATES = 100;
 
 interface Mapping {
   view: Pick<PanelPlane['view'], 'x0' | 'x1' | 'y0' | 'y1'>;
@@ -251,6 +315,8 @@ export class Board {
   private root: HTMLElement | null = null;
   private gesture: Stroke | Drag | Pull | null = null;
   private nextId = 1;
+  private nextState = 1;
+  private pressed: string | null = null;
   private waiting: (() => void)[] | null = null;
 
   constructor(host: BoardHost) {
@@ -291,6 +357,7 @@ export class Board {
         this.bodies.get(pid)?.classList.remove('board');
         if (this.gesture?.pid === pid) this.cancel();
         if (b.sketches.length > 0) this.sketchEvent(pid, 'clear', false, null, b);
+        if (b.mode !== 'off') this.send('tycho-board', { panel: pid, mode: 'off' });
       }
     });
   }
@@ -306,7 +373,7 @@ export class Board {
     }
   }
 
-  private send(type: 'tycho-sketch' | 'tycho-pull', detail: SketchDetail | PullDetail): void {
+  private send(type: 'tycho-sketch' | 'tycho-pull' | 'tycho-board', detail: SketchDetail | PullDetail | BoardDetail): void {
     if (this.waiting === null) this.host.emit(type, detail);
     else this.waiting.push(() => this.host.emit(type, detail));
   }
@@ -321,7 +388,19 @@ export class Board {
   private board(pid: string): PanelBoard {
     let b = this.boards.get(pid);
     if (b === undefined) {
-      b = { declared: this.host.shown(pid)!.declared, axes: this.axes(pid), mode: 'off', sketches: [], active: null };
+      const present = { at: 0, sketches: [], active: null };
+      const options = { single: false, closingRule: true };
+      b = {
+        declared: this.host.shown(pid)!.declared,
+        axes: this.axes(pid),
+        mode: 'off',
+        sketches: [],
+        active: null,
+        present,
+        past: [],
+        future: [],
+        ...options,
+      };
       this.boards.set(pid, b);
     }
     return b;
@@ -339,7 +418,7 @@ export class Board {
   }
 
   private apply(pid: string, b: PanelBoard): void {
-    const on = b.mode !== 'off' && !this.host.inert();
+    const on = (b.mode === 'sketch' || b.mode === 'pull') && !this.host.inert();
     this.host.renderer()?.setBoard(pid, on);
     this.bodies.get(pid)?.classList.toggle('board', on);
   }
@@ -348,10 +427,14 @@ export class Board {
     return this.host.inert() ? 'off' : (this.boards.get(pid)?.mode ?? 'off');
   }
 
-  setMode(pid: string, mode: BoardMode): void {
+  setMode(pid: string, mode: BoardMode, options: BoardOptions = {}): void {
     this.axes(pid);
-    if (mode !== 'off' && mode !== 'sketch' && mode !== 'pull') throw new RangeError(`a board mode is "off", "sketch", or "pull", and not "${String(mode)}"`);
+    if (!MODES.includes(mode)) throw new RangeError(`a board mode is "off", "show", "sketch", or "pull", and not "${String(mode)}"`);
+    for (const key of OPTIONS) {
+      if (options[key] !== undefined && typeof options[key] !== 'boolean') throw new RangeError(`the option "${key}" of a board is true or false`);
+    }
     const b = this.board(pid);
+    for (const key of OPTIONS) b[key] = options[key] ?? b[key];
     if (b.mode === mode) return;
     this.batch(() => {
       if (this.gesture?.pid === pid) this.cancel();
@@ -359,6 +442,10 @@ export class Board {
       this.apply(pid, b);
     });
     this.host.invalidate();
+  }
+
+  tell(pid: string): void {
+    this.send('tycho-board', { panel: pid, mode: this.mode(pid) });
   }
 
   get sketches(): Record<string, Sketch[]> {
@@ -370,8 +457,7 @@ export class Board {
     return out;
   }
 
-  add(pid: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
-    const axes = this.axes(pid);
+  private fitted(pid: string, axes: [number, number], points: ArrayLike<number>, options: SketchOptions, closingRule: boolean): Omit<Stored, 'id'> {
     const { closed, pixelsPerUnit: given, controlPoints: taken = false } = options;
     const scale = typeof given === 'number' ? [given, given] : given;
     if (!taken && scale !== undefined && !(Array.isArray(scale) && scale.length === 2 && scale.every((k) => Number.isFinite(k) && k > 0))) {
@@ -387,32 +473,63 @@ export class Board {
       pairs[2 * i] = points[3 * i + axes[0]]!;
       pairs[2 * i + 1] = points[3 * i + axes[1]]!;
     }
-    let s: Stored;
-    if (taken) {
-      s = { id: this.nextId++, closed: closed === true, join: closed === true ? { how: 'forced', gap: 0, radius: 0 } : null, ...EMPTY, points: pairs };
-    } else {
-      const p = scale === undefined ? this.scale(pid) : atScale(scale[0]!, scale[1]!);
-      const px = thin(pixels(p, pairs));
-      const rule = closed === false ? null : closure(px);
-      const join = rule !== null ? { how: rule.how, gap: rule.gap, radius: rule.radius } : closed === true ? { how: 'forced' as const, ...ends(px) } : null;
-      s = { id: this.nextId++, closed: join !== null, join, ...EMPTY };
-      refit(s, p, rule?.samples ?? px);
-      if (!Number.isFinite(s.error) || !s.points.every((v) => Number.isFinite(v))) {
-        throw new RangeError('the fit of a sketch at this scale does not give control points in finite numbers');
-      }
+    if (taken) return { closed: closed === true, join: closed === true ? { how: 'forced', gap: 0, radius: 0 } : null, ...EMPTY, points: pairs };
+    const p = scale === undefined ? this.scale(pid) : atScale(scale[0]!, scale[1]!);
+    const px = thin(pixels(p, pairs));
+    const rule = closed === false || (closed === undefined && !closingRule) ? null : closure(px);
+    const join = rule !== null ? { how: rule.how, gap: rule.gap, radius: rule.radius } : closed === true ? { how: 'forced' as const, ...ends(px) } : null;
+    const s = { id: 0, closed: join !== null, join, ...EMPTY };
+    refit(s, p, rule?.samples ?? px);
+    if (!Number.isFinite(s.error) || !s.points.every((v) => Number.isFinite(v))) {
+      throw new RangeError('the fit of a sketch at this scale does not give control points in finite numbers');
     }
+    return s;
+  }
+
+  private sketch(pid: string, id: number): { b: PanelBoard; index: number; s: Stored } {
+    const b = this.boards.get(pid);
+    const index = b?.sketches.findIndex((x) => x.id === id) ?? -1;
+    if (b === undefined || index < 0) throw new RangeError(`the panel "${pid}" does not have a sketch ${id}`);
+    return { b, index, s: b.sketches[index]! };
+  }
+
+  add(pid: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
+    const axes = this.axes(pid);
+    const s: Stored = { ...this.fitted(pid, axes, points, options, this.boards.get(pid)?.closingRule ?? true), id: this.nextId++ };
     const b = this.board(pid);
-    b.sketches.push(s);
-    b.active = s.id;
+    this.batch(() => {
+      if (b.single) this.cancelDrag(pid);
+      b.sketches = b.single ? [s] : [...b.sketches, s];
+      b.active = s.id;
+      this.sketchEvent(pid, 'add', false, s);
+    });
     this.host.invalidate();
-    this.sketchEvent(pid, 'add', false, s);
     return publish(axes, s);
+  }
+
+  set(pid: string, id: number, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
+    const axes = this.axes(pid);
+    const { b, index } = this.sketch(pid, id);
+    const s: Stored = { ...this.fitted(pid, axes, points, options, b.closingRule), id };
+    this.batch(() => {
+      this.cancelDrag(pid);
+      b.sketches[index] = s;
+      this.sketchEvent(pid, 'edit', false, s);
+    });
+    this.host.invalidate();
+    return publish(axes, s);
+  }
+
+  sampleOf(pid: string, id: number, perSpan = SAMPLES_PER_SPAN): Float64Array {
+    const axes = this.axes(pid);
+    const { s } = this.sketch(pid, id);
+    if (!Number.isInteger(perSpan) || perSpan < 1) throw new RangeError('the samples per span of a sketch are a positive whole number');
+    return lifted(axes, samplePoints(s.points, s.closed, perSpan));
   }
 
   close(pid: string, id: number): Sketch {
     const axes = this.axes(pid);
-    const s = this.boards.get(pid)?.sketches.find((x) => x.id === id);
-    if (s === undefined) throw new RangeError(`the panel "${pid}" does not have a sketch ${id}`);
+    const { s } = this.sketch(pid, id);
     if (s.closed) return publish(axes, s);
     const p = this.scale(pid);
     this.batch(() => {
@@ -427,16 +544,61 @@ export class Board {
     return publish(axes, s);
   }
 
-  undo(pid: string): void {
+  history(pid: string): SketchHistory {
     this.axes(pid);
     const b = this.boards.get(pid);
-    if (b === undefined || b.sketches.length === 0) return;
+    return { undo: b?.past.length ?? 0, redo: b?.future.length ?? 0, at: b?.present.at ?? 0 };
+  }
+
+  mark(pid: string): number {
+    this.axes(pid);
+    const b = this.board(pid);
+    this.keepState(b);
+    return b.present.at;
+  }
+
+  forget(pid: string): void {
+    this.axes(pid);
+    const b = this.boards.get(pid);
+    if (b === undefined) return;
+    b.past = [];
+    b.future = [];
+    b.present = stateOf(b, 0);
+  }
+
+  undo(pid: string): void {
+    this.bringBack(pid, 'undo');
+  }
+
+  redo(pid: string): void {
+    this.bringBack(pid, 'redo');
+  }
+
+  edited(): string | null {
+    if (this.pressed !== null && this.mode(this.pressed) === 'sketch') return this.pressed;
+    return this.host.panels().find((pid) => this.mode(pid) === 'sketch') ?? null;
+  }
+
+  private keepState(b: PanelBoard): void {
+    b.past.push(b.present);
+    if (b.past.length > HISTORY_STATES) b.past.shift();
+    b.future = [];
+    b.present = stateOf(b, this.nextState++);
+  }
+
+  private bringBack(pid: string, change: 'undo' | 'redo'): void {
+    this.axes(pid);
+    const b = this.boards.get(pid);
+    if (b === undefined) return;
+    const [from, to] = change === 'undo' ? [b.past, b.future] : [b.future, b.past];
+    if (from.length === 0) return;
     this.batch(() => {
-      this.cancelDrag(pid);
-      const active = b.sketches.findIndex((x) => x.id === b.active);
-      const [s] = b.sketches.splice(active < 0 ? b.sketches.length - 1 : active, 1);
-      b.active = b.sketches[b.sketches.length - 1]?.id ?? null;
-      this.sketchEvent(pid, 'undo', false, s!);
+      if (this.gesture?.pid === pid && this.gesture.kind !== 'pull') this.cancel();
+      to.push(stateOf(b, b.present.at));
+      b.present = from.pop()!;
+      b.sketches = b.present.sketches.map(copyOf);
+      b.active = b.present.active;
+      this.sketchEvent(pid, change, false, b.sketches.find((s) => s.id === b.active) ?? null);
     });
     this.host.invalidate();
   }
@@ -489,7 +651,7 @@ export class Board {
     const body = (ev.target as Element | null)?.closest?.('.pbody') ?? null;
     const pid = (body?.parentElement as HTMLElement | null | undefined)?.dataset.id;
     const b = pid === undefined ? undefined : this.boards.get(pid);
-    if (pid === undefined || b === undefined || b.mode === 'off') return;
+    if (pid === undefined || b === undefined || b.mode === 'off' || b.mode === 'show') return;
     const p = this.host.renderer()?.plane(pid) ?? null;
     if (p === null) return;
     const [x, y] = this.where(ev);
@@ -523,6 +685,8 @@ export class Board {
         hit = { sketch: s, index: i / 2, px: px[i]!, py: px[i + 1]! };
       }
     }
+    this.pressed = pid;
+    b.present = stateOf(b, b.present.at);
     if (hit !== null) {
       b.active = hit.sketch.id;
       this.gesture = {
@@ -591,6 +755,7 @@ export class Board {
     if (g.kind === 'drag') {
       if (!g.moved) return;
       this.place(g, p);
+      this.keepState(g.board);
       this.sketchEvent(g.pid, 'edit', false, g.sketch, g.board);
       return;
     }
@@ -600,12 +765,13 @@ export class Board {
     }
     const s = g.sketch;
     const px = pixels(p, g.samples);
-    const rule = closure(px);
+    const rule = g.board.closingRule ? closure(px) : null;
     s.closed = rule !== null;
     s.join = rule === null ? null : { how: rule.how, gap: rule.gap, radius: rule.radius };
     refit(s, p, rule?.samples ?? px);
-    g.board.sketches.push(s);
+    g.board.sketches = g.board.single ? [s] : [...g.board.sketches, s];
     g.board.active = s.id;
+    this.keepState(g.board);
     this.sketchEvent(g.pid, 'add', false, s, g.board);
   }
 
@@ -624,7 +790,7 @@ export class Board {
       const px = pixels(p, g.samples);
       refit(g.sketch, p, px, g.sketch.points.length / 2);
       g.sketch.stroke = g.samples;
-      g.ring = closure(subsample(px, LIVE_SAMPLES)) === null ? null : ends(px).radius;
+      g.ring = !g.board.closingRule || closure(subsample(px, LIVE_SAMPLES)) === null ? null : ends(px).radius;
       this.sketchEvent(g.pid, 'add', true, g.sketch, g.board);
     }
   }
@@ -721,11 +887,12 @@ export class Board {
       g.clip();
       g.lineJoin = 'round';
       g.lineCap = 'round';
-      if (b.mode === 'sketch') {
+      if (b.mode === 'sketch' || b.mode === 'show') {
         const drawn = gesture?.kind === 'stroke' ? gesture : null;
         const active = drawn === null ? b.active : drawn.sketch.id;
-        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, mixHex(color, theme.background, 0.3), false, theme, muted);
-        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, color, true, theme, muted);
+        const bare = b.mode === 'show';
+        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, mixHex(color, theme.background, 0.3), false, bare, theme, muted);
+        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, color, true, bare, theme, muted);
         if (drawn !== null && drawn.ring !== null) {
           const [x, y] = pixels(p, drawn.samples.slice(0, 2));
           g.beginPath();
@@ -764,6 +931,11 @@ export class Board {
 }
 
 const EMPTY = { points: new Float64Array(0), stroke: new Float64Array(0), params: new Float64Array(0), error: 0 };
+const MODES: readonly unknown[] = ['off', 'show', 'sketch', 'pull'];
+const OPTIONS = ['single', 'closingRule'] as const;
+
+const copyOf = (s: Stored): Stored => ({ ...s, points: s.points.slice() });
+const stateOf = (b: PanelBoard, at: number): State => ({ at, sketches: b.sketches.map(copyOf), active: b.active });
 
 function refit(s: Stored, p: Mapping, px: ArrayLike<number>, from?: number): void {
   const fit = fitStroke(px, s.closed, from);
@@ -773,30 +945,37 @@ function refit(s: Stored, p: Mapping, px: ArrayLike<number>, from?: number): voi
   s.error = fit.error;
 }
 
-function publish(axes: [number, number], s: Stored): Sketch {
-  const n = s.points.length / 2;
-  const controlPoints = new Float64Array(3 * n);
+function lifted(axes: [number, number], pairs: ArrayLike<number>): Float64Array {
+  const n = pairs.length / 2;
+  const out = new Float64Array(3 * n);
   for (let i = 0; i < n; i++) {
-    controlPoints[3 * i + axes[0]] = s.points[2 * i]!;
-    controlPoints[3 * i + axes[1]] = s.points[2 * i + 1]!;
+    out[3 * i + axes[0]] = pairs[2 * i]!;
+    out[3 * i + axes[1]] = pairs[2 * i + 1]!;
   }
-  return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints, knots: n > DEGREE ? knots(n, s.closed) : new Float64Array(0) };
+  return out;
 }
 
-function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, color: string, active: boolean, theme: Theme, muted: string): void {
+function publish(axes: [number, number], s: Stored): Sketch {
+  const n = s.points.length / 2;
+  return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints: lifted(axes, s.points), knots: n > DEGREE ? knots(n, s.closed) : new Float64Array(0) };
+}
+
+function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, color: string, active: boolean, bare: boolean, theme: Theme, muted: string): void {
   const px = pixels(p, s.points);
   if (px.length < 2 * (DEGREE + 1)) return;
   const b = beziers(px, s.closed);
   const width = active ? 2.75 : 2;
-  g.beginPath();
-  g.moveTo(px[0]!, px[1]!);
-  for (let i = 2; i < px.length; i += 2) g.lineTo(px[i]!, px[i + 1]!);
-  if (s.closed) g.closePath();
-  g.setLineDash([3, 4]);
-  g.strokeStyle = muted;
-  g.lineWidth = 1;
-  g.stroke();
-  g.setLineDash([]);
+  if (!bare) {
+    g.beginPath();
+    g.moveTo(px[0]!, px[1]!);
+    for (let i = 2; i < px.length; i += 2) g.lineTo(px[i]!, px[i + 1]!);
+    if (s.closed) g.closePath();
+    g.setLineDash([3, 4]);
+    g.strokeStyle = muted;
+    g.lineWidth = 1;
+    g.stroke();
+    g.setLineDash([]);
+  }
   g.beginPath();
   g.moveTo(b[0]!, b[1]!);
   for (let i = 2; i < b.length; i += 6) g.bezierCurveTo(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!, b[i + 5]!);
@@ -807,6 +986,7 @@ function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, colo
   g.strokeStyle = color;
   g.lineWidth = width;
   g.stroke();
+  if (bare) return;
   for (let i = 0; i < px.length; i += 2) {
     g.beginPath();
     g.arc(px[i]!, px[i + 1]!, active ? 5.5 : 4, 0, 2 * Math.PI);

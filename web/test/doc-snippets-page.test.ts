@@ -56,6 +56,7 @@ const integrate = (c) => ellipse(200, c);
 const dragged = ellipse(2000, 2)['orbit/positions'].data;
 const nearestMarker = (point) => point;
 const propagate = () => {};
+const corrected = (points) => ({ points });
 let sceneText, dataBytes;
 window.ready = (async () => {
   sceneText = await fetch('scene.tys').then((r) => r.text());
@@ -67,7 +68,7 @@ window.ready = (async () => {
 const JS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
 tycho-viewer { display: block; width: 640px; height: 480px; }
 </style><script src="tycho.js"></script></head><body>
-<tycho-viewer theme="dark"></tycho-viewer><span id="rate"></span><button id="next">Next</button>
+<tycho-viewer theme="dark"></tycho-viewer><span id="rate"></span><button id="next">Next</button><button id="undo">Undo</button><button id="correct">Correct</button>
 <script>${FIXTURE}</script>
 </body></html>`;
 

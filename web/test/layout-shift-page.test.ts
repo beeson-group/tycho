@@ -256,6 +256,14 @@ const CHANGES: Change[] = [
     setup: `${frame(5)} ${q('.pheader .pencil')}.click();`,
     act: `${q('.pheader .pencil')}.click();`,
   },
+  { name: 'press the pencil of a panel with the key E', when: visible('.pheader .pencil'), setup: frame(5), act: key('e') },
+  { name: 'release the pencil of a panel with the key E', when: visible('.pheader .pencil'), setup: `${frame(5)} ${key('e')}`, act: key('e') },
+  {
+    name: 'show the sketches of a panel from the page',
+    when: visible('.pheader .pencil'),
+    setup: frame(5),
+    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show');`,
+  },
   {
     name: 'press the pencil of a panel from the page',
     when: visible('.pheader .pencil'),

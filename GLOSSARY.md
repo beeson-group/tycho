@@ -310,7 +310,7 @@ Where a readout is shown, either in a panel or in the caption.
 
 ## Pencil
 
-The button in the header of a panel with which the person at the page enters and leaves the mode `sketch` of the board of this panel. It is shown on the panels of the declared panel that the attribute `board` of the viewer holds.
+The button in the header of a panel with which the person at the page switches the board of this panel between the mode `sketch`, in which sketches are drawn and edited, and the mode `show`, in which they are shown without their control points. It is shown on the panels of the declared panel that the attribute `board` of the viewer holds.
 
 Avoid "pen", which is a kind of pointer, and "draw button".
 
@@ -394,6 +394,12 @@ The JSON file `scene.tys`, in which what is drawn from the arrays of the data co
 
 A member that the person at the catalog page has ticked in the table. The selected members are drawn together with the current member, and their initial conditions are written to one CSV file.
 
+## Selection box
+
+The box around the selected control points of a sketch, with which the person at the page moves, rotates, and scales them together. A press inside the box moves the points, a press on a corner scales them, and a press in the rotation zone, i.e. outside the box and near a corner, rotates them.
+
+Avoid "frame", which is a reference frame, and "bounding box".
+
 ## Send
 
 The button of the catalog tool whose menu opens the current member in a DyLAN-licensed tool, as `#tyo=` in the link of the tool.
@@ -409,6 +415,12 @@ Avoid "page of an object".
 A curve that the person at the page draws on a board, kept as a cubic B-spline that the viewer fits to the stroke, i.e. to the path of the pointer from its press to its release.
 
 Avoid "drawing", "path", and "curve" for the fitted spline with its control points.
+
+## Sketch history
+
+The states of the sketches of a board to which the person at the page goes back and from which they return, each kept after a stroke, after a drag of a control point, or by a call of the page. Each state has a number as its name, under which a page files its own data for it.
+
+Avoid "undo stack" and "step" for a state.
 
 ## Slider
 

@@ -404,20 +404,22 @@ function drawing(heard: (detail: SketchDetail) => void = () => undefined) {
     offsetWidth: 1000,
     setPointerCapture: () => undefined,
   } as unknown as HTMLElement);
-  const pointer = (type: 'down' | 'move' | 'up' | 'cancel', [x, y]: [number, number], pid = 'flat'): void =>
+  const pointer = (type: 'down' | 'move' | 'up' | 'cancel', [x, y]: [number, number], pid = 'flat', more: Partial<PointerEvent> = {}): void =>
     handlers.get(`pointer${type}`)!({
       pointerId: 1,
       pointerType: 'mouse',
       isPrimary: true,
       button: 0,
+      shiftKey: false,
       clientX: drawnPlane.rect.x + ((x - drawnPlane.view.x0) / (drawnPlane.view.x1 - drawnPlane.view.x0)) * drawnPlane.rect.w,
       clientY: drawnPlane.rect.y + ((drawnPlane.view.y1 - y) / (drawnPlane.view.y1 - drawnPlane.view.y0)) * drawnPlane.rect.h,
       target: { closest: () => ({ parentElement: { dataset: { id: pid } } }) },
+      ...more,
     } as unknown as PointerEvent);
-  const stroke = (path: [number, number][], end: 'up' | 'cancel' = 'up', pid = 'flat'): void => {
-    pointer('down', path[0]!, pid);
-    for (const at of path.slice(1)) pointer('move', at, pid);
-    pointer(end, path[path.length - 1]!, pid);
+  const stroke = (path: [number, number][], end: 'up' | 'cancel' = 'up', pid = 'flat', more: Partial<PointerEvent> = {}): void => {
+    pointer('down', path[0]!, pid, more);
+    for (const at of path.slice(1)) pointer('move', at, pid, more);
+    pointer(end, path[path.length - 1]!, pid, more);
   };
   const pointOf = (index: number, pid = 'flat'): [number, number] => {
     const s = board.sketches[pid]![index]!;
@@ -796,6 +798,231 @@ describe('the options of a board, and the calls that replace and sample a sketch
   });
 });
 
+describe('the selection of control points on a board', () => {
+  const SHIFT = { shiftKey: true };
+  const row = (y: number, count = 5): number[] => Array.from({ length: count }, (_, i) => [-1 + (2 * i) / (count - 1), y, 0]).flat();
+  const at = (x: number, y: number, dx = 0, dy = 0): [number, number][] =>
+    Array.from({ length: 6 }, (_, i): [number, number] => [x + (dx * i) / 5, y + (dy * i) / 5]);
+  const click = (x: number, y: number): [number, number][] => [[x, y]];
+
+  function two() {
+    const made = drawing();
+    const upper = made.board.add('flat', row(0.5), { controlPoints: true });
+    const lower = made.board.add('flat', row(-0.5), { controlPoints: true });
+    made.events.length = 0;
+    return { ...made, upper, lower, history: made.board.history('flat') };
+  }
+
+  it('adds a control point to the selection with Shift and a click, and removes it with a second one', () => {
+    const { board, stroke, upper, lower, events, history } = two();
+    expect(board.selection('flat')).toBeNull();
+    stroke(click(-0.5, 0.5), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1] });
+    stroke(click(0.5, 0.52), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1, 3] });
+    stroke(click(-0.5, 0.5), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [3] });
+    stroke(click(0, -0.5), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: lower.id, points: [2] });
+    stroke(click(0, -0.5), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toBeNull();
+    expect(events).toEqual([]);
+    expect(board.history('flat')).toEqual(history);
+    expect(board.sketches.flat).toEqual([upper, lower]);
+  });
+
+  it('selects the control points of one sketch inside a rectangle that is dragged with Shift from empty space', () => {
+    const { board, stroke, upper, lower, events, history } = two();
+    stroke(at(-0.7, 0.8, 0.9, -0.6), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1, 2] });
+    stroke(at(0.3, 0.8, 0.9, -0.6), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1, 2, 3, 4] });
+    stroke(at(-1.2, 0.8, 0.9, -1.6), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [0, 1, 2, 3, 4] });
+    stroke(click(1, -0.5));
+    expect(board.selection('flat')).toBeNull();
+    stroke(at(-1.2, 0.8, 0.9, -1.6), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: lower.id, points: [0, 1] });
+    stroke(at(-1.2, 0.8, 0.9, -1.6), 'cancel', 'flat', SHIFT);
+    stroke(at(1.3, 0.1, 0.3, 0.1), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: lower.id, points: [0, 1] });
+    board.clear('flat');
+    const few = board.add('flat', row(0.5, 4), { controlPoints: true });
+    const many = board.add('flat', row(0.4, 8), { controlPoints: true });
+    board.add('flat', row(-0.8, 4), { controlPoints: true });
+    stroke(at(-1.2, 0.8, 2.4, -0.6), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: many.id, points: [0, 1, 2, 3, 4, 5, 6, 7] });
+    expect(few.id).not.toBe(many.id);
+    expect(events.filter((e) => e.change !== 'clear' && e.change !== 'add' && e.change !== 'remove')).toEqual([]);
+    expect(board.history('flat')).toEqual(history);
+  });
+
+  it('moves every selected point with a drag of one of them, as one state of the history, and leaves the other points to the last bit', () => {
+    const { board, stroke, upper, lower, events, history } = two();
+    stroke(at(-0.7, 0.8, 0.9, -0.6), 'up', 'flat', SHIFT);
+    stroke(at(0, 0.5, 0.25, -0.2));
+    const [moved, other] = board.sketches.flat!;
+    const expected = [...upper.controlPoints];
+    for (const i of [1, 2]) {
+      expected[3 * i] += 0.25;
+      expected[3 * i + 1] -= 0.2;
+    }
+    expect([...moved!.controlPoints].map((v, i) => Math.abs(v - expected[i]!) < 1e-12)).toEqual(expected.map(() => true));
+    for (const i of [0, 3, 4]) expect([...moved!.controlPoints.slice(3 * i, 3 * i + 3)]).toEqual([...upper.controlPoints.slice(3 * i, 3 * i + 3)]);
+    expect(other).toEqual(lower);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1, 2] });
+    expect(board.history('flat')).toMatchObject({ undo: history.undo + 1, redo: 0 });
+    expect(events.map((e) => [e.change, e.live, e.sketch!.id])).toEqual([['edit', false, upper.id]]);
+    board.undo('flat');
+    expect(board.sketches.flat).toEqual([upper, lower]);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1, 2] });
+  });
+
+  it('moves a point alone that is not selected, and empties the selection at this press and at a press on empty space', () => {
+    const { board, stroke, upper, events } = two();
+    stroke(at(-0.7, 0.8, 0.9, -0.6), 'up', 'flat', SHIFT);
+    stroke(at(1, 0.5, 0.1, 0.1));
+    expect(board.selection('flat')).toBeNull();
+    const moved = board.sketches.flat![0]!;
+    expect(moved.controlPoints[12]).toBeCloseTo(1.1, 12);
+    expect([...moved.controlPoints.slice(0, 12)]).toEqual([...upper.controlPoints.slice(0, 12)]);
+    stroke(at(-0.7, 0.8, 0.9, -0.6), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).not.toBeNull();
+    stroke(click(0, 0), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).not.toBeNull();
+    events.length = 0;
+    stroke(click(0, 0));
+    expect(board.selection('flat')).toBeNull();
+    expect(events.map((e) => e.change)).toEqual(['remove']);
+    expect(board.sketches.flat).toHaveLength(2);
+  });
+
+  it('reads a press as one with Shift while Select is pressed, hence without a keyboard', () => {
+    const { board, stroke, upper, history } = two();
+    const touch = { pointerType: 'touch' };
+    expect(board.selecting('flat')).toBe(false);
+    board.setSelecting('flat', true);
+    expect(board.selecting('flat')).toBe(true);
+    stroke(click(-0.5, 0.56), 'up', 'flat', touch);
+    stroke(click(0.02, 0.5), 'up', 'flat', touch);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1, 2] });
+    stroke(at(0.3, 0.8, 0.9, -0.6), 'up', 'flat', touch);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1, 2, 3, 4] });
+    expect(board.sketches.flat).toHaveLength(2);
+    stroke(at(0, 0.5, 0, -0.2), 'up', 'flat', touch);
+    expect(board.sketches.flat![0]!.controlPoints[7]).toBeCloseTo(0.3, 12);
+    expect(board.history('flat')).toMatchObject({ undo: history.undo + 1 });
+    stroke(click(0, -0.1), 'up', 'flat', touch);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1, 2, 3, 4] });
+    board.setSelecting('flat', false);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1, 2, 3, 4] });
+    stroke(click(0, -0.1), 'up', 'flat', touch);
+    expect(board.selection('flat')).toBeNull();
+    stroke(at(0.3, 0, 0.9, -0.2), 'up', 'flat', touch);
+    expect(board.sketches.flat).toHaveLength(3);
+  });
+
+  it('releases Select and empties the selection when the board leaves the mode sketch, and does not press Select in another mode', () => {
+    const { board, stroke } = two();
+    board.setSelecting('flat', true);
+    stroke(click(-0.5, 0.5));
+    expect(board.selection('flat')).not.toBeNull();
+    board.setMode('flat', 'show');
+    expect([board.selecting('flat'), board.selection('flat')]).toEqual([false, null]);
+    board.setSelecting('flat', true);
+    expect(board.selecting('flat')).toBe(false);
+    board.setMode('flat', 'sketch');
+    expect([board.selecting('flat'), board.selection('flat')]).toEqual([false, null]);
+    expect(board.selecting('side')).toBe(false);
+    expect(() => board.selecting('nowhere')).toThrow(RangeError);
+    expect(() => board.setSelecting('solid', true)).toThrow(/3d camera/);
+    expect(() => board.selection('nowhere')).toThrow(RangeError);
+  });
+
+  it('selects every control point of a curve at a double press on it, with a mouse and with a finger, and not at two presses far apart', () => {
+    const { board, pointer, stroke, lower, upper } = two();
+    const curve = board.sampleOf('flat', lower.id, 4);
+    const on: [number, number] = [curve[3 * 3]!, curve[3 * 3 + 1]!];
+    const press = (where: [number, number], timeStamp: number, more: Partial<PointerEvent> = {}): void => {
+      pointer('down', where, 'flat', { timeStamp, ...more });
+      pointer('up', where, 'flat', { timeStamp: timeStamp + 40, ...more });
+    };
+    press(on, 1000);
+    expect(board.selection('flat')).toBeNull();
+    press(on, 1900);
+    expect(board.selection('flat')).toBeNull();
+    press([on[0] + 0.01, on[1]], 2100);
+    expect(board.selection('flat')).toEqual({ id: lower.id, points: [0, 1, 2, 3, 4] });
+    expect(board.sketches.flat).toHaveLength(2);
+    stroke(click(0, 0));
+    press(on, 5000);
+    press([on[0] + 0.3, on[1]], 5100);
+    expect(board.selection('flat')).toBeNull();
+    press([0, 0.05], 7000);
+    press([0, 0.05], 7100);
+    expect(board.selection('flat')).toBeNull();
+    const touch = { pointerType: 'touch' };
+    const above = board.sampleOf('flat', upper.id, 4);
+    press([above[3 * 5]!, above[3 * 5 + 1]! + 0.08], 9000, touch);
+    press([above[3 * 5]! + 0.05, above[3 * 5 + 1]!], 9250, touch);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [0, 1, 2, 3, 4] });
+    press(on, 12000, touch);
+    press(on, 12100);
+    expect(board.selection('flat')).toBeNull();
+    expect(board.sketches.flat).toHaveLength(2);
+  });
+
+  it('puts each moved point back when a second finger is pressed or the browser cancels the pointer, and keeps no state and the selection', () => {
+    const { board, pointer, upper, lower, events, history } = two();
+    const touch = { pointerType: 'touch' };
+    board.setSelecting('flat', true);
+    pointer('down', [-0.5, 0.5], 'flat', touch);
+    pointer('up', [-0.5, 0.5], 'flat', touch);
+    pointer('down', [0, 0.5], 'flat', touch);
+    pointer('up', [0, 0.5], 'flat', touch);
+    for (const end of ['finger', 'cancel'] as const) {
+      pointer('down', [0, 0.5], 'flat', touch);
+      for (const [x, y] of at(0, 0.5, 0.3, 0.2).slice(1)) pointer('move', [x, y], 'flat', touch);
+      board.flush();
+      expect(board.sketches.flat![0]!.controlPoints[3]).toBeCloseTo(-0.2, 12);
+      if (end === 'finger') pointer('down', [0.8, 0], 'flat', { ...touch, pointerId: 2, isPrimary: false });
+      else pointer('cancel', [0.3, 0.7], 'flat', touch);
+      pointer('move', [0.6, 0.9], 'flat', touch);
+      pointer('up', [0.6, 0.9], 'flat', touch);
+      expect(board.sketches.flat, end).toEqual([upper, lower]);
+      expect(board.selection('flat'), end).toEqual({ id: upper.id, points: [1, 2] });
+      expect(board.history('flat'), end).toEqual(history);
+    }
+    expect(events.map((e) => [e.change, e.live])).toEqual([
+      ['edit', true],
+      ['edit', false],
+      ['edit', true],
+      ['edit', false],
+    ]);
+    pointer('down', [-1.2, 0.8], 'flat', touch);
+    for (const [x, y] of at(-1.2, 0.8, 2.4, -0.6).slice(1)) pointer('move', [x, y], 'flat', touch);
+    pointer('down', [0.8, 0], 'flat', { ...touch, pointerId: 2, isPrimary: false });
+    pointer('up', [1.2, 0.2], 'flat', touch);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [1, 2] });
+  });
+
+  it('keeps the selection of a sketch while the sketch has its points, and drops it with the sketch or its points', () => {
+    const { board, stroke, upper, lower } = two();
+    stroke(at(-1.2, 0.8, 2.4, -0.6), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [0, 1, 2, 3, 4] });
+    board.add('flat', row(0, 4), { controlPoints: true });
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [0, 1, 2, 3, 4] });
+    board.set('flat', lower.id, row(-0.6, 4), { controlPoints: true });
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [0, 1, 2, 3, 4] });
+    board.set('flat', upper.id, row(0.6, 4), { controlPoints: true });
+    expect(board.selection('flat')).toBeNull();
+    stroke(at(-1.2, 0.8, 2.4, -0.3), 'up', 'flat', SHIFT);
+    expect(board.selection('flat')).toEqual({ id: upper.id, points: [0, 1, 2, 3] });
+    board.clear('flat');
+    expect(board.selection('flat')).toBeNull();
+  });
+});
+
 describe.skipIf(chromePath === null)('the board in Chrome', () => {
   let chrome: Chrome;
   let dir: string;
@@ -838,6 +1065,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     page('color.html', 'style="--tycho-sketch: #0af"', () => undefined);
     page('pencil.html', 'board="v"', () => undefined);
     page('pencil-kiosk.html', 'board="v" kiosk', () => undefined);
+    page('pencil-kiosk-panels.html', 'board="v" kiosk="panels"', () => undefined);
     page('pencil-minimal.html', 'board="v" minimal', () => undefined);
     page('pencil-3d.html', 'board="v"', (scene) => (scene.panels.v!.camera = { kind: '3d' }));
     page('pencil-two.html', 'board="w"', (scene) => {
@@ -920,7 +1148,13 @@ ${head}</script><script src="tycho.js"></script></head><body>
     p.y1 - ((y - p.top) / p.height) * (p.y1 - p.y0),
   ];
 
-  const mouse = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', [x, y]: [number, number], pressed = true, clickCount = 1): Promise<unknown> =>
+  const mouse = (
+    type: 'mousePressed' | 'mouseMoved' | 'mouseReleased',
+    [x, y]: [number, number],
+    pressed = true,
+    clickCount = 1,
+    modifiers = 0,
+  ): Promise<unknown> =>
     chrome.send('Input.dispatchMouseEvent', {
       type,
       x,
@@ -928,14 +1162,15 @@ ${head}</script><script src="tycho.js"></script></head><body>
       button: pressed || type !== 'mouseMoved' ? 'left' : 'none',
       buttons: pressed && type !== 'mouseReleased' ? 1 : 0,
       clickCount,
+      modifiers,
     });
-  async function drag(path: [number, number][], every = 6): Promise<void> {
-    await mouse('mousePressed', path[0]!);
+  async function drag(path: [number, number][], every = 6, modifiers = 0): Promise<void> {
+    await mouse('mousePressed', path[0]!, true, 1, modifiers);
     for (let i = 1; i < path.length; i++) {
-      await mouse('mouseMoved', path[i]!);
+      await mouse('mouseMoved', path[i]!, true, 1, modifiers);
       if (i % every === 0) await frames(1);
     }
-    await mouse('mouseReleased', path[path.length - 1]!);
+    await mouse('mouseReleased', path[path.length - 1]!, true, 1, modifiers);
     await frames();
   }
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: [number, number][]): Promise<unknown> =>
@@ -2036,9 +2271,9 @@ ${head}</script><script src="tycho.js"></script></head><body>
   const boarded = (panel = 'p1'): Promise<boolean> => call(`v.shadowRoot.querySelector('.panel[data-id="${panel}"] .pbody').classList.contains('board')`);
   const middle = (element: string): Promise<[number, number]> =>
     call(`((r) => [r.left + r.width / 2, r.top + r.height / 2])(${element}.getBoundingClientRect())`);
-  async function click(at: [number, number]): Promise<void> {
-    await mouse('mousePressed', at);
-    await mouse('mouseReleased', at);
+  async function click(at: [number, number], modifiers = 0): Promise<void> {
+    await mouse('mousePressed', at, true, 1, modifiers);
+    await mouse('mouseReleased', at, true, 1, modifiers);
     await frames();
   }
   const kept = async (panel = 'p1'): Promise<Omit<PlainSketch, 'id'>[]> =>
@@ -2062,7 +2297,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await call(`((b) => [b.getAttribute('aria-label'), b.title, b.nextElementSibling.getAttribute('aria-label')])(${pencil('p2')})`)).toEqual([
       'Sketch',
       'Sketch: draw on this panel',
-      'Reset view',
+      'Select',
     ]);
     const p = await view('p2');
     const [cx, cy] = center(p);
@@ -2143,6 +2378,202 @@ ${head}</script><script src="tycho.js"></script></head><body>
 
   const history = (panel = 'p1'): Promise<{ undo: number; redo: number; at: number }> => call(`v.sketchHistory('${panel}')`);
   const changes = async (): Promise<[string, string][]> => (await events<SketchEvent>()).filter((e) => !e.live).map((e) => [e.panel, e.change]);
+
+  const select = (panel = 'p1'): string => `v.shadowRoot.querySelector('.panel[data-id="${panel}"] .select')`;
+  const selecting = (panel = 'p1'): Promise<[boolean, string | null]> => call(`((b) => [b.disabled, b.getAttribute('aria-pressed')])(${select(panel)})`);
+  const selection = (panel = 'p1'): Promise<{ id: number; points: number[] } | null> => call(`v.board.selection('${panel}')`);
+  const pointsOf = (p: PanelView, s: { controlPoints: number[] }): [number, number][] =>
+    Array.from({ length: s.controlPoints.length / 3 }, (_, i) => onPage(p, s.controlPoints[3 * i]!, s.controlPoints[3 * i + 1]!));
+  async function rows(p: PanelView, step: number): Promise<{ upper: PlainSketch; lower: PlainSketch; at: (row: -1 | 1, i: number) => [number, number] }> {
+    const [cx, cy] = center(p);
+    const at = (row: -1 | 1, i: number): [number, number] => [cx + step * (i - 2), cy + row * step];
+    const row = (r: -1 | 1): string => JSON.stringify(Array.from({ length: 5 }, (_, i) => [...onPlane(p, ...at(r, i)), 0]).flat());
+    const upper = await call<PlainSketch>(`v.addSketch('p1', ${row(-1)}, { controlPoints: true })`);
+    const lower = await call<PlainSketch>(`v.addSketch('p1', ${row(1)}, { controlPoints: true })`);
+    await frames();
+    await events();
+    return { upper, lower, at };
+  }
+  const straight = ([x0, y0]: [number, number], [x1, y1]: [number, number], count = 12): [number, number][] =>
+    Array.from({ length: count + 1 }, (_, i): [number, number] => [x0 + ((x1 - x0) * i) / count, y0 + ((y1 - y0) * i) / count]);
+  async function tap(at: [number, number]): Promise<void> {
+    await touch('touchStart', [at]);
+    await touch('touchEnd', []);
+    await frames();
+  }
+  async function swipe(path: [number, number][]): Promise<void> {
+    await touch('touchStart', [path[0]!]);
+    for (let i = 1; i < path.length; i++) {
+      await touch('touchMove', [path[i]!]);
+      if (i % 4 === 0) await frames(1);
+    }
+    await touch('touchEnd', []);
+    await frames();
+  }
+
+  it('enables Select beside the pencil in the mode sketch, selects control points with Shift or Select, moves them together, and empties the selection', async () => {
+    await open('pencil.html');
+    expect(await selecting()).toEqual([true, 'false']);
+    expect(
+      await call(
+        `((b) => [b.getAttribute('aria-label'), b.previousElementSibling.getAttribute('aria-label'), b.nextElementSibling.getAttribute('aria-label')])(${select()})`,
+      ),
+    ).toEqual(['Select', 'Sketch', 'Reset view']);
+    await click(await middle(pencil()));
+    expect([await selecting(), await selecting('p2')]).toEqual([
+      [false, 'false'],
+      [true, 'false'],
+    ]);
+    const p = await view();
+    const [cx, cy] = center(p);
+    const { upper, lower, at } = await rows(p, 60);
+    await click(at(-1, 1), SHIFT);
+    expect(await selection()).toEqual({ id: upper.id, points: [1] });
+    await click(at(-1, 3), SHIFT);
+    expect(await selection()).toEqual({ id: upper.id, points: [1, 3] });
+    await click(at(-1, 1), SHIFT);
+    expect(await selection()).toEqual({ id: upper.id, points: [3] });
+    const light = async (xy: [number, number]): Promise<number> => (await pixel(xy)).slice(0, 3).reduce((sum, v) => sum + v, 0);
+    expect((await light(at(-1, 3))) - (await light(at(-1, 1)))).toBeGreaterThan(300);
+    await drag(straight([cx - 150, cy - 90], [cx - 30, cy - 30]), 6, SHIFT);
+    expect(await selection()).toEqual({ id: upper.id, points: [0, 1, 3] });
+    expect([await kept(), await events(), await history()]).toEqual([[upper, lower].map(({ id: _, ...rest }) => rest), [], { undo: 0, redo: 0, at: 0 }]);
+    const [x0, y0] = at(-1, 0);
+    await drag(straight([x0 + 3, y0 - 2], [x0 + 23, y0 + 28]));
+    const moved = (await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1!;
+    const from = pointsOf(p, upper);
+    expect(pointsOf(p, moved[0]!).map(([x, y], i) => [Math.round(x - from[i]![0]), Math.round(y - from[i]![1])])).toEqual([
+      [20, 30],
+      [20, 30],
+      [0, 0],
+      [20, 30],
+      [0, 0],
+    ]);
+    expect(moved[1]).toEqual(lower);
+    const edits = await events<SketchEvent>();
+    expect(edits.length).toBeGreaterThan(1);
+    expect(edits.every((e) => e.change === 'edit' && e.sketch!.id === upper.id)).toBe(true);
+    expect(edits.map((e) => e.live)).toEqual([...edits.slice(1).map(() => true), false]);
+    expect(await history()).toMatchObject({ undo: 1, redo: 0 });
+    expect(await selection()).toEqual({ id: upper.id, points: [0, 1, 3] });
+    await press('z', CTRL);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([upper, lower]);
+    expect(await selection()).toEqual({ id: upper.id, points: [0, 1, 3] });
+    await events();
+    await click([cx, cy]);
+    expect(await selection()).toBeNull();
+    expect((await events<SketchEvent>()).map((e) => e.change)).toEqual(['remove']);
+    await click(await middle(select()));
+    expect(await selecting()).toEqual([false, 'true']);
+    await drag(straight([cx - 30, cy + 30], [cx + 150, cy + 90]));
+    expect(await selection()).toEqual({ id: lower.id, points: [2, 3, 4] });
+    await click(at(1, 0));
+    expect(await selection()).toEqual({ id: lower.id, points: [0, 2, 3, 4] });
+    expect([await kept(), await events()]).toEqual([[upper, lower].map(({ id: _, ...rest }) => rest), []]);
+    await click(await middle(pencil()));
+    expect([await selecting(), await selection()]).toEqual([[true, 'false'], null]);
+    await click(await middle(pencil()));
+    expect([await selecting(), await selection()]).toEqual([[false, 'false'], null]);
+    await click(await middle(select()));
+    await call(`v.setBoardMode('p1', 'pull')`);
+    expect(await selecting()).toEqual([true, 'false']);
+    expect(await call(`errors`)).toEqual([]);
+  }, 60000);
+
+  it('selects every control point of a curve at a double click on it, and leaves the camera where it is', async () => {
+    await open('pencil.html');
+    await click(await middle(pencil()));
+    const p = await view();
+    const [cx, cy] = center(p);
+    const { upper, lower } = await rows(p, 60);
+    const twice = async (at: [number, number]): Promise<void> => {
+      await mouse('mousePressed', at);
+      await mouse('mouseReleased', at);
+      await mouse('mousePressed', at, true, 2);
+      await mouse('mouseReleased', at, true, 2);
+      await frames();
+    };
+    await twice([cx - 30, cy + 60]);
+    expect(await selection()).toEqual({ id: lower.id, points: [0, 1, 2, 3, 4] });
+    await twice([cx + 60, cy - 60]);
+    expect(await selection()).toEqual({ id: upper.id, points: [0, 1, 2, 3, 4] });
+    await twice([cx + 30, cy]);
+    expect(await selection()).toBeNull();
+    near(await view(), p);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([upper, lower]);
+    expect(await call(`errors`)).toEqual([]);
+  }, 60000);
+
+  it('selects with one finger on a phone while Select is pressed, and with a double tap, and puts the moved points back when a second finger is pressed', async () => {
+    await open('pencil.html', true);
+    await tap(await middle(pencil()));
+    expect(await selecting()).toEqual([false, 'false']);
+    await tap(await middle(select()));
+    expect(await selecting()).toEqual([false, 'true']);
+    const p = await view();
+    const [cx, cy] = center(p);
+    const { upper, lower, at } = await rows(p, 50);
+    await tap([at(-1, 1)[0] + 12, at(-1, 1)[1] - 12]);
+    await tap(at(-1, 2));
+    expect(await selection()).toEqual({ id: upper.id, points: [1, 2] });
+    await swipe(straight([cx - 130, cy - 85], [cx - 75, cy - 25], 8));
+    expect(await selection()).toEqual({ id: upper.id, points: [0, 1, 2] });
+    expect([(await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1, await events()]).toEqual([[upper, lower], []]);
+    const [x1, y1] = at(-1, 1);
+    await touch('touchStart', [[x1, y1]]);
+    for (let i = 1; i <= 6; i++) await touch('touchMove', [[x1 + 3 * i, y1 + 4 * i]]);
+    await frames();
+    const live = await events<SketchEvent>();
+    expect(live.length).toBeGreaterThan(0);
+    expect(live.every((e) => e.change === 'edit' && e.live)).toBe(true);
+    expect(pointsOf(p, live[live.length - 1]!.sketch!).map(([x], i) => Math.round(x - at(-1, i)[0]))).toEqual([18, 18, 18, 0, 0]);
+    const second: [number, number] = [cx + 110, cy + 5];
+    await touch('touchStart', [[x1 + 18, y1 + 24], second]);
+    await frames();
+    expect((await events<SketchEvent>()).map((e) => [e.change, e.live])).toEqual([['edit', false]]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([upper, lower]);
+    for (let i = 1; i <= 10; i++)
+      await touch('touchMove', [
+        [x1 + 18 - 4 * i, y1 + 24],
+        [second[0] + 4 * i, second[1]],
+      ]);
+    await frames();
+    await touch('touchEnd', []);
+    await frames();
+    const zoomed = await view();
+    expect(zoomed.x1 - zoomed.x0).toBeLessThan(0.9 * (p.x1 - p.x0));
+    expect([(await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1, await events(), await history()]).toEqual([
+      [upper, lower],
+      [],
+      { undo: 0, redo: 0, at: 0 },
+    ]);
+    expect(await selection()).toEqual({ id: upper.id, points: [0, 1, 2] });
+    const before = pointsOf(zoomed, upper);
+    await swipe(straight(before[2]!, [before[2]![0] + 10, before[2]![1] + 40], 8));
+    const moved = (await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1![0]!;
+    expect(pointsOf(zoomed, moved).map(([x, y], i) => [Math.round(x - before[i]![0]), Math.round(y - before[i]![1])])).toEqual([
+      [10, 40],
+      [10, 40],
+      [10, 40],
+      [0, 0],
+      [0, 0],
+    ]);
+    expect(await history()).toMatchObject({ undo: 1, redo: 0 });
+    const below = pointsOf(zoomed, lower);
+    const on: [number, number] = [(below[2]![0] + below[3]![0]) / 2, below[2]![1] + 10];
+    await touch('touchStart', [on]);
+    await touch('touchEnd', []);
+    await touch('touchStart', [[on[0] + 6, on[1] - 4]]);
+    await touch('touchEnd', []);
+    await frames();
+    expect(await selection()).toEqual({ id: lower.id, points: [0, 1, 2, 3, 4] });
+    await tap(await middle(select()));
+    expect([await selecting(), await selection()]).toEqual([[false, 'false'], { id: lower.id, points: [0, 1, 2, 3, 4] }]);
+    await tap([on[0], on[1] - 60]);
+    expect(await selection()).toBeNull();
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toHaveLength(2);
+    expect(await call(`errors`)).toEqual([]);
+  }, 60000);
 
   it('goes back in the sketch history with Ctrl+Z and Cmd+Z, and returns with Ctrl+Shift+Z, Cmd+Shift+Z, and Ctrl+Y, after a stroke on the board', async () => {
     await open('pencil.html');
@@ -2285,7 +2716,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await call(`errors`)).toEqual([]);
   }, 60000);
 
-  it('does not show a pencil without the attribute board, for a panel with a 3d camera, and on a kiosk viewer, and shows it alone under minimal', async () => {
+  it('does not show a pencil without the attribute board, for a panel with a 3d camera, and on a kiosk viewer, and shows it with Select alone under minimal', async () => {
     const shown = (selector: string): Promise<boolean[]> =>
       call(`[...v.shadowRoot.querySelectorAll('.pheader ${selector}')].map((b) => b.getClientRects().length > 0)`);
     await open('page.html');
@@ -2294,22 +2725,27 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await shown('.pencil')).toEqual([true, true]);
     await open('pencil-minimal.html');
     expect(await shown('.pencil')).toEqual([true, true]);
-    expect(await shown('.icon:not(.pencil)')).toEqual([false, false, false, false]);
+    expect(await shown('.select')).toEqual([true, true]);
+    expect(await shown('.icon:not(.pencil, .select)')).toEqual([false, false, false, false]);
     await click(await middle(pencil()));
     expect(await pressed()).toBe('true');
     await open('pencil-kiosk.html');
     expect(await shown('.pencil')).toEqual([false, false]);
+    expect(await shown('.select')).toEqual([false, false]);
+    await open('pencil-kiosk-panels.html');
+    expect(await shown('.reset')).toEqual([true, true]);
+    expect(await shown('.pencil, .pheader .select')).toEqual([false, false, false, false]);
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'pencil-3d.html')}` });
     expect(
       await chrome.evaluate(`(async () => {
         while (!document.querySelector('tycho-viewer')?.state) await new Promise((r) => setTimeout(r, 50));
         const v = document.querySelector('tycho-viewer');
-        return [v.shadowRoot.querySelectorAll('.pheader').length, v.shadowRoot.querySelectorAll('.pencil').length, errors.length];
+        return [v.shadowRoot.querySelectorAll('.pheader').length, v.shadowRoot.querySelectorAll('.pencil, .select').length, errors.length];
       })()`),
     ).toEqual([2, 0, 0]);
   }, 60000);
 
-  it('gives the pencil the box of the other icons on a phone, where a tap within 6 px of this box presses it and one finger then draws', async () => {
+  it('gives the pencil and Select the box of the other icons on a phone, where a tap within 6 px of the box of the pencil presses it and one finger then draws', async () => {
     const rect = (element: string): Promise<{ left: number; right: number; top: number; bottom: number; width: number; height: number }> =>
       call(`((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }))(${element}.getBoundingClientRect())`);
     await open('page.html', true);
@@ -2318,13 +2754,16 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect((await rect(`${pencil()}.closest('.pheader')`)).height).toBe(plain.height);
     await open('pencil.html', 'upright');
     const box = await rect(pencil());
-    const house = await rect(`${pencil()}.nextElementSibling`);
-    expect([box.width, box.height]).toEqual([house.width, house.height]);
+    const house = await rect(`${pencil()}.parentElement.querySelector('.reset')`);
+    const beside = await rect(`${pencil()}.nextElementSibling`);
+    expect([box.width, box.height, beside.width, beside.height]).toEqual([house.width, house.height, house.width, house.height]);
+    expect([beside.left - box.right, house.left - beside.right, beside.top]).toEqual([8, 8, box.top]);
     const under = (x: number, y: number): Promise<string | null> =>
       call(`v.shadowRoot.elementFromPoint(${x}, ${y})?.closest('button')?.getAttribute('aria-label') ?? null`);
     const [mx, my] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
     expect([await under(box.left - 5, my), await under(box.right + 5, my), await under(mx, box.bottom + 5)]).toEqual(['Sketch', 'Sketch', 'Sketch']);
-    expect([await under(box.left - 7, my), await under(box.right + 7, my), await under(mx, box.bottom + 7)]).toEqual([null, null, null]);
+    expect([await under(box.left - 7, my), await under(box.right + 7, my), await under(mx, box.bottom + 7)]).toEqual([null, 'Select', null]);
+    expect([await under(beside.right + 1, my), await under(beside.right + 3, my)]).toEqual(['Select', null]);
     expect([await under(house.left + 1, my), await under(house.right - 1, my)]).toEqual(['Reset view', 'Reset view']);
     expect([await under(mx, box.top - 1), await under(mx, box.top - 3)]).toEqual(['Sketch', expect.not.stringMatching('Sketch')]);
     const overlaps = await call<number>(`((h) => {

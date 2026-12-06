@@ -54,6 +54,9 @@ A scene leaves the switch out of a panel with `camera_switch=False`, e.g. for da
 
 With `write_html(path, board="plane")`, every panel that shows the declared panel `plane`, which must have a 2d camera, gets a pencil icon.
 While the pencil is pressed, a drag draws a sketch, i.e. a smooth curve fitted to the path of the pointer, and a drag of a control point bends it.
+Shift and a click, or a click while the Select button beside the pencil is pressed, adds a control point to the selection or removes it.
+A drag with Shift from empty space selects the control points inside its rectangle, and a double click or a double tap on a curve selects all of its control points.
+A drag of a selected point moves every selected point, and a click on empty space empties the selection.
 With the pencil released, the sketches stay shown without their control points, and a drag moves the view.
 Scripts read the sketches as described under [The board](../api/javascript.md#the-board).
 

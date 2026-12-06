@@ -216,7 +216,10 @@ The [key `e`](../guide/html.md#keys) switches the board as the pencil does.
 The pencil is shown pressed whenever the board is in the mode `'sketch'`, also when it was set with `setBoardMode`.
 While the panel shows a 3d camera, the pencil is disabled, and a change of camera releases it.
 The viewer fires `tycho-board` for each change of mode that the page did not call for, so that a page can keep its own buttons in step with the pencil.
-The pencil stays under `minimal`, and is hidden under `kiosk` and in a video.
+Beside the pencil, a button Select is disabled until the board is in the mode `'sketch'`.
+While Select is pressed, a press acts as a press with Shift held, as described under [BoardMode](javascript-reference.md#boardmode), so that control points are selected on a touch screen without a keyboard.
+Select is released when the board leaves the mode `'sketch'`.
+The pencil and Select stay under `minimal`, and are hidden under `kiosk` and in a video.
 pytycho writes the attribute with the argument `board` of `write_html`.
 
 ### The sketch history

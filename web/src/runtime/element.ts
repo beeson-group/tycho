@@ -132,7 +132,7 @@ const STYLE = `
 button, select, input { font: inherit; color: inherit; margin: 0; }
 .root { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
 .root.kiosk { grid-template-rows: 1fr; }
-.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk .pheader .pencil, .root.kiosk .pheader .select, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader { background: none; cursor: inherit; pointer-events: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader > :not(.tools), .root.kiosk-camera:not(.kiosk-panels) .pheader .tools > :not(.sun, .reset), .root.kiosk-camera:not(.kiosk-panels) .pbody .follow { display: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader .tools { pointer-events: auto; }
@@ -150,7 +150,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-views.kiosk-replay.kiosk-picker > .picker { grid-row: 2 / 3; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
-.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil), .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
+.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil, .select), .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -276,6 +276,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
 .pheader .pencil[aria-pressed="true"],
+.pheader .select[aria-pressed="true"],
 .pheader .sun[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
@@ -374,6 +375,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
   .picker-toggle { min-width: 36px; min-height: 36px; }
   .pheader .icon { position: relative; }
   .pheader .pencil::after { content: ''; position: absolute; inset: -2px -6px -6px; }
+  .pheader .select::after { content: ''; position: absolute; inset: -2px -2px -6px; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
 @media ${PHONE_LANDSCAPE} {
@@ -509,6 +511,7 @@ interface PanelDom {
   camera: { label: HTMLSpanElement; select: HTMLSelectElement } | null;
   hint: HTMLElement;
   pencil: HTMLButtonElement | null;
+  selecting: HTMLButtonElement | null;
   sun: HTMLButtonElement | null;
   close: HTMLButtonElement;
   readouts: ReadoutDom[];
@@ -1430,7 +1433,10 @@ export class TychoViewerElement extends Base {
     for (const [pid, dom] of this.panelDom) {
       if (dom.pencil === null) continue;
       dom.pencil.disabled = this.shownPanel(pid)?.axes == null;
-      dom.pencil.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
+      const sketching = this.board.mode(pid) === 'sketch';
+      dom.pencil.setAttribute('aria-pressed', String(sketching));
+      dom.selecting!.disabled = !sketching;
+      dom.selecting!.setAttribute('aria-pressed', String(sketching && this.board.selecting(pid)));
     }
   }
 
@@ -3355,6 +3361,13 @@ export class TychoViewerElement extends Base {
     const pencil = panel.panel === this.pencilPanel ? iconButton('pencil', 'Sketch', 'Sketch: draw on this panel', 'icon pencil') : null;
     pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
     pencil?.addEventListener('click', () => this.pressPencil(pid));
+    const selecting =
+      pencil === null ? null : iconButton('select', 'Select', 'Select: a press or a drag selects control points, as with Shift held', 'icon select');
+    selecting?.setAttribute('aria-pressed', 'false');
+    selecting?.addEventListener('click', () => {
+      this.board.setSelecting(pid, !this.board.selecting(pid));
+      this.syncPencils();
+    });
     const home = iconButton(
       'house',
       'Reset view',
@@ -3386,7 +3399,7 @@ export class TychoViewerElement extends Base {
       this.invalidate();
     });
     const tools = el('span', 'tools');
-    tools.append(...[sun, camera?.root ?? null, pencil].filter((b) => b !== null), home, close);
+    tools.append(...[sun, camera?.root ?? null, pencil, selecting].filter((b) => b !== null), home, close);
     header.append(title, handle.root, meta, pc, el('span', 'sp'), tools);
     header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, handle.root));
     host.append(body, header);
@@ -3403,6 +3416,7 @@ export class TychoViewerElement extends Base {
       camera,
       hint,
       pencil,
+      selecting,
       sun,
       close,
       readouts,

@@ -10,6 +10,7 @@ const startSiteHeader = () => {
     explained = anchor;
     tip.textContent = anchor.dataset.tip;
     tip.hidden = false;
+    tip.style.left = '0';
     const box = anchor.getBoundingClientRect();
     const { width, height } = tip.getBoundingClientRect();
     const below = box.bottom + 6 + height <= innerHeight;

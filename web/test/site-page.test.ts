@@ -854,6 +854,27 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     expect(await chrome.evaluate<string>('location.pathname + location.search')).toBe('/public/access/?for=slingshot');
   }, 60_000);
 
+  it('places a tooltip on a phone where a page that is opened on the phone places it, after the tooltip was shown on a desktop', async () => {
+    const placed = async () => {
+      await chrome.evaluate(`document.querySelector('.install').scrollIntoView({ block: 'center' })`);
+      await tap(await chrome.evaluate(`center('.install .site-info')`));
+      return chrome.evaluate<number[]>(
+        `(() => { const b = document.getElementById('site-tip').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`,
+      );
+    };
+    await emulate(390, 844, true);
+    await open('public/');
+    const opened = await placed();
+    await emulate(1440, 900, false);
+    await open('public/');
+    await chrome.evaluate(`document.querySelector('.install').scrollIntoView({ block: 'center' })`);
+    await hover(await chrome.evaluate(`center('.install .site-info')`));
+    expect(await chrome.evaluate(`shown()`)).toMatch(/^Hand your trajectories/);
+    await hover({ x: 5, y: 600 });
+    await emulate(390, 844, true);
+    expect(await placed()).toEqual(opened);
+  }, 60_000);
+
   it('gives every entry of the header the same spacing in both builds, and draws a lock inside the space after its entry', async () => {
     await emulate(1440, 900, false);
     const seen: Record<string, { gaps: number[]; inside: boolean[] }> = {};

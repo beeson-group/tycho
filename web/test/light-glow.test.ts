@@ -121,6 +121,10 @@ describe('the part of the light that a nearer sphere leaves in sight of a perspe
     expect(seen([0, 0, -0.3], [10, 0, -2], 10.1, 0.02)).toBe(1);
   });
 
+  it('is all of a large light whose near side is in front of a sphere beside it, also where their discs overlap', () => {
+    expect(seen([10, 0, 0], [-6.6, 13.5, 0], 11.5, 9.8)).toBe(1);
+  });
+
   it('is what a small sphere in transit leaves of the light', () => {
     expect(seen([0, 0, -100], [0, 0, -50], 0.1)).toBeCloseTo(0.96, 4);
   });

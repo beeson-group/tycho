@@ -10,16 +10,28 @@ declare module 'vitest' {
   }
 }
 
-export default async function bundleOnce(project: TestProject): Promise<() => void> {
+export default async function bundleEachRun(project: TestProject): Promise<() => void> {
   const dir = mkdtempSync(join(tmpdir(), 'tycho-bundle-'));
-  await build({
-    entryPoints: [join(import.meta.dirname, '../src/index.ts')],
-    bundle: true,
-    format: 'iife',
-    globalName: 'tycho',
-    outfile: join(dir, 'tycho.js'),
-    logLevel: 'error',
+  const removeDir = () => rmSync(dir, { recursive: true, force: true });
+  const bundle = join(dir, 'tycho.js');
+  const rebuild = () =>
+    build({
+      entryPoints: [join(import.meta.dirname, '../src/index.ts')],
+      bundle: true,
+      format: 'iife',
+      globalName: 'tycho',
+      outfile: bundle,
+      logLevel: 'error',
+    });
+  try {
+    await rebuild();
+  } catch (error) {
+    removeDir();
+    throw error;
+  }
+  project.provide('tychoBundle', bundle);
+  project.onTestsRerun(async () => {
+    await rebuild();
   });
-  project.provide('tychoBundle', join(dir, 'tycho.js'));
-  return () => rmSync(dir, { recursive: true, force: true });
+  return removeDir;
 }

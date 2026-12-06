@@ -364,6 +364,10 @@ The JSON file `scene.tys`, in which what is drawn from the arrays of the data co
 
 A member that the person at the catalog page has ticked in the table. The selected members are drawn together with the current member, and their initial conditions are written to one CSV file.
 
+## Send
+
+The button of the catalog tool whose menu opens the current member in a DyLAN-licensed tool, as `#tyo=` in the link of the tool.
+
 ## Single object
 
 The tool of the site at `o/`, on which the objects of a link, an address of the catalog, or a `.tyo` file are drawn and described. Its short name in the header is Object.

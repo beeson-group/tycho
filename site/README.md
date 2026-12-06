@@ -452,7 +452,8 @@ The header of every page is written by the step `header` from `TOOLS` of `build.
 Each page source holds `<header class="site">...</header>`, whose content is moved into the right part of the generated header, and `header.css` and `header.js` are linked from its `<head>`.
 A tool that is not DyLAN-licensed is shown only when `<folder>/index.html` was built, so that a dead link is never deployed.
 A DyLAN-licensed tool is always shown.
-While its folder is missing, its entry and its tile are locked and lead to `access/?for=<folder>`, the DyLAN access verification page, which is not built here.
+While its folder is missing, its entry and its tile are locked and lead to `access/?for=<folder>`, [the DyLAN access verification page](#the-dylan-access-verification-page).
+Each entry of a DyLAN-licensed tool carries its full name in `data-licensed`, from which the Send menu of the catalog tool is built.
 The folders of DyLAN-licensed tools are kept outside this repository, and are copied into the output with `--tools <folder>`, where each subfolder named in `TOOLS` is one tool.
 
 ```sh
@@ -467,6 +468,32 @@ With `?preview`, the header is hidden.
 On the landing page, the step writes one tile for each tool shown, with its picture from `tiles/<folder>.webp` at 640 by 400 px.
 The line of the catalog tile counts the periodic orbits and the systems of the latest release that was built.
 The pictures of the catalog tool and of the Single object tool were taken from a built site in Chrome.
+The info icon of a tile name and of the line of pytycho is positioned absolutely over the end padding of the text before it, hence the icon is never wrapped onto a line of its own.
+Each page holds the meta element `tycho-site`, whose content is `SITE_ADDRESS` of `build.py`, i.e. `https://tycho.observer/`.
+The Copy link button of the Single object tool copies links on this address in every build, and the copy button of the landing page copies the `pip install pytycho` line, not a link.
+
+## The DyLAN access verification page
+
+The page `access/` is public, and is written in every build.
+The step `header` writes one recording for each DyLAN-licensed tool of `TOOLS`, i.e. `access/<folder>.mp4` with `access/<folder>.webp` as its poster, and the tooltip of the tool as its caption.
+The recordings are H.264 MP4 files without sound, at 16:10.
+Those in this repository are stand-ins made from the tiles, to be replaced by recordings of the tools.
+A recording is not downloaded before it is played, and it is played only after the check below fails, while it is in view, and unless the person asked for reduced motion.
+
+When the page is opened, one request with `mode: 'no-cors'` is sent to `LICENSED_ADDRESS` of `build.py`, the address of the licensed build on the tailnet of beeson-server.
+Tailscale answers this request only on a device that is shared with beeson-server, and the opaque answer is enough.
+On an answer, the page is replaced with `<LICENSED_ADDRESS><folder>/`, where the folder is the one of `?for=`, and the fragment of the address is kept, e.g. the `#tyo=` of a member sent from the catalog tool.
+A missing `?for=`, or one that is not the folder of a DyLAN-licensed tool, leads to the root of the licensed build, hence the page never leads to an address read from its query.
+Without an answer after 4 s, the page shows the button Open with Tailscale ON, which opens the same address without a new check.
+The three texts of the status line and the button have reserved places, hence the other parts of the page stay in place between the three states.
+
+## Send
+
+The Send button of the catalog tool opens a menu with one item for each DyLAN-licensed tool of the header, and each item opens the current member in that tool in a new tab.
+The address of an item is the one of the entry of the header, i.e. the tool itself in a build with `--tools`, and otherwise `access/?for=<folder>` with a lock.
+The member is appended as `#tyo=`, written with `encodeLink` of the runtime.
+The DyLAN-licensed tools take planar orbits only, hence the items are disabled for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
+In the catalog saved as HTML, the addresses lead to `https://tycho.observer/` through the `<base>` element of the Page.
 
 ## The viewer of the landing page
 
@@ -506,6 +533,7 @@ The tests that need the icons are skipped while `talk/brand/` is missing.
 The bold orbit of the viewer of the landing page is propagated with pytycho, and it is checked to be closed in both frames and to stay above the Moon.
 In `web/test/site-page.test.ts`, `site/_build/` is served under a path prefix and the landing page is opened in Chrome in the windows of a desktop, a phone, a phone held sideways, and a tablet held upright and sideways.
 The same test builds a public site and a site with two made-up DyLAN-licensed tools with `--sample`, and checks that the parts of the landing page, the catalog tool, and the Single object tool stay in place while the phrase is typed, between the two builds, and while the Tools menu is opened.
+In both builds, it opens the DyLAN access verification page with the address of the tailnet answered, held, or refused through the Fetch domain of the Chrome DevTools Protocol, hence the test never reaches the tailnet.
 The window of the desktop is then resized to the one of the phone, and the scene of the phone must be drawn.
 This page test is skipped while `site/_build/` is missing.
 In `web/test/site-catalog-page.test.ts`, the catalog tool is opened in the same way, from `site/_build/` when it holds the tool, and otherwise from a site that the test builds with `--sample`.

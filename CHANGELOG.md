@@ -24,6 +24,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A PNG of the viewer is copied to the clipboard with the Copy image button in the footer, and the person is told in a message whether the image was copied (#256). Scripts copy it with the method `copyImage` of the viewer. With the option `trim` of `exportImage` and `copyImage`, the margins in which only the background is drawn are cut. Copy image is offered beside Save PNG in the object tool of the site. The icons `upload`, `copy`, `image`, and `send` are returned by `tycho.icon`.
 - Every page of the site shows one header with the tools Catalog, Object, Slingshot, and Orbit, and links to the docs and to GitHub (#271). On a phone, the tools are opened from a Tools button. The DyLAN-licensed tools Slingshot and Orbit are shown locked, with a link to the DyLAN access verification page, unless their folders are built into the site with `site/build.py --tools <folder>`, which also shows the logo of the Beeson group in the header. A tool saved as HTML shows the header of the public site.
 - The icon `lock` is returned by `tycho.icon` (#271).
+- The DyLAN access verification page of the site, at `access/`, checks whether the device reaches beeson-server over Tailscale, opens the DyLAN-licensed tool named by `?for=` when it does, and otherwise shows the button Open with Tailscale ON and a recording of each DyLAN-licensed tool (#271).
+- The catalog tool sends the current member to a DyLAN-licensed tool from its Send menu, also when it is saved as HTML (#271). Send is disabled for the members of families that leave the plane z = 0.
 - Each branch of release 2026.12 of the catalog gives its pieces, its ends, and its bifurcations, and the manifest gives the maps of the bodies as WebP files named by their SHA-256 (#271). The catalog tool marks the bifurcations on the parameter panel, draws each piece as a separate line, shows the ends, and draws the bodies with their maps, also when it is saved as HTML. A thinned branch gives the rows of its drawn members as the column `row` of `members` with the option `drawn`.
 
 ### Removed
@@ -32,6 +34,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The Copy link button of the Single object tool copies a link on `https://tycho.observer/` in every build of the site, also when the site is served from another address (#271).
+- On a phone, the info icon of a tile name and of the line of pytycho is no longer wrapped onto a line of its own, and Save as HTML is shown in the Tools menu with its size (#271).
 - `orbitCurve` and `curveDistance` of `catalog.js`, the module of the periodic orbit catalog, take a dimension of 3, with which two orbits are compared in space (#201). A halo orbit and its mirror image across the xy plane had the distance zero, since two orbits were compared in this plane only. A sketch is still compared with an orbit in the xy plane.
 - On Windows, three.js no longer logs the warning X4000 of the shader compiler, "use of potentially uninitialized variable (f_corner)", when the viewer draws wide lines (#222).
 

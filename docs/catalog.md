@@ -278,7 +278,7 @@ The object of every member whose entry has the key is therefore computed, and on
 
 An address of an object is its identifier, optionally followed by `@` and a release, and then optionally by `/` and the path of a branch, e.g. `egn1g3arpztp66sd2syq5q84f6yj1340@2026.12/earth-moon/halo/L1/N`.
 A name is the path of a branch or the name of a system, optionally followed by `@` and a release, e.g. `earth-moon/halo/L1/N@2026.12`.
-A link to the page of an object is read as the address or the name after its last `#`, e.g. `https://tycho.observer/o/#egn1g3arpztp66sd2syq5q84f6yj1340@2026.12`.
+A link to the Single object tool is read as the address or the name after its last `#`, e.g. `https://tycho.observer/o/#egn1g3arpztp66sd2syq5q84f6yj1340@2026.12`.
 The text is an address when the part before `@` is 32 characters of the alphabet of identifiers, and a name otherwise.
 An empty release or an empty path is read as if it were left out.
 

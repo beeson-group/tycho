@@ -381,6 +381,17 @@ def test_every_moon_view_draws_one_grid_under_its_other_layers(solar, moon):
 
 
 @NEEDS_EPHEMERIS
+def test_every_view_draws_the_bright_stars_in_the_axes_of_the_ecliptic_once_and_without_a_toggle(solar):
+    scene = solar[0]
+    panels = scene.to_document()["panels"]
+    stars = {"kind": "stars", "array": build.STARS, "frame": "ecliptic"}
+    assert {pid: [layer for layer in panel["layers"] if layer["kind"] == "stars"] for pid, panel in panels.items()} == {
+        pid: [stars] for pid in panels
+    }
+    np.testing.assert_array_equal(scene._arrays[build.STARS][0], ty.bright_stars("ecliptic"))
+
+
+@NEEDS_EPHEMERIS
 def test_the_sun_is_drawn_true_to_size_once_in_every_view(solar):
     doc = solar[0].to_document()
     suns = {pid: [layer for layer in p["layers"] if layer["kind"] == "body" and layer["body"] == "sun"] for pid, p in doc["panels"].items()}

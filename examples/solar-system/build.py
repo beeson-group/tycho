@@ -53,6 +53,7 @@ PHONE_WIDTH_PX = 390.0
 THEME = {"background": "#000000", "foreground": "#d0d0d0", "grid": "#404040"}
 ORBIT_COLOR = "#5a5a5a"
 GRID_OPACITY = 0.6
+STARS = "stars"
 L_POINT_COLOR = "#8c8c8c"
 SUN_SIZE = 14.0
 PLANET_SIZE = 10.0
@@ -386,6 +387,7 @@ def trail_fraction(revolutions: float, period: float, span: float) -> float:
 
 def declare_sun_bodies(scene: ty.Scene, source: ty.Container) -> tuple[dict[str, float], np.ndarray]:
     ecliptic = scene.frame("ecliptic", label="ecliptic J2000", unit="AU")
+    scene.array(STARS, ty.bright_stars("ecliptic"))
     spin = spin_frame(scene, "sun-fixed", ecliptic, SUN_POLE_DEG, SUN_MERIDIAN_DEG)
     scene.body(
         "sun", trajectory=spin, frame="sun-fixed", label="Sun", color=SUN_COLOR, radius=SUN_RADIUS_KM / AU_KM, texture="sun", image="sun"
@@ -424,8 +426,11 @@ def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.nda
     span = STOP_DAY - START_DAY
     orbits = [p.name for p in PLANETS] + [name for name, _, _, _ in SMALL_BODIES]
     layers = [
-        ty.trajectories("orbits", k, color=ORBIT_COLOR, width=1.0, opacity=0.6, fit=False, visible=shown.get(name))
-        for k, name in enumerate(orbits)
+        ty.stars(STARS, frame="ecliptic"),
+        *(
+            ty.trajectories("orbits", k, color=ORBIT_COLOR, width=1.0, opacity=0.6, fit=False, visible=shown.get(name))
+            for k, name in enumerate(orbits)
+        ),
     ]
     layers.append(ty.trajectories("spacecraft", "all", reveal="grow", before="hidden", color="#808080", width=1.0, opacity=0.5, fit=False))
     for planet in PLANETS:
@@ -531,6 +536,7 @@ def planet_panel(
     )
     layers = [
         ty.grid(opacity=GRID_OPACITY),
+        ty.stars(STARS, frame="ecliptic"),
         *far_planets(planet.name, periods, shown),
         path_about_the_sun(planet, periods),
         ty.body(globe, size=PLANET_SIZE, true_size=True),
@@ -601,6 +607,7 @@ def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet
     siblings = [m for m in MOONS if m.planet == planet.name and m != moon]
     layers = [
         ty.grid(opacity=GRID_OPACITY),
+        ty.stars(STARS, frame="ecliptic"),
         *far_planets(planet.name, periods, shown),
         ty.body(f"{planet.name}-globe", size=PLANET_SIZE, true_size=True, visible=shown[planet.name]),
         ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),

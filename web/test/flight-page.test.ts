@@ -1,9 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import { FLIGHT_MS } from '../src/runtime/renderer';
 import { MAP_GRACE_MS } from '../src/runtime/sphere';
@@ -139,14 +138,7 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-flight-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const { scene, data } = await flightScene();
     writeFileSync(join(dir, 'flight.html'), page(scene, data));
     chrome = await Chrome.launch(chromePath!);

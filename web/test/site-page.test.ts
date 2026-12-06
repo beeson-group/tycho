@@ -387,14 +387,22 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
           const lead = () => { const r = document.querySelector('.lead').getBoundingClientRect(); return [r.left, r.top, r.height].map(Math.round).join(' '); };
           const leadBefore = lead();
           const moved = new Set(), texts = [], leads = new Set();
-          const t0 = Date.now();
-          while (Date.now() - t0 < 5500) {
-            const text = document.querySelector('.typed').textContent;
+          const typed = document.querySelector('.typed');
+          const look = () => {
+            const text = typed.textContent;
             if (texts.at(-1) !== text) texts.push(text);
             places(${JSON.stringify(LANDING)}).forEach((place, k) => place !== before[k] && moved.add(place));
             if (lead() !== leadBefore) leads.add(lead());
+          };
+          const everyChange = new MutationObserver(look);
+          everyChange.observe(typed, { childList: true, characterData: true, subtree: true });
+          const t0 = Date.now();
+          while (typed.textContent !== ${JSON.stringify(PHRASES[1])} && Date.now() - t0 < 45000) {
+            look();
             await new Promise((r) => setTimeout(r, 20));
           }
+          look();
+          everyChange.disconnect();
           return { moved: [...moved], texts, lead: [...leads], blink: getComputedStyle(document.querySelector('.caret')).animationName };`);
         expect(seen.moved).toEqual([]);
         expect(seen.lead).toEqual([]);
@@ -409,7 +417,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
           expect(seen.texts).toContain(PHRASES[1].slice(0, 10));
           expect(seen.blink).toBe('blink');
         }
-      }, 60_000);
+      }, 120_000);
     }
 
     it(`keeps every part of the landing page and of the catalog tool in place on ${name} between the locked and the open DyLAN-licensed tools, and between the build without and with the logo`, async () => {

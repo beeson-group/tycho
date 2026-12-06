@@ -51,7 +51,7 @@ The workflow of the site never passes `--sample`.
 ## The catalog tool
 
 The catalog tool is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`, over the latest release of [the catalog](../docs/catalog.md).
-It is made of `catalog/index.html`, `catalog/tool.css`, [`catalog/catalog.js`](catalog/catalog.js), [`catalog/page.js`](catalog/page.js), and [`catalog/page.css`](catalog/page.css), which the step `catalog` copies into `catalog/`.
+It is made of `catalog/index.html`, `catalog/tool.css`, [`catalog/catalog.js`](catalog/catalog.js), [`catalog/parameter-panel.js`](catalog/parameter-panel.js), [`catalog/page.js`](catalog/page.js), and [`catalog/page.css`](catalog/page.css), which the step `catalog` copies into `catalog/`.
 On `<html>` of `index.html`, `data-catalog="./"` names the root of the catalog, from which `page.js` reads the manifest, and `data-theme="dark"` keeps the tool dark, as the landing page is.
 The drawn members of a branch are fetched with `members` of the runtime only when the branch is first shown.
 The maps of the bodies of a system are fetched with the drawn members of its first branch that is shown.
@@ -75,7 +75,7 @@ In `catalog.js` are the members of every family branch and their orbits in the c
 The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too.
 The DOM is not used in it, and nothing is imported.
 It propagates orbits with `tycho.propagate` and computes the Jacobi constant with `tycho.jacobi`, from the runtime that is loaded before it.
-The rest of the tool is `page.js` and `page.css`.
+The rest of the tool is `page.js`, `page.css`, and [the module of the parameter panel](#the-module-of-the-parameter-panel).
 Another page imports the module after the runtime.
 
 ```html
@@ -106,6 +106,43 @@ Every export is documented in a comment above its definition.
 | `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves and their distance, in the xy plane or in space, as described under the sketch test. |
 | `PARAMETERS` | The parameters by which members are filtered. |
 | `FAMILIES`, `librationPoints(mu)` | The names of the families, and the five libration points of a mass ratio, for a release, whose manifest lacks them. |
+
+### The module of the parameter panel
+
+In `parameter-panel.js` is the parameter panel of the catalog tool, for any tool in which one parameter of the members of a family is plotted against another.
+Nothing is imported in it, and its styles are in it too, hence a tool loads this one file after the runtime.
+In it, `tycho.icon` and `tycho.colormapCss` of the runtime are called.
+The colors `--fg`, `--bg`, `--dim`, and `--line` and the height of a control, `--control`, are read from the custom properties of the page.
+The panel is as large as its container, whose size is set by the page.
+
+```html
+<script src="https://tycho.observer/tycho.js"></script>
+<section id="chart" style="height: 400px"></section>
+<script type="module">
+  import { ParameterPanel, bifurcations } from 'https://tycho.observer/catalog/parameter-panel.js';
+
+  const panel = new ParameterPanel(document.querySelector('#chart'), { x: 'jacobi', y: 'period', onpick: (i) => console.log(i) });
+  panel.draw({
+    parameters: [
+      { id: 'jacobi', name: 'C', title: 'Jacobi constant, C' },
+      { id: 'period', name: 'T', title: 'Period, T [TU]' },
+    ],
+    members: { jacobi, period },
+    color: { parameter: 'jacobi', colormap: ['#30123b', '#7a0403'], truncate: [0.1, 0.92] },
+    marks: bifurcations({ inPlane, outOfPlane, jacobi }),
+    current: 0,
+  });
+</script>
+```
+
+| Export | Use |
+| --- | --- |
+| `ParameterPanel` | The panel, made with `new ParameterPanel(container, { x, y, onpick, onaxes })`, where `x` and `y` are the parameters of the two axes at first. The two menus of the axes, the button of the home view, and the canvas are added to the container, and the menus are named `<id of the container>-x` and `-y`. The nearest member of a click, a drag, or an arrow key is given to `onpick(i)`. After a change of an axis menu, `onaxes()` is called when the page gives it, and the panel is redrawn otherwise. Its `axes`, `window`, `plot`, `hits`, `menus`, `canvas`, `box`, `marks`, and `home` can be read. |
+| `draw(data)` of a panel | Everything is drawn again from `data`, and with `draw()` the last data are drawn again. `parameters` lists the menus as `{ id, name, title, log, factor }`, where a value is multiplied by `factor` before it is drawn. In `members` are the arrays of the parameters, with one value per member. `current` is the index of the current member. `color` is `{ parameter, colormap, truncate }`, with the colormap as a list of `#rrggbb` and the part of it that is used. `marks` is a list of `{ type, at, into }`, where `type` is a key of `BIFURCATION`, `at` is a fractional index among the members, and `into` lists the names of the families born there. Also taken are `extents` of the parameters as `[lo, hi]`, the indices `shown` of the members that are drawn in color, the first members of the `pieces`, the `selected` members, and the `ghosts` as `{ members, pieces }`. |
+| `bifurcations` | The [crossings](#crossings) of a planar family, found by the rule of `bifurcations.py` from `{ inPlane, outOfPlane, jacobi, pieces, stability }` with one value per member. It returns a list of `{ at, type, outOfPlane }`, which is given to a panel as `marks`. |
+| `BIFURCATION` | The name, the explanation, and the look of each type of mark. |
+| `scaleOf(log, lo, hi)` | The scale of an axis or of the colors over an extent, which is logarithmic only when `log` is set and the extent spans a factor of 30 or more. |
+| `tooltip()` | The one tooltip of the page, as `{ node, show(anchor), hide(), toggle(anchor, touched) }`. In it, the `data-tip` of an element of class `info` or `mark` is shown on a hover, on the focus of the keyboard, and on a tap. |
 
 ### Integrator
 

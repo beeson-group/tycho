@@ -486,7 +486,7 @@ def test_the_sample_writes_the_catalog_tool_on_the_small_catalog_of_the_fixture(
     folder = out / "catalog"
     fixture = ROOT / "spec" / "catalog" / "fixture"
     assert (folder / "releases.json").read_bytes() == (fixture / "releases.json").read_bytes()
-    for name in ("tool.css", "page.js", "catalog.js", "page.css"):
+    for name in ("tool.css", "page.js", "catalog.js", "parameter-panel.js", "page.css"):
         assert (folder / name).read_bytes() == (ROOT / "site" / "catalog" / name).read_bytes()
     single = (folder / "periodic-orbit-catalog.html").read_text(encoding="utf-8")
     manifest = json.loads((fixture / "2026.12" / "manifest.json").read_text(encoding="utf-8"))

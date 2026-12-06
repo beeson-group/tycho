@@ -330,6 +330,10 @@ The JavaScript that draws a scene in the browser, which is embedded in every pag
 
 One stored point of a trajectory, with the value of every channel at this point.
 
+## Save as HTML
+
+To write a tool of the site into one file that works offline, with its stylesheets, its scripts, the runtime, and the files that it reads embedded. The periodic orbit catalog page is the catalog tool saved as HTML.
+
 ## Scene
 
 What is shown on a page, as described by the scene document `scene.tys` and the data container `data.tyd`.

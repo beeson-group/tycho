@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { outlinePaths, strokeTriangles, widen } from '../src/runtime/outline';
+import { outlinePaths, outlineTriangles, strokeTriangles, widen } from '../src/runtime/outline';
 import { insetBoxShownPanel, outlineCorners, planeView } from '../src/runtime/renderer';
 import type { InsetBoxLayerResult, Vec3 } from '../src/evaluate/types';
 
@@ -72,6 +72,9 @@ describe('the stroke of an outline', () => {
       );
     expect(Math.min(...xs)).toBeCloseTo(-1, 9);
     expect(Math.max(...ys)).toBeCloseTo(11, 9);
+  });
+  it('lays out nothing for an outline off the panel', () => {
+    expect(outlineTriangles(square(200, 200, 300, 300), 100, 100, { width: 1, minSize: 8 })).toEqual([]);
   });
 });
 

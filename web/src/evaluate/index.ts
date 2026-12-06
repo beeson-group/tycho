@@ -22,6 +22,7 @@ import { parameterPanel } from './parameters.js';
 import { cameraWindow, checkCameraKeyframes, planeAxes, timeAt, type CameraKeyframe } from './timeline.js';
 import { cameraName, checkState, displayFrame, referenceMember, layerVisible, oneSet, shownCamera, type PanelScope } from './resolve.js';
 import { INDEX_CHANNEL } from '../scene.js';
+import { LAYER_KEYS } from '../scene.gen.js';
 import { SetCache } from './sets.js';
 import type { CameraResult, EvaluateResult, LayerResult, PanelResult } from './types.js';
 
@@ -62,7 +63,7 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
     const env: LayerEnv = { scope, frames, clock: scene.clock, channel, q, display };
     const layers: LayerResult[] = [];
     for (const layer of declared.layers) {
-      if (!LAYER_KINDS.includes(layer.kind)) fail('version', `layer kind ${JSON.stringify(layer.kind)} is not implemented`);
+      if (!Object.hasOwn(LAYER_KEYS, layer.kind)) fail('version', `layer kind ${JSON.stringify(layer.kind)} is not implemented`);
       if (!layerVisible(scope, layer)) continue;
       if (layer.kind === 'trajectories') {
         const id = oneSet(scope, layer.sets);
@@ -98,8 +99,6 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
   }
   return { panels };
 }
-
-const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface', 'stars'];
 
 const checkedKeyframes = new WeakMap<object, boolean>();
 

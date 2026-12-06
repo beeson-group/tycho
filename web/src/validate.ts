@@ -8,6 +8,7 @@ import { arrowParts, checkInsetBoxPanel, hasHead, starRows } from './evaluate/la
 import { layerInput, parameterAxis, plotted } from './evaluate/parameters.js';
 import { checkState, displayFrame, layerVisible, layoutIds, oneSet, insetBoxTarget, querySets, inputDef, type PanelScope } from './evaluate/resolve.js';
 import { SetCache } from './evaluate/sets.js';
+import { CAMERA_KEYS, LAYER_KEYS, PART_KEYS } from './scene.gen.js';
 import {
   checkCameraKeyframes,
   checkCameraKeyframes3d,
@@ -25,7 +26,6 @@ import {
   SCENE_MAJOR,
   SCENE_MINOR,
   SUPPORTED_FEATURES,
-  TOP_LEVEL_KEYS,
   isParameterPanel,
   type Body,
   type ConstantScalar,
@@ -56,7 +56,6 @@ import {
   type InnerView,
 } from './scene.js';
 
-const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface', 'stars'];
 const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross', 'plus'];
 const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'views', 'playback'];
 const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds'];
@@ -76,54 +75,6 @@ function unknownKeys(value: unknown, known: readonly string[], where: string, wa
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return;
   for (const k of Object.keys(value)) if (!known.includes(k)) warnings.push(`${where} has a key ${JSON.stringify(k)} that this reader does not know`);
 }
-
-const FRAME_KEYS = ['label', 'axes', 'unit', 'parent', 'origin', 'rotation', 'scale'];
-const BODY_KEYS = ['label', 'frame', 'position', 'trajectory', 'before', 'after', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'];
-const RINGS_KEYS = ['inner', 'outer', 'texture'];
-const PORTRAIT_KEYS = ['longitude', 'latitude'];
-const SET_KEYS = ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'parameters', 'periodic'];
-const PANEL_KEYS = ['label', 'frame', 'camera', 'camera_switch', 'speed', 'reference', 'layers', 'opacity', 'margin'];
-const PARAMETER_PANEL_KEYS = ['kind', 'label', 'x', 'y', 'log', 'layers'];
-const PARAMETER_LAYER_KEYS = ['sets', 'input', 'color', 'line'];
-const CAMERA_2D_KEYS = ['kind', 'plane', 'aspect', 'keyframes'];
-const CAMERA_3D_KEYS = ['kind', 'projection', 'up', 'stretch', 'auto_rotate', 'keyframes'];
-const TEXT_KEYS = ['align', 'baseline', 'size', 'color', 'weight', 'linespacing', 'box', 'opacity'];
-const LAYER_KEYS: Record<string, readonly string[]> = {
-  trajectories: [
-    'kind',
-    'sets',
-    'members',
-    'reveal',
-    'trail',
-    'head',
-    'before',
-    'after',
-    'read_from',
-    'fit',
-    'color',
-    'opacity',
-    'width',
-    'highlight',
-    'visible',
-    'clock',
-    'line',
-    'group_opacity',
-    'dash',
-    'fill',
-  ],
-  arrow: ['kind', 'sets', 'members', 'vector', 'scale', 'before', 'after', 'color', 'opacity', 'width', 'head', 'visible', 'clock'],
-  inset_box: ['kind', 'panel', 'color', 'opacity', 'width', 'dash', 'min_size', 'visible'],
-  body: ['kind', 'body', 'trail', 'size', 'true_size', 'visible', 'opacity'],
-  axes: ['kind', 'span', 'visible', 'ticks', 'size', 'opacity', 'titles'],
-  grid: ['kind', 'labels', 'visible', 'opacity'],
-  label: ['kind', 'text', 'at', 'offset', 'leader', 'clock', 'visible', ...TEXT_KEYS],
-  points: ['kind', 'sets', 'members', 'marker', 'reveal', 'before', 'after', 'clock', 'fit', 'opacity', 'visible'],
-  morph: ['kind', 'map', 'alpha', 'period', 'terms', 'items', 'opacity', 'visible'],
-  surface: ['kind', 'source', 'scale', 'clamp', 'height_scale', 'colormap', 'color_range', 'grooves', 'roc', 'slices', 'markers', 'grow', 'opacity', 'visible'],
-  stars: ['kind', 'array', 'frame', 'opacity', 'visible'],
-};
-const CLOCK_KEYS = ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'];
-const THEME_KEYS = ['background', 'foreground', 'grid', 'font', 'gutter'];
 
 function checkVersion(scene: Scene): void {
   if (scene.format !== 'tycho-scene') fail('scene', `the format is ${JSON.stringify(scene.format)}, not "tycho-scene"`);
@@ -711,32 +662,33 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
   const warnings: string[] = [];
   checkVersion(scene);
   for (const k of Object.keys(scene))
-    if (!TOP_LEVEL_KEYS.has(k)) warnings.push(`the scene has a top-level key ${JSON.stringify(k)} that this reader does not know`);
-  unknownKeys(scene.theme, THEME_KEYS, 'the theme', warnings);
+    if (!(PART_KEYS.scene as readonly string[]).includes(k)) warnings.push(`the scene has a top-level key ${JSON.stringify(k)} that this reader does not know`);
+  unknownKeys(scene.theme, PART_KEYS.theme, 'the theme', warnings);
   for (const [k, v] of Object.entries(scene.theme ?? {})) {
     if (k === 'font') {
       if (typeof v !== 'string') fail('scene', `theme font is ${JSON.stringify(v)}, not a CSS font family`);
     } else if (typeof v !== 'string' || !COLOR.test(v)) fail('scene', `theme ${k} is ${JSON.stringify(v)}, not a #rrggbb color`);
   }
-  unknownKeys(scene.clock, CLOCK_KEYS, 'the clock', warnings);
-  for (const [id, f] of Object.entries(scene.frames)) unknownKeys(f, FRAME_KEYS, `frame ${id}`, warnings);
+  unknownKeys(scene.clock, PART_KEYS.clock, 'the clock', warnings);
+  for (const [id, f] of Object.entries(scene.frames)) unknownKeys(f, PART_KEYS.frame, `frame ${id}`, warnings);
   for (const [id, b] of Object.entries(scene.bodies ?? {})) {
-    unknownKeys(b, BODY_KEYS, `body ${id}`, warnings);
-    unknownKeys(b!.rings, RINGS_KEYS, `the rings of body ${id}`, warnings);
-    unknownKeys(b!.portrait, PORTRAIT_KEYS, `the portrait of body ${id}`, warnings);
+    unknownKeys(b, PART_KEYS.body, `body ${id}`, warnings);
+    unknownKeys(b!.rings, PART_KEYS.rings, `the rings of body ${id}`, warnings);
+    unknownKeys(b!.portrait, PART_KEYS.portrait, `the portrait of body ${id}`, warnings);
     if (b!.color !== undefined && !COLOR.test(b!.color)) fail('body', `body ${id} has color ${JSON.stringify(b!.color)}, not #rrggbb`);
   }
-  for (const [id, s] of Object.entries(scene.trajectory_sets)) unknownKeys(s, SET_KEYS, `trajectory set ${id}`, warnings);
+  for (const [id, s] of Object.entries(scene.trajectory_sets)) unknownKeys(s, PART_KEYS.trajectorySet, `trajectory set ${id}`, warnings);
   for (const [id, v] of Object.entries(scene.panels)) {
     if (isParameterPanel(v!)) {
-      unknownKeys(v, PARAMETER_PANEL_KEYS, `panel ${id}`, warnings);
-      for (const layer of Array.isArray(v.layers) ? v.layers : []) unknownKeys(layer, PARAMETER_LAYER_KEYS, `a layer of panel ${id}`, warnings);
+      unknownKeys(v, PART_KEYS.parameterPanel, `panel ${id}`, warnings);
+      for (const layer of Array.isArray(v.layers) ? v.layers : []) unknownKeys(layer, PART_KEYS.parameterLayer, `a layer of panel ${id}`, warnings);
       continue;
     }
-    unknownKeys(v, PANEL_KEYS, `panel ${id}`, warnings);
-    if (v!.camera !== undefined) unknownKeys(v!.camera, v!.camera.kind === '3d' ? CAMERA_3D_KEYS : CAMERA_2D_KEYS, `the camera of panel ${id}`, warnings);
+    unknownKeys(v, PART_KEYS.panel, `panel ${id}`, warnings);
+    if (v!.camera !== undefined) unknownKeys(v!.camera, CAMERA_KEYS[v!.camera.kind === '3d' ? '3d' : '2d'], `the camera of panel ${id}`, warnings);
     for (const layer of v!.layers)
-      if (Object.hasOwn(LAYER_KEYS, layer.kind)) unknownKeys(layer, LAYER_KEYS[layer.kind]!, `a ${layer.kind} layer of panel ${id}`, warnings);
+      if (Object.hasOwn(LAYER_KEYS, layer.kind))
+        unknownKeys(layer, LAYER_KEYS[layer.kind as keyof typeof LAYER_KEYS], `a ${layer.kind} layer of panel ${id}`, warnings);
   }
   for (const [what, table] of [
     ['frame', scene.frames],
@@ -919,7 +871,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       }
     }
     for (const layer of panel!.layers) {
-      if (!LAYER_KINDS.includes(layer.kind)) fail('version', `panel ${id}: layer kind ${JSON.stringify(layer.kind)} is not implemented`);
+      if (!Object.hasOwn(LAYER_KEYS, layer.kind)) fail('version', `panel ${id}: layer kind ${JSON.stringify(layer.kind)} is not implemented`);
       if (layer.visible !== undefined) checkInputRef(scene, layer.visible.input, 'toggle', 'visible');
       if (layer.kind === 'trajectories') checkTrajectoryLayer(scene, id, layer);
       else if (layer.kind === 'arrow') checkArrowLayer(scene, id, layer);

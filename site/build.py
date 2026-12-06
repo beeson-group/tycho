@@ -639,6 +639,10 @@ STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
 
 
 def build(out: Path = OUT, *, sample: bool = False, given: Path | None = None) -> list[str]:
+    if given is not None and out.resolve().is_relative_to(ROOT):
+        raise SystemExit(
+            f"{out} is inside this checkout. The tools of --tools are DyLAN-licensed. Name a folder outside this checkout with --out"
+        )
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)

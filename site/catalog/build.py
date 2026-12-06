@@ -74,6 +74,13 @@ def drawn_rows(columns: dict[str, np.ndarray], members: int) -> np.ndarray:
     return thin_by_arc(load_pack().normalized(columns["state"], columns["period"]), members)
 
 
+def undrawn_piece(pieces: list[int], count: int, rows: np.ndarray) -> int | None:
+    bounds = [0, *pieces, count]
+    at = np.searchsorted(rows, bounds)
+    empty = np.flatnonzero(at[1:] == at[:-1])
+    return bounds[empty[0]] if len(empty) else None
+
+
 def text(value: Any) -> bytes:
     return (json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
 
@@ -301,6 +308,11 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path, d
             blob = sha256(content)
             files[f"blob/{blob}.tyd"] = content
             rows = drawn_rows(columns, drawn)
+            start = undrawn_piece(facts[key]["pieces"], len(columns["period"]), rows)
+            if start is not None:
+                raise SystemExit(
+                    f"{source}: no drawn member is in the piece of {key} that starts at member {start}. Draw more than {drawn} members"
+                )
             choices[key] = {"blob": blob, "count": len(rows)}
             if len(rows) < len(columns["period"]):
                 chosen, _ = blob_of(

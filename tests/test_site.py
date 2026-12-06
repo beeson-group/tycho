@@ -277,6 +277,13 @@ def test_the_header_is_written_once_in_the_builder_and_not_in_a_page():
         assert "site-tools" not in source
 
 
+def test_tools_of_another_folder_are_never_written_into_this_checkout(site, tmp_path):
+    inside = site.ROOT / "site" / "_build-with-tools"
+    with pytest.raises(SystemExit, match="outside this checkout"):
+        site.build(inside, given=made_up_tools(tmp_path / "tools"))
+    assert not inside.exists()
+
+
 @needs_the_brand_files
 def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(site, tmp_path, monkeypatch, capsys):
     without_hero(site, monkeypatch, catalog=lambda out: site.catalog(out, sample=True))

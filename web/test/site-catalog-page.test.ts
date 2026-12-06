@@ -317,8 +317,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           expect(await errors()).toEqual([]);
         });
 
-        it('link a planar member to the access page of each tool with the object that the object tool shows, and are disabled for a spatial member', async () => {
-          const seen = await run<{ planar: { href: string }[]; spatial: unknown[]; same: boolean[]; button: boolean[] }>(`
+        it('link a planar member to the access page of each tool with the object that the object tool shows, and are disabled in place for a spatial member', async () => {
+          const seen = await run<{ planar: { href: string }[]; spatial: unknown[]; same: boolean[]; button: boolean[]; moved: string[] }>(`
             const links = () => [...document.querySelectorAll('#send-menu a')].map((a) => ({
               href: a.getAttribute('href'),
               target: a.getAttribute('target'),
@@ -332,12 +332,14 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             const found = await tycho.lookup(address, { catalog: new URL('../catalog/', location.href).href });
             const planar = links();
             const enabled = button.disabled;
+            const before = places();
             const decoded = await Promise.all(planar.map((link) => tycho.decodeLink(link.href)));
             await set(control('family'), 'halo');
             return {
               planar,
               spatial: links(),
               button: [enabled, button.disabled],
+              moved: moved(before),
               same: decoded.map((objects) => objects.length === 1 && JSON.stringify(objects[0]) === JSON.stringify(found.object)),
             };`);
           const access = `${origin}${PREFIX}access/?for=`;
@@ -351,6 +353,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             { href: null, target: '_blank', rel: 'noopener', disabled: 'true' },
           ]);
           expect(seen.button).toEqual([false, true]);
+          expect(seen.moved).toEqual([]);
           expect(await errors()).toEqual([]);
         });
 

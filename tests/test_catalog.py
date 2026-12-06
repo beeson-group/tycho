@@ -459,6 +459,21 @@ def test_the_shared_fixture_is_the_build_of_the_committed_sample(catalog):
     assert _files(FIXTURE) == _files(catalog)
 
 
+def test_a_piece_of_a_branch_without_a_drawn_member_is_found():
+    assert builder.undrawn_piece([4, 6], 10, np.array([0, 3, 9])) == 4
+    assert builder.undrawn_piece([4, 6], 10, np.array([0, 4, 5])) == 6
+    assert builder.undrawn_piece([4, 6], 10, np.array([0, 4, 7, 9])) is None
+    assert builder.undrawn_piece([], 10, np.array([0, 9])) is None
+
+
+def test_a_release_whose_drawn_members_leave_a_piece_out_is_refused(tmp_path, sample_input, no_exclusions, no_corrections, monkeypatch):
+    released = builder.released
+    monkeypatch.setattr(builder, "released", lambda entry, keep: {**released(entry, keep), "pieces": [5]})
+    monkeypatch.setattr(builder, "drawn_rows", lambda *_: np.array([0, 1]))
+    with pytest.raises(SystemExit, match=r"no drawn member is in the piece of .* that starts at member 5"):
+        builder.build(tmp_path / "out", sample_input, excluded=no_exclusions, corrected=no_corrections, releases=None, drawn=2)
+
+
 def _columns(root: Path, blob: str) -> dict[str, np.ndarray]:
     container = ty.Container((root / "blob" / f"{blob}.tyd").read_bytes())
     return {name: container.array(array) for name, array in container.meta["columns"].items()}

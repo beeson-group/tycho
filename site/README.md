@@ -64,6 +64,7 @@ The file holds every member of every family branch of the seven systems of JPL's
 
 A release stores, for each branch, the members that the catalog tool draws, as [the catalog](../docs/catalog.md#drawn-members) describes.
 They are at most `DRAWN` of `catalog/build.py`, i.e. 1000, chosen by `thin_by_arc` at equal steps of arc length along the branch in the space of `pack.normalized`.
+A release is refused by `catalog/build.py` while a piece of a branch is left without a drawn member, since the bifurcations of such a piece would not be drawn.
 The arc is measured with each step capped at one interval, and both ends of a branch are kept.
 
 ### The module of the catalog
@@ -457,8 +458,10 @@ Each entry of a DyLAN-licensed tool carries its full name in `data-licensed`, fr
 The folders of DyLAN-licensed tools are kept outside this repository, and are copied into the output with `--tools <folder>`, where each subfolder named in `TOOLS` is one tool.
 
 ```sh
-uv run python site/build.py --tools ~/path/to/dylan-tools
+uv run python site/build.py --tools ~/path/to/dylan-tools --out ~/path/to/site
 ```
+
+A build with `--tools` is refused while its output folder is inside this checkout, since a built DyLAN-licensed tool may not be written into it.
 
 When a DyLAN-licensed tool is built, the logo of the Beeson group, `brand/logo.png`, is shown beside the mark.
 The places of the logo and of the locks are reserved in every build, hence the other parts of the header stay in place.

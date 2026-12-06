@@ -57,6 +57,7 @@ While the pencil is pressed, a drag draws a sketch, i.e. a smooth curve fitted t
 Shift and a click, or a click while the Select button beside the pencil is pressed, adds a control point to the selection or removes it.
 A drag with Shift from empty space selects the control points inside its rectangle, and a double click or a double tap on a curve selects all of its control points.
 A drag of a selected point moves every selected point, and a click on empty space empties the selection.
+Two or more selected points are drawn in a selection box, which moves them with a drag inside it, scales them with a drag of a corner, and rotates them with a drag just outside a corner.
 With the pencil released, the sketches stay shown without their control points, and a drag moves the view.
 Scripts read the sketches as described under [The board](../api/javascript.md#the-board).
 

@@ -1,6 +1,7 @@
 import { ACCENT, mixHex, type Theme } from './colors.js';
 import { rgba } from './paint.js';
 import type { PanelAreaRenderer, PanelPlane } from './renderer.js';
+import { hitSelectionBox, rotateSelection, scaleSelection, selectionBox, selectionCorners, turnOfSelection, type SelectionBox } from './selection.js';
 import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, LIVE_SAMPLES, samplePoints, SPACING, subsample, thin } from './sketch.js';
 
 /**
@@ -20,6 +21,12 @@ import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, LIVE_SAMPL
  * inside its rectangle. A double press on a curve or on a control point selects every control point of its sketch. A drag of a selected
  * point moves every selected point, as one state of the {@link SketchHistory}. A press elsewhere without Shift empties the selection. The
  * selection is not stored, and it is emptied when the board leaves `sketch`.
+ *
+ * Two or more selected points are drawn in a selection box, 12 px out from them. A drag inside the box moves the selection, a drag of a
+ * corner scales it about the opposite corner, with its proportions kept while Shift is held, and a drag in the rotation zone, i.e. outside
+ * the box and within twice the reach of a control point from a corner, rotates it about the center of the box. A corner is pressed within
+ * the reach of a control point, and a press within reach of both a corner and a selected point goes to the nearer one. A box whose shorter
+ * side is under 66 px only moves. A rotation or a scaling drops the stroke to which the sketch was fitted, hence its `error` is 0 from then on.
  */
 export type BoardMode = 'off' | 'show' | 'sketch' | 'pull';
 
@@ -116,8 +123,8 @@ export interface Sketch {
 /**
  * The detail of the event `tycho-sketch`, fired when a sketch changes.
  *
- * A stroke fires `add` with `live: true` at most once per frame while it is drawn, and one `add` with `live: false` on release. A
- * control-point drag fires `edit` likewise. A cancelled stroke, or one of fewer than three samples, ends with `remove`. Method calls fire
+ * A stroke fires `add` with `live: true` at most once per frame while it is drawn, and one `add` with `live: false` on release. A drag
+ * of control points or of a selection box fires `edit` likewise. A cancelled stroke, or one of fewer than three samples, ends with `remove`. Method calls fire
  * with `live: false`, and only when something changed. The events of a change are fired once it is done, hence a listener may call the
  * board methods.
  */
@@ -138,7 +145,7 @@ export interface SketchDetail {
   sketch: Sketch | null;
   /** How the sketch was closed, or null for an open sketch and without a sketch. */
   join: SketchJoin | null;
-  /** The largest distance in px between a sample of the stroke and the spline, at the scale of the panel. */
+  /** The largest distance in px between a sample of the stroke and the spline, at the scale of the panel, or 0 without a stroke. */
   error: number;
 }
 
@@ -146,8 +153,8 @@ export interface SketchDetail {
  * The sketch history of a board, i.e. the states of its sketches to which `undoSketch` goes back and `redoSketch` returns. A state holds
  * every sketch of the board with its id, and which sketch is active.
  *
- * A state is kept after each stroke that became a sketch, after each drag of a control point, and at each call of `markSketchHistory`. A
- * cancelled stroke or drag keeps none. Any other change by a call, e.g. of `addSketch` or `clearSketches`, becomes part of the present
+ * A state is kept after each stroke that became a sketch, after each drag of control points or of a selection box, and at each call of
+ * `markSketchHistory`. A cancelled stroke or drag keeps none. Any other change by a call, e.g. of `addSketch` or `clearSketches`, becomes part of the present
  * state. A board holds the 100 states before the present one, and a newly kept state drops the states that `redoSketch` would return to.
  *
  * The history is dropped with its board and by `reset`, and is not stored over a reload.
@@ -239,7 +246,7 @@ interface PanelBoard {
   future: State[];
   single: boolean;
   closingRule: boolean;
-  selection: { id: number; points: Set<number> } | null;
+  selection: { id: number; points: Set<number>; angle: number } | null;
   selecting: boolean;
 }
 
@@ -268,10 +275,16 @@ interface Drag extends Held {
   indices: number[];
   index: number;
   leaves: boolean;
+  how: 'move' | 'rotate' | 'scale';
+  box: SelectionBox | null;
+  corner: number;
+  angle: number;
+  shift: boolean;
   anchor: [number, number];
   from: [number, number];
   at: [number, number];
   before: Float64Array;
+  kept: Pick<Stored, 'stroke' | 'params' | 'error'>;
   moved: boolean;
   sent: boolean;
 }
@@ -307,6 +320,9 @@ const ACTIVE_SKETCH_PREFERENCE_PX = 2;
 const HISTORY_STATES = 100;
 const DOUBLE_PRESS_MS = 400;
 const SELECTED_POINT_RADIUS_PX = 9;
+const SELECTION_BOX_MARGIN_PX = 12;
+const LEAST_TURNING_SIDE_PX = 66;
+const BOX_CORNER_PX = 7;
 
 interface Mapping {
   view: Pick<PanelPlane['view'], 'x0' | 'x1' | 'y0' | 'y1'>;
@@ -494,6 +510,14 @@ export class Board {
     this.host.invalidate();
   }
 
+  selectionBox(pid: string): { corners: Float64Array; turns: boolean } | null {
+    this.axes(pid);
+    const b = this.boards.get(pid);
+    const p = this.host.renderer()?.plane(pid) ?? null;
+    const box = b === undefined || p === null ? null : framed(b, p);
+    return box === null ? null : { corners: planar(p!, selectionCorners(box.outer)), turns: box.turns };
+  }
+
   selection(pid: string): { id: number; points: number[] } | null {
     this.axes(pid);
     const b = this.boards.get(pid);
@@ -657,6 +681,7 @@ export class Board {
       b.present = from.pop()!;
       b.sketches = b.present.sketches.map(copyOf);
       b.active = b.present.active;
+      if (b.selection !== null) b.selection.angle = 0;
       this.sketchEvent(pid, change, false, b.sketches.find((s) => s.id === b.active) ?? null);
     });
     this.host.invalidate();
@@ -735,6 +760,7 @@ export class Board {
     const reach = ev.pointerType === 'mouse' ? CONTROL_POINT_REACH_PX.mouse : CONTROL_POINT_REACH_PX.coarse;
     let hit: { sketch: Stored; index: number } | null = null;
     let nearest = Infinity;
+    let away = Infinity;
     for (const s of b.sketches) {
       const px = pixels(p, s.points);
       for (let i = 0; i < px.length; i += 2) {
@@ -742,6 +768,7 @@ export class Board {
         const rank = d - (s.id === b.active ? ACTIVE_SKETCH_PREFERENCE_PX : 0);
         if (d > reach || rank >= nearest) continue;
         nearest = rank;
+        away = d;
         hit = { sketch: s, index: i / 2 };
       }
     }
@@ -753,7 +780,7 @@ export class Board {
       const whole = Math.hypot(x - before.x, y - before.y) > reach ? null : (hit?.sketch ?? curveAt(b, p, x, y, reach));
       if (whole !== null) {
         this.last = null;
-        b.selection = { id: whole.id, points: new Set(Array.from({ length: whole.points.length / 2 }, (_, i) => i)) };
+        b.selection = { id: whole.id, points: new Set(Array.from({ length: whole.points.length / 2 }, (_, i) => i)), angle: 0 };
         b.active = whole.id;
         return;
       }
@@ -762,23 +789,37 @@ export class Board {
     const chosen = selected(b);
     const within = hit !== null && chosen?.sketch === hit.sketch && chosen.indices.includes(hit.index);
     const picks = ev.shiftKey || b.selecting;
-    if (hit !== null && (within || !picks)) {
+    const box = framed(b, p);
+    const zone = box === null ? null : hitSelectionBox(box.outer, x, y, box.turns ? { corner: reach, rotation: 2 * reach, leastHalfSide: 0 } : NO_TURNS);
+    const edge = zone === null || zone.zone === 'inside' ? Infinity : Math.hypot(...nth(selectionCorners(box!.outer), zone.corner, x, y));
+    const drag = (sketch: Stored, indices: number[], index: number, how: Drag['how'], corner = 0): Drag => ({
+      kind: 'drag',
+      ...held,
+      sketch,
+      indices,
+      index,
+      leaves: false,
+      how,
+      box: box?.inner ?? null,
+      corner,
+      angle: b.selection?.angle ?? 0,
+      shift: ev.shiftKey,
+      anchor: [a!, c!],
+      from: [x, y],
+      at: [x, y],
+      before: sketch.points.slice(),
+      kept: { stroke: sketch.stroke, params: sketch.params, error: sketch.error },
+      moved: false,
+      sent: false,
+    });
+    if (hit !== null && (within || !picks) && away <= edge) {
       if (!within) b.selection = null;
       b.active = hit.sketch.id;
-      this.gesture = {
-        kind: 'drag',
-        ...held,
-        sketch: hit.sketch,
-        indices: within ? chosen.indices : [hit.index],
-        index: hit.index,
-        leaves: within && picks,
-        anchor: [a!, c!],
-        from: [x, y],
-        at: [x, y],
-        before: hit.sketch.points.slice(),
-        moved: false,
-        sent: false,
-      };
+      this.gesture = { ...drag(hit.sketch, within ? chosen.indices : [hit.index], hit.index, 'move'), leaves: within && picks };
+    } else if (box !== null && zone !== null && (hit === null || away > edge || zone.zone !== 'inside')) {
+      b.active = box.sketch.id;
+      const how = zone.zone === 'inside' ? 'move' : zone.zone === 'corner' ? 'scale' : 'rotate';
+      this.gesture = drag(box.sketch, box.indices, -1, how, zone.zone === 'inside' ? 0 : zone.corner);
     } else if (picks) {
       this.gesture = { kind: 'rectangle', ...held, hit, corner: [x, y], from: [a!, c!], at: [a!, c!], moved: false };
     } else {
@@ -800,6 +841,7 @@ export class Board {
       for (const e of coalesced.length > 0 ? coalesced : [ev]) this.sample(g, p, e);
     } else if (g.kind === 'drag') {
       g.at = [x, y];
+      g.shift = ev.shiftKey;
       if (!g.moved && Math.hypot(x - g.from[0], y - g.from[1]) < DRAG_SLACK_PX) return;
       g.moved = true;
       g.dirty = true;
@@ -841,6 +883,7 @@ export class Board {
       } else if (g.leaves) {
         const points = g.board.selection?.points;
         points?.delete(g.index);
+        if (g.board.selection !== null) g.board.selection.angle = 0;
         if (points?.size === 0) g.board.selection = null;
       }
       return;
@@ -850,7 +893,7 @@ export class Board {
       if (found === null || !g.board.sketches.includes(found.sketch)) return;
       const points = selected(g.board)?.sketch === found.sketch ? g.board.selection!.points : new Set<number>();
       for (const i of found.indices) points.add(i);
-      g.board.selection = { id: found.sketch.id, points };
+      g.board.selection = { id: found.sketch.id, points, angle: 0 };
       g.board.active = found.sketch.id;
       return;
     }
@@ -892,12 +935,29 @@ export class Board {
 
   private place(g: Drag, p: PanelPlane): void {
     const s = g.sketch;
-    const [a, c] = planar(p, g.at);
-    for (const i of g.indices) {
-      s.points[2 * i] = g.before[2 * i]! + a! - g.anchor[0];
-      s.points[2 * i + 1] = g.before[2 * i + 1]! + c! - g.anchor[1];
+    if (g.how === 'move' || g.box === null) {
+      const [a, c] = planar(p, g.at);
+      for (const i of g.indices) {
+        s.points[2 * i] = g.before[2 * i]! + a! - g.anchor[0];
+        s.points[2 * i + 1] = g.before[2 * i + 1]! + c! - g.anchor[1];
+      }
+      s.error = deviation(pixels(p, s.points), s.closed, pixels(p, s.stroke), s.params);
+      return;
     }
-    s.error = deviation(pixels(p, s.points), s.closed, pixels(p, s.stroke), s.params);
+    const [x0, y0] = g.from;
+    const [x, y] = g.at;
+    const turn = g.how === 'rotate' ? turnOfSelection(g.box, x0, y0, x, y) : 0;
+    const px = pixels(p, g.before);
+    const back = planar(
+      p,
+      g.how === 'rotate' ? rotateSelection(px, g.indices, g.box, turn) : scaleSelection(px, g.indices, g.box, g.corner, x - x0, y - y0, g.shift),
+    );
+    for (const i of g.indices) {
+      s.points[2 * i] = back[2 * i]!;
+      s.points[2 * i + 1] = back[2 * i + 1]!;
+    }
+    Object.assign(s, { stroke: EMPTY.stroke, params: EMPTY.params, error: 0 });
+    if (g.board.selection !== null) g.board.selection.angle = g.angle + turn;
   }
 
   private discard(g: Stroke, p: PanelPlane): void {
@@ -932,8 +992,8 @@ export class Board {
       this.discard(g, g.plane);
     } else if (g.kind === 'drag' && g.moved) {
       g.sketch.points.set(g.before);
-      const p = g.plane;
-      g.sketch.error = deviation(pixels(p, g.sketch.points), g.sketch.closed, pixels(p, g.sketch.stroke), g.sketch.params);
+      Object.assign(g.sketch, g.kept);
+      if (g.board.selection !== null) g.board.selection.angle = g.angle;
       if (g.sent) this.sketchEvent(g.pid, 'edit', false, g.sketch, g.board);
     }
   }
@@ -992,6 +1052,8 @@ export class Board {
         for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, color, true, bare, theme, muted);
         const dragged = gesture?.kind === 'rectangle' && gesture.moved ? gesture : null;
         const chosen = bare ? null : selected(b);
+        const box = bare || drawn !== null ? null : framed(b, p);
+        if (box !== null) paintBox(g, box.outer, box.turns, color, theme.background);
         if (chosen !== null) paintSelected(g, pixels(p, chosen.sketch.points), chosen.indices, color, theme.foreground);
         if (dragged !== null) {
           const [x0, y0, x1, y1] = pixels(p, [...dragged.from, ...dragged.at]);
@@ -1046,6 +1108,44 @@ const OPTIONS = ['single', 'closingRule'] as const;
 
 const copyOf = (s: Stored): Stored => ({ ...s, points: s.points.slice() });
 const stateOf = (b: PanelBoard, at: number): State => ({ at, sketches: b.sketches.map(copyOf), active: b.active });
+
+const NO_TURNS = { corner: -1, rotation: -1, leastHalfSide: 0 };
+
+const nth = (corners: Float64Array, k: number, x: number, y: number): [number, number] => [corners[2 * k]! - x, corners[2 * k + 1]! - y];
+
+function framed(b: PanelBoard, p: Mapping): { sketch: Stored; indices: number[]; inner: SelectionBox; outer: SelectionBox; turns: boolean } | null {
+  const chosen = b.mode === 'sketch' ? selected(b) : null;
+  if (chosen === null || chosen.indices.length < 2) return null;
+  const inner = selectionBox(pixels(p, chosen.sketch.points), chosen.indices, b.selection!.angle)!;
+  const outer = { ...inner, halfWidth: inner.halfWidth + SELECTION_BOX_MARGIN_PX, halfHeight: inner.halfHeight + SELECTION_BOX_MARGIN_PX };
+  return { ...chosen, inner, outer, turns: 2 * Math.min(outer.halfWidth, outer.halfHeight) >= LEAST_TURNING_SIDE_PX };
+}
+
+function paintBox(g: CanvasRenderingContext2D, box: SelectionBox, turns: boolean, color: string, background: string): void {
+  const corners = selectionCorners(box);
+  g.beginPath();
+  g.moveTo(corners[0]!, corners[1]!);
+  for (let k = 2; k < 8; k += 2) g.lineTo(corners[k]!, corners[k + 1]!);
+  g.closePath();
+  g.strokeStyle = rgba(background, 0.7);
+  g.lineWidth = 3;
+  g.stroke();
+  g.strokeStyle = color;
+  g.lineWidth = 1.25;
+  g.stroke();
+  if (!turns) return;
+  for (let k = 0; k < 8; k += 2) {
+    g.save();
+    g.translate(corners[k]!, corners[k + 1]!);
+    g.rotate(box.angle);
+    g.fillStyle = background;
+    g.fillRect(-BOX_CORNER_PX / 2, -BOX_CORNER_PX / 2, BOX_CORNER_PX, BOX_CORNER_PX);
+    g.strokeStyle = color;
+    g.lineWidth = 1.5;
+    g.strokeRect(-BOX_CORNER_PX / 2, -BOX_CORNER_PX / 2, BOX_CORNER_PX, BOX_CORNER_PX);
+    g.restore();
+  }
+}
 
 function selected(b: PanelBoard): { sketch: Stored; indices: number[] } | null {
   const chosen = b.selection;

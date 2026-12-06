@@ -158,11 +158,17 @@ describe.skipIf(chromePath === null)('the JavaScript and HTML snippets of the do
   });
 
   it.each(jsSnippets.map((s, i) => [i, s.split('\n').find((l) => l.trim() !== '' && !l.startsWith('import')) ?? s] as const))(
-    'js snippet %i runs without an error: %s',
+    'js snippet %i runs, and the buttons of the page are then clicked on a board with a sketch, without an error: %s',
     async (i) => {
       await open('js.html');
       await chrome.evaluate('window.ready');
       await chrome.evaluate(asScript(jsSnippets[i]!));
+      await chrome.evaluate(`(async () => {
+        while (viewer.panelView('p1') === null) await new Promise((r) => requestAnimationFrame(r));
+        viewer.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0.5, 0.5, 0], { controlPoints: true });
+        for (const button of document.querySelectorAll('button')) button.click();
+        for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+      })()`);
       expect(await chrome.evaluate<boolean>(`document.querySelector('tycho-viewer').state !== null`)).toBe(true);
       expect(await chrome.evaluate<string[]>('pageErrors')).toEqual([]);
     },

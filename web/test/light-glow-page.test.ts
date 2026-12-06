@@ -307,6 +307,8 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     { center: [0.3, 0, 0.02], width: 0.6, azimuth: -90, elevation: 0 },
     { center: [0.165, 0.0729, 0], width: 0.3, azimuth: -90, elevation: 0 },
     { center: [0.15, 0.03, 0.05], width: 0.3, azimuth: -90, elevation: 0 },
+    { center: [0.19264, 0.2197, 0], width: 0.3, azimuth: -90, elevation: 0 },
+    { center: [-0.19264, 0.2197, 0.01], width: 0.3, azimuth: -90, elevation: 0 },
   ])(
     'starts at the outline of the sphere of the light, with no dark pixel on the limb or beside it and no glow over the sphere, in the view %j',
     async (view) => {

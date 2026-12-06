@@ -2329,9 +2329,11 @@ export class BodyDraw implements Draw {
     const outline = lens === null ? null : sphereOutline(view, r, lens.focal);
     const flat = seen ? Math.sqrt(rx * ry) : 0;
     const rs = outline === null ? flat : Math.sqrt(outline.long * outline.short);
-    if (rs > 0) this.disc = { x: outline?.x ?? (c.x * rect.w) / 2, y: outline?.y ?? (c.y * rect.h) / 2, radius: rs, depth: c.z, sphere: lens };
+    const [x, y] = [outline?.x ?? (c.x * rect.w) / 2, outline?.y ?? (c.y * rect.h) / 2];
+    if (rs > 0) this.disc = { x, y, radius: rs, depth: c.z, sphere: lens };
     const fade = dotFade(this.size, rs);
-    const outside = Math.abs((c.x * rect.w) / 2) - rs > rect.w / 2 || Math.abs((c.y * rect.h) / 2) - rs > rect.h / 2;
+    const reach = outline?.long ?? rs;
+    const outside = (lens === null || outline !== null) && (Math.abs(x) - reach > rect.w / 2 || Math.abs(y) - reach > rect.h / 2);
     if (fade === null || outside) {
       sphere.hide();
       this.holdMaps(false);

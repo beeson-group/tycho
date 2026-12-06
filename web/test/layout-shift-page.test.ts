@@ -1,9 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import { loopSeconds } from '../src/evaluate/timeline';
 import type { Scene } from '../src/scene';
@@ -336,14 +335,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-shift-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const { scene, data } = await testScene();
     for (const [name, attributes] of [
       ['plain', ' board="main"'],
@@ -426,14 +418,7 @@ describe.skipIf(chromePath === null)('the parts that a kiosk page keeps', () => 
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-kiosk-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const { scene, data } = await testScene();
     writeFileSync(join(dir, 'kiosk.html'), page(scene, data, ' kiosk'));
     writeFileSync(join(dir, 'parts.html'), page(scene, data, ' kiosk="panels picker gradients"'));

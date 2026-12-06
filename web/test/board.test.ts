@@ -1,9 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import { Board, type PanelView, type PullDetail, type Sketch, type SketchDetail } from '../src/runtime/board';
 import { mixHex, PALETTES } from '../src/runtime/colors';
@@ -359,14 +358,7 @@ describe.skipIf(chromePath === null)('the board in Chrome', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-board-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const corpus = join(root, 'spec/conformance/two-panels');
     const data = new Uint8Array(readFileSync(join(corpus, 'data.tyd')));
     const container = await Container.parse(data);

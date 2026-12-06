@@ -1,9 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { Scene } from '../src/scene';
 import { AUDIT } from './audit';
 import { Chrome, findChrome } from './chrome-driver';
@@ -61,14 +60,7 @@ describe.skipIf(chromePath === null)('the Add panel button of a viewer', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-add-panel-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     for (const [name, [count, attributes]] of Object.entries(PAGES)) writeFileSync(join(dir, `${name}.html`), page(sceneWith(count), attributes));
     chrome = await Chrome.launch(chromePath!);
   }, 60000);

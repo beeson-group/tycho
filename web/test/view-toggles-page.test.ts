@@ -1,9 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import { HOLD_MS, HOLD_SHOWN_AFTER_MS } from '../src/runtime/element';
 import { FLIGHT_MS } from '../src/runtime/renderer';
@@ -133,14 +132,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-view-toggles-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const { scene, data } = await viewToggles();
     writeFileSync(join(dir, 'toggles.html'), page(scene, data));
     const values = await viewToggles('view-values');

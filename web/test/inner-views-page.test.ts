@@ -1,9 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import { FLIGHT_MS } from '../src/runtime/renderer';
 import type { InnerView, Scene, View } from '../src/scene';
@@ -165,14 +164,7 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-inner-views-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const { scene, data, plain } = await innerViews();
     const store = await Container.parse(data);
     arrays = `({${store

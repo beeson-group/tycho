@@ -11,7 +11,12 @@ import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs
 import { loadConfig } from '../server/config.ts';
 import { blankDeckHtml, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
+import { getFunctionName } from 'convex/server';
 import { ConvexStore, FileStore } from '../server/store.ts';
+import * as adminModule from '../convex/admin.ts';
+import * as authModule from '../convex/auth.ts';
+import * as exportsModule from '../convex/exports.ts';
+import * as projectsModule from '../convex/projects.ts';
 import { listAllProjects, reassignProjectOwner, revokeInvite } from '../convex/admin.ts';
 import { authenticateOAuth } from '../convex/auth.ts';
 import { enqueue, listForProject } from '../convex/exports.ts';
@@ -1048,9 +1053,15 @@ function fakeDb(tables) {
       if (!row) throw new Error(`no document ${id}`);
       Object.assign(row, fields);
     },
+    delete: async (id) => {
+      for (const rows of Object.values(tables)) {
+        const at = rows.findIndex((r) => r._id === id);
+        if (at >= 0) rows.splice(at, 1);
+      }
+    },
     insert: async (table, doc) => {
       const _id = `${table}${(tables[table] ??= []).length + 1}`;
-      tables[table].push({ ...doc, _id });
+      tables[table].push({ ...doc, _id, _creationTime: Date.now() });
       return _id;
     },
   };
@@ -1495,4 +1506,158 @@ test('an edit in the editor moves the update time of the project on the dashboar
   await new Promise((done) => setTimeout(done, 20));
   assert.equal(await updated(), first);
   assert.equal(writes, 1);
+});
+
+function argsError(validator, value, path = 'args') {
+  const { type } = validator;
+  if (type === 'object') {
+    if (typeof value !== 'object' || value === null) return `${path} is not an object`;
+    const extra = Object.keys(value).find((k) => value[k] !== undefined && !(k in validator.value));
+    if (extra) return `${path}.${extra} is not declared`;
+    for (const [k, field] of Object.entries(validator.value)) {
+      if (value[k] === undefined) {
+        if (!field.optional) return `${path}.${k} is missing`;
+      } else {
+        const error = argsError(field.fieldType, value[k], `${path}.${k}`);
+        if (error) return error;
+      }
+    }
+    return null;
+  }
+  if (type === 'union') return validator.value.some((v) => !argsError(v, value, path)) ? null : `${path} matches no member of its union`;
+  if (type === 'literal') return value === validator.value ? null : `${path} is not ${JSON.stringify(validator.value)}`;
+  if (type === 'id') return typeof value === 'string' && value.startsWith(validator.tableName) ? null : `${path} is not an id of ${validator.tableName}`;
+  return typeof value === type ? null : `${path} is not a ${type}`;
+}
+
+function convexStoreOver(db) {
+  const modules = { admin: adminModule, auth: authModule, exports: exportsModule, projects: projectsModule };
+  const call = async (ref, args) => {
+    const [module, name] = getFunctionName(ref).split(':');
+    const fn = modules[module][name];
+    const sent = JSON.parse(JSON.stringify(args));
+    const error = argsError(JSON.parse(fn.exportArgs()), sent);
+    if (error) throw new Error(`${module}:${name} rejects its arguments, ${error}`);
+    const result = await fn._handler({ db }, sent);
+    return result === undefined ? null : JSON.parse(JSON.stringify(result));
+  };
+  const store = new ConvexStore('http://127.0.0.1:9', 'secret');
+  store.client = { query: call, mutation: call };
+  return store;
+}
+
+async function contractScenario(store) {
+  const results = [];
+  const step = async (name, run) => {
+    try {
+      results.push([name, await run()]);
+    } catch (error) {
+      results.push([name, { rejected: error.message }]);
+    }
+  };
+  const later = Date.now() + 60_000;
+  const signIn = (login, hash, extra = {}) =>
+    store.authenticateOAuth({ secret: 'secret', provider: 'github', externalId: login, login, name: login, email: `${login}@lab`, avatarUrl: '', isOrgMember: true, isBootstrapAdmin: false, sessionTokenHash: hash, sessionExpiresAt: later, ...extra });
+  await step('admin signs in', () => signIn('ryne', 'a', { isBootstrapAdmin: true }));
+  await step('owner signs in', () => signIn('claudio', 'o'));
+  await step('editor signs in', () => signIn('ann', 'e'));
+  await step('viewer signs in', () => signIn('vic', 'v'));
+  await step('a stranger is turned away', () => signIn('stranger', 's', { isOrgMember: false }));
+  await step('whoami', () => store.whoami('o'));
+  const project = await store.createProject('o', { slug: 'orbits', title: 'Orbits', kind: 'talk', themeVersion: 'v1' });
+  results.push(['create a project', project]);
+  const users = await store.listUsers('a');
+  results.push(['admin lists users', users]);
+  const idOf = (login) => users.find((u) => u.login === login).id;
+  await step('a member cannot list users', () => store.listUsers('o'));
+  await step('share with the editor', () => store.shareProject('o', project.id, 'ann', 'editor'));
+  await step('share with the viewer', () => store.shareProject('o', project.id, ' VIC ', 'viewer'));
+  await step('share with an unknown login', () => store.shareProject('o', project.id, 'nobody', 'viewer'));
+  await step('the editor cannot share', () => store.shareProject('e', project.id, 'vic', 'editor'));
+  await step('the editor sees an invite', () => store.listDashboard('e'));
+  await step('the editor has no access before accepting', () => store.getAccess('e', project.id));
+  await step('the editor accepts', () => store.respondInvite('e', project.id, 'accept'));
+  await step('the viewer accepts', () => store.respondInvite('v', project.id, 'accept'));
+  await step('the editor dashboard', () => store.listDashboard('e'));
+  await step('the editor access', () => store.getAccess('e', project.id));
+  await step('the viewer access by user', () => store.getAccessForUser(idOf('vic'), project.id));
+  await step('the editor renames', () => store.updateProject('e', project.id, { title: 'Orbits II', sizeBytes: 12 }));
+  await step('the viewer cannot rename', () => store.updateProject('v', project.id, { title: 'No' }));
+  await step('members', () => store.listMembers('v', project.id));
+  await step('the editor cannot open a show link', () => store.setShowLink('e', project.id, true, 'show1'));
+  await step('the owner opens a show link', () => store.setShowLink('o', project.id, true, 'show1'));
+  await step('the show link', () => store.getByShowToken('show1'));
+  await step('the owner closes the show link', () => store.setShowLink('o', project.id, false));
+  await step('the closed show link', () => store.getByShowToken('show1'));
+  await step('bind a git repository', () => store.setGitBinding(project.id, { repo: 'git@x:y.git', branch: 'main', minutes: 30 }));
+  await step('the scheduled backup', () => store.scheduledBackup(project.id));
+  await step('scheduled backups', () => store.listScheduledBackups());
+  await step('the viewer queues an export', () => store.enqueueExport('v', project.id, 'pdf', 'dark'));
+  await step('exports', () => store.listExportJobs('o', project.id));
+  const [job] = await store.listExportJobs('o', project.id);
+  await step('the export runs', () => store.updateExportJob(job.id, { status: 'running', progress: 0.5, message: 'half' }));
+  await step('the export', () => store.getExportJob('e', project.id, job.id));
+  await step('stale exports fail', () => store.failStaleExports('restarted'));
+  await step('the failed export', () => store.getExportJob('o', project.id, job.id));
+  await step('the owner revokes the viewer', () => store.revokeMember('o', project.id, idOf('vic')));
+  await step('the revoked viewer has no access', () => store.getAccess('v', project.id));
+  await step('the admin cannot reassign to a stranger to the talk', () => store.reassignProjectOwner('a', project.id, idOf('vic')));
+  await step('the admin reassigns to the editor', () => store.reassignProjectOwner('a', project.id, idOf('ann')));
+  await step('the new owner access', () => store.getAccess('e', project.id));
+  await step('the old owner access', () => store.getAccess('o', project.id));
+  await step('all projects', () => store.listAllProjects('a'));
+  await step('a CLI token', () => store.createCliToken('o', 'cli1', 'Laptop'));
+  await step('a CLI token cannot make another', () => store.createCliToken('cli1', 'cli2', 'Phone'));
+  await step('whoami by CLI token', () => store.whoami('cli1'));
+  await step('CLI tokens', () => store.listCliTokens('o'));
+  const [cli] = await store.listCliTokens('o');
+  await step('revoke the CLI token', () => store.revokeCliToken('o', cli.id));
+  await step('whoami by the revoked CLI token', () => store.whoami('cli1'));
+  await step('allow a login', () => store.addAllowlist('a', 'guest', 'visitor'));
+  await step('the allowlist', () => store.listAllowlist('a'));
+  await step('the allowed guest signs in', () => signIn('guest', 'g', { isOrgMember: false }));
+  const [allowed] = await store.listAllowlist('a');
+  await step('remove the login', () => store.removeAllowlist('a', allowed.id));
+  await step('an invite', () => store.createInvite('a', 'inv1', 1, later));
+  await step('the invited visitor signs in', () => signIn('visitor', 'i', { isOrgMember: false, inviteToken: 'inv1' }));
+  await step('the used invite fails', () => signIn('other', 'x', { isOrgMember: false, inviteToken: 'inv1' }));
+  await step('invites', () => store.listInvites('a'));
+  const [invite] = await store.listInvites('a');
+  await step('revoke the invite', () => store.revokeInvite('a', invite.id));
+  await step('the admin cannot disable itself', () => store.setUserStatus('a', idOf('ryne'), 'disabled'));
+  await step('disable the viewer', () => store.setUserStatus('a', idOf('vic'), 'disabled'));
+  await step('the disabled viewer', () => store.whoami('v'));
+  await step('sign out', () => store.signOut('o'));
+  await step('whoami after signing out', () => store.whoami('o'));
+  await step('the new owner deletes the talk', () => store.deleteProject('e', project.id));
+  await step('the deleted talk', () => store.getAccessForUser(idOf('ann'), project.id));
+  return results;
+}
+
+function canonical(answers) {
+  const results = JSON.parse(JSON.stringify(answers));
+  const ids = new Map();
+  const isId = (key) => key === 'id' || (key !== 'externalId' && /(Id|By)$/.test(key));
+  const collect = (value, key) => {
+    if (Array.isArray(value)) value.forEach((v) => collect(v, key));
+    else if (value && typeof value === 'object') Object.keys(value).toSorted().forEach((k) => collect(value[k], k));
+    else if (typeof value === 'string' && isId(key) && !ids.has(value)) ids.set(value, `id${ids.size + 1}`);
+  };
+  collect(results);
+  const rewrite = (value, key) => {
+    if (Array.isArray(value)) return value.map((v) => rewrite(v, key));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rewrite(v, k)]));
+    if (typeof value === 'string' && ids.has(value)) return ids.get(value);
+    if (typeof value === 'number' && /At$/.test(key)) return 'time';
+    return value;
+  };
+  return rewrite(results);
+}
+
+test('the file store and the Convex functions answer one scenario of three members, a show link, an export, CLI tokens, and admin calls alike', async () => {
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
+  const files = canonical(await contractScenario(new FileStore()));
+  const convex = canonical(await contractScenario(convexStoreOver(fakeDb({}))));
+  for (const [i, [name, answer]] of files.entries()) assert.deepEqual([name, convex[i][1]], [name, answer]);
+  assert.equal(convex.length, files.length);
 });

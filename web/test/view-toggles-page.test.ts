@@ -32,14 +32,14 @@ async function viewToggles(corpus = 'view-toggles'): Promise<{ scene: Scene; dat
   return { scene, data };
 }
 
-function page(scene: Scene, data: Uint8Array): string {
+function page(scene: Scene, data: Uint8Array, attributes = ''): string {
   const block = (kind: string, bytes: Uint8Array) =>
     `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 html, body { margin: 0; height: 100%; background: #000; color: #ddd; font-family: "Helvetica Neue", Arial, sans-serif; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
 </style><script src="tycho.js"></script></head><body>
-<tycho-viewer theme="dark">${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
+<tycho-viewer theme="dark"${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
 </body></html>`;
 }
 
@@ -135,6 +135,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const { scene, data } = await viewToggles();
     writeFileSync(join(dir, 'toggles.html'), page(scene, data));
+    writeFileSync(join(dir, 'kiosk.html'), page(scene, data, ' kiosk="views camera"'));
     const values = await viewToggles('view-values');
     writeFileSync(join(dir, 'values.html'), page(values.scene, values.data));
     chrome = await Chrome.launch(chromePath!);
@@ -430,6 +431,26 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     expect(m.Planet!.view).toMatch(/^solid /);
     expect(await chrome.evaluate(`getComputedStyle(button('Planet'), '::before').borderTopWidth`)).toBe('1px');
   });
+
+  for (const s of SIZES)
+    it(`draws the whole ring of the shown view above the panel area of a kiosk page with the word views, at the size of a ${s.size}`, async () => {
+      await open(s, true, false, 'kiosk.html');
+      const how = s.mobile ? 'tap' : 'click';
+      for (const name of ['Home', 'Planet', 'Moon', 'Moon two']) {
+        await press(how, name);
+        const at = await chrome.evaluate<{ current: string | null; ring: number; area: number }>(`(() => {
+          const b = button(${JSON.stringify(name)});
+          return {
+            current: b.getAttribute('aria-current'),
+            ring: b.getBoundingClientRect().bottom - parseFloat(getComputedStyle(b, '::before').bottom),
+            area: v.shadowRoot.querySelector('.panel-area').getBoundingClientRect().top,
+          };
+        })()`);
+        expect(at.current).toBe('true');
+        expect(at.ring).toBeGreaterThan(0);
+        expect(at.ring).toBeLessThanOrEqual(at.area);
+      }
+    });
 
   it('marks as on a button whose toggle no layer of the shown panel reads, fills no ring around it, and flips nothing with a hold, a press with Shift, a secondary press, or Space', async () => {
     await open(SIZES[0]);

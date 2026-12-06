@@ -85,6 +85,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The evaluator refuses a clock with revolutions in epoch mode also when no panel has a reference trajectory, and before it checks the frame index (#312).
 - The Next step button of the viewer, and `next` of the viewer element, show the next step at once, paused, while the clock plays. A press while the clock played only set a pause at the next step, and the person saw no change until the clock reached this step.
 - A body label under the shown text of a label layer is hidden, on the page and in an exported video, and is shown again once it is 2 px clear of the text (#314). In the Saturn view of the solar system example, in a panel 390 px wide, "Enceladus" was written over "Saturn", which is a label layer at the tip of the rings.
+- In a viewer with `kiosk="views"`, the ring around the button of the shown view is drawn as a full circle, e.g. the ring of the Sun in the preview of the solar system on the landing page of the site (#322). The lowest 3 px of the ring were drawn behind the panel area when the button was in the last row of the views control.
 
 ## [0.5.0] - 2026-12-03
 

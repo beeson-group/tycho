@@ -144,7 +144,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-replay.kiosk-picker > .picker { grid-row: 1 / 2; }
 .root.kiosk-views { grid-template-rows: auto 1fr; }
 .root.kiosk-views.kiosk-replay { grid-template-rows: auto 1fr auto; }
-.root.kiosk-views > .viewsbar { grid-area: 1 / 1 / 2 / 2; display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 14px 0; }
+.root.kiosk-views > .viewsbar { grid-area: 1 / 1 / 2 / 2; display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 14px; }
 .root.kiosk-views > .panel-area { grid-area: 2 / 1 / 3 / 2; }
 .root.kiosk-views.kiosk-replay.kiosk-picker > .picker { grid-row: 2 / 3; }
 .root.picture { grid-template-rows: 1fr auto; }

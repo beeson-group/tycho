@@ -71,7 +71,7 @@ test('the test files are run at the same time, as node --test runs them', { time
   assert.equal(report.match(/^ok \d+ - \w+ is run with the other file$/gm)?.length, 2);
 });
 
-test('a test that fails in one run of its file is named in a warning, and one that fails in two runs fails the command', { timeout: 60000 }, async (t) => {
+test('a test that fails in one run of its file is named in a warning, one that fails in two runs fails the command, and each run reports only its tests', { timeout: 60000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-runner-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(
@@ -94,6 +94,7 @@ test('a test that fails in one run of its file is named in a warning, and one th
     assert.match(runs[0], /^not ok 2 - a test of two runs$/m);
     assert.match(runs[1], fail ? /^not ok 2 - a test of two runs$/m : /^ok 2 - a test of two runs$/m);
     assert.equal(/^# warning: a test of two runs failed in .*twice\.test\.mjs and passed when the file was run again$/m.test(runs[1]), !fail);
+    assert.doesNotMatch(report, /asynchronous activity after the test ended/);
   }
 });
 

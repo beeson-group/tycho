@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { run } from 'node:test';
 import { tap } from 'node:test/reporters';
 import { appendFileSync, globSync } from 'node:fs';
@@ -41,7 +42,7 @@ if (first.size > AGAIN) {
 }
 
 console.log(`# second run of ${[...first.keys()].join(', ')}`);
-const second = await once({ files: [...first.keys()], concurrency: 1 });
+const second = new Set([...first.keys()].filter((file) => spawnSync(process.execPath, [...process.execArgv, '--test', '--test-reporter=tap', file], { stdio: 'inherit' }).status !== 0));
 for (const [file, names] of first) {
   if (second.has(file)) continue;
   for (const name of names) {

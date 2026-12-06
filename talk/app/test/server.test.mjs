@@ -11,11 +11,18 @@ import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs
 import { loadConfig } from '../server/config.ts';
 import { blankDeckHtml, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
+import { getFunctionName } from 'convex/server';
+import { convexToJson, jsonToConvex } from 'convex/values';
 import { ConvexStore, FileStore } from '../server/store.ts';
+import * as adminModule from '../convex/admin.ts';
+import * as authModule from '../convex/auth.ts';
+import * as exportsModule from '../convex/exports.ts';
+import * as projectsModule from '../convex/projects.ts';
 import { listAllProjects, reassignProjectOwner, revokeInvite } from '../convex/admin.ts';
 import { authenticateOAuth } from '../convex/auth.ts';
 import { enqueue, listForProject } from '../convex/exports.ts';
 import { deleteProject, getAccess, getAccessForUser, listDashboard, listMembers, setShowLink, updateProject } from '../convex/projects.ts';
+import schema from '../convex/schema.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme } from '../server/themes.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -1009,35 +1016,71 @@ test('the Convex store returns records without database fields, like the file st
   assert.deepEqual(await store.createProject('hash', { slug: 's', title: 'Made', kind: 'talk', themeVersion: '1' }), { id: 'p2', title: 'Made' });
 });
 
+const indexFields = (table, name) => {
+  const fields = schema.tables[table]?.export().indexes.find((i) => i.indexDescriptor === name)?.fields;
+  if (!fields) throw new Error(`the table ${table} has no index ${name}`);
+  return fields;
+};
+const documentType = (table) => JSON.parse(JSON.stringify(schema.tables[table].export().documentType));
+
 function fakeDb(tables) {
   const find = (id) => Object.values(tables).flat().find((r) => r._id === id) ?? null;
-  const chain = (rows) => ({
-    withIndex: (_, by) => {
+  const tableOf = (id) => Object.keys(tables).find((t) => tables[t].some((r) => r._id === id));
+  const inserted = {};
+  const reads = { rows: 0 };
+  const chain = (rows, table, scanned = rows) => ({
+    withIndex: (name, by) => {
       const conds = [];
       const q = { eq: (k, v) => (conds.push([k, v]), q) };
       by(q);
-      return chain(rows.filter((r) => conds.every(([k, v]) => r[k] === v)));
+      const fields = indexFields(table, name);
+      const skipped = conds.find(([k], i) => k !== fields[i]);
+      if (skipped) throw new Error(`the index ${name} of ${table} cannot be ranged by ${skipped[0]}`);
+      const keys = [...fields, '_creationTime'];
+      const order = (a, b) => keys.map((k) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0)).find((c) => c !== 0) ?? 0;
+      return chain(rows.filter((r) => conds.every(([k, v]) => r[k] === v)).toSorted(order), table);
     },
     filter: (by) => {
       let cond;
       by({ field: (k) => k, eq: (k, v) => (cond = [k, v]) });
-      return chain(rows.filter((r) => r[cond[0]] === cond[1]));
+      return chain(rows.filter((r) => r[cond[0]] === cond[1]), table, scanned);
+    },
+    order: (dir) => (dir === 'desc' ? chain(rows.toReversed(), table, scanned.toReversed()) : chain(rows, table, scanned)),
+    take: async (n) => {
+      const taken = rows.slice(0, n);
+      reads.rows += taken.length < n ? scanned.length : scanned.indexOf(taken.at(-1)) + 1;
+      return taken;
     },
     first: async () => rows[0] ?? null,
-    collect: async () => rows,
+    collect: async () => ((reads.rows += scanned.length), rows),
   });
   return {
-    query: (table) => chain((tables[table] ??= [])),
+    reads,
+    query: (table) => chain((tables[table] ??= []), table),
     get: async (id) => find(id),
     normalizeId: (table, id) => (id.startsWith(table) ? id : null),
     patch: async (id, fields) => {
       const row = find(id);
       if (!row) throw new Error(`no document ${id}`);
+      const declared = documentType(tableOf(id)).value;
+      for (const [k, v] of Object.entries(fields)) {
+        const error = !declared[k] ? `${k} is not declared` : v === undefined ? null : argsError(declared[k].fieldType, v, k);
+        if (error) throw new Error(`the patch of ${id} is invalid, ${error}`);
+      }
       Object.assign(row, fields);
     },
+    delete: async (id) => {
+      for (const rows of Object.values(tables)) {
+        const at = rows.findIndex((r) => r._id === id);
+        if (at >= 0) rows.splice(at, 1);
+      }
+    },
     insert: async (table, doc) => {
-      const _id = `${table}${(tables[table] ??= []).length + 1}`;
-      tables[table].push({ ...doc, _id });
+      const error = argsError(documentType(table), doc, table);
+      if (error) throw new Error(`the insert is invalid, ${error}`);
+      inserted[table] = (inserted[table] ?? (tables[table] ??= []).length) + 1;
+      const _id = `${table}${inserted[table]}`;
+      tables[table].push({ ...doc, _id, _creationTime: Date.now() });
       return _id;
     },
   };
@@ -1147,16 +1190,24 @@ test('the Convex store refuses a used-up invite with its own message', async () 
   await assert.rejects(authenticateOAuth._handler({ db }, login), { message: 'membership in the lab organization or an invite is required' });
 });
 
-test('the Convex store lists the newest exports first when several share a millisecond', async () => {
-  const jobs = Array.from({ length: 22 }, (_, n) => ({ _id: `exportJobs${n + 1}`, _creationTime: n, projectId: 'projects1', createdAt: 5 }));
+test('the Convex store lists the 20 newest exports of a talk, newest created first in a shared millisecond, and reads only them', async () => {
+  const jobs = Array.from({ length: 45 }, (_, n) => ({ _id: `exportJobs${n + 1}`, _creationTime: n, projectId: n % 9 ? 'projects1' : 'projects2', createdAt: (n * 7) % 5 }));
+  const inserted = jobs.map((_, n) => jobs[(n * 17) % jobs.length]);
   const db = fakeDb({
     users: [{ _id: 'users1', login: 'ryne', role: 'admin', status: 'active' }],
     sessions: [{ _id: 'sessions1', tokenHash: 'hash', userId: 'users1', expiresAt: Date.now() + 60_000 }],
     projects: [{ _id: 'projects1', ownerId: 'users1', archived: false }],
-    exportJobs: jobs,
+    exportJobs: inserted,
   });
+  const newest = jobs
+    .filter((j) => j.projectId === 'projects1')
+    .sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime)
+    .slice(0, 20);
+  const before = db.reads.rows;
   const listed = await listForProject._handler({ db }, { tokenHash: 'hash', projectId: 'projects1' });
-  assert.deepEqual(listed.map((j) => j.id), jobs.map((j) => j._id).reverse().slice(0, 20));
+  assert.deepEqual(listed.map((j) => j.id), newest.map((j) => j._id));
+  assert.deepEqual(listed[0], { ...newest[0], id: newest[0]._id });
+  assert.equal(db.reads.rows - before, 20);
 });
 
 test('a lease keeps a project from idle eviction, and a removed project is forgotten once its folder is gone', async (t) => {
@@ -1474,4 +1525,179 @@ test('an edit in the editor moves the update time of the project on the dashboar
   await new Promise((done) => setTimeout(done, 20));
   assert.equal(await updated(), first);
   assert.equal(writes, 1);
+});
+
+function argsError(validator, value, path = 'args') {
+  const { type } = validator;
+  if (type === 'object') {
+    if (typeof value !== 'object' || value === null) return `${path} is not an object`;
+    const extra = Object.keys(value).find((k) => value[k] !== undefined && !(k in validator.value));
+    if (extra) return `${path}.${extra} is not declared`;
+    for (const [k, field] of Object.entries(validator.value)) {
+      if (value[k] === undefined) {
+        if (!field.optional) return `${path}.${k} is missing`;
+      } else {
+        const error = argsError(field.fieldType, value[k], `${path}.${k}`);
+        if (error) return error;
+      }
+    }
+    return null;
+  }
+  if (type === 'union') return validator.value.some((v) => !argsError(v, value, path)) ? null : `${path} matches no member of its union`;
+  if (type === 'literal') return value === validator.value ? null : `${path} is not ${JSON.stringify(validator.value)}`;
+  if (type === 'id') return typeof value === 'string' && value.startsWith(validator.tableName) ? null : `${path} is not an id of ${validator.tableName}`;
+  return typeof value === type ? null : `${path} is not a ${type}`;
+}
+
+function convexStoreOver(db) {
+  const modules = { admin: adminModule, auth: authModule, exports: exportsModule, projects: projectsModule };
+  const call = (kind) => async (ref, args) => {
+    const [module, name] = getFunctionName(ref).split(':');
+    const fn = modules[module][name];
+    if (!(kind === 'query' ? fn.isQuery : fn.isMutation)) throw new Error(`${module}:${name} is not a ${kind}`);
+    const sent = jsonToConvex(convexToJson(Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined))));
+    const error = argsError(JSON.parse(fn.exportArgs()), sent);
+    if (error) throw new Error(`${module}:${name} rejects its arguments, ${error}`);
+    const result = await fn._handler({ db }, sent);
+    return result === undefined ? null : jsonToConvex(convexToJson(result));
+  };
+  const store = new ConvexStore('http://127.0.0.1:9', 'secret');
+  store.client = { query: call('query'), mutation: call('mutation') };
+  return store;
+}
+
+async function contractScenario(store) {
+  const start = Date.now();
+  const results = [];
+  const step = async (name, run) => {
+    try {
+      results.push([name, await run()]);
+    } catch (error) {
+      results.push([name, { rejected: error.message }]);
+    }
+  };
+  const later = Date.now() + 60_000;
+  const signIn = (login, hash, extra = {}) =>
+    store.authenticateOAuth({ secret: 'secret', provider: 'github', externalId: login, login, name: login, email: `${login}@lab`, avatarUrl: '', isOrgMember: true, isBootstrapAdmin: false, sessionTokenHash: hash, sessionExpiresAt: later, ...extra });
+  await step('admin signs in', () => signIn('ryne', 'a', { isBootstrapAdmin: true }));
+  await step('owner signs in', () => signIn('claudio', 'o'));
+  await step('editor signs in', () => signIn('ann', 'e'));
+  await step('viewer signs in', () => signIn('vic', 'v'));
+  await step('a stranger is turned away', () => signIn('stranger', 's', { isOrgMember: false }));
+  await step('whoami', () => store.whoami('o'));
+  const project = await store.createProject('o', { slug: 'orbits', title: 'Orbits', kind: 'talk', themeVersion: 'v1' });
+  results.push(['create a project', project]);
+  const users = await store.listUsers('a');
+  results.push(['admin lists users', users]);
+  const idOf = (login) => users.find((u) => u.login === login).id;
+  await step('a member cannot list users', () => store.listUsers('o'));
+  await step('share with the editor', () => store.shareProject('o', project.id, 'ann', 'editor'));
+  await step('share with the viewer', () => store.shareProject('o', project.id, ' VIC ', 'viewer'));
+  await step('share with an unknown login', () => store.shareProject('o', project.id, 'nobody', 'viewer'));
+  await step('the editor cannot share', () => store.shareProject('e', project.id, 'vic', 'editor'));
+  await step('the editor sees an invite', () => store.listDashboard('e'));
+  await step('the editor has no access before accepting', () => store.getAccess('e', project.id));
+  await step('the editor accepts', () => store.respondInvite('e', project.id, 'accept'));
+  await step('the viewer accepts', () => store.respondInvite('v', project.id, 'accept'));
+  await step('the editor dashboard', () => store.listDashboard('e'));
+  await step('the editor access', () => store.getAccess('e', project.id));
+  await step('the viewer access by user', () => store.getAccessForUser(idOf('vic'), project.id));
+  await step('the editor renames', () => store.updateProject('e', project.id, { title: 'Orbits II', sizeBytes: 12 }));
+  await step('the viewer cannot rename', () => store.updateProject('v', project.id, { title: 'No' }));
+  await step('members', () => store.listMembers('v', project.id));
+  await step('the editor cannot open a show link', () => store.setShowLink('e', project.id, true, 'show1'));
+  await step('the owner opens a show link', () => store.setShowLink('o', project.id, true, 'show1'));
+  await step('the show link', () => store.getByShowToken('show1'));
+  await step('the owner closes the show link', () => store.setShowLink('o', project.id, false));
+  await step('the closed show link', () => store.getByShowToken('show1'));
+  await step('bind a git repository', () => store.setGitBinding(project.id, { repo: 'git@x:y.git', branch: 'main', minutes: 30 }));
+  await step('the scheduled backup', () => store.scheduledBackup(project.id));
+  await step('scheduled backups', () => store.listScheduledBackups());
+  await step('the viewer queues an export', () => store.enqueueExport('v', project.id, 'pdf', 'dark'));
+  await step('exports', () => store.listExportJobs('o', project.id));
+  const [job] = await store.listExportJobs('o', project.id);
+  await step('the export runs', () => store.updateExportJob(job.id, { status: 'running', progress: 0.5, message: 'half' }));
+  await step('the export', () => store.getExportJob('e', project.id, job.id));
+  await step('stale exports fail', () => store.failStaleExports('restarted'));
+  await step('the failed export', () => store.getExportJob('o', project.id, job.id));
+  await step('the owner revokes the viewer', () => store.revokeMember('o', project.id, idOf('vic')));
+  await step('the revoked viewer has no access', () => store.getAccess('v', project.id));
+  await step('the admin cannot reassign to a stranger to the talk', () => store.reassignProjectOwner('a', project.id, idOf('vic')));
+  await step('the admin reassigns to the editor', () => store.reassignProjectOwner('a', project.id, idOf('ann')));
+  await step('the new owner access', () => store.getAccess('e', project.id));
+  await step('the old owner access', () => store.getAccess('o', project.id));
+  await step('all projects', () => store.listAllProjects('a'));
+  await step('a CLI token', () => store.createCliToken('o', 'cli1', 'Laptop'));
+  await step('a CLI token cannot make another', () => store.createCliToken('cli1', 'cli2', 'Phone'));
+  await step('whoami by CLI token', () => store.whoami('cli1'));
+  await step('CLI tokens', () => store.listCliTokens('o'));
+  const [cli] = await store.listCliTokens('o');
+  await step('revoke the CLI token', () => store.revokeCliToken('o', cli.id));
+  await step('whoami by the revoked CLI token', () => store.whoami('cli1'));
+  await step('allow a login', () => store.addAllowlist('a', 'guest', 'visitor'));
+  await step('the allowlist', () => store.listAllowlist('a'));
+  await step('the allowed guest signs in', () => signIn('guest', 'g', { isOrgMember: false }));
+  const [allowed] = await store.listAllowlist('a');
+  await step('remove the login', () => store.removeAllowlist('a', allowed.id));
+  await step('the allowlist after the removal', () => store.listAllowlist('a'));
+  await step('the removed guest is turned away', () => signIn('guest', 'g2', { isOrgMember: false }));
+  await step('an invite', () => store.createInvite('a', 'inv1', 1, later));
+  await step('the invited visitor signs in', () => signIn('visitor', 'i', { isOrgMember: false, inviteToken: 'inv1' }));
+  await step('the used invite fails', () => signIn('other', 'x', { isOrgMember: false, inviteToken: 'inv1' }));
+  await step('invites', () => store.listInvites('a'));
+  const [invite] = await store.listInvites('a');
+  await step('revoke the invite', () => store.revokeInvite('a', invite.id));
+  await step('invites after revoking', () => store.listInvites('a'));
+  await step('open the talk', () => store.touchProject(project.id));
+  await step('the dashboard of the new owner', () => store.listDashboard('e'));
+  const draft = await store.createProject('o', { slug: 'draft', title: 'Draft', kind: 'talk', themeVersion: 'v1' });
+  await step('roll back a new talk', () => store.rollbackProjectCreation(draft.id));
+  await step('the dashboard after the rollback', () => store.listDashboard('o'));
+  await step('the admin cannot disable itself', () => store.setUserStatus('a', idOf('ryne'), 'disabled'));
+  await step('disable the viewer', () => store.setUserStatus('a', idOf('vic'), 'disabled'));
+  await step('the disabled viewer', () => store.whoami('v'));
+  await step('enable the viewer', () => store.setUserStatus('a', idOf('vic'), 'active'));
+  await step('the enabled viewer signs in', () => signIn('vic', 'v2'));
+  await step('sign out', () => store.signOut('o'));
+  await step('whoami after signing out', () => store.whoami('o'));
+  await step('the new owner deletes the talk', () => store.deleteProject('e', project.id));
+  await step('the deleted talk', () => store.getAccessForUser(idOf('ann'), project.id));
+  return { results, start, later, finish: Date.now() };
+}
+
+const ID_KINDS = { usr: 'users', prj: 'projects', inv: 'invites', alw: 'allowlist', cli: 'cliTokens', exp: 'exportJobs', mem: 'memberships' };
+
+function canonical({ results, start, later, finish }) {
+  const labels = new Map();
+  const counts = {};
+  const kindOf = (value) => ID_KINDS[/^([a-z]{3})_[\w-]{16}$/.exec(value)?.[1]] ?? /^([a-zA-Z]+?)\d+$/.exec(value)?.[1];
+  const label = (value) => {
+    const kind = kindOf(value);
+    if (!kind || !Object.values(ID_KINDS).includes(kind)) return value;
+    if (!labels.has(value)) labels.set(value, `${kind}#${(counts[kind] = (counts[kind] ?? 0) + 1)}`);
+    return labels.get(value);
+  };
+  const time = (value) => (value === later ? 'later' : value >= start && value <= finish ? 'now' : value);
+  const rewrite = (value, key) => {
+    if (Array.isArray(value)) return value.map((v) => rewrite(v, key));
+    if (value && typeof value === 'object')
+      return Object.fromEntries(
+        Object.keys(value)
+          .toSorted()
+          .filter((k) => value[k] !== undefined)
+          .map((k) => [k, rewrite(value[k], k)]),
+      );
+    if (typeof value === 'string') return label(value);
+    if (typeof value === 'number' && /At$/.test(key)) return time(value);
+    return value;
+  };
+  return rewrite(results);
+}
+
+test('the file store and the Convex functions answer one scenario of three members, a show link, an export, CLI tokens, and admin calls alike', async () => {
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
+  const files = canonical(await contractScenario(new FileStore()));
+  const convex = canonical(await contractScenario(convexStoreOver(fakeDb({}))));
+  for (const [i, [name, answer]] of files.entries()) assert.deepEqual([name, convex[i][1]], [name, answer]);
+  assert.equal(convex.length, files.length);
 });

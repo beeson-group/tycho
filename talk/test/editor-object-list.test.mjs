@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, drag, editorPage, press, saveAndReopen } from './helpers/editor.mjs';
+import { byteExact, click, drag, editorPage, frames, press, render, saveAndReopen, state, undo } from './helpers/editor.mjs';
 
 describe('the rows and selection of the Object List', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -26,12 +26,8 @@ describe('the rows and selection of the Object List', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.tagName.toLowerCase())`);
   const active = (page) => page.evaluate(`document.activeElement.closest(${js(OBJECTS)}) ? 'list:' + document.activeElement.textContent : document.activeElement.tagName`);
   const rows = (page) =>
@@ -359,11 +355,7 @@ describe('the drag of a group row', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
 
   async function load(t, platform, { deck = GROUPS, n = 0 } = {}) {
     const page = await browser.newPage();
@@ -460,9 +452,6 @@ describe('Arrange keys and the drop line of rows', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const settle = async (page) => {
     await page.evaluate('new Promise((d) => setTimeout(() => d(true), 120))');
     await frames(page);
@@ -593,7 +582,6 @@ describe('rows of a pair follow the shown picture', () => {
   after(async () => { await browser?.close(); });
 
   let last = null;
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}).then(() => true)`);
 
   async function deckPage(platform, slide = 0) {

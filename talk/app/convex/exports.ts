@@ -61,9 +61,10 @@ export const listForProject = query({
     if (!role) throw new Error('access denied');
     const jobs = await ctx.db
       .query('exportJobs')
-      .withIndex('by_project', (q) => q.eq('projectId', args.projectId))
-      .collect();
-    return jobs.sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime).slice(0, 20).map((j) => ({ ...j, id: j._id }));
+      .withIndex('by_project_created', (q) => q.eq('projectId', args.projectId))
+      .order('desc')
+      .take(20);
+    return jobs.map((j) => ({ ...j, id: j._id }));
   },
 });
 

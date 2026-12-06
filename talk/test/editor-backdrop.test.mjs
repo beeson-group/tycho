@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { declarationProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, clickText, drag, editorPage, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, clickText, drag, editorPage, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 describe('a backdrop selected, moved, and deleted', () => {
   const DECK = 'test/pages/editor-r20-6.html';
@@ -32,12 +32,9 @@ describe('a backdrop selected, moved, and deleted', () => {
   let last = null;
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.matches('.backdrop') ? 'backdrop' : el.localName)`);
   const live = (page) => page.evaluate(`(() => {
   const el = document.querySelector('${BACK}');
@@ -437,11 +434,8 @@ describe('turns, Align, and fields leave a backdrop', () => {
   let last = null;
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const wait = (page, ms) => page.evaluate(`new Promise((d) => setTimeout(() => d(true), ${ms}))`);
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.matches('.backdrop') ? 'backdrop' : el.localName)`);
   const at = (page, u, v) => page.evaluate(`(() => { const r = document.querySelector('${BACK}').getBoundingClientRect(); return { x: r.left + r.width * ${u}, y: r.top + r.height * ${v} }; })()`);
@@ -599,7 +593,6 @@ describe('the section Backdrop of the Slide pane', () => {
   after(async () => { await browser?.close(); });
 
   let last = null;
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}).then(() => true)`);
 
   async function slidePage(platform) {
@@ -699,11 +692,8 @@ describe('the list of backdrops of Media > Backdrop…', () => {
   let last = null;
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const trajectories = (page) => page.evaluate(`(async () => {
   const el = document.querySelector('section.present .backdrop');
   const o = el && Beeson.backdrops.find((b) => b.el === el);
@@ -923,11 +913,8 @@ describe('Broucke Families and the names of colormaps', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   async function load(t, platform, deck, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -1232,11 +1219,8 @@ describe('the Family, Frame, and Branch popups', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   async function load(t, platform, deck, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -1439,11 +1423,8 @@ describe('the window kept at a change of drawing', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   async function load(t, platform, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -1646,11 +1627,8 @@ describe('picks in the popups give back the bytes', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   async function load(t, platform, deck, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -1794,11 +1772,8 @@ describe('built-in backdrops whose file is not found', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   async function load(t, platform, deck, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -1974,11 +1949,8 @@ describe('Poincaré Sections and Invariant Tori', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const esc = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const tagOf = (text, heading) => text.match(new RegExp(`${esc(heading)}[\\s\\S]*?(<div class="backdrop"[^>]*>)`))[1];
   const backdropOf = (text, heading) => text.match(new RegExp(`${esc(heading)}[\\s\\S]*?(<div class="backdrop"[\\s\\S]*?</div>)`))[1];
@@ -2220,10 +2192,8 @@ describe('the step at which a backdrop starts', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo')`).then((s) => s.label);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const items = async (page) => {
     await click(page, `${PANEL} [aria-label="Start"]`);
     await page.waitFor(`!!document.querySelector('${MENU}')`);

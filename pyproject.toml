@@ -45,22 +45,11 @@ test = [
   "pytest>=9",
   "jsonschema>=4.18",
 ]
-docs = [
-  "sphinx>=9.1",
-  "myst-parser>=5.1",
-  "pydata-sphinx-theme>=0.22",
-  "sphinx-autodoc-typehints>=3.13",
-  "sphinx-design>=0.8",
-  "sphinx-llms-txt>=0.7.1",
-]
 dev = [
   { include-group = "test" },
   "nox>=2025.5",
   "hatchling>=1.27",
 ]
-
-[tool.uv.dependency-groups]
-docs = { requires-python = ">=3.12" }
 
 [tool.hatch]
 version.path = "src/pytycho/__init__.py"

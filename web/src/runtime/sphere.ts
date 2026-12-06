@@ -123,10 +123,15 @@ async function shrinkOnCanvas(bitmap: ImageBitmap, limit: number): Promise<Image
   return createImageBitmap(canvas);
 }
 
-export async function decodeMap(bytes: Uint8Array, limit: number): Promise<ImageBitmap> {
-  const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
+export const imageType = (bytes: Uint8Array): string => (bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png');
+
+export function imageBlob(bytes: Uint8Array): Blob {
   const notShared = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes);
-  const blob = new Blob([notShared], { type });
+  return new Blob([notShared], { type: imageType(bytes) });
+}
+
+export async function decodeMap(bytes: Uint8Array, limit: number): Promise<ImageBitmap> {
+  const blob = imageBlob(bytes);
   const size = imageSize(bytes);
   const flip: ImageBitmapOptions = { imageOrientation: 'flipY' };
   const fits = size === null || Math.max(...size) <= limit;

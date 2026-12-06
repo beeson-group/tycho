@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 describe('clipboard commands and keys in the menus', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -22,7 +22,6 @@ describe('clipboard commands and keys in the menus', () => {
 
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
 
   async function load(t, platform, { deck = 'test-deck.html', size = { width: 1600, height: 1000 }, scheme } = {}) {
     const page = await browser.newPage(size);
@@ -64,8 +63,6 @@ describe('clipboard commands and keys in the menus', () => {
     await page.evaluate(`(() => { const h = document.querySelector('.reveal section.present h1'); getSelection().collapse(h.firstChild, ${n}); })()`);
     await sleep(50);
   }
-
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
 
   for (const platform of PLATFORMS) {
     test(`Cut and Copy are disabled while the caret is collapsed in a text, and enabled on a range (${platform})`, async (t) => {
@@ -335,8 +332,6 @@ describe('the Edit menu in the order of Keynote', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   async function load(t, platform, { deck = LAYOUTS, n = 0, size = { width: 1600, height: 1000 } } = {}) {
@@ -595,9 +590,7 @@ describe('Paste and Match Style and Open Recent', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const status = (page) => page.evaluate('window.BeesonEditor.status()');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const frames = (page) => page.evaluate('new Promise((d) => document.hidden ? setTimeout(() => d(true), 50) : requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const wait = (page, ms) => page.evaluate(`new Promise((d) => setTimeout(() => d(true), ${ms}))`);
   const storedRecents = (page) => page.evaluate(`new Promise((done) => {
@@ -1144,7 +1137,6 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
   const menus = (page) => page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`);

@@ -3,14 +3,19 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
 import math
 import re
 import shutil
+import struct
 import sys
 import tempfile
+import urllib.error
+import urllib.request
+import zlib
 from collections.abc import Callable
 from html import escape
 from pathlib import Path
@@ -19,6 +24,7 @@ from typing import NamedTuple
 import numpy as np
 
 import pytycho as ty
+from pytycho.container import ContainerWriter
 from pytycho.html import MAX_STRING
 
 SITE = Path(__file__).resolve().parent
@@ -31,6 +37,10 @@ CATALOG = SITE / "catalog"
 CATALOG_INPUT = CATALOG / "periodic-orbit-catalog-input.tyd"
 CATALOG_FIXTURE = ROOT / "spec" / "catalog" / "fixture"
 CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "page.css")
+SOLAR_SYSTEM = "solar-system"
+SOLAR_SYSTEM_EXAMPLE = ROOT / "examples" / SOLAR_SYSTEM
+SOLAR_SYSTEM_INPUT = SOLAR_SYSTEM_EXAMPLE / "ephemeris.tyd"
+HOME_MAP_BYTES = 150_000
 BYTES = "<span data-bytes></span>"
 SITE_ADDRESS = "https://tycho.observer/"
 LICENSED_ADDRESS = "https://beeson-server.tail46620a.ts.net/"
@@ -47,6 +57,7 @@ RECORDING = (1280, 800)
 PLACEHOLDER = re.compile(r'<header class="site">(.*?)</header>', re.DOTALL)
 GENERATED = re.compile(r'<header class="site">.*?<div class="site-page">(.*?)</div>.*?</header>', re.DOTALL)
 TILES = '<ul class="tiles" aria-label="Tools"></ul>'
+PREVIEW = re.compile(r'<section class="preview" data-tool="([\w-]+)"></section>\n')
 RECORDINGS = '<ul class="recordings"></ul>'
 ACCESS_PAGE = '<main class="access">'
 ICON_LINK = re.compile(r'[ \t]*<link rel="(?:icon|apple-touch-icon)"[^>]*>\n')
@@ -61,6 +72,18 @@ DECLARED_NAME = re.compile(
     re.MULTILINE,
 )
 OBJECT_EXAMPLE = re.compile(r'<a id="example" href="#([^"]+)">')
+
+
+class Input(NamedTuple):
+    path: Path
+    release: str
+    sha256: str
+
+
+INPUTS = (
+    Input(CATALOG_INPUT, "v0.5.0", "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3"),
+    Input(SOLAR_SYSTEM_INPUT, "v0.5.0", "b1c5f311437a9aaecf0c47f9effe0afd53c668563aee86a50454c05e1a98fd24"),
+)
 
 
 class Tool(NamedTuple):
@@ -89,6 +112,17 @@ TOOLS = (
         "1 object, from a link or a .tyo file",
         "One object of the catalog, opened from its link, its identifier, or a .tyo file. "
         "The identifier is 32 characters long and is computed from the recipe of the object.",
+        False,
+    ),
+    Tool(
+        SOLAR_SYSTEM,
+        "Solar system",
+        "Solar system ephemeris",
+        "25 bodies, 5 spacecraft, 1972 to 2062",
+        "The Sun, the planets, Pluto, Ceres, Halley's comet, 13 moons, and 5 spacecraft, at the positions of JPL's Horizons. "
+        "From 2050, Pioneer 10, Pioneer 11, and New Horizons follow a Kepler orbit about the Sun. "
+        "A press of a button flies to its body. "
+        "A hold hides the body, or shows it again, except for a planet, Pluto, or a moon in its own view.",
         False,
     ),
     Tool(
@@ -373,7 +407,7 @@ def hero(out: Path) -> None:
 
 def catalog(out: Path, *, sample: bool = False) -> None:
     if not sample and not CATALOG_INPUT.is_file():
-        raise Skipped(f"{CATALOG_INPUT} does not exist. Download it as site/README.md describes")
+        raise Skipped(f"{CATALOG_INPUT} does not exist. Download it with --fetch, as site/README.md describes")
     folder = out / "catalog"
     if sample:
         shutil.copytree(CATALOG_FIXTURE, folder)
@@ -382,6 +416,127 @@ def catalog(out: Path, *, sample: bool = False) -> None:
             load("catalog_release_build", CATALOG / "build.py").build(folder, CATALOG_INPUT)
     for name in CATALOG_TOOL:
         shutil.copyfile(CATALOG / name, folder / name)
+
+
+def flat_map(color: str) -> np.ndarray:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    row = b"\0" + bytes.fromhex(color.removeprefix("#")) * 2
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 1, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row))
+    return np.frombuffer(png + chunk(b"IEND", b""), dtype=np.uint8)
+
+
+def arrays_by_view(
+    document: dict, source: ty.Container, home_map_bytes: int
+) -> tuple[dict[str, np.ndarray], dict[str, dict[str, np.ndarray]]]:
+    whole = {name: source.array(name) for name in source.names}
+    color = {body["texture"]: body["color"] for body in document["bodies"].values() if "texture" in body}
+    sets = document["trajectory_sets"]
+    views = next(control for control in document["controls"] if control["kind"] == "views")["views"]
+    home, later = dict(whole), {}
+    for view in views[1:]:
+        inner = [v["panel"] for v in view.get("views", ())]
+        maps = [f"maps/{name}" for name in inner]
+        if source.stored_size(f"maps/{view['panel']}") > home_map_bytes:
+            maps.append(f"maps/{view['panel']}")
+        paths = [name for moon in inner for name in (sets[moon]["positions"], *(c["array"] for c in sets[moon]["channels"].values()))]
+        if not maps and not paths:
+            continue
+        later[view["panel"]] = {name: whole[name] for name in (*maps, *paths)}
+        home.update({name: flat_map(color[name]) for name in maps})
+        home.update({name: whole[name][[0, -1]] for name in paths})
+        home.update({sets[moon]["offsets"]: np.array([0, 2]) for moon in inner})
+        later[view["panel"]].update({sets[moon]["offsets"]: whole[sets[moon]["offsets"]] for moon in inner})
+    return home, later
+
+
+def container(arrays: dict[str, np.ndarray], source: ty.Container) -> bytes:
+    writer = ContainerWriter(generator=source.header["generator"])
+    for name, array in arrays.items():
+        writer.add_array(name, array, dtype=source.header["arrays"][name]["dtype"])
+    return writer.to_bytes()
+
+
+def sample_solar_system() -> ty.Scene:
+    days = np.linspace(0.0, 360.0, 181)
+
+    def circle(radius: float, period: float) -> np.ndarray:
+        angle = 2 * np.pi * days / period
+        return radius * np.column_stack([np.cos(angle), np.sin(angle), np.zeros_like(angle)])
+
+    def camera(width: float) -> dict:
+        return {
+            "kind": "3d",
+            "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=-100.0, elevation=25.0)],
+        }
+
+    scene = ty.Scene(
+        title="A sample of the solar system", theme={"background": "#000000", "foreground": "#d0d0d0", "grid": "#404040"}, light="sun"
+    )
+    ecliptic = scene.frame("ecliptic", label="ecliptic J2000", unit="AU")
+    scene.body("sun", frame=ecliptic, position=(0.0, 0.0, 0.0), label="Sun", color="#ffcc33", radius=0.05, texture="sun", image="sun")
+    bodies = scene.trajectory_set("bodies", frame=ecliptic, label="planets")
+    planets = (("uranus", "Uranus", "#9fd3d6", 1.0, 360.0), ("neptune", "Neptune", "#4f6fd8", 1.5, 720.0))
+    for name, label, color, radius, period in planets:
+        member = bodies.add(circle(radius, period), channels={"t": days})
+        scene.body(name, trajectory=(bodies, member), label=label, color=color, radius=0.03, texture=name, image=name)
+    scene.clock("epoch", channels=["t"], labels=["days from J2000"], frame_count=3600, range=(0.0, 360.0), seconds=60.0)
+    shown = {name: scene.toggle(f"show-{name}", default=True) for name in ("sun", "uranus", "neptune", "oberon")}
+    around = [ty.body("sun", size=14.0, true_size=True, visible=shown["sun"])]
+    around += [ty.body(name, size=10.0, true_size=True, visible=shown[name]) for name in ("uranus", "neptune")]
+    reference = ty.reference({"set": "bodies"}, {"index": 0})
+    scene.panel("full", frame=ecliptic, label="Solar system", reference=reference, layers=around, camera=camera(4.0))
+    centered = scene.frame("uranus-centered", label="Uranus, ecliptic", parent=ecliptic, origin={"body": "uranus"})
+    orbit = scene.trajectory_set("oberon", frame=centered, label="Oberon")
+    orbit.add(circle(0.2, 30.0), channels={"t": days})
+    scene.body("oberon", trajectory=(orbit, 0), label="Oberon", color="#a09890", radius=0.01, texture="oberon", image="oberon")
+    moon = [ty.body("oberon", size=7.0, trail=0.05, true_size=True, visible=shown["oberon"])]
+    scene.panel("uranus", frame=centered, label="Uranus", reference=reference, layers=around + moon, camera=camera(0.6))
+    scene.panel(
+        "oberon",
+        frame=scene.frame("oberon-centered", parent=centered, origin={"body": "oberon"}),
+        label="Oberon",
+        reference=reference,
+        layers=around + moon,
+        camera=camera(0.1),
+    )
+    centered = scene.frame("neptune-centered", label="Neptune, ecliptic", parent=ecliptic, origin={"body": "neptune"})
+    scene.panel("neptune", frame=centered, label="Neptune", reference=reference, layers=around, camera=camera(0.3))
+    scene.show("view", panel="full")
+    inner = [{"panel": "oberon", "body": "oberon", "toggle": shown["oberon"]}]
+    scene.views_control(
+        [
+            {"panel": "full", "body": "sun", "toggle": shown["sun"]},
+            {"panel": "uranus", "body": "uranus", "toggle": shown["uranus"], "views": inner},
+            {"panel": "neptune", "body": "neptune", "toggle": shown["neptune"]},
+        ]
+    )
+    scene.playback()
+    scene.readout("panel", "Date [TDB] ", ty.clock_value(date={"epoch": "2000-01-01T12:00", "to": "minute"}))
+    return scene
+
+
+def solar_system(out: Path, *, sample: bool = False) -> None:
+    folder = out / SOLAR_SYSTEM
+    if not sample and not SOLAR_SYSTEM_INPUT.is_file():
+        shutil.rmtree(folder)
+        raise Skipped(f"{SOLAR_SYSTEM_INPUT} does not exist. Download it with --fetch, as site/README.md describes")
+    if sample:
+        scene = sample_solar_system()
+    else:
+        example = load("solar_system_example", SOLAR_SYSTEM_EXAMPLE / "build.py")
+        scene = example.solar_system(example.read_input(SOLAR_SYSTEM_INPUT))
+    document = {**scene.to_document(), "title": next(t.name for t in TOOLS if t.folder == SOLAR_SYSTEM)}
+    source = ty.Container(scene.to_container())
+    home, later = arrays_by_view(document, source, HOME_MAP_BYTES)
+    views = next(control for control in document["controls"] if control["kind"] == "views")["views"]
+    files = {v["panel"]: f"{view['panel']}.tyd" for view in views if view["panel"] in later for v in (view, *view.get("views", ()))}
+    (folder / "scene.tys").write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    (folder / "views.json").write_text(json.dumps(files), encoding="utf-8")
+    (folder / "home.tyd").write_bytes(container(home, source))
+    for panel, arrays in later.items():
+        (folder / f"{panel}.tyd").write_bytes(container(arrays, source))
 
 
 def catalog_data(folder: Path, branches: tuple[str, ...] = ("",), names: tuple[str, ...] | None = None) -> list[str]:
@@ -581,10 +736,22 @@ def tile(tool: Tool, present: set[str], line: str) -> str:
     href, locked = address(tool, present), tool.folder not in present
     width, height = TILE
     picture = f'<img src="tiles/{tool.folder}.webp" width="{width}" height="{height}" alt="" decoding="async">'
-    about = f'<button type="button" class="site-info" data-tip="{escape(tool.tip)}" aria-label="About {tool.name}">{icon("info")}</button>'
     return (
         f'<li class="tile{" locked" if locked else ""}">\n<a class="pic" href="{href}" tabindex="-1" aria-hidden="true">{picture}</a>\n'
-        f'{lock() + chr(10) if locked else ""}<h2><a href="{href}">{tool.name}</a>{about}</h2>\n<p>{escape(line)}</p>\n</li>\n'
+        f'{lock() + chr(10) if locked else ""}<h2><a href="{href}">{tool.name}</a>{about(tool)}</h2>\n<p>{escape(line)}</p>\n</li>\n'
+    )
+
+
+def about(tool: Tool) -> str:
+    return f'<button type="button" class="site-info" data-tip="{escape(tool.tip)}" aria-label="About {tool.name}">{icon("info")}</button>'
+
+
+def preview(tool: Tool) -> str:
+    return (
+        f'<section class="preview" aria-labelledby="preview-{tool.folder}">\n'
+        f'<h2 id="preview-{tool.folder}"><a href="{tool.folder}/">{tool.name}</a>{about(tool)}</h2>\n<p>{escape(tool.line)}</p>\n'
+        f'<tycho-viewer data-arrays="{tool.folder}/" kiosk="views camera" theme="dark" noexport></tycho-viewer>\n'
+        f'<script src="{tool.folder}/arrays.js" defer></script>\n</section>\n'
     )
 
 
@@ -615,9 +782,12 @@ def header(out: Path) -> None:
             f'<script src="{root}header.js" defer></script>\n</head>'
         )
         text = text.replace("</head>", links, 1)
+        previewed = set(PREVIEW.findall(text))
+        text = PREVIEW.sub(lambda m: "".join(preview(t) for t in TOOLS if t.folder == m[1] and t.folder in present), text)
         if TILES in text:
-            lines = {t.folder: catalog_line(out, t.line) if t.folder == "catalog" else t.line for t in shown(present)}
-            tiles = "".join(tile(t, present, lines[t.folder]) for t in shown(present))
+            tiled = [t for t in shown(present) if t.folder not in previewed]
+            lines = {t.folder: catalog_line(out, t.line) if t.folder == "catalog" else t.line for t in tiled}
+            tiles = "".join(tile(t, present, lines[t.folder]) for t in tiled)
             text = text.replace(TILES, f'<ul class="tiles" aria-label="Tools">\n{tiles}</ul>')
         if RECORDINGS in text:
             text = text.replace(RECORDINGS, f'<ul class="recordings">\n{"".join(recording(t) for t in TOOLS if t.licensed)}</ul>')
@@ -631,6 +801,7 @@ STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("runtime", runtime),
     ("hero", hero),
     ("catalog", catalog),
+    ("solar-system", solar_system),
     ("o", object_page),
     ("tools", tools),
     ("header", header),
@@ -651,6 +822,8 @@ def build(out: Path = OUT, *, sample: bool = False, given: Path | None = None) -
         try:
             if sample and step is catalog:
                 catalog(out, sample=True)
+            elif sample and step is solar_system:
+                solar_system(out, sample=True)
             elif step is tools:
                 tools(out, given)
             else:
@@ -661,6 +834,28 @@ def build(out: Path = OUT, *, sample: bool = False, given: Path | None = None) -
         else:
             print(f"built {name}")
     return skipped
+
+
+def fetch() -> None:
+    for path, release, sha256 in INPUTS:
+        if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == sha256:
+            continue
+        url = f"{GITHUB}/releases/download/{release}/{path.name}"
+        beside = path.with_name(f"{path.name}.download")
+        try:
+            with urllib.request.urlopen(url) as response, beside.open("wb") as file:
+                shutil.copyfileobj(response, file)
+        except OSError as error:
+            beside.unlink(missing_ok=True)
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()
+            raise SystemExit(f"{url} was not downloaded: {error}") from error
+        found = hashlib.sha256(beside.read_bytes()).hexdigest()
+        if found != sha256:
+            beside.unlink()
+            raise SystemExit(f"{url} has the SHA-256 {found}, and site/build.py names {sha256}")
+        beside.replace(path)
+        print(f"fetched {path.name}")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -674,7 +869,14 @@ def main(argv: list[str] | None = None) -> None:
         type=Path,
         help="a folder whose subfolders, each named after a tool of TOOLS and holding an index.html, are built as tools",
     )
+    parser.add_argument(
+        "--fetch",
+        action="store_true",
+        help="first download each input that is missing, or that differs from its SHA-256 in INPUTS, from its GitHub Release",
+    )
     args = parser.parse_args(argv)
+    if args.fetch:
+        fetch()
     build(args.out, sample=args.sample, given=args.tools)
     sizes = sorted((p.stat().st_size, p.relative_to(args.out).as_posix()) for p in args.out.rglob("*") if p.is_file())
     for size, path in sizes:

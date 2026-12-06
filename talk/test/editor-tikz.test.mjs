@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { tokenize } from '../src/editor/tokens.ts';
 import { editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, center, click, drag, editorPage } from './helpers/editor.mjs';
+import { byteExact, center, click, drag, editorPage, render } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/tikz.html';
 const SLIDE = '.reveal .slides > section.present';
@@ -21,7 +21,6 @@ after(async () => {
 
 const js = (v) => JSON.stringify(v);
 const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 const selected = (page, sel) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.matches(${js(sel)}))`);
 const errors = (page) => page.errors.filter((e) => !e.includes('missing'));
 

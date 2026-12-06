@@ -94,10 +94,6 @@ let open: { dialog: HTMLDialogElement; close(apply: boolean): void } | null = nu
 let unplace: (() => void) | null = null;
 let atCaret: ((ev: Event) => boolean) | null = null;
 
-export function linkOpen(): boolean {
-  return open !== null;
-}
-
 function reselect(saved: Target | null): void {
   if (!saved || !saved.host.isConnected) return;
   (saved.host as HTMLElement).focus({ preventScroll: true });

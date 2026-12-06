@@ -1523,6 +1523,25 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       v.draw();
       expect(dom.follow.hidden).toBe(true);
     });
+
+    it('the button of a panel moved off its camera keys spells out Timeline view beside the house icon, and shows the house icon alone, named Reset view, in a kiosk viewer', async () => {
+      const button = async (attributes: Record<string, string>) => {
+        const follow = [...(await live(attributes)).v.panelDom.values()][0].follow;
+        return {
+          parts: follow.childNodes.map((c: FakeElement) => c.tagName.toLowerCase()),
+          text: follow.textContent,
+          name: follow.getAttribute('aria-label'),
+          title: follow.title,
+        };
+      };
+      expect(await button({})).toEqual({
+        parts: ['svg', 'span'],
+        text: 'Timeline view',
+        name: null,
+        title: "Back to the timeline's camera (F returns every panel)",
+      });
+      expect(await button({ kiosk: '' })).toEqual({ parts: ['svg'], text: '', name: 'Reset view', title: 'Reset view' });
+    });
   });
 
   describe('keys', () => {

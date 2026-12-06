@@ -193,6 +193,47 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     }, 60_000);
   }
 
+  for (const { name, width, height, phone } of SIZES) {
+    it(`shows the house icon alone, without the words Timeline view, in each panel of the hero whose view was turned on ${name}, and keeps the panels in place`, async () => {
+      await emulate(width, height, phone);
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
+      await chrome.evaluate(DRAWN);
+      const bodies = `[...document.querySelector('.hero tycho-viewer').shadowRoot.querySelectorAll('.pbody')]`;
+      const places = `JSON.stringify(${bodies}.map((b) => b.getBoundingClientRect()))`;
+      const before = await chrome.evaluate<string>(places);
+      const count = await chrome.evaluate<number>(`${bodies}.length`);
+      expect(count).toBe(2);
+      for (let k = 0; k < count; k++) {
+        const at = await chrome.evaluate<{ x: number; y: number; hidden: boolean }>(`(() => {
+          const r = ${bodies}[${k}].getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), hidden: ${bodies}[${k}].querySelector('.follow').hidden };
+        })()`);
+        expect(at.hidden).toBe(true);
+        const mouse = (type: string, x: number, y: number) =>
+          chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+        await mouse('mousePressed', at.x, at.y);
+        for (let i = 1; i <= 5; i++) await mouse('mouseMoved', at.x + 8 * i, at.y + 4 * i);
+        await mouse('mouseReleased', at.x + 40, at.y + 20);
+        const button = await chrome.evaluate<{ shown: boolean; text: string; name: string | null; box: number[]; body: number[] }>(`(async () => {
+          const body = ${bodies}[${k}], follow = body.querySelector('.follow');
+          for (let i = 0; i < 60 && follow.hidden; i++) await new Promise((r) => requestAnimationFrame(r));
+          const [r, b] = [follow.getBoundingClientRect(), body.getBoundingClientRect()];
+          return { shown: !follow.hidden, text: follow.textContent, name: follow.getAttribute('aria-label'), box: [r.left, r.top, r.right, r.bottom], body: [b.left, b.top, b.right, b.bottom] };
+        })()`);
+        expect(button).toMatchObject({ shown: true, text: '', name: 'Reset view' });
+        const [left, top, right, bottom] = button.box as [number, number, number, number];
+        expect(right - left).toBe(bottom - top);
+        expect(right - left).toBeGreaterThanOrEqual(28);
+        expect(left).toBeGreaterThanOrEqual(button.body[0]!);
+        expect(top).toBeGreaterThanOrEqual(button.body[1]!);
+        expect(right).toBeLessThanOrEqual(button.body[2]!);
+        expect(bottom).toBeLessThanOrEqual(button.body[3]!);
+      }
+      expect(await chrome.evaluate<string>(places)).toBe(before);
+      expect(await chrome.evaluate('window.__errors')).toEqual([]);
+    }, 60_000);
+  }
+
   it('shows the scene of the new shape after the window is resized from a desktop to a phone', async () => {
     const [desktop, phone] = SIZES;
     await emulate(desktop!.width, desktop!.height, false);

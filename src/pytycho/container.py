@@ -163,6 +163,8 @@ class ContainerWriter:
         ``dtype`` is the stored dtype. Without it the dtype of ``array`` is kept (rule `array-dtype`).
         ``chunk_rows`` is the number of rows in a chunk of an encoded array. The default chunk
         holds about 1 MiB of the array's raw bytes, and at least one row.
+        Raises :class:`~pytycho.container.ContainerError` for an empty or taken ``name``, for a ``chunk_rows``
+        that is not a positive integer, and for an ``array`` that is zero-dimensional or does not fit the stored dtype.
         """
         if not isinstance(name, str) or not name:
             raise ContainerError(f"container: the array name {name!r} is not a nonempty string")
@@ -211,7 +213,10 @@ class ContainerWriter:
         }
 
     def to_bytes(self) -> bytes:
-        """The whole data container, as bytes."""
+        """The whole data container, as bytes.
+
+        Raises :class:`~pytycho.container.ContainerError` when ``meta`` holds a NaN or an infinity.
+        """
         try:
             header = json.dumps(self.header(), separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
         except ValueError as exc:

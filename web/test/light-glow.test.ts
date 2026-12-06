@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GLOW_FALLOFF, GLOW_FULL_WITHIN_RADII, lightGlowReach, lightGlowStrength, lightSeen } from '../src/runtime/light-glow';
+import { GLOW_FALLOFF, GLOW_FULL_WITHIN_RADII, lightGlowCore, lightGlowReach, lightGlowStrength, lightSeen } from '../src/runtime/light-glow';
 
 const FOV = 35;
 const HALF = 400;
@@ -24,12 +24,28 @@ describe('the strength of the glow of the light', () => {
   });
 });
 
+describe('the bright core that the glow draws over the disc of the light', () => {
+  it('covers the whole disc while the disc is at most 16 px in radius, so that the dot and the sphere of the light are one bright disc', () => {
+    for (const radius of [0, 5, 10.7, 16]) expect(lightGlowCore(radius)).toBe(1);
+  });
+
+  it('fades out up to a radius of 48 px, from where the map of the light is drawn alone', () => {
+    const fading = [20, 32, 44].map(lightGlowCore);
+    expect(fading[0]).toBeLessThan(1);
+    expect(fading[1]).toBeCloseTo(0.5, 12);
+    expect(fading[2]).toBeGreaterThan(0);
+    for (let k = 1; k < fading.length; k++) expect(fading[k]!).toBeLessThan(fading[k - 1]!);
+    for (const radius of [48, 80, 3000]) expect(lightGlowCore(radius)).toBe(0);
+  });
+});
+
 describe('the reach of the glow of the light', () => {
   it('covers the disc and the core, and shrinks with the strength', () => {
-    expect(lightGlowReach(100, 0)).toBeGreaterThanOrEqual(100);
-    expect(lightGlowReach(0, 0)).toBeGreaterThanOrEqual(5.5);
-    expect(lightGlowReach(20, 1)).toBeGreaterThan(lightGlowReach(20, 0.1));
-    expect(lightGlowReach(20, 0.1)).toBeGreaterThan(lightGlowReach(20, 0));
+    expect(lightGlowReach(100, 7, 0)).toBeGreaterThanOrEqual(101);
+    expect(lightGlowReach(0, 7, 0)).toBeGreaterThanOrEqual(8);
+    expect(lightGlowReach(20, 7, 1)).toBeGreaterThan(lightGlowReach(20, 7, 0.1));
+    expect(lightGlowReach(20, 7, 0.1)).toBeGreaterThan(lightGlowReach(20, 7, 0));
+    expect(lightGlowReach(3, 7, 0.5)).toBe(lightGlowReach(7, 7, 0.5));
   });
 
   it('ends where the glow is fainter than one level of an 8-bit channel', () => {
@@ -38,8 +54,8 @@ describe('the reach of the glow of the light', () => {
       [3, 0.2],
       [60, 0.05],
     ] as const) {
-      const r = Math.max(radius, 5);
-      const d = lightGlowReach(radius, strength);
+      const r = Math.max(radius, 7);
+      const d = lightGlowReach(radius, 7, strength);
       const glow = strength * (0.85 * (r / d) ** 1.7 + 0.18 * Math.exp(-(d - r) / (6 * r)));
       expect(glow).toBeLessThan(2 / 255);
     }

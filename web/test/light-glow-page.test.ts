@@ -34,7 +34,7 @@ function scene(view, lit, background) {
     panels: { main: {
       frame: 'a', reference: { sets: { set: 's' }, member: { index: 0 } },
       camera: { kind: '3d', up: 'z', projection: 'perspective', keyframes: [{ at: 0, ...view }] },
-      layers: [{ kind: 'body', body: 'sun', true_size: true }, { kind: 'body', body: 'planet', true_size: true }],
+      layers: [{ kind: 'body', body: 'sun', true_size: true, size: 14 }, { kind: 'body', body: 'planet', true_size: true }],
     } },
     initial: { clock: { channel: 'time' }, panels: { main: { panel: 'main' } }, layout: { kind: 'panel', id: 'main' } },
   };
@@ -69,6 +69,7 @@ function measure() {
     mirrored: [2 * (x0 + p.rect.w / 2) - screen([0, 0, 0])[0], 2 * (y0 + p.rect.h / 2) - screen([0, 0, 0])[1]],
     sunBehind: at([0, 0, 0]).applyMatrix4(cam.matrixWorldInverse).z > 0,
     radius: disc === null ? null : disc.radius,
+    least: sun === undefined ? null : sun.size / 2,
     disc: disc === null ? null : [x0 + p.rect.w / 2 + disc.x, y0 + p.rect.h / 2 - disc.y],
     planet: screen([10, 0, 0]),
     panel: [x0, y0, x0 + p.rect.w, y0 + p.rect.h],
@@ -82,12 +83,25 @@ async function pixels(png) {
   c.drawImage(shot, 0, 0);
   return c.getImageData(0, 0, shot.width, shot.height);
 }
-function ring(d, w, h, x, y, r) {
+function spread(d, w, x, y, r) {
+  const low = [255, 255, 255], high = [0, 0, 0];
+  for (let j = Math.ceil(y - r); j <= Math.floor(y + r); j++)
+    for (let i = Math.ceil(x - r); i <= Math.floor(x + r); i++) {
+      if (Math.hypot(i + 0.5 - x, j + 0.5 - y) > r) continue;
+      for (let c = 0; c < 3; c++) {
+        const q = d[4 * (j * w + i) + c];
+        low[c] = Math.min(low[c], q);
+        high[c] = Math.max(high[c], q);
+      }
+    }
+  return Math.max(...high.map((q, c) => q - low[c]));
+}
+function ring(d, w, h, x, y, r, channel = 0) {
   let sum = 0, n = 0;
   for (let k = 0; k < 72; k++) {
     const i = Math.round(x + r * Math.cos((k * Math.PI) / 36)), j = Math.round(y + r * Math.sin((k * Math.PI) / 36));
     if (i < 0 || j < 0 || i >= w || j >= h) continue;
-    sum += d[4 * (j * w + i)];
+    sum += d[4 * (j * w + i) + channel];
     n++;
   }
   return n === 0 ? null : sum / n;
@@ -119,6 +133,7 @@ interface Measure {
   mirrored: [number, number];
   sunBehind: boolean;
   radius: number | null;
+  least: number | null;
   disc: [number, number] | null;
   planet: [number, number];
   panel: [number, number, number, number];
@@ -194,12 +209,40 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(limb, JSON.stringify({ limb, shaded })).toBeGreaterThan(shaded! * 1.3);
   }, 60000);
 
+  it.each([240, 80, 48, 36, 30, 24, 18, 15.5])(
+    'makes one even bright disc of the light and of its dot, with no ring and no second disc inside, in a view %f wide',
+    async (width) => {
+      const m = await at({ center: [0, 0, 0], width, azimuth: -60, elevation: 30 });
+      const radius = Math.max(m.radius!, m.least!);
+      expect(m.radius, JSON.stringify(m)).toBeLessThan(16);
+      const [spread, green] = await chrome.evaluate<[number, number]>(
+        `(async () => { const { data: d } = await pixels('${await shot()}'); return [spread(d, ${W}, ${m.sun[0]}, ${m.sun[1]}, ${radius - 1.5}), ring(d, ${W}, ${H}, ${m.sun[0]}, ${m.sun[1]}, ${0.5 * radius}, 1)]; })()`,
+      );
+      expect(spread, JSON.stringify({ m, spread, green })).toBeLessThanOrEqual(6);
+      expect(green, JSON.stringify({ m, spread, green })).toBeGreaterThan(225);
+    },
+    60000,
+  );
+
+  it.each([10, 5, 2.4, 1])(
+    'draws no bright line on the limb of the light in a view %f wide',
+    async (width) => {
+      const m = await at({ center: [0, 0, 0], width, azimuth: -60, elevation: 30 });
+      expect(m.radius, JSON.stringify(m)).toBeGreaterThan(20);
+      const [inside, limb, outside] = await chrome.evaluate<number[]>(
+        `(async () => { const { data: d } = await pixels('${await shot()}'); return [-4, -0.75, 2].map((by) => ring(d, ${W}, ${H}, ${m.sun[0]}, ${m.sun[1]}, ${m.radius} + by, 1)); })()`,
+      );
+      expect(limb, JSON.stringify({ m, inside, limb, outside })).toBeLessThanOrEqual(Math.max(inside!, outside!) + 4);
+    },
+    60000,
+  );
+
   it('is dimmer from far away than from within 215.03 radii, and the light is still a bright disc there', async () => {
     const close = await at(near);
     const full = await red(close, 1.5 * close.radius!);
     const away = await at(far);
     expect(away.radius, JSON.stringify(away)).toBeLessThan(1);
-    const dim = await red(away, 7.5);
+    const dim = await red(away, 1.5 * away.least!);
     const core = await red(away, 2);
     expect(dim, JSON.stringify({ full, dim })).toBeLessThan(full! / 3);
     expect(dim, JSON.stringify({ full, dim })).toBeGreaterThan(0);

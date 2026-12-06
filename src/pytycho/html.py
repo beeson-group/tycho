@@ -94,8 +94,8 @@ def build_html(
     ``board`` is the id of a declared panel with a 2d camera. Every panel that shows it gets a pencil button,
     with which the person at the page draws sketches on the panel, and the page reads them from JavaScript.
     ``runtime`` overrides the bundled runtime, for development. Raises :class:`ValueError` when
-    the base64 of the scene or of the data is longer than :data:`MAX_STRING`, and for a ``board`` that is
-    not a declared panel or that has a 3d camera.
+    the base64 of the scene or of the data is longer than :data:`MAX_STRING`, for a ``board`` that is
+    not a declared panel or that has a 3d camera, and for a ``runtime`` that holds a closing script tag.
     """
     if title is None:
         title = (json.loads(document) if isinstance(document, str) else document).get("title") or "TyCHO"

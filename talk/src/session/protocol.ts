@@ -120,18 +120,12 @@ export type Removal = { at: number; text: string; author: string };
 export type VersionDetail = VersionInfo & { marks: Mark[]; removals: Removal[] };
 export type AsideInfo = { id: string; time: number; author: string };
 export type HistoryAnswer = { rev: number; versions: VersionInfo[]; aside: AsideInfo[] };
-export type VersionNameRequest = { token: Token; name: string };
-export type VersionNameAnswer = VersionInfo;
-export type RestoreRequest = { token: Token };
 export type RestoreAnswer = { id: string | null; v: Version };
-export type AsideRequest = { token: Token; text: string };
-export type AsideAnswer = AsideInfo;
 export type Restored = { by: string; id: string; time: number };
 
 export const VERSION_NAME_MAX = 80;
 
 export type Anchor = { start: number; end: number; tag: string };
-export type TagRange = { start: number; end: number };
 export type CommentReply = { id: string; author: string; time: number; text: string; edited?: number };
 export type Comment = {
   id: string;
@@ -148,28 +142,13 @@ export type Comment = {
 };
 export type CommentsAnswer = { v: number; at: Version; comments: Comment[]; seen: number; read: Record<string, number> };
 export type CommentsEvent = ({ v: number; changed: Comment[]; removed: string[] } | { v: number; changed: null; removed: null }) & { seen?: number; read?: Record<string, number> };
-export type CommentRequest = { token: Token; anchor: TagRange | null; slide: TagRange | null; base: Version; text: string; id?: string };
-export type ReplyRequest = { token: Token; text: string; id?: string };
-export type CommentEditRequest = { token: Token; text: string; reply?: string };
-export type CommentDeleteRequest = { token: Token; reply?: string };
-export type ResolveRequest = { token: Token };
-export type SeenRequest = { token: Token; time: number; thread?: string };
 export type SeenAnswer = { seen: number; read: Record<string, number> };
 
 export const COMMENT_MAX = 4000;
 export const REPLIES_MAX = 200;
 export const THREADS_MAX = 2000;
 
-export type PresenceRequest = { token: Token; state: unknown };
-export type ByeRequest = { token: Token };
-export type EmptyAnswer = Record<string, never>;
-
-export type MediaAnswer = { path: string };
-
-export type ShareRequest = { relay?: string; secret?: string };
 export type ShareAnswer = { link: string | null; error?: string };
-
-export type ErrorAnswer = { error: string };
 
 export const COLORS = ['--data-2', '--data-3', '--data-5', '--data-7'] as const;
 

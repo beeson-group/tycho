@@ -48,38 +48,6 @@ export async function previewTex(tex: string, display: boolean): Promise<{ node:
   return { node, error };
 }
 
-export async function retypeset(host: Element, container: Element, tex: string): Promise<boolean> {
-  const mj = mathjax();
-  if (!mj) return false;
-  const lookup = mathLookup();
-  const former = lookup(container);
-  const count = host.querySelectorAll('mjx-container').length;
-  const typeset = async (replacement: string) => {
-    for (const c of [...host.querySelectorAll('mjx-container')]) {
-      const info = lookup(c);
-      if (!info) continue;
-      c.replaceWith(document.createTextNode(info.open + (c === container ? replacement : info.tex) + info.close));
-    }
-    host.normalize();
-    mj.typesetClear([host]);
-    await mj.typesetPromise([host]);
-    return host.querySelectorAll('mjx-container').length === count;
-  };
-  if (await typeset(tex)) return true;
-  if (former) {
-    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
-    const source = former.open + tex + former.close;
-    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-      if (!text.nodeValue?.includes(source)) continue;
-      text.nodeValue = text.nodeValue.replace(source, former.open + former.tex + former.close);
-      break;
-    }
-    mj.typesetClear([host]);
-    await mj.typesetPromise([host]);
-  }
-  return false;
-}
-
 export const mathReady = (): Promise<unknown> => window.MathJax?.startup?.promise ?? Promise.resolve();
 
 export function contentWithTex(host: Element, replace?: ReadonlyMap<Element, string>): string {

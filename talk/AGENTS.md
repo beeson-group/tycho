@@ -60,7 +60,7 @@ Start Chrome only with the commands above or with `launch()` of `scripts/chrome.
 ## Before you hand work over
 
 - In a talk synced with the web app, run `tycho-talk check --changed` and inspect the screenshots written for each changed slide. Hand work over only when the check passes without overflow, heading, or overlap errors.
-- In a standalone local talk folder, run `npm run check` and `npm run pdf`. Hand work over only when `npm run check` passes, and inspect the last page of each changed slide in `slides.pdf`, since `npm run check` does not fail on elements that overlap each other.
+- In a standalone local talk folder, run `npm run check`, and hand work over only when it passes. Since `npm run check` does not fail on elements that overlap each other, read the steps sheets of each changed slide, `check/steps-dark-NN.png` and `check/steps-light-NN.png`, where NN is the number of the slide. Steps sheets are described under Tooling in `REFERENCE.md`.
 - NEVER assume the failure was there before your change.
 
 ## Terms

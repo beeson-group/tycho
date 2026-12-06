@@ -28,6 +28,62 @@ export const stepSettled = `(async () => {
   return !running().length;
 })()`;
 
+export const stepHalfway = `(() => {
+  if (typeof document.getAnimations !== 'function') return false;
+  const slides = document.querySelector('.reveal .slides');
+  const running = document.getAnimations().filter((animation) => animation.playState === 'running' && animation.playbackRate
+    && Number.isFinite(animation.effect?.getComputedTiming().endTime)
+    && slides.contains(animation.effect.target));
+  if (!running.length) return false;
+  const half = Math.max(...running.map((animation) => animation.effect.getComputedTiming().endTime)) / 2;
+  for (const animation of running) {
+    animation.pause();
+    animation.currentTime = half;
+  }
+  window.beesonHalfway = running;
+  return true;
+})()`;
+
+export const stepResumed = `(() => {
+  for (const animation of window.beesonHalfway ?? []) animation.play();
+  window.beesonHalfway = [];
+  return true;
+})()`;
+
+export const stepsSheet = (frames) => `(async () => {
+  const frames = ${JSON.stringify(frames)};
+  const images = await Promise.all(frames.map(({ shot }) => new Promise((done, fail) => {
+    const image = new Image();
+    image.onload = () => done(image);
+    image.onerror = fail;
+    image.src = 'data:image/' + (shot.startsWith('/9j/') ? 'jpeg' : 'png') + ';base64,' + shot;
+  })));
+  const width = 960;
+  const height = Math.round(width * images[0].naturalHeight / images[0].naturalWidth);
+  const gap = 8;
+  const columns = Math.min(frames.length, Math.max(2, Math.ceil(Math.sqrt(9 * frames.length / 16))));
+  const rows = Math.ceil(frames.length / columns);
+  const canvas = document.createElement('canvas');
+  canvas.width = columns * width + (columns + 1) * gap;
+  canvas.height = rows * height + (rows + 1) * gap;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#808080';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.font = 'bold 28px sans-serif';
+  context.textBaseline = 'top';
+  images.forEach((image, i) => {
+    const x = gap + (i % columns) * (width + gap);
+    const y = gap + Math.floor(i / columns) * (height + gap);
+    context.drawImage(image, x, y, width, height);
+    const label = frames[i].label;
+    context.fillStyle = 'rgba(0, 0, 0, 0.75)';
+    context.fillRect(x, y, context.measureText(label).width + 24, 44);
+    context.fillStyle = '#ffffff';
+    context.fillText(label, x + 12, y + 8);
+  });
+  return canvas.toDataURL('image/png').split(',')[1];
+})()`;
+
 export const stepWatch = String.raw`(() => {
   const kinds = 'h1, h2, h3, h4, p, li, td, th, .foot, figcaption, .caption, .math, table, figure, .figure-box, img, .tikz, .qr';
   const texts = 'h1, h2, h3, h4, p, li, td, th, .foot, figcaption, .caption, .math';

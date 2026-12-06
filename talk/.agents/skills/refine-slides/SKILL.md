@@ -9,7 +9,7 @@ Find the problems by looking at the deck, then fix them with the layout classes.
 
 ## Look at the complete slides
 
-Run `npm run pdf`, and read the last page of each slide in `slides.pdf`. If you cannot read a PDF with your tools, turn the pages into images first, e.g. with `pdftoppm` or PyMuPDF. In the screenshots of `npm run check`, each slide is shown before its first step. Open the light PNGs of `npm run check` as well, since a figure may be visible in one mode only.
+Run `npm run check`, and read the steps sheet `check/steps-dark-NN.png` of each slide, where NN is the number of the slide. Steps sheets are described under Tooling in `REFERENCE.md`. Read the light sheets `check/steps-light-NN.png` as well, since a figure may be visible in one mode only.
 
 List what you find, slide by slide, before you change anything. Look for these problems.
 
@@ -33,4 +33,4 @@ Reread every sentence that you wrote with a thing as its subject, and do not rep
 
 ## Report
 
-Run `npm run check` and `npm run pdf` at the end. Say in your last message what you changed per slide, what you moved to the notes or to the backup slides, what you cut, and what a person still has to decide.
+Run `npm run check` at the end. Say in your last message what you changed per slide, what you moved to the notes or to the backup slides, what you cut, and what a person still has to decide.

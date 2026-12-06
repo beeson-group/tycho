@@ -33,10 +33,11 @@ import type { Context, Frames, Track } from '../evaluate/frames.js';
 import {
   cameraName,
   displayFrame,
-  referenceMember,
+  labelSet,
   layerVisible,
   members as resolveMembers,
   oneSet,
+  panelReference,
   parameterMember,
   inputDef,
   inputValue,
@@ -581,13 +582,7 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
   const scope: PanelScope = { scene, state, panel };
   const display = displayFrame(scope, declared);
   const revolutions = clockRevolutions(scene.clock);
-  const referenceId = oneSet(scope, declared.reference.sets);
-  const reference = referenceId === null ? null : { set: geometry.sets.get(referenceId), trajectory: 0 };
-  if (reference) {
-    reference.trajectory = referenceMember(scope, declared.reference.member, reference.set);
-    if (revolutions > 1 && !reference.set.periodic)
-      fail('revolutions', `the reference trajectory's trajectory set ${reference.set.id} is not periodic, and the clock has ${revolutions} revolutions`);
-  }
+  const reference = panelReference(scope, declared, geometry.sets);
   const layers: LayerPlan[] = [];
   declared.layers.forEach((layer, index) => {
     if (!layerVisible(scope, layer)) return;
@@ -623,8 +618,7 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
       const members = set === null ? [] : resolveMembers(scope, layer.members, set);
       layers.push({ kind: 'points', index, layer, set, members, color: resolveColor(scope, layer.marker?.color) });
     } else if (layer.kind === 'label') {
-      const at = layer.at as { sets?: unknown };
-      const id = at !== null && typeof at === 'object' && 'sets' in at ? oneSet(scope, at.sets as never) : null;
+      const id = labelSet(scope, layer);
       layers.push({ kind: 'label', index, layer, set: id === null ? null : geometry.sets.get(id) });
     } else if (layer.kind === 'morph') {
       layers.push({ kind: 'morph', index, layer });
@@ -2916,6 +2910,7 @@ class PanelRender {
   labels: HTMLElement | null = null;
   clearance: Clearance = { header: 0, bars: null };
   plan: PanelPlan | null = null;
+  planBeforeError: PanelPlan | null = null;
   error: string | null = null;
   readonly draws = new Map<number, Draw>();
   rect: Rect = { x: 0, y: 0, w: 1, h: 1 };
@@ -3859,11 +3854,12 @@ export class PanelAreaRenderer implements ContextHolder {
     } catch (e) {
       if (!(e instanceof TychoError)) throw e;
       p.error = e.message;
+      p.planBeforeError = p.plan ?? p.planBeforeError;
       p.plan = null;
       for (const d of p.draws.values()) d.group.visible = false;
       return;
     }
-    const prev = p.plan;
+    const prev = p.plan ?? p.planBeforeError;
     const spec = plan.camera;
     const same = prev !== null && prev.declaredId === plan.declaredId;
     if (!same) this.endFlight(p);
@@ -3891,6 +3887,7 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     p.keepView = false;
     p.plan = plan;
+    p.planBeforeError = null;
     const keep = new Set<number>();
     const theme = JSON.stringify(this.ctx.theme);
     try {
@@ -3959,6 +3956,7 @@ export class PanelAreaRenderer implements ContextHolder {
     } catch (e) {
       if (!(e instanceof TychoError)) throw e;
       p.error = e.message;
+      p.planBeforeError = p.plan ?? p.planBeforeError;
       p.plan = null;
       for (const d of p.draws.values()) d.group.visible = false;
       return;
@@ -4128,10 +4126,10 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.setScissorTest(true);
     for (const [pid, outer] of drawn) {
       const p = this.panel(pid);
-      const replanned = replan || p.plan === null;
+      const replanned = replan || (p.plan === null && p.error === null);
       const kept = replanned && p.keepView;
       if (replanned) this.replan(p, state);
-      const rect = inset(outer, p.plan?.declared.margin);
+      const rect = inset(outer, (p.plan ?? p.planBeforeError)?.declared.margin);
       const resized = rect.w !== p.rect.w || rect.h !== p.rect.h;
       p.outer = outer;
       p.rect = rect;

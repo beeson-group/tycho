@@ -1,6 +1,23 @@
 import { fail } from '../errors.js';
-import { CAMERA_NAMES, isParameterPanel, offersCameraSwitch } from '../scene.js';
-import type { CameraName, Layer, Layout, MemberRef, ShownPanel, Scene, Panel, SetQuery, State, StringValue, InputRef, Input, InputValue } from '../scene.js';
+import { CAMERA_NAMES, INDEX_CHANNEL, isParameterPanel, offersCameraSwitch } from '../scene.js';
+import type {
+  CameraName,
+  LabelLayer,
+  Layer,
+  Layout,
+  MemberRef,
+  ShownPanel,
+  Scene,
+  Panel,
+  SetQuery,
+  State,
+  StringValue,
+  InputRef,
+  Input,
+  InputValue,
+} from '../scene.js';
+import { clockRevolutions } from './clock.js';
+import type { Reference } from './layers.js';
 import type { SetData } from './sets.js';
 
 export interface PanelScope {
@@ -136,6 +153,24 @@ export function referenceMember(scope: PanelScope, ref: { index: number } | Inpu
   if ('evenly_spaced' in (ref as object))
     fail('members', 'the member of the reference trajectory is evenly_spaced, but a reference resolves to one trajectory');
   return 'index' in ref ? literalIndex(ref.index, set) : parameterMember(scope, ref, set);
+}
+
+export function panelReference(scope: PanelScope, panel: Panel, sets: { get(id: string): SetData }): Reference {
+  const id = oneSet(scope, panel.reference.sets);
+  if (id === null) return null;
+  const set = sets.get(id);
+  const trajectory = referenceMember(scope, panel.reference.member, set);
+  const { clock } = scope.scene;
+  const missing = clock.channels.filter((c) => c !== INDEX_CHANNEL && !set.hasChannel(c));
+  if (missing.length > 0) fail('clock-channel-carried', `the reference trajectory's trajectory set ${set.id} lacks clock channels ${missing.join(', ')}`);
+  if (clockRevolutions(clock) > 1 && !set.periodic)
+    fail('revolutions', `the reference trajectory's trajectory set ${set.id} is not periodic, and the clock has ${clockRevolutions(clock)} revolutions`);
+  return { set, trajectory };
+}
+
+export function labelSet(scope: PanelScope, layer: LabelLayer): string | null {
+  const at = layer.at as { sets?: unknown };
+  return at !== null && typeof at === 'object' && 'sets' in at ? oneSet(scope, at.sets as never) : null;
 }
 
 export function insetBoxTarget(scope: PanelScope, panelId: string): { shown: string; frame: string } | null {

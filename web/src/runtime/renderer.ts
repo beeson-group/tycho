@@ -4234,7 +4234,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const emitter = bodies.find((d) => d.isLight);
     if (emitter === undefined) return;
     const light = emitter.disc;
-    const seen = emitter.opacity * Math.min(1, ...bodies.map((d) => lightSeen(light, d.disc)));
+    const seen = emitter.opacity * Math.min(1, ...bodies.filter((d) => d !== emitter).map((d) => lightSeen(light, d.disc)));
     const fov = p.drawn instanceof THREE.PerspectiveCamera ? p.drawn.fov : PERSPECTIVE_FOV_DEGREES;
     if (this.lightGlow.set(p.rect.w, p.rect.h, light, emitter.size / 2, lightGlowStrength(light.radius, p.rect.h / 2, fov), seen))
       this.gl!.render(this.lightGlow.scene, p.drawn);

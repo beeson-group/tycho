@@ -94,9 +94,9 @@ describe('the part of the light that a nearer body leaves in sight', () => {
 
 describe('the part of the light that a nearer sphere leaves in sight of a perspective camera', () => {
   const focal = 1000;
-  const seen = (toLight: [number, number, number], toBody: [number, number, number], radius: number): number =>
+  const seen = (toLight: [number, number, number], toBody: [number, number, number], radius: number, lightRadius = 1): number =>
     lightSeen(
-      { x: 0, y: 0, radius: 10, depth: 0.9, sphere: { center: toLight, radius: 1, focal } },
+      { x: 0, y: 0, radius: 10, depth: 0.9, sphere: { center: toLight, radius: lightRadius, focal } },
       { x: 999, y: 999, radius: 5, depth: 2, sphere: { center: toBody, radius, focal } },
     );
   const underTheCamera: [number, number, number] = [0, -1.02, 0.02];
@@ -111,6 +111,14 @@ describe('the part of the light that a nearer sphere leaves in sight of a perspe
 
   it('is all of a light that is nearer than the sphere', () => {
     expect(seen([0, 0, -100], [0, 0, -200], 50)).toBe(1);
+  });
+
+  it('is none of a light behind the near side of a large sphere whose center is farther than the light', () => {
+    expect(seen([0, 0, -5], [10, 0, -2], 10.1, 0.02)).toBe(0);
+  });
+
+  it('is all of a light in front of the near side of that sphere', () => {
+    expect(seen([0, 0, -0.3], [10, 0, -2], 10.1, 0.02)).toBe(1);
   });
 
   it('is what a small sphere in transit leaves of the light', () => {

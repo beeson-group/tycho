@@ -55,9 +55,12 @@ export function lightSeen(light: DiscOnScreen & { sphere?: SphereSeen | null }, 
   if (light.sphere != null && body.sphere != null) {
     const [l, b] = [light.sphere.center, body.sphere.center];
     const [toLight, toBody] = [Math.hypot(...l), Math.hypot(...b)];
-    if (toBody >= toLight) return 1;
     const between = Math.acos(Math.min(1, Math.max(-1, (l[0] * b[0] + l[1] * b[1] + l[2] * b[2]) / (toLight * toBody))));
-    return leftBy(Math.asin(body.sphere.radius / toBody), Math.asin(light.sphere.radius / toLight), between);
+    const wide = Math.asin(body.sphere.radius / toBody);
+    const toward = Math.min(between, wide);
+    const toSurface = toBody * Math.cos(toward) - Math.sqrt(Math.max(0, body.sphere.radius ** 2 - (toBody * Math.sin(toward)) ** 2));
+    if (toSurface >= toLight) return 1;
+    return leftBy(wide, Math.asin(light.sphere.radius / toLight), between);
   }
   if (body.depth >= light.depth || body.radius <= 0) return 1;
   if (light.radius <= 0) return Math.hypot(body.x - light.x, body.y - light.y) < body.radius ? 0 : 1;

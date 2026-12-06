@@ -514,6 +514,17 @@ describe('the sketch history of a board', () => {
     expect({ sketches: board.sketches.flat, history: board.history('flat') }).toEqual(before);
   });
 
+  it('keeps a close by the page in the state that undo goes back to after the next stroke', () => {
+    const { board, stroke } = drawing();
+    stroke(line(0.5));
+    board.close('flat', board.sketches.flat![0]!.id);
+    const closed = board.sketches.flat;
+    stroke(line(-0.5));
+    board.undo('flat');
+    expect(board.sketches.flat).toEqual(closed);
+    expect(board.sketches.flat![0]!.closed).toBe(true);
+  });
+
   it('drops the states that redo would return to at a new gesture', () => {
     const { board, stroke } = drawing();
     stroke(line(0.5));

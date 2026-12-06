@@ -1119,6 +1119,22 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       v.goto('c');
       expect(v.next()).toBeNull();
     });
+    it('shows the next step at once, paused, and fires tycho-step, when next is called while the clock plays', async () => {
+      const { v, L } = await staged();
+      v.goto('a');
+      v.play();
+      expect(v.next()).toBe('b');
+      expect(v.playing).toBe(false);
+      expect(v.time).toBeCloseTo(L / 4, 6);
+      expect(v.currentStep).toBe('b');
+      expect(v.dispatchEvent.mock.calls.at(-1)[0].detail).toEqual({ id: 'b', index: 1, at: L / 4 });
+      expect(v.next()).toBe('c');
+      expect(v.playing).toBe(true);
+      expect(v.next()).toBe('c');
+      expect(v.playing).toBe(false);
+      expect(v.time).toBeCloseTo(L / 2, 6);
+      expect(v.next()).toBeNull();
+    });
     it('holds the end of the loop under "end": "stop", rather than starting the next', async () => {
       const { v, L, steps } = await staged('stop');
       v.goto('c');

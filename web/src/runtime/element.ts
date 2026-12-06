@@ -2028,12 +2028,18 @@ export class TychoViewerElement extends Base {
     this.stopAt = { x: target, index };
   }
 
-  /** Plays to the next step, and returns its id, or null when the time shown is at or past the last step. */
+  /**
+   * Plays to the next step, and returns its id, or null when the time shown is at or past the last step. While the clock plays, the next
+   * step is shown at once, paused, and the event `tycho-step` is fired.
+   */
   next(): string | null {
     const t = this.time + 1e-6;
     const i = this.steps.findIndex((st) => st.at > t);
     if (i < 0) return null;
-    this.playTo(i);
+    if (this.store?.playing === true) {
+      this.goto(i);
+      this.reachStep(i);
+    } else this.playTo(i);
     return this.steps[i]!.id;
   }
 

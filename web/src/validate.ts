@@ -871,7 +871,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       }
     }
     for (const layer of panel!.layers) {
-      if (!Object.hasOwn(LAYER_KEYS, layer.kind)) fail('version', `panel ${id}: layer kind ${JSON.stringify(layer.kind)} is not implemented`);
+      if (!Object.keys(LAYER_KEYS).includes(layer.kind)) fail('version', `panel ${id}: layer kind ${JSON.stringify(layer.kind)} is not implemented`);
       if (layer.visible !== undefined) checkInputRef(scene, layer.visible.input, 'toggle', 'visible');
       if (layer.kind === 'trajectories') checkTrajectoryLayer(scene, id, layer);
       else if (layer.kind === 'arrow') checkArrowLayer(scene, id, layer);

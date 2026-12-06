@@ -63,7 +63,7 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
     const env: LayerEnv = { scope, frames, clock: scene.clock, channel, q, display };
     const layers: LayerResult[] = [];
     for (const layer of declared.layers) {
-      if (!Object.hasOwn(LAYER_KEYS, layer.kind)) fail('version', `layer kind ${JSON.stringify(layer.kind)} is not implemented`);
+      if (!Object.keys(LAYER_KEYS).includes(layer.kind)) fail('version', `layer kind ${JSON.stringify(layer.kind)} is not implemented`);
       if (!layerVisible(scope, layer)) continue;
       if (layer.kind === 'trajectories') {
         const id = oneSet(scope, layer.sets);

@@ -12,6 +12,7 @@ import { loadConfig } from '../server/config.ts';
 import { blankDeckHtml, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { getFunctionName } from 'convex/server';
+import { convexToJson, jsonToConvex } from 'convex/values';
 import { ConvexStore, FileStore } from '../server/store.ts';
 import * as adminModule from '../convex/admin.ts';
 import * as authModule from '../convex/auth.ts';
@@ -1015,17 +1016,27 @@ test('the Convex store returns records without database fields, like the file st
   assert.deepEqual(await store.createProject('hash', { slug: 's', title: 'Made', kind: 'talk', themeVersion: '1' }), { id: 'p2', title: 'Made' });
 });
 
-const indexFields = (table, name) => schema.tables[table]?.export().indexes.find((i) => i.indexDescriptor === name)?.fields ?? [];
+const indexFields = (table, name) => {
+  const fields = schema.tables[table]?.export().indexes.find((i) => i.indexDescriptor === name)?.fields;
+  if (!fields) throw new Error(`the table ${table} has no index ${name}`);
+  return fields;
+};
+const documentType = (table) => JSON.parse(JSON.stringify(schema.tables[table].export().documentType));
 
 function fakeDb(tables) {
   const find = (id) => Object.values(tables).flat().find((r) => r._id === id) ?? null;
+  const tableOf = (id) => Object.keys(tables).find((t) => tables[t].some((r) => r._id === id));
+  const inserted = {};
   const reads = { rows: 0 };
   const chain = (rows, table, scanned = rows) => ({
     withIndex: (name, by) => {
       const conds = [];
       const q = { eq: (k, v) => (conds.push([k, v]), q) };
       by(q);
-      const keys = [...indexFields(table, name), '_creationTime'];
+      const fields = indexFields(table, name);
+      const skipped = conds.find(([k], i) => k !== fields[i]);
+      if (skipped) throw new Error(`the index ${name} of ${table} cannot be ranged by ${skipped[0]}`);
+      const keys = [...fields, '_creationTime'];
       const order = (a, b) => keys.map((k) => (a[k] < b[k] ? -1 : a[k] > b[k] ? 1 : 0)).find((c) => c !== 0) ?? 0;
       return chain(rows.filter((r) => conds.every(([k, v]) => r[k] === v)).toSorted(order), table);
     },
@@ -1051,6 +1062,11 @@ function fakeDb(tables) {
     patch: async (id, fields) => {
       const row = find(id);
       if (!row) throw new Error(`no document ${id}`);
+      const declared = documentType(tableOf(id)).value;
+      for (const [k, v] of Object.entries(fields)) {
+        const error = !declared[k] ? `${k} is not declared` : v === undefined ? null : argsError(declared[k].fieldType, v, k);
+        if (error) throw new Error(`the patch of ${id} is invalid, ${error}`);
+      }
       Object.assign(row, fields);
     },
     delete: async (id) => {
@@ -1060,7 +1076,10 @@ function fakeDb(tables) {
       }
     },
     insert: async (table, doc) => {
-      const _id = `${table}${(tables[table] ??= []).length + 1}`;
+      const error = argsError(documentType(table), doc, table);
+      if (error) throw new Error(`the insert is invalid, ${error}`);
+      inserted[table] = (inserted[table] ?? (tables[table] ??= []).length) + 1;
+      const _id = `${table}${inserted[table]}`;
       tables[table].push({ ...doc, _id, _creationTime: Date.now() });
       return _id;
     },
@@ -1532,21 +1551,23 @@ function argsError(validator, value, path = 'args') {
 
 function convexStoreOver(db) {
   const modules = { admin: adminModule, auth: authModule, exports: exportsModule, projects: projectsModule };
-  const call = async (ref, args) => {
+  const call = (kind) => async (ref, args) => {
     const [module, name] = getFunctionName(ref).split(':');
     const fn = modules[module][name];
-    const sent = JSON.parse(JSON.stringify(args));
+    if (!(kind === 'query' ? fn.isQuery : fn.isMutation)) throw new Error(`${module}:${name} is not a ${kind}`);
+    const sent = jsonToConvex(convexToJson(Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined))));
     const error = argsError(JSON.parse(fn.exportArgs()), sent);
     if (error) throw new Error(`${module}:${name} rejects its arguments, ${error}`);
     const result = await fn._handler({ db }, sent);
-    return result === undefined ? null : JSON.parse(JSON.stringify(result));
+    return result === undefined ? null : jsonToConvex(convexToJson(result));
   };
   const store = new ConvexStore('http://127.0.0.1:9', 'secret');
-  store.client = { query: call, mutation: call };
+  store.client = { query: call('query'), mutation: call('mutation') };
   return store;
 }
 
 async function contractScenario(store) {
+  const start = Date.now();
   const results = [];
   const step = async (name, run) => {
     try {
@@ -1618,37 +1639,56 @@ async function contractScenario(store) {
   await step('the allowed guest signs in', () => signIn('guest', 'g', { isOrgMember: false }));
   const [allowed] = await store.listAllowlist('a');
   await step('remove the login', () => store.removeAllowlist('a', allowed.id));
+  await step('the allowlist after the removal', () => store.listAllowlist('a'));
+  await step('the removed guest is turned away', () => signIn('guest', 'g2', { isOrgMember: false }));
   await step('an invite', () => store.createInvite('a', 'inv1', 1, later));
   await step('the invited visitor signs in', () => signIn('visitor', 'i', { isOrgMember: false, inviteToken: 'inv1' }));
   await step('the used invite fails', () => signIn('other', 'x', { isOrgMember: false, inviteToken: 'inv1' }));
   await step('invites', () => store.listInvites('a'));
   const [invite] = await store.listInvites('a');
   await step('revoke the invite', () => store.revokeInvite('a', invite.id));
+  await step('invites after revoking', () => store.listInvites('a'));
+  await step('open the talk', () => store.touchProject(project.id));
+  await step('the dashboard of the new owner', () => store.listDashboard('e'));
+  const draft = await store.createProject('o', { slug: 'draft', title: 'Draft', kind: 'talk', themeVersion: 'v1' });
+  await step('roll back a new talk', () => store.rollbackProjectCreation(draft.id));
+  await step('the dashboard after the rollback', () => store.listDashboard('o'));
   await step('the admin cannot disable itself', () => store.setUserStatus('a', idOf('ryne'), 'disabled'));
   await step('disable the viewer', () => store.setUserStatus('a', idOf('vic'), 'disabled'));
   await step('the disabled viewer', () => store.whoami('v'));
+  await step('enable the viewer', () => store.setUserStatus('a', idOf('vic'), 'active'));
+  await step('the enabled viewer signs in', () => signIn('vic', 'v2'));
   await step('sign out', () => store.signOut('o'));
   await step('whoami after signing out', () => store.whoami('o'));
   await step('the new owner deletes the talk', () => store.deleteProject('e', project.id));
   await step('the deleted talk', () => store.getAccessForUser(idOf('ann'), project.id));
-  return results;
+  return { results, start, later, finish: Date.now() };
 }
 
-function canonical(answers) {
-  const results = JSON.parse(JSON.stringify(answers));
-  const ids = new Map();
-  const isId = (key) => key === 'id' || (key !== 'externalId' && /(Id|By)$/.test(key));
-  const collect = (value, key) => {
-    if (Array.isArray(value)) value.forEach((v) => collect(v, key));
-    else if (value && typeof value === 'object') Object.keys(value).toSorted().forEach((k) => collect(value[k], k));
-    else if (typeof value === 'string' && isId(key) && !ids.has(value)) ids.set(value, `id${ids.size + 1}`);
+const ID_KINDS = { usr: 'users', prj: 'projects', inv: 'invites', alw: 'allowlist', cli: 'cliTokens', exp: 'exportJobs', mem: 'memberships' };
+
+function canonical({ results, start, later, finish }) {
+  const labels = new Map();
+  const counts = {};
+  const kindOf = (value) => ID_KINDS[/^([a-z]{3})_[\w-]{16}$/.exec(value)?.[1]] ?? /^([a-zA-Z]+?)\d+$/.exec(value)?.[1];
+  const label = (value) => {
+    const kind = kindOf(value);
+    if (!kind || !Object.values(ID_KINDS).includes(kind)) return value;
+    if (!labels.has(value)) labels.set(value, `${kind}#${(counts[kind] = (counts[kind] ?? 0) + 1)}`);
+    return labels.get(value);
   };
-  collect(results);
+  const time = (value) => (value === later ? 'later' : value >= start && value <= finish ? 'now' : value);
   const rewrite = (value, key) => {
     if (Array.isArray(value)) return value.map((v) => rewrite(v, key));
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rewrite(v, k)]));
-    if (typeof value === 'string' && ids.has(value)) return ids.get(value);
-    if (typeof value === 'number' && /At$/.test(key)) return 'time';
+    if (value && typeof value === 'object')
+      return Object.fromEntries(
+        Object.keys(value)
+          .toSorted()
+          .filter((k) => value[k] !== undefined)
+          .map((k) => [k, rewrite(value[k], k)]),
+      );
+    if (typeof value === 'string') return label(value);
+    if (typeof value === 'number' && /At$/.test(key)) return time(value);
     return value;
   };
   return rewrite(results);

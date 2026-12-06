@@ -173,6 +173,7 @@ await viewer.updateArrays({ 'orbit/positions': { data: dragged, shape: [n, 3] } 
 ```
 
 While the camera flies between two views of a views control, `updateArrays` waits, and the arrays are replaced when the flight has ended.
+When `loadArrays` shows another scene during the flight, the promise of `updateArrays` is rejected.
 
 ## The board
 

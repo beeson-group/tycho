@@ -462,6 +462,28 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     expect(got.after).toEqual({ sun, flying: false, shown: 'planet2' });
   }, 60000);
 
+  it('rejects an updateArrays whose scene was replaced by loadArrays during the flight, and leaves the arrays of the new scene', async () => {
+    await open(SIZES[0]);
+    const got = await chrome.evaluate<{ wanted: number; rule: string; sun: number; title: string }>(`(async () => {
+      const d = v.geometry.data;
+      const arrays = Object.fromEntries(d.names().map((n) => { const a = d.array(n); return [n, a.shape.length > 1 ? { data: a.data, shape: a.shape } : a.data]; }));
+      await v.loadArrays(v.scene, arrays);
+      v.pause();
+      ${frames}
+      const sum = (name) => v.geometry.data.array(name).data.reduce((a, b) => a + b, 0);
+      const step = async (ms) => { window.fake += ms; ${frames} };
+      const wanted = sum('sun/image');
+      window.fake = performance.now();
+      ${press(1)}
+      await step(${FLIGHT_MS / 2});
+      const late = v.updateArrays({ 'sun/image': v.geometry.data.array('planet/image').data.slice() }).then(() => 'resolved', (e) => e.rule);
+      await v.loadArrays({ ...v.scene, title: 'Another scene' }, arrays);
+      await step(${2 * FLIGHT_MS});
+      return { wanted, rule: await late, sun: sum('sun/image'), title: v.scene.title };
+    })()`);
+    expect(got).toEqual({ wanted: got.wanted, rule: 'scene', sun: got.wanted, title: 'Another scene' });
+  }, 60000);
+
   it('cuts in place of the flight under reduced motion', async () => {
     await open(SIZES[0], true);
     const got = await chrome.evaluate<{ shown: string; flight: unknown }>(

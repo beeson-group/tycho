@@ -1164,13 +1164,15 @@ export class TychoViewerElement extends Base {
   /**
    * Replaces the named arrays of the scene shown by `loadArrays`, whose lengths may change, and resolves once the viewer holds them. The
    * views and the state stay. While the camera flies between two views of a views control, the arrays are replaced when the flight has
-   * ended. On a failed check, or without a scene of `loadArrays`, the promise is rejected with a TychoError and the viewer stays as it was.
+   * ended. On a failed check, without a scene of `loadArrays`, or when `loadArrays` showed another scene during the flight, the promise is
+   * rejected with a TychoError and the viewer stays as it was.
    */
   async updateArrays(arrays: Readonly<Record<string, ArrayInput>>): Promise<void> {
     const flown = this.scene;
     if (this.flying()) await new Promise<void>((landed) => this.landings.push(landed));
     const scene = this.scene;
-    if (scene !== flown) return;
+    if (scene !== flown)
+      fail('scene', 'updateArrays replaces arrays of the scene that was shown when it was called, and loadArrays showed another scene during the flight');
     const shown = this.memory;
     if (scene === null || shown === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
     const ticket = this.loads;

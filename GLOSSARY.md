@@ -390,13 +390,19 @@ What is shown on a page, as described by the scene document `scene.tys` and the 
 
 The JSON file `scene.tys`, in which what is drawn from the arrays of the data container, and how, is described.
 
+## Select
+
+The button beside the pencil with which the person at the page selects control points on a touch screen. While it is pressed, a press on the board acts as a press with Shift held. It is disabled while the pencil is released.
+
+Avoid "lasso" and "selection mode".
+
 ## Selected member
 
 A member that the person at the catalog page has ticked in the table. The selected members are drawn together with the current member, and their initial conditions are written to one CSV file.
 
 ## Selection box
 
-The box around the selected control points of a sketch, with which the person at the page moves, rotates, and scales them together. A press inside the box moves the points, a press on a corner scales them, and a press in the rotation zone, i.e. outside the box and near a corner, rotates them.
+The box drawn 12 px out from two or more selected control points of a sketch, with which the person at the page moves, rotates, and scales them together. A drag inside the box moves the points, a drag of a corner scales them about the opposite corner, and a drag in the rotation zone, i.e. outside the box and near a corner, rotates them about the center of the box. A box whose shorter side is under 66 px only moves.
 
 Avoid "frame", which is a reference frame, and "bounding box".
 

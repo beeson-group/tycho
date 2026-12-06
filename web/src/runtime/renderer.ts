@@ -125,7 +125,7 @@ import { SurfaceDraw } from './surface.js';
 import { BodySphere, dotFade, holdMap, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
 import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
 import { StarsDraw, lightBackground } from './stars.js';
-import { LightGlow, lightGlowStrength, lightSeen, type DiscOnScreen } from './light-glow.js';
+import { LightGlow, lightGlowStrength, lightSeen, sphereOutline, type LightOnScreen } from './light-glow.js';
 import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
@@ -1988,7 +1988,7 @@ export class BodyDraw implements Draw {
   extent: number;
   covers = false;
   collided = false;
-  disc: DiscOnScreen | null = null;
+  disc: LightOnScreen | null = null;
   readonly isLight: boolean;
   opacity = 1;
   private axes: [Vec3, Vec3, Vec3] | null = null;
@@ -2320,10 +2320,16 @@ export class BodyDraw implements Draw {
     };
     const rx = px(right);
     const ry = px(up);
-    const away = camera instanceof THREE.PerspectiveCamera ? camera.position.distanceTo(center) : Infinity;
-    const outline = away > r ? 1 / Math.sqrt(1 - (r / away) ** 2) : 1;
-    const rs = c.z > -1 && c.z < 1 && rx > 0 && ry > 0 ? outline * Math.sqrt(rx * ry) : 0;
-    if (rs > 0) this.disc = { x: (c.x * rect.w) / 2, y: (c.y * rect.h) / 2, radius: rs, depth: c.z };
+    const seen = c.z > -1 && c.z < 1 && rx > 0 && ry > 0;
+    const view = center.clone().applyMatrix4(camera.matrixWorldInverse).toArray();
+    const lens =
+      seen && camera instanceof THREE.PerspectiveCamera && Math.hypot(...view) > r
+        ? { center: view, radius: r, focal: (camera.projectionMatrix.elements[5]! * rect.h) / 2 }
+        : null;
+    const outline = lens === null ? null : sphereOutline(view, r, lens.focal);
+    const flat = seen ? Math.sqrt(rx * ry) : 0;
+    const rs = outline === null ? flat : Math.sqrt(outline.long * outline.short);
+    if (rs > 0) this.disc = { x: outline?.x ?? (c.x * rect.w) / 2, y: outline?.y ?? (c.y * rect.h) / 2, radius: rs, depth: c.z, sphere: lens };
     const fade = dotFade(this.size, rs);
     const outside = Math.abs((c.x * rect.w) / 2) - rs > rect.w / 2 || Math.abs((c.y * rect.h) / 2) - rs > rect.h / 2;
     if (fade === null || outside) {
@@ -4217,7 +4223,7 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private paintLightGlow(p: PanelRender): void {
     if (p.error !== null || p.cameraSpec.kind !== '3d' || lightBackground(this.ctx.theme)) return;
-    const bodies = [...p.draws.values()].filter((d): d is BodyDraw & { disc: DiscOnScreen } => d instanceof BodyDraw && d.disc !== null);
+    const bodies = [...p.draws.values()].filter((d): d is BodyDraw & { disc: LightOnScreen } => d instanceof BodyDraw && d.disc !== null);
     const emitter = bodies.find((d) => d.isLight);
     if (emitter === undefined) return;
     const light = emitter.disc;

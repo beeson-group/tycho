@@ -17,6 +17,32 @@ export interface DiscOnScreen {
   depth: number;
 }
 
+export interface SphereSeen {
+  center: readonly [number, number, number];
+  radius: number;
+  focal: number;
+}
+
+export interface LightOnScreen extends DiscOnScreen {
+  sphere: SphereSeen | null;
+}
+
+export function sphereOutline(
+  center: readonly [number, number, number],
+  radius: number,
+  focal: number,
+): { x: number; y: number; along: [number, number]; long: number; short: number } | null {
+  const away = Math.hypot(...center);
+  const beside = Math.hypot(center[0], center[1]);
+  const sin = radius / away;
+  const cos = -center[2] / away;
+  const cone = cos * cos - sin * sin;
+  if (!(sin > 0 && sin < 1 && cos > 0 && cone > 0)) return null;
+  const along: [number, number] = beside > 0 ? [center[0] / beside, center[1] / beside] : [1, 0];
+  const at = (focal * (beside / away) * cos) / cone;
+  return { x: at * along[0], y: at * along[1], along, long: (focal * sin * Math.sqrt(1 - sin * sin)) / cone, short: (focal * sin) / Math.sqrt(cone) };
+}
+
 export function lightGlowStrength(radius: number, halfHeight: number, fovDegrees: number): number {
   const radiiAway = halfHeight / (radius * Math.tan((fovDegrees * Math.PI) / 360));
   return Math.min(1, (GLOW_FULL_WITHIN_RADII / radiiAway) ** GLOW_FALLOFF);
@@ -52,6 +78,9 @@ void main() {
 
 const FRAGMENT = `
 uniform vec2 uLight;
+uniform vec3 uToward;
+uniform float uFocal;
+uniform float uPerTangent;
 uniform float uRadius;
 uniform float uLeast;
 uniform float uStrength;
@@ -60,10 +89,13 @@ uniform float uCore;
 uniform float uReach;
 varying vec2 vAt;
 void main() {
-  float d = length(vAt - uLight);
+  vec3 sight = normalize(vec3(vAt, -uFocal));
+  float along = dot(sight, uToward);
+  float d = uPerTangent > 0.0 ? (along > 0.0 ? uPerTangent * length(cross(sight, uToward)) / along : 2.0 * uReach) : length(vAt - uLight);
   float r = max(uRadius, uLeast);
-  float core = uCore * (1.0 - smoothstep(r - 0.5, r + 1.0, d));
-  float rim = smoothstep(r - 1.5, r, d);
+  float pixels = (d - r) / (uPerTangent > 0.0 ? max(length(vec2(dFdx(d), dFdy(d))), 1e-6) : 1.0);
+  float core = uCore * (1.0 - smoothstep(-0.5, 1.0, pixels));
+  float rim = smoothstep(-1.5, 0.0, pixels);
   float halo = ${HALO} * pow(r / max(d, r), ${HALO_POWER});
   float wide = ${WIDE} * exp(-max(d - r, 0.0) / (${WIDE_LENGTH_RADII.toFixed(1)} * r));
   float fade = 1.0 - smoothstep(0.5 * uReach, uReach, d);
@@ -88,6 +120,9 @@ export class LightGlow {
         uniforms: {
           uHalf: { value: new THREE.Vector2(1, 1) },
           uLight: { value: new THREE.Vector2() },
+          uToward: { value: new THREE.Vector3(0, 0, -1) },
+          uFocal: { value: 1 },
+          uPerTangent: { value: 0 },
           uRadius: { value: 0 },
           uLeast: { value: 0 },
           uStrength: { value: 0 },
@@ -108,19 +143,30 @@ export class LightGlow {
     this.scene.add(this.mesh);
   }
 
-  set(width: number, height: number, light: DiscOnScreen, least: number, strength: number, seen: number): boolean {
+  set(width: number, height: number, light: LightOnScreen, least: number, strength: number, seen: number): boolean {
     const reach = lightGlowReach(light.radius, least, strength);
-    if (seen <= 0 || Math.abs(light.x) - reach > width / 2 || Math.abs(light.y) - reach > height / 2) return false;
+    const sphere = light.radius > least ? light.sphere : null;
+    const away = sphere === null ? 0 : Math.hypot(...sphere.center);
+    const perTangent = sphere === null ? 0 : (light.radius * Math.sqrt(away * away - sphere.radius * sphere.radius)) / sphere.radius;
+    let [x0, x1, y0, y1] = [light.x - reach, light.x + reach, light.y - reach, light.y + reach];
+    if (sphere !== null) {
+      const far = sphereOutline(sphere.center, (away * reach) / Math.hypot(reach, perTangent), sphere.focal);
+      [x0, x1, y0, y1] =
+        far === null ? [-width / 2, width / 2, -height / 2, height / 2] : [far.x - far.long, far.x + far.long, far.y - far.long, far.y + far.long];
+    }
+    if (seen <= 0 || x0 > width / 2 || x1 < -width / 2 || y0 > height / 2 || y1 < -height / 2) return false;
     const u = this.mesh.material.uniforms;
     (u.uHalf!.value as THREE.Vector2).set(width / 2, height / 2);
     (u.uLight!.value as THREE.Vector2).set(light.x, light.y);
+    if (sphere !== null) (u.uToward!.value as THREE.Vector3).set(...sphere.center).divideScalar(away);
+    u.uFocal!.value = sphere === null ? 1 : sphere.focal;
+    u.uPerTangent!.value = perTangent;
     u.uRadius!.value = light.radius;
     u.uLeast!.value = least;
     u.uStrength!.value = strength;
     u.uSeen!.value = seen;
     u.uCore!.value = lightGlowCore(light.radius);
     u.uReach!.value = reach;
-    const [x0, x1, y0, y1] = [light.x - reach, light.x + reach, light.y - reach, light.y + reach];
     this.positions.set([x0, y0, 0, x1, y0, 0, x0, y1, 0, x0, y1, 0, x1, y0, 0, x1, y1, 0]);
     (this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     return true;

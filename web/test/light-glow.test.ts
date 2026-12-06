@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GLOW_FALLOFF, GLOW_FULL_WITHIN_RADII, lightGlowCore, lightGlowReach, lightGlowStrength, lightSeen } from '../src/runtime/light-glow';
+import { GLOW_FALLOFF, GLOW_FULL_WITHIN_RADII, lightGlowCore, lightGlowReach, lightGlowStrength, lightSeen, sphereOutline } from '../src/runtime/light-glow';
 
 const FOV = 35;
 const HALF = 400;
@@ -89,5 +89,61 @@ describe('the part of the light that a nearer body leaves in sight', () => {
     const point = { x: 0, y: 0, radius: 0, depth: 0.9 };
     expect(lightSeen(point, { x: 3, y: 0, radius: 5, depth: 0.5 })).toBe(0);
     expect(lightSeen(point, { x: 9, y: 0, radius: 5, depth: 0.5 })).toBe(1);
+  });
+});
+
+describe('the outline of a sphere on the screen of a perspective camera', () => {
+  const focal = 1000;
+  const tangents = (center: [number, number, number], radius: number): [number, number][] => {
+    const away = Math.hypot(...center);
+    const axis = center.map((q) => q / away) as [number, number, number];
+    const seed: [number, number, number] = Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+    const cross = (a: number[], b: number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
+    const unit = (a: number[]) => a.map((q) => q / Math.hypot(...a));
+    const u = unit(cross(axis, seed));
+    const v = cross(axis, u);
+    const sin = radius / away;
+    return Array.from({ length: 48 }, (_, k) => {
+      const turn = (k * Math.PI) / 24;
+      const p = [0, 1, 2].map((i) => center[i]! * (1 - sin * sin) + radius * Math.sqrt(1 - sin * sin) * (Math.cos(turn) * u[i]! + Math.sin(turn) * v[i]!));
+      return [(focal * p[0]!) / -p[2]!, (focal * p[1]!) / -p[2]!];
+    });
+  };
+
+  it.each([
+    [[0, 0, -10], 1],
+    [[3, 0, -10], 2.5],
+    [[-2, 4, -7], 2],
+    [[0.4, -0.1, -0.9], 0.25],
+  ] as [[number, number, number], number][])(
+    'passes through the points where the lines of sight touch the sphere at %j with the radius %f',
+    (center, radius) => {
+      const o = sphereOutline(center, radius, focal)!;
+      for (const [x, y] of tangents(center, radius)) {
+        const [dx, dy] = [x - o.x, y - o.y];
+        const on = Math.hypot((dx * o.along[0] + dy * o.along[1]) / o.long, (dy * o.along[0] - dx * o.along[1]) / o.short);
+        expect(on).toBeCloseTo(1, 9);
+      }
+    },
+  );
+
+  it('is a circle around the sphere at the center of the screen, wider than the sphere at the depth of its center', () => {
+    const o = sphereOutline([0, 0, -4], 1, focal)!;
+    expect([o.x, o.y]).toEqual([0, 0]);
+    expect(o.long).toBeCloseTo(o.short, 9);
+    expect(o.long).toBeCloseTo(focal / Math.sqrt(15), 9);
+  });
+
+  it('is longer along the line from the center of the screen, and its center lies farther out than the center of the sphere', () => {
+    const o = sphereOutline([3, 0, -10], 2.5, focal)!;
+    expect(o.along).toEqual([1, 0]);
+    expect(o.long).toBeGreaterThan(1.02 * o.short);
+    expect(o.x).toBeGreaterThan((focal * 3) / 10 + 10);
+  });
+
+  it('is not given for a sphere that holds the camera, or that reaches the plane of the camera', () => {
+    expect(sphereOutline([0, 0, -1], 2, focal)).toBeNull();
+    expect(sphereOutline([5, 0, -1], 2, focal)).toBeNull();
+    expect(sphereOutline([0, 0, 3], 1, focal)).toBeNull();
   });
 });

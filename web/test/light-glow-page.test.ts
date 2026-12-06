@@ -96,6 +96,49 @@ function spread(d, w, x, y, r) {
     }
   return Math.max(...high.map((q, c) => q - low[c]));
 }
+async function withoutGlow() {
+  const v = document.querySelector('tycho-viewer');
+  v.renderer.lightGlow.set = () => false;
+  v.renderer.onChange();
+  for (let k = 0; k < 4; k++) await frame();
+}
+function limb(glowing, bare, w, panel) {
+  const sum = (d, q) => d[4 * q] + d[4 * q + 1] + d[4 * q + 2];
+  const [x0, y0, x1, y1] = [Math.ceil(panel[0]) + 4, Math.ceil(panel[1]) + 40, Math.floor(panel[2]) - 4, Math.floor(panel[3]) - 4];
+  const within = (i, j, reach, sphere) => {
+    for (let dj = -reach; dj <= reach; dj++)
+      for (let di = -reach; di <= reach; di++) {
+        if (di * di + dj * dj > reach * reach) continue;
+        const [x, y] = [i + di, j + dj];
+        if (x < x0 || y < y0 || x >= x1 || y >= y1) continue;
+        if (sum(bare, y * w + x) > 24 === sphere) return true;
+      }
+    return false;
+  };
+  const found = { inside: 0, covered: 0, beside: 0, dark: 0, firstCovered: null, firstDark: null };
+  for (let j = y0; j < y1; j++)
+    for (let i = x0; i < x1; i++) {
+      const q = j * w + i;
+      if (sum(bare, q) > 24) {
+        if (within(i, j, 4, false)) {
+          if (sum(glowing, q) > 300) continue;
+          found.dark++;
+          found.firstDark ??= [i, j];
+          continue;
+        }
+        found.inside++;
+        if ([0, 1, 2].every((c) => Math.abs(glowing[4 * q + c] - bare[4 * q + c]) <= 8)) continue;
+        found.covered++;
+        found.firstCovered ??= [i, j];
+      } else if (within(i, j, 3, true) && !within(i, j, 1, true)) {
+        found.beside++;
+        if (sum(glowing, q) > 300) continue;
+        found.dark++;
+        found.firstDark ??= [i, j];
+      }
+    }
+  return found;
+}
 function ring(d, w, h, x, y, r, channel = 0) {
   let sum = 0, n = 0;
   for (let k = 0; k < 72; k++) {
@@ -252,6 +295,33 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
       const lit = await at(view);
       expect(outline, JSON.stringify({ lit, outline })).toBeGreaterThan(20);
       expect(Math.abs(lit.radius! - outline), JSON.stringify({ lit, outline })).toBeLessThanOrEqual(1.5);
+    },
+    60000,
+  );
+
+  it.each([
+    { center: [0, 0, 0], width: 1, azimuth: -60, elevation: 30 },
+    { center: [0.22, 0, 0], width: 1, azimuth: -90, elevation: 0 },
+    { center: [-0.15, 0, 0.03], width: 1, azimuth: -90, elevation: 0 },
+    { center: [0.2, 0.24, 0.05], width: 1, azimuth: 40, elevation: 10 },
+    { center: [0.3, 0, 0.02], width: 0.6, azimuth: -90, elevation: 0 },
+    { center: [0.165, 0.0729, 0], width: 0.3, azimuth: -90, elevation: 0 },
+    { center: [0.15, 0.03, 0.05], width: 0.3, azimuth: -90, elevation: 0 },
+  ])(
+    'starts at the outline of the sphere of the light, with no dark pixel on the limb or beside it and no glow over the sphere, in the view %j',
+    async (view) => {
+      const m = await at(view, true, '#000000', 0.18);
+      await chrome.evaluate('hideText()');
+      const glowing = await shot();
+      await chrome.evaluate('withoutGlow()');
+      const found = await chrome.evaluate<{ inside: number; covered: number; beside: number; dark: number }>(`(async () => {
+        const [{ data: glowing }, { data: bare }] = [await pixels('${glowing}'), await pixels('${await shot()}')];
+        return limb(glowing, bare, ${W}, ${JSON.stringify(m.panel)});
+      })()`);
+      expect(found.inside, JSON.stringify({ m, found })).toBeGreaterThan(2000);
+      expect(found.beside, JSON.stringify({ m, found })).toBeGreaterThan(200);
+      expect(found.covered, JSON.stringify({ m, found })).toBe(0);
+      expect(found.dark, JSON.stringify({ m, found })).toBe(0);
     },
     60000,
   );

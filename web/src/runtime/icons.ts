@@ -76,6 +76,7 @@ export const GLYPHS = {
   },
   info: { grid: 24, fill: false, d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M12 16v-4', 'M12 8h.01'] },
   magnifier: { grid: 24, fill: false, d: ['M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0', 'm21 21-4.34-4.34'] },
+  lock: { grid: 24, fill: false, d: ['M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', 'M7 11V7a5 5 0 0 1 10 0v4'] },
   settings: {
     grid: 24,
     fill: false,
@@ -108,6 +109,7 @@ export const GLYPHS = {
  * a cog, are not shown in the viewer. They are meant for a page, e.g. for a button that undoes a change, for an icon that opens an
  * explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display. The icons
  * `upload`, an arrow out of a tray, `copy`, two overlapping squares, and `send`, a paper plane, are meant for buttons of a page as well.
+ * The icon `lock`, a padlock, is meant for a page, e.g. for an entry that leads to a tool that is not open to everyone.
  * The icon `image`, a framed picture, is shown on the Copy image button of the footer. The icon `sun`, a disc with rays, is shown on the
  * button of a panel header that turns the camera toward the light, and at the edge of a panel whose light is outside it. Every icon
  * but `play` and `pause` is taken from [Lucide](https://lucide.dev).

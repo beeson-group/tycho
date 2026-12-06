@@ -405,7 +405,7 @@ def pack(jpl: Path, added: Path | None, out: Path, map: Callable = map) -> dict:
         )
 
     bifurcations = find_bifurcations(branches, systems, map)
-    writer = ty.ContainerWriter(generator=f"pytycho {ty.__version__}, examples/periodic-orbit-catalog/pack.py")
+    writer = ty.ContainerWriter(generator=f"pytycho {ty.__version__}, site/catalog/pack.py")
     entries = []
     for branch in branches.values():
         source = branches[branch["mirror_of"]] if "mirror_of" in branch else branch

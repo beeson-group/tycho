@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,12 +12,28 @@ const chromePath = findChrome();
 const buildable = existsSync(join(root, 'src/pytycho/_static/tycho.js')) && spawnSync('uv', ['--version']).status === 0;
 
 const PREVIEWS = [
-  { name: 's-to-z', args: ['examples/s-to-z/build.py', '--preview', '--out'], input: null, replay: true },
-  { name: 'periodic-orbit-catalog', args: ['examples/periodic-orbit-catalog/build.py', '--preview', '--sample'], input: null, replay: false },
-  { name: 'broucke', args: ['examples/broucke/build.py', '--preview', '--members', '2', '--out'], input: 'examples/broucke/broucke-input.tyd', replay: false },
+  { name: 's-to-z', args: ['examples/s-to-z/build.py', '--preview', '--out'], out: '', page: 's-to-z-preview.html', input: null, replay: true },
+  {
+    name: 'periodic-orbit-catalog',
+    args: ['site/build.py', '--sample', '--out'],
+    out: 'site',
+    page: 'site/catalog/periodic-orbit-catalog.html?preview',
+    input: null,
+    replay: false,
+  },
+  {
+    name: 'broucke',
+    args: ['examples/broucke/build.py', '--preview', '--members', '2', '--out'],
+    out: '',
+    page: 'broucke-preview.html',
+    input: 'examples/broucke/broucke-input.tyd',
+    replay: false,
+  },
   {
     name: 'manifolds',
     args: ['examples/manifolds/build.py', '--preview', '--arcs', '2', '--out'],
+    out: '',
+    page: 'manifolds-preview.html',
     input: 'examples/manifolds/manifolds-input.tyd',
     replay: false,
   },
@@ -48,7 +65,7 @@ const STATE = `(async () => {
     advanced: v.time !== start,
     drawn: window.__drawn,
     exports: parts.filter((e) => shown(e) && /export/i.test(e.getAttribute('aria-label') ?? e.textContent ?? '') && !e.children.length).length,
-    shown: ['#title', '#filters', '#clock', '#table', '#about', '#divider'].filter((s) => document.querySelector(s) && shown(document.querySelector(s))),
+    shown: ['.site', '#title', '#filters', '#clock', '#table', '#about', '#divider'].filter((s) => document.querySelector(s) && shown(document.querySelector(s))),
     overflow: [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight],
   };
 })()`;
@@ -59,7 +76,7 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-previews-'));
-    for (const p of PREVIEWS) execFileSync('uv', ['run', 'python', ...p.args, dir], { cwd: root, stdio: 'pipe' });
+    for (const p of PREVIEWS) execFileSync('uv', ['run', 'python', ...p.args, join(dir, p.out)], { cwd: root, stdio: 'pipe' });
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: "window.__drawn = 0; addEventListener('tycho-drawn', () => __drawn++);" });
@@ -70,14 +87,14 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
     rmSync(dir, { recursive: true, force: true });
   });
 
-  for (const { name, replay } of PREVIEWS) {
+  for (const { name, page, replay } of PREVIEWS) {
     for (const { name: size, width, height, phone } of SIZES) {
       it.skipIf(replay)(
         `play the ${name} preview on load on ${size}, with one tycho-drawn, without an export, the parts of the full page, or a scroll`,
         async () => {
           await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
           await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
-          await chrome.send('Page.navigate', { url: `file://${join(dir, `${name}-preview.html`)}` });
+          await chrome.send('Page.navigate', { url: `file://${join(dir, page)}` });
           const at = await chrome.evaluate<{ advanced: boolean; drawn: number; exports: number; shown: string[]; overflow: number[] }>(STATE);
           expect(at.advanced).toBe(true);
           expect(at.drawn).toBe(1);
@@ -93,7 +110,7 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
         async () => {
           await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
           await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
-          await chrome.send('Page.navigate', { url: `file://${join(dir, `${name}-preview.html`)}` });
+          await chrome.send('Page.navigate', { url: `file://${join(dir, page)}` });
           const at = await chrome.evaluate<{
             held: boolean;
             last: boolean;
@@ -127,4 +144,53 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
       );
     }
   }
+});
+
+describe.skipIf(chromePath === null || !buildable)('the saved catalog as the preview of a website', () => {
+  let chrome: Chrome;
+  let dir: string;
+  let server: Server;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tycho-stage-'));
+    execFileSync('uv', ['run', 'python', 'site/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
+    writeFileSync(join(dir, 'stage.html'), '<!doctype html><iframe src="catalog/periodic-orbit-catalog.html?preview" width="1024" height="576"></iframe>');
+    server = createServer((request, response) => {
+      try {
+        const body = readFileSync(join(dir, new URL(request.url!, 'http://localhost').pathname));
+        response.writeHead(200, { 'content-type': request.url!.includes('.html') ? 'text/html' : 'application/octet-stream' }).end(body);
+      } catch {
+        response.writeHead(404).end();
+      }
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    chrome = await Chrome.launch(chromePath!);
+    await chrome.send('Page.enable');
+  }, 300_000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    server?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('gives the page of the stage the canvas of the viewer through the document of its iframe, in the mode of the preview', async () => {
+    const { port } = server.address() as { port: number };
+    await chrome.send('Page.navigate', { url: `http://127.0.0.1:${port}/stage.html` });
+    const at = await chrome.evaluate<{ canvas: boolean; preview: boolean; site: boolean; fetched: string[] }>(`(async () => {
+      const t0 = Date.now();
+      const frame = () => document.querySelector('iframe').contentWindow.document;
+      while (!frame().querySelector('tycho-viewer')?.shadowRoot?.querySelector('canvas')) {
+        if (Date.now() - t0 > 30000) throw new Error('the viewer of the iframe has no canvas');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return {
+        canvas: frame().querySelector('tycho-viewer').shadowRoot.querySelector('canvas').tagName === 'CANVAS',
+        preview: frame().documentElement.hasAttribute('data-preview'),
+        site: frame().querySelector('.site').checkVisibility(),
+        fetched: document.querySelector('iframe').contentWindow.performance.getEntriesByType('resource').map((e) => e.name),
+      };
+    })()`);
+    expect(at).toEqual({ canvas: true, preview: true, site: false, fetched: [] });
+  }, 60_000);
 });

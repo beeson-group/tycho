@@ -114,10 +114,10 @@ The page is attached to each [GitHub Release](https://github.com/beeson-group/ty
 The page holds the periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) in seven systems, from Sun–Earth to Saturn–Titan.
 Each orbit is stored as its initial state, period, stability index, and source.
 Families that end early in the catalog are continued with PyDyLAN.
-Every branch is thinned to at most 1000 members, and mirror images such as the southern halo orbits are computed in the page.
+At most 1000 members of every branch are drawn, and mirror images such as the southern halo orbits are computed in the page.
 
 The page is not written by {meth}`Scene.write_html <pytycho.Scene.write_html>`.
-Its `build.py` writes the catalog, the runtime, and a module into one file.
+It is the [catalog tool](https://tycho.observer/catalog/) of the site, saved as HTML, i.e. with the runtime, the module of the tool, and the drawn members in one file.
 The orbits shown are integrated in the page and handed to a `<tycho-viewer>` with `loadArrays`.
 
 ```{only} periodic_orbit_catalog_page and periodic_orbit_catalog_poster
@@ -129,10 +129,10 @@ The orbits shown are integrated in the page and handed to a `<tycho-viewer>` wit
 ```
 
 ```{only} not periodic_orbit_catalog_page
-The page is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and its [README](https://github.com/beeson-group/tycho/tree/main/examples/periodic-orbit-catalog) describes how to build it.
+The page is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases), and the [README of the site](https://github.com/beeson-group/tycho/blob/main/site/README.md#saving-as-html) describes how it is built.
 ```
 ```{card-footer}
-[`examples/periodic-orbit-catalog/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/periodic-orbit-catalog/build.py)
+[`site/build.py`](https://github.com/beeson-group/tycho/blob/main/site/build.py)
 ```
 :::
 

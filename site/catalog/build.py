@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import math
 import sys
@@ -17,12 +18,13 @@ from pytycho.objects import FORMAT, MODEL, VERSION
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-INPUT = ROOT / "examples" / "periodic-orbit-catalog" / "periodic-orbit-catalog-input.tyd"
+INPUT = HERE / "periodic-orbit-catalog-input.tyd"
 RELEASES = HERE / "releases.json"
 EXCLUDED = HERE / "excluded.json"
 CORRECTED = HERE / "corrected.json"
 CORRECTION = ("state", "period", "jacobi", "stability")
 RELEASE = "2026.12"
+DRAWN = 1000
 SOURCES = ["JPL", "PyDyLAN"]
 CREDIT = "Data: NASA/JPL Solar System Dynamics"
 GENERATOR = "site/catalog/build.py"
@@ -40,6 +42,43 @@ NAIF = {
 }
 NEGATE = {"z": [2, 5], "y": [1, 3, 5]}
 ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
+
+
+def load_pack():
+    spec = importlib.util.spec_from_file_location("site_catalog_pack", HERE / "pack.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def thin_by_arc(points: np.ndarray, members: int) -> np.ndarray:
+    n = len(points)
+    if n <= members:
+        return np.arange(n)
+    steps = np.linalg.norm(np.diff(points, axis=0), axis=1)
+    totals = np.cumsum(np.sort(steps))[n - members :]
+    interval = np.min(totals / np.arange(1, members))
+    arc = np.r_[0.0, np.cumsum(np.minimum(steps, interval) if interval > 0 else steps)]
+    targets = np.linspace(0.0, arc[-1], members)
+    after = np.clip(np.searchsorted(arc, targets), 1, n - 1)
+    nearer = np.where(targets - arc[after - 1] < arc[after] - targets, after - 1, after)
+    nearer[[0, -1]] = [0, n - 1]
+    return np.unique(nearer)
+
+
+def drawn_rows(columns: dict[str, np.ndarray], members: int) -> np.ndarray:
+    if len(columns["period"]) <= members:
+        return np.arange(len(columns["period"]))
+    return thin_by_arc(load_pack().normalized(columns["state"], columns["period"]), members)
+
+
+def undrawn_piece(pieces: list[int], count: int, rows: np.ndarray) -> int | None:
+    bounds = [0, *pieces, count]
+    at = np.searchsorted(rows, bounds)
+    empty = np.flatnonzero(at[1:] == at[:-1])
+    return bounds[empty[0]] if len(empty) else None
 
 
 def text(value: Any) -> bytes:
@@ -137,11 +176,11 @@ def corrected_columns(
 
 
 def blob_of(columns: dict[str, np.ndarray]) -> tuple[bytes, dict[str, dict[str, Any]]]:
-    references = {name: ty.array_reference(columns[name]) for name in COLUMNS}
+    references = {name: ty.array_reference(column) for name, column in columns.items()}
     writer = ty.ContainerWriter(generator=GENERATOR, meta={"columns": {name: r["sha256"] for name, r in references.items()}}, raw=True)
-    for name in COLUMNS:
+    for name, column in columns.items():
         if references[name]["sha256"] not in writer.arrays:
-            writer.add_array(references[name]["sha256"], columns[name])
+            writer.add_array(references[name]["sha256"], column)
     return writer.to_bytes(), references
 
 
@@ -154,6 +193,50 @@ def family_object(system: dict[str, Any], references: dict[str, dict[str, Any]],
         "source": names,
         "system": system["system"],
     }
+
+
+def released(entry: dict[str, Any], keep: np.ndarray) -> dict[str, Any]:
+    rows = np.flatnonzero(keep)
+    count = len(rows)
+    starts = sorted({int(np.searchsorted(rows, start)) for start in entry["pieces"]} - {0, count})
+    ends = [end if keep[row] else None for end, row in zip(entry["ends"], (0, len(keep) - 1), strict=True)]
+    bifurcations = []
+    for bifurcation in entry["bifurcations"]:
+        below, above = math.floor(bifurcation["at"]), math.ceil(bifurcation["at"])
+        if keep[below] and keep[above]:
+            at = int(np.searchsorted(rows, below)) + bifurcation["at"] - below
+            bifurcations.append({**bifurcation, "at": round(at, 3)})
+    return {"pieces": starts, "ends": ends, "bifurcations": bifurcations}
+
+
+def mirrored_facts(facts: dict[str, Any], mirror: str, mirrors: dict[tuple[str, str], str]) -> dict[str, Any]:
+    bifurcations = [{**b, "into": [mirrors.get((path, mirror), path) for path in b["into"]]} for b in facts["bifurcations"]]
+    return {**facts, "bifurcations": bifurcations}
+
+
+def bodies_and_maps(names: list[str]) -> tuple[dict[str, dict[str, Any]], dict[str, bytes]]:
+    scene = ty.Scene()
+    surface = scene.frame("surface")
+    for name in names:
+        scene.body(name, frame=surface, position=(0, 0, 0), radius=1.0, texture=name.lower(), rings="saturn" if name == "Saturn" else None)
+    unused = scene.trajectory_set("unused", frame=surface)
+    unused.add(np.zeros((2, 3)))
+    scene.clock("fraction", channels=["@index"], frame_count=2)
+    scene.panel("unused", frame=surface, reference=ty.reference(unused, 0), layers=[])
+    container = ty.Container(scene.to_container())
+    maps: dict[str, bytes] = {}
+
+    def named(texture: str) -> str:
+        data = container.array(texture).tobytes()
+        maps[f"map/{sha256(data)}.webp"] = data
+        return sha256(data)
+
+    bodies = {}
+    for name, body in scene.to_document()["bodies"].items():
+        bodies[name] = {"texture": named(body["texture"]), **({"portrait": body["portrait"]} if "portrait" in body else {})}
+        if "rings" in body:
+            bodies[name]["rings"] = {**body["rings"], "texture": named(body["rings"]["texture"])}
+    return bodies, maps
 
 
 def limits(columns: dict[str, np.ndarray]) -> dict[str, list[float]]:
@@ -188,7 +271,7 @@ def locator(identifiers: list[tuple[int, list[str]]]) -> list[bytes]:
     return [entries[bounds[p] : bounds[p + 1]].tobytes() for p in range(1024)]
 
 
-def release_files(source: Path, release: str, excluded: Path, corrected: Path) -> dict[str, bytes]:
+def release_files(source: Path, release: str, excluded: Path, corrected: Path, drawn: int) -> dict[str, bytes]:
     data = source.read_bytes()
     container = ty.Container(data)
     meta = container.meta["catalog"]
@@ -200,6 +283,9 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path) -
     moved: list[dict[str, Any]] = []
     files: dict[str, bytes] = {}
     stored: dict[str, dict[str, np.ndarray]] = {}
+    choices: dict[str, dict[str, Any]] = {}
+    facts: dict[str, dict[str, Any]] = {}
+    mirrors = {(b["mirror_of"], b["mirror"]): key for key, b in entries.items() if b["mirror_of"]}
     branches, identifiers = [], []
     for number, (key, b) in enumerate(entries.items()):
         system = systems[b["system"]]
@@ -217,21 +303,42 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path) -
                 moved += rows
             columns = {name: np.ascontiguousarray(columns[name][keep]) for name in COLUMNS}
             stored[key] = columns
+            facts[key] = released(b, keep)
             content, references = blob_of(columns)
             blob = sha256(content)
             files[f"blob/{blob}.tyd"] = content
+            rows = drawn_rows(columns, drawn)
+            start = undrawn_piece(facts[key]["pieces"], len(columns["period"]), rows)
+            if start is not None:
+                raise SystemExit(
+                    f"{source}: no drawn member is in the piece of {key} that starts at member {start}. Draw more than {drawn} members"
+                )
+            choices[key] = {"blob": blob, "count": len(rows)}
+            if len(rows) < len(columns["period"]):
+                chosen, _ = blob_of(
+                    {**{name: np.ascontiguousarray(columns[name][rows]) for name in COLUMNS}, "row": rows.astype(np.uint32)}
+                )
+                files[f"blob/{sha256(chosen)}.tyd"] = chosen
+                choices[key]["blob"] = sha256(chosen)
         family = family_object(system, references, columns["source"])
         ident = ty.identifier(family)
         files[f"object/{ident}.tyo"] = text({"format": FORMAT, "version": VERSION, "objects": [family]})
         entry = {"path": key, "identifier": ident, "blob": blob, "count": len(columns["period"]), **limits(columns)}
         if b["mirror_of"]:
             entry["mirror"] = {"of": b["mirror_of"], "negate": NEGATE[b["mirror"]]}
+        entry["drawn"] = choices[b["mirror_of"] or key]
+        entry.update(mirrored_facts(facts[b["mirror_of"]], b["mirror"], mirrors) if b["mirror_of"] else facts[key])
         branches.append(entry)
         state, period, jacobi, stability = (columns[name].tolist() for name in COLUMNS[:4])
         names = [SOURCES[s] for s in columns["source"].tolist()]
         identifiers.append(
             (number, [ty.identifier(_member(system, state[i], period[i], jacobi[i], stability[i], names[i])) for i in range(len(period))])
         )
+    unknown = sorted({path for b in branches for f in b["bifurcations"] for path in f["into"]} - set(entries))
+    if unknown:
+        raise SystemExit(f"{source}: a bifurcation is born into {', '.join(unknown)}, which is not a branch of the input")
+    bodies, maps = bodies_and_maps(sorted({s["system"][k] for s in systems.values() for k in ("primary", "secondary")}))
+    files.update(maps)
     for system in systems.values():
         obj = system.pop("object")
         ty.validate_object(obj)
@@ -254,6 +361,7 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path) -
         "branches": branches,
         "excluded": left_out,
         "corrected": moved,
+        "bodies": bodies,
         "locator": sha256(b"".join(shards)),
         "objects": sha256(b"".join(files[name] for name in objects)),
     }
@@ -276,10 +384,11 @@ def build(
     excluded: Path = EXCLUDED,
     corrected: Path = CORRECTED,
     releases: Path | None = RELEASES,
+    drawn: int = DRAWN,
 ) -> dict[str, Any]:
     if not source.is_file():
-        raise FileNotFoundError(f"{source} does not exist. Download it as examples/periodic-orbit-catalog/README.md describes")
-    files = release_files(source, release, excluded, corrected)
+        raise FileNotFoundError(f"{source} does not exist. Download it as site/README.md describes")
+    files = release_files(source, release, excluded, corrected, drawn)
     manifest = sha256(files[f"{release}/manifest.json"])
     if releases is None:
         files["releases.json"] = releases_text(release, manifest, None)
@@ -308,7 +417,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     started = time.perf_counter()
     if args.pin:
-        files = release_files(args.input, args.release, EXCLUDED, CORRECTED)
+        files = release_files(args.input, args.release, EXCLUDED, CORRECTED, DRAWN)
         pinned = json.loads(RELEASES.read_text(encoding="utf-8")) if RELEASES.is_file() else None
         RELEASES.write_bytes(releases_text(args.release, sha256(files[f"{args.release}/manifest.json"]), pinned))
     summary = build(args.out, args.input, release=args.release)

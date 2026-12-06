@@ -1,0 +1,299 @@
+.site {
+  --site-ground: #05070a;
+  --site-raised: #0b0e13;
+  --site-ink: #e9e6df;
+  --site-dim: #8d8d88;
+  --site-rule: #1f242b;
+  --site-gutter: clamp(16px, 4vw, 56px);
+  --site-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 48px;
+  margin: 0;
+  padding: 0 var(--site-gutter);
+  border-bottom: 1px solid var(--site-rule);
+  background: var(--site-ground);
+  color: var(--site-ink);
+  font: 400 14px/1.2 var(--site-sans);
+  letter-spacing: normal;
+}
+
+:root[data-preview] .site {
+  display: none;
+}
+
+.site *,
+.site-tip {
+  box-sizing: border-box;
+}
+
+.site a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.site a:focus-visible,
+.site button:focus-visible {
+  outline: 2px solid var(--site-ink);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.site ul {
+  display: flex;
+  gap: 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site li {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.site-tools ul {
+  gap: 30px;
+}
+
+.site-mark {
+  order: 1;
+  flex: none;
+  margin-right: 10px;
+  font: 400 1.25rem/1 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
+  letter-spacing: 0.02em;
+}
+
+.site-logo {
+  order: 2;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: 20px;
+}
+
+.site-logo img {
+  display: block;
+  width: 28px;
+  height: 28px;
+}
+
+.site-links {
+  display: contents;
+}
+
+.site-tools {
+  order: 3;
+  flex: none;
+}
+
+.site-tools a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 47px;
+  white-space: nowrap;
+}
+
+.site-tools a[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--site-ink);
+}
+
+.site-locked a {
+  color: var(--site-dim);
+}
+
+.site-page {
+  order: 4;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 22px;
+}
+
+.site-elsewhere {
+  order: 5;
+  flex: none;
+}
+
+.site-elsewhere a {
+  color: var(--site-dim);
+}
+
+.site-elsewhere a:hover,
+.site-locked a:hover {
+  color: var(--site-ink);
+}
+
+.site-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+}
+
+.site-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.site-info {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--site-dim, #8d8d88);
+  font: inherit;
+  cursor: help;
+}
+
+.site-info:hover,
+.site-info:focus-visible {
+  color: var(--site-ink, #e9e6df);
+}
+
+.site-tools .site-lock {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: 20px;
+  margin: -12px 0 0 2px;
+}
+
+.site-lock .site-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.site-menu {
+  order: 6;
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--site-rule);
+  border-radius: 6px;
+  background: var(--site-raised);
+  color: var(--site-ink);
+  font: inherit;
+}
+
+.site-menu .site-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.site-tip {
+  position: fixed;
+  z-index: 30;
+  max-width: min(22rem, calc(100vw - 16px));
+  padding: 10px 12px;
+  background: #0b0e13;
+  border: 1px solid #1f242b;
+  border-radius: 4px;
+  color: #e9e6df;
+  font: 400 0.875rem/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+}
+
+.site-tip[hidden] {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .site-links {
+    position: absolute;
+    top: 100%;
+    right: var(--site-gutter);
+    display: none;
+    flex-direction: column;
+    min-width: 12rem;
+    margin-top: 6px;
+    padding: 6px 0;
+    border: 1px solid var(--site-rule);
+    border-radius: 6px;
+    background: var(--site-raised);
+  }
+
+  .site[data-open] .site-links {
+    display: flex;
+  }
+
+  .site-links ul {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .site-links li,
+  .site-page {
+    padding: 0 12px 0 16px;
+  }
+
+  .site-tools .site-lock {
+    position: static;
+    margin: 0 0 0 2px;
+  }
+
+  .site-links a,
+  .site-page > a {
+    flex: 1;
+    height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .site-tools a[aria-current='page']::after {
+    top: 12px;
+    bottom: 12px;
+    left: -16px;
+    right: auto;
+    width: 2px;
+    height: auto;
+  }
+
+  .site-elsewhere {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--site-rule);
+  }
+
+  .site-page {
+    order: 6;
+    flex: none;
+    justify-content: flex-start;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--site-rule);
+  }
+
+  .site-page:empty {
+    display: none;
+  }
+
+  .site-menu {
+    display: inline-flex;
+    margin-left: auto;
+  }
+}

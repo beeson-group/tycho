@@ -30,4 +30,4 @@ To convert a PowerPoint deck, extract its text, images, and speaker notes with `
 
 ## Hand over
 
-Follow "Before you hand work over" in `AGENTS.md`. Compare each page of `slides.pdf` with the steps of the outline, then review the deck with `.agents/skills/refine-slides/SKILL.md`. Give the speaker the pages of the claims and the list of what is missing.
+Follow "Before you hand work over" in `AGENTS.md`. Compare the steps sheets of `npm run check` with the steps of the outline, then review the deck with `.agents/skills/refine-slides/SKILL.md`. Give the speaker the pages of the claims and the list of what is missing.

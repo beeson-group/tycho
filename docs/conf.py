@@ -49,7 +49,6 @@ extensions = [
     "sphinx.ext.intersphinx",
     "sphinx_autodoc_typehints",
     "sphinx_design",
-    "sphinx.ext.napoleon",
 ]
 if importlib.util.find_spec("sphinx_llms_txt"):
     extensions.append("sphinx_llms_txt")

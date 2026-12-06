@@ -689,6 +689,20 @@ describe('the options of a board, and the calls that replace and sample a sketch
     ).toBe(true);
   });
 
+  it('take the mode sketch as show while the option pencil is false, and keep the sketches', () => {
+    const { board, stroke } = drawing();
+    stroke(line(0.5));
+    board.setMode('flat', 'sketch', { pencil: false });
+    expect([board.mode('flat'), board.pencil('flat')]).toEqual(['show', false]);
+    board.setMode('flat', 'sketch');
+    expect(board.mode('flat')).toBe('show');
+    expect(board.sketches.flat).toHaveLength(1);
+    board.setMode('flat', 'sketch', { pencil: true });
+    expect([board.mode('flat'), board.pencil('flat')]).toEqual(['sketch', true]);
+    expect(board.pencil('side')).toBe(true);
+    expect(() => board.setMode('flat', 'show', { pencil: 'no' } as never)).toThrow(/pencil/);
+  });
+
   it('throw a RangeError for an option that is not true or false, and then leave the mode and the options as they were', () => {
     const { board, stroke } = drawing();
     board.setMode('flat', 'sketch', { single: true });

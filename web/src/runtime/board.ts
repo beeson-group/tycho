@@ -53,6 +53,11 @@ export interface BoardOptions {
    * leave their points open as well, unless they are called with `closed: true`. True by default.
    */
   closingRule?: boolean;
+  /**
+   * False disables the pencil and the Select button of the board in place, and the key E then passes over the board. A board in the mode
+   * `sketch` is put in `show`, and `sketch` is taken as `show` until the option is true again. True by default.
+   */
+  pencil?: boolean;
 }
 
 /**
@@ -246,6 +251,7 @@ interface PanelBoard {
   future: State[];
   single: boolean;
   closingRule: boolean;
+  pencil: boolean;
   selection: { id: number; points: Set<number>; angle: number } | null;
   selecting: boolean;
 }
@@ -435,7 +441,7 @@ export class Board {
     let b = this.boards.get(pid);
     if (b === undefined) {
       const present = { at: 0, sketches: [], active: null };
-      const options = { single: false, closingRule: true };
+      const options = { single: false, closingRule: true, pencil: true };
       b = {
         declared: this.host.shown(pid)!.declared,
         axes: this.axes(pid),
@@ -483,6 +489,7 @@ export class Board {
     }
     const b = this.board(pid);
     for (const key of OPTIONS) b[key] = options[key] ?? b[key];
+    if (mode === 'sketch' && !b.pencil) mode = 'show';
     if (b.mode === mode) return;
     this.batch(() => {
       if (this.gesture?.pid === pid) this.cancel();
@@ -494,6 +501,11 @@ export class Board {
       this.apply(pid, b);
     });
     this.host.invalidate();
+  }
+
+  pencil(pid: string): boolean {
+    this.axes(pid);
+    return this.boards.get(pid)?.pencil ?? true;
   }
 
   selecting(pid: string): boolean {
@@ -1104,7 +1116,7 @@ export class Board {
 
 const EMPTY = { points: new Float64Array(0), stroke: new Float64Array(0), params: new Float64Array(0), error: 0 };
 const MODES: readonly unknown[] = ['off', 'show', 'sketch', 'pull'];
-const OPTIONS = ['single', 'closingRule'] as const;
+const OPTIONS = ['single', 'closingRule', 'pencil'] as const;
 
 const copyOf = (s: Stored): Stored => ({ ...s, points: s.points.slice() });
 const stateOf = (b: PanelBoard, at: number): State => ({ at, sketches: b.sketches.map(copyOf), active: b.active });

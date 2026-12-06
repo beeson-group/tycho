@@ -216,6 +216,7 @@ Each panel that shows the declared panel of the attribute gets a pencil button b
 The [key `e`](../guide/html.md#keys) switches the board as the pencil does.
 The pencil is shown pressed whenever the board is in the mode `'sketch'`, also when it was set with `setBoardMode`.
 While the panel shows a 3d camera, the pencil is disabled, and a change of camera releases it.
+A page disables the pencil of a board in place with the option `pencil: false`, e.g. while its data cannot be sketched, and the key `e` then passes over the board.
 The viewer fires `tycho-board` for each change of mode that the page did not call for, so that a page can keep its own buttons in step with the pencil.
 Beside the pencil, a button Select is disabled until the board is in the mode `'sketch'`.
 While Select is pressed, a press acts as a press with Shift held, as described under [BoardMode](javascript-reference.md#boardmode), so that control points are selected on a touch screen without a keyboard.

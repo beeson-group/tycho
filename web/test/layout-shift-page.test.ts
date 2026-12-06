@@ -288,6 +288,18 @@ const CHANGES: Change[] = [
     setup: frame(5),
     act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'sketch');`,
   },
+  {
+    name: 'disable the pencil of a sketching panel from the page',
+    when: visible('.pheader .pencil'),
+    setup: `${frame(5)} ${q('.pheader .pencil')}.click();`,
+    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: false }); ${key('e')} if (!${q('.pheader .pencil')}.disabled || ${q('.pheader .pencil')}.getAttribute('aria-pressed') !== 'false') throw new Error('the pencil was not disabled');`,
+  },
+  {
+    name: 'enable the pencil of a panel from the page',
+    when: visible('.pheader .pencil'),
+    setup: `${frame(5)} v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: false });`,
+    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: true }); if (${q('.pheader .pencil')}.disabled) throw new Error('the pencil was not enabled');`,
+  },
   { name: 'show the same data with loadArrays', setup: frame(5), act: `await v.loadArrays(v.scene, ${memory}, { keepView: true }); ${wait(300)}` },
   {
     name: 'scale every parameter by 1000 with updateArrays',

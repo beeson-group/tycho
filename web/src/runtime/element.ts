@@ -1460,7 +1460,7 @@ export class TychoViewerElement extends Base {
   private syncPencils(): void {
     for (const [pid, dom] of this.panelDom) {
       if (dom.pencil === null) continue;
-      dom.pencil.disabled = this.shownPanel(pid)?.axes == null;
+      dom.pencil.disabled = this.shownPanel(pid)?.axes == null || !this.board.pencil(pid);
       const sketching = this.board.mode(pid) === 'sketch';
       dom.pencil.setAttribute('aria-pressed', String(sketching));
       dom.selecting!.disabled = !sketching;

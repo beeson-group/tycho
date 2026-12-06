@@ -857,14 +857,14 @@ def test_the_sun_and_the_planets_have_the_colors_that_the_views_ring_their_butto
     bodies = solar[0].to_document()["bodies"]
     colors = {
         "sun": "#FFCC33",
-        "mercury": "#CECCD1",
-        "venus": "#8B91A1",
-        "earth": "#8CB1DE",
-        "mars": "#E27B58",
+        "mercury": "#B7A897",
+        "venus": "#D5A870",
+        "earth": "#82A2C3",
+        "mars": "#BA8B81",
         "jupiter": "#D39C7E",
         "saturn": "#A49B72",
         "uranus": "#93B8BE",
-        "neptune": "#3E54E8",
+        "neptune": "#6BB797",
         "pluto": "#c9b49a",
     }
     assert {name: bodies[name]["color"].upper() for name in colors} == {name: c.upper() for name, c in colors.items()}

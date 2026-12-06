@@ -10,6 +10,7 @@ import { Chrome, findChrome } from './chrome-driver';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const site = join(root, 'site/_build');
 const built = existsSync(join(site, 'index.html')) && existsSync(join(site, 'tycho.js'));
+const previewed = existsSync(join(site, 'solar-system', 'scene.tys'));
 const chromePath = findChrome();
 if (!built) console.warn('the test of the site is skipped, since site/_build is missing. Build it with `uv run python site/build.py`');
 
@@ -26,16 +27,22 @@ const SIZES = [
 
 const DRAWN = `(async () => {
   const t0 = Date.now();
-  while (window.__drawn === 0) {
+  const preview = () => document.querySelector('.preview tycho-viewer');
+  while (document.readyState === 'loading' || window.__drawn === 0 || (preview() !== null && (window.__previews === 0 || preview().dataset.shown === undefined))) {
     if (Date.now() - t0 > 30000) throw new Error('the viewer did not draw a frame');
+    if (window.__drawn > 0) preview()?.scrollIntoView();
     await new Promise((r) => setTimeout(r, 50));
   }
-  const v = document.querySelector('tycho-viewer');
+  scrollTo(0, 0);
+  for (let k = 0; k < 2; k++) await new Promise((r) => requestAnimationFrame(r));
+  const v = document.querySelector('.hero tycho-viewer');
   const box = v.getBoundingClientRect();
   const fetched = performance.getEntriesByType('resource');
   const text = document.querySelector('.hero-text').getBoundingClientRect();
   return {
-    scenes: fetched.map((e) => e.name).filter((url) => url.endsWith('.tys')).map((url) => url.split('/').pop()),
+    scenes: fetched.map((e) => e.name).filter((url) => url.includes('/hero/') && url.endsWith('.tys')).map((url) => url.split('/').pop()),
+    previews: window.__previews,
+    arrays: fetched.map((e) => e.name).filter((url) => url.includes('/solar-system/') && url.endsWith('.tyd')).map((url) => url.split('/').pop()),
     textInView: text.bottom <= innerHeight && text.top >= 0,
     drawn: window.__drawn,
     box: [box.width, box.height],
@@ -72,8 +79,13 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `window.__drawn = 0; window.__errors = []; window.__drawnScenes = [];
-        addEventListener('tycho-drawn', (e) => { __drawn++; __drawnScenes.push(e.target.getAttribute('scene')); });
+      source: `window.__drawn = 0; window.__previews = 0; window.__errors = []; window.__drawnScenes = [];
+        addEventListener('tycho-drawn', (e) => {
+          const scene = e.target.getAttribute('scene');
+          if (scene === null) return void __previews++;
+          __drawn++;
+          __drawnScenes.push(scene);
+        });
         addEventListener('DOMContentLoaded', () => { window.__before = JSON.stringify(document.querySelector('h1').getBoundingClientRect()); });
         addEventListener('error', (e) => __errors.push(String(e.message ?? e.target?.src ?? e.target?.href)), true);
         addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason)));
@@ -88,11 +100,13 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
   });
 
   for (const { name, width, height, phone, scene } of SIZES) {
-    it(`draws the viewer on ${name}, without moving the text, a sideways scroll, an error, or a request to another origin`, async () => {
+    it(`draws the viewer, and the preview of the solar system when it is built, on ${name}, without moving the text, a sideways scroll, an error, or a request to another origin`, async () => {
       await emulate(width, height, phone);
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
       const at = await chrome.evaluate<{
         scenes: string[];
+        previews: number;
+        arrays: string[];
         textInView: boolean;
         drawn: number;
         box: number[];
@@ -105,6 +119,8 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
       expect(at.scenes).toEqual([`${scene}.tys`]);
       if (scene === 'tall') expect(at.textInView).toBe(true);
       expect(at.drawn).toBe(1);
+      expect(at.previews).toBe(previewed ? 1 : 0);
+      expect(at.arrays).toEqual(previewed ? ['home.tyd'] : []);
       expect(Math.min(...at.box)).toBeGreaterThan(200);
       expect(at.wide).toBeLessThanOrEqual(0);
       expect(at.errors).toEqual([]);
@@ -127,7 +143,7 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
         if (Date.now() - t0 > 30000) throw new Error('the viewer did not draw the scene of the new shape');
         await new Promise((r) => setTimeout(r, 50));
       }
-      return { viewers: document.querySelectorAll('tycho-viewer').length, drawn: window.__drawnScenes, errors: window.__errors };
+      return { viewers: document.querySelectorAll('.hero tycho-viewer').length, drawn: window.__drawnScenes, errors: window.__errors };
     })()`);
     expect(after.drawn).toEqual([`hero/${desktop!.scene}.tys`, `hero/${phone!.scene}.tys`]);
     expect(after.viewers).toBe(1);
@@ -157,9 +173,10 @@ const buildable = existsSync(join(root, 'web/dist/tycho.js')) && spawnSync('uv',
 const PHRASES = ['natural dynamics exploration', 'periodic orbit discovery', 'rigorous stability analysis', 'optimal trajectory design'];
 const LOCKED = 'For holders of a DyLAN license.';
 const HEADER = '.site-mark, .site-logo, .site-tools li, .site-tools a, .site-elsewhere a, .site-menu';
-const LANDING = `${HEADER}, .stage, h1, .tile, .tile .pic, .tile h2, .tile h2 a, .tile p, .install, .pip, .install p, .foot, .foot p`;
-const OUTSIDE_MENU = '.site-mark, .site-logo, .site-menu, .stage, h1, .tile, .tile .pic, .tile h2, .tile p, .install, .pip, .foot';
-const LABELS = '.site-mark, .site-menu, h1, .lead, .tile h2 a, .tile p, .pip code, .install p, .foot p';
+const PREVIEW = '.preview, .preview h2, .preview h2 a, .preview p, .preview tycho-viewer';
+const LANDING = `${HEADER}, .stage, h1, .tile, .tile .pic, .tile h2, .tile h2 a, .tile p, ${PREVIEW}, .install, .pip, .install p, .foot, .foot p`;
+const OUTSIDE_MENU = `.site-mark, .site-logo, .site-menu, .stage, h1, .tile, .tile .pic, .tile h2, .tile p, ${PREVIEW}, .install, .pip, .foot`;
+const LABELS = '.site-mark, .site-menu, h1, .lead, .tile h2 a, .tile p, .preview h2 a, .preview p, .pip code, .install p, .foot p';
 const VIEWS = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
@@ -221,6 +238,10 @@ window.shown = () => { const tip = document.getElementById('site-tip'); return t
 window.center = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 `;
 const REPORTER = `${HELPERS}
+window.__errors = [];
+addEventListener('error', (e) => __errors.push(String(e.message ?? e.target?.src ?? e.target?.href)), true);
+addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason)));
+addEventListener('tycho-drawn', (e) => e.target.hasAttribute('data-arrays') && (window.__solarSystemDrawn = true));
 addEventListener('DOMContentLoaded', () => {
   const page = document.querySelector('.access');
   if (!page) return;
@@ -273,6 +294,18 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     await until(() => navigations.length > before && reports.length > seen, 'the forwarding');
     return { report: reports[seen]!, forwarded: navigations.slice(before) };
   };
+  const solarSystemReady = () =>
+    run(`
+      const t0 = Date.now();
+      const viewer = () => document.querySelector('tycho-viewer[data-arrays]');
+      while (viewer()?.dataset.shown === undefined || !viewer().state || !window.__solarSystemDrawn) {
+        if (Date.now() - t0 > 30000) throw new Error('the solar system did not load');
+        viewer()?.scrollIntoView({ block: 'center' });
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      window.solar = viewer();
+      window.fetchedOfSolarSystem = () =>
+        performance.getEntriesByType('resource').map((e) => e.name).filter((url) => url.includes('/solar-system/')).map((url) => url.split('/').pop());`);
   const catalogReady = () =>
     run(`
       const t0 = Date.now();
@@ -445,10 +478,10 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       }
     }, 60_000);
 
-    it(`puts the mark and the entries of the header at the same places on the landing page, the catalog tool, and the object tool on ${name}`, async () => {
+    it(`puts the mark and the entries of the header at the same places on the landing page, the catalog tool, the object tool, and the solar system on ${name}`, async () => {
       await emulate(width, height, phone);
       const at: Record<string, string[]> = {};
-      for (const path of ['', 'catalog/', 'o/']) {
+      for (const path of ['', 'catalog/', 'o/', 'solar-system/']) {
         await open(`public/${path}`);
         at[path] = await run<string[]>(`
           document.querySelector('.site-menu').click();
@@ -459,6 +492,102 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       }
       expect(at['catalog/']).toEqual(at['']);
       expect(at['o/']).toEqual(at['']);
+      expect(at['solar-system/']).toEqual(at['']);
+    }, 60_000);
+
+    it(`shows the solar system on the landing page on ${name} with the views control, the sun icon, the Reset view button, and the date, plays its clock, and keeps every part in place while a view is opened and its arrays arrive`, async () => {
+      await emulate(width, height, phone);
+      await open('public/');
+      await solarSystemReady();
+      const first = await run<{
+        kiosk: string | null;
+        views: (string | null)[];
+        tools: (string | null)[];
+        bars: number;
+        date: string;
+        played: boolean;
+        fetched: string[];
+        wide: number;
+        box: number[];
+        apart: boolean;
+      }>(`
+        const root = solar.shadowRoot;
+        const seen = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible';
+        const frame = solar.store.frame;
+        await new Promise((r) => setTimeout(r, 500));
+        const box = solar.getBoundingClientRect();
+        const kept = [...root.querySelectorAll('.views, .pheader .tools, .readout')].filter(seen).map((e) => e.getBoundingClientRect());
+        return {
+          kiosk: solar.getAttribute('kiosk'),
+          views: [...root.querySelectorAll('.views button')].filter(seen).map((b) => b.getAttribute('aria-label')),
+          tools: [...root.querySelectorAll('.pheader .tools > *')].filter(seen).map((b) => b.getAttribute('aria-label')),
+          bars: ['header', 'footer', '.stats'].map((q) => root.querySelector(q)).filter((e) => e !== null && seen(e)).length,
+          date: [...root.querySelectorAll('.readout')].filter(seen).map((e) => e.textContent).join(' '),
+          played: solar.store.frame > frame,
+          fetched: fetchedOfSolarSystem(),
+          wide: document.documentElement.scrollWidth - innerWidth,
+          box: [box.width, box.height],
+          apart: kept.length === 3 && kept.every((a, i) => kept.every((b, j) => i === j || a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)),
+        };`);
+      expect(first.kiosk).toBe('views camera');
+      expect(first.views).toEqual(['Solar system', 'Uranus', 'Neptune']);
+      expect(first.tools).toEqual(['Toward the light', 'Reset view']);
+      expect(first.bars).toBe(0);
+      expect(first.date).toMatch(/^Date \[TDB\]2000-01-\d\d \d\d:\d\d$/);
+      expect(first.played).toBe(true);
+      expect(first.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'scene.tys', 'views.json']);
+      expect(first.wide).toBeLessThanOrEqual(0);
+      expect(Math.min(...first.box)).toBeGreaterThan(150);
+      expect(first.apart).toBe(true);
+      const opened = await run<{ moved: string[]; fetched: string[]; shown: string; panel: string }>(`
+        const before = places(${JSON.stringify(LANDING)});
+        const moved = new Set();
+        const look = () => places(${JSON.stringify(LANDING)}).forEach((place, k) => place !== before[k] && moved.add(place));
+        const buttons = [...solar.shadowRoot.querySelectorAll('.views:not(.off) button')];
+        buttons[1].click();
+        const t0 = Date.now();
+        while (!solar.dataset.shown.split(' ').includes('uranus.tyd')) {
+          if (Date.now() - t0 > 30000) throw new Error('the arrays of the view did not arrive');
+          look();
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        for (let k = 0; k < 10; k++) {
+          look();
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        return { moved: [...moved], fetched: fetchedOfSolarSystem(), shown: solar.dataset.shown, panel: Object.values(solar.state.panels)[0].panel };`);
+      expect(opened.moved).toEqual([]);
+      expect(opened.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'scene.tys', 'uranus.tyd', 'views.json']);
+      expect(opened.shown).toBe('uranus.tyd');
+      expect(opened.panel).toBe('uranus');
+      expect(await run<string[]>('return window.__errors;')).toEqual([]);
+    }, 60_000);
+
+    it(`opens the solar system as a page of its own on ${name}, with every bar of the viewer, below the header and without a scroll`, async () => {
+      await emulate(width, height, phone);
+      await open('public/solar-system/');
+      await solarSystemReady();
+      const at = await run<{ title: string; kiosk: boolean; current: string | null; bars: number; around: number[]; scroll: number[]; fetched: string[] }>(`
+        const root = solar.shadowRoot;
+        const seen = (e) => e.getClientRects().length > 0;
+        const [box, header] = [solar.getBoundingClientRect(), document.querySelector('header.site').getBoundingClientRect()];
+        return {
+          title: document.title,
+          kiosk: solar.hasAttribute('kiosk'),
+          current: document.querySelector('.site-tools [aria-current="page"]')?.textContent ?? null,
+          bars: ['header', 'footer'].map((q) => root.querySelector(q)).filter((e) => e !== null && seen(e)).length,
+          around: [box.left, box.top - header.bottom, innerWidth - box.right, innerHeight - box.bottom].map(Math.round),
+          scroll: [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight],
+          fetched: fetchedOfSolarSystem(),
+        };`);
+      expect(at.title).toBe('Solar system ephemeris · TyCHO');
+      expect(at.kiosk).toBe(false);
+      expect(at.current).toBe('Solar system');
+      expect(at.bars).toBe(2);
+      expect(at.around).toEqual([0, 0, 0, 0]);
+      expect(at.scroll).toEqual([0, 0]);
+      expect(at.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'page.css', 'scene.tys', 'views.json']);
+      expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 60_000);
   }
 
@@ -487,7 +616,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         return { moved, menu: opened, hidden, expanded };`);
       expect(seen.hidden).toBe(true);
       const saved = path === '' ? [] : [expect.stringMatching(/^Save as HTML, [0-9.]+ MB$/)];
-      expect(seen.menu).toEqual(['Catalog', 'Object', 'Slingshot', 'Orbit', ...saved, 'Docs', 'GitHub']);
+      expect(seen.menu).toEqual(['Catalog', 'Object', 'Solar system', 'Slingshot', 'Orbit', ...saved, 'Docs', 'GitHub']);
       expect(seen.expanded).toEqual(['true', 'false', 'false']);
       expect(seen.moved).toEqual([]);
     }, 60_000);
@@ -591,7 +720,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       await emulate(width, 800, true);
       await open('public/');
       const apart = await run<string[]>(`
-        return [...document.querySelectorAll('.tile h2, .install p')].filter((label) => {
+        return [...document.querySelectorAll('.tile h2, .preview h2, .install p')].filter((label) => {
           const last = texts(label).at(-1);
           const icon = label.querySelector('.site-info').getBoundingClientRect();
           return Math.abs(icon.top + icon.height / 2 - (last.top + last.height / 2)) > last.height / 2;

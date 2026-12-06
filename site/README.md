@@ -10,7 +10,7 @@ The site is assembled by `build.py` into `site/_build/`, which is emptied first 
 
 ```sh
 npm --prefix web ci && npm --prefix web run build
-uv run python site/build.py
+uv run python site/build.py --fetch
 ```
 
 The steps in `STEPS` of `build.py` are run in order.
@@ -22,9 +22,10 @@ The steps in `STEPS` of `build.py` are run in order.
 | `runtime` | `tycho.js`, copied from `web/dist/tycho.js` |
 | `hero` | `hero/tall.tys`, `hero/wide.tys`, `hero/narrow.tys`, and `hero/data.tyd`, the three scenes of [the viewer of the landing page](#the-viewer-of-the-landing-page) and the data that they share, drawn from the members of JPL's L1 halo family in `catalog/sample/` |
 | `catalog` | `catalog/`, the releases of the catalog of periodic orbits, written by `catalog/build.py` as [the catalog](../docs/catalog.md) describes, and [the catalog tool](#the-catalog-tool) |
+| `solar-system` | `solar-system/scene.tys`, `solar-system/views.json`, and one `.tyd` file for each view, the scene and the arrays of [the solar system](#the-solar-system) |
 | `o` | Nothing new, since `o/` is copied by `sources`. With a built catalog, the step checks that the example link of `o/index.html` resolves in it |
 | `tools` | The folders of the DyLAN-licensed tools given with `--tools`, as [the header](#the-header) describes |
-| `header` | The header of every page and the tiles of the landing page, as [the header](#the-header) describes |
+| `header` | The header of every page, and the tiles and the preview of the landing page, as [the header](#the-header) describes |
 | `save` | `catalog/periodic-orbit-catalog.html`, the catalog tool [saved as HTML](#saving-as-html) |
 
 The icons are linked from the landing page and from the page of each tool.
@@ -33,12 +34,18 @@ They are not written into a tool that is saved as HTML or into the pages that ar
 The source distribution of pytycho is without `talk/`, hence the icons are missing from a site that is built from it.
 
 A step whose input is missing raises `Skipped`, its reason is printed, and the next step is run.
-The input of the step `catalog` is `catalog/periodic-orbit-catalog-input.tyd`, which is downloaded as described under [Input](#input).
+The inputs are named in `INPUTS` of `build.py`, each with the GitHub Release that holds it and with its SHA-256.
+With `--fetch`, each input that is missing, or that has another SHA-256, is downloaded from its release before the site is built.
+The build is ended when an input is not downloaded, or when the downloaded file has another SHA-256.
+Without `--fetch`, nothing is downloaded.
+The input of the step `catalog` is `catalog/periodic-orbit-catalog-input.tyd`, which is described under [Input](#input).
+The input of the step `solar-system` is `examples/solar-system/ephemeris.tyd`, which is described in [the README of the example](../examples/solar-system/README.md).
 The step fails when the release that it writes differs from the release pinned in `catalog/releases.json`.
 The step leaves out the members of `catalog/excluded.json`, and gives the members of `catalog/corrected.json` the state, the period, the Jacobi constant, and the stability index that are stored there, as [the catalog](../docs/catalog.md#corrected-members) describes.
 Both files are written by `uv run python site/catalog/correct.py`, in which the nearest periodic orbit of every member of either file is computed again from the input with the propagator of pytycho, in about 3 minutes on 10 cores.
 For a member of the partner of a mirrored branch, the mirror image of the nearest periodic orbit is taken with `NEGATE` of `build.py`, and it must not be a candidate either.
 With `--sample`, the step writes the small catalog of `spec/catalog/fixture/` in place of the release, for the tests, and does not need the input.
+The step `solar-system` then writes a made-up scene with the Sun, two planets, and one moon.
 The workflow of the site never passes `--sample`.
 
 ## The catalog tool
@@ -52,12 +59,7 @@ The builder of a tool is expected to write `<folder>/index.html` into the output
 
 ### Input
 
-Download `periodic-orbit-catalog-input.tyd` from the latest GitHub Release into `site/catalog/`:
-
-```sh
-gh release download --repo beeson-group/tycho --pattern periodic-orbit-catalog-input.tyd --dir site/catalog
-```
-
+`periodic-orbit-catalog-input.tyd` is downloaded into `site/catalog/` by a build with `--fetch`.
 The file holds every member of every family branch of the seven systems of JPL's catalog, packed from JPL's answers and from the members computed with PyDyLAN, as described under [Packing the input](#packing-the-input).
 
 ### Drawn members
@@ -439,6 +441,28 @@ Where it crosses with its other index, only planar branches are born.
 A branch that is the mirror image of another one is tested with its mirrored states, and it is not born at the bifurcations of this other branch.
 A fold where a family is born is a tangent bifurcation.
 
+## The solar system
+
+The page `solar-system/`, Solar system ephemeris, is one `<tycho-viewer>` below the header.
+Its scene is the one of the example in `examples/solar-system/`, i.e. the Sun, the planets, Pluto, their moons, and five spacecraft from 1972 to 2062, built by `solar_system` of the `build.py` of the example.
+The step `solar-system` writes the scene as `scene.tys`, and it splits the arrays by view, since a page with every array embedded is 20 MB large.
+`home.tyd` holds what the home view draws.
+In it, the trajectory of each moon is cut to its first and its last sample, and the map of each moon is an image of 2 by 1 px in the color of the moon.
+So is the map of a planet that is stored in more than `HOME_MAP_BYTES` of `build.py`, i.e. 150 kB.
+`<panel>.tyd` holds these arrays in full for the view of one planet and for the views of its moons, and `views.json` names the file of each view.
+A view whose arrays are all in `home.tyd` has no file.
+
+[`solar-system/arrays.js`](solar-system/arrays.js) reads the folder of these files from `data-arrays` of the viewer.
+It shows the scene with `loadArrays` over the arrays of `home.tyd`.
+When a view is first shown, it fetches the file of the view and passes its arrays to `updateArrays`, and it writes the names of the files that the viewer holds into `data-shown`.
+
+On the landing page, the same scene is shown below the tiles as a preview, in a viewer with `kiosk="views camera"`.
+Only the views control, the sun icon, the Reset view button, and the date are kept there, and the clock is played.
+The page source holds `<section class="preview" data-tool="solar-system"></section>`, which the step `header` fills with the viewer, with the full name of the tool as a link to its page, and with its line and its tooltip.
+A tool with a preview has no tile.
+While `solar-system/index.html` is not built, the section is removed, hence the landing page never fetches a file that is missing.
+The box of the preview has the ratio `--preview-aspect` of `site.css`, which is 2.2, and 0.8 in a window at most 760 px wide.
+
 ## Single object
 
 On the page `o/`, the objects of the fragment of its link are drawn and described.
@@ -468,7 +492,7 @@ The places of the logo and of the locks are reserved in every build, hence the o
 On a phone, the entries are opened from the Tools button, as a menu in front of the page.
 With `?preview`, the header is hidden.
 
-On the landing page, the step writes one tile for each tool shown, with its picture from `tiles/<folder>.webp` at 640 by 400 px.
+On the landing page, the step writes one tile for each tool shown that has no preview, with its picture from `tiles/<folder>.webp` at 640 by 400 px.
 The line of the catalog tile counts the periodic orbits and the systems of the latest release that was built.
 The pictures of the catalog tool and of the Single object tool were taken from a built site in Chrome.
 The info icon of a tile name and of the line of pytycho is positioned absolutely over the end padding of the text before it, hence the icon is never wrapped onto a line of its own.
@@ -536,6 +560,8 @@ The tests that need the icons are skipped while `talk/brand/` is missing.
 The bold orbit of the viewer of the landing page is propagated with pytycho, and it is checked to be closed in both frames and to stay above the Moon.
 In `web/test/site-page.test.ts`, `site/_build/` is served under a path prefix and the landing page is opened in Chrome in the windows of a desktop, a phone, a phone held sideways, and a tablet held upright and sideways.
 The same test builds a public site and a site with two made-up DyLAN-licensed tools with `--sample`, and checks that the parts of the landing page, the catalog tool, and the Single object tool stay in place while the phrase is typed, between the two builds, and while the Tools menu is opened.
+On the landing page of the public site, it opens a view of the preview of the solar system, and checks that the file of the view is fetched once and that every part stays in place while its arrays arrive.
+It opens the page of the solar system and checks that the viewer fills the window below the header.
 In both builds, it opens the DyLAN access verification page with the address of the tailnet answered, held, or refused through the Fetch domain of the Chrome DevTools Protocol, hence the test never reaches the tailnet.
 The window of the desktop is then resized to the one of the phone, and the scene of the phone must be drawn.
 This page test is skipped while `site/_build/` is missing.
@@ -543,5 +569,5 @@ In `web/test/site-catalog-page.test.ts`, the catalog tool is opened in the same 
 The module of the catalog is tested in `web/test/periodic-orbit-catalog.test.ts`.
 In `web/test/periodic-orbit-catalog-page.test.ts`, the catalog tool is saved as HTML from a site built with `--sample`, over a release to which the bifurcations, the pieces, the ends, and the maps of the sample are added, and it is opened in Chrome at the size of a desktop and of a phone.
 In `web/test/preview-page.test.ts`, the saved catalog tool is opened with `?preview`, also in an iframe of a page of the same origin.
-In the workflow `.github/workflows/pages.yml`, the input of the catalog is downloaded from the GitHub Release v0.5.0 and checked against its SHA-256, the site is built, and both page tests are run on every pull request.
+In the workflow `.github/workflows/pages.yml`, the site is built with `--fetch`, and the page tests of the landing page, the catalog tool, and the Single object tool are run on every pull request.
 At every push to `main`, the site is also deployed with GitHub Pages.

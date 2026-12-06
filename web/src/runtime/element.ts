@@ -19,7 +19,7 @@ import {
   type InputValue,
 } from '../scene.js';
 import { validate } from '../validate.js';
-import { Board, type BoardMode, type PanelView, type Sketch, type SketchDetail, type SketchOptions } from './board.js';
+import { Board, type BoardMode, type PanelView, type Sketch, type SketchDetail, type SketchHistory, type SketchOptions } from './board.js';
 import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
@@ -44,6 +44,7 @@ import {
   colorbarLink,
   controlUsesKey,
   formatNumber,
+  historyKey,
   FrameMeter,
   fpsText,
   fpsTitle,
@@ -1492,6 +1493,7 @@ export class TychoViewerElement extends Base {
     this.board.batch(() => {
       for (const pid of Object.keys(this.board.sketches)) {
         this.board.clear(pid);
+        this.board.forget(pid);
         if (this.shownPanel(pid)!.declared !== this.pencilPanel || (this.board.mode(pid) !== 'sketch' && this.board.mode(pid) !== 'show')) continue;
         this.setBoardMode(pid, 'off');
         this.board.tell(pid);
@@ -1598,12 +1600,42 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Removes the active sketch of a panel with the change `undo`.
+   * Goes back to the state of the {@link SketchHistory} before the present one, with the change `undo`. A stroke or a drag under way is
+   * cancelled first. Nothing is done on a board without such a state.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   undoSketch(panel: string): void {
     this.board.undo(panel);
+  }
+
+  /**
+   * Returns to the state of the {@link SketchHistory} that the last `undoSketch` left, with the change `redo`. Nothing is done on a board
+   * without such a state.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
+  redoSketch(panel: string): void {
+    this.board.redo(panel);
+  }
+
+  /**
+   * The {@link SketchHistory} of a board.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
+  sketchHistory(panel: string): SketchHistory {
+    return this.board.history(panel);
+  }
+
+  /**
+   * Keeps the present sketches of a board as a new state of its {@link SketchHistory}, and returns the name of this state. A page calls it
+   * after its own changes, e.g. after `addSketch`, so that `undoSketch` goes back to the sketches before them.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
+  markSketchHistory(panel: string): number {
+    return this.board.mark(panel);
   }
 
   /**
@@ -2165,8 +2197,23 @@ export class TychoViewerElement extends Base {
     if (this.useKey(ev)) ev.stopPropagation();
   }
 
+  private useHistoryKey(ev: KeyboardEvent, change: 'undo' | 'redo'): boolean {
+    const target = ev.composedPath()[0] as HTMLElement | undefined;
+    if (target !== undefined && (target.isContentEditable || controlUsesKey(target.tagName, (target as Partial<HTMLInputElement>).type ?? '', 'z')))
+      return false;
+    const pid = this.board.edited();
+    if (pid === null) return false;
+    ev.preventDefault();
+    if (change === 'undo') this.board.undo(pid);
+    else this.board.redo(pid);
+    return true;
+  }
+
   private useKey(ev: KeyboardEvent): boolean {
-    if (this.store === null || ev.metaKey || ev.ctrlKey || ev.altKey) return false;
+    if (this.store === null) return false;
+    const change = historyKey(ev.key, ev.ctrlKey, ev.metaKey, ev.shiftKey, ev.altKey);
+    if (change !== null) return this.useHistoryKey(ev, change);
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return false;
     if (ev.key === 'Escape') {
       if (this.menu !== null) this.closeMenu(true);
       else if (!this.closeExport?.()) return false;

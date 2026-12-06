@@ -211,6 +211,36 @@ The viewer fires `tycho-board` for each change of mode that the page did not cal
 The pencil stays under `minimal`, and is hidden under `kiosk` and in a video.
 pytycho writes the attribute with the argument `board` of `write_html`.
 
+### The sketch history
+
+Each board keeps a [sketch history](javascript-reference.md#sketchhistory), i.e. the states of its sketches to which `undoSketch` goes back and from which `redoSketch` returns.
+The person at the page goes back with Ctrl+Z or Cmd+Z, and returns with Ctrl+Shift+Z, Cmd+Shift+Z, or Ctrl+Y, as listed under the [keys](../guide/html.md#keys).
+A page shows its own buttons with `tycho.icon('undo')` and `tycho.icon('redo')`, and disables each while `sketchHistory` gives 0 for it.
+
+```js
+const undo = document.querySelector('#undo');
+undo.addEventListener('click', () => viewer.undoSketch('p1'));
+viewer.addEventListener('tycho-sketch', () => (undo.disabled = viewer.sketchHistory('p1').undo === 0));
+```
+
+A stroke and a drag of a control point each keep a state.
+A change by a call of the page keeps a state only when the page calls `markSketchHistory` after it.
+Below, a button of the page replaces the sketches with the result of its function `corrected`, and the page files the result under the name of the new state.
+After `undoSketch` or `redoSketch`, the page finds its result again under `sketchHistory('p1').at`.
+
+```js
+const results = new Map();
+document.querySelector('#correct').addEventListener('click', () => {
+  const result = corrected(viewer.sketches.p1);
+  viewer.clearSketches('p1');
+  viewer.addSketch('p1', result.points);
+  results.set(viewer.markSketchHistory('p1'), result);
+});
+```
+
+The history is kept across `load`, `loadArrays`, and `updateArrays` for as long as its board is kept.
+`reset()` empties it, and it is not stored over a reload.
+
 ### Sketches over a reload
 
 The sketches of every board with a pencil, and whether its mode is `'off'`, `'show'`, or `'sketch'`, are stored in local storage with the state.

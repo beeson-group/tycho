@@ -188,23 +188,37 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
     60000,
   );
 
-  it('keeps the sketches and the mode of a board across the calls of loadArrays with keepView with which a set of every member grows', async () => {
+  it('keeps the sketches, the mode, and the sketch history of a board across the calls of loadArrays with which a set of every member grows', async () => {
     const { view } = await open();
     const plain = `JSON.stringify(viewer.sketches.p1.map((s) => [s.id, s.closed, [...s.controlPoints]]))`;
     const kept = await chrome.evaluate<string>(plain);
-    for (const mode of ['sketch', 'show'] as const) {
+    const drawn = await chrome.evaluate<number>(`viewer.sketchHistory('p1').at`);
+    const marked = await chrome.evaluate<number>(`(viewer.markSketchHistory('p1'), viewer.markSketchHistory('p1'))`);
+    await chrome.evaluate(`(viewer.undoSketch('p1'), log.splice(0))`);
+    const history = await chrome.evaluate<{ undo: number; redo: number; at: number }>(`viewer.sketchHistory('p1')`);
+    expect(history).toMatchObject({ undo: 2, redo: 1 });
+    expect(new Set([0, drawn, history.at, marked]).size).toBe(4);
+    for (const [mode, options] of [
+      ['sketch', '{ keepView: true }'],
+      ['show', '{ keepView: true }'],
+      ['sketch', '{}'],
+    ] as const) {
       await chrome.evaluate(`viewer.setBoardMode('p1', '${mode}')`);
       for (let count = 1; count <= 40; count += 13)
-        await chrome.evaluate(`(async () => { await viewer.loadArrays(...family(${count}), { keepView: true }); await frame(); })()`);
+        await chrome.evaluate(`(async () => { await viewer.loadArrays(...family(${count}), ${options}); await frame(); })()`);
       await chrome.evaluate(`settle()`);
       const state = await chrome.evaluate<BoardState>(`board('p1')`);
       expect(state, mode).toMatchObject({ mode, css: mode === 'sketch', sketches: 1 });
       expect(state.left === null, mode).toBe(mode === 'sketch');
       expect(await chrome.evaluate<string>(plain), mode).toBe(kept);
-      expect(distance(await chrome.evaluate<number[]>(`view('p1')`), view), mode).toBeLessThan(1e-9);
+      expect(await chrome.evaluate(`viewer.sketchHistory('p1')`), mode).toEqual(history);
+      if (options !== '{}') expect(distance(await chrome.evaluate<number[]>(`view('p1')`), view), mode).toBeLessThan(1e-9);
       expect(await chrome.evaluate<number>(`viewer.scene.trajectory_sets.s.trajectories`)).toBe(40);
     }
     expect(await chrome.evaluate<number>(`log.splice(0).length`)).toBe(0);
+    expect(await chrome.evaluate(`(viewer.redoSketch('p1'), viewer.sketchHistory('p1'))`)).toEqual({ undo: 3, redo: 0, at: marked });
+    for (const at of [history.at, drawn, 0]) expect(await chrome.evaluate(`(viewer.undoSketch('p1'), viewer.sketchHistory('p1').at)`)).toBe(at);
+    expect(await chrome.evaluate<number>(`viewer.sketches.p1.length`)).toBe(0);
   }, 60000);
 
   it.each([

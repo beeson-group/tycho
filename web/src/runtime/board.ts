@@ -105,18 +105,43 @@ export interface SketchDetail {
   /** The key of the panel in `state.panels`. */
   panel: string;
   /**
-   * `add` for a new sketch, `edit` for a dragged or closed one, `remove` for a stroke that does not become a sketch, `undo` for
-   * `undoSketch`, and `clear` for `clearSketches`, `reset`, or a dropped board.
+   * `add` for a new sketch, `edit` for a dragged or closed one, `remove` for a stroke that does not become a sketch, `undo` and `redo` for
+   * a state of the {@link SketchHistory} that was brought back, and `clear` for `clearSketches`, `reset`, or a dropped board.
    */
-  change: 'add' | 'edit' | 'remove' | 'clear' | 'undo';
+  change: 'add' | 'edit' | 'remove' | 'clear' | 'undo' | 'redo';
   /** True during a drag, and false on release and after a call. */
   live: boolean;
-  /** The sketch after the change, or the sketch that was removed. It is null with `clear`. */
+  /**
+   * The sketch after the change, or the sketch that was removed. With `undo` and `redo`, it is the active sketch of the state that was
+   * brought back. It is null with `clear`, and with `undo` and `redo` to a state without a sketch.
+   */
   sketch: Sketch | null;
-  /** How the sketch was closed, or null for an open sketch and with `clear`. */
+  /** How the sketch was closed, or null for an open sketch and without a sketch. */
   join: SketchJoin | null;
   /** The largest distance in px between a sample of the stroke and the spline, at the scale of the panel. */
   error: number;
+}
+
+/**
+ * The sketch history of a board, i.e. the states of its sketches to which `undoSketch` goes back and `redoSketch` returns. A state holds
+ * every sketch of the board with its id, and which sketch is active.
+ *
+ * A state is kept after each stroke that became a sketch, after each drag of a control point, and at each call of `markSketchHistory`. A
+ * cancelled stroke or drag keeps none. Any other change by a call, e.g. of `addSketch` or `clearSketches`, becomes part of the present
+ * state. A board holds the 100 states before the present one, and a newly kept state drops the states that `redoSketch` would return to.
+ *
+ * The history is dropped with its board and by `reset`, and is not stored over a reload.
+ */
+export interface SketchHistory {
+  /** How many states `undoSketch` can go back. */
+  undo: number;
+  /** How many states `redoSketch` can return. */
+  redo: number;
+  /**
+   * The name of the present state, a number that no other state of the viewer has, and 0 on a board without a kept state. `undoSketch` and
+   * `redoSketch` bring the name back with its state, hence a page can file its own data for a state under it.
+   */
+  at: number;
 }
 
 /**
@@ -177,12 +202,21 @@ interface Stored {
   error: number;
 }
 
+interface State {
+  at: number;
+  sketches: Stored[];
+  active: number | null;
+}
+
 interface PanelBoard {
   declared: string;
   readonly axes: [number, number];
   mode: BoardMode;
   sketches: Stored[];
   active: number | null;
+  present: State;
+  past: State[];
+  future: State[];
 }
 
 interface Held {
@@ -226,6 +260,7 @@ const CONTROL_POINT_REACH_PX = { mouse: 12, coarse: 22 } as const;
 const DRAG_SLACK_PX = 4;
 const SAMPLES_PER_SPAN_ON_CLOSE = 8;
 const ACTIVE_SKETCH_PREFERENCE_PX = 2;
+const HISTORY_STATES = 100;
 
 interface Mapping {
   view: Pick<PanelPlane['view'], 'x0' | 'x1' | 'y0' | 'y1'>;
@@ -263,6 +298,8 @@ export class Board {
   private root: HTMLElement | null = null;
   private gesture: Stroke | Drag | Pull | null = null;
   private nextId = 1;
+  private nextState = 1;
+  private pressed: string | null = null;
   private waiting: (() => void)[] | null = null;
 
   constructor(host: BoardHost) {
@@ -334,7 +371,8 @@ export class Board {
   private board(pid: string): PanelBoard {
     let b = this.boards.get(pid);
     if (b === undefined) {
-      b = { declared: this.host.shown(pid)!.declared, axes: this.axes(pid), mode: 'off', sketches: [], active: null };
+      const present = { at: 0, sketches: [], active: null };
+      b = { declared: this.host.shown(pid)!.declared, axes: this.axes(pid), mode: 'off', sketches: [], active: null, present, past: [], future: [] };
       this.boards.set(pid, b);
     }
     return b;
@@ -444,16 +482,61 @@ export class Board {
     return publish(axes, s);
   }
 
-  undo(pid: string): void {
+  history(pid: string): SketchHistory {
     this.axes(pid);
     const b = this.boards.get(pid);
-    if (b === undefined || b.sketches.length === 0) return;
+    return { undo: b?.past.length ?? 0, redo: b?.future.length ?? 0, at: b?.present.at ?? 0 };
+  }
+
+  mark(pid: string): number {
+    this.axes(pid);
+    const b = this.board(pid);
+    this.keepState(b);
+    return b.present.at;
+  }
+
+  forget(pid: string): void {
+    this.axes(pid);
+    const b = this.boards.get(pid);
+    if (b === undefined) return;
+    b.past = [];
+    b.future = [];
+    b.present = stateOf(b, 0);
+  }
+
+  undo(pid: string): void {
+    this.bringBack(pid, 'undo');
+  }
+
+  redo(pid: string): void {
+    this.bringBack(pid, 'redo');
+  }
+
+  edited(): string | null {
+    if (this.pressed !== null && this.mode(this.pressed) === 'sketch') return this.pressed;
+    return this.host.panels().find((pid) => this.mode(pid) === 'sketch') ?? null;
+  }
+
+  private keepState(b: PanelBoard): void {
+    b.past.push(b.present);
+    if (b.past.length > HISTORY_STATES) b.past.shift();
+    b.future = [];
+    b.present = stateOf(b, this.nextState++);
+  }
+
+  private bringBack(pid: string, change: 'undo' | 'redo'): void {
+    this.axes(pid);
+    const b = this.boards.get(pid);
+    if (b === undefined) return;
+    const [from, to] = change === 'undo' ? [b.past, b.future] : [b.future, b.past];
+    if (from.length === 0) return;
     this.batch(() => {
-      this.cancelDrag(pid);
-      const active = b.sketches.findIndex((x) => x.id === b.active);
-      const [s] = b.sketches.splice(active < 0 ? b.sketches.length - 1 : active, 1);
-      b.active = b.sketches[b.sketches.length - 1]?.id ?? null;
-      this.sketchEvent(pid, 'undo', false, s!);
+      if (this.gesture?.pid === pid && this.gesture.kind !== 'pull') this.cancel();
+      to.push(stateOf(b, b.present.at));
+      b.present = from.pop()!;
+      b.sketches = b.present.sketches.map(copyOf);
+      b.active = b.present.active;
+      this.sketchEvent(pid, change, false, b.sketches.find((s) => s.id === b.active) ?? null);
     });
     this.host.invalidate();
   }
@@ -540,6 +623,8 @@ export class Board {
         hit = { sketch: s, index: i / 2, px: px[i]!, py: px[i + 1]! };
       }
     }
+    this.pressed = pid;
+    b.present = stateOf(b, b.present.at);
     if (hit !== null) {
       b.active = hit.sketch.id;
       this.gesture = {
@@ -608,6 +693,7 @@ export class Board {
     if (g.kind === 'drag') {
       if (!g.moved) return;
       this.place(g, p);
+      this.keepState(g.board);
       this.sketchEvent(g.pid, 'edit', false, g.sketch, g.board);
       return;
     }
@@ -623,6 +709,7 @@ export class Board {
     refit(s, p, rule?.samples ?? px);
     g.board.sketches.push(s);
     g.board.active = s.id;
+    this.keepState(g.board);
     this.sketchEvent(g.pid, 'add', false, s, g.board);
   }
 
@@ -783,6 +870,9 @@ export class Board {
 
 const EMPTY = { points: new Float64Array(0), stroke: new Float64Array(0), params: new Float64Array(0), error: 0 };
 const MODES: readonly unknown[] = ['off', 'show', 'sketch', 'pull'];
+
+const copyOf = (s: Stored): Stored => ({ ...s, points: s.points.slice() });
+const stateOf = (b: PanelBoard, at: number): State => ({ at, sketches: b.sketches.map(copyOf), active: b.active });
 
 function refit(s: Stored, p: Mapping, px: ArrayLike<number>, from?: number): void {
   const fit = fitStroke(px, s.closed, from);

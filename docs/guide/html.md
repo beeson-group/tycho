@@ -103,6 +103,8 @@ Text fields and selects keep every key.
 | `1` to `9` | Goes to as many tenths of the loop |
 | `f` | Resets the view of every panel |
 | `e` | Presses and releases the pencil of a panel |
+| Ctrl+Z or Cmd+Z | Goes back one state in the sketch history of a panel |
+| Ctrl+Shift+Z, Cmd+Shift+Z, or Ctrl+Y | Returns to the state that the last Ctrl+Z left |
 | Up and down arrows | Moves the first slider over a shared input by one stop, or ten with Shift |
 | `x`, `y`, `z` | Shows a 3d panel from the positive side of the axis, or the negative side with Shift |
 | `.` and `,` | Turns a 3d panel about the up axis by 15 degrees, or 90 with Shift |
@@ -110,6 +112,8 @@ Text fields and selects keep every key.
 
 The keys `x`, `y`, `z`, `.`, and `,` act on the 3d panel under the pointer, or on every 3d panel when the pointer is over none.
 The key `e` acts on the panel under the pointer when this panel has a pencil, and otherwise on the first panel with a pencil.
+The keys of the sketch history act on the panel with a pressed pencil on which the last press of the pointer was made, and otherwise on the first panel with a pressed pencil.
+Without such a panel, they are left to the page.
 After `f`, a panel whose camera has keyframes follows them again, a parameter panel shows every member, and any other panel is fitted to what it draws.
 The keys that play, step, and seek require a playback control, except on a kiosk page.
 

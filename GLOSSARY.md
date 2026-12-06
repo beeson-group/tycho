@@ -416,6 +416,12 @@ A curve that the person at the page draws on a board, kept as a cubic B-spline t
 
 Avoid "drawing", "path", and "curve" for the fitted spline with its control points.
 
+## Sketch history
+
+The states of the sketches of a board to which the person at the page goes back and from which they return, each kept after a stroke, after a drag of a control point, or by a call of the page. Each state has a number as its name, under which a page files its own data for it.
+
+Avoid "undo stack" and "step" for a state.
+
 ## Slider
 
 The control that sets an input of kind parameter or number, stopping at parameter values in a domain or sweeping continuously over `[min, max]`.

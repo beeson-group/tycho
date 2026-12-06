@@ -609,7 +609,10 @@ def test_a_map_over_the_limit_of_the_home_file_is_written_into_the_file_of_its_v
 def test_the_landing_page_shows_the_solar_system_as_a_preview_with_the_views_and_the_camera_buttons_and_not_as_a_tile(sampled):
     out, _skipped = sampled
     landing = (out / "index.html").read_text(encoding="utf-8")
-    assert landing.count('<tycho-viewer data-arrays="solar-system/" kiosk="views camera" theme="dark" noexport></tycho-viewer>') == 1
+    assert (
+        landing.count('<tycho-viewer data-arrays="solar-system/" kiosk="views camera" theme="dark" noexport pagescroll></tycho-viewer>')
+        == 1
+    )
     assert landing.count('<script src="solar-system/arrays.js" defer></script>') == 1
     assert '<a href="solar-system/">Solar system ephemeris</a>' in landing
     assert "<p>25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062</p>" in landing

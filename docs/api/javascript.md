@@ -59,6 +59,7 @@ Without a bundler, load a fixed version from a CDN, since before version 1.0 a n
 | `noexport` | Hides the Export video and Copy image buttons, and cancels an export started from Export video. `exportVideo`, `exportImage`, and `copyImage` still work |
 | `status` | A line of text, shown below the header of the first panel, and in place of `loading…` before a scene is shown, e.g. while the page fetches the arrays for `updateArrays` |
 | `board` | The id of a declared panel with a 2d camera, whose shown panels get [the pencil](#the-pencil), and ignored otherwise |
+| `pagescroll` | Meant for a viewer on a page that is scrolled. The wheel and the touches over a 3d or 2d panel are left to the page until this panel is pressed, i.e. clicked or tapped. The wheel, a pinch, and a drag of a finger then act on the pressed panel, around which a line is drawn. They are left to the page again after Escape, after a press outside the viewer, and after a scroll of the page. A drag with a mouse still turns or pans a panel at once, and presses it |
 
 A page written by pytycho embeds both files in the viewer instead.
 

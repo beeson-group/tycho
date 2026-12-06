@@ -47,6 +47,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `<tycho-viewer status="…">` shows its text as a line below the header of the first panel, and in place of `loading…` before a scene is shown (#293).
 - `<tycho-viewer kiosk="camera">` keeps the sun icon and the Reset view button of each panel, over the panel and without the rest of its header, and hides the Timeline view button (#293).
 - `site/build.py --fetch` downloads each input of the site that is missing from its GitHub Release and checks its SHA-256 (#293). The workflow `pages` builds the site with it.
+- With the attribute `pagescroll` of the viewer, the wheel and the touches over a 3d or 2d panel are left to the page until this panel is pressed, i.e. clicked or tapped, and a line is drawn around the pressed panel (#326). They are left to the page again after Escape, after a press outside the viewer, and after a scroll of the page. A drag with a mouse still turns or pans a panel at once.
 
 ### Changed
 
@@ -87,6 +88,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The Next step button of the viewer, and `next` of the viewer element, show the next step at once, paused, while the clock plays. A press while the clock played only set a pause at the next step, and the person saw no change until the clock reached this step.
 - A body label under the shown text of a label layer is hidden, on the page and in an exported video, and is shown again once it is 2 px clear of the text (#314). In the Saturn view of the solar system example, in a panel 390 px wide, "Enceladus" was written over "Saturn", which is a label layer at the tip of the rings.
 - In a viewer with `kiosk="views"`, the ring around the button of the shown view is drawn as a full circle, e.g. the ring of the Sun in the preview of the solar system on the landing page of the site (#322). The lowest 3 px of the ring were drawn behind the panel area when the button was in the last row of the views control.
+- On the landing page of the site, the wheel, a scroll on a trackpad, and a drag of one finger over a viewer scroll the page, and they zoom or turn a panel only after a click or a tap on it (#326). The page could not be scrolled while the pointer or the finger was over a viewer.
 
 ## [0.5.0] - 2026-12-03
 

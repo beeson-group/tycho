@@ -750,7 +750,7 @@ def preview(tool: Tool) -> str:
     return (
         f'<section class="preview" aria-labelledby="preview-{tool.folder}">\n'
         f'<h2 id="preview-{tool.folder}"><a href="{tool.folder}/">{tool.name}</a>{about(tool)}</h2>\n<p>{escape(tool.line)}</p>\n'
-        f'<tycho-viewer data-arrays="{tool.folder}/" kiosk="views camera" theme="dark" noexport></tycho-viewer>\n'
+        f'<tycho-viewer data-arrays="{tool.folder}/" kiosk="views camera" theme="dark" noexport pagescroll></tycho-viewer>\n'
         f'<script src="{tool.folder}/arrays.js" defer></script>\n</section>\n'
     )
 

@@ -24,7 +24,7 @@ bash app/ops/install-tinytex.sh
 ```
 
 3. Install `convex-local-backend` (e.g. with Homebrew or the Convex release binary under `/opt/homebrew/bin/convex-local-backend`) and start it against `--local-storage /path/to/tycho-talk-data/convex/storage /path/to/tycho-talk-data/convex/db.sqlite3` on port `3210`, or let the LaunchAgent start it in step 6.
-4. Create a mode-600 settings file outside the repository by copying `app/ops/env.example` and setting `TYCHO_TALK_DATA_DIR`, `TYCHO_TALK_PUBLIC_URL`, `TYCHO_TALK_INTERNAL_SECRET`, GitHub Open Authorization (OAuth) keys, GitHub App credentials, and backup targets (`TYCHO_TALK_RESTIC_REPOSITORY`, `TYCHO_TALK_BACKUP_SSH_TARGET`, `TYCHO_TALK_BACKUP_GITHUB_REPO`). Name the admins in `TYCHO_TALK_ADMIN_EXTERNAL_IDS` as `github:<numeric id>`, the `id` of `https://api.github.com/users/<login>`, rather than in `TYCHO_TALK_ADMIN_LOGINS`. A login can be renamed and then taken by someone else, and the numeric id cannot.
+4. Create a mode-600 settings file outside the repository by copying `app/ops/env.example` and setting `TYCHO_TALK_DATA_DIR`, `TYCHO_TALK_PUBLIC_URL`, `TYCHO_TALK_INTERNAL_SECRET`, GitHub Open Authorization (OAuth) keys, GitHub App credentials, and backup targets (`TYCHO_TALK_RESTIC_REPOSITORY`, `TYCHO_TALK_BACKUP_SSH_TARGET`, `TYCHO_TALK_BACKUP_GITHUB_REPO`), as described under Backup and restore. Name the admins in `TYCHO_TALK_ADMIN_EXTERNAL_IDS` as `github:<numeric id>`, the `id` of `https://api.github.com/users/<login>`, rather than in `TYCHO_TALK_ADMIN_LOGINS`. A login can be renamed and then taken by someone else, and the numeric id cannot.
 5. Isolate served decks on a second origin by setting `TYCHO_TALK_DECK_PORT` and `TYCHO_TALK_DECK_ORIGIN`, and public show links on a third by setting `TYCHO_TALK_SHOW_PORT` and `TYCHO_TALK_SHOW_ORIGIN`. Every project shares the deck origin, hence a project cookie lasts 1 h, and an editor open in the app is given a new one when its cookie has expired. The deck origin refuses show links once a show origin is set. Without a show origin, show links are served from the deck origin. With Tailscale Funnel, the dashboard is on `:8443`, the decks on `:10000`, and the show links on `:443`. When only a single hostname and port can be exposed, set `TYCHO_TALK_ALLOW_SHARED_DECK_ORIGIN=1` explicitly, though opened decks then share an origin with the dashboard and with each other.
 
 ```sh
@@ -44,6 +44,28 @@ curl -fsS http://127.0.0.1:8787/api/health
 ```
 
 To update the server, pull the clone and run `node app/ops/deploy.mjs` in its `talk/` folder, or `node app/ops/deploy.mjs --dry-run` to print the steps without a change. The clone is then built, its LaunchAgents are written, and those already loaded are reloaded. The data folder and the settings file are read from the installed LaunchAgent of the server, and the deploy stops when `--data-dir` or `--env-file` names another path. When `/api/health` does not answer with the theme version of the clone within 60 s after a move from another clone, the LaunchAgents of the other clone are written back and reloaded. After an update in place, there is no other clone to go back to, hence the failure is only reported. The theme of the version served until then is kept as a release in `TYCHO_TALK_THEMES_DIR`, by default `themes/` in the data folder, for the projects pinned to it. To move the server from another clone, run the same command in the new clone, and the clone named in the installed LaunchAgent of the server is taken as the previous one.
+
+## Backup and restore
+
+Each night at 03:15, `app/ops/backup.mjs` is run with the settings file from the LaunchAgent of the backup. The data folder is then copied to each target that is set in the settings file.
+
+| Setting | Target | Left out |
+| --- | --- | --- |
+| `TYCHO_TALK_RESTIC_REPOSITORY` | A restic repository, with one snapshot per night | `exports/` |
+| `TYCHO_TALK_BACKUP_SSH_TARGET` | A folder of another machine, copied with rsync over SSH | `exports/` |
+| `TYCHO_TALK_BACKUP_GITHUB_REPO` | A GitHub repository, with one commit per night | `exports/`, videos, files over 5 MiB, and the `.git` folders of the talks |
+
+The files of `exports/` are written again on demand. The Convex database is copied as a snapshot taken with `sqlite3`, never as the live file. The report of each run is written to `~/Library/Logs/tycho-talk-backup.log`, and the run exits with status 1 when a target failed.
+
+A restic repository is created once with `restic init`. Write the variables that restic reads, e.g. `RESTIC_PASSWORD_FILE`, into the settings file as well. Keep a copy of the password of the repository outside the server, since the repository cannot be read without it. The settings file and the keys named in it are not part of a backup.
+
+To restore, run the command below with the path of a new or empty folder. The newest snapshot of the restic repository is written into this folder, whatever the path of the data folder was on the machine of the backup.
+
+```sh
+node --env-file=/path/to/server.env app/ops/backup.mjs --restore /path/to/restored-data
+```
+
+To serve the restored data, boot out the LaunchAgent of the server, move the restored folder to the path of `TYCHO_TALK_DATA_DIR`, and bootstrap the LaunchAgent again.
 
 ## Offline editing
 

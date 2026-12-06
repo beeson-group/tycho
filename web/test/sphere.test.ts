@@ -25,7 +25,11 @@ describe('the portrait basis', () => {
 
 describe('the sphere on the screen', () => {
   it('has more segments as it grows on the screen', () => {
-    expect([1, 23, 24, 95, 96, 383, 384, 1e5].map(sphereSegments)).toEqual([16, 16, 32, 32, 64, 64, 128, 128]);
+    expect([1, 23, 24, 95, 96, 383, 384, 1535, 1536, 1e5].map(sphereSegments)).toEqual([16, 16, 32, 32, 64, 64, 128, 128, 256, 256]);
+  });
+
+  it('has an outline that lies less than half a pixel inside the round one up to 6000 px of radius', () => {
+    for (const radius of [23, 95, 383, 1535, 6000]) expect(radius * (1 - Math.cos(Math.PI / sphereSegments(radius)))).toBeLessThan(0.5);
   });
 
   it('is not drawn below one dot size, and takes over from the dot by two dot sizes', () => {

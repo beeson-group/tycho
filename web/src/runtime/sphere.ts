@@ -61,7 +61,7 @@ void main() {
 const geometries = new Map<number, THREE.BufferGeometry>();
 
 export function sphereSegments(screenRadius: number): number {
-  return screenRadius < 24 ? 16 : screenRadius < 96 ? 32 : screenRadius < 384 ? 64 : 128;
+  return screenRadius < 24 ? 16 : screenRadius < 96 ? 32 : screenRadius < 384 ? 64 : screenRadius < 1536 ? 128 : 256;
 }
 
 function sphereGeometry(segments: number): THREE.BufferGeometry {

@@ -351,6 +351,29 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     ]);
   }, 60000);
 
+  it('shows the text of the attribute status in the first panel of the layout after a press of the views control has replaced the view of that panel', async () => {
+    await open('plain.html', SIZES[0]);
+    const said = await chrome.evaluate<{ panels: number; first: string; others: string[] }>(`(async () => {
+      const root = v.shadowRoot;
+      if (root.querySelectorAll('.panel').length < 2) {
+        root.querySelector('.add button').click();
+        ${frames}
+        root.querySelector('[role="menuitem"]').click();
+        ${frames}
+      }
+      v.setAttribute('status', 'Earth is loading…');
+      const before = Object.values(v.state.panels)[0].panel;
+      ${buttons}.find((b) => b.getAttribute('aria-pressed') !== 'true').click();
+      const t0 = Date.now();
+      while (Object.values(v.state.panels).every((p) => p.panel === before) && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 20));
+      ${frames}
+      const panels = [...root.querySelectorAll('.panel')].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left || a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+      const lines = panels.map((e) => e.querySelector('.perror').textContent);
+      return { panels: panels.length, first: lines[0], others: lines.slice(1) };
+    })()`);
+    expect(said).toEqual({ panels: 2, first: 'Earth is loading…', others: [''] });
+  }, 60000);
+
   it('shows two lines of the attribute status below a header that is wrapped onto two lines, clear of its parts, as with three panels on a phone', async () => {
     await open('plain.html', SIZES[1]);
     const said = await chrome.evaluate<{ header: number; clear: boolean; lines: number }>(`(async () => {
@@ -363,11 +386,11 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
       }
       v.setAttribute('status', 'Jupiter did not load. It is asked for again.\\nSaturn did not load. It is asked for again.');
       ${frames}
-      const line = root.querySelector('.perror');
+      const line = [...root.querySelectorAll('.perror')].find((e) => e.textContent !== '');
       const range = document.createRange();
       range.selectNodeContents(line);
       const text = range.getBoundingClientRect();
-      const header = root.querySelector('.pheader');
+      const header = line.closest('.panel').querySelector('.pheader');
       const parts = [...header.querySelectorAll(':scope > *, .tools > *')].filter((e) => e.getClientRects().length > 0 && !e.classList.contains('sp') && !e.classList.contains('tools'));
       return {
         header: header.getBoundingClientRect().height,

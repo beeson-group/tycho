@@ -1804,7 +1804,7 @@ export class TychoViewerElement extends Base {
     this.paint(q, w, h, ratio);
     if (this.animatedLayout) this.layoutDom(q);
     const status = this.getAttribute('status') ?? '';
-    const said = this.panelDom.values().next().value;
+    const said = this.panelDom.get(this.firstPanel() ?? '');
     for (const [pid, dom] of this.panelDom) {
       const off = renderer.offKeys?.(pid) ?? false;
       if (dom.follow.hidden === off) dom.follow.hidden = !off;

@@ -400,6 +400,16 @@ def test_the_sun_is_drawn_true_to_size_once_in_every_view(solar):
     assert all(layers == [drawn] for layers in suns.values())
 
 
+@NEEDS_EPHEMERIS
+def test_each_planet_view_draws_a_ray_from_its_planet_each_moon_view_from_its_moon_and_the_full_view_none(solar):
+    doc = solar[0].to_document()
+    rays = {pid: [layer for layer in p["layers"] if layer["kind"] == "ray"] for pid, p in doc["panels"].items()}
+    assert rays.pop("full") == []
+    assert rays == {
+        name: [{"kind": "ray", "body": f"{name}-globe"}] for name in [p.name for p in build.PLANETS] + [m.name for m in build.MOONS]
+    }
+
+
 def _seconds(days: float, speed: float) -> float:
     return days * build.SECONDS_PER_YEAR / build.DAYS_PER_YEAR / speed
 

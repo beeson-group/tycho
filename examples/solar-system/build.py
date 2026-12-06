@@ -541,6 +541,7 @@ def planet_panel(
         path_about_the_sun(planet, periods),
         ty.body(globe, size=PLANET_SIZE, true_size=True),
         ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),
+        ty.ray(globe),
     ]
     moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
     r, v = state_at_j2000(source.array(f"{planet.name}/time"), source.array(f"{planet.name}/positions"))
@@ -613,6 +614,7 @@ def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet
         ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),
         *(ty.body(f"{m.name}-globe", size=MOON_SIZE, true_size=True, visible=shown[m.name]) for m in siblings),
         ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True),
+        ty.ray(f"{moon.name}-globe"),
     ]
     for name in L_POINTS:
         point = scene.body(

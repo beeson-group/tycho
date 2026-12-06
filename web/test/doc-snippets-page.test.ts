@@ -1,10 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -97,14 +96,7 @@ describe.skipIf(chromePath === null)('the JavaScript and HTML snippets of the do
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-snippets-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, 'scene.tys'), readFileSync(join(corpusCase, 'scene.tys')));
     writeFileSync(join(dir, 'data.tyd'), readFileSync(join(corpusCase, 'data.tyd')));
     writeFileSync(join(dir, 'js.html'), JS_PAGE);

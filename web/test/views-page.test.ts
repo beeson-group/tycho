@@ -74,6 +74,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     writeFileSync(join(dir, 'plain.html'), page(scene, data, ''));
     writeFileSync(join(dir, 'kiosk.html'), page(scene, data, ' kiosk'));
     writeFileSync(join(dir, 'kiosk-views.html'), page(scene, data, ' kiosk="views"'));
+    writeFileSync(join(dir, 'kiosk-views-camera.html'), page({ ...scene, light: 'sun' }, data, ' kiosk="views camera"'));
     const all = (scene.controls![0] as { views: View[] }).views;
     const two: Scene = {
       ...scene,
@@ -116,7 +117,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
   const pressed = `${buttons}.map((b) => b.getAttribute('aria-pressed') === 'true')`;
 
   for (const s of SIZES) {
-    for (const name of ['plain.html', 'kiosk-views.html']) {
+    for (const name of ['plain.html', 'kiosk-views.html', 'kiosk-views-camera.html']) {
       it(`does not move the other parts of ${name} when each button is pressed, at the size of a ${s.size}`, async () => {
         await open(name, s);
         const found: string[] = [];
@@ -184,6 +185,80 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     );
     expect(inside).toBe(true);
   });
+
+  for (const s of SIZES) {
+    it(`keeps the views control, the sun icon, and the Reset view button with the words views and camera, at the size of a ${s.size}`, async () => {
+      await open('kiosk-views-camera.html', s);
+      const parts = `(() => {
+        const root = v.shadowRoot;
+        const seen = (e) => e.getClientRects().length > 0;
+        const header = root.querySelector('.pheader');
+        const area = root.querySelector('.panel-area').getBoundingClientRect();
+        const tools = [...header.querySelectorAll('.tools > *')].filter(seen);
+        const box = (e) => e.getBoundingClientRect();
+        return {
+          tools: tools.map((e) => e.getAttribute('aria-label')),
+          pressed: tools.map((e) => e.getAttribute('aria-pressed')),
+          others: [...header.querySelectorAll('*')].filter((e) => seen(e) && e.closest('.tools > *') === null && !e.classList.contains('tools')).length,
+          inside: tools.every((e) => box(e).left >= area.left && box(e).right <= area.right && box(e).top >= area.top && box(e).bottom <= area.bottom),
+          hit: tools.map((e) => root.elementFromPoint(box(e).left + box(e).width / 2, box(e).top + box(e).height / 2)?.closest('button') === e),
+          beside: root.elementFromPoint(area.left + 20, box(tools[0]).top + box(tools[0]).height / 2)?.closest('.pheader') ?? null,
+          views: ${buttons}.filter(seen).length,
+          bars: ['header', 'footer', '.stats'].map((q) => root.querySelector(q)).filter((e) => e !== null && seen(e)).length,
+          background: getComputedStyle(header).backgroundColor,
+          camera: v.renderer.panels.get(Object.keys(v.state.panels)[0]).camera.position.toArray(),
+        };
+      })()`;
+      interface Parts {
+        tools: string[];
+        pressed: (string | null)[];
+        others: number;
+        inside: boolean;
+        hit: boolean[];
+        beside: unknown;
+        views: number;
+        bars: number;
+        background: string;
+        camera: number[];
+      }
+      const first = await chrome.evaluate<Parts>(parts);
+      expect(first.tools).toEqual(['Toward the light', 'Reset view']);
+      expect(first.pressed).toEqual(['false', null]);
+      expect({ others: first.others, inside: first.inside, hit: first.hit, beside: first.beside, views: first.views, bars: first.bars }).toEqual({
+        others: 0,
+        inside: true,
+        hit: [true, true],
+        beside: null,
+        views: 10,
+        bars: 0,
+      });
+      expect(first.background).toBe('rgba(0, 0, 0, 0)');
+      const press = (label: string) =>
+        chrome.evaluate<unknown[]>(`(async () => {
+          audit.snap();
+          v.shadowRoot.querySelector('.pheader .tools > [aria-label="${label}"]').click();
+          ${frames}
+          await new Promise((r) => setTimeout(r, 100));
+          ${frames}
+          return audit.diff();
+        })()`);
+      expect(await press('Toward the light')).toEqual([]);
+      const toward = await chrome.evaluate<Parts>(parts);
+      expect(toward.pressed).toEqual(['true', null]);
+      expect(Math.hypot(...toward.camera.map((x, i) => x - first.camera[i]!))).toBeGreaterThan(0);
+      expect(await press('Toward the light')).toEqual([]);
+      const { x, y } = { x: s.width / 2, y: s.height / 2 };
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 60, y: y + 30, button: 'left', buttons: 1 });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + 60, y: y + 30, button: 'left', clickCount: 1 });
+      await chrome.evaluate(`(async () => { ${frames} })()`);
+      const orbited = await chrome.evaluate<Parts>(parts);
+      expect(Math.hypot(...orbited.camera.map((x, i) => x - first.camera[i]!))).toBeGreaterThan(0);
+      expect(await press('Reset view')).toEqual([]);
+      const reset = await chrome.evaluate<Parts>(parts);
+      expect(Math.hypot(...reset.camera.map((x, i) => x - first.camera[i]!)) / Math.hypot(...first.camera)).toBeLessThan(1e-9);
+    }, 60000);
+  }
 
   for (const s of [{ ...SIZES[0], width: 1280 }, SIZES[1]]) {
     it(`gives each of two views controls a place of its own on a kiosk page, where every button can be pressed, ${s.width} px wide`, async () => {

@@ -106,7 +106,7 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
 const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
 
-const KIOSK_PARTS = ['panels', 'picker', 'gradients', 'replay', 'views'] as const;
+const KIOSK_PARTS = ['panels', 'picker', 'gradients', 'replay', 'views', 'camera'] as const;
 const VIEW_BUTTON = 32;
 const VIEW_GAP = 6;
 const INNER_GAP = 16;
@@ -130,7 +130,10 @@ const STYLE = `
 button, select, input { font: inherit; color: inherit; margin: 0; }
 .root { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
 .root.kiosk { grid-template-rows: 1fr; }
-.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels) .pheader, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk-camera:not(.kiosk-panels) .pheader { background: none; cursor: inherit; pointer-events: none; }
+.root.kiosk-camera:not(.kiosk-panels) .pheader > :not(.tools), .root.kiosk-camera:not(.kiosk-panels) .pheader .tools > :not(.sun, .reset) { display: none; }
+.root.kiosk-camera:not(.kiosk-panels) .pheader .tools { pointer-events: auto; }
 .root.kiosk-gradients .cbar-t, .root.kiosk-gradients .cbar-n { display: none; }
 .root.kiosk-picker { grid-template-columns: minmax(0, 1fr) auto; }
 .root.kiosk-picker > .picker { position: relative; right: auto; bottom: auto; grid-area: 1 / 2 / -1 / 3; align-self: center; margin: 10px 10px 10px 0; }
@@ -3231,6 +3234,7 @@ export class TychoViewerElement extends Base {
       'house',
       'Reset view',
       `Reset view: ${plotted !== null ? 'show every member' : 'fit to what this panel draws'} (F resets every panel)`,
+      'icon reset',
     );
     home.addEventListener('click', () => this.fitPanel(pid));
     let plot: ParameterPlot | null = null;

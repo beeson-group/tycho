@@ -43,6 +43,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - In a scene with a light, a 3d panel shows a sun mark at its edge, in the direction of the light, while the light is outside the panel or behind the camera, e.g. toward the Sun in the view of a planet (#273). The mark is kept in an exported image and video.
 - Under a 3d camera, the sphere of the light of a scene is drawn bright over its whole disc and with a glow around it, e.g. the Sun (#273). The glow has its full strength within 215 radii of the light, which is the distance of the Earth from the Sun, and it is dimmer from farther away. While the disc of the light is less than 32 px across, the light is drawn as one even bright disc, which is never smaller than its dot. The glow is not drawn behind a nearer sphere, on a light background, or for a light behind the camera. It is kept in an exported image and video.
 - In a scene with a light, the sun icon in the header of a panel turns the 3d camera so that the light is in view right of the center, and the camera then follows the light while the clock runs (#273). A second press turns the camera back, and a change of view, of camera, or a reset releases the icon.
+- `<tycho-viewer kiosk="camera">` keeps the sun icon and the Reset view button of each panel, over the panel and without the rest of its header (#293).
 
 ### Changed
 

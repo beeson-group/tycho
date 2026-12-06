@@ -1015,7 +1015,7 @@ const indexFields = (table, name) => schema.tables[table]?.export().indexes.find
 function fakeDb(tables) {
   const find = (id) => Object.values(tables).flat().find((r) => r._id === id) ?? null;
   const reads = { rows: 0 };
-  const chain = (rows, table) => ({
+  const chain = (rows, table, scanned = rows) => ({
     withIndex: (name, by) => {
       const conds = [];
       const q = { eq: (k, v) => (conds.push([k, v]), q) };
@@ -1027,12 +1027,16 @@ function fakeDb(tables) {
     filter: (by) => {
       let cond;
       by({ field: (k) => k, eq: (k, v) => (cond = [k, v]) });
-      return chain(rows.filter((r) => r[cond[0]] === cond[1]), table);
+      return chain(rows.filter((r) => r[cond[0]] === cond[1]), table, scanned);
     },
-    order: (dir) => chain(dir === 'desc' ? rows.toReversed() : rows, table),
-    take: async (n) => ((reads.rows += Math.min(n, rows.length)), rows.slice(0, n)),
+    order: (dir) => (dir === 'desc' ? chain(rows.toReversed(), table, scanned.toReversed()) : chain(rows, table, scanned)),
+    take: async (n) => {
+      const taken = rows.slice(0, n);
+      reads.rows += taken.length < n ? scanned.length : scanned.indexOf(taken.at(-1)) + 1;
+      return taken;
+    },
     first: async () => rows[0] ?? null,
-    collect: async () => ((reads.rows += rows.length), rows),
+    collect: async () => ((reads.rows += scanned.length), rows),
   });
   return {
     reads,

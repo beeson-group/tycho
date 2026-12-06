@@ -265,6 +265,8 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   const slow = new Map<string, number>();
   const swapped = new Map<string, string>();
   const stalled = new Set<string>();
+  const cached = new Set<string>();
+  const answered = new Map<string, number>();
   const reports: { said: string; places: string[] }[] = [];
 
   const release = async () => {
@@ -377,7 +379,11 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       const other = swapped.get(name);
       swapped.delete(name);
       const bytes = readFileSync(other === undefined ? file : join(base, ...rest.slice(0, -1), other));
-      res.writeHead(200, { 'content-type': { ...types, '.webp': 'image/webp', '.png': 'image/png' }[extname(file)] ?? 'application/octet-stream' });
+      answered.set(name, (answered.get(name) ?? 0) + 1);
+      res.writeHead(200, {
+        'content-type': { ...types, '.webp': 'image/webp', '.png': 'image/png' }[extname(file)] ?? 'application/octet-stream',
+        ...(cached.has(name) ? { 'cache-control': 'max-age=600' } : {}),
+      });
       if (stalled.delete(name)) return void res.write(bytes.subarray(0, 4));
       setTimeout(() => res.end(bytes), slow.get(name) ?? 0);
     });
@@ -690,6 +696,19 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       }
       return { said, shown: solar.dataset.shown, status: solar.getAttribute('status') };`);
     expect(view).toEqual({ said: ['Uranus did not load. It is asked for again.'], shown: 'uranus.tyd', status: null });
+    expect(await run<string[]>('return window.__errors;')).toEqual([]);
+  }, 60_000);
+
+  it('asks the server again, and not the cache of the browser, for a file that the viewer refused and that the server lets the browser keep for ten minutes', async () => {
+    await emulate(1440, 900, false);
+    cached.add('home.tyd');
+    swapped.set('home.tyd', 'uranus.tyd');
+    answered.delete('home.tyd');
+    await open('public/solar-system/');
+    await solarSystemReady();
+    cached.clear();
+    expect(answered.get('home.tyd')).toBe(2);
+    expect(await run<(string | null)[]>(`return [solar.getAttribute('status'), solar.dataset.shown];`)).toEqual([null, '']);
     expect(await run<string[]>('return window.__errors;')).toEqual([]);
   }, 60_000);
 

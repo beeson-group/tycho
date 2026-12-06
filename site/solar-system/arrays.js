@@ -8,9 +8,9 @@ const showArraysByView = async (viewer) => {
   };
   const read = async (label, files, show) => {
     const slow = setTimeout(() => say(label, `${label} is loading…`), 1000);
-    for (let wait = 1000; ; wait = Math.min(2 * wait, 30000)) {
+    for (let wait = 1000, cache = 'default'; ; wait = Math.min(2 * wait, 30000), cache = 'reload') {
       try {
-        const loaded = await files();
+        const loaded = await files(cache);
         clearTimeout(slow);
         await show(loaded);
         say(label, '');
@@ -23,7 +23,7 @@ const showArraysByView = async (viewer) => {
       }
     }
   };
-  const fetched = async (name) => {
+  const fetched = async (name, cache) => {
     const stalled = new AbortController();
     let quiet;
     const heard = () => {
@@ -32,7 +32,7 @@ const showArraysByView = async (viewer) => {
     };
     heard();
     try {
-      const response = await fetch(viewer.dataset.arrays + name, { signal: stalled.signal });
+      const response = await fetch(viewer.dataset.arrays + name, { signal: stalled.signal, cache });
       if (!response.ok) throw new Error(`${name} was answered with ${response.status}`);
       const parts = [];
       for (const reader = response.body.getReader(); ; heard()) {
@@ -45,14 +45,14 @@ const showArraysByView = async (viewer) => {
       stalled.abort();
     }
   };
-  const json = async (name) => JSON.parse(await (await fetched(name)).text());
-  const arrays = async (name) => {
-    const container = await tycho.Container.parse(await (await fetched(name)).arrayBuffer());
+  const json = async (name, cache) => JSON.parse(await (await fetched(name, cache)).text());
+  const arrays = async (name, cache) => {
+    const container = await tycho.Container.parse(await (await fetched(name, cache)).arrayBuffer());
     return Object.fromEntries(container.names().map((array) => [array, container.array(array)]));
   };
   const [scene, files] = await read(
     'The solar system',
-    () => Promise.all([json('scene.tys'), json('views.json'), arrays('home.tyd')]),
+    (cache) => Promise.all([json('scene.tys', cache), json('views.json', cache), arrays('home.tyd', cache)]),
     ([scene, , home]) => viewer.loadArrays(scene, home),
   );
   const asked = new Set();
@@ -65,7 +65,7 @@ const showArraysByView = async (viewer) => {
       const label = scene.panels[Object.keys(files).find((first) => files[first] === file)].label;
       read(
         label,
-        () => arrays(file),
+        (cache) => arrays(file, cache),
         (loaded) => viewer.updateArrays(loaded),
       ).then(() => {
         shown.push(file);

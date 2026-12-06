@@ -1798,7 +1798,7 @@ export class TychoViewerElement extends Base {
     }
     if (this.store?.playing) {
       this.meter.reset();
-      this.anchor = { index: this.playPosition(), time: performance.now() };
+      if (!this.kiosk) this.anchor = { index: this.playPosition(), time: performance.now() };
     }
     this.invalidate();
   }

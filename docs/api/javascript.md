@@ -89,7 +89,8 @@ Under `prefers-reduced-motion: reduce`, a press of a button of a views control s
 In a views control with view toggles, a hold of a button for 450 ms flips the toggle of its view, and a ring in the color of its body fills around the button while it is held.
 A press with Shift and a press of the secondary button of the mouse flip the toggle at once.
 The keys of a focused button of such a control are Space, which flips the toggle, and Enter, which shows the view.
-The clock runs only while the element is in the viewport and the page is visible.
+The clock of a viewer runs only while the element is in the viewport and the page is visible.
+The clock of a kiosk viewer keeps running while the element is out of the viewport or the page is hidden, and the viewer draws no frames then.
 The keys used by the viewer do not reach the page, so that a deck does not also navigate.
 
 ### Style

@@ -58,6 +58,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The clock of a kiosk viewer keeps running while the viewer is out of the viewport or the page is hidden, so that it is where it would be when the viewer is shown again (#320). No frames are drawn meanwhile.
 - In a kiosk viewer, the Timeline view button of a panel is shown as the house icon alone and is named Reset view. The hero of the landing page of the site therefore no longer spells out Timeline view.
 - The DyLAN-licensed tools of the site are named Astrodynamics propagator and Differential corrector, at `propagator/` and `corrector/`, and the tools are listed in the header in the order Solar system, Catalog, Propagator, Corrector, and Object (#319). The tools were named Astrodynamics slingshot and Periodic orbit sketch, at `slingshot/` and `orbit/`, and an address with an old folder is not redirected.
 - The grid of a 3d camera takes the step of its lines from the width that is shown, with about one line per 80 pixels of the panel and at most 18 lines across it (#266). Its lines stay sharp when the fitted box is much larger than the view or the camera is far from the plane. The step was taken from the fitted box, and a view near a planet whose box reaches to the Sun showed no line or gray noise.

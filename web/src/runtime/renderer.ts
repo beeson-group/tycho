@@ -4301,7 +4301,7 @@ export class PanelAreaRenderer implements ContextHolder {
       }
     }
     if (bars !== null) for (const l of items) if (labelOver(l, bars)) l.hidden = true;
-    const shown: (readonly number[])[] = [];
+    const shown: (readonly number[])[] = [...labelLayerBoxes];
     const above: (readonly number[])[] = [];
     for (const { item, disc, draw } of bodies.sort((a, b) => b.draw.extent - a.draw.extent || a.index - b.index)) {
       const box = labelBox(item);
@@ -4311,7 +4311,6 @@ export class PanelAreaRenderer implements ContextHolder {
       else if (!item.hidden) shown.push(box);
       if (disc !== null) above.push(disc);
     }
-    shown.push(...labelLayerBoxes);
     if (shown.length > 0)
       for (const t of ticksAndTitles) {
         const box = labelBox(t);

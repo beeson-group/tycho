@@ -842,9 +842,10 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect([host.style['--accent-2'], host.style['--accent-2-text'], host.style['--accent-2-tint']]).toEqual(['#d6d3d1', '#d6d3d1', '#d6d3d129']);
     });
     it('observes the attribute and does not need a scene to be set', () => {
-      expect(TychoViewerElement.observedAttributes).toEqual(['theme', 'noexport']);
+      expect(TychoViewerElement.observedAttributes).toEqual(['theme', 'noexport', 'status']);
       expect(() => viewer({ theme: 'dark' }).v.attributeChangedCallback()).not.toThrow();
       expect(() => viewer({ noexport: '' }).v.attributeChangedCallback('noexport', null, '')).not.toThrow();
+      expect(() => viewer({ status: 'Earth is loading…' }).v.attributeChangedCallback('status', null, 'Earth is loading…')).not.toThrow();
     });
   });
 

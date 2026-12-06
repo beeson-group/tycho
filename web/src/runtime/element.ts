@@ -106,7 +106,7 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
 const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
 
-const KIOSK_PARTS = ['panels', 'picker', 'gradients', 'replay', 'views'] as const;
+const KIOSK_PARTS = ['panels', 'picker', 'gradients', 'replay', 'views', 'camera'] as const;
 const VIEW_BUTTON = 32;
 const VIEW_GAP = 6;
 const INNER_GAP = 16;
@@ -130,7 +130,10 @@ const STYLE = `
 button, select, input { font: inherit; color: inherit; margin: 0; }
 .root { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
 .root.kiosk { grid-template-rows: 1fr; }
-.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels) .pheader, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk-camera:not(.kiosk-panels) .pheader { background: none; cursor: inherit; pointer-events: none; }
+.root.kiosk-camera:not(.kiosk-panels) .pheader > :not(.tools), .root.kiosk-camera:not(.kiosk-panels) .pheader .tools > :not(.sun, .reset), .root.kiosk-camera:not(.kiosk-panels) .pbody .follow { display: none; }
+.root.kiosk-camera:not(.kiosk-panels) .pheader .tools { pointer-events: auto; }
 .root.kiosk-gradients .cbar-t, .root.kiosk-gradients .cbar-n { display: none; }
 .root.kiosk-picker { grid-template-columns: minmax(0, 1fr) auto; }
 .root.kiosk-picker > .picker { position: relative; right: auto; bottom: auto; grid-area: 1 / 2 / -1 / 3; align-self: center; margin: 10px 10px 10px 0; }
@@ -306,7 +309,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 1; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
-.perror { position: absolute; inset: 34px 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
+.perror { position: absolute; inset: max(34px, calc(var(--header-height, 30px) + 4px)) 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
+.perror.said { color: var(--dim); }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
 .pbody .follow { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .pbody .follow[hidden] { display: none; }
@@ -832,7 +836,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * broken rule, in place of the panels.
  */
 export class TychoViewerElement extends Base {
-  static readonly observedAttributes = ['theme', 'noexport'];
+  static readonly observedAttributes = ['theme', 'noexport', 'status'];
 
   private scene: Scene | null = null;
   private sceneText = '';
@@ -871,6 +875,7 @@ export class TychoViewerElement extends Base {
   private anchorRate = 1;
   private exportRate = 1;
   private route: { control: ViewsControl; panel: string } | null = null;
+  private landings: (() => void)[] = [];
   private viewValues = new WeakMap<ViewsControl, Map<string, Record<string, boolean>>>();
   private panelReads = new WeakMap<object, Set<string>>();
   private drawn = false;
@@ -971,8 +976,12 @@ export class TychoViewerElement extends Base {
     this.stop();
   }
 
-  attributeChangedCallback(name: string): void {
-    if (name !== 'noexport') this.applyTheme();
+  attributeChangedCallback(name: string, before?: string | null, after?: string | null): void {
+    if (name === 'status') {
+      if (this.shadowRoot === null || before === after) return;
+      if (this.statusEl.className === 'status') setText(this.statusEl, this.getAttribute('status') || 'loading…');
+      this.invalidate();
+    } else if (name !== 'noexport') this.applyTheme();
     else if (this.store !== null) {
       this.cancelExport?.();
       this.placeExport();
@@ -1010,7 +1019,7 @@ export class TychoViewerElement extends Base {
     this.header.append(this.titleEl, this.varsEl, this.addEl);
     this.panelArea = el('div', 'panel-area');
     this.panelsEl = el('div', 'panels');
-    this.statusEl = el('div', 'status', 'loading…');
+    this.statusEl = el('div', 'status', this.getAttribute('status') || 'loading…');
     this.panelArea.append(this.panelsEl, this.statusEl);
     this.board.listen(this.panelsEl);
     this.statsEl = el('div', 'stats');
@@ -1159,11 +1168,16 @@ export class TychoViewerElement extends Base {
 
   /**
    * Replaces the named arrays of the scene shown by `loadArrays`, whose lengths may change, and resolves once the viewer holds them. The
-   * views and the state stay. On a failed check, or without a scene of `loadArrays`, the promise is rejected with a TychoError and the
-   * viewer stays as it was.
+   * views and the state stay. While the camera flies between two views of a views control, the arrays are replaced when the flight has
+   * ended. On a failed check, without a scene of `loadArrays`, or when `loadArrays` showed another scene during the flight, the promise is
+   * rejected with a TychoError and the viewer stays as it was.
    */
   async updateArrays(arrays: Readonly<Record<string, ArrayInput>>): Promise<void> {
+    const flown = this.scene;
+    if (this.flying()) await new Promise<void>((landed) => this.landings.push(landed));
     const scene = this.scene;
+    if (scene !== flown)
+      fail('scene', 'updateArrays replaces arrays of the scene that was shown when it was called, and loadArrays showed another scene during the flight');
     const shown = this.memory;
     if (scene === null || shown === null) fail('scene', 'updateArrays replaces arrays of a scene that loadArrays showed, and the viewer does not show one');
     const ticket = this.loads;
@@ -1316,6 +1330,7 @@ export class TychoViewerElement extends Base {
   private stop(): void {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    for (const landed of this.landings.splice(0)) landed();
     this.shown = false;
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.viewObserver?.disconnect();
@@ -1788,6 +1803,8 @@ export class TychoViewerElement extends Base {
     this.continueRoute();
     this.paint(q, w, h, ratio);
     if (this.animatedLayout) this.layoutDom(q);
+    const status = this.getAttribute('status') ?? '';
+    const said = this.panelDom.get(this.firstPanel() ?? '');
     for (const [pid, dom] of this.panelDom) {
       const off = renderer.offKeys?.(pid) ?? false;
       if (dom.follow.hidden === off) dom.follow.hidden = !off;
@@ -1802,7 +1819,12 @@ export class TychoViewerElement extends Base {
         else this.syncPlot(pid, dom);
         dom.barsFor = st;
       }
-      setText(dom.error, errors.get(pid) ?? dom.plotError);
+      const wrong = errors.get(pid) ?? dom.plotError;
+      const text = wrong === '' && dom === said ? status : wrong;
+      if (dom.error.textContent !== text) {
+        dom.error.textContent = text;
+        dom.error.classList.toggle('said', wrong === '');
+      }
       dom.plot?.draw(ratio);
     }
     const first = captionPanel(scene, st);
@@ -1932,10 +1954,19 @@ export class TychoViewerElement extends Base {
     return first !== null && this.reads(this.store!.state.panels[first]!.panel).has(toggle);
   }
 
+  private flying(): boolean {
+    const first = this.firstPanel();
+    return first !== null && (this.route !== null || this.renderer?.flightOf(first) != null);
+  }
+
   private continueRoute(): void {
     const route = this.route;
     const first = this.firstPanel();
-    if (route === null || first === null || this.renderer?.flightOf(first) != null) return;
+    if (first !== null && this.renderer?.flightOf(first) != null) return;
+    if (route === null || first === null) {
+      for (const landed of this.landings.splice(0)) landed();
+      return;
+    }
     this.route = null;
     queueMicrotask(() => this.showView(route.control, route.panel));
   }
@@ -3231,6 +3262,7 @@ export class TychoViewerElement extends Base {
       'house',
       'Reset view',
       `Reset view: ${plotted !== null ? 'show every member' : 'fit to what this panel draws'} (F resets every panel)`,
+      'icon reset',
     );
     home.addEventListener('click', () => this.fitPanel(pid));
     let plot: ParameterPlot | null = null;

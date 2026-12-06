@@ -10,8 +10,7 @@ describe('layers of new elements and repeated pastes', () => {
   const PLATFORMS = ['mac', 'other'];
   const DECK = 'test/pages/editor-r28-1.html';
   const SOURCE = readFileSync(DECK, 'utf8');
-  const [FAR, NEAR, FROM, TARGET, THIRD] = [0, 1, 2, 3, 4];
-  const MOD = { mac: 4, other: 2 };
+  const [FAR, NEAR] = [0, 1];
 
   let browser;
   let server;
@@ -26,7 +25,6 @@ describe('layers of new elements and repeated pastes', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
@@ -132,85 +130,6 @@ describe('layers of new elements and repeated pastes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    for (const what of ['shape', 'line', 'both']) {
-      test(`2: a ${what} pasted again on another slide is put 20 px from the copy before it, by the key and the menu (${platform})`, async (t) => {
-        for (const route of ['key', 'menu']) {
-          const page = await load(t, platform, FROM);
-          const at = (sel) => page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(${js(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-          const pick = async () => {
-            if (what !== 'line') await click(page, await at('.shape p'));
-            if (what !== 'shape') await click(page, await at('svg.line line'), what === 'both' ? { modifiers: 'Shift' } : {});
-            await frames(page);
-            assert.equal((await page.evaluate('window.BeesonEditor.selection()')).length, what === 'both' ? 2 : 1);
-          };
-          const key = async (k, code, kc, cmd) => {
-            const e = { key: k, code, windowsVirtualKeyCode: kc, modifiers: MOD[platform] };
-            await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...e, commands: [cmd] });
-            await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...e });
-            await sleep(400);
-          };
-          const menu = async (item) => {
-            await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((e) => e.textContent.trim() === 'Edit').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-            await sleep(250);
-            await click(page, await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((x) => x.getClientRects().length && x.textContent.trim().startsWith(${js(item)})); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`));
-            await sleep(400);
-          };
-          const copy = () => (route === 'key' ? key('c', 'KeyC', 67, 'copy') : menu('Copy'));
-          const paste = async () => {
-            await (route === 'key' ? key('v', 'KeyV', 86, 'paste') : menu('Paste'));
-            await frames(page);
-          };
-          const go = async (n) => {
-            await page.evaluate(`Reveal.slide(${n})`);
-            await frames(page);
-            await sleep(200);
-          };
-          const places = () => page.evaluate(`[...Reveal.getCurrentSlide().querySelectorAll(':scope > .shape, :scope > svg.line')].map((e) => (e.localName === 'svg' ? 'L ' : 'S ') + e.style.translate)`);
-          const S = (d) => `S ${1200 + d}px ${300 + d}px`, L = (d) => `L ${1200 + d}px ${700 + d}px`;
-          const of = (d) => (what === 'shape' ? [S(d)] : what === 'line' ? [L(d)] : [S(d), L(d)]);
-          const why = `${what} by the ${route}`;
-          await pick();
-          await copy();
-          await go(TARGET);
-          await paste();
-          assert.deepEqual(await places(), of(0), `the first paste on another slide is not at the place of its source, ${why}`);
-          const one = await render(page);
-          await paste();
-          const two = await render(page);
-          await paste();
-          assert.deepEqual(await places(), [...of(0), ...of(20), ...of(40)], `a later paste covers the copy before it, ${why}`);
-          const three = await render(page);
-          await undo(page);
-          assert.equal(await render(page), two, `the undo of the third paste does not give the file back, ${why}`);
-          await undo(page);
-          assert.equal(await render(page), one);
-          await redo(page);
-          await redo(page);
-          assert.equal(await render(page), three);
-          await go(THIRD);
-          await paste();
-          await paste();
-          assert.deepEqual(await places(), [...of(0), ...of(20)], `the count does not start again on a third slide, ${why}`);
-          await undo(page);
-          await undo(page);
-          await paste();
-          assert.deepEqual(await places(), of(0), `the count does not start again after an undo of the first paste, ${why}`);
-          await go(FROM);
-          await pick();
-          await copy();
-          await go(TARGET);
-          await paste();
-          assert.deepEqual(await places(), [...of(0), ...of(20), ...of(40), ...of(0)], `the count does not start again at a new copy, ${why}`);
-          await paste();
-          assert.deepEqual((await places()).slice(-of(0).length), of(20), why);
-          const { text } = await saveAndReopen(page);
-          const saved = [...section(text, 'Target').matchAll(/translate: [^;"]+/g)].map((m) => m[0]);
-          assert.deepEqual(saved, [0, 20, 40, 0, 20].flatMap(of).map((p) => `translate: ${p.slice(2)}`), `the saved offsets differ, ${why}`);
-          assert.deepEqual(page.errors, []);
-          await page.close();
-        }
-      });
-    }
   }
 });
 

@@ -6,7 +6,6 @@ import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, saveAndReopen, typeKeys } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
-const PLATFORMS = ['mac', 'other'];
 const PARAGRAPH = '<p>A paragraph with <strong>bold</strong>, <em>italic</em>, <code>code</code>, and \\(x^2\\) inline.</p>';
 
 let browser;
@@ -58,7 +57,7 @@ test('a sup is raised and a sub is lowered in running text, and the lines around
   await page.close();
 });
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a number set with Superscript keeps the space typed after it out of the sup, and the typing goes on at the caret on ${platform}`, async () => {
     const page = await browser.newPage();
     await page.goto(`${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`);

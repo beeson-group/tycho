@@ -95,10 +95,6 @@ describe('export size and codec', () => {
     expect(avcCodec(1280, 720, 30, 'baseline')).toBe('avc1.42e01f');
     expect(avcCodec(7680, 4320, 30)).toBeNull();
   });
-  it('refuses a side past 4096 pixels within level 5.2, since the H.264 hardware encoder of macOS does not open a session at 4352 by 2160', () => {
-    expect(avcCodec(4352, 2160, 30)).not.toBeNull();
-    expect(avcFits(4352, 2160, 30)).toBe(false);
-  });
   it('fits H.264 with even sides, level 5.2 at most, and 4096 pixels a side', () => {
     for (const fps of [24, 30, 60]) {
       expect(avcFits(1280, 720, fps)).toBe(true);

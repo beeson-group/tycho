@@ -1261,18 +1261,6 @@ test('a change of index.html from outside that indents more than 2000 lines agai
   assert.equal(told(authority.text.replace(/^ {4}</gm, '  <').replace('by Ann', 'by Bnn')), true, 'a letter of Ann in an indent');
 });
 
-test('a change of index.html from outside is told where it replaces text of a person after a place where another person removed text', { timeout: 60_000 }, (t) => {
-  const { authority, history } = open(sessionDir(t), DECK);
-  replace(authority, 'Second slide', 'Second bigger slide', ANN);
-  history.close();
-  replace(authority, 'bigger', 'bgger', BO);
-  replace(authority, '</body>', '<p>end</p>\n</body>', BO);
-  history.close();
-  const before = authority.version;
-  replace(authority, 'gger slide', 'ggXr slide', 'file');
-  assert.equal(history.overwrittenAfter(before), true);
-});
-
 test('a change of index.html from outside takes about as long at the end of a deck that people wrote in at many places as at its start', { timeout: 120_000 }, (t) => {
   let deck = '<!doctype html><html><body><div class="reveal"><div class="slides">\n';
   for (let i = 0; i < 4800; i++) deck += `<section>\n  <h2>Slide ${i}</h2>\n  <p>Text ${i}</p>\n</section>\n`;

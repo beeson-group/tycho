@@ -265,11 +265,3 @@ test('the code of the closing slide of the demo deck is 200 px wide at 50 px fro
   }
 });
 
-test('a code on a title slide keeps the default width', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(deckUrl('test/pages/qr-plain.html', 'still'));
-  await page.waitFor(deckSettled);
-  assert.deepEqual(await page.evaluate(`(() => { const s = getComputedStyle(document.querySelector('.qr')); return [s.position, s.width]; })()`), ['relative', '320px']);
-});

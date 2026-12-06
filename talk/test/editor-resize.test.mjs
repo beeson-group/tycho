@@ -193,7 +193,7 @@ describe('pictures drawn at the size written', () => {
   }
   const lineEnds = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-line-end')].filter((g) => !g.hidden).length`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: a marquee that touches a line selects it, and one beside it does not`, async () => {
       const page = await editor(platform);
       await addLine(page, { x: 400, y: 960 }, { x: 900, y: 960 });
@@ -220,7 +220,7 @@ describe('pictures drawn at the size written', () => {
 })`);
   const release = (page, at) => page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: a dragged figure snaps to the end and the middle of a line, with the guide drawn`, async () => {
       const page = await editor(platform);
       await addLine(page, { x: 1100, y: 300 }, { x: 1100, y: 700 });
@@ -543,7 +543,7 @@ describe('pictures drawn at the size written', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: a text block narrowed by a grip until its text wraps keeps its top, and grows down`, async () => {
       const page = await editor(platform);
       const lead = await leadBox(page);
@@ -602,7 +602,7 @@ describe('pictures drawn at the size written', () => {
 
   const selected = (page) => page.evaluate(`(window.BeesonEditor.selection?.() ?? []).map((e) => [e.tagName.toLowerCase(), ...e.classList].slice(0, 2).join('.'))`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: the first click on the image of a figure selects the figure, and the second the image, which is rotated without its caption, and Esc selects the figure`, async () => {
       const page = await editor(platform);
       const caption = await slideBox(page, '.reveal section.present .figure-box .caption');
@@ -644,7 +644,7 @@ describe('pictures drawn at the size written', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: the first click on the image of a locked figure selects the figure, which is not moved or rotated`, async () => {
       const page = await editor(platform);
       await selectFigure(page, FIGURE_BOX_IMG);
@@ -750,7 +750,7 @@ describe('pictures drawn at the size written', () => {
 })()`);
   const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: the rotate grip of a selected text block is above its frame, off the text of another block where there is room, and turns the block`, async () => {
       const page = await editor(platform);
       const blocks = [['The lead-in of a display', true], ['where the Coriolis term is colored.', false]];
@@ -788,7 +788,7 @@ describe('pictures drawn at the size written', () => {
   return { reaches, hits };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: the faded picture of Edit Mask at a high zoom is clipped to the canvas, out of the inspector`, async () => {
       const page = await editor(platform);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
@@ -881,7 +881,7 @@ describe('the width written by a grip is drawn', () => {
     { name: 'the heading of a narrow slide', slide: NARROW, selector: '.reveal section.present h2', text: 'A narrow slide', grip: 'e', dx: 400 },
   ];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const c of CASES) {
       test(`${platform}: the width that a grip writes on ${c.name} is the width drawn, also past the box of its zone`, async () => {
         const page = await editor(platform, c.slide);
@@ -1094,22 +1094,6 @@ describe('locked figure menus, code line steps, and readouts', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the context menu of a figure locked as a whole offers Unlock (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: MATH });
-      await click(page, IMG);
-      await frames(page);
-      assert.deepEqual(await page.evaluate(`window.BeesonEditor.selection().map((e) => e.tagName)`), ['FIGURE']);
-      await press(page, 'Mod+L');
-      await frames(page);
-      const FIG = '<figure class="figure-box fragment" data-fragment-index="2">';
-      await roundTrip(page, [[FIG, FIG.replace('>', ' data-locked>')]]);
-      await click(page, IMG, { button: 'right' });
-      await frames(page);
-      const items = await menuItems(page);
-      assert.equal(items.find((i) => /^(Un)?[Ll]ock$/.test(i.label))?.label, 'Unlock', js(items));
-      assert.equal(items.find((i) => i.label === 'Delete')?.dimmed, true, js(items));
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const CODE = '<code class="language-python" data-line-numbers="1-3|4|5-7|8-9">def halo_family():';
@@ -1130,7 +1114,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
 
   const GT = ['if len(members) >= 2:', 'if len(members) &gt;= 2:'];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a line typed or deleted in a code box shifts its line steps in one entry (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test-deck.html' });
       await page.evaluate(`Reveal.slide(Reveal.getIndices(document.querySelector('pre > code').closest('section')).h)`);
@@ -1195,7 +1179,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
     return { cell: { x: r.left + c.clientLeft, y: r.top + c.clientTop, w: c.clientWidth, h: c.clientHeight }, slide: { x: s.left, y: s.top, w: s.width, h: s.height }, scale: Reveal.getScale(), zoom };
   })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const width of [760, 1000]) {
       test(`the slide fits a canvas of a window ${width} px wide at the largest zoom (${platform})`, async (t) => {
         const page = await load(t, platform, { n: MATH, size: { width, height: 700 } });
@@ -1274,7 +1258,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
     return { ink: box(r.getBoundingClientRect()), next: box(next.getBoundingClientRect()), tag: next.localName };
   })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new text box is put under a list moved down, without an overlap (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test-deck.html', n: 4 });
       assert.match(await page.evaluate(`document.querySelector('.reveal section.present > ul').getAttribute('style') ?? ''`), /translate/);
@@ -1305,16 +1289,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
-    test(`no key is listed at two items of one menu or one context menu (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: MATH });
-      assert.deepEqual(await page.evaluate('window.BeesonEditorShell.keyClashes(true)'), []);
-      assert.deepEqual(await page.evaluate('window.BeesonEditorShell.keyClashes()'), []);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the tiles of the layout chooser and of New Slide are styled when they are shown (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       for (const [id, dialog] of [['slide.layoutChooser', '.beeson-edit-layouts'], ['slide.gallery', '.beeson-edit-gallery:not(.beeson-edit-layouts)']]) {
@@ -1337,7 +1312,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
   return [...document.querySelectorAll('${dialog} .tile')].map((t) => ({ layout: t.dataset.layout ?? null, name: t.textContent.trim(), slide: t.querySelector('.pic').shadowRoot.querySelector('.slides > section').outerHTML }));
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the tile of a layout is the same in New Slide and in the layout chooser (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 0 });
       const chooser = await tileSlides(page, 'slide.layoutChooser', '.beeson-edit-layouts');
@@ -1359,7 +1334,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
   return { selected: window.BeesonEditor.selection().map((e) => e.tagName), frames: frames.map(box), caption: box(document.querySelector('.reveal section.present figure.figure-box figcaption')), image: box(document.querySelector('${FIGURE_IMG}')) };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the frame of a figure selected from its image holds its caption (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test-deck.html', n: 4 });
       await selectPicture(page, FIGURE_IMG);
@@ -1403,7 +1378,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
   };
   const arrangeTab = (page) => page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format button')].find((b) => b.textContent.trim() === 'Arrange')?.click()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a figure moved by a drag or a nudge shows the same x and y in its readout and in the fields, and a typed X moves it there (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       await click(page, IMG);

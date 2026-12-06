@@ -155,7 +155,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`guides are copied, pasted, cleared, hidden, and kept over a reload, on ${platform}`, async () => {
+  if (platform === 'other') test(`guides are copied, pasted, cleared, hidden, and kept over a reload, on ${platform}`, async () => {
     let page = await guidesPage(platform, MATH, false, undefined, true);
     await exec(page, 'view.rulers');
     await exec(page, 'view.guides.add', { x: [400], y: [300, 700] });

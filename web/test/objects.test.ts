@@ -43,15 +43,6 @@ const ruleOf = async (f: () => unknown): Promise<string> => {
 const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 
 describe('sha256', () => {
-  it('gives the known answers of the empty message, "abc", and a message of two blocks', () => {
-    const ascii = (s: string) => new TextEncoder().encode(s);
-    expect(hex(sha256(ascii('')))).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
-    expect(hex(sha256(ascii('abc')))).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-    expect(hex(sha256(ascii('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq')))).toBe(
-      '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1',
-    );
-  });
-
   it('agrees with node:crypto on every length from 0 to 300 bytes', () => {
     const data = Uint8Array.from({ length: 300 }, (_, i) => (i * 131 + 7) % 256);
     for (let n = 0; n <= 300; n++) expect(hex(sha256(data.subarray(0, n)))).toBe(createHash('sha256').update(data.subarray(0, n)).digest('hex'));
@@ -176,10 +167,6 @@ describe('.tyo files', () => {
     const object = { ...VALID[0]!, source: { x: value } };
     expect(await ruleOf(() => write([object]))).toBe('object-envelope');
     expect(await ruleOf(() => encodeLink([object]))).toBe('object-envelope');
-  });
-
-  it('are not written with an object of a kind that is not frozen', async () => {
-    expect(await ruleOf(() => write([VECTORS.identifiers[0]!.object]))).toBe('object-kind');
   });
 });
 

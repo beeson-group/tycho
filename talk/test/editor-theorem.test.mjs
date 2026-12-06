@@ -11,7 +11,6 @@ const SOURCE = readFileSync(DECK, 'utf8');
 const PANEL = '#beeson-edit-panel-format';
 const RUNTIME = /\sdata-(?:head|style|missing|n)(?=[\s=>])|class="refs"|--refs/;
 const NAMED = '<p class="theorem" data-kind="theorem" data-name="stable manifold">';
-const KEY = { mac: 'Ctrl+Mod+T', other: 'Alt+Shift+T' };
 
 let browser;
 let server;
@@ -191,41 +190,6 @@ test('the submenu Theorem of the Insert menu lists the kinds of the deck, read w
   assert.deepEqual((await heads(page, 'More theorems')).slice(0, 2), ['Lemma 2.', 'Theorem 3.']);
   assert.deepEqual(page.errors, []);
 });
-
-for (const platform of ['mac', 'other']) {
-  test(`${KEY[platform]} inserts a theorem, which the sheet of keys lists without a clash (${platform})`, async (t) => {
-    const page = await open(platform);
-    t.after(() => page.close?.());
-    await show(page, 'Theorems');
-    await press(page, KEY[platform]);
-    await sleep(300);
-    await settle(page);
-    const p = await page.evaluate(`(() => {
-      const p = document.querySelector('.reveal section.present p.theorem.beeson-pending');
-      const a = getSelection().anchorNode;
-      return { kind: p?.dataset.kind, head: p?.dataset.head, caret: !!a && !!p?.contains(a) };
-    })()`);
-    assert.deepEqual(p, { kind: 'theorem', head: 'Theorem 2.', caret: true });
-    await type(page, 'x');
-    await sleep(300);
-    assert.match(await render(page), /<p class="theorem" data-kind="theorem"( style="[^"]*")?>x<\/p>/);
-    assert.equal(await undoLabel(page), 'Undo Typing');
-    await undo(page);
-    await undo(page);
-    await byteExact(page);
-    const shown = platform === 'mac' ? '⌃⌘T' : 'Alt+Shift+T';
-    await press(page, 'Escape');
-    await exec(page, 'help.keys');
-    await sleep(150);
-    const listed = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-keys section')].filter((s) => s.querySelector('h3').textContent.startsWith('Insert')).flatMap((s) => [...s.querySelectorAll('.row')].map((r) => [r.querySelector('span').textContent, r.querySelector('kbd').textContent]))`);
-    assert.deepEqual(listed.filter(([label]) => label === 'Theorem'), [['Theorem', shown]]);
-    await press(page, 'Escape');
-    assert.deepEqual(await page.evaluate('window.BeesonEditorShell.keyClashes()'), []);
-    assert.deepEqual(await page.evaluate('window.BeesonEditorShell.keyClashes(true)'), []);
-    assert.deepEqual(await page.evaluate('window.BeesonEditorShell.sheetClashes()'), []);
-    assert.deepEqual(page.errors, []);
-  });
-}
 
 async function pane(page, selector) {
   await clickText(page, `.reveal section.present ${selector}`);

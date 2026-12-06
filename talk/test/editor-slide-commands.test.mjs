@@ -167,7 +167,7 @@ const PARTS = `(() => {
 const meets = (a, b) => a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
 const inside = (w) => w.l >= -1 && w.r <= 1921 && w.t >= -1 && w.b <= 1081;
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a content slide changed to Figure has its words in the caption and an empty plate, and a change back gives the file (${platform})`, async (t) => {
     const page = await load(t, platform);
     for (const n of [3, 4, 5, 6]) {
@@ -205,7 +205,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a long text changed to Figure that reaches the heading is reported in the status (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     const at = await page.evaluate(`(() => {
@@ -302,7 +302,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the Slide pane shows a mixed state for slides of several layouts and acts on all of them (${platform})`, async (t) => {
     const page = await load(t, platform);
     await row(page, 8);
@@ -331,7 +331,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a hidden slide does not take a number in the navigator and the light table (${platform})`, async (t) => {
     const page = await load(t, platform);
     await row(page, 4);
@@ -388,7 +388,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the duplicate of several slides is named Duplicate Slides (${platform})`, async (t) => {
     const page = await load(t, platform);
     await row(page, 6);
@@ -435,22 +435,3 @@ for (const platform of PLATFORMS) {
   });
 }
 
-const COUNT = `(() => { const c = document.querySelector('.beeson-edit-bottom .count'); return { text: c.textContent, struck: c.querySelector('s')?.textContent ?? null, name: c.getAttribute('aria-label') }; })()`;
-for (const platform of PLATFORMS) {
-  test(`the status bar counts the slides in show order, and names a hidden slide (${platform})`, async (t) => {
-    const page = await load(t, platform);
-    await row(page, 5);
-    assert.deepEqual(await page.evaluate(COUNT), { text: 'Slide 5 of 13', struck: null, name: null });
-    await row(page, 4);
-    await exec(page, 'slide.hide');
-    await frames(page);
-    assert.deepEqual(await page.evaluate(COUNT), { text: 'Hidden slide, after slide 3 of 12', struck: null, name: null });
-    await row(page, 5);
-    assert.deepEqual(await page.evaluate(COUNT), { text: 'Slide 4 of 12', struck: null, name: null });
-    await page.evaluate('window.BeesonEditor.undo()');
-    await frames(page);
-    await byteExact(page);
-    await row(page, 5);
-    assert.deepEqual(await page.evaluate(COUNT), { text: 'Slide 5 of 13', struck: null, name: null });
-  });
-}

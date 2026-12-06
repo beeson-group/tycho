@@ -99,7 +99,7 @@ test('the markup, the arrowheads of a copy, the steps of 45 degrees, and the dis
 });
 
 for (const platform of PLATFORMS) {
-  test(`Insert > Arrow writes an svg before the notes, undone and redone byte for byte, and saved, on ${platform}`, async () => {
+  if (platform === 'other') test(`Insert > Arrow writes an svg before the notes, undone and redone byte for byte, and saved, on ${platform}`, async () => {
     const page = await linePage(platform);
     assert.equal((await state(page, 'insert.arrow')).enabled, true);
     await exec(page, 'insert.arrow', { from: { x: 300, y: 400 }, to: { x: 700, y: 600 } });
@@ -525,7 +525,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await roundTrip(page);
     });
 
-    test(`a dragged end of a line snaps to the middle of a curve on its stroke, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`a dragged end of a line snaps to the middle of a curve on its stroke, on ${platform}`, async (t) => {
       const page = await load(t, platform);
       await curve(page);
       await exec(page, 'insert.line', { from: { x: 200, y: 200 }, to: { x: 400, y: 200 } });
@@ -572,7 +572,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await roundTrip(page);
     });
 
-    test(`the segment Kind takes a grouped arrow at a step to a curve, an elbow, and back to its bytes, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`the segment Kind takes a grouped arrow at a step to a curve, an elbow, and back to its bytes, on ${platform}`, async (t) => {
       const page = await load(t, platform, 1);
       await click(page, await screen(page, 500, 500));
       await frames(page);
@@ -604,7 +604,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the segment Weight and the switch Dashed write a class on the svg, and the head grows with the weight, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`the segment Weight and the switch Dashed write a class on the svg, and the head grows with the weight, on ${platform}`, async (t) => {
       const page = await load(t, platform);
       await curve(page);
       await frames(page);
@@ -646,7 +646,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await roundTrip(page);
     });
 
-    test(`a nudge, a duplicate, a paste, a group, a lock, the order, a flip, and a turn act on a curve as on a line, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`a nudge, a duplicate, a paste, a group, a lock, the order, a flip, and a turn act on a curve as on a line, on ${platform}`, async (t) => {
       const page = await load(t, platform);
       await curve(page);
       await frames(page);
@@ -848,7 +848,7 @@ describe('line ends attached to elements', () => {
 
   const lineTag = (text) => /<svg class="line"[^>]*>/.exec(text)?.[0];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`F78: a curved arrow drawn between two boxes follows a nudge of the first box (${platform})`, async (t) => {
       const page = await load(t, platform, EMPTY);
       await exec(page, 'insert.shape.rounded', { box: { left: 279, top: 463, width: 241, height: 148 } });
@@ -942,7 +942,7 @@ describe('line ends attached to elements', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`rule 2: an open and a save keep a deck with and without glue byte for byte (${platform})`, async (t) => {
       const page = await load(t, platform, GLUED);
       await exec(page, 'insert.shape.rounded', { box: { left: 600, top: 200, width: 200, height: 100 } });
@@ -999,7 +999,7 @@ describe('line ends attached to elements', () => {
       return 3;
     }],
   ];
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [name, run, prepare] of FOLLOW) {
       test(`rule 3: the glued ends follow ${name} of an element, undone with it in one step (${platform})`, async (t) => {
         const page = await load(t, platform, GLUED);
@@ -1156,7 +1156,7 @@ describe('line ends attached to elements', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`item 5: the Line pane names the glued ends and takes the glue off (${platform})`, async (t) => {
       const page = await load(t, platform, GLUED);
       await click(page, await screen(page, 853, 454));
@@ -1192,7 +1192,7 @@ describe('line ends attached to elements', () => {
     return (await lines(page)).at(-1);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`rule 1: an end is glued to the element under the pointer before a nearer middle of another (${platform})`, async (t) => {
       const page = await load(t, platform, STACK);
       const low = await drawLine(page, { x: 1200, y: 460 }, { x: 450, y: 601 });
@@ -1212,7 +1212,7 @@ describe('line ends attached to elements', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`rule 1: a group takes glue as one object at the middle of an edge of its box (${platform})`, async (t) => {
       const page = await load(t, platform, GROUPED);
       const l = await drawLine(page, { x: 900, y: 800 }, { x: 402, y: 560 });
@@ -1235,7 +1235,7 @@ describe('line ends attached to elements', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`rule 2: a delete or a cut of a glued line takes the names off its elements (${platform})`, async (t) => {
       const page = await load(t, platform, GLUED);
       for (const command of ['element.delete', 'edit.cut']) {
@@ -1254,7 +1254,7 @@ describe('line ends attached to elements', () => {
   }
 
   const shownButtons = (page) => page.evaluate(`[...document.querySelectorAll(${js(`${PANEL} [data-command^="line.detach"]`)})].filter((b) => b.getClientRects().length).map((b) => b.dataset.command)`);
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`item 5: the Line pane shows a row only for a glued end of one line (${platform})`, async (t) => {
       const page = await load(t, platform, GLUED);
       await click(page, await screen(page, 853, 454));

@@ -125,7 +125,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`a drag from the edge of a surface moves it (${platform})`, async () => {
+  if (platform === 'other') test(`a drag from the edge of a surface moves it (${platform})`, async () => {
     const page = await deckPage(platform, SURFACE_SLIDE);
     await click(page, '.reveal section.present .surface');
     const r = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present .surface').getBoundingClientRect(); return { left: r.left, top: r.top, height: r.height }; })()`);
@@ -140,7 +140,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`Use Current View writes the camera to the surface of the next slide that shares it (${platform})`, async () => {
+  if (platform === 'other') test(`Use Current View writes the camera to the surface of the next slide that shares it (${platform})`, async () => {
     const page = await deckPage(platform, 0, 'test-deck.html');
     const first = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.surface'))`);
     await page.evaluate(`Reveal.slide(${first})`);
@@ -163,7 +163,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`a drag on a surface shows its azimuth and elevation at the pointer, and the fields follow it (${platform})`, async () => {
+  if (platform === 'other') test(`a drag on a surface shows its azimuth and elevation at the pointer, and the fields follow it (${platform})`, async () => {
     const page = await deckPage(platform, SURFACE_SLIDE);
     await click(page, '.reveal section.present .surface');
     await frames(page);

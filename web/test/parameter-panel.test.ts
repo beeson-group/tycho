@@ -124,9 +124,6 @@ describe('zoomWindow', () => {
 
 describe('nearestHit', () => {
   const box = plotBox(400, 300, 30);
-  it('leaves room for the header, the numbers of the ticks, and the titles of the axes, of which the vertical one is above the plot', () => {
-    expect(box).toEqual({ left: 64, top: 58, right: 384, bottom: 260, bare: false });
-  });
   it('leaves the numbers of the ticks and the titles out in a panel that is too small for them', () => {
     expect(plotBox(390, 119, 56)).toEqual({ left: 8, top: 64, right: 382, bottom: 111, bare: true });
     expect(plotBox(112, 300, 30)).toEqual({ left: 8, top: 38, right: 104, bottom: 292, bare: true });

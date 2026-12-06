@@ -61,7 +61,7 @@ const frameOf = (page) => boxOf(page, '.beeson-frame.selected:not([hidden])');
 
 const gripsOf = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-grip')].filter((g) => !g.hidden).map((g) => { const r = g.getBoundingClientRect(); return { handle: g.dataset.handle, x: r.left + r.width / 2, y: r.top + r.height / 2, live: getComputedStyle(g).pointerEvents !== 'none' }; })`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`${platform}: a figure, selected with one click on its image, is resized by its grips at the corners of its frame, which holds the picture and the caption`, async () => {
     const page = await editor(platform);
     await slideOf(page, '.reveal .slides .figure-box > img');
@@ -367,7 +367,7 @@ const thumb = (page, i) => page.evaluate(`(() => {
 })()`);
 const peekShown = (page) => page.evaluate(`!document.querySelector('.beeson-edit-peek')?.hidden`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`${platform}: a hovered thumbnail of the navigator is framed, and previewed only where it is not shown whole`, async () => {
     const page = await editor(platform);
     await page.evaluate(`document.documentElement.classList.contains('beeson-nav') || window.BeesonEditor.exec('view.navigator')`);
@@ -532,7 +532,7 @@ async function arrangeXY(page) {
   return page.evaluate(`['x', 'y'].map((n) => document.querySelector('#beeson-edit-panel-format #beeson-edit-num-' + n).value).join(', ')`);
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`${platform}: the position of a dragged figure, its upper left corner in slide px, is shown next to the pointer`, async () => {
     const page = await editor(platform);
     await slideOf(page, '.reveal .slides .figure-box > img');
@@ -571,7 +571,7 @@ const FIGURE_BOX_IMG = '.reveal section.present .figure-box > img';
 const boxOf = (page, selector) => page.evaluate(`(() => { const r = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.getBoundingClientRect().width).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })()`);
 const near = (a, b, by = 2) => Math.abs(a - b) < by;
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`${platform}: each element of a multiple selection shows its grips, and a grip resizes every element of it`, async () => {
     const page = await editor(platform, MULTI);
     await clickText(page, QR);

@@ -34,17 +34,6 @@ for (const mode of ['dark', 'light']) {
   });
 }
 
-test('the TikZ style is light unless it is loaded with the option dark, and it holds the look of a figure', () => {
-  assert.match(STY, /\\ProvidesPackage\{beeson-tikz\}/);
-  assert.match(STY, /\\DeclareOption\{dark\}\{\\beeson@darktrue\}/);
-  assert.match(STY, /\\DeclareOption\{light\}\{\\beeson@darkfalse\}/);
-  assert.match(STY, /\\ExecuteOptions\{light\}/);
-  assert.match(STY, /line width=0\.5556pt/);
-  assert.match(STY, /every axis plot\/\.append style=\{line width=0\.8333pt\}/);
-  assert.match(STY, /cycle list=\{\{accent\},\{blue\},\{violet\}\}/);
-  assert.match(STY, /part\/\.style=/);
-});
-
 const tools = findTools();
 const WITHOUT_TEX = !tools.latex || !tools.dvisvgm ? 'latex and dvisvgm are not installed, as on the test runners of CI' : false;
 

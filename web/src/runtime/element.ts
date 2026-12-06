@@ -116,6 +116,7 @@ export const HOLD_MS = 450;
 export const HOLD_SHOWN_AFTER_MS = 120;
 const HOLD_RING_RADIUS = 14.5;
 const HOLD_RING_LENGTH = 2 * Math.PI * HOLD_RING_RADIUS;
+const RELEASED_BY = ['pointerdown', 'keydown', 'scroll'] as const;
 const PRESS_SHOWS = 'Press, or press Enter, to show this view.';
 const HOLD_FLIPS = 'Hold, or press Space, to show or hide this body.';
 
@@ -145,7 +146,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-replay.kiosk-picker > .picker { grid-row: 1 / 2; }
 .root.kiosk-views { grid-template-rows: auto 1fr; }
 .root.kiosk-views.kiosk-replay { grid-template-rows: auto 1fr auto; }
-.root.kiosk-views > .viewsbar { grid-area: 1 / 1 / 2 / 2; display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 14px 0; }
+.root.kiosk-views > .viewsbar { grid-area: 1 / 1 / 2 / 2; display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 14px; }
 .root.kiosk-views > .panel-area { grid-area: 2 / 1 / 3 / 2; }
 .root.kiosk-views.kiosk-replay.kiosk-picker > .picker { grid-row: 2 / 3; }
 .root.picture { grid-template-rows: 1fr auto; }
@@ -259,6 +260,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .panel-area > canvas.paint { pointer-events: none; }
 .panels { position: absolute; inset: 0; }
 .panel { position: absolute; overflow: hidden; }
+.root.pagescroll .panel:not(.pressed) > .pbody { touch-action: manipulation !important; }
+.root.pagescroll .panel.pressed { outline: 1px solid var(--fg); outline-offset: -1px; }
 .pbody { position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
 .pbody > canvas.plot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
 .pbody > canvas.plot:focus-visible { outline-offset: -2px; }
@@ -933,6 +936,13 @@ export class TychoViewerElement extends Base {
 
   private raf = 0;
   private hovered: string | null = null;
+  private pageScroll = false;
+  private pressed: string | null = null;
+  private readonly releaseOn = (ev: Event): void => {
+    if (ev.type === 'keydown' && (ev as KeyboardEvent).key !== 'Escape') return;
+    if (ev.type === 'pointerdown' && ev.composedPath().includes(this)) return;
+    this.release();
+  };
   private intersecting = true;
   private shown = false;
   private viewObserver: IntersectionObserver | null = null;
@@ -974,7 +984,23 @@ export class TychoViewerElement extends Base {
 
   disconnectedCallback(): void {
     this.board.cancel();
+    this.release();
     this.stop();
+  }
+
+  private press(pid: string): void {
+    if (this.pressed === pid) return;
+    this.release();
+    this.pressed = pid;
+    this.panelDom.get(pid)?.host.classList.add('pressed');
+    for (const type of RELEASED_BY) window.addEventListener(type, this.releaseOn, { capture: true, passive: true });
+  }
+
+  private release(): void {
+    if (this.pressed === null) return;
+    this.panelDom.get(this.pressed)?.host.classList.remove('pressed');
+    this.pressed = null;
+    for (const type of RELEASED_BY) window.removeEventListener(type, this.releaseOn, { capture: true });
   }
 
   attributeChangedCallback(name: string, before?: string | null, after?: string | null): void {
@@ -1002,13 +1028,14 @@ export class TychoViewerElement extends Base {
     this.keepPicker = kept.includes('picker');
     this.keepReplay = this.kiosk && kept.includes('replay');
     this.keepViews = this.kiosk && kept.includes('views');
+    this.pageScroll = this.hasAttribute('pagescroll');
     const shadow = this.attachShadow({ mode: 'open' });
     const style = el('style');
     style.textContent = STYLE;
     shadow.appendChild(style);
     this.root = el(
       'div',
-      `root${this.kiosk ? ' kiosk' : ''}${this.twin === 'picture' ? ' picture' : ''}${this.minimal ? ' minimal' : ''}${this.keepPanels ? ' keep-panels' : ''}${this.slideMode ? ' slide' : ''}`,
+      `root${this.kiosk ? ' kiosk' : ''}${this.twin === 'picture' ? ' picture' : ''}${this.minimal ? ' minimal' : ''}${this.keepPanels ? ' keep-panels' : ''}${this.slideMode ? ' slide' : ''}${this.pageScroll ? ' pagescroll' : ''}`,
     );
     for (const part of KIOSK_PARTS) if (kept.includes(part)) this.root.classList.add(`kiosk-${part}`);
     this.header = el('header');
@@ -1276,6 +1303,7 @@ export class TychoViewerElement extends Base {
     const twin = this.twin === null ? { transitions: !reducedMotion() } : { preserveDrawingBuffer: true, coarseDrags: false };
     this.renderer = new PanelAreaRenderer(this.canvas, this.scene, this.geometry!, { theme: this.theme!, ...twin });
     this.renderer.onChange = () => this.invalidate();
+    this.renderer.pressed = (pid) => !this.pageScroll || this.pressed === pid;
     this.renderer.onContext = () => {
       viewerContexts.settle();
       this.invalidate();
@@ -3317,6 +3345,12 @@ export class TychoViewerElement extends Base {
     body.addEventListener('dblclick', () => {
       if (this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show') this.fitPanel(pid);
     });
+    if (this.pageScroll && plotted === null) {
+      body.addEventListener('pointerdown', (ev) => {
+        if (ev.pointerType === 'mouse') this.press(pid);
+      });
+      body.addEventListener('click', () => this.press(pid));
+    }
     const header = el('div', 'pheader');
     const title = el('span', 't');
     const choice = plotted !== null ? null : this.choice;
@@ -3487,6 +3521,7 @@ export class TychoViewerElement extends Base {
   private removePanelDom(pid: string): void {
     const dom = this.panelDom.get(pid);
     if (!dom) return;
+    if (this.pressed === pid) this.release();
     if (dom.plot === null) {
       this.renderer?.bind(pid, null);
       this.board.detach(pid);

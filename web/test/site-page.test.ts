@@ -131,6 +131,68 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     }, 60_000);
   }
 
+  for (const { name, width, height, phone } of SIZES.slice(0, 2)) {
+    const gesture = phone ? 'a drag of one finger' : 'the wheel';
+    it(`scrolls the page with ${gesture} over each panel of each viewer, and leaves ${gesture} to a panel only after this panel was pressed, on ${name}`, async () => {
+      await emulate(width, height, phone);
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
+      await chrome.evaluate(DRAWN);
+      const panels = `[...document.querySelectorAll('tycho-viewer')].flatMap((v) => [...v.shadowRoot.querySelectorAll('.panel')])`;
+      const count = await chrome.evaluate<number>(`${panels}.length`);
+      const still = `(async () => {
+        for (let same = 0, last = scrollY; same < 6; last = scrollY) {
+          await new Promise((r) => requestAnimationFrame(r));
+          same = scrollY === last ? same + 1 : 0;
+        }
+        return { scroll: scrollY, pressed: ${panels}.map((p) => p.classList.contains('pressed')) };
+      })()`;
+      const scrolled = async (at: { x: number; y: number; down: boolean }) => {
+        const before = await chrome.evaluate<{ scroll: number; pressed: boolean[] }>(still);
+        await chrome.send('Input.synthesizeScrollGesture', {
+          x: at.x,
+          y: at.y,
+          yDistance: at.down ? -100 : 100,
+          gestureSourceType: phone ? 'touch' : 'mouse',
+          speed: 1200,
+        });
+        const after = await chrome.evaluate<{ scroll: number; pressed: boolean[] }>(still);
+        return { by: Math.abs(after.scroll - before.scroll), pressed: after.pressed };
+      };
+      expect(count).toBe(previewed ? 3 : 2);
+      for (let k = 0; k < count; k++) {
+        const at = await chrome.evaluate<{ x: number; y: number; down: boolean }>(`(async () => {
+          const body = ${panels}[${k}].querySelector('.pbody');
+          body.scrollIntoView({ block: 'center' });
+          for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));
+          const r = body.getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), down: scrollY + 100 <= document.documentElement.scrollHeight - innerHeight };
+        })()`);
+        const idle = await scrolled(at);
+        expect(idle.by).toBeGreaterThan(50);
+        expect(idle.pressed).toEqual(Array(count).fill(false));
+        const again = await chrome.evaluate<{ x: number; y: number; down: boolean }>(`(() => {
+          const r = ${panels}[${k}].querySelector('.pbody').getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), down: scrollY + 100 <= document.documentElement.scrollHeight - innerHeight };
+        })()`);
+        if (phone) await chrome.send('Input.synthesizeTapGesture', { x: again.x, y: again.y, gestureSourceType: 'touch' });
+        else
+          for (const type of ['mousePressed', 'mouseReleased'])
+            await chrome.send('Input.dispatchMouseEvent', {
+              type,
+              x: again.x,
+              y: again.y,
+              button: 'left',
+              buttons: type === 'mousePressed' ? 1 : 0,
+              clickCount: 1,
+            });
+        const taken = await scrolled(again);
+        expect(taken.by).toBe(0);
+        expect(taken.pressed).toEqual(Array.from({ length: count }, (_, i) => i === k));
+      }
+      expect(await chrome.evaluate('window.__errors')).toEqual([]);
+    }, 60_000);
+  }
+
   it('shows the scene of the new shape after the window is resized from a desktop to a phone', async () => {
     const [desktop, phone] = SIZES;
     await emulate(desktop!.width, desktop!.height, false);

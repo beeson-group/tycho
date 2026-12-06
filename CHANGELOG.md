@@ -52,6 +52,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A board has the mode `show`, in which its sketches are drawn without their control points and a press moves the camera (#323). The key `e` presses and releases the pencil of the panel under the pointer, or else of the first panel with a pencil. The viewer fires the event `tycho-board` when the mode of a board changes without a call of `setBoardMode`, i.e. after the pencil, the key `e`, a reload, a reset, and when the board is dropped.
 - Each board keeps a sketch history of 100 states (#323). A stroke and a drag of a control point each keep a state, and so does a call of `viewer.markSketchHistory`. `viewer.redoSketch` returns to the state that `viewer.undoSketch` left, and `viewer.sketchHistory` gives how many states are left each way and the name of the present state. Ctrl+Z, Cmd+Z, Ctrl+Shift+Z, Cmd+Shift+Z, and Ctrl+Y go back and return on the panel with a pressed pencil.
 - `viewer.setBoardMode` takes the options `single`, with which a board holds one sketch, and `closingRule`, without which every stroke is left open (#323). `viewer.setSketch` replaces the points of a sketch and keeps its id, and `viewer.sampleSketch` gives points along the curve of a sketch.
+- With the attribute `pagescroll` of the viewer, the wheel and the touches over a 3d or 2d panel are left to the page until this panel is pressed, i.e. clicked or tapped, and a line is drawn around the pressed panel (#326). They are left to the page again after Escape, after a press outside the viewer, and after a scroll of the page. A drag with a mouse still turns or pans a panel at once.
 
 ### Changed
 
@@ -66,6 +67,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - While the camera flies between two views of a views control, `viewer.updateArrays` waits, and the arrays are replaced when the flight has ended (#293). A call during a flight ended the flight. When `loadArrays` shows another scene during the flight, the promise of `updateArrays` is rejected.
 - A released pencil leaves its board in the mode `show`, in which the sketches stay shown without their control points (#323). It left the board in the mode `off`, in which the sketches are hidden. The mode of a board with a pencil is stored in local storage in place of the pressed pencil, and a board stored by an earlier version is still read.
 - `viewer.undoSketch` goes back one state of the sketch history, with the active sketch of this state in its event (#323). It removed the active sketch. The event `tycho-sketch` has the new change `redo`.
+- On the landing page of the site, the line of the solar system is "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062", and the line beside `pip install pytycho` is "to use TyCHO offline with your favorite trajectory optimization engine", which continues the command. The line of a tile or of a preview is wrapped into lines of about equal length.
 
 ### Removed
 
@@ -93,6 +95,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The evaluator refuses a clock with revolutions in epoch mode also when no panel has a reference trajectory, and before it checks the frame index (#312).
 - The Next step button of the viewer, and `next` of the viewer element, show the next step at once, paused, while the clock plays. A press while the clock played only set a pause at the next step, and the person saw no change until the clock reached this step.
 - A body label under the shown text of a label layer is hidden, on the page and in an exported video, and is shown again once it is 2 px clear of the text (#314). In the Saturn view of the solar system example, in a panel 390 px wide, "Enceladus" was written over "Saturn", which is a label layer at the tip of the rings.
+- In a viewer with `kiosk="views"`, the ring around the button of the shown view is drawn as a full circle, e.g. the ring of the Sun in the preview of the solar system on the landing page of the site (#322). The lowest 3 px of the ring were drawn behind the panel area when the button was in the last row of the views control.
+- On the landing page of the site, the wheel, a scroll on a trackpad, and a drag of one finger over a viewer scroll the page, and they zoom or turn a panel only after a click or a tap on it (#326). The page could not be scrolled while the pointer or the finger was over a viewer.
 
 ## [0.5.0] - 2026-12-03
 

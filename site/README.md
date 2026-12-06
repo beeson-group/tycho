@@ -547,6 +547,9 @@ The ratio of the width to the height of the box of each scene is set once, as `-
 The media queries of `site.css` set `--hero-aspect` and `--hero-scene` for the window.
 A script of `index.html` shows the scene that `--hero-scene` names, at the load of the page and after every change of the size of the window or of the kind of pointer.
 
+This viewer and the preview of the solar system have the attribute `pagescroll`, described in the [JavaScript API](../docs/api/javascript.md).
+The wheel, a scroll on a trackpad, and a drag of one finger over a panel therefore scroll the page until the panel is clicked or tapped.
+
 ## Previewing
 
 Serve the output under a path prefix, as GitHub Pages does, and open `http://localhost:8000/tycho/`.
@@ -564,6 +567,7 @@ The bold orbit of the viewer of the landing page is propagated with pytycho, and
 In `web/test/site-page.test.ts`, `site/_build/` is served under a path prefix and the landing page is opened in Chrome in the windows of a desktop, a phone, a phone held sideways, and a tablet held upright and sideways.
 The same test builds a public site and a site with three made-up DyLAN-licensed tools with `--sample`, and checks that the parts of the landing page, the catalog tool, and the Single object tool stay in place while the phrase is typed, between the two builds, and while the Tools menu is opened.
 On the landing page of the public site, it opens a view of the preview of the solar system, and checks that the file of the view is fetched once and that every part stays in place while its arrays arrive.
+On a desktop and on a phone, it scrolls the page with the wheel or with one finger over each panel of each viewer, and checks that the page is scrolled until the panel is pressed and that the camera is moved afterwards.
 It opens the page of the solar system and checks that the viewer fills the window below the header.
 In both builds, it opens the DyLAN access verification page with the address of the tailnet answered, held, or refused through the Fetch domain of the Chrome DevTools Protocol, hence the test never reaches the tailnet.
 The window of the desktop is then resized to the one of the phone, and the scene of the phone must be drawn.

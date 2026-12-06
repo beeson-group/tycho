@@ -101,7 +101,7 @@ TOOLS = (
         SOLAR_SYSTEM,
         "Solar system",
         "Solar system ephemeris",
-        "25 bodies, 5 spacecraft, 1972 to 2062",
+        "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
         "The Sun, the planets, Pluto, Ceres, Halley's comet, 13 moons, and 5 spacecraft, at the positions of JPL's Horizons. "
         "From 2050, Pioneer 10, Pioneer 11, and New Horizons follow a Kepler orbit about the Sun. "
         "A press of a button flies to its body. "
@@ -762,7 +762,7 @@ def preview(tool: Tool) -> str:
     return (
         f'<section class="preview" aria-labelledby="preview-{tool.folder}">\n'
         f'<h2 id="preview-{tool.folder}"><a href="{tool.folder}/">{tool.name}</a>{about(tool)}</h2>\n<p>{escape(tool.line)}</p>\n'
-        f'<tycho-viewer data-arrays="{tool.folder}/" kiosk="views camera" theme="dark" noexport></tycho-viewer>\n'
+        f'<tycho-viewer data-arrays="{tool.folder}/" kiosk="views camera" theme="dark" noexport pagescroll></tycho-viewer>\n'
         f'<script src="{tool.folder}/arrays.js" defer></script>\n</section>\n'
     )
 

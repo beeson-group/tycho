@@ -137,6 +137,7 @@ The words are listed under `kiosk` in the [JavaScript API](../api/javascript.md)
 To put a scene on a slide without an iframe, paste the output of {func}`pytycho.build_embed` into the deck, and load {func}`pytycho.html.runtime_js` once per deck.
 Each keyword of the call is an attribute of the viewer, e.g. `theme="dark"`.
 To put the viewer in a page of your own, use the npm package ([JavaScript API](../api/javascript.md)).
+On a page that is scrolled, give the viewer the attribute `pagescroll`, with which the wheel and the touches are left to the page until a panel is pressed.
 
 ## The video export
 

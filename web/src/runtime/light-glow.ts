@@ -48,11 +48,20 @@ export function lightGlowStrength(radius: number, halfHeight: number, fovDegrees
   return Math.min(1, (GLOW_FULL_WITHIN_RADII / radiiAway) ** GLOW_FALLOFF);
 }
 
-export function lightSeen(light: DiscOnScreen, body: DiscOnScreen): number {
+const leftBy = (body: number, light: number, apart: number): number =>
+  1 - Math.min(1, (body / light) ** 2) * Math.min(1, Math.max(0, (body + light - apart) / (2 * Math.min(body, light))));
+
+export function lightSeen(light: DiscOnScreen & { sphere?: SphereSeen | null }, body: DiscOnScreen & { sphere?: SphereSeen | null }): number {
+  if (light.sphere != null && body.sphere != null) {
+    const [l, b] = [light.sphere.center, body.sphere.center];
+    const [toLight, toBody] = [Math.hypot(...l), Math.hypot(...b)];
+    if (toBody >= toLight) return 1;
+    const between = Math.acos(Math.min(1, Math.max(-1, (l[0] * b[0] + l[1] * b[1] + l[2] * b[2]) / (toLight * toBody))));
+    return leftBy(Math.asin(body.sphere.radius / toBody), Math.asin(light.sphere.radius / toLight), between);
+  }
   if (body.depth >= light.depth || body.radius <= 0) return 1;
   if (light.radius <= 0) return Math.hypot(body.x - light.x, body.y - light.y) < body.radius ? 0 : 1;
-  const overlap = (body.radius + light.radius - Math.hypot(body.x - light.x, body.y - light.y)) / (2 * Math.min(body.radius, light.radius));
-  return 1 - Math.min(1, (body.radius / light.radius) ** 2) * Math.min(1, Math.max(0, overlap));
+  return leftBy(body.radius, light.radius, Math.hypot(body.x - light.x, body.y - light.y));
 }
 
 export function lightGlowCore(radius: number): number {

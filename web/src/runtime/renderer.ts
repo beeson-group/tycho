@@ -2324,17 +2324,21 @@ export class BodyDraw implements Draw {
     const view = center.clone().applyMatrix4(camera.matrixWorldInverse).toArray();
     const away = Math.hypot(...view);
     const perspective = camera instanceof THREE.PerspectiveCamera;
-    const reachesIn = perspective && r > 0 && view[2] >= -camera.near && view[2] - r < -camera.near;
-    const lens =
-      (seen || reachesIn) && perspective && away > r ? { center: view, radius: r, focal: (camera.projectionMatrix.elements[5]! * rect.h) / 2 } : null;
-    const outline = lens === null ? null : sphereOutline(view, r, lens.focal);
-    const flat = seen ? Math.sqrt(rx * ry) : lens === null ? 0 : (lens.focal * r) / Math.sqrt(away * away - r * r);
+    const focal = perspective ? (camera.projectionMatrix.elements[5]! * rect.h) / 2 : 0;
+    const wide = r * sphere.reach;
+    const behind = perspective && r > 0 && view[2] >= -camera.near;
+    const reachesIn = behind && view[2] - r < -camera.near;
+    const onlyRingsReachIn = behind && !reachesIn && view[2] - wide < -camera.near;
+    const lens = (seen || reachesIn) && perspective && away > r ? { center: view, radius: r, focal } : null;
+    const outline = lens === null ? null : sphereOutline(view, r, focal);
+    const tangent = perspective && away > r ? (focal * r) / Math.sqrt(away * away - r * r) : 0;
+    const flat = seen ? Math.sqrt(rx * ry) : lens === null ? 0 : tangent;
     const rs = outline === null ? flat : Math.sqrt(outline.long * outline.short);
     const [x, y] = [outline?.x ?? (c.x * rect.w) / 2, outline?.y ?? (c.y * rect.h) / 2];
     if (rs > 0) this.disc = { x, y, radius: rs, depth: c.z, sphere: lens };
-    const fade = dotFade(this.size, rs);
-    const reach = outline?.long ?? rs;
-    const outside = (lens === null || outline !== null) && (Math.abs(x) - reach > rect.w / 2 || Math.abs(y) - reach > rect.h / 2);
+    const fade = dotFade(this.size, onlyRingsReachIn ? tangent : rs);
+    const hull = perspective ? (away > wide ? sphereOutline(view, wide, focal) : null) : { x, y, long: rs * sphere.reach };
+    const outside = hull !== null && (Math.abs(hull.x) - hull.long > rect.w / 2 || Math.abs(hull.y) - hull.long > rect.h / 2);
     if (fade === null || outside) {
       sphere.hide();
       this.holdMaps(false);

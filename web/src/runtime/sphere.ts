@@ -212,11 +212,13 @@ export class BodySphere {
     THREE.IUniform
   >;
   private readonly ringUniforms: Record<'map' | 'inner' | 'outer' | 'alpha' | 'sun' | 'lit', THREE.IUniform> | null;
+  readonly reach: number;
   private readonly matrix = new THREE.Matrix4();
   private readonly inverse = new THREE.Matrix3();
   private ringsMix = 1;
 
   constructor(color: THREE.Color, rings: RingsShape | null) {
+    this.reach = Math.max(1, rings?.outer ?? 1);
     this.uniforms = {
       map: { value: null },
       ringsMap: { value: null },

@@ -68,6 +68,7 @@ function measure() {
     sun: screen([0, 0, 0]),
     mirrored: [2 * (x0 + p.rect.w / 2) - screen([0, 0, 0])[0], 2 * (y0 + p.rect.h / 2) - screen([0, 0, 0])[1]],
     sunBehind: at([0, 0, 0]).applyMatrix4(cam.matrixWorldInverse).z > 0,
+    planetBehind: at([10, 0, 0]).applyMatrix4(cam.matrixWorldInverse).z > 0,
     radius: disc === null ? null : disc.radius,
     least: sun === undefined ? null : sun.size / 2,
     disc: disc === null ? null : [x0 + p.rect.w / 2 + disc.x, y0 + p.rect.h / 2 - disc.y],
@@ -76,6 +77,16 @@ function measure() {
     mark: p.lightMarkAt === null ? null : [x0 + p.lightMarkAt[0], y0 + p.lightMarkAt[1]],
     camera: cam.position.toArray(),
   };
+}
+async function pose(camera, target) {
+  const v = document.querySelector('tycho-viewer');
+  const p = v.renderer.panels.get('main');
+  const k = p.scene.scale;
+  p.camera.position.set(camera[0] * k.x, camera[1] * k.y, camera[2] * k.z);
+  p.controls.target.set(target[0] * k.x, target[1] * k.y, target[2] * k.z);
+  p.controls.update();
+  v.renderer.onChange();
+  for (let i = 0; i < 4; i++) await frame();
 }
 async function pixels(png) {
   const shot = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
@@ -175,6 +186,7 @@ interface Measure {
   sun: [number, number];
   mirrored: [number, number];
   sunBehind: boolean;
+  planetBehind: boolean;
   radius: number | null;
   least: number | null;
   disc: [number, number] | null;
@@ -374,6 +386,28 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(m).not.toBe(null);
     expect(m!.radius, JSON.stringify(m)).toBeGreaterThan(0);
     expect(await warmOutside(m!, []), warm).toBe(0);
+  }, 90000);
+
+  it('is not drawn while the light is below the horizon of a sphere whose center is behind the camera, and is drawn above it', async () => {
+    const PLANET_RADIUS = 0.2;
+    const ALTITUDE = 0.005;
+    const from = async (degreesFromTheLight: number): Promise<Measure> => {
+      const a = (degreesFromTheLight * Math.PI) / 180;
+      const camera = [10 + (PLANET_RADIUS + ALTITUDE) * Math.cos(a), (PLANET_RADIUS + ALTITUDE) * Math.sin(a), 0];
+      const sight = a + Math.PI - (92 * Math.PI) / 180;
+      const target = [camera[0]! + 0.01 * Math.cos(sight), camera[1]! + 0.01 * Math.sin(sight), 0];
+      await at(fromPlanet(0, 0));
+      return chrome.evaluate<Measure>(`(async () => { await pose(${JSON.stringify(camera)}, ${JSON.stringify(target)}); return measure(); })()`);
+    };
+    const below = await from(70);
+    expect(below.planetBehind, JSON.stringify(below)).toBe(true);
+    expect(below.radius, JSON.stringify(below)).toBeGreaterThan(0);
+    expect(below.sun[0], JSON.stringify(below)).toBeGreaterThan(below.panel[0]);
+    expect(below.sun[0], JSON.stringify(below)).toBeLessThan(below.panel[2]);
+    expect(await warmOutside(below, []), warm).toBe(0);
+    const above = await from(85);
+    expect(above.planetBehind, JSON.stringify(above)).toBe(true);
+    expect(await warmOutside(above, []), warm).toBeGreaterThan(1000);
   }, 90000);
 
   it('hides the dot of the light behind a nearer sphere, and draws it in front of a farther one', async () => {

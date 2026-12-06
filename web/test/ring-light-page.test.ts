@@ -14,7 +14,7 @@ const W = 800;
 const H = 600;
 const RING: Rgb = [200, 180, 150];
 
-const page = (elevation: number, light: boolean): string => `<!doctype html><html><head><meta charset="utf-8">
+const page = (elevation: number, light: boolean, projection = 'orthographic'): string => `<!doctype html><html><head><meta charset="utf-8">
 <style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
 <script src="tycho.js"></script></head><body><tycho-viewer theme="dark"></tycho-viewer><script>
 const viewer = document.querySelector('tycho-viewer');
@@ -33,7 +33,7 @@ const scene = {
   panels: {
     main: {
       frame: 'a',
-      camera: { kind: '3d', projection: 'orthographic', keyframes: [{ at: 0, center: [0, 0, 0], width: 3, azimuth: -90, elevation: ${elevation} }] },
+      camera: { kind: '3d', projection: '${projection}', keyframes: [{ at: 0, center: [0, 0, 0], width: 3, azimuth: -90, elevation: ${elevation} }] },
       reference: { sets: { set: 'orbit' }, member: { index: 0 } },
       layers: [{ kind: 'body', body: 'b', size: 8, true_size: true }],
     },
@@ -61,6 +61,15 @@ const ready = (async () => {
   while (!body().sphere.rings[0].visible || body().sphere.ringUniforms.alpha.value < 1) await frame();
   for (let i = 0; i < 3; i++) await frame();
 })();
+async function pose(camera, target) {
+  const p = viewer.renderer.panels.get('p1');
+  const k = p.scene.scale;
+  p.camera.position.set(camera[0] * k.x, camera[1] * k.y, camera[2] * k.z);
+  p.controls.target.set(target[0] * k.x, target[1] * k.y, target[2] * k.z);
+  p.controls.update();
+  viewer.renderer.onChange();
+  for (let i = 0; i < 4; i++) await frame();
+}
 function project(q) {
   const p = viewer.renderer.panels.get('p1');
   const c = viewer.renderer.canvas.getBoundingClientRect();
@@ -112,6 +121,7 @@ describe.skipIf(chromePath === null)('the rings of a sphere under a light (light
       ['unlit-below', -30, false],
     ] as const)
       writeFileSync(join(dir, `${name}.html`), page(elevation, light));
+    writeFileSync(join(dir, 'perspective.html'), page(30, false, 'perspective'));
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   }, 90000);
@@ -121,10 +131,11 @@ describe.skipIf(chromePath === null)('the rings of a sphere under a light (light
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  const colors = async (name: string, points: Point[]): Promise<Rgb[]> => {
+  const colors = async (name: string, points: Point[], from: [Point, Point] | null = null): Promise<Rgb[]> => {
     await chrome.send('Page.navigate', { url: `file://${join(dir, name)}.html` });
     await chrome.evaluate(`new Promise((r) => { const t = () => (typeof ready === 'object' ? r(1) : setTimeout(t, 30)); t(); })`);
     await chrome.evaluate(`ready`);
+    if (from !== null) await chrome.evaluate(`pose(${JSON.stringify(from[0])}, ${JSON.stringify(from[1])})`);
     const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string };
     return chrome.evaluate<Rgb[]>(`(async () => {
       const { data } = await pixels('${data}');
@@ -149,6 +160,30 @@ describe.skipIf(chromePath === null)('the rings of a sphere under a light (light
   it('darkens the day side of the sphere under the shadow of the rings', async () => {
     const [under, outside] = await colors('below', [UNDER_RINGS, BELOW_SHADOW_OF_RINGS]);
     expect(gray(under!), `under the rings ${under}, outside ${outside}`).toBeLessThan(0.6 * gray(outside!));
+  }, 60000);
+
+  it('draws the rings in front of a perspective camera while their sphere lies wholly behind it', async () => {
+    const [ring] = await colors(
+      'perspective',
+      [[1, 0, 0]],
+      [
+        [0.55, 0, 0.05],
+        [0.56, 0, 0.049],
+      ],
+    );
+    expect(ring).toEqual(RING);
+  }, 60000);
+
+  it('draws the rings on the panel of a perspective camera while their sphere lies beside the panel', async () => {
+    const [ring] = await colors(
+      'perspective',
+      [[1.1, 0, 0]],
+      [
+        [1.1, -1, 0.3],
+        [1.1, 0, 0],
+      ],
+    );
+    expect(ring).toEqual(RING);
   }, 60000);
 
   it('draws the rings of a scene without a light in the colors of their map on both faces', async () => {

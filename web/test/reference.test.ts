@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
 import { evaluate } from '../src/evaluate/index';
 import { TychoError } from '../src/errors';
+import { sceneTheme } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
-import { planPanel } from '../src/runtime/renderer';
+import { PanelAreaRenderer, planPanel, Shared } from '../src/runtime/renderer';
 import type { Scene } from '../src/scene';
 import { MemoryStore } from './helpers';
 
@@ -60,5 +62,50 @@ describe('the reference trajectory of a panel', () => {
   it('is rejected by the evaluator and the renderer alike when the clock has two revolutions and its set is not periodic (revolutions)', () => {
     expect(rules(2, false, 'timed')).toEqual({ evaluator: 'revolutions', renderer: 'revolutions' });
     expect(rules(2, true, 'timed')).toEqual({ evaluator: null, renderer: null });
+  });
+
+  it('does not keep the evaluator from checking the revolutions of the clock before the frame index, when no set matches it (revolutions)', () => {
+    const { scene, data } = referenceScene(2, true);
+    scene.clock.mode = 'epoch';
+    scene.panels.timed!.reference.sets = { tags: { none: 'x' } };
+    for (const frameIndex of [0, 0.5]) expect(() => evaluate(scene, data, scene.initial, frameIndex)).toThrow(/epoch mode but has revolutions/);
+  });
+});
+
+describe('a panel whose reference trajectory the renderer rejects', () => {
+  it('is planned once for the state that breaks it, and keeps its margin, and on a choice that resolves it again, its zoom', () => {
+    const { scene, data } = referenceScene(1, false);
+    scene.trajectory_sets.timed!.tags = { kind: 'timed' };
+    scene.trajectory_sets.untimed!.tags = { kind: 'untimed' };
+    scene.inputs = { which: { kind: 'choice', values: ['timed', 'untimed'], default: 'timed', scope: 'shared' } };
+    scene.panels.timed!.reference.sets = { tags: { kind: { input: 'which' } } };
+    scene.panels.timed!.margin = { left: 0.25 };
+    const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), {
+      ctx: { scene, geometry: new GeometryCache(scene, data), shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() },
+      gl: new Proxy({}, { get: () => () => undefined }),
+      panels: new Map(),
+      retired: [],
+      lastState: null,
+      transitions: false,
+      size: { w: 0, h: 0, ratio: 0 },
+      background: new THREE.Color(),
+      cacheStatic: false,
+      onChange: () => undefined,
+    });
+    const replan = vi.spyOn(stage, 'replan');
+    const choose = (which: string) => ({ ...scene.initial, inputs: { which } });
+    const timed = choose('timed');
+    stage.renderAt(timed, 0, 400, 400, 1);
+    const p = stage.panel('p1');
+    p.camera.zoom = 2;
+    p.userMoved = true;
+    stage.renderAt(timed, 0, 400, 400, 1);
+    const margin = p.rect;
+    const untimed = choose('untimed');
+    replan.mockClear();
+    for (const q of [0, 0.25, 0.5]) expect(stage.renderAt(untimed, q, 400, 400, 1).get('p1')).toMatch(/lacks clock channels t/);
+    expect([replan.mock.calls.length, p.rect]).toEqual([1, margin]);
+    stage.renderAt(choose('timed'), 0, 400, 400, 1);
+    expect([p.error, p.camera.zoom]).toEqual([null, 2]);
   });
 });

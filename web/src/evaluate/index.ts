@@ -1,7 +1,7 @@
 import type { DataStore } from '../container.js';
 import { fail } from '../errors.js';
 import { isParameterPanel, type Panel, type Scene, type State, type TrajectoriesLayer } from '../scene.js';
-import { progress } from './clock.js';
+import { clockRevolutions, progress } from './clock.js';
 import { Frames } from './frames.js';
 import {
   arrowLayer,
@@ -35,6 +35,7 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
   const sets = new SetCache(scene, data);
   const frames = new Frames(scene, sets);
   checkState(scene, state);
+  clockRevolutions(scene.clock);
   const channel = state.clock.channel;
   const q = progress(scene.clock.frame_count, frameIndex);
   const panels: EvaluateResult['panels'] = Object.create(null) as EvaluateResult['panels'];

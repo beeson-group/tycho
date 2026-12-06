@@ -2912,6 +2912,7 @@ class PanelRender {
   labels: HTMLElement | null = null;
   clearance: Clearance = { header: 0, bars: null };
   plan: PanelPlan | null = null;
+  planBeforeError: PanelPlan | null = null;
   error: string | null = null;
   readonly draws = new Map<number, Draw>();
   rect: Rect = { x: 0, y: 0, w: 1, h: 1 };
@@ -3855,11 +3856,12 @@ export class PanelAreaRenderer implements ContextHolder {
     } catch (e) {
       if (!(e instanceof TychoError)) throw e;
       p.error = e.message;
+      p.planBeforeError = p.plan ?? p.planBeforeError;
       p.plan = null;
       for (const d of p.draws.values()) d.group.visible = false;
       return;
     }
-    const prev = p.plan;
+    const prev = p.plan ?? p.planBeforeError;
     const spec = plan.camera;
     const same = prev !== null && prev.declaredId === plan.declaredId;
     if (!same) this.endFlight(p);
@@ -3887,6 +3889,7 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     p.keepView = false;
     p.plan = plan;
+    p.planBeforeError = null;
     const keep = new Set<number>();
     const theme = JSON.stringify(this.ctx.theme);
     try {
@@ -3955,6 +3958,7 @@ export class PanelAreaRenderer implements ContextHolder {
     } catch (e) {
       if (!(e instanceof TychoError)) throw e;
       p.error = e.message;
+      p.planBeforeError = p.plan ?? p.planBeforeError;
       p.plan = null;
       for (const d of p.draws.values()) d.group.visible = false;
       return;
@@ -4124,10 +4128,10 @@ export class PanelAreaRenderer implements ContextHolder {
     gl.setScissorTest(true);
     for (const [pid, outer] of drawn) {
       const p = this.panel(pid);
-      const replanned = replan || p.plan === null;
+      const replanned = replan || (p.plan === null && p.error === null);
       const kept = replanned && p.keepView;
       if (replanned) this.replan(p, state);
-      const rect = inset(outer, p.plan?.declared.margin);
+      const rect = inset(outer, (p.plan ?? p.planBeforeError)?.declared.margin);
       const resized = rect.w !== p.rect.w || rect.h !== p.rect.h;
       p.outer = outer;
       p.rect = rect;

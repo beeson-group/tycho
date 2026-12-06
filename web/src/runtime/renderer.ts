@@ -122,7 +122,7 @@ import { GLYPHS, type IconName } from './icons.js';
 import { clipLiangBarsky, outlineTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
-import { BodySphere, dotFade, holdMap, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
+import { BodySphere, dotFade, holdMap, imageBlob, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
 import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
 import { StarsDraw, lightBackground } from './stars.js';
 import { LightGlow, lightGlowStrength, lightSeen, sphereOutline, type LightOnScreen } from './light-glow.js';
@@ -1961,9 +1961,7 @@ function imageTexture(bytes: Uint8Array): Promise<THREE.Texture> {
   let t = imageDecodes.get(bytes);
   if (t === undefined) {
     t = (async () => {
-      const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
-      const notShared = bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes);
-      const bitmap = await createImageBitmap(new Blob([notShared], { type }), { imageOrientation: 'flipY' });
+      const bitmap = await createImageBitmap(imageBlob(bytes), { imageOrientation: 'flipY' });
       const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
       texture.generateMipmaps = false;
       texture.minFilter = THREE.NearestFilter;

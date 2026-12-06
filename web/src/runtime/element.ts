@@ -69,6 +69,7 @@ import {
   type ReadoutTile,
 } from './readouts.js';
 import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer } from './renderer.js';
+import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea } from './paint.js';
 import { ParameterPlot, plotData, type PlotData, type PlotView } from './parameters.js';
@@ -451,10 +452,9 @@ export function viewColumns(n: number, room: number): number {
 }
 
 function imageDataUrl(bytes: Uint8Array): string {
-  const type = bytes[0] === 0xff ? 'image/jpeg' : bytes[0] === 0x52 ? 'image/webp' : 'image/png';
   let text = '';
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return `data:${type};base64,${btoa(text)}`;
+  return `data:${imageType(bytes)};base64,${btoa(text)}`;
 }
 
 function showInRange(w: Widget, t: number): void {

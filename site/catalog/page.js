@@ -451,7 +451,10 @@ function rest() {
 
 async function idle() {
   await loading;
-  await sent;
+  for (let waited = null; waited !== sent; ) {
+    waited = sent;
+    await waited;
+  }
   return new Promise((done) => {
     stale.waiting.push(done);
     rest();

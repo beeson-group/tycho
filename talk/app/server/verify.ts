@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
-import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepProblems, stepSettled, stepsMeasured, stepWatch } from '../../scripts/slide-problems.mjs';
+import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepsSheet, stepWatch } from '../../scripts/slide-problems.mjs';
 import { classesOf, tokenize } from '../../src/editor/tokens.ts';
 import { VOID } from '../../src/session/slides.ts';
 import type { ServerConfig } from './config.ts';
@@ -23,7 +23,10 @@ export type VerifyImage = {
   slide: number;
   mode: 'dark' | 'light';
   base64: string;
+  kind?: 'steps';
 };
+
+const HALF_SIZE = { x: 0, y: 0, width: 1920, height: 1080, scale: 0.5 };
 
 export type VerifyResult = {
   version: string;
@@ -451,12 +454,22 @@ export class WarmVerifier {
             if (notes) report(slideNo, found.allow, notes);
           }
           if (measured) {
+            const frames: { label: string; shot: string }[] = [];
+            const capture = async (label: string) => {
+              if (includeImages) frames.push({ label, shot: (await page!.screenshot(HALF_SIZE, 'jpeg')).toString('base64') });
+            };
             await page.waitFor(stepSettled, 15_000);
+            await capture('step 0');
             let last = (await page.evaluate('beesonStep()')) as Record<string, any>;
             let guard = 0;
             while (guard++ < this.stepGuard && (await page.evaluate('!!Reveal.availableFragments().next'))) {
               await page.evaluate('Reveal.nextFragment()');
+              if (includeImages && (await page.evaluate(stepHalfway))) {
+                await capture(`step ${guard - 1} to ${guard}`);
+                await page.evaluate(stepResumed);
+              }
               await page.waitFor(stepSettled, 15_000);
+              await capture(`step ${guard}`);
               last = (await page.evaluate('beesonStep()')) as Record<string, any>;
               for (const p of stepProblems(last)) report(slideNo, found.allow, p);
             }
@@ -466,6 +479,7 @@ export class WarmVerifier {
               for (const p of outsideProblems(last)) report(slideNo, found.allow, p);
             }
             for (const p of overlapProblems(last)) report(slideNo, found.allow, p);
+            if (frames.length) images.push({ slide: slideNo, mode, kind: 'steps', base64: (await page.evaluate(stepsSheet(frames))) as string });
           }
           for (const err of (await page.evaluate(DECK_PROBLEMS)) as string[]) report(slideNo, null, { kind: 'runtime', text: `${mode}: ${err}` });
           if (includeImages) images.push({ slide: slideNo, mode, base64: (await page.screenshot()).toString('base64') });

@@ -56,7 +56,7 @@ export function bvTint(bv: number): [number, number, number] {
   return [w + (1 - w) * c(r), w + (1 - w) * c(g), w + (1 - w) * c(bl)];
 }
 
-const lightBackground = (theme: Theme): boolean => {
+export const lightBackground = (theme: Theme): boolean => {
   const [r, g, b] = hexRgb(theme.background);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5;
 };

@@ -21,18 +21,21 @@ uniform vec3 color;
 uniform vec3 eye;
 uniform vec3 sun;
 uniform float lit;
+uniform float emits;
 uniform float alpha;
 varying vec3 vLocal;
 varying vec2 vUv;
 void main() {
   vec3 c = mix(color, texture2D(map, vUv).rgb, textured);
   vec3 n = normalize(vLocal);
+  float facing = max(dot(n, eye), 0.0);
+  c *= mix(1.0, 0.9 + 0.2 * facing, emits);
   float day = max(dot(n, sun), 0.0);
   float t = -vLocal.z * sun.z / max(sun.z * sun.z, 1e-12);
   float r = length(vLocal.xy + t * sun.xy);
   float a = texture2D(ringsMap, vec2(clamp((r - inner) / (outer - inner), 0.0, 1.0), 0.5)).a;
   day *= 1.0 - ringsShadow * step(0.0, t) * step(inner, r) * step(r, outer) * a;
-  float light = lit > 0.5 ? ${NIGHT} + (1.0 - ${NIGHT}) * day : 0.35 + 0.65 * max(dot(n, eye), 0.0);
+  float light = lit > 0.5 ? ${NIGHT} + (1.0 - ${NIGHT}) * day : mix(0.35 + 0.65 * facing, 1.0, emits);
   gl_FragColor = vec4(c * light, alpha);
 }`;
 
@@ -205,7 +208,7 @@ export class BodySphere {
   readonly sphere: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly rings: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
   private readonly uniforms: Record<
-    'map' | 'ringsMap' | 'ringsShadow' | 'inner' | 'outer' | 'textured' | 'color' | 'eye' | 'sun' | 'lit' | 'alpha',
+    'map' | 'ringsMap' | 'ringsShadow' | 'inner' | 'outer' | 'textured' | 'color' | 'eye' | 'sun' | 'lit' | 'emits' | 'alpha',
     THREE.IUniform
   >;
   private readonly ringUniforms: Record<'map' | 'inner' | 'outer' | 'alpha' | 'sun' | 'lit', THREE.IUniform> | null;
@@ -225,6 +228,7 @@ export class BodySphere {
       eye: { value: new THREE.Vector3(0, 0, 1) },
       sun: { value: new THREE.Vector3(0, 0, 1) },
       lit: { value: 0 },
+      emits: { value: 0 },
       alpha: { value: 1 },
     };
     this.sphere = new THREE.Mesh(
@@ -291,6 +295,7 @@ export class BodySphere {
     screenRadius: number,
     alpha: number,
     sun: Readonly<[number, number, number]> | null = null,
+    emits = false,
   ): void {
     this.matrix
       .copy(linear)
@@ -299,6 +304,7 @@ export class BodySphere {
     this.inverse.setFromMatrix4(linear).invert();
     this.uniforms.eye.value.copy(toViewer).applyMatrix3(this.inverse).normalize();
     this.uniforms.lit.value = sun === null ? 0 : 1;
+    this.uniforms.emits.value = emits ? 1 : 0;
     if (sun !== null) this.uniforms.sun.value.set(sun[0], sun[1], sun[2]).applyMatrix3(this.inverse).normalize();
     this.uniforms.alpha.value = alpha;
     const fading = alpha < 1;

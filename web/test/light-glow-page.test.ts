@@ -1,0 +1,247 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Chrome, findChrome } from './chrome-driver';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const chromePath = findChrome();
+if (chromePath === null && process.env.CI)
+  throw new Error('the test of the glow of the light needs Google Chrome, which CI provides at /usr/bin/google-chrome');
+
+const W = 800;
+const H = 500;
+
+const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
+html, body { margin: 0; background: #000; }
+tycho-viewer { position: absolute; left: 0; top: 0; width: ${W}px; height: ${H}px; }
+</style><script src="tycho.js"></script></head><body>
+<script>
+function scene(view, lit, background) {
+  return {
+    format: 'tycho-scene', version: '0.6', requires: lit ? ['camera.keyframes_3d', 'bodies.radius', 'bodies.light'] : ['camera.keyframes_3d', 'bodies.radius'], title: 'light glow',
+    theme: { background, foreground: background === '#000000' ? '#ffffff' : '#000000', grid: '#808080' },
+    frames: { a: {} },
+    bodies: {
+      sun: { frame: 'a', position: [0, 0, 0], radius: 0.3, color: '#ffc040' },
+      planet: { frame: 'a', position: [10, 0, 0], radius: 0.2, color: '#3c78dc' },
+    },
+    ...(lit ? { light: 'sun' } : {}),
+    trajectory_sets: { s: { frame: 'a', trajectories: 1, offsets: 'off', positions: 'pos', channels: { time: { array: 'time' } } } },
+    clock: { mode: 'fraction', channels: ['time'], frame_count: 4 },
+    panels: { main: {
+      frame: 'a', reference: { sets: { set: 's' }, member: { index: 0 } },
+      camera: { kind: '3d', up: 'z', projection: 'perspective', keyframes: [{ at: 0, ...view }] },
+      layers: [{ kind: 'body', body: 'sun', true_size: true }, { kind: 'body', body: 'planet', true_size: true }],
+    } },
+    initial: { clock: { channel: 'time' }, panels: { main: { panel: 'main' } }, layout: { kind: 'panel', id: 'main' } },
+  };
+}
+const arrays = { off: Uint32Array.of(0, 2), pos: { data: Float64Array.of(10, 0, 0, 10, 0, 0), shape: [2, 3] }, time: Float64Array.of(0, 1) };
+const frame = () => new Promise((r) => requestAnimationFrame(r));
+async function show(view, lit = true, background = '#000000') {
+  document.querySelector('tycho-viewer')?.remove();
+  const v = document.createElement('tycho-viewer');
+  document.body.append(v);
+  await v.loadArrays(scene(view, lit, background), arrays);
+  v.pause();
+  for (let k = 0; k < 3; k++) await frame();
+  await new Promise((r) => setTimeout(r, 250));
+  for (let k = 0; k < 2; k++) await frame();
+  return v;
+}
+function measure() {
+  const v = document.querySelector('tycho-viewer');
+  const p = v.renderer.panels.get('main');
+  const canvas = v.renderer.canvas.getBoundingClientRect();
+  const x0 = canvas.left + p.rect.x, y0 = canvas.top + p.rect.y;
+  const cam = p.camera;
+  cam.updateMatrixWorld();
+  const k = p.scene.scale;
+  const at = (x) => cam.position.clone().set(...x).multiply(k);
+  const screen = (x) => { const s = at(x).project(cam); return [x0 + ((s.x + 1) / 2) * p.rect.w, y0 + ((1 - s.y) / 2) * p.rect.h]; };
+  const sun = [...p.draws.values()].find((d) => d.isLight === true);
+  const disc = sun?.disc ?? null;
+  return {
+    sun: screen([0, 0, 0]),
+    mirrored: [2 * (x0 + p.rect.w / 2) - screen([0, 0, 0])[0], 2 * (y0 + p.rect.h / 2) - screen([0, 0, 0])[1]],
+    sunBehind: at([0, 0, 0]).applyMatrix4(cam.matrixWorldInverse).z > 0,
+    radius: disc === null ? null : disc.radius,
+    disc: disc === null ? null : [x0 + p.rect.w / 2 + disc.x, y0 + p.rect.h / 2 - disc.y],
+    planet: screen([10, 0, 0]),
+    mark: p.lightMarkAt === null ? null : [x0 + p.lightMarkAt[0], y0 + p.lightMarkAt[1]],
+    camera: cam.position.toArray(),
+  };
+}
+async function pixels(png) {
+  const shot = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+  const c = new OffscreenCanvas(shot.width, shot.height).getContext('2d');
+  c.drawImage(shot, 0, 0);
+  return c.getImageData(0, 0, shot.width, shot.height);
+}
+function ring(d, w, h, x, y, r) {
+  let sum = 0, n = 0;
+  for (let k = 0; k < 72; k++) {
+    const i = Math.round(x + r * Math.cos((k * Math.PI) / 36)), j = Math.round(y + r * Math.sin((k * Math.PI) / 36));
+    if (i < 0 || j < 0 || i >= w || j >= h) continue;
+    sum += d[4 * (j * w + i)];
+    n++;
+  }
+  return n === 0 ? null : sum / n;
+}
+function warmOutside(d, w, h, boxes) {
+  let n = 0;
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      if (boxes.some(([x, y, r]) => Math.abs(i - x) <= r && Math.abs(j - y) <= r)) continue;
+      const q = 4 * (j * w + i);
+      if (d[q] > 12 && d[q] > d[q + 2] + 6) n++;
+    }
+  return n;
+}
+</script></body></html>`;
+
+interface Measure {
+  sun: [number, number];
+  mirrored: [number, number];
+  sunBehind: boolean;
+  radius: number | null;
+  disc: [number, number] | null;
+  planet: [number, number];
+  mark: [number, number] | null;
+  camera: [number, number, number];
+}
+
+describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () => {
+  let chrome: Chrome;
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tycho-light-glow-'));
+    await build({
+      entryPoints: [join(root, 'web/src/index.ts')],
+      bundle: true,
+      format: 'iife',
+      globalName: 'tycho',
+      outfile: join(dir, 'tycho.js'),
+      logLevel: 'error',
+    });
+    writeFileSync(join(dir, 'page.html'), PAGE);
+    chrome = await Chrome.launch(chromePath!);
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+    await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
+    await chrome.evaluate(
+      `new Promise((r) => { const t = () => (typeof show === 'function' && customElements.get('tycho-viewer') ? r(1) : setTimeout(t, 30)); t(); })`,
+    );
+  }, 90000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const at = async (view: object, lit = true, background = '#000000'): Promise<Measure> =>
+    chrome.evaluate<Measure>(`(async () => { await show(${JSON.stringify(view)}, ${lit}, '${background}'); return measure(); })()`);
+  const shot = async (): Promise<string> =>
+    ((await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string }).data;
+  const red = async (m: Measure, pixels: number): Promise<number | null> =>
+    chrome.evaluate<number | null>(
+      `(async () => { const { data: d } = await pixels('${await shot()}'); return ring(d, ${W}, ${H}, ${m.sun[0]}, ${m.sun[1]}, ${pixels}); })()`,
+    );
+  const warmOutside = async (boxes: [number, number, number][]): Promise<number> =>
+    chrome.evaluate<number>(
+      `(async () => { const { data: d } = await pixels('${await shot()}'); return warmOutside(d, ${W}, ${H}, ${JSON.stringify(boxes)}); })()`,
+    );
+
+  const near = { center: [0, 0, 0], width: 6, azimuth: -60, elevation: 30 };
+  const far = { center: [0, 0, 0], width: 600, azimuth: -60, elevation: 30 };
+  const fromPlanet = (azimuth: number, elevation: number): object => ({ center: [10, 0, 0], width: 2, azimuth, elevation });
+
+  it('is drawn around the body that is the light, and not around the same body in a scene without a light', async () => {
+    const lit = await at(near);
+    expect(lit.radius, JSON.stringify(lit)).toBeGreaterThan(20);
+    const glow = await red(lit, 1.5 * lit.radius!);
+    const unlit = await at(near, false);
+    const none = await red(unlit, 1.5 * lit.radius!);
+    expect(none, JSON.stringify(unlit)).toBe(0);
+    expect(glow, JSON.stringify(lit)).toBeGreaterThan(80);
+  }, 60000);
+
+  it('draws the light as an emitter, bright up to its limb', async () => {
+    const lit = await at(near);
+    const limb = await red(lit, 0.9 * lit.radius!);
+    const unlit = await at(near, false);
+    const shaded = await red(unlit, 0.9 * lit.radius!);
+    expect(limb, JSON.stringify({ limb, shaded })).toBeGreaterThan(shaded! * 1.3);
+  }, 60000);
+
+  it('is dimmer from far away than from within 215.03 radii, and the light is still a bright disc there', async () => {
+    const close = await at(near);
+    const full = await red(close, 1.5 * close.radius!);
+    const away = await at(far);
+    expect(away.radius, JSON.stringify(away)).toBeLessThan(1);
+    const dim = await red(away, 7.5);
+    const core = await red(away, 2);
+    expect(dim, JSON.stringify({ full, dim })).toBeLessThan(full! / 3);
+    expect(dim, JSON.stringify({ full, dim })).toBeGreaterThan(0);
+    expect(core, JSON.stringify({ core })).toBeGreaterThan(200);
+  }, 60000);
+
+  it('is not drawn while the light is behind the camera', async () => {
+    let m: Measure | null = null;
+    for (const azimuth of [0, 90, 180, -90]) {
+      const r = await at(fromPlanet(azimuth, 10));
+      if (r.sunBehind) {
+        m = r;
+        break;
+      }
+    }
+    expect(m).not.toBe(null);
+    expect(m!.radius, JSON.stringify(m)).toBe(null);
+    expect(m!.mark, JSON.stringify(m)).not.toBe(null);
+    expect(await warmOutside([[m!.mark![0], m!.mark![1], 10]]), JSON.stringify(m)).toBe(0);
+  }, 90000);
+
+  it('is not drawn while a nearer body covers the light', async () => {
+    let m: Measure | null = null;
+    for (const azimuth of [0, 90, 180, -90]) {
+      const r = await at(fromPlanet(azimuth, 0));
+      if (r.camera[0] > 10 + 1e-6) {
+        m = r;
+        break;
+      }
+    }
+    expect(m).not.toBe(null);
+    expect(m!.radius, JSON.stringify(m)).toBeGreaterThan(0);
+    expect(await warmOutside([]), JSON.stringify(m)).toBe(0);
+  }, 90000);
+
+  it('is not drawn on a light background', async () => {
+    const m = await at(near, true, '#ffffff');
+    const { data } = { data: await shot() };
+    const ringColor = await chrome.evaluate<number[]>(`(async () => {
+      const { data: d } = await pixels('${data}');
+      const i = Math.round(${m.sun[0]} + ${m.radius! * 1.5}), j = Math.round(${m.sun[1]});
+      return [...d.slice(4 * (j * ${W} + i), 4 * (j * ${W} + i) + 3)];
+    })()`);
+    expect(ringColor, JSON.stringify(m)).toEqual([255, 255, 255]);
+  }, 60000);
+
+  it('is drawn in a video export as on the page', async () => {
+    const m = await at(near);
+    const r = await chrome.evaluate<number | null>(`(async () => {
+      const v = document.querySelector('tycho-viewer');
+      const stop = new AbortController();
+      let frame = null;
+      await v.exportVideo({
+        size: { width: ${W}, height: ${H}, pixelRatio: 1 }, start: 0, signal: stop.signal,
+        onFrame: (f) => { frame = f; stop.abort(); },
+      }).catch((e) => { if (e.name !== 'AbortError') throw e; });
+      const d = frame.getContext('2d').getImageData(0, 0, frame.width, frame.height).data;
+      return ring(d, frame.width, frame.height, ${m.sun[0]}, ${m.sun[1]}, ${m.radius! * 1.5});
+    })()`);
+    expect(r, JSON.stringify(m)).toBeGreaterThan(80);
+  }, 60000);
+});

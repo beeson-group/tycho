@@ -216,7 +216,7 @@ A clock of one layer, by which the layer reads its own channel rather than the c
 
 ## Light
 
-The body of a scene from whose position the spheres are lit under a 3d camera, e.g. the Sun, so that a planet has a day side and a night side. It is drawn unlit.
+The body of a scene from whose position the spheres are lit under a 3d camera, e.g. the Sun, so that a planet has a day side and a night side. Under a 3d camera, its own sphere is drawn bright over its whole disc, with a glow around it.
 
 Avoid "sun" and "lamp" for the light of a scene.
 

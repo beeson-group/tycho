@@ -2506,9 +2506,9 @@ class Scene:
     """A TyCHO scene under construction.
 
     With ``light``, a body or its id, the spheres of the bodies with a ``radius`` are lit from the position of this body under a 3d
-    camera, e.g. from the Sun, so that a planet has a day side and a night side. The body is drawn unlit, and so are the spheres under
-    a 2d camera and all spheres without ``light``. The body is declared with :meth:`body` before the scene is written, and it cannot
-    be hidden by ``before`` or ``after``.
+    camera, e.g. from the Sun, so that a planet has a day side and a night side. The sphere of this body is drawn bright over its whole
+    disc with a glow around it. The spheres under a 2d camera and all spheres without ``light`` are drawn unlit. The body is declared
+    with :meth:`body` before the scene is written, and it cannot be hidden by ``before`` or ``after``.
     """
 
     def __init__(self, title: str | None = None, theme: Mapping[str, str] | None = None, light: str | Body | None = None) -> None:

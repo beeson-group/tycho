@@ -124,7 +124,8 @@ import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
 import { BodySphere, dotFade, holdMap, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
 import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
-import { StarsDraw } from './stars.js';
+import { StarsDraw, lightBackground } from './stars.js';
+import { LightGlow, lightGlowStrength, lightSeen, type DiscOnScreen } from './light-glow.js';
 import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
@@ -1984,8 +1985,10 @@ export class BodyDraw implements Draw {
   extent: number;
   covers = false;
   collided = false;
+  disc: DiscOnScreen | null = null;
+  readonly isLight: boolean;
+  opacity = 1;
   private axes: [Vec3, Vec3, Vec3] | null = null;
-  private opacity = 1;
   private readonly point: THREE.Points;
   private readonly trail: THREE.Line;
   private readonly sphere: BodySphere | null;
@@ -2081,6 +2084,7 @@ export class BodyDraw implements Draw {
     this.group.add(this.trail, this.point);
     this.radius = layer.true_size === true ? body?.radius : undefined;
     const light = ctx.scene.light;
+    this.isLight = light === layer.body;
     this.lightBody = this.radius === undefined || light === undefined || light === layer.body ? null : light;
     this.sphere = null;
     this.portrait = null;
@@ -2282,6 +2286,7 @@ export class BodyDraw implements Draw {
   place(camera: AnyCamera, spec: Camera, rect: Rect, stretch: THREE.Vector3): void {
     this.extent = this.size / 2;
     this.covers = false;
+    this.disc = null;
     const m = this.point.material as THREE.PointsMaterial;
     if (this.hasImage && this.at !== null) {
       const v = this.at.clone().project(camera);
@@ -2311,6 +2316,7 @@ export class BodyDraw implements Draw {
     const rx = px(right);
     const ry = px(up);
     const rs = c.z > -1 && c.z < 1 && rx > 0 && ry > 0 ? Math.sqrt(rx * ry) : 0;
+    if (rs > 0) this.disc = { x: (c.x * rect.w) / 2, y: (c.y * rect.h) / 2, radius: rs, depth: c.z };
     const fade = dotFade(this.size, rs);
     const outside = Math.abs((c.x * rect.w) / 2) - rs > rect.w / 2 || Math.abs((c.y * rect.h) / 2) - rs > rect.h / 2;
     if (fade === null || outside) {
@@ -2333,7 +2339,7 @@ export class BodyDraw implements Draw {
             .multiply(this.portrait!)
         : new THREE.Matrix4().makeBasis(new THREE.Vector3(...this.axes[0]), new THREE.Vector3(...this.axes[1]), new THREE.Vector3(...this.axes[2]));
     const toViewer = camera instanceof THREE.OrthographicCamera ? back : camera.position.clone().sub(center).normalize();
-    sphere.show(linear, this.at, stretch, toViewer, rs, this.opacity, spec.kind === '3d' && this.lit ? this.lightAt : null);
+    sphere.show(linear, this.at, stretch, toViewer, rs, this.opacity, spec.kind === '3d' && this.lit ? this.lightAt : null, spec.kind === '3d' && this.isLight);
     this.extent = Math.max(this.size / 2, rs);
     const cx = ((c.x + 1) / 2) * rect.w;
     const cy = ((1 - c.y) / 2) * rect.h;
@@ -3234,6 +3240,7 @@ export class PanelAreaRenderer implements ContextHolder {
   transitions: boolean;
   private refineTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly blit: { scene: THREE.Scene; camera: THREE.Camera; material: THREE.ShaderMaterial };
+  private readonly lightGlow = new LightGlow();
   private lightMark: LightMark | null = null;
   private readonly veil: { scene: THREE.Scene; material: THREE.ShaderMaterial };
   private underlay: THREE.WebGLRenderTarget | null = null;
@@ -4186,11 +4193,23 @@ export class PanelAreaRenderer implements ContextHolder {
     this.drawStatic(p);
     if (p.trueSize) gl.clearDepth();
     gl.render(p.scene, p.drawn);
+    this.paintLightGlow(p);
     p.lightMarkAt = null;
     if (p.light === null || p.error !== null) return;
     this.lightMark ??= new LightMark();
     p.lightMarkAt = this.lightMark.place(this.ctx, p.drawn, p.light, rect, lightMarkBand(p));
     if (p.lightMarkAt !== null) gl.render(this.lightMark.scene, p.drawn);
+  }
+
+  private paintLightGlow(p: PanelRender): void {
+    if (p.error !== null || p.cameraSpec.kind !== '3d' || lightBackground(this.ctx.theme)) return;
+    const bodies = [...p.draws.values()].filter((d): d is BodyDraw & { disc: DiscOnScreen } => d instanceof BodyDraw && d.disc !== null);
+    const emitter = bodies.find((d) => d.isLight);
+    if (emitter === undefined) return;
+    const light = emitter.disc;
+    const seen = emitter.opacity * Math.min(1, ...bodies.map((d) => lightSeen(light, d.disc)));
+    const fov = p.drawn instanceof THREE.PerspectiveCamera ? p.drawn.fov : PERSPECTIVE_FOV_DEGREES;
+    if (this.lightGlow.set(p.rect.w, p.rect.h, light, lightGlowStrength(light.radius, p.rect.h / 2, fov), seen)) this.gl!.render(this.lightGlow.scene, p.drawn);
   }
 
   private labelItems(p: PanelRender): (PanelLabel & { hidden: boolean })[] {
@@ -4475,6 +4494,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.dropRetired();
     if (this.refineTimer !== null) clearTimeout(this.refineTimer);
     this.blit.material.dispose();
+    this.lightGlow.dispose();
     this.lightMark?.dispose();
     this.ctx.disc.dispose();
     this.release();

@@ -180,7 +180,8 @@ Its north pole is on the +z axis, longitude 0 on the +x axis, and longitude 90 d
   The rings are drawn in this shadow at the brightness of the night side of the sphere.
   The rings are drawn dimmer when the viewer and the light are on opposite sides of their plane.
   A point of the day side of a lit sphere is in the shadow of the rings when the ray from the point toward the light crosses the rings, and its light is then reduced by the opacity of the rings at the crossing.
-  The sphere of the light itself, a sphere at the position of the light, a sphere under a `2d` camera, and every sphere of a scene without a `light` are lit from the viewer.
+  The sphere of the light itself is drawn bright over its whole disc under a `3d` camera.
+  A sphere at the position of the light, a sphere under a `2d` camera, and every sphere of a scene without a `light` are lit from the viewer.
 
 ## Inputs and references
 

@@ -871,8 +871,9 @@ export class ConvexStore implements AppStore {
     return this.m('projects:respondInvite', { tokenHash, projectId, action });
   }
 
-  revokeMember(tokenHash: string, projectId: string, targetUserId: string): Promise<{ revokedBy: string }> {
-    return this.m('projects:revokeMember', { tokenHash, projectId, targetUserId });
+  async revokeMember(tokenHash: string, projectId: string, targetUserId: string): Promise<{ revokedBy: string }> {
+    const { revokedBy } = await this.m<{ revokedBy: string }>('projects:revokeMember', { tokenHash, projectId, targetUserId });
+    return { revokedBy };
   }
 
   listMembers(tokenHash: string, projectId: string): Promise<MemberSummary[]> {
@@ -891,8 +892,9 @@ export class ConvexStore implements AppStore {
     return cleanAll(await this.q('admin:listAllProjects', { tokenHash }));
   }
 
-  setUserStatus(tokenHash: string, targetUserId: string, status: 'active' | 'disabled'): Promise<{ by: string }> {
-    return this.m('admin:setUserStatus', { tokenHash, targetUserId, status });
+  async setUserStatus(tokenHash: string, targetUserId: string, status: 'active' | 'disabled'): Promise<{ by: string }> {
+    const { by } = await this.m<{ by: string }>('admin:setUserStatus', { tokenHash, targetUserId, status });
+    return { by };
   }
 
   async reassignProjectOwner(tokenHash: string, projectId: string, newOwnerId: string): Promise<void> {
@@ -938,8 +940,9 @@ export class ConvexStore implements AppStore {
     return cleanAll<ExportJobRecord>(await this.q('exports:listForProject', { tokenHash, projectId }));
   }
 
-  getExportJob(tokenHash: string, projectId: string, jobId: string): Promise<ExportJobRecord | null> {
-    return this.q('exports:getForProject', { tokenHash, projectId, jobId });
+  async getExportJob(tokenHash: string, projectId: string, jobId: string): Promise<ExportJobRecord | null> {
+    const job = await this.q<unknown>('exports:getForProject', { tokenHash, projectId, jobId });
+    return job ? clean<ExportJobRecord>(job) : null;
   }
 
   async failStaleExports(error: string): Promise<number> {

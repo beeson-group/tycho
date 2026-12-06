@@ -1,7 +1,7 @@
 import type { DataStore } from '../container.js';
 import { fail } from '../errors.js';
 import { isParameterPanel, type Panel, type Scene, type State, type TrajectoriesLayer } from '../scene.js';
-import { clockRevolutions, progress } from './clock.js';
+import { progress } from './clock.js';
 import { Frames } from './frames.js';
 import {
   arrowLayer,
@@ -20,8 +20,7 @@ import {
 } from './layers.js';
 import { parameterPanel } from './parameters.js';
 import { cameraWindow, checkCameraKeyframes, planeAxes, timeAt, type CameraKeyframe } from './timeline.js';
-import { cameraName, checkState, displayFrame, referenceMember, layerVisible, oneSet, shownCamera, type PanelScope } from './resolve.js';
-import { INDEX_CHANNEL } from '../scene.js';
+import { cameraName, checkState, displayFrame, labelSet, layerVisible, oneSet, panelReference, shownCamera, type PanelScope } from './resolve.js';
 import { SetCache } from './sets.js';
 import type { CameraResult, EvaluateResult, LayerResult, PanelResult } from './types.js';
 
@@ -36,7 +35,6 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
   const sets = new SetCache(scene, data);
   const frames = new Frames(scene, sets);
   checkState(scene, state);
-  const revolutions = clockRevolutions(scene.clock);
   const channel = state.clock.channel;
   const q = progress(scene.clock.frame_count, frameIndex);
   const panels: EvaluateResult['panels'] = Object.create(null) as EvaluateResult['panels'];
@@ -49,16 +47,7 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
       continue;
     }
     const display = displayFrame(scope, declared);
-    const referenceId = oneSet(scope, declared.reference.sets);
-    const reference = referenceId === null ? null : { set: sets.get(referenceId), trajectory: 0 };
-    if (reference) {
-      reference.trajectory = referenceMember(scope, declared.reference.member, reference.set);
-      const missing = scene.clock.channels.filter((c) => c !== INDEX_CHANNEL && !reference.set.hasChannel(c));
-      if (missing.length > 0)
-        fail('clock-channel-carried', `the reference trajectory's trajectory set ${reference.set.id} lacks clock channels ${missing.join(', ')}`);
-      if (revolutions > 1 && !reference.set.periodic)
-        fail('revolutions', `the reference trajectory's trajectory set ${reference.set.id} is not periodic, and the clock has ${revolutions} revolutions`);
-    }
+    const reference = panelReference(scope, declared, sets);
     const env: LayerEnv = { scope, frames, clock: scene.clock, channel, q, display };
     const layers: LayerResult[] = [];
     for (const layer of declared.layers) {
@@ -78,8 +67,7 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
         const id = oneSet(scope, layer.sets);
         layers.push(pointsLayer(env, layer, id === null ? null : sets.get(id)));
       } else if (layer.kind === 'label') {
-        const at = layer.at as { sets?: unknown };
-        const id = at !== null && typeof at === 'object' && 'sets' in at ? oneSet(scope, at.sets as never) : null;
+        const id = labelSet(scope, layer);
         layers.push(labelLayer(env, layer, id === null ? null : sets.get(id), reference));
       } else if (layer.kind === 'morph') {
         layers.push(morphLayer(env, layer));

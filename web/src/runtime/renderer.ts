@@ -33,10 +33,11 @@ import type { Context, Frames, Track } from '../evaluate/frames.js';
 import {
   cameraName,
   displayFrame,
-  referenceMember,
+  labelSet,
   layerVisible,
   members as resolveMembers,
   oneSet,
+  panelReference,
   parameterMember,
   inputDef,
   inputValue,
@@ -581,13 +582,7 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
   const scope: PanelScope = { scene, state, panel };
   const display = displayFrame(scope, declared);
   const revolutions = clockRevolutions(scene.clock);
-  const referenceId = oneSet(scope, declared.reference.sets);
-  const reference = referenceId === null ? null : { set: geometry.sets.get(referenceId), trajectory: 0 };
-  if (reference) {
-    reference.trajectory = referenceMember(scope, declared.reference.member, reference.set);
-    if (revolutions > 1 && !reference.set.periodic)
-      fail('revolutions', `the reference trajectory's trajectory set ${reference.set.id} is not periodic, and the clock has ${revolutions} revolutions`);
-  }
+  const reference = panelReference(scope, declared, geometry.sets);
   const layers: LayerPlan[] = [];
   declared.layers.forEach((layer, index) => {
     if (!layerVisible(scope, layer)) return;
@@ -623,8 +618,7 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
       const members = set === null ? [] : resolveMembers(scope, layer.members, set);
       layers.push({ kind: 'points', index, layer, set, members, color: resolveColor(scope, layer.marker?.color) });
     } else if (layer.kind === 'label') {
-      const at = layer.at as { sets?: unknown };
-      const id = at !== null && typeof at === 'object' && 'sets' in at ? oneSet(scope, at.sets as never) : null;
+      const id = labelSet(scope, layer);
       layers.push({ kind: 'label', index, layer, set: id === null ? null : geometry.sets.get(id) });
     } else if (layer.kind === 'morph') {
       layers.push({ kind: 'morph', index, layer });

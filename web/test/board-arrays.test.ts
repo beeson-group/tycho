@@ -188,8 +188,9 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
     60000,
   );
 
-  it('keeps the sketches, the mode, and the sketch history of a board across the calls of loadArrays with which a set of every member grows', async () => {
-    const { view } = await open();
+  it('keeps the sketches, the mode, the options, and the sketch history of a board across the calls of loadArrays with which a set of every member grows', async () => {
+    const { at, view } = await open();
+    await chrome.evaluate(`viewer.setBoardMode('p1', 'sketch', { single: true, closingRule: false })`);
     const plain = `JSON.stringify(viewer.sketches.p1.map((s) => [s.id, s.closed, [...s.controlPoints]]))`;
     const kept = await chrome.evaluate<string>(plain);
     const drawn = await chrome.evaluate<number>(`viewer.sketchHistory('p1').at`);
@@ -219,6 +220,19 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
     expect(await chrome.evaluate(`(viewer.redoSketch('p1'), viewer.sketchHistory('p1'))`)).toEqual({ undo: 3, redo: 0, at: marked });
     for (const at of [history.at, drawn, 0]) expect(await chrome.evaluate(`(viewer.undoSketch('p1'), viewer.sketchHistory('p1').at)`)).toBe(at);
     expect(await chrome.evaluate<number>(`viewer.sketches.p1.length`)).toBe(0);
+    const scale = await chrome.evaluate<number>(`((p) => p.width / (p.x1 - p.x0))(viewer.panelView('p1'))`);
+    const radius = Math.min(60, 0.4 * scale);
+    for (const turn of [0, 1]) {
+      await mouse('mousePressed', [at[0] + radius, at[1]]);
+      for (let i = 1; i <= 40; i++) {
+        const th = turn + (i / 40) * 6.2;
+        await mouse('mouseMoved', [at[0] + radius * Math.cos(th - turn), at[1] + radius * Math.sin(th - turn) + 20 * turn]);
+        if (i % 8 === 0) await frames(1);
+      }
+      await mouse('mouseReleased', [at[0] + radius * Math.cos(6.2), at[1] + radius * Math.sin(6.2) + 20 * turn]);
+      await frames();
+    }
+    expect(await chrome.evaluate(`viewer.sketches.p1.map((s) => s.closed)`)).toEqual([false]);
   }, 60000);
 
   it.each([

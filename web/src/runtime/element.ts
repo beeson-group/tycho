@@ -19,7 +19,7 @@ import {
   type InputValue,
 } from '../scene.js';
 import { validate } from '../validate.js';
-import { Board, type BoardMode, type PanelView, type Sketch, type SketchDetail, type SketchHistory, type SketchOptions } from './board.js';
+import { Board, type BoardMode, type BoardOptions, type PanelView, type Sketch, type SketchDetail, type SketchHistory, type SketchOptions } from './board.js';
 import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
@@ -1554,19 +1554,19 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Sets the {@link BoardMode} of a board, i.e. a shown panel with a 2d camera. `panel` is a key of `state.panels`, here and in the other
-   * board methods.
+   * Sets the {@link BoardMode} of a board, i.e. a shown panel with a 2d camera, and those of its {@link BoardOptions} that are given.
+   * `panel` is a key of `state.panels`, here and in the other board methods.
    *
    * A board is kept across `load` when the new scene shows a panel under the same key, from the same declared panel, in the same plane. Any
    * other board is dropped, also when its panel is closed or switched to another declared panel or camera. Its stroke or pull under way is
-   * then cancelled, and its sketches are cleared, in the plane of the dropped board.
+   * then cancelled, and its sketches are cleared, in the plane of the dropped board. Its options and its sketch history are dropped with it.
    *
    * Boards are not drawn under `kiosk` or in a video.
    *
-   * @throws A RangeError for a panel that is not shown, for a 3d camera, and for an unknown mode.
+   * @throws A RangeError for a panel that is not shown, for a 3d camera, for an unknown mode, and for an option that is not true or false.
    */
-  setBoardMode(panel: string, mode: BoardMode): void {
-    this.board.setMode(panel, mode);
+  setBoardMode(panel: string, mode: BoardMode, options: BoardOptions = {}): void {
+    this.board.setMode(panel, mode, options);
     this.syncPencils();
     this.save();
   }
@@ -1586,6 +1586,29 @@ export class TychoViewerElement extends Base {
    */
   addSketch(panel: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
     return this.board.add(panel, points, options);
+  }
+
+  /**
+   * Fits the sketch `id` to `points` as `addSketch` does, and returns it with the event `tycho-sketch` of change `edit`. The sketch keeps its
+   * id and its place among the sketches of the panel, and the active sketch stays the same. A drag of a control point under way on the panel
+   * is cancelled first.
+   *
+   * @throws A RangeError for an unknown id, and whatever `addSketch` throws.
+   */
+  setSketch(panel: string, id: number, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
+    return this.board.set(panel, id, points, options);
+  }
+
+  /**
+   * Samples the sketch `id` along its curve, and returns x, y, and z of the samples in the display frame. `perSpan` samples are taken on each
+   * span of the spline, i.e. between two knots, and 16 by default. An open sketch of n control points gives (n - 3) * perSpan + 1 samples,
+   * from its first end to its last. A closed sketch gives n * perSpan samples once around, without its first sample again.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera, for an unknown id, and for a `perSpan` that is not a positive
+   * whole number.
+   */
+  sampleSketch(panel: string, id: number, perSpan?: number): Float64Array {
+    return this.board.sampleOf(panel, id, perSpan);
   }
 
   /**

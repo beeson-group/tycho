@@ -50,6 +50,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The icons `select`, `eye`, `eyeOff`, and `redo` are returned by `tycho.icon`, for the buttons of a page that start a selection, hide and show a part of the page, and bring an undone change back (#323).
 - A board has the mode `show`, in which its sketches are drawn without their control points and a press moves the camera (#323). The key `e` presses and releases the pencil of the panel under the pointer, or else of the first panel with a pencil. The viewer fires the event `tycho-board` when the mode of a board changes without a call of `setBoardMode`, i.e. after the pencil, the key `e`, a reload, a reset, and when the board is dropped.
 - Each board keeps a sketch history of 100 states (#323). A stroke and a drag of a control point each keep a state, and so does a call of `viewer.markSketchHistory`. `viewer.redoSketch` returns to the state that `viewer.undoSketch` left, and `viewer.sketchHistory` gives how many states are left each way and the name of the present state. Ctrl+Z, Cmd+Z, Ctrl+Shift+Z, Cmd+Shift+Z, and Ctrl+Y go back and return on the panel with a pressed pencil.
+- `viewer.setBoardMode` takes the options `single`, with which a board holds one sketch, and `closingRule`, without which every stroke is left open (#323). `viewer.setSketch` replaces the points of a sketch and keeps its id, and `viewer.sampleSketch` gives points along the curve of a sketch.
 
 ### Changed
 

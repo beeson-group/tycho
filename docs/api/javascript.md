@@ -200,6 +200,14 @@ viewer.clearSketches('p1');
 for (const s of kept) viewer.addSketch('p1', s.controlPoints, { controlPoints: true, closed: s.closed });
 ```
 
+A page reads the curve of a sketch with `sampleSketch`, which gives points along it, and replaces its points with `setSketch`, which keeps its id.
+The [options of a board](javascript-reference.md#boardoptions) are given with its mode, and are kept until they are given again.
+Below, the board holds one sketch, which is left open.
+
+```js
+viewer.setBoardMode('p1', 'sketch', { single: true, closingRule: false });
+```
+
 ### The pencil
 
 With the attribute `board`, the person at the page draws without a script.
@@ -225,21 +233,22 @@ viewer.addEventListener('tycho-sketch', () => (undo.disabled = viewer.sketchHist
 
 A stroke and a drag of a control point each keep a state.
 A change by a call of the page keeps a state only when the page calls `markSketchHistory` after it.
-Below, a button of the page replaces the sketches with the result of its function `corrected`, and the page files the result under the name of the new state.
+Below, a button of the page replaces the points of a sketch with the result of its function `corrected`, and the page files the result under the name of the new state.
 After `undoSketch` or `redoSketch`, the page finds its result again under `sketchHistory('p1').at`.
 
 ```js
 const results = new Map();
 document.querySelector('#correct').addEventListener('click', () => {
-  const result = corrected(viewer.sketches.p1);
-  viewer.clearSketches('p1');
-  viewer.addSketch('p1', result.points);
+  const [sketch] = viewer.sketches.p1;
+  const result = corrected(viewer.sampleSketch('p1', sketch.id));
+  viewer.setSketch('p1', sketch.id, result.points);
   results.set(viewer.markSketchHistory('p1'), result);
 });
 ```
 
-The history is kept across `load`, `loadArrays`, and `updateArrays` for as long as its board is kept.
-`reset()` empties it, and it is not stored over a reload.
+The history and the options of a board are kept across `load`, `loadArrays`, and `updateArrays` for as long as the board is kept.
+`reset()` empties the history and keeps the options.
+Neither is stored over a reload.
 
 ### Sketches over a reload
 

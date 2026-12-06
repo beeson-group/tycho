@@ -30,7 +30,18 @@ export { CATALOG, get, lookup, manifest, members, query } from './catalog.js';
 export type { CatalogBranch, CatalogEnd, CatalogOptions, CatalogSystem, Found, Manifest, Members, Query } from './catalog.js';
 export type * from './evaluate/types.js';
 export { TychoViewerElement, define } from './runtime/element.js';
-export type { BoardDetail, BoardMode, PanelView, PullDetail, Sketch, SketchDetail, SketchHistory, SketchJoin, SketchOptions } from './runtime/board.js';
+export type {
+  BoardDetail,
+  BoardMode,
+  BoardOptions,
+  PanelView,
+  PullDetail,
+  Sketch,
+  SketchDetail,
+  SketchHistory,
+  SketchJoin,
+  SketchOptions,
+} from './runtime/board.js';
 export type { InputDetail } from './runtime/state.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
 export type { ExportLimits, ExportOptions, ExportSize, ImageOptions, SizePreset } from './runtime/export.js';

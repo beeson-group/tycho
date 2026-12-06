@@ -28,6 +28,20 @@ export interface BoardDetail {
   mode: BoardMode;
 }
 
+/** The options of a board, given with `setBoardMode`. Each option is kept until it is given again, also across the modes of the board. */
+export interface BoardOptions {
+  /**
+   * True keeps one sketch on the board. A stroke that becomes a sketch, and `addSketch`, then replace the sketches of the board, as one
+   * state of the {@link SketchHistory} and with one event of change `add`. False by default.
+   */
+  single?: boolean;
+  /**
+   * False leaves every stroke open, without the closing rule of {@link SketchJoin} and without its ring. `addSketch` and `setSketch` then
+   * leave their points open as well, unless they are called with `closed: true`. True by default.
+   */
+  closingRule?: boolean;
+}
+
 /**
  * How the ends of a closed sketch were joined. On release, the closing rule decides whether a stroke of on-screen length L is closed.
  *
@@ -49,7 +63,7 @@ export interface SketchJoin {
   radius: number;
 }
 
-/** The options of `addSketch`. */
+/** The options of `addSketch` and `setSketch`. */
 export interface SketchOptions {
   /** True closes the sketch even when the closing rule does not join its ends, and false leaves it open. By default, the rule decides. */
   closed?: boolean;
@@ -105,7 +119,7 @@ export interface SketchDetail {
   /** The key of the panel in `state.panels`. */
   panel: string;
   /**
-   * `add` for a new sketch, `edit` for a dragged or closed one, `remove` for a stroke that does not become a sketch, `undo` and `redo` for
+   * `add` for a new sketch, `edit` for a dragged, closed, or replaced one, `remove` for a stroke that does not become a sketch, `undo` and `redo` for
    * a state of the {@link SketchHistory} that was brought back, and `clear` for `clearSketches`, `reset`, or a dropped board.
    */
   change: 'add' | 'edit' | 'remove' | 'clear' | 'undo' | 'redo';
@@ -217,6 +231,8 @@ interface PanelBoard {
   present: State;
   past: State[];
   future: State[];
+  single: boolean;
+  closingRule: boolean;
 }
 
 interface Held {
@@ -259,6 +275,7 @@ interface Pull extends Held {
 const CONTROL_POINT_REACH_PX = { mouse: 12, coarse: 22 } as const;
 const DRAG_SLACK_PX = 4;
 const SAMPLES_PER_SPAN_ON_CLOSE = 8;
+const SAMPLES_PER_SPAN = 16;
 const ACTIVE_SKETCH_PREFERENCE_PX = 2;
 const HISTORY_STATES = 100;
 
@@ -372,7 +389,18 @@ export class Board {
     let b = this.boards.get(pid);
     if (b === undefined) {
       const present = { at: 0, sketches: [], active: null };
-      b = { declared: this.host.shown(pid)!.declared, axes: this.axes(pid), mode: 'off', sketches: [], active: null, present, past: [], future: [] };
+      const options = { single: false, closingRule: true };
+      b = {
+        declared: this.host.shown(pid)!.declared,
+        axes: this.axes(pid),
+        mode: 'off',
+        sketches: [],
+        active: null,
+        present,
+        past: [],
+        future: [],
+        ...options,
+      };
       this.boards.set(pid, b);
     }
     return b;
@@ -399,10 +427,14 @@ export class Board {
     return this.host.inert() ? 'off' : (this.boards.get(pid)?.mode ?? 'off');
   }
 
-  setMode(pid: string, mode: BoardMode): void {
+  setMode(pid: string, mode: BoardMode, options: BoardOptions = {}): void {
     this.axes(pid);
     if (!MODES.includes(mode)) throw new RangeError(`a board mode is "off", "show", "sketch", or "pull", and not "${String(mode)}"`);
+    for (const key of OPTIONS) {
+      if (options[key] !== undefined && typeof options[key] !== 'boolean') throw new RangeError(`the option "${key}" of a board is true or false`);
+    }
     const b = this.board(pid);
+    for (const key of OPTIONS) b[key] = options[key] ?? b[key];
     if (b.mode === mode) return;
     this.batch(() => {
       if (this.gesture?.pid === pid) this.cancel();
@@ -425,8 +457,7 @@ export class Board {
     return out;
   }
 
-  add(pid: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
-    const axes = this.axes(pid);
+  private fitted(pid: string, axes: [number, number], points: ArrayLike<number>, options: SketchOptions, closingRule: boolean): Omit<Stored, 'id'> {
     const { closed, pixelsPerUnit: given, controlPoints: taken = false } = options;
     const scale = typeof given === 'number' ? [given, given] : given;
     if (!taken && scale !== undefined && !(Array.isArray(scale) && scale.length === 2 && scale.every((k) => Number.isFinite(k) && k > 0))) {
@@ -442,32 +473,63 @@ export class Board {
       pairs[2 * i] = points[3 * i + axes[0]]!;
       pairs[2 * i + 1] = points[3 * i + axes[1]]!;
     }
-    let s: Stored;
-    if (taken) {
-      s = { id: this.nextId++, closed: closed === true, join: closed === true ? { how: 'forced', gap: 0, radius: 0 } : null, ...EMPTY, points: pairs };
-    } else {
-      const p = scale === undefined ? this.scale(pid) : atScale(scale[0]!, scale[1]!);
-      const px = thin(pixels(p, pairs));
-      const rule = closed === false ? null : closure(px);
-      const join = rule !== null ? { how: rule.how, gap: rule.gap, radius: rule.radius } : closed === true ? { how: 'forced' as const, ...ends(px) } : null;
-      s = { id: this.nextId++, closed: join !== null, join, ...EMPTY };
-      refit(s, p, rule?.samples ?? px);
-      if (!Number.isFinite(s.error) || !s.points.every((v) => Number.isFinite(v))) {
-        throw new RangeError('the fit of a sketch at this scale does not give control points in finite numbers');
-      }
+    if (taken) return { closed: closed === true, join: closed === true ? { how: 'forced', gap: 0, radius: 0 } : null, ...EMPTY, points: pairs };
+    const p = scale === undefined ? this.scale(pid) : atScale(scale[0]!, scale[1]!);
+    const px = thin(pixels(p, pairs));
+    const rule = closed === false || (closed === undefined && !closingRule) ? null : closure(px);
+    const join = rule !== null ? { how: rule.how, gap: rule.gap, radius: rule.radius } : closed === true ? { how: 'forced' as const, ...ends(px) } : null;
+    const s = { id: 0, closed: join !== null, join, ...EMPTY };
+    refit(s, p, rule?.samples ?? px);
+    if (!Number.isFinite(s.error) || !s.points.every((v) => Number.isFinite(v))) {
+      throw new RangeError('the fit of a sketch at this scale does not give control points in finite numbers');
     }
+    return s;
+  }
+
+  private sketch(pid: string, id: number): { b: PanelBoard; index: number; s: Stored } {
+    const b = this.boards.get(pid);
+    const index = b?.sketches.findIndex((x) => x.id === id) ?? -1;
+    if (b === undefined || index < 0) throw new RangeError(`the panel "${pid}" does not have a sketch ${id}`);
+    return { b, index, s: b.sketches[index]! };
+  }
+
+  add(pid: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
+    const axes = this.axes(pid);
+    const s: Stored = { ...this.fitted(pid, axes, points, options, this.boards.get(pid)?.closingRule ?? true), id: this.nextId++ };
     const b = this.board(pid);
-    b.sketches.push(s);
-    b.active = s.id;
+    this.batch(() => {
+      if (b.single) this.cancelDrag(pid);
+      b.sketches = b.single ? [s] : [...b.sketches, s];
+      b.active = s.id;
+      this.sketchEvent(pid, 'add', false, s);
+    });
     this.host.invalidate();
-    this.sketchEvent(pid, 'add', false, s);
     return publish(axes, s);
+  }
+
+  set(pid: string, id: number, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
+    const axes = this.axes(pid);
+    const { b, index } = this.sketch(pid, id);
+    const s: Stored = { ...this.fitted(pid, axes, points, options, b.closingRule), id };
+    this.batch(() => {
+      this.cancelDrag(pid);
+      b.sketches[index] = s;
+      this.sketchEvent(pid, 'edit', false, s);
+    });
+    this.host.invalidate();
+    return publish(axes, s);
+  }
+
+  sampleOf(pid: string, id: number, perSpan = SAMPLES_PER_SPAN): Float64Array {
+    const axes = this.axes(pid);
+    const { s } = this.sketch(pid, id);
+    if (!Number.isInteger(perSpan) || perSpan < 1) throw new RangeError('the samples per span of a sketch are a positive whole number');
+    return lifted(axes, samplePoints(s.points, s.closed, perSpan));
   }
 
   close(pid: string, id: number): Sketch {
     const axes = this.axes(pid);
-    const s = this.boards.get(pid)?.sketches.find((x) => x.id === id);
-    if (s === undefined) throw new RangeError(`the panel "${pid}" does not have a sketch ${id}`);
+    const { s } = this.sketch(pid, id);
     if (s.closed) return publish(axes, s);
     const p = this.scale(pid);
     this.batch(() => {
@@ -703,11 +765,11 @@ export class Board {
     }
     const s = g.sketch;
     const px = pixels(p, g.samples);
-    const rule = closure(px);
+    const rule = g.board.closingRule ? closure(px) : null;
     s.closed = rule !== null;
     s.join = rule === null ? null : { how: rule.how, gap: rule.gap, radius: rule.radius };
     refit(s, p, rule?.samples ?? px);
-    g.board.sketches.push(s);
+    g.board.sketches = g.board.single ? [s] : [...g.board.sketches, s];
     g.board.active = s.id;
     this.keepState(g.board);
     this.sketchEvent(g.pid, 'add', false, s, g.board);
@@ -728,7 +790,7 @@ export class Board {
       const px = pixels(p, g.samples);
       refit(g.sketch, p, px, g.sketch.points.length / 2);
       g.sketch.stroke = g.samples;
-      g.ring = closure(subsample(px, LIVE_SAMPLES)) === null ? null : ends(px).radius;
+      g.ring = !g.board.closingRule || closure(subsample(px, LIVE_SAMPLES)) === null ? null : ends(px).radius;
       this.sketchEvent(g.pid, 'add', true, g.sketch, g.board);
     }
   }
@@ -870,6 +932,7 @@ export class Board {
 
 const EMPTY = { points: new Float64Array(0), stroke: new Float64Array(0), params: new Float64Array(0), error: 0 };
 const MODES: readonly unknown[] = ['off', 'show', 'sketch', 'pull'];
+const OPTIONS = ['single', 'closingRule'] as const;
 
 const copyOf = (s: Stored): Stored => ({ ...s, points: s.points.slice() });
 const stateOf = (b: PanelBoard, at: number): State => ({ at, sketches: b.sketches.map(copyOf), active: b.active });
@@ -882,14 +945,19 @@ function refit(s: Stored, p: Mapping, px: ArrayLike<number>, from?: number): voi
   s.error = fit.error;
 }
 
+function lifted(axes: [number, number], pairs: ArrayLike<number>): Float64Array {
+  const n = pairs.length / 2;
+  const out = new Float64Array(3 * n);
+  for (let i = 0; i < n; i++) {
+    out[3 * i + axes[0]] = pairs[2 * i]!;
+    out[3 * i + axes[1]] = pairs[2 * i + 1]!;
+  }
+  return out;
+}
+
 function publish(axes: [number, number], s: Stored): Sketch {
   const n = s.points.length / 2;
-  const controlPoints = new Float64Array(3 * n);
-  for (let i = 0; i < n; i++) {
-    controlPoints[3 * i + axes[0]] = s.points[2 * i]!;
-    controlPoints[3 * i + axes[1]] = s.points[2 * i + 1]!;
-  }
-  return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints, knots: n > DEGREE ? knots(n, s.closed) : new Float64Array(0) };
+  return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints: lifted(axes, s.points), knots: n > DEGREE ? knots(n, s.closed) : new Float64Array(0) };
 }
 
 function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, color: string, active: boolean, bare: boolean, theme: Theme, muted: string): void {

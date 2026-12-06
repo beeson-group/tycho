@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -70,8 +70,20 @@ describe('sweepProfiles', () => {
 });
 
 describe('guard', () => {
+  const idle = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+
+  it('keeps the profile of a running Chrome young, so that a sweep does not remove it', async () => {
+    const chrome = idle();
+    const profile = mkdtempSync(join(tmpdir(), 'guard-'));
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600_000);
+    utimesSync(profile, twoHoursAgo, twoHoursAgo);
+    guard(chrome, profile);
+    await expect.poll(() => Date.now() - statSync(profile).mtimeMs, { timeout: 5000 }).toBeLessThan(60_000);
+    chrome.kill();
+    await expect.poll(() => existsSync(profile), { timeout: 5000 }).toBe(false);
+  });
+
   it('ends Chrome and removes its profile when the process that launched it is killed', async () => {
-    const idle = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
     const owner = idle();
     const chrome = idle();
     const profile = mkdtempSync(join(tmpdir(), 'guard-'));

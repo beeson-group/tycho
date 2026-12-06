@@ -30,11 +30,15 @@ export function sweepProfiles(folder = tmpdir(), maxAge = 3600_000): void {
 
 const GUARDIAN = `
 const [owner, chrome, profile] = process.argv.slice(1).map((a, i) => (i < 2 ? Number(a) : a));
+const fs = require('node:fs');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const removeWhenGone = () => (alive(chrome) ? setTimeout(removeWhenGone, 50) : require('node:fs').rmSync(profile, { recursive: true, force: true, maxRetries: 10 }));
+const removeWhenGone = () => (alive(chrome) ? setTimeout(removeWhenGone, 50) : fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10 }));
 const watch = () => {
   if (!alive(chrome)) return removeWhenGone();
-  if (alive(owner)) return setTimeout(watch, 250);
+  if (alive(owner)) {
+    try { const now = new Date(); fs.utimesSync(profile, now, now); } catch {}
+    return setTimeout(watch, 250);
+  }
   process.kill(chrome, 'SIGKILL');
   removeWhenGone();
 };

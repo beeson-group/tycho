@@ -270,13 +270,15 @@ export function scaleOf(log, lo, hi) {
   log = Boolean(log) && lo > 0 && hi / lo >= 30;
   const [f, inverse] = log ? [Math.log10, (v) => 10 ** v] : [(v) => v, (v) => v];
   const [a, b] = [f(lo), f(hi)];
-  const width = b > a ? b - a : Math.abs(a) || 1;
+  const spans = b - a > 1e-12 * Math.max(1, Math.abs(a));
+  const width = spans ? b - a : Math.abs(a) || 1;
+  const start = spans ? a : (a + b) / 2 - width / 2;
   return {
     log,
     lo,
     hi,
-    to: (v) => (b > a ? (f(v) - a) / width : 0.5),
-    from: (t) => inverse(a + (b > a ? t : t - 0.5) * width),
+    to: (v) => (f(v) - start) / width,
+    from: (t) => inverse(start + t * width),
   };
 }
 
@@ -539,8 +541,12 @@ export class ParameterPanel {
 
   #list(parameters) {
     const ids = parameters.map((p) => p.id);
-    if (ids.length > 0 && !ids.includes(this.axes.x)) this.axes.x = ids[0];
-    if (ids.length > 0 && !ids.includes(this.axes.y)) this.axes.y = ids[Math.min(1, ids.length - 1)];
+    const fallback = { x: ids[0], y: ids[Math.min(1, ids.length - 1)] };
+    for (const key of ['x', 'y']) {
+      if (ids.length === 0 || ids.includes(this.axes[key])) continue;
+      this.axes[key] = fallback[key];
+      this.window[key] = [0, 1];
+    }
     const listed = JSON.stringify(parameters.map((p) => [p.id, p.name]));
     for (const key of ['x', 'y']) {
       const control = this.menus[key];

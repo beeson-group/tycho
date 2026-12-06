@@ -86,7 +86,7 @@ const set = async (control, value) => {
   control.dispatchEvent(new Event('change', { bubbles: true }));
   await frames();
 };
-Object.assign(globalThis, { COLORMAP, PARAMETERS, ParameterPanel, family, given, picked, panel, frames, places, moved, set, bifurcations });
+Object.assign(globalThis, { COLORMAP, PARAMETERS, ParameterPanel, family, given, picked, panel, frames, places, moved, set, bifurcations, scaleOf });
 </script>
 </body>
 </html>
@@ -250,14 +250,18 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           const out = [[other.axes.x, other.axes.y, other.menus.x.name, other.menus.y.id]];
           await set(other.menus.x, 'homotopy');
           await set(other.menus.y, 'mu');
+          other.window.x = [0.2, 0.4];
+          other.window.y = [0.1, 0.3];
           other.draw(given(20, { parameters: PARAMETERS.slice(0, 5) }));
           await frames();
           out.push([other.axes.x, other.axes.y, other.menus.x.value, other.menus.y.value]);
+          out.push([other.window.x, other.window.y].map(String));
           section.remove();
           return out;`);
         expect(seen).toEqual([
           ['jacobi', 'period', 'second-x', 'f-second-y'],
           ['jacobi', 'period', 'jacobi', 'period'],
+          ['0,1', '0,1'],
         ]);
       });
 
@@ -379,6 +383,26 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           await frames();
           return { hidden: document.querySelector('.tooltip').hidden, picked: picked.splice(0).length };`);
         expect(gone).toEqual({ hidden: true, picked: 0 });
+      });
+
+      it('places a parameter of one value at the middle of its axis, with its ticks spread along the axis', async () => {
+        const seen = await run<{ middle: number; spread: number[]; back: number[] }[]>(`
+          return [[3, 3], [0, 0], [2, 2 + 1e-15], [-7, -7]].map(([lo, hi]) => {
+            const scale = scaleOf(false, lo, hi);
+            const ends = [scale.from(0), scale.from(1)];
+            return {
+              middle: scale.to(lo),
+              spread: [scale.to(ends[0]), scale.to(ends[1])],
+              back: [0.1, 0.9].map((t) => scale.to(scale.from(t))),
+            };
+          });`);
+        for (const { middle, spread, back } of seen) {
+          expect(middle).toBeCloseTo(0.5, 6);
+          expect(spread[0]).toBeCloseTo(0, 6);
+          expect(spread[1]).toBeCloseTo(1, 6);
+          expect(back[0]).toBeCloseTo(0.1, 6);
+          expect(back[1]).toBeCloseTo(0.9, 6);
+        }
       });
 
       it('finds the marks of a family from its two stability indices with the rule that it exports', async () => {

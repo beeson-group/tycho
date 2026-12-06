@@ -462,6 +462,34 @@ for (const platform of PLATFORMS) {
   });
 }
 
+const LATE_SEEKS = (ms) => `(() => {
+  window.__lateSeeks = [];
+  const add = EventTarget.prototype.addEventListener;
+  const remove = EventTarget.prototype.removeEventListener;
+  const late = new WeakMap();
+  const slowed = (target, type, f) => target instanceof HTMLVideoElement && type === 'seeked' && typeof f === 'function';
+  const of = (f) => {
+    if (!late.has(f)) late.set(f, function (e) { setTimeout(() => { window.__lateSeeks.push(performance.now()); f.call(this, e); }, ${ms}); });
+    return late.get(f);
+  };
+  EventTarget.prototype.addEventListener = function (type, f, o) { return add.call(this, type, slowed(this, type, f) ? of(f) : f, o); };
+  EventTarget.prototype.removeEventListener = function (type, f, o) { return remove.call(this, type, slowed(this, type, f) ? of(f) : f, o); };
+  return true;
+})()`;
+
+test('other: a poster is captured from the Poster Frame slider when each seek of the video ends 20 s late', async (t) => {
+  const page = await load(t, 'other', { n: VIDEO });
+  await selectVideo(page);
+  await page.evaluate(LATE_SEEKS(20000));
+  const before = await render(page);
+  const r = await rectOf(page, `${PANEL} input[name=poster-frame]`);
+  await click(page, { x: r.left + r.width * 0.6, y: r.top + r.height / 2 });
+  await captured(page, `window.BeesonEditor.render() !== ${js(before)}`);
+  assert.ok(await page.evaluate('window.__lateSeeks.length > 0'), 'no seek of the capture is delayed');
+  assert.match(await render(page), /poster="media\/clip-light\.png"/);
+  assert.deepEqual(page.errors, []);
+});
+
 const OVER = `((el) => {
   const slide = document.querySelector('.reveal:not(.beeson-peek) .slides > section.present');
   const box = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
@@ -558,7 +586,7 @@ const playAt = (page) => page.evaluate(`(() => { const r = document.querySelecto
 
 const playedOn = (plays, from, click, duration) => plays.find((p) => !p.paused && (p.time > from + 0.5 || (p.time < from - 0.1 && from + (p.at - click?.at) / 1000 >= duration)));
 
-async function playInPlace(t, platform, { late = 0, hold = 0, seek = false } = {}) {
+async function playInPlace(t, platform) {
   const page = await load(t, platform, { n: VIDEO, query: 'edit' });
   await selectVideo(page);
   const r = await rectOf(page, `${PANEL} input[name=poster-frame]`);
@@ -572,13 +600,10 @@ async function playInPlace(t, platform, { late = 0, hold = 0, seek = false } = {
   assert.ok(s.before, 'the Play button is not beside the slider');
 
   await page.evaluate(RECORD);
-  if (seek) await page.evaluate(`(() => { const v = window.__recorded; const jump = () => { if (v.paused) return; v.removeEventListener('timeupdate', jump); v.currentTime = ${from + 2}; v.dispatchEvent(new Event('playing')); }; v.addEventListener('timeupdate', jump); return true; })()`);
   await click(page, await playAt(page));
-  if (hold) await page.evaluate(`(() => { const t = performance.now(); while (performance.now() - t < ${hold}); return true; })()`);
   const later = `(${playedOn})(window.__plays, ${from}, window.__click, window.__recorded.duration)`;
   await page.waitFor(`!!${later}`, 60000).catch(async (error) => { throw new Error(`${error.message}: ${await page.evaluate(RECORDED)}`); });
   await page.waitFor(`document.querySelector('${PANEL} button.ed-play')?.getAttribute('aria-label') === 'Pause'`);
-  await sleep(late);
   const started = await page.evaluate('window.__click');
   assert.ok(started && !started.paused && Math.abs(started.time - from) < 0.1, `Play starts the video at ${JSON.stringify(started)} and not at the frame ${from} of the slider`);
   const { first, duration } = await page.evaluate('({ first: window.__plays.find((p) => !p.paused), duration: window.BeesonEditor.selection()[0].duration })');

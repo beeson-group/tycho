@@ -263,6 +263,8 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   const held: string[] = [];
   const refused = new Map<string, number>();
   const slow = new Map<string, number>();
+  const swapped = new Map<string, string>();
+  const stalled = new Set<string>();
   const reports: { said: string; places: string[] }[] = [];
 
   const release = async () => {
@@ -368,16 +370,16 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       const base = join(scratch, build);
       let file = join(base, ...rest);
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-      const left = refused.get(rest.at(-1)!) ?? 0;
-      refused.set(rest.at(-1)!, left - 1);
+      const name = rest.at(-1)!;
+      const left = refused.get(name) ?? 0;
+      refused.set(name, left - 1);
       if (!file.startsWith(base) || !existsSync(file) || left > 0) return void res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
-      setTimeout(
-        () =>
-          res
-            .writeHead(200, { 'content-type': { ...types, '.webp': 'image/webp', '.png': 'image/png' }[extname(file)] ?? 'application/octet-stream' })
-            .end(readFileSync(file)),
-        slow.get(rest.at(-1)!) ?? 0,
-      );
+      const other = swapped.get(name);
+      swapped.delete(name);
+      const bytes = readFileSync(other === undefined ? file : join(base, ...rest.slice(0, -1), other));
+      res.writeHead(200, { 'content-type': { ...types, '.webp': 'image/webp', '.png': 'image/png' }[extname(file)] ?? 'application/octet-stream' });
+      if (stalled.delete(name)) return void res.write(bytes.subarray(0, 4));
+      setTimeout(() => res.end(bytes), slow.get(name) ?? 0);
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
@@ -595,6 +597,8 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
           }
           look();
           if (!said.includes(${JSON.stringify(wanted)})) throw new Error('the viewer said ' + JSON.stringify(said));
+          for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+          look();
           const line = [...solar.shadowRoot.querySelectorAll('.perror')].map((e) => e.textContent);
           return { said, moved: [...moved], shown: solar.dataset.shown, status: solar.getAttribute('status'), line };`);
       slow.set('uranus.tyd', 2000);
@@ -656,6 +660,60 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     expect(await run<(string | null)[]>(`return [solar.getAttribute('status'), solar.dataset.shown];`)).toEqual([null, '']);
     expect(await run<string[]>('return window.__errors;')).toEqual([]);
   }, 60_000);
+
+  it('asks again for the first files of the solar system, and for the file of a view, when the viewer refuses their arrays, and says so', async () => {
+    await emulate(1440, 900, false);
+    swapped.set('home.tyd', 'uranus.tyd');
+    await open('public/solar-system/');
+    const said = await run<string>(`
+      const viewer = document.querySelector('tycho-viewer[data-arrays]');
+      const t0 = Date.now();
+      while (viewer.getAttribute('status') === null) {
+        if (Date.now() - t0 > 10000) throw new Error('the viewer said nothing');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return viewer.shadowRoot.querySelector('.status').textContent;`);
+    expect(said).toBe('The solar system did not load. It is asked for again.');
+    await solarSystemReady();
+    const view = await run<{ said: string[]; shown: string; status: string | null }>(`
+      const update = solar.updateArrays.bind(solar);
+      let refusals = 1;
+      solar.updateArrays = (arrays) => (refusals-- > 0 ? Promise.reject(new Error('the viewer refuses these arrays')) : update(arrays));
+      const said = [];
+      [...solar.shadowRoot.querySelectorAll('.views:not(.off) button')][1].click();
+      const t0 = Date.now();
+      while (!solar.dataset.shown.split(' ').includes('uranus.tyd')) {
+        if (Date.now() - t0 > 20000) throw new Error('the arrays of the view did not arrive, and the viewer said ' + said.join(', then '));
+        const status = solar.getAttribute('status');
+        if (status !== null && said.at(-1) !== status) said.push(status);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return { said, shown: solar.dataset.shown, status: solar.getAttribute('status') };`);
+    expect(view).toEqual({ said: ['Uranus did not load. It is asked for again.'], shown: 'uranus.tyd', status: null });
+    expect(await run<string[]>('return window.__errors;')).toEqual([]);
+  }, 60_000);
+
+  it('asks again for the file of a view when its download has stalled for 20 s, and says that the view is loading and then that it did not load', async () => {
+    await emulate(1440, 900, false);
+    await open('public/solar-system/');
+    await solarSystemReady();
+    stalled.add('uranus.tyd');
+    const view = await run<{ said: string[]; took: number; status: string | null }>(`
+      const said = [];
+      [...solar.shadowRoot.querySelectorAll('.views:not(.off) button')][1].click();
+      const t0 = Date.now();
+      while (!solar.dataset.shown.split(' ').includes('uranus.tyd')) {
+        if (Date.now() - t0 > 40000) throw new Error('the arrays of the view did not arrive, and the viewer said ' + said.join(', then '));
+        const status = solar.getAttribute('status');
+        if (status !== null && said.at(-1) !== status) said.push(status);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      return { said, took: Date.now() - t0, status: solar.getAttribute('status') };`);
+    expect(view.said).toEqual(['Uranus is loading…', 'Uranus did not load. It is asked for again.']);
+    expect(view.took).toBeGreaterThan(20000);
+    expect(view.status).toBeNull();
+    expect(await run<string[]>('return window.__errors;')).toEqual([]);
+  }, 90_000);
 
   it('fetches the file of a view that is shown in a second panel of the solar system page', async () => {
     await emulate(1440, 900, false);

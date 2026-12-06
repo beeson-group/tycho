@@ -455,7 +455,7 @@ A view whose arrays are all in `home.tyd` has no file.
 [`solar-system/arrays.js`](solar-system/arrays.js) reads the folder of these files from `data-arrays` of the viewer.
 It shows the scene with `loadArrays` over the arrays of `home.tyd`.
 When a view is first shown in a panel, it fetches the file of the view and passes its arrays to `updateArrays`, and it writes the names of the files that the viewer holds into `data-shown`.
-A file that is not read, e.g. one that is answered with 404, is asked for again after 1 s, and then after twice as long each time, up to 30 s.
+A file that is not read, e.g. one that is answered with 404, one whose arrays the viewer refuses, or one of which no byte has arrived for 20 s, is asked for again after 1 s, and then after twice as long each time, up to 30 s.
 It writes into the attribute `status` of the viewer that a view is loading, once its file has taken 1 s, and that a view did not load.
 
 On the landing page, the same scene is shown below the tiles as a preview, in a viewer with `kiosk="views camera"`.

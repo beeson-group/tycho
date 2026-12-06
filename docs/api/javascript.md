@@ -84,7 +84,8 @@ The buttons of the inner views fade in and out over the flight.
 The clock keeps playing or stays paused, and its speed changes gradually from the speed of one panel to the speed of the other.
 Under `prefers-reduced-motion: reduce`, neither `autoplay` nor `kiosk` starts the clock.
 Under `prefers-reduced-motion: reduce`, a press of a button of a views control shows the view at once.
-In a views control with view toggles, a press of a button flips the toggle of its view, and a second press within 400 ms flips it back and shows the view.
+In a views control with view toggles, a hold of a button for 450 ms flips the toggle of its view, and a ring in the color of its body fills around the button while it is held.
+A press with Shift and a press of the secondary button of the mouse flip the toggle at once.
 The keys of a focused button of such a control are Space, which flips the toggle, and Enter, which shows the view.
 The clock runs only while the element is in the viewport and the page is visible.
 The keys used by the viewer do not reach the page, so that a deck does not also navigate.

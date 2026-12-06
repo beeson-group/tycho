@@ -3386,10 +3386,9 @@ class Scene:
         A view may also be given as a mapping with the keys ``panel``, ``body``, ``toggle``, and ``views``, e.g.
         ``{"panel": "saturn", "body": saturn, "toggle": show_saturn, "views": [{"panel": "titan", "body": titan, "toggle": show_titan}]}``.
         The ``toggle`` is a toggle input with the scope shared, and either every view and inner view names a toggle or none does.
-        In a control with toggles, a press of a button flips its toggle, e.g. one that is the ``visible`` of the body and its trail,
-        and a double press shows its view and leaves the toggle as it was. The toggle does not need a control of its own. A press
-        does not flip a toggle that no layer of the shown panel reads, e.g. the one of the body of the shown view, and its button is
-        then marked as on.
+        In a control with toggles, a press of a button shows its view, and a hold of the button flips its toggle, e.g. one that is
+        the ``visible`` of the body and its trail. The toggle does not need a control of its own. A hold does not flip a toggle that
+        no layer of the shown panel reads, e.g. the one of the body of the shown view, and its button is then marked as on.
 
         A view of a control with toggles may also name ``off``, a list of toggles of the control, e.g. ``{"panel": "mars", "body":
         mars, "toggle": show_mars, "off": [show_venus, show_earth]}``. When a view names ``off``, the control keeps the values of its

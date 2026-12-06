@@ -2623,7 +2623,7 @@ export interface View {
    */
   body: Id;
   /**
-   * A press of the button flips the toggle input with this id, which has the scope shared, and a double press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
+   * A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
    */
   toggle?: Id;
   /**
@@ -2653,7 +2653,7 @@ export interface InnerView {
    */
   body: Id;
   /**
-   * A press of the button flips the toggle input with this id, which has the scope shared, and a double press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
+   * A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
    */
   toggle?: Id;
   /**

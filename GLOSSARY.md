@@ -460,7 +460,7 @@ Avoid "view" for a panel or for an array of the data container.
 
 ## Views control
 
-A control with one round button per view, each drawn as the image of a body, e.g. the Sun for the whole solar system and Mars for a panel about Mars. A press of a button shows the declared panel of its view in the first shown panel. A view may have inner views. In a views control with view toggles, a press flips the toggle of the view, e.g. whether its body is drawn, and two presses in quick succession show the view.
+A control with one round button per view, each drawn as the image of a body, e.g. the Sun for the whole solar system and Mars for a panel about Mars. A press of a button shows the declared panel of its view in the first shown panel. A view may have inner views. In a views control with view toggles, a hold of a button flips the toggle of its view, e.g. whether its body is drawn.
 
 ## Viewer
 

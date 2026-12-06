@@ -321,10 +321,13 @@ A parameter, an attribute, or a channel of a readout is read from the reference 
   The buttons of the inner views of the shown view are shown, and so are those of the view that the shown inner view belongs to.
   When the `panel` of an inner view is the declared panel of the first shown panel, its button is marked as pressed and the button of its view is marked as the view that it belongs to.
   A view or an inner view may name a `toggle`, the id of a declared toggle input with the scope `shared`, and either every view and inner view of the control names a toggle or none does.
-  In a control with toggles, a press of a button flips its toggle, and two presses in quick succession show its view and leave its toggle as it was before the first press.
+  In a control with toggles, a press of a button shows its view and does not flip its toggle.
+  In a control with toggles, a hold of a button for 450 ms flips its toggle, and a hold released earlier is a press.
+  A press with Shift and a press of the secondary button of the mouse flip the toggle at once.
+  On the keyboard, Enter shows the view of the focused button, and Space flips its toggle.
   In a control with toggles, a toggle is read in a declared panel when a layer or an item of the panel names it as `{"input": id}`.
   In a control with toggles, the button of a view whose toggle is read in the declared panel of the first shown panel is marked by the value of its toggle, and every other button is marked as on.
-  In a control with toggles, a press of a button whose toggle is not read in the declared panel of the first shown panel does not flip its toggle, and two presses in quick succession still show its view.
+  In a control with toggles, a hold, a press with Shift, a secondary press, and Space do not flip a toggle that is not read in the declared panel of the first shown panel.
   In a control with toggles, the button of the view whose `panel` is the declared panel of the first shown panel is marked as the shown view.
   In a control with toggles, a view or an inner view may name `off`, a list of distinct ids of toggles that views or inner views of the control name.
   When a view or an inner view of the control names `off`, the control keeps the values of its toggles per view, and its toggles hold the values of the shown view.

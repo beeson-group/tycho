@@ -4,17 +4,29 @@ import type { PanelAreaRenderer, PanelPlane } from './renderer.js';
 import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, LIVE_SAMPLES, samplePoints, SPACING, subsample, thin } from './sketch.js';
 
 /**
- * What a press on a board, i.e. a shown panel with a 2d camera, does. In `off`, the mode of every panel at first, it moves the camera. In
- * `sketch`, it draws a {@link Sketch} or drags a control point. In `pull`, it draws a pull ({@link PullDetail}).
+ * What a press on a board, i.e. a shown panel with a 2d camera, does, and whether its sketches are drawn. In `off`, the mode of every
+ * panel at first, and in `show`, a press moves the camera. In `sketch`, it draws a {@link Sketch} or drags a control point. In `pull`, it
+ * draws a pull ({@link PullDetail}).
  *
- * On a board, the left button and one finger draw, and the wheel, the other buttons, and two fingers move the camera. A second finger, the
- * removal of the viewer, and an error shown in place of the panels cancel a stroke or a pull under way.
+ * In `sketch` and `pull`, the left button and one finger draw, and the wheel, the other buttons, and two fingers move the camera. A second
+ * finger, the removal of the viewer, and an error shown in place of the panels cancel a stroke or a pull under way.
  *
- * Sketches are drawn, with their control polygons, only in `sketch`. There, a press within 12 px of a control point with a mouse, or 22 px
- * with a finger or a pen, drags it, and any other press starts a stroke. The sketch pressed or drawn last is the active sketch, drawn
- * stronger.
+ * Sketches are drawn in `show` and in `sketch`, and are kept but hidden in `off` and `pull`. In `show`, only their curves are drawn. In
+ * `sketch`, they are drawn with their control polygons, a press within 12 px of a control point with a mouse, or 22 px with a finger or a
+ * pen, drags it, and any other press starts a stroke. The sketch pressed or drawn last is the active sketch, drawn stronger.
  */
-export type BoardMode = 'off' | 'sketch' | 'pull';
+export type BoardMode = 'off' | 'show' | 'sketch' | 'pull';
+
+/**
+ * The detail of the event `tycho-board`, fired when the mode of a board changes without a call of `setBoardMode`. The mode is changed by
+ * the pencil and the key E, by a stored board after a reload, by `reset`, and when the board is dropped.
+ */
+export interface BoardDetail {
+  /** The key of the panel in `state.panels`. */
+  panel: string;
+  /** The mode of the board after the change, which is `off` for a dropped board. */
+  mode: BoardMode;
+}
 
 /**
  * How the ends of a closed sketch were joined. On release, the closing rule decides whether a stroke of on-screen length L is closed.
@@ -152,7 +164,7 @@ export interface BoardHost {
   shown(pid: string): { declared: string; axes: [number, number] | null } | null;
   inert(): boolean;
   invalidate(): void;
-  emit(type: 'tycho-sketch' | 'tycho-pull', detail: SketchDetail | PullDetail): void;
+  emit(type: 'tycho-sketch' | 'tycho-pull' | 'tycho-board', detail: SketchDetail | PullDetail | BoardDetail): void;
 }
 
 interface Stored {
@@ -291,6 +303,7 @@ export class Board {
         this.bodies.get(pid)?.classList.remove('board');
         if (this.gesture?.pid === pid) this.cancel();
         if (b.sketches.length > 0) this.sketchEvent(pid, 'clear', false, null, b);
+        if (b.mode !== 'off') this.send('tycho-board', { panel: pid, mode: 'off' });
       }
     });
   }
@@ -306,7 +319,7 @@ export class Board {
     }
   }
 
-  private send(type: 'tycho-sketch' | 'tycho-pull', detail: SketchDetail | PullDetail): void {
+  private send(type: 'tycho-sketch' | 'tycho-pull' | 'tycho-board', detail: SketchDetail | PullDetail | BoardDetail): void {
     if (this.waiting === null) this.host.emit(type, detail);
     else this.waiting.push(() => this.host.emit(type, detail));
   }
@@ -339,7 +352,7 @@ export class Board {
   }
 
   private apply(pid: string, b: PanelBoard): void {
-    const on = b.mode !== 'off' && !this.host.inert();
+    const on = (b.mode === 'sketch' || b.mode === 'pull') && !this.host.inert();
     this.host.renderer()?.setBoard(pid, on);
     this.bodies.get(pid)?.classList.toggle('board', on);
   }
@@ -350,7 +363,7 @@ export class Board {
 
   setMode(pid: string, mode: BoardMode): void {
     this.axes(pid);
-    if (mode !== 'off' && mode !== 'sketch' && mode !== 'pull') throw new RangeError(`a board mode is "off", "sketch", or "pull", and not "${String(mode)}"`);
+    if (!MODES.includes(mode)) throw new RangeError(`a board mode is "off", "show", "sketch", or "pull", and not "${String(mode)}"`);
     const b = this.board(pid);
     if (b.mode === mode) return;
     this.batch(() => {
@@ -359,6 +372,10 @@ export class Board {
       this.apply(pid, b);
     });
     this.host.invalidate();
+  }
+
+  tell(pid: string): void {
+    this.send('tycho-board', { panel: pid, mode: this.mode(pid) });
   }
 
   get sketches(): Record<string, Sketch[]> {
@@ -489,7 +506,7 @@ export class Board {
     const body = (ev.target as Element | null)?.closest?.('.pbody') ?? null;
     const pid = (body?.parentElement as HTMLElement | null | undefined)?.dataset.id;
     const b = pid === undefined ? undefined : this.boards.get(pid);
-    if (pid === undefined || b === undefined || b.mode === 'off') return;
+    if (pid === undefined || b === undefined || b.mode === 'off' || b.mode === 'show') return;
     const p = this.host.renderer()?.plane(pid) ?? null;
     if (p === null) return;
     const [x, y] = this.where(ev);
@@ -721,11 +738,12 @@ export class Board {
       g.clip();
       g.lineJoin = 'round';
       g.lineCap = 'round';
-      if (b.mode === 'sketch') {
+      if (b.mode === 'sketch' || b.mode === 'show') {
         const drawn = gesture?.kind === 'stroke' ? gesture : null;
         const active = drawn === null ? b.active : drawn.sketch.id;
-        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, mixHex(color, theme.background, 0.3), false, theme, muted);
-        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, color, true, theme, muted);
+        const bare = b.mode === 'show';
+        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, mixHex(color, theme.background, 0.3), false, bare, theme, muted);
+        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, color, true, bare, theme, muted);
         if (drawn !== null && drawn.ring !== null) {
           const [x, y] = pixels(p, drawn.samples.slice(0, 2));
           g.beginPath();
@@ -764,6 +782,7 @@ export class Board {
 }
 
 const EMPTY = { points: new Float64Array(0), stroke: new Float64Array(0), params: new Float64Array(0), error: 0 };
+const MODES: readonly unknown[] = ['off', 'show', 'sketch', 'pull'];
 
 function refit(s: Stored, p: Mapping, px: ArrayLike<number>, from?: number): void {
   const fit = fitStroke(px, s.closed, from);
@@ -783,20 +802,22 @@ function publish(axes: [number, number], s: Stored): Sketch {
   return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints, knots: n > DEGREE ? knots(n, s.closed) : new Float64Array(0) };
 }
 
-function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, color: string, active: boolean, theme: Theme, muted: string): void {
+function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, color: string, active: boolean, bare: boolean, theme: Theme, muted: string): void {
   const px = pixels(p, s.points);
   if (px.length < 2 * (DEGREE + 1)) return;
   const b = beziers(px, s.closed);
   const width = active ? 2.75 : 2;
-  g.beginPath();
-  g.moveTo(px[0]!, px[1]!);
-  for (let i = 2; i < px.length; i += 2) g.lineTo(px[i]!, px[i + 1]!);
-  if (s.closed) g.closePath();
-  g.setLineDash([3, 4]);
-  g.strokeStyle = muted;
-  g.lineWidth = 1;
-  g.stroke();
-  g.setLineDash([]);
+  if (!bare) {
+    g.beginPath();
+    g.moveTo(px[0]!, px[1]!);
+    for (let i = 2; i < px.length; i += 2) g.lineTo(px[i]!, px[i + 1]!);
+    if (s.closed) g.closePath();
+    g.setLineDash([3, 4]);
+    g.strokeStyle = muted;
+    g.lineWidth = 1;
+    g.stroke();
+    g.setLineDash([]);
+  }
   g.beginPath();
   g.moveTo(b[0]!, b[1]!);
   for (let i = 2; i < b.length; i += 6) g.bezierCurveTo(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!, b[i + 5]!);
@@ -807,6 +828,7 @@ function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, colo
   g.strokeStyle = color;
   g.lineWidth = width;
   g.stroke();
+  if (bare) return;
   for (let i = 0; i < px.length; i += 2) {
     g.beginPath();
     g.arc(px[i]!, px[i + 1]!, active ? 5.5 : 4, 0, 2 * Math.PI);

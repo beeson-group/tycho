@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
-import { Board, type PanelView, type PullDetail, type Sketch, type SketchDetail } from '../src/runtime/board';
+import { Board, type BoardDetail, type PanelView, type PullDetail, type Sketch, type SketchDetail } from '../src/runtime/board';
 import { mixHex, PALETTES } from '../src/runtime/colors';
 import type { PanelAreaRenderer, PanelPlane } from '../src/runtime/renderer';
 import { closure, ends, LIVE_SAMPLES, subsample } from '../src/runtime/sketch';
@@ -58,7 +58,7 @@ describe('the calls of the board', () => {
   type Shown = Record<string, { declared: string; axes: [number, number] | null }>;
 
   function fake(shown: Shown, at: () => PanelPlane | null = () => plane) {
-    const events: (SketchDetail | PullDetail)[] = [];
+    const events: (SketchDetail | PullDetail | BoardDetail)[] = [];
     const drawn = new Map<string, boolean>();
     const renderer = {
       plane: (pid: string) => (shown[pid]?.axes ? at() : null),
@@ -91,7 +91,7 @@ describe('the calls of the board', () => {
     }
     expect(() => board.view('nope')).toThrow(RangeError);
     expect(board.view('solid')).toBeNull();
-    expect(() => board.setMode('flat', 'draw' as 'sketch')).toThrow(/"off", "sketch", or "pull"/);
+    expect(() => board.setMode('flat', 'draw' as 'sketch')).toThrow(/"off", "show", "sketch", or "pull"/);
     expect(() => board.close('flat', 7)).toThrow(/does not have a sketch 7/);
     expect(() => board.add('flat', [0, 0, 0, 1, 1])).toThrow(RangeError);
     expect(() => board.add('flat', [0, 0, 0])).toThrow(RangeError);
@@ -319,6 +319,25 @@ describe('the calls of the board', () => {
     expect(events).toHaveLength(5);
   });
 
+  it('leave the left button to the camera in the mode show, as in the mode off, and do not send an event for a mode that they set', () => {
+    const { board, events, drawn } = fake(panels());
+    for (const [mode, taken] of [
+      ['show', false],
+      ['sketch', true],
+      ['show', false],
+      ['pull', true],
+      ['off', false],
+    ] as const) {
+      board.setMode('flat', mode);
+      expect(board.mode('flat'), mode).toBe(mode);
+      expect(drawn.get('flat'), mode).toBe(taken);
+    }
+    expect(events).toEqual([]);
+    board.setMode('flat', 'show');
+    board.tell('flat');
+    expect(events).toEqual([{ panel: 'flat', mode: 'show' }]);
+  });
+
   it('keep the sketches of a panel while its key shows the same declared panel with a 2d camera of the same plane', () => {
     const shown = panels();
     const { board, events, drawn } = fake(shown);
@@ -342,7 +361,7 @@ describe('the calls of the board', () => {
     board.keep();
     expect(board.mode('flat')).toBe('off');
     expect(drawn.get('flat')).toBe(false);
-    expect(events).toHaveLength(2);
+    expect(events.slice(2)).toEqual([{ panel: 'flat', mode: 'off' }]);
     board.add('flat', circle(0.5, 3));
     events.length = 0;
     shown.flat = { declared: 'v', axes: [0, 2] };
@@ -376,6 +395,8 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
 </style><script>
 window.early = [];
 document.addEventListener('tycho-sketch', (e) => early.push({ panel: e.detail.panel, change: e.detail.change, live: e.detail.live, join: e.detail.join, error: e.detail.error }));
+window.boards = [];
+document.addEventListener('tycho-board', (e) => boards.push({ ...e.detail }));
 window.errors = [];
 addEventListener('error', (e) => errors.push(String(e.message)));
 addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
@@ -505,6 +526,20 @@ ${head}</script><script src="tycho.js"></script></head><body>
     call(`((c, a) => [...c.getContext('2d').getImageData(Math.round((${x} - a.left) * c.width / a.width), Math.round((${y} - a.top) * c.height / a.height), 1, 1).data])
       (v.shadowRoot.querySelector('canvas.paint'), v.shadowRoot.querySelector('.panel-area').getBoundingClientRect())`);
   const ORANGE = [240, 160, 80, 255];
+  const marks = (p: PanelView, s: Omit<PlainSketch, 'id'>): { curve: [number, number]; point: [number, number] } => {
+    const count = s.controlPoints.length / 3;
+    const curve = Array.from({ length: 201 }, (_, i) => splineAt({ id: 0, ...s }, ((count - 3) * i) / 200)).map(([x, y]) => onPage(p, x, y));
+    const away = ([x, y]: [number, number]): number => Math.min(...curve.map(([a, b]) => Math.hypot(a - x, b - y)));
+    const point = Array.from({ length: count }, (_, i) => onPage(p, s.controlPoints[3 * i]!, s.controlPoints[3 * i + 1]!)).sort(
+      (a, b) => away(b) - away(a),
+    )[0]!;
+    expect(away(point)).toBeGreaterThan(6);
+    return { curve: curve[100]!, point };
+  };
+  const painted = async (at: { curve: [number, number]; point: [number, number] }): Promise<[boolean, boolean]> => [
+    (await pixel(at.curve))[3]! > 150,
+    (await pixel(at.point))[3] === 255,
+  ];
   const near = (a: PanelView, b: PanelView): void => {
     for (const key of ['x0', 'x1', 'y0', 'y1', 'left', 'top', 'width', 'height'] as const) expect(a[key], key).toBeCloseTo(b[key], 9);
   };
@@ -666,7 +701,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(log.every((e) => e.error === 0 && e.join === null)).toBe(true);
   }, 60000);
 
-  it('paints the sketches of a panel in the mode sketch alone, keeps them in the other modes, and leaves the camera to a double click in the mode off alone', async () => {
+  it('paints the sketches of a panel with their control points in the mode sketch and as bare curves in the mode show, keeps them in the other modes, and leaves the camera to a double click in the modes off and show', async () => {
     await open();
     await call(`v.setBoardMode('p1', 'sketch')`);
     const p = await view();
@@ -682,10 +717,10 @@ ${head}</script><script src="tycho.js"></script></head><body>
       (a, b) => away(b) - away(a),
     )[0]!;
     expect(away(farthest)).toBeGreaterThan(6);
-    for (const mode of ['sketch', 'pull', 'off', 'sketch']) {
+    for (const mode of ['sketch', 'show', 'pull', 'off', 'show', 'sketch']) {
       await call(`v.setBoardMode('p1', '${mode}')`);
       await frames();
-      if (mode === 'sketch') expect((await pixel(curve[100]!))[3], mode).toBeGreaterThan(150);
+      if (mode === 'sketch' || mode === 'show') expect((await pixel(curve[100]!))[3], mode).toBeGreaterThan(150);
       else expect((await pixel(curve[100]!))[3], mode).toBe(0);
       expect((await pixel(farthest))[3], mode).toBe(mode === 'sketch' ? 255 : 0);
       expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1, mode).toEqual([s]);
@@ -722,6 +757,42 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await double();
     const fitted = await view();
     expect(fitted.x1 - fitted.x0).toBeCloseTo(p.x1 - p.x0, 9);
+    await call(`v.setBoardMode('p1', 'show')`);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -300 });
+    await frames();
+    expect((await view()).x1 - (await view()).x0).toBeLessThan(0.9 * (p.x1 - p.x0));
+    await double();
+    expect((await view()).x1 - (await view()).x0).toBeCloseTo(p.x1 - p.x0, 9);
+    expect(await call(`boards`)).toEqual([]);
+  }, 60000);
+
+  it('moves the view with a drag in the mode show, also from a control point, and does not change a sketch there', async () => {
+    await open();
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const p = await view();
+    const [cx, cy] = center(p);
+    await drag(arc(cx, cy, 80, 3.6, 5.8));
+    const s = (await events<SketchEvent>()).pop()!.sketch!;
+    await call(`v.setBoardMode('p1', 'show')`);
+    await frames();
+    expect(await call(`v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody').classList.contains('board')`)).toBe(false);
+    expect(await call(`getComputedStyle(v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody')).cursor`)).not.toBe('crosshair');
+    const from = onPage(p, s.controlPoints[6]!, s.controlPoints[7]!);
+    await drag(Array.from({ length: 11 }, (_, i) => [from[0] + 8 * i, from[1] + 3 * i]));
+    expect(await events()).toEqual([]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1).toEqual([s]);
+    const moved = await view();
+    const scale = p.width / (p.x1 - p.x0);
+    expect((p.x0 - moved.x0) * scale).toBeGreaterThan(60);
+    expect((moved.y0 - p.y0) * scale).toBeGreaterThan(20);
+    expect(await painted(marks(moved, s))).toEqual([true, false]);
+    await drag(arc(cx, cy, 40, 0, 2));
+    expect(await events()).toEqual([]);
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    await frames();
+    const at = onPage(await view(), s.controlPoints[6]!, s.controlPoints[7]!);
+    await drag(Array.from({ length: 6 }, (_, i) => [at[0] + 4 * i, at[1]]));
+    expect((await events<SketchEvent>()).pop()).toMatchObject({ change: 'edit', live: false, sketch: { id: s.id } });
   }, 60000);
 
   it('sends a pull from its origin to the pointer, and moves the origin when a listener of its start sets it', async () => {
@@ -1550,7 +1621,16 @@ ${head}</script><script src="tycho.js"></script></head><body>
   const early = (): Promise<{ panel: string; change: string; live: boolean; join: SketchDetail['join']; error: number }[]> => call(`early`);
   const resetScene = `v.shadowRoot.querySelector('[aria-label="Reset scene"]').click()`;
 
-  it('shows a pencil in the header of every panel that shows the declared panel of the attribute board, which enters and leaves the mode sketch', async () => {
+  const told = (): Promise<BoardDetail[]> => call(`boards.splice(0)`);
+  const press = async (key: string, modifiers = 0): Promise<void> => {
+    const sent = { key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), modifiers };
+    await chrome.send('Input.dispatchKeyEvent', { type: modifiers === 0 ? 'keyDown' : 'rawKeyDown', ...sent, ...(modifiers === 0 ? { text: key } : {}) });
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', ...sent });
+    await frames();
+  };
+  const [CTRL, META, SHIFT] = [2, 4, 8];
+
+  it('shows a pencil in the header of every panel that shows the declared panel of the attribute board, which switches between the modes sketch and show', async () => {
     await open('pencil-two.html');
     expect(await pressed('p1')).toBeNull();
     expect(await pressed('p2')).toBe('false');
@@ -1564,13 +1644,18 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await click(await middle(pencil('p2')));
     expect(await pressed('p2')).toBe('true');
     expect(await boarded('p2')).toBe(true);
+    expect(await told()).toEqual([{ panel: 'p2', mode: 'sketch' }]);
     await drag(arc(cx, cy, 60, 3.3, 6.1));
     const drawn = await events<SketchEvent>();
     expect(drawn[drawn.length - 1]).toMatchObject({ panel: 'p2', change: 'add', live: false });
     near(await view('p2'), p);
+    const at = marks(p, drawn[drawn.length - 1]!.sketch!);
+    expect(await painted(at)).toEqual([true, true]);
     await click(await middle(pencil('p2')));
     expect(await pressed('p2')).toBe('false');
     expect(await boarded('p2')).toBe(false);
+    expect(await told()).toEqual([{ panel: 'p2', mode: 'show' }]);
+    expect(await painted(at)).toEqual([true, false]);
     await drag(arc(cx, cy, 60, 3.3, 6.1));
     expect(await events()).toEqual([]);
     const moved = await view('p2');
@@ -1580,14 +1665,55 @@ ${head}</script><script src="tycho.js"></script></head><body>
       ['sketch', 'true'],
       ['pull', 'false'],
       ['sketch', 'true'],
+      ['show', 'false'],
       ['off', 'false'],
     ] as const) {
       await call(`v.setBoardMode('p2', '${mode}')`);
       expect(await pressed('p2'), mode).toBe(state);
     }
+    expect(await told()).toEqual([]);
+    for (const from of ['off', 'pull', 'show']) {
+      await call(`v.setBoardMode('p2', '${from}')`);
+      await click(await middle(pencil('p2')));
+      expect(await told(), from).toEqual([{ panel: 'p2', mode: 'sketch' }]);
+    }
     await call(`v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel: 'w' }, p2: { ...s.panels.p2, panel: 'v' } } }))`);
     await frames();
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', null]);
+  }, 60000);
+
+  it('switches between the modes sketch and show with the key E, on the panel under the pointer or else on the first panel with a pencil', async () => {
+    await open('pencil.html');
+    const [cx, cy] = center(await view('p2'));
+    await call(`v.focus()`);
+    await mouse('mouseMoved', [cx, cy], false);
+    await press('e');
+    expect([await pressed('p1'), await pressed('p2'), await boarded('p2')]).toEqual(['false', 'true', true]);
+    expect(await told()).toEqual([{ panel: 'p2', mode: 'sketch' }]);
+    await press('E', SHIFT);
+    expect([await pressed('p2'), await boarded('p2')]).toEqual(['false', false]);
+    expect(await told()).toEqual([{ panel: 'p2', mode: 'show' }]);
+    await mouse('mouseMoved', await middle(`v.shadowRoot.querySelector('header')`), false);
+    await press('e');
+    expect([await pressed('p1'), await pressed('p2')]).toEqual(['true', 'false']);
+    expect(await told()).toEqual([{ panel: 'p1', mode: 'sketch' }]);
+    for (const modifiers of [CTRL, META]) await press('e', modifiers);
+    expect(await pressed('p1')).toBe('true');
+    expect(await told()).toEqual([]);
+    await call(`(window.outer = [], document.addEventListener('keydown', (e) => outer.push(e.key)))`);
+    await press('e');
+    expect([await pressed('p1'), await call(`outer`)]).toEqual(['false', []]);
+    await open('pencil-two.html');
+    await call(`v.focus()`);
+    await mouse('mouseMoved', center(await view('p1')), false);
+    await press('e');
+    expect([await pressed('p1'), await pressed('p2')]).toEqual([null, 'true']);
+    for (const name of ['page.html', 'pencil-kiosk.html']) {
+      await open(name);
+      await call(`(v.focus(), window.outer = [], document.addEventListener('keydown', (e) => outer.push(e.key)))`);
+      await press('e');
+      expect([await call(`outer`), await told(), await boarded('p1')], name).toEqual([['e'], [], false]);
+    }
   }, 60000);
 
   it('does not show a pencil without the attribute board, for a panel with a 3d camera, and on a kiosk viewer, and shows it alone under minimal', async () => {
@@ -1685,14 +1811,20 @@ ${head}</script><script src="tycho.js"></script></head><body>
     ]);
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['true', 'false']);
     expect([await boarded('p1'), await boarded('p2')]).toEqual([true, false]);
-    const first = before[0]![0]!;
-    expect((await pixel(onPage(await view(), first.controlPoints[0]!, first.controlPoints[1]!)))[3]).toBe(255);
+    expect(await told()).toEqual([{ panel: 'p1', mode: 'sketch' }]);
+    const at = marks(await view(), before[0]![0]!);
+    expect(await painted(at)).toEqual([true, true]);
     await call(`v.undoSketch('p1')`);
     await click(await middle(pencil()));
+    await told();
     await open('pencil.html', false, true);
     expect([await kept('p1'), await kept('p2')]).toEqual([[before[0]![0]], before[1]]);
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', 'false']);
+    expect([await boarded('p1'), await boarded('p2')]).toEqual([false, false]);
+    expect(await told()).toEqual([{ panel: 'p1', mode: 'show' }]);
+    expect(await painted(at)).toEqual([true, false]);
     await click(await middle(pencil('p2')));
+    await told();
     await call(`v.store.update((s) => ({ ...s, layout: { ...s.layout, ratio: 0.4 } }))`);
     const initial = `JSON.stringify(v.state) === JSON.stringify(v.scene.initial)`;
     expect(await call(initial)).toBe(false);
@@ -1708,9 +1840,14 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
     expect([await pressed('p1'), await pressed('p2')]).toEqual(['false', 'false']);
     expect(await boarded('p2')).toBe(false);
+    expect(await told()).toEqual([
+      { panel: 'p1', mode: 'off' },
+      { panel: 'p2', mode: 'off' },
+    ]);
     await open('pencil.html', false, true);
     expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
     expect(await early()).toEqual([]);
+    expect(await told()).toEqual([]);
     expect(await call(`Object.keys(localStorage).filter((k) => k.startsWith('tycho:boards:'))`)).toEqual([]);
   }, 60000);
 
@@ -1766,14 +1903,40 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await settle();
     const [key] = await boardKeys();
     expect(await call(`JSON.parse(localStorage.getItem('${key}'))`)).toEqual({
-      p2: { panel: 'w', axes: [0, 1], pencil: false, sketches: [{ closed: false, points: square }] },
+      p2: { panel: 'w', axes: [0, 1], mode: 'off', sketches: [{ closed: false, points: square }] },
     });
-    const record = (panel: string) => ({ panel, axes: [0, 1], pencil: true, sketches: [{ closed: false, points: square }] });
-    await chrome.evaluate(`(() => { v.remove(); localStorage.setItem('${key}', ${JSON.stringify(JSON.stringify({ p1: record('v'), p2: record('w') }))}); })()`);
+    const record = (panel: string, mode: object = { mode: 'sketch' }) => ({ panel, axes: [0, 1], ...mode, sketches: [{ closed: false, points: square }] });
+    const store = (key: string, boards: object): Promise<void> =>
+      chrome.evaluate(`(() => { v.remove(); localStorage.setItem('${key}', ${JSON.stringify(JSON.stringify(boards))}); })()`);
+    await store(key!, { p1: record('v'), p2: record('w') });
     await open('pencil-two.html', false, true);
     expect([(await kept('p1')).length, await boarded('p1'), await pressed('p1')]).toEqual([0, false, null]);
     expect([(await kept('p2')).length, await boarded('p2'), await pressed('p2')]).toEqual([1, true, 'true']);
     expect((await early()).map((e) => e.panel)).toEqual(['p2']);
+    expect(await told()).toEqual([{ panel: 'p2', mode: 'sketch' }]);
+    for (const [stored, mode] of [
+      [{ mode: 'show' }, 'show'],
+      [{ pencil: true }, 'sketch'],
+      [{ pencil: false }, 'off'],
+      [{ mode: 'off' }, 'off'],
+      [{ mode: 'pull' }, 'off'],
+      [{ mode: 'draw' }, 'off'],
+    ] as const) {
+      await store(key!, { p2: record('w', stored) });
+      await open('pencil-two.html', false, true);
+      expect([(await kept('p2')).length, await pressed('p2')], JSON.stringify(stored)).toEqual([1, String(mode === 'sketch')]);
+      expect(await told(), JSON.stringify(stored)).toEqual(mode === 'off' ? [] : [{ panel: 'p2', mode }]);
+      expect(await call(`v.board.mode('p2')`), JSON.stringify(stored)).toBe(mode);
+    }
+    await call(`v.setBoardMode('p2', 'show')`);
+    await settle();
+    expect(await call(`JSON.parse(localStorage.getItem('${key}')).p2.mode`)).toBe('show');
+    await call(`(v.clearSketches('p2'), v.setBoardMode('p2', 'pull'))`);
+    await settle();
+    expect(await boardKeys()).toEqual([]);
+    await call(`v.setBoardMode('p2', 'show')`);
+    await settle();
+    expect(await call(`JSON.parse(localStorage.getItem('${key}'))`)).toEqual({ p2: { panel: 'w', axes: [0, 1], mode: 'show', sketches: [] } });
     await open('pencil.html');
     await call(`v.addSketch('p1', [${square}], { controlPoints: true })`);
     await settle();
@@ -1828,7 +1991,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     const key = await call<string>(`Object.keys(localStorage).find((k) => k.startsWith('tycho:boards:'))`);
     expect(key).toMatch(/^tycho:boards:[0-9a-f]{8}:\d+$/);
     expect(await call(`JSON.parse(localStorage.getItem('${key}'))`)).toEqual({
-      p1: { panel: 'v', axes: [0, 1], pencil: false, sketches: [{ closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0] }] },
+      p1: { panel: 'v', axes: [0, 1], mode: 'off', sketches: [{ closed: false, points: [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0] }] },
     });
     const good = { closed: true, points: [0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0] };
     const stored: unknown[] = [

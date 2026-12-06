@@ -117,6 +117,7 @@ The viewer fires the events below, which bubble out of a shadow root.
 | `tycho-input` | an [InputDetail](javascript-reference.md#inputdetail) |
 | `tycho-sketch` | a [SketchDetail](javascript-reference.md#sketchdetail) |
 | `tycho-pull` | a [PullDetail](javascript-reference.md#pulldetail) |
+| `tycho-board` | a [BoardDetail](javascript-reference.md#boarddetail) |
 
 A deck advances the scene by one step per click with `next()`.
 
@@ -202,23 +203,27 @@ for (const s of kept) viewer.addSketch('p1', s.controlPoints, { controlPoints: t
 ### The pencil
 
 With the attribute `board`, the person at the page draws without a script.
-Each panel that shows the declared panel of the attribute gets a pencil button before its house icon, which toggles the mode `'sketch'` of its board.
-The pencil is shown pressed whenever the board is in this mode, also when it was set with `setBoardMode`.
+Each panel that shows the declared panel of the attribute gets a pencil button before its house icon, which switches its board between the modes `'sketch'` and `'show'`.
+The [key `e`](../guide/html.md#keys) switches the board as the pencil does.
+The pencil is shown pressed whenever the board is in the mode `'sketch'`, also when it was set with `setBoardMode`.
 While the panel shows a 3d camera, the pencil is disabled, and a change of camera releases it.
+The viewer fires `tycho-board` for each change of mode that the page did not call for, so that a page can keep its own buttons in step with the pencil.
 The pencil stays under `minimal`, and is hidden under `kiosk` and in a video.
 pytycho writes the attribute with the argument `board` of `write_html`.
 
 ### Sketches over a reload
 
-The sketches of every board with a pencil, and the pressed pencils, are stored in local storage with the state.
+The sketches of every board with a pencil, and whether its mode is `'off'`, `'show'`, or `'sketch'`, are stored in local storage with the state.
+A board in the mode `'pull'` is stored as one in the mode `'off'`.
 After a reload, the sketches are added again under new ids once the scene is shown, each with a `tycho-sketch` event of change `'add'`, `error` 0, and, when closed, `join` `{how: 'forced', gap: 0, radius: 0}`.
 A page that listens from its start thus gets them as it gets drawn ones.
+A stored mode other than `'off'` is set before the sketches are added, with the event `tycho-board`.
 A page that adds its own sketches at its start calls `clearSketches` first, or they pile up at every reload.
 A panel gets its stored sketches back only while it shows the same declared panel and plane.
 
 Boards switched on with `setBoardMode` elsewhere are left to the page, which sets the mode and adds the sketches again after a reload.
 Nothing is stored without the attribute `board`, under `kiosk`, or for a scene shown with `loadArrays`.
-`reset()` and the Reset scene button clear every board, release every pencil, and discard the stored boards.
+`reset()` and the Reset scene button clear every board, return every board with a pencil from the modes `'sketch'` and `'show'` to `'off'`, and discard the stored boards.
 A stored board that cannot be read is left out, and blocked local storage is ignored.
 
 ## Video export

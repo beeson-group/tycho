@@ -1411,13 +1411,13 @@ export class TychoViewerElement extends Base {
       localStorage.setItem(storageKey(this.sceneText), JSON.stringify(this.store.state));
       const panel = this.pencilPanel;
       if (panel === null) return;
-      const boards: Record<string, { panel: string; axes: [number, number]; pencil: boolean; sketches: { closed: boolean; points: number[] }[] }> = {};
+      const boards: Record<string, { panel: string; axes: [number, number]; mode: BoardMode; sketches: { closed: boolean; points: number[] }[] }> = {};
       for (const [pid, sketches] of Object.entries(this.board.sketches)) {
         const shown = this.shownPanel(pid)!;
         if (shown.declared !== panel || shown.axes === null) continue;
-        const pencil = this.board.mode(pid) === 'sketch';
-        if (sketches.length === 0 && !pencil) continue;
-        boards[pid] = { panel, axes: shown.axes, pencil, sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })) };
+        const mode = this.board.mode(pid) === 'pull' ? 'off' : this.board.mode(pid);
+        if (sketches.length === 0 && mode === 'off') continue;
+        boards[pid] = { panel, axes: shown.axes, mode, sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })) };
       }
       const key = storageKey(this.sceneText, 'boards');
       if (Object.keys(boards).length > 0) localStorage.setItem(key, JSON.stringify(boards));
@@ -1431,6 +1431,17 @@ export class TychoViewerElement extends Base {
       dom.pencil.disabled = this.shownPanel(pid)?.axes == null;
       dom.pencil.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
     }
+  }
+
+  private pressPencil(pid: string): void {
+    this.setBoardMode(pid, this.board.mode(pid) === 'sketch' ? 'show' : 'sketch');
+    this.board.tell(pid);
+  }
+
+  private keyPencil(): string | null {
+    if (this.kiosk) return null;
+    const pressable = Object.keys(this.store!.state.panels).filter((pid) => this.panelDom.get(pid)?.pencil?.disabled === false);
+    return this.hovered !== null && pressable.includes(this.hovered) ? this.hovered : (pressable[0] ?? null);
   }
 
   private recallBoards(): void {
@@ -1451,7 +1462,11 @@ export class TychoViewerElement extends Base {
           if (shown?.axes == null || shown.declared !== this.pencilPanel || b.panel !== shown.declared) continue;
           if (b.axes?.[0] !== shown.axes[0] || b.axes[1] !== shown.axes[1]) continue;
           if (this.board.mode(pid) !== 'off' || kept[pid]!.length > 0) continue;
-          if (b.pencil === true) this.board.setMode(pid, 'sketch');
+          const mode = b.mode === 'sketch' || b.mode === 'show' ? b.mode : b.pencil === true ? 'sketch' : 'off';
+          if (mode !== 'off') {
+            this.board.setMode(pid, mode);
+            this.board.tell(pid);
+          }
           for (const s of b.sketches) this.board.add(pid, s.points, { closed: s.closed === true, controlPoints: true });
         } catch {}
       }
@@ -1459,7 +1474,10 @@ export class TychoViewerElement extends Base {
     this.syncPencils();
   }
 
-  /** Returns to the initial state, clears every board, releases every pencil, and discards the stored state and boards, without the event `tycho-input`. */
+  /**
+   * Returns to the initial state, clears every board, and discards the stored state and boards, without the event `tycho-input`. The board
+   * of every panel with a pencil is returned from the modes `sketch` and `show` to `off`, with the event `tycho-board`.
+   */
   reset(): void {
     if (this.scene === null || this.store === null) return;
     const scene = this.scene;
@@ -1474,7 +1492,9 @@ export class TychoViewerElement extends Base {
     this.board.batch(() => {
       for (const pid of Object.keys(this.board.sketches)) {
         this.board.clear(pid);
-        if (this.shownPanel(pid)!.declared === this.pencilPanel && this.board.mode(pid) === 'sketch') this.setBoardMode(pid, 'off');
+        if (this.shownPanel(pid)!.declared !== this.pencilPanel || (this.board.mode(pid) !== 'sketch' && this.board.mode(pid) !== 'show')) continue;
+        this.setBoardMode(pid, 'off');
+        this.board.tell(pid);
       }
       store.set(structuredClone(scene.initial));
     });
@@ -2157,6 +2177,13 @@ export class TychoViewerElement extends Base {
     const target = ev.composedPath()[0] as Element | undefined;
     if (target !== undefined && ['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA'].includes(target.tagName)) {
       if (controlUsesKey(target.tagName, (target as HTMLInputElement).type, ev.key)) return true;
+    }
+    if (ev.key === 'e' || ev.key === 'E') {
+      const pid = this.keyPencil();
+      if (pid === null) return false;
+      ev.preventDefault();
+      this.pressPencil(pid);
+      return true;
     }
     if (action === null) return false;
     if (action.kind === 'fit') {
@@ -3218,7 +3245,7 @@ export class TychoViewerElement extends Base {
       if (this.hovered === pid) this.hovered = null;
     });
     body.addEventListener('dblclick', () => {
-      if (this.board.mode(pid) === 'off') this.fitPanel(pid);
+      if (this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show') this.fitPanel(pid);
     });
     const header = el('div', 'pheader');
     const title = el('span', 't');
@@ -3257,7 +3284,7 @@ export class TychoViewerElement extends Base {
     }
     const pencil = panel.panel === this.pencilPanel ? iconButton('pencil', 'Sketch', 'Sketch: draw on this panel', 'icon pencil') : null;
     pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
-    pencil?.addEventListener('click', () => this.setBoardMode(pid, this.board.mode(pid) === 'sketch' ? 'off' : 'sketch'));
+    pencil?.addEventListener('click', () => this.pressPencil(pid));
     const home = iconButton(
       'house',
       'Reset view',

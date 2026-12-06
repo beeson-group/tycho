@@ -41,6 +41,22 @@ function arc(n, turn) {
   }
   return { off: Uint32Array.of(0, n), pos: { data: pos, shape: [n, 3] }, time };
 }
+function family(count) {
+  const n = 150;
+  const pos = new Float64Array(3 * n * count), time = new Float64Array(n * count), off = new Uint32Array(count + 1);
+  for (let m = 0; m < count; m++) {
+    off[m + 1] = n * (m + 1);
+    for (let i = 0; i < n; i++) {
+      const th = (2 * Math.PI * i) / (n - 1);
+      pos[3 * (n * m + i)] = (1 + 0.01 * m) * Math.cos(th);
+      pos[3 * (n * m + i) + 1] = (1 + 0.01 * m) * Math.sin(th);
+      time[n * m + i] = i;
+    }
+  }
+  const grown = scene('first');
+  grown.trajectory_sets.s.trajectories = count;
+  return [grown, { off, pos: { data: pos, shape: [n * count, 3] }, time }];
+}
 const half = () => arc(100, Math.PI);
 const whole = () => arc(400, 2 * Math.PI);
 const frame = () => new Promise((r) => requestAnimationFrame(r));
@@ -171,6 +187,25 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
     },
     60000,
   );
+
+  it('keeps the sketches and the mode of a board across the calls of loadArrays with keepView with which a set of every member grows', async () => {
+    const { view } = await open();
+    const plain = `JSON.stringify(viewer.sketches.p1.map((s) => [s.id, s.closed, [...s.controlPoints]]))`;
+    const kept = await chrome.evaluate<string>(plain);
+    for (const mode of ['sketch', 'show'] as const) {
+      await chrome.evaluate(`viewer.setBoardMode('p1', '${mode}')`);
+      for (let count = 1; count <= 40; count += 13)
+        await chrome.evaluate(`(async () => { await viewer.loadArrays(...family(${count}), { keepView: true }); await frame(); })()`);
+      await chrome.evaluate(`settle()`);
+      const state = await chrome.evaluate<BoardState>(`board('p1')`);
+      expect(state, mode).toMatchObject({ mode, css: mode === 'sketch', sketches: 1 });
+      expect(state.left === null, mode).toBe(mode === 'sketch');
+      expect(await chrome.evaluate<string>(plain), mode).toBe(kept);
+      expect(distance(await chrome.evaluate<number[]>(`view('p1')`), view), mode).toBeLessThan(1e-9);
+      expect(await chrome.evaluate<number>(`viewer.scene.trajectory_sets.s.trajectories`)).toBe(40);
+    }
+    expect(await chrome.evaluate<number>(`log.splice(0).length`)).toBe(0);
+  }, 60000);
 
   it.each([
     ['with keepView', `{ keepView: true }`],

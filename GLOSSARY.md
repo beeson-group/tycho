@@ -310,7 +310,7 @@ Where a readout is shown, either in a panel or in the caption.
 
 ## Pencil
 
-The button in the header of a panel with which the person at the page enters and leaves the mode `sketch` of the board of this panel. It is shown on the panels of the declared panel that the attribute `board` of the viewer holds.
+The button in the header of a panel with which the person at the page switches the board of this panel between the mode `sketch`, in which sketches are drawn and edited, and the mode `show`, in which they are shown without their control points. It is shown on the panels of the declared panel that the attribute `board` of the viewer holds.
 
 Avoid "pen", which is a kind of pointer, and "draw button".
 

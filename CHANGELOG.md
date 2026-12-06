@@ -48,6 +48,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `<tycho-viewer kiosk="camera">` keeps the sun icon and the Reset view button of each panel, over the panel and without the rest of its header, and hides the Timeline view button (#293).
 - `site/build.py --fetch` downloads each input of the site that is missing from its GitHub Release and checks its SHA-256 (#293). The workflow `pages` builds the site with it.
 - The icons `select`, `eye`, `eyeOff`, and `redo` are returned by `tycho.icon`, for the buttons of a page that start a selection, hide and show a part of the page, and bring an undone change back (#323).
+- A board has the mode `show`, in which its sketches are drawn without their control points and a press moves the camera (#323). The key `e` presses and releases the pencil of the panel under the pointer, or else of the first panel with a pencil. The viewer fires the event `tycho-board` when the mode of a board changes without a call of `setBoardMode`, i.e. after the pencil, the key `e`, a reload, a reset, and when the board is dropped.
 
 ### Changed
 
@@ -60,6 +61,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The map of a sphere is decoded and uploaded to the GPU when the sphere is first drawn larger than its dot and inside its panel, and freed 10 s after no shown panel draws it so (#253). Until its map is decoded, a sphere is drawn in the color of its body, and the map then fades in over 250 ms. A map wider than the largest texture of the device is scaled down as it is decoded, and on a phone a map is at most 4096 pixels wide. An exported image waits for the maps it shows.
 - The viewer refuses a panel whose reference trajectory lacks a channel of the clock, with the error of the rule `clock-channel-carried` in place of the panel, as the evaluator does (#312).
 - While the camera flies between two views of a views control, `viewer.updateArrays` waits, and the arrays are replaced when the flight has ended (#293). A call during a flight ended the flight. When `loadArrays` shows another scene during the flight, the promise of `updateArrays` is rejected.
+- A released pencil leaves its board in the mode `show`, in which the sketches stay shown without their control points (#323). It left the board in the mode `off`, in which the sketches are hidden. The mode of a board with a pencil is stored in local storage in place of the pressed pencil, and a board stored by an earlier version is still read.
 
 ### Removed
 

@@ -55,7 +55,9 @@ const startSiteHeader = () => {
       menu.focus();
     }
   });
-  document.addEventListener('scroll', () => explained && showTip(explained), { capture: true, passive: true });
+  const followAnchor = () => explained && showTip(explained);
+  document.addEventListener('scroll', followAnchor, { capture: true, passive: true });
+  addEventListener('resize', followAnchor);
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startSiteHeader);
 else startSiteHeader();

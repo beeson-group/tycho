@@ -875,6 +875,22 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     expect(await placed()).toEqual(opened);
   }, 60_000);
 
+  it('moves an open tooltip with its icon when a phone is turned, to the place where the tooltip is opened after the turn', async () => {
+    const box = `(() => { const b = document.getElementById('site-tip').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`;
+    await emulate(390, 844, true);
+    await open('public/');
+    await chrome.evaluate(`document.querySelector('.tile h2').scrollIntoView({ block: 'center' })`);
+    await tap(await chrome.evaluate(`center('.tile h2 .site-info')`));
+    const upright = await chrome.evaluate<number[]>(box);
+    await emulate(844, 390, true);
+    await chrome.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    const turned = await chrome.evaluate<number[]>(box);
+    await chrome.evaluate(`(() => { const icon = document.querySelector('.tile h2 .site-info'); icon.click(); icon.click(); })()`);
+    expect(await chrome.evaluate(`shown()`)).not.toBeNull();
+    expect(turned).not.toEqual(upright);
+    expect(turned).toEqual(await chrome.evaluate<number[]>(box));
+  }, 60_000);
+
   it('gives every entry of the header the same spacing in both builds, and draws a lock inside the space after its entry', async () => {
     await emulate(1440, 900, false);
     const seen: Record<string, { gaps: number[]; inside: boolean[] }> = {};

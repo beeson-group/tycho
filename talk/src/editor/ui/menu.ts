@@ -1,5 +1,5 @@
 import type { App, Platform } from '../app.ts';
-import { keysOf, type Command, type Context, type Group } from '../commands.ts';
+import { keysOf, type Command, type Context } from '../commands.ts';
 import { display } from '../keymap.ts';
 import { injectStyle, make } from './dom.ts';
 import { icon } from './icons.ts';

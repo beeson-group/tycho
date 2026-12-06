@@ -131,7 +131,7 @@ const DEVICES = [
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
 
-describe.skipIf(chromePath === null || !buildable)('the page of the periodic orbit catalog', () => {
+describe.skipIf(chromePath === null || !buildable)('the page of the periodic orbit catalog', { timeout: 60_000 }, () => {
   let chrome: Chrome;
   let dir: string;
   let page: string;

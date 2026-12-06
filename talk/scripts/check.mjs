@@ -244,7 +244,7 @@ try {
     console.log(`${theme}: ${slides.length} slides saved to ${options.out}/${theme}-*.png`);
     for (const problem of headingProblems(seen)) report(problem.slide.name, problem.slide.allow, problem);
 
-    const animated = await browser.newPage();
+    const animated = await browser.newPage({ motion: true });
     await animated.goto(deckAt(`theme=${theme}`));
     await animated.waitFor(deckSettled);
     let steps = 1;

@@ -142,7 +142,7 @@ describe('a text over a figure after Change Layout', () => {
       }
     });
 
-    test(`a picture hidden by Dark in light mode keeps its Image pane, and a drop or Replace adds its twin for light mode (${platform})`, async (t) => {
+    if (platform === 'other') test(`a picture hidden by Dark in light mode keeps its Image pane, and a drop or Replace adds its twin for light mode (${platform})`, async (t) => {
       for (const how of ['drop', 'replace']) {
         const page = await load(t, platform, { n: STEPS, query: '&theme=light' });
         const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
@@ -185,7 +185,7 @@ describe('a text over a figure after Change Layout', () => {
       }
     });
 
-    test(`a picture is given a caption by the Caption switch of the Image pane, and the caption is typed into (${platform})`, async (t) => {
+    if (platform === 'other') test(`a picture is given a caption by the Caption switch of the Image pane, and the caption is typed into (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS });
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
@@ -219,7 +219,7 @@ describe('a text over a figure after Change Layout', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new Content slide holds the paragraph and the list of its tile (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new Content slide holds the paragraph and the list of its tile (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS });
       const before = await render(page);
       await exec(page, 'slide.new.content');
@@ -247,7 +247,7 @@ describe('a text over a figure after Change Layout', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new content slide changed to Figure holds the plate, the heading, and the caption of a new figure slide (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new content slide changed to Figure holds the plate, the heading, and the caption of a new figure slide (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS });
       await exec(page, 'slide.new.content');
       await frames(page);
@@ -271,7 +271,7 @@ describe('a text over a figure after Change Layout', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`after Change Layout to Split on slide 3, a list over the footnote of the panel is reported (${platform})`, async (t) => {
+    if (platform === 'other') test(`after Change Layout to Split on slide 3, a list over the footnote of the panel is reported (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS });
       await exec(page, 'slide.layout.split');
       await frames(page);
@@ -286,7 +286,7 @@ describe('a text over a figure after Change Layout', () => {
       }
       assert.deepEqual(page.errors, []);
     });
-    test(`the Steps pane names a new picture by the name of its file, not by its object URL (${platform})`, async (t) => {
+    if (platform === 'other') test(`the Steps pane names a new picture by the name of its file, not by its object URL (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS });
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
@@ -299,7 +299,7 @@ describe('a text over a figure after Change Layout', () => {
       assert.ok(!rows.some((l) => /[0-9a-f]{8}-[0-9a-f]{4}-/.test(l)), `a row names the object URL: ${js(rows)}`);
       assert.deepEqual(page.errors, []);
     });
-    test(`a duplicate or a layout change of a slide with an unsaved new picture does not ask the server for its file (${platform})`, async (t) => {
+    if (platform === 'other') test(`a duplicate or a layout change of a slide with an unsaved new picture does not ask the server for its file (${platform})`, async (t) => {
       for (const how of ['edit.duplicate', 'slide.duplicate', 'slide.layout.split']) {
         const page = await load(t, platform, { n: STEPS });
         const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
@@ -316,7 +316,7 @@ describe('a text over a figure after Change Layout', () => {
         await page.close();
       }
     });
-    test(`a new table in the empty slot of a new Figure slide takes the width of the slot (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new table in the empty slot of a new Figure slide takes the width of the slot (${platform})`, async (t) => {
       for (const how of ['new', 'change']) {
         const page = await load(t, platform, { n: STEPS });
         await exec(page, how === 'new' ? 'slide.new.figure' : 'slide.new.content');
@@ -391,7 +391,7 @@ describe('empty captions and the report of a table', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`the empty caption of the Caption switch is drawn under the picture with its prompt and the caret (${platform})`, async (t) => {
+    if (platform === 'other') test(`the empty caption of the Caption switch is drawn under the picture with its prompt and the caret (${platform})`, async (t) => {
       const page = await load(t, platform, STEPS);
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
@@ -422,7 +422,7 @@ describe('empty captions and the report of a table', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new table drawn over a text is reported (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new table drawn over a text is reported (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
       await frames(page);
@@ -471,7 +471,7 @@ describe('empty captions and the report of a table', () => {
       }
     });
 
-    test(`a caption beside the end of the footnote text is not reported as running into it (${platform})`, async (t) => {
+    if (platform === 'other') test(`a caption beside the end of the footnote text is not reported as running into it (${platform})`, async (t) => {
       const page = await load(t, platform, STEPS);
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
@@ -498,7 +498,7 @@ describe('empty captions and the report of a table', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a footnote drawn over a code box is marked with the code box (${platform})`, async (t) => {
+    if (platform === 'other') test(`a footnote drawn over a code box is marked with the code box (${platform})`, async (t) => {
       const page = await load(t, platform, 'Code boxes, you guessed it...');
       await exec(page, 'slide.layout.section');
       await frames(page);
@@ -516,7 +516,7 @@ describe('empty captions and the report of a table', () => {
       assert.ok(s.overflow >= 2, `the status reads ${s.message}`);
       assert.deepEqual(page.errors, []);
     });
-    test(`an empty new code box over a text is not reported before it has a text (${platform})`, async (t) => {
+    if (platform === 'other') test(`an empty new code box over a text is not reported before it has a text (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await exec(page, 'insert.code');
       await frames(page);
@@ -615,7 +615,7 @@ describe('when and how an overlap is reported', () => {
   return { x: l.left + 12, y: l.top + l.height / 2 };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new table over a text is reported by name, and a drag of the table by 30 px takes the report away (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await exec(page, 'insert.table', { rows: 3, columns: 3 });

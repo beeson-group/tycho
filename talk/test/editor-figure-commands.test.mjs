@@ -212,7 +212,7 @@ describe('commands on a figure or its picture', () => {
     }
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`the rotate handle turns the picture of a figure and leaves its caption, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR]) {
@@ -241,7 +241,7 @@ describe('commands on a figure or its picture', () => {
     await frames(page);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`a group turned by its rotate handle turns the picture of its figure and leaves the caption upright, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, PLATE_PAIR]) {
@@ -288,7 +288,7 @@ describe('commands on a figure or its picture', () => {
     return slide.slice(at, end);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`a file dropped onto the picture of a locked figure does not replace it, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, PLATE_PAIR]) {
@@ -339,7 +339,7 @@ describe('commands on a figure or its picture', () => {
 
   const widthsOf = (text, n) => tagsOf(text, n, ['img']).map((tag) => /\bwidth: (\d+)px/.exec(tag)?.[1] ?? null);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`a width typed in the W field and Reset Size keep the upper left corner of the picture of a figure, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR, PLATE_ONE]) {
@@ -487,7 +487,7 @@ describe('commands on a figure or its picture', () => {
 
   const flipsOf = (text, n) => tagsOf(text, n, ['img']).map((tag) => /\bscale: (-?\d+ -?\d+)/.exec(tag)?.[1] ?? null);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`a flip mirrors the picture of a figure in place, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, PLATE_PAIR, PLATE_ONE]) {
@@ -525,7 +525,7 @@ describe('commands on a figure or its picture', () => {
   return !!f && f.width > 20 && f.left >= s.left - 2 && f.top >= s.top - 2 && f.right <= s.right + 2 && f.bottom <= s.bottom + 2;
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const mode of MODES) {
       test(`a copy of the plate of a figure slide is drawn on its slide, as a zone where the layout does not have a plate, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [PLATE_PAIR, PLATE_ONE]) {

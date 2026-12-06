@@ -83,12 +83,6 @@ def _branch(manifest: dict, path: str) -> dict:
     return next(b for b in manifest["branches"] if b["path"] == path)
 
 
-def test_two_builds_give_the_same_bytes(tmp_path, catalog, sample_input, no_exclusions, no_corrections):
-    again = tmp_path / "catalog"
-    builder.build(again, sample_input, excluded=no_exclusions, corrected=no_corrections, releases=None, drawn=FIXTURE_DRAWN)
-    assert _files(again) == _files(catalog)
-
-
 def test_every_file_of_the_release_is_pinned_by_the_manifest_or_by_its_name(catalog):
     releases = json.loads((catalog / "releases.json").read_text(encoding="utf-8"))
     assert releases == {

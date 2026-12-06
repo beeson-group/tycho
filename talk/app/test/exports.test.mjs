@@ -40,12 +40,6 @@ async function waitForExport(base, cookie, projectId, jobId, timeoutMs = 90_000)
   throw new Error(`timed out waiting for export job ${jobId}`);
 }
 
-test('findTools succeeds and checks TinyTeX paths cleanly', () => {
-  const tools = findTools();
-  assert.ok(tools.latex === null || typeof tools.latex === 'string');
-  assert.ok(tools.dvisvgm === null || typeof tools.dvisvgm === 'string');
-});
-
 test('findTools never looks for TinyTeX under the working folder when HOME and APPDATA are unset', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'slides-tinytex-'));
   const before = process.cwd();

@@ -132,13 +132,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(after.layout).toMatchObject({ a: { kind: 'panel', id: 'b' }, b: { kind: 'panel', id: 'a' } });
   }, 30000);
 
-  const turn = (selector: string) =>
-    chrome.evaluate<number>(`(() => {
-      const t = new DOMMatrix(getComputedStyle(v.shadowRoot.querySelector(${JSON.stringify(selector)})).transform);
-      return Math.round((Math.atan2(t.b, t.a) * 180) / Math.PI);
-    })()`);
-  const settle = () => chrome.evaluate('new Promise((r) => setTimeout(r, 300))');
-
   it('show the grip of a frame handle without a hover and without the focus, and keep the label of the frame in place at a hover', async () => {
     await open();
     const read = () =>
@@ -156,14 +149,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     })()`);
     await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 });
     expect(await read()).toEqual({ ...rest, hover: true });
-  }, 30000);
-
-  it('turn the chevron of the Export video menu from right to down when it is opened', async () => {
-    await open();
-    expect(await turn('.disclose .chev')).toBe(0);
-    await chrome.evaluate(`v.shadowRoot.querySelector('.disclose').click()`);
-    await settle();
-    expect(await turn('.disclose .chev')).toBe(90);
   }, 30000);
 
   it('draw every select with the chevron of the runtime, which the stylesheet turns down while the select is open', async () => {

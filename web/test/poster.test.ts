@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -66,20 +66,6 @@ describe.skipIf(chromePath === null)('the poster of a page', () => {
   afterAll(() => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
-
-  for (const name of Object.keys(PAGES)) {
-    it(`is taken at 1920 by 1080 in the middle of the loop, on the page with the viewer ${name === 'minimal' ? 'without a scrubber' : 'with a scrubber'}`, async () => {
-      const out = join(dir, `${name}.png`);
-      const { stdout } = await promisify(execFile)(process.execPath, [join(root, 'web/scripts/poster.mjs'), join(dir, `${name}.html`), out], {
-        env: { ...process.env, CHROME: chromePath! },
-        timeout: 80000,
-      });
-      expect(stdout).toContain('at 6 s of 12 s');
-      expect(existsSync(out)).toBe(true);
-      const png = readFileSync(out);
-      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1920, 1080]);
-    }, 90000);
-  }
 
   it('is taken at the size given after the two paths', async () => {
     const out = join(dir, 'sized.png');

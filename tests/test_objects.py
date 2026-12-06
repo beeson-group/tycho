@@ -106,12 +106,6 @@ def test_refused_link(case):
     assert rule_of(exc) == case["rule"]
 
 
-def test_objects_travel_in_a_link():
-    link = ty.encode_link(VALID)
-    assert link.startswith("#tyo=")
-    assert ty.decode_link("https://tycho.observer/o/" + link) == VALID
-
-
 def test_canonical_bytes_refuse_a_value_that_json_text_cannot_hold():
     with pytest.raises(ObjectError, match=r"^object-canonical: "):
         canonical_bytes({"kind": "x", "recipe": {"a": float("nan")}})

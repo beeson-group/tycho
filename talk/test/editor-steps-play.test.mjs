@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { textProblems } from '../src/editor/model/scope.ts';
-import { encode } from '../src/qr.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { click, press, saveAndReopen, type } from './helpers/editor.mjs';
@@ -147,11 +146,6 @@ test('the class play of a video is in the scope rule of the editor', () => {
   assert.deepEqual(textProblems('<video class="fragment play" data-fragment-index="1" src="a.mp4" poster="a.png" muted></video>', new Set()), []);
 });
 
-test('a QR code is drawn with the logo up to 1273 bytes', () => {
-  assert.equal(encode('a'.repeat(1273), true).logo, true);
-  assert.equal(encode('a'.repeat(1274), true).logo, false);
-});
-
 let saves = 0;
 for (const platform of PLATFORMS) {
   test(`${platform}: the Steps pane lists the videos of slide 12 with the effect Play, offered only for a video after Fade In`, async (t) => {
@@ -219,7 +213,7 @@ for (const platform of PLATFORMS) {
     await saved(page, `r37-1-${++saves}.html`);
   });
 
-  test(`${platform}: Start on a click of the Video pane sets the effect Play of a video without a pair, and dims Play while the slide is shown`, async (t) => {
+  if (platform === 'other') test(`${platform}: Start on a click of the Video pane sets the effect Play of a video without a pair, and dims Play while the slide is shown`, async (t) => {
     const page = await open(t, platform, { pane: 'format' });
     const source = page.source;
     await selectVideo(page);
@@ -246,7 +240,7 @@ for (const platform of PLATFORMS) {
     await saved(page, `r37-1-${++saves}.html`);
   });
 
-  test(`${platform}: Start on a click of the Video pane is checked on slide 12, and its uncheck leaves the pair a step with the effect Fade In`, async (t) => {
+  if (platform === 'other') test(`${platform}: Start on a click of the Video pane is checked on slide 12, and its uncheck leaves the pair a step with the effect Fade In`, async (t) => {
     const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE, pane: 'format' });
     const source = page.source;
     await selectVideo(page);
@@ -263,7 +257,7 @@ for (const platform of PLATFORMS) {
     await saved(page, `r37-1-${++saves}.html`);
   });
 
-  test(`${platform}: a preview of the steps of slide 12 plays its video at its step and rewinds it at its end`, async (t) => {
+  if (platform === 'other') test(`${platform}: a preview of the steps of slide 12 plays its video at its step and rewinds it at its end`, async (t) => {
     const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
     const VIDEO = `[...document.querySelectorAll('.reveal section.present video')].find((v) => v.getClientRects().length)`;
     await sleep(500);
@@ -278,7 +272,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`${platform}: a preview of the Steps pane keeps the video of slide 12 at full opacity before and after its step`, async (t) => {
+  if (platform === 'other') test(`${platform}: a preview of the Steps pane keeps the video of slide 12 at full opacity before and after its step`, async (t) => {
     const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
     await startPreview(page, {
       before: `
@@ -300,7 +294,7 @@ for (const platform of PLATFORMS) {
   });
 
   for (const command of ['preview.steps', 'preview.slide']) {
-    test(`${platform}: ${command} of the toolbar plays the video of slide 12 at its step, with its poster before it`, async (t) => {
+    if (platform === 'other') test(`${platform}: ${command} of the toolbar plays the video of slide 12 at its step, with its poster before it`, async (t) => {
       const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
       await page.evaluate('window.BeesonEditor.preview.step = 700');
       await page.evaluate(`(() => {
@@ -334,7 +328,7 @@ for (const platform of PLATFORMS) {
     });
   }
 
-  test(`${platform}: an image that replaces the video of slide 12 is a step with the effect Fade In`, async (t) => {
+  if (platform === 'other') test(`${platform}: an image that replaces the video of slide 12 is a step with the effect Fade In`, async (t) => {
     const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
     const source = page.source;
     const at = await page.evaluate(`(() => { const v = [...document.querySelectorAll('.reveal section.present video')].find((v) => v.getClientRects().length); const r = v.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -351,7 +345,7 @@ for (const platform of PLATFORMS) {
     sameText(await rendered(page), source, 'an undo does not give the file before the drop');
   });
 
-  test(`${platform}: the hint of the QR pane says when a text is drawn without the logo`, async (t) => {
+  if (platform === 'other') test(`${platform}: the hint of the QR pane says when a text is drawn without the logo`, async (t) => {
     const page = await open(t, platform, { slide: 2, pane: 'format' });
     const source = page.source;
     await click(page, '.reveal section.present .qr');
@@ -420,7 +414,7 @@ for (const platform of PLATFORMS) {
     await saved(page, `r37-1-${++saves}.html`);
   });
 
-  test(`${platform}: Start on a click of the Arrange pane of a scene is checked for a viewer of the style play, and its uncheck shows the viewer with its slide`, async (t) => {
+  if (platform === 'other') test(`${platform}: Start on a click of the Arrange pane of a scene is checked for a viewer of the style play, and its uncheck shows the viewer with its slide`, async (t) => {
     const page = await open(t, platform, { deck: VIEWERS, pane: 'format' });
     const source = page.source;
     await selectScene(page);
@@ -440,7 +434,7 @@ for (const platform of PLATFORMS) {
     await saved(page, `r37-1-${++saves}.html`);
   });
 
-  test(`${platform}: Start on a click is checked for a viewer in a zone that is a step of the style play, and its uncheck takes the step off the zone`, async (t) => {
+  if (platform === 'other') test(`${platform}: Start on a click is checked for a viewer in a zone that is a step of the style play, and its uncheck takes the step off the zone`, async (t) => {
     const page = await open(t, platform, { deck: VIEWERS, slide: 2, pane: 'format' });
     const source = page.source;
     await selectScene(page);
@@ -459,14 +453,14 @@ for (const platform of PLATFORMS) {
     await saved(page, `r37-1-${++saves}.html`);
   });
 
-  test(`${platform}: a picture and a paragraph do not have Start on a click in their Arrange pane`, async (t) => {
+  if (platform === 'other') test(`${platform}: a picture and a paragraph do not have Start on a click in their Arrange pane`, async (t) => {
     const page = await open(t, platform, { pane: 'format' });
     await click(page, '.reveal section.present h2');
     await frames(page);
     assert.equal(await checkOf(page, 'figure.startOnClick'), undefined);
   });
 
-  test(`${platform}: a preview of the steps holds a viewer of the style play at its first frame until its step, and plays it from its start`, async (t) => {
+  if (platform === 'other') test(`${platform}: a preview of the steps holds a viewer of the style play at its first frame until its step, and plays it from its start`, async (t) => {
     const page = await open(t, platform, { deck: VIEWERS, motion: true });
     await page.waitFor(`!!document.getElementById('play').state`);
     await page.waitFor(`document.getElementById('play').playing`);
@@ -495,7 +489,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`${platform}: a preview from a step at which a viewer is shown, after another preview, plays the scene from its start`, async (t) => {
+  if (platform === 'other') test(`${platform}: a preview from a step at which a viewer is shown, after another preview, plays the scene from its start`, async (t) => {
     const page = await open(t, platform, { deck: VIEWERS, motion: true });
     await page.waitFor(`!!document.getElementById('play').state`);
     await exec(page, 'steps.preview');

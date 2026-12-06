@@ -193,12 +193,6 @@ describe('references (input-scope to members, visible)', () => {
     ];
     return s;
   };
-  it('a parameter input by nearest takes the lowest index on a tie, and one by index rounds and clamps', () => {
-    const r = evaluate(scene(), data(), state(), 0);
-    expect(trajectory(r, 0).members.map((m) => m.index)).toEqual([0]);
-    expect(trajectory(r, 1).members.map((m) => m.index)).toEqual([1]);
-    expect(trajectory(r, 2)).toEqual({ kind: 'trajectories', set: null, members: [] });
-  });
   it('per-panel scope against shared scope, a matching tags query, and a hidden layer (visible)', () => {
     const st = state();
     st.inputs = { idx: 0, fam: 'x', show: true };

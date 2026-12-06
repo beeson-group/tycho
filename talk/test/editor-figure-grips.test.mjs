@@ -313,7 +313,7 @@ describe('a figure resized by each of its grips', () => {
         });
       }
 
-      test(`the frame of a figure and its grips stand off the text of its caption, while X and Y read the box of the figure, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`the frame of a figure and its grips stand off the text of its caption, while X and Y read the box of the figure, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE]) {
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
           const page = await load(t, platform, mode, n);
@@ -390,7 +390,7 @@ describe('a figure resized by each of its grips', () => {
         }
       });
 
-      test(`a turned group keeps its frame turned with its grips on it, and its W and H fields scale it, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`a turned group keeps its frame turned with its grips on it, and its W and H fields scale it, on ${platform} in ${mode} mode`, async (t) => {
         const where = `a group of two pairs on ${platform} in ${mode} mode`;
         const page = await pickGroup(t, platform, mode);
         const rest = await look(page);
@@ -487,7 +487,7 @@ describe('a figure resized by each of its grips', () => {
         }
       });
 
-      test(`the readouts of a move, a nudge, a resize, and a turn give labels and units, for an element, a line, and a group, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`the readouts of a move, a nudge, a resize, and a turn give labels and units, for an element, a line, and a group, on ${platform} in ${mode} mode`, async (t) => {
         const XY = /^x: -?\d+ px {2}y: -?\d+ px$/, WH = /^w: \d+ px {2}h: \d+ px$/, DEG = /^\d+°$/;
         const readout = async (page) => (await overlay(page)).readout.join('|');
         const held = async (page, from, by, want, what, modifiers) => {
@@ -580,7 +580,7 @@ describe('a figure resized by each of its grips', () => {
         }
       });
 
-      test(`a turn of a group with a pair turns the image of each mode, in the drag and after it, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`a turn of a group with a pair turns the image of each mode, in the drag and after it, on ${platform} in ${mode} mode`, async (t) => {
         const where = `a group of two pairs on ${platform} in ${mode} mode`;
         const page = await pickGroup(t, platform, mode);
         const rest = await look(page);

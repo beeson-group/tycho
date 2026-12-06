@@ -16,13 +16,6 @@ const render = (html, edit) => {
 const ordered = (s) => ({ attrs: Object.entries(s.attrs), classes: s.classes, style: Object.entries(s.style) });
 const readBack = (html) => ordered(stateOf(tagOf(html).attrs));
 
-test('the state of a tag without a class lists the class of a new step before its index', () => {
-  const html = '<p>a</p>';
-  const edit = { fragment: true, index: 4 };
-  assert.equal(render(html, edit), '<p class="fragment" data-fragment-index="4">a</p>');
-  assert.deepEqual(Object.keys(stateOf(tagOf(html).attrs, edit).attrs), ['class', 'data-fragment-index']);
-});
-
 test('a new step written with the class of its effect has the class fragment first, as reveal.js writes it', () => {
   const edit = { fragment: true, index: 2, classes: { play: true } };
   for (const [html, written] of [

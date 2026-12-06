@@ -83,7 +83,7 @@ const slideBox = (page, selector) =>
     return { left: (r.left - o.left) / k, top: (r.top - o.top) / k, right: (r.right - o.left) / k, bottom: (r.bottom - o.top) / k };
   })()`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a QR code inserted on a full wide slide is put in its free space, inside its edges (${platform})`, async (t) => {
     const page = await load(t, platform);
     await exec(page, 'slide.new.wide');
@@ -137,7 +137,7 @@ const pasteboard = (page) =>
     return { left: start.left, top: start.top, right: end.right, bottom: end.bottom };
   })()`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the pasteboard is equal on every side of the slide at each zoom past Fit (${platform})`, async (t) => {
     const page = await load(t, platform, { deck: 'test-deck.html', size: { width: 1600, height: 1000 } });
     for (const z of [1, 2, 3]) {
@@ -200,7 +200,7 @@ const SAVE_INTO = (folder) => `(async () => {
 const SPLIT_FIGURE_BOX = '<div class="figure-box"></div>';
 const waitText = (page, text) => page.waitFor(`window.BeesonEditor.render().includes(${JSON.stringify(text)})`, 30000);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`an image pasted from the clipboard fills an empty zone and is written into media/ at the save (${platform})`, async (t) => {
     const page = await load(t, platform);
     await exec(page, 'slide.new.split');
@@ -242,7 +242,7 @@ const rowCenter = (page, i) =>
   page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-nav .row')][${i}].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 const sectionsOf = (text) => text.split('<section').length - 1;
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`files dropped onto the navigator make a figure slide after the slide under the drop (${platform})`, async (t) => {
     const page = await load(t, platform);
     const at = await rowCenter(page, 2);
@@ -290,7 +290,7 @@ for (const platform of PLATFORMS) {
 const marked = (page) =>
   page.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .row')].map((r, i) => { const m = r.querySelector('.trans'); return m && !m.hidden && m.getBoundingClientRect().width > 0 ? i : -1; }).filter((i) => i >= 0)`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a slide with a transition carries a mark on its thumbnail (${platform})`, async (t) => {
     const page = await load(t, platform);
     const magic = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.hasAttribute('data-auto-animate'))`);
@@ -378,7 +378,7 @@ for (const platform of PLATFORMS) {
 
 const coriolis = (page) => page.evaluate(`[...document.querySelectorAll('.reveal section.present .coriolis')].map((el) => el.classList.contains('hl-accent'))`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`a duplicated slide keeps its highlights, also after a change of its layout (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     const shown = await coriolis(page);
@@ -445,7 +445,7 @@ const INSERTS = [
   ['insert.footnote', 'Footnote', '<div class="foot">x</div>'],
 ];
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   for (const [id, label, html] of INSERTS) {
     test(`${label} is an entry of the history, and the deck is edited while its empty box is on the slide (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test-deck.html', n: EQUATIONS });

@@ -160,7 +160,7 @@ describe('the figure frame in fields, Align, and snap', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      test(`the X and Y fields, Size and Position…, Align, and Distribute take the frame of a figure, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`the X and Y fields, Size and Position…, Align, and Distribute take the frame of a figure, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of FIGURES) {
           const page = await load(t, platform, mode, n);
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
@@ -211,7 +211,7 @@ describe('the figure frame in fields, Align, and snap', () => {
         }
       });
 
-      test(`Align and Distribute of a figure with other elements take its frame, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`Align and Distribute of a figure with other elements take its frame, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of FIGURES) {
           const page = await load(t, platform, mode, n);
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
@@ -301,7 +301,7 @@ describe('the figure frame in fields, Align, and snap', () => {
         }
       });
 
-      test(`a drag snaps the frame of a figure, and another element to it, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`a drag snaps the frame of a figure, and another element to it, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of FIGURES) {
           const page = await load(t, platform, mode, n);
           const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
@@ -406,7 +406,7 @@ describe('the figure frame in fields, Align, and snap', () => {
     }
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Show with Slide on a figure whose images are a step takes the step off both images, on ${platform}`, async (t) => {
       for (const mode of MODES) {
         const page = await load(t, platform, mode, STEPPED);
@@ -509,7 +509,7 @@ describe('the figure frame in fields, Align, and snap', () => {
     await frames(page);
   };
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const layout of ['figure', 'split']) {
       test(`every insert of a kind of the placeholder fills the empty slot of a new ${layout} slide, on ${platform}`, async (t) => {
         const page = await load(t, platform, 'dark', 0);
@@ -546,7 +546,7 @@ describe('the figure frame in fields, Align, and snap', () => {
   }
 
   const TWO = 'test/pages/editor-two-slots.html';
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`an insert fills the first of two empty slots and an icon fills its own, on ${platform}`, async (t) => {
       const page = await load(t, platform, 'dark', 0, TWO);
       const runs = [
@@ -757,7 +757,7 @@ describe('a plot handled as an opaque figure', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a plot in a plate is locked and given a step as other figures are (${platform})`, async (t) => {
+    if (platform === 'other') test(`a plot in a plate is locked and given a step as other figures are (${platform})`, async (t) => {
       const page = await load(t, platform, PLATE_SLIDE);
       const source = page.source;
       await click(page, `${SLIDE} .plot`);

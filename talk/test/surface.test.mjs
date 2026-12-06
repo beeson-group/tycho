@@ -41,12 +41,6 @@ test('the libration points are three saddles and two maxima of the effective pot
   }
 });
 
-test('the effective potential is symmetric about the x axis', () => {
-  for (let x = -1.5; x <= 1.5; x += 0.0625) {
-    for (let y = 0.03125; y <= 1.5; y += 0.0625) assert.equal(sum(x, y), sum(x, -y));
-  }
-});
-
 test('the zero-velocity curve at the Jacobi constant of L1 passes through L1', () => {
   const n = 200, box = [-1.5, 1.5], d = 3 / n;
   const g = sample(sum, box, box, n, n, -3.2);

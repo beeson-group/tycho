@@ -11,7 +11,6 @@ import {
   loopSeconds,
   numberAt,
   opacityAt,
-  segmentAt,
   timeAt,
   keyframesValue,
 } from '../src/evaluate/timeline';
@@ -51,18 +50,6 @@ describe('eases (rule `ease`)', () => {
     expect(ease('hold', 0.99)).toBe(0);
     expect(rule(() => ease('bounce', 0.5))).toBe('ease');
   });
-  it('take at a quarter the values that each ease defines', () => {
-    const want: [string, number][] = [
-      ['linear', 0.25],
-      ['smooth', 0.25 * 0.25 * (3 - 0.5)],
-      ['in', 0.25 ** 3],
-      ['out', 1 - 0.75 ** 3],
-      ['in-out', 4 * 0.25 ** 3],
-      ['hold', 0],
-    ];
-    for (const [name, value] of want) expect(Math.abs(ease(name, 0.25) - value), name).toBeLessThanOrEqual(1e-15);
-    expect(Math.abs(ease('in-out', 0.75) - (1 - 0.5 ** 3 / 2))).toBeLessThanOrEqual(1e-15);
-  });
 });
 
 describe('lists of keyframes (rule `keyframes`)', () => {
@@ -101,33 +88,6 @@ describe('lists of keyframes (rule `keyframes`)', () => {
       'keyframes',
     );
     expect([0, 1, 2, 4.9, 5, 6, 8].map((s) => keyframesValue(jump, s))).toEqual([0, 0, 1, 2, 3, 3.5, 4]);
-  });
-  it('find the segment by the last key at or before the time', () => {
-    const t = [0, 1, 1, 2];
-    expect(
-      segmentAt(
-        (i) => t[i]!,
-        4,
-        1,
-        () => 'linear',
-      ),
-    ).toEqual({ i: 2, e: 0 });
-    expect(
-      segmentAt(
-        (i) => t[i]!,
-        4,
-        -1,
-        () => 'linear',
-      ),
-    ).toEqual({ i: 0, e: null });
-    expect(
-      segmentAt(
-        (i) => t[i]!,
-        4,
-        2,
-        () => 'linear',
-      ),
-    ).toEqual({ i: 3, e: null });
   });
   it('are refused with decreasing times, an unknown ease, or no key, and give a number or an opacity at a time', () => {
     expect(

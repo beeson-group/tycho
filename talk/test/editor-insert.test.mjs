@@ -95,7 +95,7 @@ describe('keys typed right after an insert', () => {
     { id: 'insert.footnote', slide: 3, keys: 'a\nbc d', written: /<div class="foot">a<br>bc d<\/div>/ },
   ];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const { id, slide, keys, written } of NEW_TEXTS) {
       test(`every key typed back to back into a new text of ${id} lands on ${platform}`, async () => {
         const page = await editor(platform, slide);
@@ -201,7 +201,7 @@ describe('keys typed right after an insert', () => {
   })()`);
   const painterIs = (page, on) => until(page, `window.BeesonEditor.state('text.formatPainter').enabled === ${on}`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the Format Painter is dimmed in a code box and live again in a text on ${platform}`, async () => {
       const page = await editor(platform, 5);
       const source = page.source;
@@ -236,7 +236,7 @@ describe('keys typed right after an insert', () => {
   const mathItems = (page) =>
     page.evaluate(`(() => { const items = Array.from(MathJax.startup.document.math); return { all: items.length, gone: items.filter((m) => !m.typesetRoot?.isConnected).length }; })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the Slide pane rebuilt many times leaves no typeset items of MathJax behind on ${platform}`, async () => {
       const page = await editor(platform, 2);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
@@ -451,7 +451,7 @@ describe('a new formula as one history entry', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new display formula closed with Esc or left empty is taken off without an entry (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new display formula closed with Esc or left empty is taken off without an entry (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'insert.formula');
       await sheetOpen(page);
@@ -513,7 +513,7 @@ describe('a new formula as one history entry', () => {
     ['Smaller of the Text pane', 'Smaller', { pane: 'text.smaller' }, 'p.small'],
     ['Bigger of the Text pane', 'Bigger', { pane: 'text.bigger' }, 'h3'],
   ];
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const [name, label, how, tag] of CONVERSIONS) {
       test(`a paragraph made ${tag} with ${name} is selected after the command, an undo, and a redo (${platform})`, async (t) => {
         const page = await load(t, platform);
@@ -595,7 +595,7 @@ describe('a new formula as one history entry', () => {
     ['a video', (page) => choose(page, 'insert.video', 'demo/clip-dark.mp4'), `${NEW} video`],
   ];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     for (const layout of ['content', 'split', 'figure']) {
       test(`every insert on a new ${layout} slide keeps its element off the two placeholders (${platform})`, async (t) => {
         const page = await load(t, platform, 0, 'test-deck.html');

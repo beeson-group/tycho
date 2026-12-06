@@ -891,6 +891,28 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     expect(turned).toEqual(await chrome.evaluate<number[]>(box));
   }, 60_000);
 
+  it('closes an open tooltip when its icon leaves the window at a resize or at a scroll', async () => {
+    const frames = `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`;
+    const opened = async () => {
+      await emulate(390, 844, true);
+      await open('public/');
+      await chrome.evaluate(`scrollBy(0, document.querySelector('.tile h2 .site-info').getBoundingClientRect().top - 780)`);
+      await chrome.evaluate(frames);
+      await tap(await chrome.evaluate(`center('.tile h2 .site-info')`));
+      expect(await chrome.evaluate(`shown()`)).not.toBeNull();
+    };
+    await opened();
+    await emulate(390, 400, true);
+    await chrome.evaluate(frames);
+    expect(await chrome.evaluate<number>(`document.querySelector('.tile h2 .site-info').getBoundingClientRect().top`)).toBeGreaterThan(400);
+    expect(await chrome.evaluate(`shown()`)).toBeNull();
+    await opened();
+    await chrome.evaluate(`scrollBy(0, -100)`);
+    await chrome.evaluate(frames);
+    expect(await chrome.evaluate<number>(`document.querySelector('.tile h2 .site-info').getBoundingClientRect().top`)).toBeGreaterThan(844);
+    expect(await chrome.evaluate(`shown()`)).toBeNull();
+  }, 60_000);
+
   it('gives every entry of the header the same spacing in both builds, and draws a lock inside the space after its entry', async () => {
     await emulate(1440, 900, false);
     const seen: Record<string, { gaps: number[]; inside: boolean[] }> = {};

@@ -55,7 +55,12 @@ const startSiteHeader = () => {
       menu.focus();
     }
   });
-  const followAnchor = () => explained && showTip(explained);
+  const followAnchor = () => {
+    if (!explained) return;
+    const { top, bottom } = explained.getBoundingClientRect();
+    if (bottom <= 0 || top >= innerHeight) hideTip();
+    else showTip(explained);
+  };
   document.addEventListener('scroll', followAnchor, { capture: true, passive: true });
   addEventListener('resize', followAnchor);
 };

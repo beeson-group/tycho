@@ -56,7 +56,7 @@ import {
   type InnerView,
 } from './scene.js';
 
-const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'ray', 'axes', 'grid', 'label', 'points', 'morph', 'surface', 'stars'];
+const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface', 'stars'];
 const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross', 'plus'];
 const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'views', 'playback'];
 const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds'];
@@ -114,7 +114,6 @@ const LAYER_KEYS: Record<string, readonly string[]> = {
   arrow: ['kind', 'sets', 'members', 'vector', 'scale', 'before', 'after', 'color', 'opacity', 'width', 'head', 'visible', 'clock'],
   inset_box: ['kind', 'panel', 'color', 'opacity', 'width', 'dash', 'min_size', 'visible'],
   body: ['kind', 'body', 'trail', 'size', 'true_size', 'visible', 'opacity'],
-  ray: ['kind', 'body', 'visible', 'opacity'],
   axes: ['kind', 'span', 'visible', 'ticks', 'size', 'opacity', 'titles'],
   grid: ['kind', 'labels', 'visible', 'opacity'],
   label: ['kind', 'text', 'at', 'offset', 'leader', 'clock', 'visible', ...TEXT_KEYS],
@@ -944,12 +943,6 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         if (layer.true_size === true && scene.bodies![layer.body]!.radius === undefined)
           fail('true-size', `panel ${id}: a true_size layer draws body ${layer.body}, which does not have a radius`);
         checkKeyframed(layer.opacity, `panel ${id}: a body layer's opacity`, isOpacity);
-      } else if (layer.kind === 'ray') {
-        if (scene.light === undefined) fail('ray', `panel ${id}: a ray layer is drawn in a scene without a light`);
-        if (typeof layer.body !== 'string' || !Object.hasOwn(scene.bodies ?? {}, layer.body))
-          fail('ray', `panel ${id}: a ray layer starts at ${JSON.stringify(layer.body)}, which is not a declared body`);
-        if (layer.body === scene.light) fail('ray', `panel ${id}: a ray layer starts at body ${layer.body}, which is the light`);
-        checkKeyframed(layer.opacity, `panel ${id}: a ray layer's opacity`, isOpacity);
       } else if (layer.kind === 'axes') {
         if (layer.span !== undefined && layer.span !== 'full' && layer.span !== 'positive' && layer.span !== 'box')
           fail('panel', `panel ${id}: an axes layer's span is ${JSON.stringify(layer.span)}, not full, positive, or box`);
@@ -1226,19 +1219,17 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
         if (target !== null) need(reference, target.frame, `the inset box of panel ${layer.panel}`);
       } else if (layer.kind === 'stars' && reference !== null && (declared.camera?.kind === '3d' || declared.camera_switch !== false)) {
         stores(reference, frames.turnRequirements(layer.frame, display), 'a stars layer');
-      } else if ((layer.kind === 'body' || layer.kind === 'ray') && scene.bodies?.[layer.body]?.trajectory !== undefined) {
+      } else if (layer.kind === 'body' && scene.bodies?.[layer.body]?.trajectory !== undefined) {
         frames.bodyRequirements(layer.body, display);
-      } else if ((layer.kind === 'body' || layer.kind === 'ray') && reference !== null) {
+      } else if (layer.kind === 'body' && reference !== null) {
         need(reference, scene.trajectory_sets[reference]!.frame, `body ${layer.body}`, frames.bodyRequirements(layer.body, display));
       }
     }
     const light = scene.light;
-    if (light !== undefined) {
-      const lit = declared.camera?.kind === '3d' || declared.camera_switch !== false;
+    if (light !== undefined && (declared.camera?.kind === '3d' || declared.camera_switch !== false)) {
       for (const layer of declared.layers) {
-        if (layer.kind !== 'ray' && !(lit && layer.kind === 'body' && layer.true_size === true && scene.bodies?.[layer.body]?.radius !== undefined)) continue;
-        if (layer.body === light) continue;
-        const context = scene.bodies![layer.body]!.trajectory?.set ?? reference;
+        if (layer.kind !== 'body' || layer.true_size !== true || layer.body === light || scene.bodies?.[layer.body]?.radius === undefined) continue;
+        const context = scene.bodies[layer.body]!.trajectory?.set ?? reference;
         if (context === null) continue;
         const set = scene.trajectory_sets[context]!;
         const req = frames.bodyRequirements(light, display);
@@ -1247,10 +1238,7 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
           ...[...req.attrs].filter((a) => !Object.hasOwn(set.attrs ?? {}, a)).map((a) => `attribute ${a}`),
         ];
         if (lacks.length > 0)
-          fail(
-            layer.kind === 'ray' ? 'ray' : 'light',
-            `panel ${pid}: trajectory set ${context} lacks ${lacks.join(', ')} for the light ${light} on body ${layer.body} in frame ${display}`,
-          );
+          fail('light', `panel ${pid}: trajectory set ${context} lacks ${lacks.join(', ')} for the light ${light} on body ${layer.body} in frame ${display}`);
       }
     }
     const cam = declared.camera;

@@ -1723,33 +1723,6 @@
           }
         },
         {
-          "description": "In a ray layer, the segment from a body to the light of the scene is drawn. (rule `ray`)",
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "kind",
-            "body"
-          ],
-          "properties": {
-            "kind": {
-              "description": "The kind is \"ray\".",
-              "const": "ray"
-            },
-            "body": {
-              "description": "The ray starts at the body with this id, which is not the light.",
-              "$ref": "#/$defs/id"
-            },
-            "visible": {
-              "description": "The layer is omitted while the toggle that this refers to is false. (rule `visible`)",
-              "$ref": "#/$defs/inputRef"
-            },
-            "opacity": {
-              "description": "The opacity is in [0, 1], or keyframed, and 1 by default.",
-              "$ref": "#/$defs/opacity"
-            }
-          }
-        },
-        {
           "description": "In an axes layer, the coordinate axes of the display frame are drawn.",
           "type": "object",
           "additionalProperties": false,

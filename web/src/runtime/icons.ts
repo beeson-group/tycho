@@ -109,7 +109,7 @@ export const GLYPHS = {
  * explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display. The icons
  * `upload`, an arrow out of a tray, `copy`, two overlapping squares, and `send`, a paper plane, are meant for buttons of a page as well.
  * The icon `image`, a framed picture, is shown on the Copy image button of the footer. The icon `sun`, a disc with rays, is shown on the
- * button of a panel header that turns the camera toward the light, and at the end of a ray whose light is outside the panel. Every icon
+ * button of a panel header that turns the camera toward the light, and at the edge of a panel whose light is outside it. Every icon
  * but `play` and `pause` is taken from [Lucide](https://lucide.dev).
  *
  * @useDeclaredType

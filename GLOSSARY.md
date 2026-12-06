@@ -220,6 +220,10 @@ The body of a scene from whose position the spheres are lit under a 3d camera, e
 
 Avoid "sun" and "lamp" for the light of a scene.
 
+## Light mark
+
+The sun icon that the viewer draws at the edge of a 3d panel, in the direction of the light of the scene, while the light is outside the panel or behind the camera.
+
 ## Locator
 
 The files of a release of the catalog in which the identifier of every periodic orbit is mapped to its branch and its row.
@@ -323,10 +327,6 @@ Avoid "drag" and "arrow", which is a kind of layer.
 ## Pulse
 
 One lighting of a network diagram, which starts at a time of the timeline and runs from the first column to the last.
-
-## Ray
-
-The segment from a body to the light of a scene, drawn by a ray layer as a dashed line.
 
 ## Readout
 

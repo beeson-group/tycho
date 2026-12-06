@@ -62,6 +62,7 @@ Between two samples, the runtime transforms both and then interpolates linearly 
 
 The shown panels, their layout, the input values, and the clock channel are kept in local storage, so that a reload restores them.
 The sun icon is not kept, and a reload shows it released.
+While the light of the scene is outside a 3d panel or behind its camera, a sun mark at the edge of the panel shows the direction of the light.
 
 A scene that breaks a rule is not written.
 Every builder checks its arguments, and `write_html`, `write`, and `to_document` check the whole scene for every value its inputs can take.

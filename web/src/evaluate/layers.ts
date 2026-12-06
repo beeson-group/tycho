@@ -13,7 +13,6 @@ import {
   type Points2dValue,
   type PointsLayer,
   type StarsLayer,
-  type RayLayer,
   type SurfaceLayer,
   type TrajectoriesLayer,
 } from '../scene.js';
@@ -36,7 +35,6 @@ import type {
   MorphRegionResult,
   PointsLayerResult,
   StarsLayerResult,
-  RayLayerResult,
   SurfaceLayerResult,
   TrajectoriesLayerResult,
   Vec3,
@@ -399,27 +397,6 @@ export function lightPosition(env: LayerEnv, reference: Reference): Vec3 | null 
   if (reference === null) return null;
   const { at } = referencePoint(env, reference);
   return vertexPosition(at, reference.set, reference.trajectory, (ctx) => env.frames.bodyPosition(light, env.display, ctx));
-}
-
-export function rayLayer(env: LayerEnv, layer: RayLayer, reference: Reference): RayLayerResult {
-  const light = env.scope.scene.light;
-  if (light === undefined) fail('ray', 'a ray layer is drawn in a scene without a light');
-  if (layer.body === light) fail('ray', `a ray layer starts at body ${layer.body}, which is the light`);
-  const result: RayLayerResult = { kind: 'ray', body: layer.body, from: null, to: null };
-  const track = env.frames.track(layer.body, env.channel);
-  if (track !== null) {
-    const u = trackFraction(env, track);
-    if (u === null) return result;
-    result.from = env.frames.trackPosition(track, env.display, u);
-    result.to = env.frames.bodyOnTrack(light, env.display, track, u, [0, 0, 0]);
-    return result;
-  }
-  if (reference === null) return result;
-  const { set, trajectory } = reference;
-  const { at } = referencePoint(env, reference);
-  result.from = vertexPosition(at, set, trajectory, (ctx) => env.frames.bodyPosition(layer.body, env.display, ctx));
-  result.to = vertexPosition(at, set, trajectory, (ctx) => env.frames.bodyPosition(light, env.display, ctx));
-  return result;
 }
 
 function sampleTransform(env: LayerEnv, layer: TrajectoriesLayer, set: SetData, reference: Reference): { f: (ctx: Context) => Vec3; hidden: boolean } {

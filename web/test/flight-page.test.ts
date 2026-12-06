@@ -297,7 +297,8 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     const stride = 15;
     const steps = STEPS / stride + 2;
     const got = await chrome.evaluate<Record<string, number>>(`(async () => {
-      const textures = () => v.renderer.gl.info.memory.textures;
+      const markTextures = () => (v.renderer.lightMark?.mesh.material.uniforms.uMap.value == null ? 0 : 1);
+      const textures = () => v.renderer.gl.info.memory.textures - markTextures();
       await v.renderer.ready();
       ${frames}
       const first = decodes;

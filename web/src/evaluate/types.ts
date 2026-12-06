@@ -65,13 +65,6 @@ export interface BodyLayerResult {
 }
 
 /** The result of a layer of axes or of a grid, for which the evaluator does not compute anything. */
-export interface RayLayerResult {
-  kind: 'ray';
-  body: string;
-  from: Vec3 | null;
-  to: Vec3 | null;
-}
-
 export interface MarkLayerResult {
   kind: 'axes' | 'grid';
 }
@@ -143,7 +136,6 @@ export type LayerResult =
   | ArrowLayerResult
   | InsetBoxLayerResult
   | BodyLayerResult
-  | RayLayerResult
   | MarkLayerResult
   | LabelLayerResult
   | PointsLayerResult

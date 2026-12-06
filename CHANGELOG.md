@@ -59,6 +59,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The map of a sphere is decoded and uploaded to the GPU when the sphere is first drawn larger than its dot and inside its panel, and freed 10 s after no shown panel draws it so (#253). Until its map is decoded, a sphere is drawn in the color of its body, and the map then fades in over 250 ms. A map wider than the largest texture of the device is scaled down as it is decoded, and on a phone a map is at most 4096 pixels wide. An exported image waits for the maps it shows.
 - The viewer refuses a panel whose reference trajectory lacks a channel of the clock, with the error of the rule `clock-channel-carried` in place of the panel, as the evaluator does (#312).
 - While the camera flies between two views of a views control, `viewer.updateArrays` waits, and the arrays are replaced when the flight has ended (#293). A call during a flight ended the flight. When `loadArrays` shows another scene during the flight, the promise of `updateArrays` is rejected.
+- On the landing page of the site, the line of the solar system is "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062", and the line beside `pip install pytycho` is "to use TyCHO offline with your favorite trajectory optimization engine", which continues the command. The line of a tile or of a preview is wrapped into lines of about equal length.
 
 ### Removed
 

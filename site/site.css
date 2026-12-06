@@ -225,6 +225,7 @@ h1 {
   margin: 2px 0 0;
   font: 0.8125rem/1.4 var(--sans);
   font-variant-numeric: tabular-nums;
+  text-wrap: balance;
   color: var(--dim);
 }
 

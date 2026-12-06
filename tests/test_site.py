@@ -432,7 +432,7 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(si
         ("o", "Object", "Single object", False),
     ]
     assert [t.line for t in site.TOOLS if t.folder != "catalog"] == [
-        "25 bodies, 5 spacecraft, 1972 to 2062",
+        "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
         "5 models, 5 integrators",
         "4 models, 1 periodic orbit",
         "1 object, from a link or a .tyo file",
@@ -612,7 +612,7 @@ def test_the_landing_page_shows_the_solar_system_as_a_preview_with_the_views_and
     assert landing.count('<tycho-viewer data-arrays="solar-system/" kiosk="views camera" theme="dark" noexport></tycho-viewer>') == 1
     assert landing.count('<script src="solar-system/arrays.js" defer></script>') == 1
     assert '<a href="solar-system/">Solar system ephemeris</a>' in landing
-    assert "<p>25 bodies, 5 spacecraft, 1972 to 2062</p>" in landing
+    assert "<p>25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062</p>" in landing
     assert "tiles/solar-system" not in landing
     assert landing.index('<ul class="tiles"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
     assert ("solar-system/", "Solar system", False) in entries(header_of(out / "index.html"))

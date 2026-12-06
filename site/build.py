@@ -100,7 +100,7 @@ TOOLS = (
         SOLAR_SYSTEM,
         "Solar system",
         "Solar system ephemeris",
-        "25 bodies, 5 spacecraft, 1972 to 2062",
+        "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
         "The Sun, the planets, Pluto, Ceres, Halley's comet, 13 moons, and 5 spacecraft, at the positions of JPL's Horizons. "
         "From 2050, Pioneer 10, Pioneer 11, and New Horizons follow a Kepler orbit about the Sun. "
         "A press of a button flies to its body. "

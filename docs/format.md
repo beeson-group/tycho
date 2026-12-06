@@ -132,6 +132,7 @@ The frames are arranged in a tree, and every frame but the root is defined again
 - `frame-path`. A position is taken from frame A to frame B through the inverse transforms from A up to the lowest common ancestor of A and B, then through the transforms down to B, all in one context.
 - `transform-channels`. Every channel and every attribute in the transforms on the path from the frame of a set to the display frame is stored in the set.
   The channels and the attributes of the paths of the bodies of a panel, of its layers with `read_from: reference`, and of the target frame of an `inset_box` layer are stored in the set of the reference trajectory.
+  So are the channels and the attributes of the angles of the rotations on the path from the frame of a `stars` layer to the display frame.
   Every channel and every attribute on the path from the frame of a body with a trajectory to the frame in which it is drawn is stored in the set of its trajectory, except on the paths of the origins at other bodies with a trajectory (rule `body-context`).
   The first channel of the clock is stored in the set of every context in which an origin at a body with a trajectory is taken.
   This rule is checked for every value of the inputs, since the display frame and the set may depend on an input.
@@ -165,7 +166,7 @@ Its north pole is on the +z axis, longitude 0 on the +x axis, and longitude 90 d
   The other scalars of the edge, and the edges after it, are taken in the current context.
   A sample of a trajectory about the Moon is thus placed about the Moon at the time of the sample.
   In the context of the reference trajectory at the fraction along, the origin is the position of the body at the shared value `v` of the clock channel instead, also when the fraction along is clamped to `[0, 1]`.
-  This context places a body without a trajectory, a layer with `read_from: reference`, a label at a point, and an inset box.
+  This context places a body without a trajectory, a layer with `read_from: reference`, a label at a point, an inset box, and the stars of a `stars` layer.
   At a vertex of a trail of a body without a trajectory between samples `j` and `j + 1` of the reference trajectory, at the weight `w` of rule `segment`, the origin is the position of the body at `(1 - w) * c_j + w * c_(j+1)`, where `c` is the clock channel.
   A Sun fixed in the root frame is thus drawn about a planet at its place at the clock value, whatever the time grid of the reference trajectory.
   A body whose `before` or `after` is `hidden` is not allowed as an origin.
@@ -277,6 +278,14 @@ With `none`, the whole trajectory is drawn, with `grow`, it is drawn from its fi
   The `"rational_s"` surface is `|g * prod(s - z_j) / prod(s - p_k)|`, and `"rational_z"` is the magnitude of the impulse-invariant Z-transform for the positive `period` `T`.
   With the `scale` `"linear"`, the height is the magnitude `m`, and with `"log"`, it is `ln(1 + m)`.
   An optional `clamp` with positive `max` `C` and `softness` `w` caps the height `r` smoothly at `max(0, C - w * ln(1 + exp((C - r) / w)))`, and the height is then multiplied by the positive `height_scale` and by the `grow` in `[0, 1]`.
+- `stars`. In a `stars` layer, the stars of a stored float32 or float64 array of shape `(n, 5)`, with `n` at least 1, are drawn behind the other layers of the panel.
+  A row is the direction of a star in the `frame` of the layer, three numbers of any positive length, then its visual magnitude V, and then its color index B-V.
+  A star is at infinite distance, in the direction of its row, turned from the frame of the layer into the display frame in the context of the reference trajectory at the fraction along.
+  Only the rotations on the path between the two frames are applied (rule `frame-path`), and the origins and the scales are not.
+  The angle of each rotation is interpolated linearly between the two samples of the fraction along, as `(1 - w) * a_j + w * a_(j+1)` at the weight `w` of rule `segment`.
+  A star thus keeps its place when the camera is moved or zoomed, and it moves only when the camera or the display frame is turned.
+  The stars are drawn only under a `3d` camera, and, when the frame of the layer is not the display frame, only while the panel has a reference trajectory.
+  A layer is rejected when its frame is not declared, when its array is not stored or has another shape or dtype, when a number of a row is not finite, and when a direction has the length zero.
 - `parameter-panel`. In a declared panel with `"kind": "parameters"`, one parameter is plotted against another, one point per member, for the trajectory sets that each of its `layers` matches.
   Its `x` and `y` are each a parameter or an input of kind `choice` whose values are parameters, `@index` included, and the parameters in its `log` are drawn on a log axis.
   The `input` of a layer is a shared input of kind `parameter`, which marks a member and is set when a member is picked.
@@ -388,5 +397,5 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
 
 The features in use are listed in the `requires` of a scene, and a scene with a feature that is not implemented in the runtime is rejected rather than drawn wrongly.
 You do not have to write `requires` with pytycho.
-The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, and `parts.date`.
+The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `layers.stars`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, and `parts.date`.
 A key of the scale, the side, the pace, or the opacity of the picture alone, e.g. the `aspect` of a camera or the `seconds` of the clock, is not a feature.

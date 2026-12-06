@@ -4004,6 +4004,153 @@ def light():
     print(f"light: {len(rejections)} rejections")
 
 
+def stars():
+    t = np.array([0.0, 1.0, 2.0])
+    spin = np.array([0.0, 1.0, 3.0])
+    tilt = 0.5
+    sky = np.array(
+        [
+            [2.0, 0.0, 0.0, -1.5, 0.0],
+            [0.0, 3.0, 0.0, 0.25, 0.5],
+            [0.0, 0.0, 0.5, 4.5, 1.5],
+            [1.0, 1.0, 1.0, 2.0, 0.75],
+        ]
+    )
+    unit = sky[:, :3] / np.linalg.norm(sky[:, :3], axis=1)[:, None]
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("ref/offsets", np.array([0, 3]), dtype="uint32")
+    w.add_array("ref/positions", np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]), dtype="float64")
+    w.add_array("ref/t", t, dtype="float64")
+    w.add_array("ref/spin", spin, dtype="float64")
+    w.add_array("bare/offsets", np.array([0, 3]), dtype="uint32")
+    w.add_array("bare/positions", np.zeros((3, 3)), dtype="float64")
+    w.add_array("bare/t", t, dtype="float64")
+    w.add_array("stars/sky", sky, dtype="float32")
+    w.add_array("stars/double", sky, dtype="float64")
+    w.add_array("stars/four", sky[:, :4], dtype="float32")
+    w.add_array("stars/line", sky[0], dtype="float32")
+    w.add_array("stars/whole", np.array([[1, 0, 0, 2, 1]]), dtype="int32")
+    w.add_array("stars/nan", np.array([[1.0, 0.0, 0.0, np.nan, 0.5]]), dtype="float32")
+    w.add_array("stars/inf", np.array([[1.0, np.inf, 0.0, 2.0, 0.5]]), dtype="float32")
+    w.add_array("stars/nowhere", np.array([[1.0, 0.0, 0.0, 2.0, 0.5], [0.0, 0.0, 0.0, 2.0, 0.5]]), dtype="float32")
+
+    def stored(sid, *names):
+        return {
+            "frame": "ecl",
+            "trajectories": 1,
+            "offsets": f"{sid}/offsets",
+            "positions": f"{sid}/positions",
+            "channels": {n: {"array": f"{sid}/{n}", "interp": "linear"} for n in names},
+            "periodic": False,
+        }
+
+    def layer(frame, array="stars/sky"):
+        return {"kind": "stars", "array": array, "frame": frame}
+
+    def panel(frame, layers, camera="3d", sets="ref"):
+        return {
+            "frame": frame,
+            "reference": {"sets": {"set": sets} if sets is not None else {"tags": {"group": "none"}}, "member": {"index": 0}},
+            "layers": layers,
+            "camera": {"kind": "3d"} if camera == "3d" else {"kind": "2d", "plane": "xy"},
+        }
+
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["frames.origin_channel", "layers.stars"],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "rot": {"parent": "ecl", "rotation": {"axis": "z", "angle": {"channel": "spin"}}},
+            "tilted": {"parent": "rot", "origin": [0.5, 0.0, 0.0], "rotation": {"axis": "x", "angle": tilt}, "scale": 2.0},
+            "loose": {
+                "parent": "rot",
+                "origin": [{"channel": "ox"}, 0.0, 0.0],
+                "rotation": {"axis": "x", "angle": tilt},
+                "scale": {"channel": "k"},
+            },
+        },
+        "trajectory_sets": {"ref": stored("ref", "t", "spin"), "bare": stored("bare", "t")},
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 8, "range": [0.0, 2.0]},
+        "panels": {
+            "same": panel("ecl", [layer("ecl"), layer("ecl", "stars/double")]),
+            "rot": panel("rot", [layer("ecl")]),
+            "tilted": panel("tilted", [layer("ecl")]),
+            "up": panel("ecl", [layer("loose")]),
+            "flat": panel("rot", [layer("ecl")], camera="2d"),
+            "alone": panel("rot", [layer("ecl"), layer("rot")], sets=None),
+            "bare": panel("ecl", [layer("ecl")], sets="bare"),
+        },
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "same"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+
+    def answer(directions):
+        return {"kind": "stars", "directions": None if directions is None else [V3(d) for d in directions]}
+
+    notes = {
+        "same": "the directions of the rows are answered with the length 1, for a float32 and for a float64 array",
+        "rot": "the stars are turned by the angle of the rotation, which is interpolated linearly between two samples",
+        "tilted": "the origin and the scale on the path are not applied",
+        "up": "the rotations are inverted on the way up the tree, and the channels of the origin and of the scale are not needed",
+        "flat": "the stars are not drawn under a 2d camera",
+        "alone": "without a reference trajectory, the stars are drawn only in the frame of their layer",
+        "bare": "the reference trajectory does not need a channel when the path does not have a rotation",
+    }
+    cases = []
+    for i, a in ((0, 0.0), (1, 0.25), (4, 1.0), (6, 2.0), (7, 2.5)):
+        down = rz(a)
+        expected = {
+            "same": ("ecl", [answer(unit), answer(unit)]),
+            "rot": ("rot", [answer(unit @ down.T)]),
+            "tilted": ("tilted", [answer(unit @ (rx(tilt) @ down).T)]),
+            "up": ("ecl", [answer(unit @ (rx(tilt) @ down))]),
+            "flat": ("rot", [answer(None)]),
+            "alone": ("rot", [answer(None), answer(unit)]),
+            "bare": ("ecl", [answer(unit)]),
+        }
+        for pid, (frame, layers) in expected.items():
+            cases.append(
+                {
+                    "name": f"stars, panel {pid}, frame {i}: {notes[pid]}",
+                    "source": "analytic",
+                    "state": {**doc["initial"], "panels": {"p1": {"panel": pid}}},
+                    "frame_index": i,
+                    "tolerance": 1e-9,
+                    "expected": {"panels": {"p1": {"frame": frame, "layers": layers}}},
+                }
+            )
+
+    def rejected(name, patch):
+        return {"name": f"stars: {name}", "rule": "stars", "scene": {"panels": {"same": {"layers": [patch]}}}}
+
+    rejections = [
+        rejected("the frame of the layer is not declared", layer("gone")),
+        rejected("the layer does not have a frame", {"kind": "stars", "array": "stars/sky"}),
+        rejected("the array is not stored", layer("ecl", "stars/gone")),
+        rejected("the array has four columns", layer("ecl", "stars/four")),
+        rejected("the array has one dimension", layer("ecl", "stars/line")),
+        rejected("the array is of integers", layer("ecl", "stars/whole")),
+        rejected("a magnitude is not a number", layer("ecl", "stars/nan")),
+        rejected("a direction is infinite", layer("ecl", "stars/inf")),
+        rejected("a direction has the length zero", layer("ecl", "stars/nowhere")),
+        {
+            "name": "stars: the reference trajectory lacks the channel of a rotation on the path",
+            "rule": "transform-channels",
+            "scene": {"panels": {"bare": {"frame": "rot"}}},
+            "state": {**doc["initial"], "panels": {"p1": {"panel": "bare"}}},
+        },
+    ]
+    write("stars", doc, w, cases)
+    (OUT / "stars" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"stars: {len(rejections)} rejections")
+
+
 def date():
     w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
     w.add_array("days/offsets", np.array([0, 2]), dtype="uint32")
@@ -4409,6 +4556,7 @@ def main():
     view_toggles()
     view_values()
     light()
+    stars()
     date()
 
 

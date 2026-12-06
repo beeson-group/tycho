@@ -733,6 +733,28 @@ export type Layer =
        * The layer is omitted while the toggle that this refers to is false. (rule `visible`)
        */
       visible?: InputRef;
+    }
+  | {
+      /**
+       * The kind is "stars".
+       */
+      kind: 'stars';
+      /**
+       * The name of a 2D float32 or float64 array of shape (n, 5) in data.tyd, with one star in each row, as its direction, its visual magnitude V, and its color index B-V.
+       */
+      array: Name;
+      /**
+       * The id of the frame in which the directions of the stars are given.
+       */
+      frame: Id;
+      /**
+       * The opacity of the stars is in [0, 1], or keyframed, and 1 by default.
+       */
+      opacity?: Opacity;
+      /**
+       * The layer is omitted while the toggle that this refers to is false. (rule `visible`)
+       */
+      visible?: InputRef;
     };
 /**
  * A name of a channel, a parameter, an attribute, or an array of the data container is a nonempty string.

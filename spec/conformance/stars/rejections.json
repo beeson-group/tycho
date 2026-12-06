@@ -1,0 +1,180 @@
+[
+ {
+  "name": "stars: the frame of the layer is not declared",
+  "rule": "stars",
+  "scene": {
+   "panels": {
+    "same": {
+     "layers": [
+      {
+       "kind": "stars",
+       "array": "stars/sky",
+       "frame": "gone"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars: the layer does not have a frame",
+  "rule": "stars",
+  "scene": {
+   "panels": {
+    "same": {
+     "layers": [
+      {
+       "kind": "stars",
+       "array": "stars/sky"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars: the array is not stored",
+  "rule": "stars",
+  "scene": {
+   "panels": {
+    "same": {
+     "layers": [
+      {
+       "kind": "stars",
+       "array": "stars/gone",
+       "frame": "ecl"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars: the array has four columns",
+  "rule": "stars",
+  "scene": {
+   "panels": {
+    "same": {
+     "layers": [
+      {
+       "kind": "stars",
+       "array": "stars/four",
+       "frame": "ecl"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars: the array has one dimension",
+  "rule": "stars",
+  "scene": {
+   "panels": {
+    "same": {
+     "layers": [
+      {
+       "kind": "stars",
+       "array": "stars/line",
+       "frame": "ecl"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars: the array is of integers",
+  "rule": "stars",
+  "scene": {
+   "panels": {
+    "same": {
+     "layers": [
+      {
+       "kind": "stars",
+       "array": "stars/whole",
+       "frame": "ecl"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars: a magnitude is not a number",
+  "rule": "stars",
+  "scene": {
+   "panels": {
+    "same": {
+     "layers": [
+      {
+       "kind": "stars",
+       "array": "stars/nan",
+       "frame": "ecl"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars: a direction is infinite",
+  "rule": "stars",
+  "scene": {
+   "panels": {
+    "same": {
+     "layers": [
+      {
+       "kind": "stars",
+       "array": "stars/inf",
+       "frame": "ecl"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars: a direction has the length zero",
+  "rule": "stars",
+  "scene": {
+   "panels": {
+    "same": {
+     "layers": [
+      {
+       "kind": "stars",
+       "array": "stars/nowhere",
+       "frame": "ecl"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "stars: the reference trajectory lacks the channel of a rotation on the path",
+  "rule": "transform-channels",
+  "scene": {
+   "panels": {
+    "bare": {
+     "frame": "rot"
+    }
+   }
+  },
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "bare"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  }
+ }
+]

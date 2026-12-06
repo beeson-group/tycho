@@ -12,6 +12,7 @@ import {
   type Panel,
   type Points2dValue,
   type PointsLayer,
+  type StarsLayer,
   type SurfaceLayer,
   type TrajectoriesLayer,
 } from '../scene.js';
@@ -33,6 +34,7 @@ import type {
   MorphLineResult,
   MorphRegionResult,
   PointsLayerResult,
+  StarsLayerResult,
   SurfaceLayerResult,
   TrajectoriesLayerResult,
   Vec3,
@@ -603,6 +605,56 @@ export function morphLayer(env: LayerEnv, layer: MorphLayer): MorphLayerResult {
 }
 
 export const SURFACE_RESOLUTION: readonly [number, number] = [64, 64];
+
+export const STAR_COLUMNS = 5;
+
+export function starRows(layer: StarsLayer, data: DataStore): Float32Array | Float64Array {
+  if (typeof layer.array !== 'string' || !data.has(layer.array))
+    fail('stars', `a stars layer names array ${JSON.stringify(layer.array)}, which the data container lacks`);
+  const arr = data.array(layer.array);
+  if (arr.dtype !== 'float32' && arr.dtype !== 'float64') fail('stars', `stars array ${layer.array} has dtype ${arr.dtype}, not float32 or float64`);
+  if (arr.shape.length !== 2 || arr.shape[0]! < 1 || arr.shape[1] !== STAR_COLUMNS)
+    fail('stars', `stars array ${layer.array} has shape (${arr.shape.join(', ')}), not (n, ${STAR_COLUMNS}) with n at least 1`);
+  const rows = arr.data as Float32Array | Float64Array;
+  for (let i = 0; i < rows.length; i += STAR_COLUMNS) {
+    for (let j = 0; j < STAR_COLUMNS; j++)
+      if (!Number.isFinite(rows[i + j])) fail('stars', `row ${i / STAR_COLUMNS} of stars array ${layer.array} holds ${rows[i + j]}, which is not finite`);
+    if (rows[i] === 0 && rows[i + 1] === 0 && rows[i + 2] === 0)
+      fail('stars', `row ${i / STAR_COLUMNS} of stars array ${layer.array} has a direction of length zero`);
+  }
+  return rows;
+}
+
+export function starAxes(env: LayerEnv, layer: StarsLayer, reference: Reference, tc?: TrajectoryClock): [Vec3, Vec3, Vec3] | null {
+  const { scene, panel } = env.scope;
+  if (shownCamera(scene.panels[panel.panel] as Panel, panel) !== '3d') return null;
+  const axes: [Vec3, Vec3, Vec3] = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
+  if (layer.frame === env.display) return axes;
+  if (reference === null) return null;
+  const { a, w } = referenceContexts(reference, referencePoint(env, reference, tc).at);
+  const ctx: Context = { ...a, w };
+  for (const q of axes) env.frames.turnInto(q, layer.frame, env.display, ctx);
+  return axes;
+}
+
+export function starsLayer(env: LayerEnv, layer: StarsLayer, data: DataStore, reference: Reference): StarsLayerResult {
+  if (!env.frames.tree.has(layer.frame)) fail('stars', `a stars layer is in frame ${JSON.stringify(layer.frame)}, which is not declared`);
+  const rows = starRows(layer, data);
+  const axes = starAxes(env, layer, reference);
+  if (axes === null) return { kind: 'stars', directions: null };
+  const [x, y, z] = axes;
+  const directions: Vec3[] = [];
+  for (let i = 0; i < rows.length; i += STAR_COLUMNS) {
+    const n = Math.hypot(rows[i]!, rows[i + 1]!, rows[i + 2]!);
+    const [a, b, c] = [rows[i]! / n, rows[i + 1]! / n, rows[i + 2]! / n];
+    directions.push([a * x[0] + b * y[0] + c * z[0], a * x[1] + b * y[1] + c * z[1], a * x[2] + b * y[2] + c * z[2]]);
+  }
+  return { kind: 'stars', directions };
+}
 
 export function surfaceLayer(env: LayerEnv, layer: SurfaceLayer, data: DataStore): SurfaceLayerResult {
   const s = timeAt(env.clock, env.q);

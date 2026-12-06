@@ -123,6 +123,13 @@ export interface SurfaceLayerResult {
   z_den?: [number, number][];
 }
 
+/** The result of a stars layer (rule `stars`). */
+export interface StarsLayerResult {
+  kind: 'stars';
+  /** The direction of each star in the display frame, of length 1, or null while the stars are not drawn. */
+  directions: Vec3[] | null;
+}
+
 /** The result of one layer, whose kind is told apart by `kind`. */
 export type LayerResult =
   | TrajectoriesLayerResult
@@ -133,7 +140,8 @@ export type LayerResult =
   | LabelLayerResult
   | PointsLayerResult
   | MorphLayerResult
-  | SurfaceLayerResult;
+  | SurfaceLayerResult
+  | StarsLayerResult;
 
 /** The window of a camera with keyframes (rule `camera-keyframes`). */
 export interface CameraResult {

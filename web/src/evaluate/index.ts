@@ -11,6 +11,7 @@ import {
   insetBoxLayer,
   morphLayer,
   pointsLayer,
+  starsLayer,
   surfaceLayer,
   targetPoint,
   trajectoriesLayer,
@@ -84,6 +85,8 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
         layers.push(morphLayer(env, layer));
       } else if (layer.kind === 'surface') {
         layers.push(surfaceLayer(env, layer, data));
+      } else if (layer.kind === 'stars') {
+        layers.push(starsLayer(env, layer, data, reference));
       } else {
         layers.push({ kind: layer.kind });
       }
@@ -96,7 +99,7 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
   return { panels };
 }
 
-const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface'];
+const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface', 'stars'];
 
 const checkedKeyframes = new WeakMap<object, boolean>();
 

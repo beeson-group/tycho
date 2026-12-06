@@ -3,8 +3,8 @@ import { epochMilliseconds } from './calendar.js';
 import { fail } from './errors.js';
 import { clockRevolutions } from './evaluate/clock.js';
 import { ZETA_MAX_TERMS } from './evaluate/complex.js';
-import { Frames } from './evaluate/frames.js';
-import { arrowParts, checkInsetBoxPanel, hasHead } from './evaluate/layers.js';
+import { Frames, type Requirements } from './evaluate/frames.js';
+import { arrowParts, checkInsetBoxPanel, hasHead, starRows } from './evaluate/layers.js';
 import { layerInput, parameterAxis, plotted } from './evaluate/parameters.js';
 import { checkState, displayFrame, layerVisible, layoutIds, oneSet, insetBoxTarget, querySets, inputDef, type PanelScope } from './evaluate/resolve.js';
 import { SetCache } from './evaluate/sets.js';
@@ -56,7 +56,7 @@ import {
   type InnerView,
 } from './scene.js';
 
-const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface'];
+const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface', 'stars'];
 const SHAPES = ['disc', 'ring', 'square', 'diamond', 'triangle', 'star', 'cross', 'plus'];
 const CONTROL_KINDS = ['slider', 'tabs', 'toggle', 'points_2d', 'action', 'views', 'playback'];
 const COLORMAPS = ['viridis', 'plasma', 'magma', 'cividis', 'blues', 'reds'];
@@ -120,6 +120,7 @@ const LAYER_KEYS: Record<string, readonly string[]> = {
   points: ['kind', 'sets', 'members', 'marker', 'reveal', 'before', 'after', 'clock', 'fit', 'opacity', 'visible'],
   morph: ['kind', 'map', 'alpha', 'period', 'terms', 'items', 'opacity', 'visible'],
   surface: ['kind', 'source', 'scale', 'clamp', 'height_scale', 'colormap', 'color_range', 'grooves', 'roc', 'slices', 'markers', 'grow', 'opacity', 'visible'],
+  stars: ['kind', 'array', 'frame', 'opacity', 'visible'],
 };
 const CLOCK_KEYS = ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'];
 const THEME_KEYS = ['background', 'foreground', 'grid', 'font', 'gutter'];
@@ -927,7 +928,13 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       else if (layer.kind === 'points') checkPointsLayer(scene, id, layer);
       else if (layer.kind === 'morph') checkMorphLayer(scene, id, layer);
       else if (layer.kind === 'surface') checkSurfaceLayer(scene, id, layer, data);
-      else if (layer.kind === 'body') {
+      else if (layer.kind === 'stars') {
+        if (typeof layer.frame !== 'string' || !frames.tree.has(layer.frame))
+          fail('stars', `panel ${id}: a stars layer is in frame ${JSON.stringify(layer.frame)}, which is not declared`);
+        if (typeof layer.array !== 'string') fail('stars', `panel ${id}: a stars layer's array is ${JSON.stringify(layer.array)}, not a name`);
+        if (data !== undefined) starRows(layer, data);
+        checkKeyframed(layer.opacity, `panel ${id}: a stars layer's opacity`, isOpacity);
+      } else if (layer.kind === 'body') {
         if (!Object.hasOwn(scene.bodies ?? {}, layer.body)) fail('body-layer', `panel ${id} draws ${layer.body}, which is not a body`);
         if (layer.trail !== undefined) checkTrail(id, layer.trail);
         if (layer.size !== undefined && !(layer.size > 0)) fail('panel', `panel ${id}: a body layer's size is ${layer.size}, not positive`);
@@ -1098,7 +1105,7 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
       continue;
     }
     const display = displayFrame(scope, declared);
-    const need = (setId: string, from: string, what: string, req = frames.requirements(from, display)) => {
+    const stores = (setId: string, req: Requirements, what: string) => {
       const set = scene.trajectory_sets[setId]!;
       const ch = [...req.channels].filter((c) => c !== INDEX_CHANNEL && !Object.hasOwn(set.channels ?? {}, c));
       const at = [...req.attrs].filter((a) => !Object.hasOwn(set.attrs ?? {}, a));
@@ -1108,6 +1115,10 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
           `panel ${pid}: trajectory set ${setId} lacks ${[...ch.map((c) => `channel ${c}`), ...at.map((a) => `attribute ${a}`)].join(', ')} for ${what} in frame ${display}`,
         );
       }
+    };
+    const need = (setId: string, from: string, what: string, req = frames.requirements(from, display)) => {
+      const set = scene.trajectory_sets[setId]!;
+      stores(setId, req, what);
       for (const fid of edgesUsed(frames, scene, from, display)) {
         const s = scene.frames[fid]!.scale;
         if (s !== undefined && typeof s === 'object' && 'attr' in s && (s.factor ?? 1) * (set.attrs?.[s.attr] ?? NaN) + (s.offset ?? 0) === 0) {
@@ -1206,6 +1217,8 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
       } else if (layer.kind === 'inset_box' && reference !== null) {
         const target = insetBoxTarget(scope, layer.panel);
         if (target !== null) need(reference, target.frame, `the inset box of panel ${layer.panel}`);
+      } else if (layer.kind === 'stars' && reference !== null && (declared.camera?.kind === '3d' || declared.camera_switch !== false)) {
+        stores(reference, frames.turnRequirements(layer.frame, display), 'a stars layer');
       } else if (layer.kind === 'body' && scene.bodies?.[layer.body]?.trajectory !== undefined) {
         frames.bodyRequirements(layer.body, display);
       } else if (layer.kind === 'body' && reference !== null) {

@@ -2152,6 +2152,38 @@
               "$ref": "#/$defs/inputRef"
             }
           }
+        },
+        {
+          "description": "In a stars layer, the stars of a stored array are drawn behind the other layers of a panel, each in its direction. (rule `stars`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "array",
+            "frame"
+          ],
+          "properties": {
+            "kind": {
+              "description": "The kind is \"stars\".",
+              "const": "stars"
+            },
+            "array": {
+              "description": "The name of a 2D float32 or float64 array of shape (n, 5) in data.tyd, with one star in each row, as its direction, its visual magnitude V, and its color index B-V.",
+              "$ref": "#/$defs/name"
+            },
+            "frame": {
+              "description": "The id of the frame in which the directions of the stars are given.",
+              "$ref": "#/$defs/id"
+            },
+            "opacity": {
+              "description": "The opacity of the stars is in [0, 1], or keyframed, and 1 by default.",
+              "$ref": "#/$defs/opacity"
+            },
+            "visible": {
+              "description": "The layer is omitted while the toggle that this refers to is false. (rule `visible`)",
+              "$ref": "#/$defs/inputRef"
+            }
+          }
         }
       ]
     },

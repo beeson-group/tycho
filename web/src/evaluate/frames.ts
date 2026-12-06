@@ -343,6 +343,19 @@ export class Frames {
     for (let i = 0; i < down.length; i++) this.edge(down[i]!, q, ctx, false);
   }
 
+  turnInto(q: Vec3, from: string, to: string, ctx: Context): void {
+    const { up, down } = this.route(from, to);
+    for (const f of up) if (f.rotation !== undefined) rotate(q, f.rotation.axis, scalarValue(f.rotation.angle, ctx), true);
+    for (const f of down) if (f.rotation !== undefined) rotate(q, f.rotation.axis, scalarValue(f.rotation.angle, ctx), false);
+  }
+
+  turnRequirements(from: string, to: string): Requirements {
+    const req: Requirements = { channels: new Set(), attrs: new Set() };
+    const { up, down } = this.route(from, to);
+    for (const f of [...up, ...down]) scalarNeeds(f.rotation?.angle, req);
+    return req;
+  }
+
   bodyRadius(bodyId: string): number | undefined {
     return this.body(bodyId).radius;
   }

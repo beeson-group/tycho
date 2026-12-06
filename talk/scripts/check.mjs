@@ -6,6 +6,7 @@ import { figureProblems } from './figures.mjs';
 import { pdfFigureProblems } from './pdf-figures.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepsSheet, stepWatch } from './slide-problems.mjs';
 import { deckTex } from './tex.mjs';
+const log0 = console.log; console.log = (...a) => { log0(new Date().toISOString().slice(11,19), ...a); if (globalThis.prof) { for (const [k, [n, t, b]] of [...globalThis.prof].sort((x, y) => y[1][1] - x[1][1]).slice(0, 8)) log0(`   ${(t/1000).toFixed(1).padStart(6)}s ${String(n).padStart(4)}x ${(b/1e6).toFixed(1)}MB ${k}`); globalThis.prof = new Map(); } };
 import { launch as launchWebDriver, serve } from './webdriver.mjs';
 
 const { values: options } = parseArgs({

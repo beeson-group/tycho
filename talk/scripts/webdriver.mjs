@@ -104,6 +104,15 @@ export async function launch(browser, { env = process.env, timeout = 120000 } = 
   });
 
   async function request(method, path, body) {
+    const t0 = performance.now();
+    try { return await request0(method, path, body); } finally {
+      const kind = method + ' ' + path.replace(/\/session\/[^/]+/, '') + (body?.args ? ' ' + String(body.args[0]).slice(0, 40).replace(/\s+/g, ' ') : '');
+      const e = (globalThis.prof ??= new Map()).get(kind) ?? [0, 0, 0];
+      e[0]++; e[1] += performance.now() - t0; e[2] += JSON.stringify(body ?? '').length;
+      globalThis.prof.set(kind, e);
+    }
+  }
+  async function request0(method, path, body) {
     const response = await fetch(`http://127.0.0.1:${port}${path}`, {
       method,
       headers: { 'Content-Type': 'application/json' },

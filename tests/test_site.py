@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import hashlib
-import html
 import importlib.util
 import json
 import math
 import re
-import runpy
 import shutil
 from html.parser import HTMLParser
 from pathlib import Path
@@ -16,13 +14,12 @@ import numpy as np
 import pytest
 
 import pytycho as ty
-import pytycho.html
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_INPUT = ROOT / "site" / "catalog" / "periodic-orbit-catalog-input.tyd"
 LINKED = ("href", "src", "scene", "data")
 HERO_SCENES = ("tall", "wide", "narrow")
-PYTHON = re.compile(r'<pre class="python"><code>(.*?)</code></pre>', re.DOTALL)
+NOT_BUILT_YET = "access/"
 ICON = re.compile(r'<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"')
 ANY_ICON = re.compile(r"<link[^>]*\bicon\b")
 ICONS = ["favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png"]
@@ -131,9 +128,21 @@ def test_the_panels_of_each_scene_of_the_landing_page_are_laid_out_for_its_shape
     layouts = {name: json.loads((out / "hero" / f"{name}.tys").read_text(encoding="utf-8"))["initial"]["layout"] for name in HERO_SCENES}
     assert [layouts["tall"]["dir"], layouts["tall"]["a"]["id"], layouts["tall"]["b"]["id"]] == ["row", "inertial", "rotating"]
     assert [layouts["wide"]["dir"], layouts["wide"]["a"]["id"], layouts["wide"]["b"]["id"]] == ["row", "rotating", "inertial"]
-    assert [layouts["narrow"]["dir"], layouts["narrow"]["a"]["id"], layouts["narrow"]["b"]["id"]] == ["col", "rotating", "inertial"]
+    assert [layouts["narrow"]["dir"], layouts["narrow"]["a"]["id"], layouts["narrow"]["b"]["id"]] == ["col", "inertial", "rotating"]
     assert layouts["tall"]["ratio"] < 0.5 < layouts["wide"]["ratio"]
-    assert layouts["narrow"]["ratio"] > 0.5
+    assert layouts["narrow"]["ratio"] < 0.5
+
+
+def test_on_a_phone_the_inertial_panel_draws_the_orbit_in_its_left_part(built, site):
+    out, _skipped = built
+    scene = json.loads((out / "hero" / "narrow.tys").read_text(encoding="utf-8"))
+    keyframe = scene["panels"]["inertial"]["camera"]["keyframes"][0]
+    mu = site.hero_system(site.hero_source())["mass_ratio"]
+    positions, time = site.sampled(np.array(site.HERO_STATE), site.HERO_PERIOD, mu, {"minSamples": 600, "maxSamples": 600})
+    right, _up = site.basis(keyframe["azimuth"], keyframe["elevation"])
+    across = (site.hero_loop(positions, time, mu) - keyframe["center"]) @ right / keyframe["width"]
+    assert across.min() + 0.5 == pytest.approx(site.HERO_LEFT, abs=1e-6)
+    assert np.ptp(across) == pytest.approx(site.HERO_LAYOUTS["narrow"]["inertial_share"], abs=0.01)
 
 
 def test_the_bold_orbit_of_the_landing_page_closes_in_the_rotating_frame_and_clears_the_moon(site):
@@ -174,7 +183,7 @@ def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_o
     assert pages
     for page in pages:
         for link in links(page):
-            if link.startswith("https://"):
+            if link.startswith("https://") or link.split("?")[0].endswith(NOT_BUILT_YET):
                 continue
             assert not link.startswith("/"), f"{page.relative_to(out)} links to {link}, which is not relative"
             assert ":" not in link, f"{page.relative_to(out)} links to {link}, which is not relative"
@@ -210,22 +219,145 @@ def test_the_icons_are_skipped_with_a_message_while_the_brand_files_are_missing(
     assert not (out / "brand").exists()
 
 
-@needs_the_brand_files
-def test_a_tool_is_listed_only_when_its_folder_is_built(site, tmp_path, monkeypatch):
-    def catalog(out: Path) -> None:
-        (out / "catalog").mkdir(exist_ok=True)
-        (out / "catalog" / "index.html").write_text("<!doctype html>", encoding="utf-8")
+def made_up_tools(root: Path) -> Path:
+    for folder in ("slingshot", "orbit"):
+        (root / folder).mkdir(parents=True)
+        page = f'<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>{folder}</title>\n</head>\n'
+        (root / folder / "index.html").write_text(f'{page}<body>\n<header class="site"></header>\n</body>\n</html>\n', encoding="utf-8")
+    (root / "notes").mkdir()
+    (root / "notes" / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    return root
 
-    without_hero(site, monkeypatch, catalog=catalog, save=lambda _out: None)
+
+def header_of(page: Path) -> str:
+    [header] = re.findall(r'<header class="site">.*?</header>', page.read_text(encoding="utf-8"), re.DOTALL)
+    return header
+
+
+def entries(header: str) -> list[tuple[str, str, bool]]:
+    tools = re.search(r'<nav class="site-tools".*?</nav>', header, re.DOTALL)
+    assert tools
+    return [(href, name, "site-locked" in li) for li, href, name in re.findall(r'(<li[^>]*>)<a href="([^"]+)"[^>]*>([^<]+)</a>', tools[0])]
+
+
+@needs_the_brand_files
+def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_tools_locked(sampled):
+    out, _skipped = sampled
+    pages = {"index.html": "", "catalog/index.html": "../", "o/index.html": "../"}
+    for page, root in pages.items():
+        header = header_of(out / page)
+        assert entries(header) == [
+            (f"{root}catalog/", "Catalog", False),
+            (f"{root}o/", "Object", False),
+            (f"{root}access/?for=slingshot", "Slingshot", True),
+            (f"{root}access/?for=orbit", "Orbit", True),
+        ]
+        assert header.count('data-tip="For holders of a DyLAN license."') == 2
+        assert re.findall(r'<nav class="site-elsewhere".*?href="([^"]+)">Docs<.*?href="([^"]+)">GitHub<', header, re.DOTALL) == [
+            ("https://pytycho.readthedocs.io/", "https://github.com/beeson-group/tycho")
+        ]
+        assert '<span class="site-logo"></span>' in header
+        text = (out / page).read_text(encoding="utf-8")
+        assert f'<link rel="stylesheet" href="{root}header.css">' in text
+        assert f'<script src="{root}header.js" defer></script>' in text
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "catalog" / "index.html")) == ["../catalog/"]
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "o" / "index.html")) == ["../o/"]
+    assert '<a class="site-mark" href="./" aria-current="page">' in header_of(out / "index.html")
+    assert 'class="single" href="periodic-orbit-catalog.html" download' in header_of(out / "catalog" / "index.html")
+    assert not (out / "brand" / "logo.png").exists()
+
+
+def test_the_header_is_written_once_in_the_builder_and_not_in_a_page():
+    for page in ("index.html", "catalog/index.html", "o/index.html"):
+        source = (ROOT / "site" / page).read_text(encoding="utf-8")
+        assert re.findall(r"<header[^>]*>", source) == ['<header class="site">']
+        assert "site-tools" not in source
+
+
+@needs_the_brand_files
+def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(site, tmp_path, monkeypatch, capsys):
+    without_hero(site, monkeypatch, catalog=lambda out: site.catalog(out, sample=True))
     out = tmp_path / "out"
-    assert site.build(out) == []
-    page = (out / "index.html").read_text(encoding="utf-8")
-    assert 'href="catalog/"' in page
-    (out / "o" / "index.html").unlink()
-    site.tools(out)
-    assert 'href="o/"' not in (out / "index.html").read_text(encoding="utf-8")
-    source = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
-    assert len(re.findall(r"<li data-folder=", source)) == 2
+    assert site.build(out, given=made_up_tools(tmp_path / "tools")) == []
+    assert "left out " in capsys.readouterr().out
+    assert not (out / "notes").exists()
+    for page, root in {"index.html": "", "catalog/index.html": "../", "o/index.html": "../", "slingshot/index.html": "../"}.items():
+        header = header_of(out / page)
+        assert [href for href, _name, locked in entries(header) if not locked] == [
+            f"{root}{f}/" for f in ("catalog", "o", "slingshot", "orbit")
+        ]
+        assert "For holders of a DyLAN license." not in header
+        assert f'<span class="site-logo"><img src="{root}brand/logo.png" width="28" height="28" alt="Beeson group"></span>' in header
+    assert (out / "brand" / "logo.png").read_bytes() == (BRAND / "logo.png").read_bytes()
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "slingshot" / "index.html")) == ["../slingshot/"]
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    assert 'class="tile locked"' not in landing
+    assert re.findall(r'<h2><a href="([^"]+)">', landing) == ["catalog/", "o/", "slingshot/", "orbit/"]
+
+
+@needs_the_brand_files
+def test_a_tool_saved_as_html_shows_the_header_of_the_public_build_without_the_logo(site, tmp_path, monkeypatch):
+    without_hero(site, monkeypatch, catalog=lambda out: site.catalog(out, sample=True))
+    out = tmp_path / "out"
+    assert site.build(out, given=made_up_tools(tmp_path / "tools")) == []
+    saved = out / "catalog" / "periodic-orbit-catalog.html"
+    header = header_of(saved)
+    assert entries(header) == [
+        ("../catalog/", "Catalog", False),
+        ("../o/", "Object", False),
+        ("../access/?for=slingshot", "Slingshot", True),
+        ("../access/?for=orbit", "Orbit", True),
+    ]
+    assert "<img" not in header
+    assert "brand/logo.png" not in saved.read_text(encoding="utf-8")
+    assert 'class="single" href="periodic-orbit-catalog.html" download' in header
+
+
+@needs_the_brand_files
+def test_a_tool_is_shown_only_when_its_folder_is_built_and_a_dylan_licensed_tool_is_shown_locked(site, tmp_path, monkeypatch):
+    without_hero(site, monkeypatch, save=lambda _out: None)
+    out = tmp_path / "out"
+    assert site.build(out) == ["catalog"]
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    assert re.findall(r'<h2><a href="([^"]+)">', landing) == ["o/", "access/?for=slingshot", "access/?for=orbit"]
+    assert [name for _href, name, _locked in entries(header_of(out / "index.html"))] == ["Object", "Slingshot", "Orbit"]
+    assert landing.count('class="tile locked"') == 2
+
+
+def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(site):
+    assert [(t.folder, t.short, t.name, t.licensed) for t in site.TOOLS] == [
+        ("catalog", "Catalog", "Periodic orbit catalog", False),
+        ("o", "Object", "Single object", False),
+        ("slingshot", "Slingshot", "Astrodynamics slingshot", True),
+        ("orbit", "Orbit", "Periodic orbit sketch", True),
+    ]
+    assert [t.line for t in site.TOOLS[1:]] == [
+        "1 object, from a link or a .tyo file",
+        "5 models, 5 integrators",
+        "4 models, 1 periodic orbit",
+    ]
+
+
+@needs_the_brand_files
+def test_the_line_of_the_catalog_tile_counts_the_orbits_and_the_systems_of_the_latest_release(sampled, site):
+    out, _skipped = sampled
+    manifest = json.loads((ROOT / "spec" / "catalog" / "fixture" / "2026.12" / "manifest.json").read_text(encoding="utf-8"))
+    orbits = sum(branch["count"] for branch in manifest["branches"])
+    assert (orbits, len(manifest["systems"])) == (205, 1)
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    assert "<p>205 periodic orbits of 1 system</p>" in landing
+    assert site.catalog_line(out, "{orbits} of {systems}") == "205 periodic orbits of 1 system"
+    assert site.counted(831937, "periodic orbit") + " of " + site.counted(7, "system") == "831,937 periodic orbits of 7 systems"
+
+
+def test_each_picture_of_a_tile_is_a_small_webp_of_the_size_written_in_the_markup(site):
+    for tool in site.TOOLS:
+        data = (ROOT / "site" / "tiles" / f"{tool.folder}.webp").read_bytes()
+        assert data[:4] == b"RIFF"
+        assert data[8:16] == b"WEBPVP8 "
+        size = (int.from_bytes(data[26:28], "little") & 0x3FFF, int.from_bytes(data[28:30], "little") & 0x3FFF)
+        assert size == site.TILE
+        assert len(data) < 60_000, f"the picture of the tile {tool.folder} has {len(data):,} bytes"
 
 
 def test_the_files_of_the_builder_of_the_catalog_are_not_copied(built):
@@ -311,14 +443,3 @@ def test_a_step_without_its_input_is_skipped_with_a_message(site, tmp_path, monk
     assert "runtime" in site.build(out)
     assert "skipped runtime: " in capsys.readouterr().out
     assert not (out / "tycho.js").exists()
-
-
-def test_the_script_of_the_landing_page_writes_its_page(tmp_path, monkeypatch):
-    match = PYTHON.search((ROOT / "site" / "index.html").read_text(encoding="utf-8"))
-    assert match, 'the <pre class="python"> block of site/index.html was not found'
-    script = tmp_path / "landing.py"
-    script.write_text(html.unescape(match[1]), encoding="utf-8")
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(pytycho.html, "runtime_js", lambda: "console.log('tycho')")
-    runpy.run_path(str(script), run_name="__main__")
-    assert "<tycho-viewer" in (tmp_path / "orbit.html").read_text(encoding="utf-8")

@@ -12,7 +12,9 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Callable
+from html import escape
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
@@ -33,6 +35,15 @@ BYTES = "<span data-bytes></span>"
 SITE_ADDRESS = "https://tycho.observer/"
 SAVED_PAGE_SCRIPT = SITE / "saved-page.js"
 NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "catalog", SAVED_PAGE_SCRIPT.name)
+LOGO = "logo.png"
+DOCS = "https://pytycho.readthedocs.io/"
+GITHUB = "https://github.com/beeson-group/tycho"
+LOCKED = "For holders of a DyLAN license."
+ACCESS = "access/?for={folder}"
+TILE = (640, 400)
+PLACEHOLDER = re.compile(r'<header class="site">(.*?)</header>', re.DOTALL)
+GENERATED = re.compile(r'<header class="site">.*?(?=<div class="site-page">)', re.DOTALL)
+TILES = '<ul class="tiles" aria-label="Tools"></ul>'
 ICON_LINK = re.compile(r'[ \t]*<link rel="(?:icon|apple-touch-icon)"[^>]*>\n')
 STYLESHEET = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
 SCRIPT = re.compile(r'<script(?=[^>]*\ssrc="([^"]+)")([^>]*)></script>')
@@ -45,7 +56,55 @@ DECLARED_NAME = re.compile(
     re.MULTILINE,
 )
 OBJECT_EXAMPLE = re.compile(r'<a id="example" href="#([^"]+)">')
-TOOL = re.compile(r'[ \t]*<li data-folder="([^"]+)">.*?</li>\n', re.DOTALL)
+
+
+class Tool(NamedTuple):
+    folder: str
+    short: str
+    name: str
+    line: str
+    tip: str
+    licensed: bool
+
+
+TOOLS = (
+    Tool(
+        "catalog",
+        "Catalog",
+        "Periodic orbit catalog",
+        "{orbits} of {systems}",
+        "JPL's catalog of periodic orbits of the circular restricted three-body problem, checked and extended by the Beeson group, "
+        "with the stability and the bifurcations of every family.",
+        False,
+    ),
+    Tool(
+        "o",
+        "Object",
+        "Single object",
+        "1 object, from a link or a .tyo file",
+        "One object of the catalog, opened from its link, its identifier, or a .tyo file. "
+        "The identifier is 32 characters long and is computed from the recipe of the object.",
+        False,
+    ),
+    Tool(
+        "slingshot",
+        "Slingshot",
+        "Astrodynamics slingshot",
+        "5 models, 5 integrators",
+        "Pull a launch velocity from a point, and release it. "
+        "Its trajectory is propagated with DyLAN in the S2BP, the CR3BP, the ER3BP, the BCR4BP, or the HR4BP of a planet and its moon.",
+        True,
+    ),
+    Tool(
+        "orbit",
+        "Orbit",
+        "Periodic orbit sketch",
+        "4 models, 1 periodic orbit",
+        "Draw a loop. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
+        "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
+        True,
+    ),
+)
 
 HERO_BRANCH = "earth-moon/halo/L1/N"
 HERO_STATE = (0.8526066419152476, 0.0, 0.17824081444116183, 0.0, 0.2612165377249679, 0.0)
@@ -59,8 +118,16 @@ HERO_ASPECT = re.compile(r"--hero-aspect-([a-z]+):\s*([0-9.]+);")
 HERO_LAYOUTS = {
     "tall": {"dir": "row", "panels": ("inertial", "rotating"), "ratio": 0.4, "inertial_margin": 1.08, "inertial_raised": 0.24},
     "wide": {"dir": "row", "panels": ("rotating", "inertial"), "ratio": 0.62, "inertial_margin": 1.0, "inertial_raised": 0.0},
-    "narrow": {"dir": "col", "panels": ("rotating", "inertial"), "ratio": 0.6, "inertial_margin": 1.3, "inertial_raised": 0.0},
+    "narrow": {
+        "dir": "col",
+        "panels": ("inertial", "rotating"),
+        "ratio": 0.3,
+        "inertial_margin": 1.0,
+        "inertial_raised": 0.0,
+        "inertial_share": 0.44,
+    },
 }
+HERO_LEFT = 0.04
 HERO_FAINT_SAMPLES = 160
 HERO_BOLD_SAMPLES = 600
 
@@ -136,12 +203,16 @@ def sampled(state: np.ndarray, period: float, mu: float, options: dict) -> tuple
     return run.states[:, :3], run.time
 
 
-def framing(points: np.ndarray, azimuth: float, elevation: float, aspect: float) -> dict:
+def basis(azimuth: float, elevation: float) -> tuple[np.ndarray, np.ndarray]:
     a, e = np.radians(azimuth), np.radians(elevation)
     normal = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
     right = np.cross([0.0, 0.0, 1.0], normal)
     right /= np.linalg.norm(right)
-    up = np.cross(normal, right)
+    return right, np.cross(normal, right)
+
+
+def framing(points: np.ndarray, azimuth: float, elevation: float, aspect: float) -> dict:
+    right, up = basis(azimuth, elevation)
     across, upward = (points * right).sum(1), (points * up).sum(1)
     middle = points.mean(0)
     center = middle + right * ((across.min() + across.max()) / 2 - middle @ right) + up * ((upward.min() + upward.max()) / 2 - middle @ up)
@@ -166,11 +237,25 @@ def hero_system(source: ty.Container) -> dict:
 
 
 def hero_raised(keyframe: dict, aspect: float, share: float) -> dict:
-    a, e = np.radians(keyframe["azimuth"]), np.radians(keyframe["elevation"])
-    normal = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
-    right = np.cross([0.0, 0.0, 1.0], normal)
-    up = np.cross(normal, right / np.linalg.norm(right))
+    _right, up = basis(keyframe["azimuth"], keyframe["elevation"])
     return {**keyframe, "center": (np.array(keyframe["center"]) - up * share * keyframe["width"] / aspect).tolist()}
+
+
+def hero_at_left(points: np.ndarray, keyframe: dict, aspect: float, share: float) -> dict:
+    right, up = basis(keyframe["azimuth"], keyframe["elevation"])
+    across, upward = np.ptp(points @ right), np.ptp(points @ up)
+    width = max(across / share, 1.12 * upward * aspect)
+    shift = width / 2 - HERO_LEFT * width - across / 2
+    return {**keyframe, "center": (np.array(keyframe["center"]) + right * shift).tolist(), "width": float(width)}
+
+
+def hero_loop(positions: np.ndarray, time: np.ndarray, mu: float) -> np.ndarray:
+    turn = np.concatenate([time + j * HERO_PERIOD for j in range(HERO_REVOLUTIONS)])
+    whole = np.concatenate([positions] * HERO_REVOLUTIONS) - [-mu, 0, 0]
+    closed = np.column_stack(
+        [np.cos(turn) * whole[:, 0] - np.sin(turn) * whole[:, 1], np.sin(turn) * whole[:, 0] + np.cos(turn) * whole[:, 1], whole[:, 2]]
+    )
+    return np.concatenate([closed, np.column_stack([np.cos(turn), np.sin(turn), 0 * turn])])
 
 
 def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
@@ -249,18 +334,15 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
     first = layout["ratio"]
     shares = dict(zip(layout["panels"], (first, 1 - first), strict=True))
     aspects = {name: aspect * share if layout["dir"] == "row" else aspect / share for name, share in shares.items()}
-    turn = np.concatenate([time + j * HERO_PERIOD for j in range(HERO_REVOLUTIONS)])
-    whole = np.concatenate([positions] * HERO_REVOLUTIONS) - [-mu, 0, 0]
-    closed = np.column_stack(
-        [np.cos(turn) * whole[:, 0] - np.sin(turn) * whole[:, 1], np.sin(turn) * whole[:, 0] + np.cos(turn) * whole[:, 1], whole[:, 2]]
-    )
-    of_the_moon = np.column_stack([np.cos(turn), np.sin(turn), 0 * turn])
+    loop = hero_loop(positions, time, mu)
     keyframes = {
         "rotating": framing(np.concatenate([*drawn, *(p * [1.0, 1.0, -1.0] for p in drawn)]), **HERO_VIEW, aspect=aspects["rotating"]),
-        "inertial": framing(np.concatenate([closed, of_the_moon]), **HERO_INERTIAL_VIEW, aspect=aspects["inertial"]),
+        "inertial": framing(loop, **HERO_INERTIAL_VIEW, aspect=aspects["inertial"]),
     }
     keyframes["inertial"]["width"] *= layout["inertial_margin"]
     keyframes["inertial"] = hero_raised(keyframes["inertial"], aspects["inertial"], layout["inertial_raised"])
+    if "inertial_share" in layout:
+        keyframes["inertial"] = hero_at_left(loop, keyframes["inertial"], aspects["inertial"], layout["inertial_share"])
 
     clock = literal("CLOCK")
     looped = {"frame_count": clock["frame_count"] * HERO_REVOLUTIONS, "seconds": clock["seconds"] * HERO_REVOLUTIONS}
@@ -300,10 +382,17 @@ def catalog(out: Path, *, sample: bool = False) -> None:
 def catalog_data(folder: Path) -> list[str]:
     latest = json.loads((folder / "releases.json").read_text(encoding="utf-8"))["releases"][-1]["release"]
     manifest = json.loads((folder / latest / "manifest.json").read_text(encoding="utf-8"))
-    blobs = [branch["drawn"]["blob"] for branch in manifest["branches"]]
-    if "maps" in manifest:
-        blobs.append(manifest["maps"])
-    return ["releases.json", f"{latest}/manifest.json", *(f"blob/{blob}.tyd" for blob in dict.fromkeys(blobs))]
+    blobs = dict.fromkeys(branch["drawn"]["blob"] for branch in manifest["branches"])
+    bodies = manifest.get("bodies", {}).values()
+    maps = dict.fromkeys(
+        texture for body in bodies for texture in (body["texture"], *([body["rings"]["texture"]] if "rings" in body else []))
+    )
+    return [
+        "releases.json",
+        f"{latest}/manifest.json",
+        *(f"blob/{blob}.tyd" for blob in blobs),
+        *(f"map/{texture}.webp" for texture in maps),
+    ]
 
 
 def module(entry: Path, seen: tuple[Path, ...] = ()) -> str:
@@ -358,6 +447,8 @@ def save_as_html(out: Path, folder: str, name: str, data: list[str]) -> Path:
         embedded.append(f'<script type="application/octet-stream" data-path="{path}">{encoded}</script>\n')
     shim = inlined(SAVED_PAGE_SCRIPT.name, SAVED_PAGE_SCRIPT.read_text(encoding="utf-8"), "</script")
     page = ICON_LINK.sub("", page)
+    public = {t.folder for t in TOOLS if not t.licensed and (out / t.folder / "index.html").is_file()}
+    page = GENERATED.sub(lambda _m: site_header("../", folder, public, logo=False), page, 1)
     page = page.replace('<meta charset="utf-8">\n', f'<meta charset="utf-8">\n<base href="{SITE_ADDRESS}{folder}/">\n', 1)
     page = SCRIPT.sub(script, STYLESHEET.sub(style, page))
     page = page.replace("</body>", f"{''.join(embedded)}<script>\n{shim}\n</script>\n</body>", 1)
@@ -390,12 +481,99 @@ def object_page(out: Path) -> None:
         ty.get(match[1], catalog=out / "catalog")
 
 
-def tools(out: Path) -> None:
-    for page in out.rglob("*.html"):
+def tools(out: Path, given: Path | None = None) -> None:
+    if given is None:
+        return
+    folders = {t.folder for t in TOOLS}
+    for source in sorted(given.iterdir()):
+        if source.name not in folders or not (source / "index.html").is_file():
+            print(f"left out {source}, which is not a folder of a tool of TOOLS with an index.html")
+            continue
+        if (out / source.name).exists():
+            raise SystemExit(f"the tool {source.name} of {given} is also written by another step")
+        shutil.copytree(source, out / source.name, ignore=shutil.ignore_patterns("__pycache__"))
+
+
+def counted(count: int, noun: str) -> str:
+    return f"{count:,} {noun}" + ("" if count == 1 else "s")
+
+
+def catalog_line(out: Path, line: str) -> str:
+    latest = json.loads((out / "catalog" / "releases.json").read_text(encoding="utf-8"))["releases"][-1]["release"]
+    manifest = json.loads((out / "catalog" / latest / "manifest.json").read_text(encoding="utf-8"))
+    orbits = sum(branch["count"] for branch in manifest["branches"])
+    return line.format(orbits=counted(orbits, "periodic orbit"), systems=counted(len(manifest["systems"]), "system"))
+
+
+def icon(name: str) -> str:
+    return f'<span class="site-icon" data-site-icon="{name}"></span>'
+
+
+def lock() -> str:
+    return f'<button type="button" class="site-info site-lock" data-tip="{LOCKED}" aria-label="{LOCKED}">{icon("lock")}</button>'
+
+
+def address(tool: Tool, present: set[str]) -> str:
+    return f"{tool.folder}/" if tool.folder in present else ACCESS.format(folder=tool.folder)
+
+
+def shown(present: set[str]) -> list[Tool]:
+    return [t for t in TOOLS if t.licensed or t.folder in present]
+
+
+def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
+    here = ' aria-current="page"' if tool.folder == current else ""
+    link = f'<a href="{root}{address(tool, present)}"{here}>{tool.short}</a>'
+    if tool.folder not in present:
+        return f'<li class="site-locked">{link}{lock()}</li>'
+    return f'<li>{link}<span class="site-lock"></span></li>' if tool.licensed else f"<li>{link}</li>"
+
+
+def site_header(root: str, current: str, present: set[str], *, logo: bool) -> str:
+    entries = "".join(entry(tool, root, current, present) for tool in shown(present))
+    picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="Beeson group">' if logo else ""
+    mark = ' aria-current="page"' if current == "" else ""
+    elsewhere = f'<li><a href="{DOCS}">Docs</a></li><li><a href="{GITHUB}">GitHub</a></li>'
+    menu = f'<button type="button" class="site-menu" aria-expanded="false" aria-controls="site-links">Tools{icon("chevronDown")}</button>'
+    return (
+        f'<header class="site">\n<a class="site-mark" href="{root or "./"}"{mark}>TyCHO</a>\n<span class="site-logo">{picture}</span>\n'
+        f'<div class="site-links" id="site-links">\n<nav class="site-tools" aria-label="Tools"><ul>{entries}</ul></nav>\n'
+        f'<nav class="site-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n{menu}\n'
+    )
+
+
+def tile(tool: Tool, present: set[str], line: str) -> str:
+    href, locked = address(tool, present), tool.folder not in present
+    width, height = TILE
+    picture = f'<img src="tiles/{tool.folder}.webp" width="{width}" height="{height}" alt="" decoding="async">'
+    about = f'<button type="button" class="site-info" data-tip="{escape(tool.tip)}" aria-label="About {tool.name}">{icon("info")}</button>'
+    return (
+        f'<li class="tile{" locked" if locked else ""}">\n<a class="pic" href="{href}" tabindex="-1" aria-hidden="true">{picture}</a>\n'
+        f'{lock() + chr(10) if locked else ""}<h2><a href="{href}">{tool.name}</a>{about}</h2>\n<p>{escape(line)}</p>\n</li>\n'
+    )
+
+
+def header(out: Path) -> None:
+    present = {t.folder for t in TOOLS if (out / t.folder / "index.html").is_file()}
+    logo = any(t.licensed for t in TOOLS if t.folder in present) and (BRAND / LOGO).is_file()
+    if logo:
+        (out / "brand").mkdir(exist_ok=True)
+        shutil.copyfile(BRAND / LOGO, out / "brand" / LOGO)
+    for page in sorted(out.rglob("*.html")):
         text = page.read_text(encoding="utf-8")
-        kept = TOOL.sub(lambda m, here=page.parent: m[0] if (here / m[1] / "index.html").is_file() else "", text)
-        if kept != text:
-            page.write_text(kept, encoding="utf-8")
+        if PLACEHOLDER.search(text) is None:
+            continue
+        where = page.parent.relative_to(out).parts
+        root = "../" * len(where)
+        made = site_header(root, where[0] if where else "", present, logo=logo)
+        text = PLACEHOLDER.sub(lambda m, made=made: f'{made}<div class="site-page">{m[1]}</div>\n</header>', text, 1)
+        links = f'<link rel="stylesheet" href="{root}header.css">\n<script src="{root}header.js" defer></script>\n</head>'
+        text = text.replace("</head>", links, 1)
+        if TILES in text:
+            lines = {t.folder: catalog_line(out, t.line) if t.folder == "catalog" else t.line for t in shown(present)}
+            tiles = "".join(tile(t, present, lines[t.folder]) for t in shown(present))
+            text = text.replace(TILES, f'<ul class="tiles" aria-label="Tools">\n{tiles}</ul>')
+        page.write_text(text, encoding="utf-8")
 
 
 STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
@@ -405,12 +583,13 @@ STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("hero", hero),
     ("catalog", catalog),
     ("o", object_page),
-    ("save", save),
     ("tools", tools),
+    ("header", header),
+    ("save", save),
 )
 
 
-def build(out: Path = OUT, *, sample: bool = False) -> list[str]:
+def build(out: Path = OUT, *, sample: bool = False, given: Path | None = None) -> list[str]:
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -419,6 +598,8 @@ def build(out: Path = OUT, *, sample: bool = False) -> list[str]:
         try:
             if sample and step is catalog:
                 catalog(out, sample=True)
+            elif step is tools:
+                tools(out, given)
             else:
                 step(out)
         except Skipped as reason:
@@ -435,8 +616,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--sample", action="store_true", help="write the small catalog of spec/catalog/fixture, for tests, in place of the release"
     )
+    parser.add_argument(
+        "--tools",
+        type=Path,
+        help="a folder whose subfolders, each named after a tool of TOOLS and holding an index.html, are built as tools",
+    )
     args = parser.parse_args(argv)
-    build(args.out, sample=args.sample)
+    build(args.out, sample=args.sample, given=args.tools)
     sizes = sorted((p.stat().st_size, p.relative_to(args.out).as_posix()) for p in args.out.rglob("*") if p.is_file())
     for size, path in sizes:
         print(f"{size:>10,}  {path}")

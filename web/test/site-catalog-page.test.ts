@@ -154,26 +154,40 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.status).toBe(200);
       });
 
-      it('fetches the blob of the drawn members of a branch when the branch is first shown, and not again', async () => {
-        const seen = await run<{ after: number; again: number; key: string; count: number; fetched: string; drawn: { blob: string; count: number } }>(`
+      it('fetches the blobs of the drawn members of a branch and of the branches that it bifurcates into when the branch is first shown, and not again', async () => {
+        const seen = await run<{
+          after: number;
+          again: number;
+          missing: number;
+          key: string;
+          count: number;
+          fetched: string[];
+          drawn: { blob: string; count: number };
+        }>(`
           const first = blobs().length;
+          const before = new Set(blobs().map((url) => url.split('/').pop()));
           await set(control('family'), 'lyapunov');
           const after = blobs().length - first;
           await set(control('family'), 'halo');
           await set(control('family'), 'lyapunov');
           const { catalog, slot } = catalogPage;
           const manifest = await (await fetch(catalog.release.name + '/manifest.json')).json();
+          const drawn = (key) => manifest.branches.find((b) => b.path === key).drawn;
+          const needed = new Set(catalog.drawnWith(slot.record.key).map((key) => drawn(key).blob + '.tyd'));
           return {
             after,
             again: blobs().length - first,
+            missing: [...needed].filter((name) => !before.has(name)).length,
             key: slot.record.key,
             count: slot.branch.count,
-            fetched: blobs()[first],
-            drawn: manifest.branches.find((b) => b.path === slot.record.key).drawn,
+            fetched: blobs().slice(first),
+            drawn: drawn(slot.record.key),
           };`);
         expect(await errors()).toEqual([]);
-        expect(seen).toMatchObject({ after: 1, again: 1, key: 'earth-moon/lyapunov/L1', count: seen.drawn.count });
-        expect(seen.fetched.endsWith(`/blob/${seen.drawn.blob}.tyd`)).toBe(true);
+        expect(seen).toMatchObject({ key: 'earth-moon/lyapunov/L1', count: seen.drawn.count });
+        expect(seen.after).toBe(seen.missing);
+        expect(seen.again).toBe(seen.after);
+        expect(seen.fetched.some((url) => url.endsWith(`/blob/${seen.drawn.blob}.tyd`))).toBe(true);
         expect(seen.count).toBeGreaterThan(1);
       });
 

@@ -47,6 +47,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `<tycho-viewer status="…">` shows its text as a line below the header of the first panel, and in place of `loading…` before a scene is shown (#293).
 - `<tycho-viewer kiosk="camera">` keeps the sun icon and the Reset view button of each panel, over the panel and without the rest of its header, and hides the Timeline view button (#293).
 - `site/build.py --fetch` downloads each input of the site that is missing from its GitHub Release and checks its SHA-256 (#293). The workflow `pages` builds the site with it.
+- The icons `select`, `eye`, `eyeOff`, and `redo` are returned by `tycho.icon`, for the buttons of a page that start a selection, hide and show a part of the page, and bring an undone change back (#323).
 
 ### Changed
 

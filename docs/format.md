@@ -255,6 +255,10 @@ With `none`, the whole trajectory is drawn, with `grow`, it is drawn from its fi
   The `fraction` of its trail is thus a fraction of the span of its own trajectory, and bodies whose trajectories span different times have trails of different durations.
 - `true-size`. In a `body` layer with `"true_size": true`, the body is drawn at its `radius`, as a sphere under a `3d` camera, and as its portrait under a `2d` camera, i.e. seen from above the point of its `portrait`, with north up.
   A `true_size` that is not a boolean is rejected, and so is `true` for a body without a `radius`.
+- `ray`. The `body` of a `ray` layer is the id of a declared body other than the light, and a `ray` layer in a scene without a `light` is rejected.
+  The ray of the layer is the segment from the position of the body to the position of the light, both in the display frame.
+  The body is placed as in a `body` layer, and the light is taken at the same clock value and in the same context as in rule `light`.
+  A ray is not drawn while its body is hidden.
 - `visible`. The `visible` of a layer or of an item is the id of a toggle, and the layer or the item is not drawn while the toggle is false.
   Its references are still checked, so that an error is not found only when the toggle is turned on.
 - `read-from`. The `read_from` of a `trajectories` layer is `own` or `reference`.
@@ -397,5 +401,5 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
 
 The features in use are listed in the `requires` of a scene, and a scene with a feature that is not implemented in the runtime is rejected rather than drawn wrongly.
 You do not have to write `requires` with pytycho.
-The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `layers.stars`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, and `parts.date`.
+The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `layers.stars`, `layers.ray`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, and `parts.date`.
 A key of the scale, the side, the pace, or the opacity of the picture alone, e.g. the `aspect` of a camera or the `seconds` of the clock, is not a feature.

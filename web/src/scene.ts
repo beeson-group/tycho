@@ -8,6 +8,7 @@ export type TrajectoriesLayer = Extract<Layer, { kind: 'trajectories' }>;
 export type ArrowLayer = Extract<Layer, { kind: 'arrow' }>;
 export type InsetBoxLayer = Extract<Layer, { kind: 'inset_box' }>;
 export type BodyLayer = Extract<Layer, { kind: 'body' }>;
+export type RayLayer = Extract<Layer, { kind: 'ray' }>;
 export type MarkLayer = Extract<Layer, { kind: 'axes' | 'grid' }>;
 export type LabelLayer = Extract<Layer, { kind: 'label' }>;
 export type PointsLayer = Extract<Layer, { kind: 'points' }>;
@@ -66,6 +67,7 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'layers.morph',
   'layers.surface',
   'layers.stars',
+  'layers.ray',
   'controls.action',
   'controls.views',
   'controls.inner_views',

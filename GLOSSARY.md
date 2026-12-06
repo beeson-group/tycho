@@ -324,6 +324,10 @@ Avoid "drag" and "arrow", which is a kind of layer.
 
 One lighting of a network diagram, which starts at a time of the timeline and runs from the first column to the last.
 
+## Ray
+
+The segment from a body to the light of a scene, drawn by a ray layer as a dashed line.
+
 ## Readout
 
 A text that shows current values, such as the time or the Jacobi constant of the member shown.

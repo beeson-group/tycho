@@ -14,6 +14,7 @@ import {
   insetBoxLayer,
   point,
   pointsLayer,
+  rayLayer,
   trail as trailVertices,
   trackAxes,
   towardLight,
@@ -27,7 +28,7 @@ import {
 } from '../evaluate/layers.js';
 import { cameraAt } from '../evaluate/index.js';
 import { cameraView, numberAt, opacityAt, planeAxes, sizeAt, timeAt, keyframesValue, type CameraWindow, type Keyframe } from '../evaluate/timeline.js';
-import type { InsetBoxLayerResult, Vec3 } from '../evaluate/types.js';
+import type { InsetBoxLayerResult, RayLayerResult, Vec3 } from '../evaluate/types.js';
 import type { Context, Frames, Track } from '../evaluate/frames.js';
 import {
   cameraName,
@@ -46,6 +47,7 @@ import type { SetData } from '../evaluate/sets.js';
 import type {
   ArrowLayer,
   BodyLayer,
+  RayLayer,
   Camera,
   Clock,
   ColorSpec,
@@ -117,7 +119,8 @@ import {
   type TrajectoryGeometry,
   type TrajectoryReadings,
 } from './geometry.js';
-import { outlineTriangles } from './outline.js';
+import { GLYPHS, type IconName } from './icons.js';
+import { clipLiangBarsky, outlineTriangles, strokeTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
 import { BodySphere, dotFade, holdMap, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
@@ -481,6 +484,12 @@ export interface BodyPlan {
   layer: BodyLayer;
 }
 
+export interface RayPlan {
+  kind: 'ray';
+  index: number;
+  layer: RayLayer;
+}
+
 export interface MarkPlan {
   kind: 'axes' | 'grid';
   index: number;
@@ -536,7 +545,8 @@ export interface StarsPlan {
   layer: StarsLayer;
 }
 
-export type LayerPlan = TrajectoryPlan | ArrowPlan | InsetBoxPlan | BodyPlan | MarkPlan | PointsPlan | LabelPlan | MorphPlan | SurfacePlan | StarsPlan;
+export type LayerPlan =
+  TrajectoryPlan | ArrowPlan | InsetBoxPlan | BodyPlan | RayPlan | MarkPlan | PointsPlan | LabelPlan | MorphPlan | SurfacePlan | StarsPlan;
 
 export interface PanelPlan {
   declaredId: string;
@@ -611,6 +621,7 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
       layers.push({ kind: 'arrow', index, layer, set: id === null ? null : geometry.sets.get(id), channel, clock });
     } else if (layer.kind === 'inset_box') layers.push({ kind: 'inset_box', index, layer });
     else if (layer.kind === 'body') layers.push({ kind: 'body', index, layer });
+    else if (layer.kind === 'ray') layers.push({ kind: 'ray', index, layer });
     else if (layer.kind === 'points') {
       const id = oneSet(scope, layer.sets);
       const set = id === null ? null : geometry.sets.get(id);
@@ -887,6 +898,7 @@ const HALF_LINE_HEIGHT = 9;
 
 export interface Clearance {
   header: number;
+  readout?: number;
   bars: { right: number; top: number; width: number; height: number } | null;
 }
 
@@ -1998,7 +2010,7 @@ export class BodyDraw implements Draw {
   private lit = false;
   private lightFrom: { display: string; set: string; trajectory: number; table: BodyTrailTable | null } = { display: '', set: '', trajectory: -1, table: null };
   private capacity = 0;
-  private readonly layer: BodyLayer;
+  readonly layer: BodyLayer;
   readonly ready: Promise<void>;
   private imageError: TychoError | null = null;
   private readonly maps: { name: string; what: string; bytes: Uint8Array; kind: 'surface' | 'rings' }[] = [];
@@ -2541,6 +2553,248 @@ class InsetBoxDraw implements Draw {
   }
 }
 
+const RAY_DASH: [number, number] = [4, 4];
+const RAY_WIDTH = 1;
+const RAY_OPACITY = 0.6;
+const RAY_CLEAR_OF_DISC = 4;
+const RAY_LEAST_SINE = 1e-3;
+const SUN_MARK_SIZE = 14;
+const SUN_MARK_MARGIN = 4;
+const SUN_MARK_CLEAR_OF_RAY = 3;
+const SUN_MARK_TEXELS = 64;
+
+const SCREEN_UV_VERTEX = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+const GLYPH_FRAGMENT = `
+uniform sampler2D uMap;
+uniform vec4 uColor;
+varying vec2 vUv;
+void main() {
+  float a = texture2D(uMap, vUv).a * uColor.a;
+  if (a <= 0.0) discard;
+  gl_FragColor = vec4(uColor.rgb, a);
+}
+`;
+
+function glyphTexture(name: IconName, texels: number): THREE.Texture {
+  const glyph = GLYPHS[name];
+  const c = document.createElement('canvas');
+  c.width = c.height = texels;
+  const g = c.getContext('2d')!;
+  g.scale(texels / glyph.grid, texels / glyph.grid);
+  g.strokeStyle = '#fff';
+  g.lineWidth = 2;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  for (const d of glyph.d) g.stroke(new Path2D(d));
+  const t = new THREE.CanvasTexture(c);
+  t.needsUpdate = true;
+  return t;
+}
+
+export interface RayEnds {
+  from: [number, number];
+  to: [number, number];
+  mark: [number, number] | null;
+}
+
+export function rayBand(p: { rect: Rect; outer: Rect; clearance: Clearance }): [number, number, number, number] {
+  const oy = p.rect.y - p.outer.y;
+  return [0, Math.max(0, p.clearance.header - oy), p.rect.w, Math.min(p.rect.h, p.outer.h - (p.clearance.readout ?? 0) - oy)];
+}
+
+function bodyExtent(p: PanelRender, body: string): number {
+  for (const d of p.draws.values()) if (d instanceof BodyDraw && d.layer.body === body && d.group.visible && d.at !== null) return d.extent;
+  return 0;
+}
+
+export function rayEnds(
+  camera: AnyCamera,
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  rect: Rect,
+  band: [number, number, number, number],
+  clear: { body: number; light: number },
+): RayEnds | null {
+  const [x0, y0, x1, y1] = band;
+  if (!(x1 > x0 && y1 > y0)) return null;
+  camera.updateMatrixWorld();
+  const b = from.clone().applyMatrix4(camera.matrixWorldInverse);
+  const l = to.clone().applyMatrix4(camera.matrixWorldInverse);
+  const d = l.clone().sub(b);
+  const perspective = camera instanceof THREE.PerspectiveCamera;
+  if (perspective && b.z >= -camera.near) return null;
+  const P = camera.projectionMatrix.elements;
+  const sx = (rect.w / 2) * P[0]!;
+  const sy = (rect.h / 2) * P[5]!;
+  let ux: number;
+  let uy: number;
+  let sine: number;
+  if (perspective) {
+    ux = sx * (b.x * d.z - b.z * d.x);
+    uy = -sy * (b.y * d.z - b.z * d.y);
+    sine = Math.hypot(b.x * d.z - b.z * d.x, b.y * d.z - b.z * d.y) / (b.length() * d.length());
+  } else {
+    ux = sx * d.x;
+    uy = -sy * d.y;
+    sine = Math.hypot(d.x, d.y) / d.length();
+  }
+  if (!(sine >= RAY_LEAST_SINE)) return null;
+  const n = Math.hypot(ux, uy);
+  ux /= n;
+  uy /= n;
+  const screen = (v: THREE.Vector3): [number, number] => {
+    const q = v.clone().applyMatrix4(camera.projectionMatrix);
+    return [((q.x + 1) / 2) * rect.w, ((1 - q.y) / 2) * rect.h];
+  };
+  const [bx, by] = screen(b);
+  const [lx, ly] = screen(l);
+  const ahead = perspective ? l.z < -camera.near : l.z < 0;
+  let end: number;
+  let mark: [number, number] | null = null;
+  if (ahead && lx >= x0 && lx <= x1 && ly >= y0 && ly <= y1) end = Math.hypot(lx - bx, ly - by) - clear.light;
+  else {
+    const m = SUN_MARK_SIZE / 2 + SUN_MARK_MARGIN;
+    const reach = 2 * (Math.hypot(rect.w, rect.h) + Math.hypot(bx - rect.w / 2, by - rect.h / 2));
+    const t = clipLiangBarsky([bx, by], [bx + ux * reach, by + uy * reach], x0 + m, x1 - m, y0 + m, y1 - m);
+    if (t === null) return null;
+    const e = t[1] * reach;
+    mark = [bx + ux * e, by + uy * e];
+    end = e - SUN_MARK_SIZE / 2 - SUN_MARK_CLEAR_OF_RAY;
+  }
+  const start = clear.body + RAY_CLEAR_OF_DISC;
+  const at = (s: number): [number, number] => [bx + ux * s, by + uy * s];
+  if (end <= start) return mark === null ? null : { from: mark, to: mark, mark };
+  const t = clipLiangBarsky(at(start), at(end), x0, x1, y0, y1);
+  if (t === null) return mark === null ? null : { from: mark, to: mark, mark };
+  return { from: at(start + t[0] * (end - start)), to: at(start + t[1] * (end - start)), mark };
+}
+
+class RayDraw implements Draw {
+  readonly key: string;
+  readonly group = new THREE.Group();
+  readonly layer: RayLayer;
+  ends: RayEnds | null = null;
+  private readonly light: string;
+  private readonly line: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly mark: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private positions = new Float32Array(0);
+  private readonly markPositions = new Float32Array(18);
+  private ray: RayLayerResult | null = null;
+  private opacity = 1;
+
+  constructor(ctx: DrawContext, layer: RayLayer, key: string) {
+    this.key = key;
+    this.layer = layer;
+    this.light = ctx.scene.light ?? '';
+    const body = ctx.scene.bodies?.[this.light];
+    const rgb = hexRgb(body?.color !== undefined ? themed(body.color, ctx.theme) : ctx.theme.foreground);
+    this.line = new THREE.Mesh(new THREE.BufferGeometry(), material(OUTLINE_VERTEX, { uColor: { value: new THREE.Vector4(...rgb, RAY_OPACITY) } }));
+    const mark = new THREE.BufferGeometry();
+    mark.setAttribute('position', new THREE.BufferAttribute(this.markPositions, 3).setUsage(THREE.DynamicDrawUsage));
+    mark.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 0], 2));
+    this.mark = new THREE.Mesh(
+      mark,
+      new THREE.ShaderMaterial({
+        vertexShader: SCREEN_UV_VERTEX,
+        fragmentShader: GLYPH_FRAGMENT,
+        uniforms: { uMap: { value: null }, uColor: { value: new THREE.Vector4(...rgb, 1) } },
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    for (const m of [this.line, this.mark]) {
+      m.frustumCulled = false;
+      m.visible = false;
+      this.group.add(m);
+    }
+  }
+
+  update(env: LayerEnv, reference: Reference): void {
+    const o = this.layer.opacity;
+    this.opacity = o === undefined ? 1 : typeof o === 'number' ? o : opacityAt(o, timeAt(env.clock, env.q));
+    this.ray = rayLayer(env, this.layer, reference);
+  }
+
+  place(camera: AnyCamera, stretch: THREE.Vector3, rect: Rect, band: [number, number, number, number], extent: (body: string) => number): void {
+    const ray = this.ray;
+    this.ends =
+      ray?.from == null || ray.to == null || this.opacity <= 0
+        ? null
+        : rayEnds(camera, new THREE.Vector3(...ray.from).multiply(stretch), new THREE.Vector3(...ray.to).multiply(stretch), rect, band, {
+            body: extent(this.layer.body),
+            light: extent(this.light),
+          });
+    const ends = this.ends;
+    const tri: number[] = [];
+    if (ends !== null) {
+      const [ax, ay] = ends.from;
+      const [bx, by] = ends.to;
+      const length = Math.hypot(bx - ax, by - ay);
+      const period = RAY_DASH[0] + RAY_DASH[1];
+      for (let s = 0; s < length; s += period) {
+        const e = Math.min(length, s + RAY_DASH[0]);
+        const a: [number, number] = [ax + ((bx - ax) * s) / length, ay + ((by - ay) * s) / length];
+        const b: [number, number] = [ax + ((bx - ax) * e) / length, ay + ((by - ay) * e) / length];
+        strokeTriangles([a, b], false, RAY_WIDTH, tri);
+      }
+    }
+    const n = tri.length / 2;
+    if (3 * n > this.positions.length) {
+      this.positions = new Float32Array(3 * Math.max(2 * n, 96));
+      this.line.geometry.dispose();
+      this.line.geometry = new THREE.BufferGeometry();
+      this.line.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
+    }
+    for (let i = 0; i < n; i++) {
+      this.positions[3 * i] = (2 * tri[2 * i]!) / rect.w - 1;
+      this.positions[3 * i + 1] = 1 - (2 * tri[2 * i + 1]!) / rect.h;
+    }
+    if (n > 0) (this.line.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    this.line.geometry.setDrawRange(0, n);
+    this.line.visible = n > 0;
+    (this.line.material.uniforms.uColor!.value as THREE.Vector4).w = RAY_OPACITY * this.opacity;
+    const at = ends?.mark ?? null;
+    this.mark.visible = at !== null;
+    if (at === null) return;
+    const u = this.mark.material.uniforms;
+    u.uMap!.value ??= glyphTexture('sun', SUN_MARK_TEXELS);
+    (u.uColor!.value as THREE.Vector4).w = this.opacity;
+    const h = SUN_MARK_SIZE / 2;
+    const corners = [
+      [at[0] - h, at[1] - h],
+      [at[0] + h, at[1] - h],
+      [at[0] - h, at[1] + h],
+      [at[0] - h, at[1] + h],
+      [at[0] + h, at[1] - h],
+      [at[0] + h, at[1] + h],
+    ];
+    corners.forEach(([x, y], i) => {
+      this.markPositions[3 * i] = (2 * x!) / rect.w - 1;
+      this.markPositions[3 * i + 1] = 1 - (2 * y!) / rect.h;
+    });
+    (this.mark.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  extend(): void {}
+
+  dispose(): void {
+    this.line.geometry.dispose();
+    this.line.material.dispose();
+    this.mark.geometry.dispose();
+    (this.mark.material.uniforms.uMap!.value as THREE.Texture | null)?.dispose();
+    this.mark.material.dispose();
+  }
+}
+
 class MarkDraw implements Draw {
   readonly key: string;
   readonly group = new THREE.Group();
@@ -3027,7 +3281,6 @@ const flies = (a: Camera, b: Camera): boolean =>
 const turns = (c: Camera): boolean => c.kind === '3d' && (c.auto_rotate ?? 0) !== 0;
 const MAX_KEYFRAME_ELEVATION = Math.PI / 2 - 1e-10;
 const LOOK_AT_POLE_NUDGE = 1e-4;
-
 export class PanelAreaRenderer implements ContextHolder {
   canvas: HTMLCanvasElement;
   onChange: () => void = () => undefined;
@@ -3632,7 +3885,8 @@ export class PanelAreaRenderer implements ContextHolder {
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${lp.set?.id ?? ''}\0${plan.display}\0${JSON.stringify(lp.layer)}\0${color}\0${theme}`;
         } else if (lp.kind === 'morph' || lp.kind === 'surface' || lp.kind === 'stars') {
           key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${JSON.stringify(lp.layer)}\0${theme}`;
-        } else if (lp.kind === 'body') key = `body\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${lp.layer.true_size === true}`;
+        } else if (lp.kind === 'ray') key = `ray\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${JSON.stringify(lp.layer)}`;
+        else if (lp.kind === 'body') key = `body\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${lp.layer.true_size === true}`;
         else key = `${lp.kind}\0${plan.declaredId}\0${lp.index}\0${plan.display}\0${theme}\0${cameraKey(spec)}`;
         keep.add(lp.index);
         const old = p.draws.get(lp.index);
@@ -3652,22 +3906,24 @@ export class PanelAreaRenderer implements ContextHolder {
               ? new ArrowDraw(this.ctx, lp as ArrowPlan & { set: SetData }, key)
               : lp.kind === 'inset_box'
                 ? new InsetBoxDraw(this.ctx, lp.layer, key)
-                : lp.kind === 'body'
-                  ? new BodyDraw(this.ctx, lp.layer, key, () => {
-                      p.underlayDirty = true;
-                      this.onChange();
-                    })
-                  : lp.kind === 'points'
-                    ? new PointsDraw(this.ctx, lp as PointsPlan & { set: SetData }, key)
-                    : lp.kind === 'label'
-                      ? new LabelDraw(lp.layer, key)
-                      : lp.kind === 'morph'
-                        ? new MorphDraw(this.ctx, lp.layer, key, lp.index)
-                        : lp.kind === 'surface'
-                          ? new SurfaceDraw(this.ctx, lp.layer, key)
-                          : lp.kind === 'stars'
-                            ? new StarsDraw(lp.layer, this.ctx.geometry.data, this.ctx.theme, key)
-                            : new MarkDraw(this.ctx, lp.layer, p.cameraSpec, key);
+                : lp.kind === 'ray'
+                  ? new RayDraw(this.ctx, lp.layer, key)
+                  : lp.kind === 'body'
+                    ? new BodyDraw(this.ctx, lp.layer, key, () => {
+                        p.underlayDirty = true;
+                        this.onChange();
+                      })
+                    : lp.kind === 'points'
+                      ? new PointsDraw(this.ctx, lp as PointsPlan & { set: SetData }, key)
+                      : lp.kind === 'label'
+                        ? new LabelDraw(lp.layer, key)
+                        : lp.kind === 'morph'
+                          ? new MorphDraw(this.ctx, lp.layer, key, lp.index)
+                          : lp.kind === 'surface'
+                            ? new SurfaceDraw(this.ctx, lp.layer, key)
+                            : lp.kind === 'stars'
+                              ? new StarsDraw(lp.layer, this.ctx.geometry.data, this.ctx.theme, key)
+                              : new MarkDraw(this.ctx, lp.layer, p.cameraSpec, key);
         draw.group.renderOrder = lp.index;
         let k = 0;
         for (const o of draw.group.children) o.renderOrder = 256 * lp.index + k++;
@@ -3726,6 +3982,7 @@ export class PanelAreaRenderer implements ContextHolder {
         } else if (d instanceof ArrowDraw && lp.kind === 'arrow') d.update(layerEnv(env, lp.layer), lp as ArrowPlan & { set: SetData });
         else if (d instanceof InsetBoxDraw && lp.kind === 'inset_box') d.update(env, plan.reference);
         else if (d instanceof BodyDraw && lp.kind === 'body') d.update(env, lp.layer, plan.reference);
+        else if (d instanceof RayDraw && lp.kind === 'ray') d.update(env, plan.reference);
         else if (d instanceof PointsDraw && lp.kind === 'points') d.update(layerEnv(env, lp.layer), lp);
         else if (d instanceof LabelDraw && lp.kind === 'label') d.update(env, lp, plan.reference);
         else if (d instanceof MorphDraw && lp.kind === 'morph') d.update(env, lp.layer);
@@ -3928,6 +4185,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const rect = p.rect;
     for (const d of p.draws.values()) d.resize?.(rect.w, rect.h);
     for (const d of p.draws.values()) if (d instanceof InsetBoxDraw) d.place(p, d.target === null ? undefined : this.panels.get(d.target));
+    for (const d of p.draws.values()) if (d instanceof RayDraw) d.place(p.drawn, p.scene.scale, p.rect, rayBand(p), (body) => bodyExtent(p, body));
     if (p.trueSize || p.depthTested) testLiveDepth(p);
     this.drawStatic(p);
     if (p.trueSize) gl.clearDepth();

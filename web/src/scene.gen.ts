@@ -468,6 +468,24 @@ export type Layer =
     }
   | {
       /**
+       * The kind is "ray".
+       */
+      kind: 'ray';
+      /**
+       * The ray starts at the body with this id, which is not the light.
+       */
+      body: Id;
+      /**
+       * The layer is omitted while the toggle that this refers to is false. (rule `visible`)
+       */
+      visible?: InputRef;
+      /**
+       * The opacity is in [0, 1], or keyframed, and 1 by default.
+       */
+      opacity?: Opacity;
+    }
+  | {
+      /**
        * The kind is "axes".
        */
       kind: 'axes';

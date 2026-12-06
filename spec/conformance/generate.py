@@ -4004,6 +4004,131 @@ def light():
     print(f"light: {len(rejections)} rejections")
 
 
+def ray():
+    t = np.linspace(0.0, 1.0, 9)
+    planet = unit_circle(t)
+    rock = np.array([0.0, 2.0, 0.0])
+    probe = np.array([[2.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("planets/offsets", np.array([0, len(t)]), dtype="uint32")
+    w.add_array("planets/positions", planet, dtype="float64")
+    w.add_array("planets/t", t, dtype="float64")
+    w.add_array("probes/offsets", np.array([0, 2]), dtype="uint32")
+    w.add_array("probes/positions", probe, dtype="float64")
+    w.add_array("probes/t", np.array([0.0, 0.5]), dtype="float64")
+    reference = {"sets": {"set": "planets"}, "member": {"index": 0}}
+    layers = [
+        {"kind": "ray", "body": "planet"},
+        {"kind": "ray", "body": "rock"},
+        {"kind": "ray", "body": "probe"},
+    ]
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["layers.ray", "bodies.trajectory", "bodies.light"],
+        "generator": w.generator,
+        "frames": {"ecl": {}, "planet_c": {"parent": "ecl", "origin": {"body": "planet"}}},
+        "bodies": {
+            "sun": {"frame": "ecl", "position": [0.0, 0.0, 0.0]},
+            "planet": {"trajectory": {"set": "planets", "member": 0}},
+            "rock": {"frame": "ecl", "position": V3(rock)},
+            "probe": {"trajectory": {"set": "probes", "member": 0}, "after": "hidden"},
+        },
+        "light": "sun",
+        "trajectory_sets": {
+            "planets": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "planets/offsets",
+                "positions": "planets/positions",
+                "channels": {"t": {"array": "planets/t", "interp": "linear"}},
+                "periodic": False,
+            },
+            "probes": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "probes/offsets",
+                "positions": "probes/positions",
+                "channels": {"t": {"array": "probes/t", "interp": "linear"}},
+                "periodic": False,
+            },
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 32, "range": [0.0, 1.0]},
+        "panels": {
+            "full": {"frame": "ecl", "reference": reference, "layers": layers, "camera": {"kind": "3d"}},
+            "planet": {"frame": "planet_c", "reference": reference, "layers": layers, "camera": {"kind": "3d"}},
+            "flat": {"frame": "planet_c", "reference": reference, "layers": layers, "camera": {"kind": "2d", "plane": "xy"}},
+        },
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "full"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+
+    cases = []
+    for panel in ("full", "planet", "flat"):
+        for i in (0, 4, 24):
+            v = i / 32
+            p = np.array([np.cos(2 * np.pi * v), np.sin(2 * np.pi * v), 0.0])
+            o = np.zeros(3) if panel == "full" else p
+            flown = v <= 0.5
+
+            def layer(body, at, o=o):
+                return {
+                    "kind": "ray",
+                    "body": body,
+                    "from": None if at is None else V3(at - o),
+                    "to": None if at is None else V3(-o),
+                }
+
+            cases.append(
+                {
+                    "name": f"ray, panel {panel}, frame {i}: each ray runs from its body to the sun"
+                    + ("" if flown else ", and the probe that is hidden after its trajectory does not have one"),
+                    "source": "analytic",
+                    "state": {**doc["initial"], "panels": {"p1": {"panel": panel}}},
+                    "frame_index": i,
+                    "tolerance": 1e-9,
+                    "expected": {
+                        "panels": {
+                            "p1": {
+                                "frame": "ecl" if panel == "full" else "planet_c",
+                                "layers": [
+                                    layer("planet", p),
+                                    layer("rock", rock),
+                                    layer("probe", np.array([2.0 + 2.0 * v, 0.0, 0.0]) if flown else None),
+                                ],
+                            }
+                        }
+                    },
+                }
+            )
+
+    def one(layer):
+        return {"panels": {"full": {"layers": [layer]}}}
+
+    rejections = [
+        {"name": "ray: a ray layer in a scene without a light", "rule": "ray", "scene": {"light": None}},
+        {"name": "ray: the body of a ray layer is not declared", "rule": "ray", "scene": one({"kind": "ray", "body": "gone"})},
+        {"name": "ray: the body of a ray layer is the light", "rule": "ray", "scene": one({"kind": "ray", "body": "sun"})},
+        {"name": "ray: a ray layer without a body", "rule": "ray", "scene": one({"kind": "ray"})},
+        {
+            "name": "ray: the reference of a panel lacks a channel of the light",
+            "rule": "ray",
+            "scene": {
+                "frames": {"turning": {"parent": "ecl", "rotation": {"axis": "z", "angle": {"channel": "spin"}}}},
+                "bodies": {"lamp": {"frame": "turning", "position": [1.0, 0.0, 0.0]}},
+                "light": "lamp",
+            },
+        },
+    ]
+    write("ray", doc, w, cases)
+    (OUT / "ray" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"ray: {len(rejections)} rejections")
+
+
 def stars():
     t = np.array([0.0, 1.0, 2.0])
     spin = np.array([0.0, 1.0, 3.0])
@@ -4557,6 +4682,7 @@ def main():
     view_values()
     light()
     stars()
+    ray()
     date()
 
 

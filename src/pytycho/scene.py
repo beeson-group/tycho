@@ -993,7 +993,7 @@ def _check_layer(layer: Any) -> dict[str, Any]:
         raise SceneError(f"panel: a layer is a dict with a kind, not {layer!r}")
     kind = _enum(
         layer["kind"],
-        ("trajectories", "arrow", "inset_box", "body", "axes", "grid", "label", "points", "morph", "surface", "stars"),
+        ("trajectories", "arrow", "inset_box", "body", "ray", "axes", "grid", "label", "points", "morph", "surface", "stars"),
         "panel: a layer kind",
     )
     out: dict[str, Any] = {"kind": kind}
@@ -1160,6 +1160,11 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             out["min_size"] = _finite(layer["min_size"], "an inset box layer's min_size")
             if out["min_size"] < 0.0:
                 raise SceneError(f"inset-box: an inset box layer's min_size is {out['min_size']}, not a nonnegative length")
+    elif kind == "ray":
+        allowed |= {"body", "opacity"}
+        out["body"] = _check_id(_id(layer.get("body")), "ray: a ray layer's body")
+        if "opacity" in layer:
+            out["opacity"] = _opacity(layer["opacity"], "a ray layer's opacity")
     elif kind == "body":
         allowed |= {"body", "trail", "size", "true_size", "opacity"}
         if "opacity" in layer:
@@ -1748,6 +1753,19 @@ def body(
     """
     layer: dict[str, Any] = {"kind": "body", "body": _id(body)}
     for key, value in (("trail", trail), ("size", size), ("true_size", true_size), ("visible", visible), ("opacity", opacity)):
+        if value is not None:
+            layer[key] = value
+    return _check_layer(layer)
+
+
+def ray(body: Any, *, visible: Any = None, opacity: Any = None) -> dict[str, Any]:
+    """A ray layer (rule `ray`), which draws the segment from ``body`` to the light of the scene.
+
+    ``body`` is a body or its id, other than the light, and the scene has a ``light``.
+    The body is placed as by a body layer, and the light is taken in the same context.
+    """
+    layer: dict[str, Any] = {"kind": "ray", "body": _id(body)}
+    for key, value in (("visible", visible), ("opacity", opacity)):
         if value is not None:
             layer[key] = value
     return _check_layer(layer)
@@ -3626,6 +3644,7 @@ class Scene:
                 ("layers.morph", any(layer["kind"] == "morph" for layer in layers)),
                 ("layers.surface", any(layer["kind"] == "surface" for layer in layers)),
                 ("layers.stars", any(layer["kind"] == "stars" for layer in layers)),
+                ("layers.ray", any(layer["kind"] == "ray" for layer in layers)),
                 ("controls.action", any(c["kind"] == "action" for c in self._controls)),
                 ("controls.views", any(c["kind"] == "views" for c in self._controls)),
                 ("controls.inner_views", any("views" in v for c in self._controls if c["kind"] == "views" for v in c["views"])),
@@ -3906,6 +3925,12 @@ class Scene:
                     out.append(f"inset-box: an inset box layer of {where} names panel {layer['panel']!r}, which is a parameter panel")
                 elif (target.get("camera") or {"kind": "2d"})["kind"] != "2d":
                     out.append(f"inset-box: an inset box layer of {where} names panel {layer['panel']!r}, whose camera is not a 2d camera")
+            elif layer["kind"] == "ray" and self.light is None:
+                out.append(f"ray: a ray layer of {where} is drawn in a scene without a light")
+            elif layer["kind"] == "ray" and layer["body"] not in self._bodies:
+                out.append(f"ray: a ray layer of {where} starts at {layer['body']!r}, which is not a body")
+            elif layer["kind"] == "ray" and layer["body"] == self.light:
+                out.append(f"ray: a ray layer of {where} starts at {layer['body']!r}, which is the light")
             elif layer["kind"] == "body" and layer["body"] not in self._bodies:
                 out.append(f"body-layer: {where} draws {layer['body']!r}, which is not a body")
             elif layer["kind"] == "body" and layer.get("true_size") and "radius" not in self._bodies[layer["body"]]:
@@ -4214,14 +4239,14 @@ class Scene:
                 target = self._panels[layer["panel"]]["frame"]
                 target = values[target["input"]] if isinstance(target, Mapping) else target
                 through(references[0], target, f"the inset box of panel {layer['panel']!r}")
-            elif layer["kind"] == "body" and "trajectory" in self._bodies[layer["body"]]:
+            elif layer["kind"] in ("body", "ray") and "trajectory" in self._bodies[layer["body"]]:
                 if tree is not None:
                     try:
                         tree.body_requirements(layer["body"], frame)
                     except ValueError as exc:
                         rule, _, message = str(exc).partition(": ")
                         out.append(f"{rule}: {where}: {message}")
-            elif layer["kind"] == "body" and len(references) == 1:
+            elif layer["kind"] in ("body", "ray") and len(references) == 1:
                 d = references[0]
                 through(d, self._bodies[layer["body"]]["frame"], f"body {layer['body']!r}", layer["body"])
             elif layer["kind"] == "points":
@@ -4280,10 +4305,13 @@ class Scene:
                 channels, attrs = tree.turn_requirements(layer["frame"], frame)
                 if missing := sorted(channels - set(d.channels[0]) - {INDEX}) + sorted(attrs - set(d.attrs)):
                     out.append(f"transform-channels: {where}: trajectory set {d.id!r} lacks {missing} for a stars layer in frame {frame!r}")
-        if tree is not None and self.light is not None and shows_3d:
+        if tree is not None and self.light is not None:
             for layer in panel["layers"]:
-                body = layer["body"] if layer["kind"] == "body" else None
-                if body is None or not layer.get("true_size") or body == self.light or "radius" not in self._bodies[body]:
+                body = layer.get("body") if layer["kind"] in ("body", "ray") else None
+                if body is None or body == self.light:
+                    continue
+                sphere = shows_3d and layer["kind"] == "body" and layer.get("true_size") and "radius" in self._bodies[body]
+                if not (layer["kind"] == "ray" or sphere):
                     continue
                 own = self._bodies[body].get("trajectory")
                 context = self._sets.get(own["set"]) if own is not None else references[0] if len(references) == 1 else None
@@ -4292,7 +4320,8 @@ class Scene:
                 channels, attrs = tree.body_requirements(self.light, frame)
                 if missing := sorted(channels - set(context.channels[0]) - {INDEX}) + sorted(attrs - set(context.attrs)):
                     out.append(
-                        f"light: {where}: trajectory set {context.id!r} lacks {missing} for the light {self.light!r} on body {body!r} "
+                        f"{'ray' if layer['kind'] == 'ray' else 'light'}: {where}: trajectory set {context.id!r} lacks {missing} for the "
+                        f"light {self.light!r} on body {body!r} "
                         f"in frame {frame!r}"
                     )
         for key in (panel.get("camera") or {}).get("keyframes", []):

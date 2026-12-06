@@ -6,6 +6,7 @@ import { Frames } from './frames.js';
 import {
   arrowLayer,
   bodyLayer,
+  rayLayer,
   labelLayer,
   layerEnv,
   insetBoxLayer,
@@ -74,6 +75,8 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
         layers.push(insetBoxLayer(env, layer, reference));
       } else if (layer.kind === 'body') {
         layers.push(bodyLayer(env, layer, reference));
+      } else if (layer.kind === 'ray') {
+        layers.push(rayLayer(env, layer, reference));
       } else if (layer.kind === 'points') {
         const id = oneSet(scope, layer.sets);
         layers.push(pointsLayer(env, layer, id === null ? null : sets.get(id)));
@@ -99,7 +102,7 @@ export function evaluate(scene: Scene, data: DataStore, state: State, frameIndex
   return { panels };
 }
 
-const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'axes', 'grid', 'label', 'points', 'morph', 'surface', 'stars'];
+const LAYER_KINDS = ['trajectories', 'arrow', 'inset_box', 'body', 'ray', 'axes', 'grid', 'label', 'points', 'morph', 'surface', 'stars'];
 
 const checkedKeyframes = new WeakMap<object, boolean>();
 

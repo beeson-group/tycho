@@ -1,0 +1,84 @@
+[
+ {
+  "name": "ray: a ray layer in a scene without a light",
+  "rule": "ray",
+  "scene": {
+   "light": null
+  }
+ },
+ {
+  "name": "ray: the body of a ray layer is not declared",
+  "rule": "ray",
+  "scene": {
+   "panels": {
+    "full": {
+     "layers": [
+      {
+       "kind": "ray",
+       "body": "gone"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "ray: the body of a ray layer is the light",
+  "rule": "ray",
+  "scene": {
+   "panels": {
+    "full": {
+     "layers": [
+      {
+       "kind": "ray",
+       "body": "sun"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "ray: a ray layer without a body",
+  "rule": "ray",
+  "scene": {
+   "panels": {
+    "full": {
+     "layers": [
+      {
+       "kind": "ray"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "ray: the reference of a panel lacks a channel of the light",
+  "rule": "ray",
+  "scene": {
+   "frames": {
+    "turning": {
+     "parent": "ecl",
+     "rotation": {
+      "axis": "z",
+      "angle": {
+       "channel": "spin"
+      }
+     }
+    }
+   },
+   "bodies": {
+    "lamp": {
+     "frame": "turning",
+     "position": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "light": "lamp"
+  }
+ }
+]

@@ -505,6 +505,7 @@ interface PanelDom {
   pencil: HTMLButtonElement | null;
   close: HTMLButtonElement;
   readouts: ReadoutDom[];
+  preadout: HTMLDivElement;
   error: HTMLDivElement;
   follow: HTMLButtonElement;
   drop: HTMLDivElement;
@@ -3259,6 +3260,7 @@ export class TychoViewerElement extends Base {
       pencil,
       close,
       readouts,
+      preadout,
       error,
       follow,
       drop,
@@ -3317,6 +3319,7 @@ export class TychoViewerElement extends Base {
   private observeOverlay(dom: PanelDom): void {
     this.overlayObserver?.observe(dom.header);
     this.overlayObserver?.observe(dom.bars);
+    this.overlayObserver?.observe(dom.preadout);
     if (dom.plot !== null) this.overlayObserver?.observe(dom.body);
   }
 
@@ -3331,7 +3334,8 @@ export class TychoViewerElement extends Base {
     if (dom.plot !== null) return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header);
     const width = bars.offsetWidth;
     const right = dom.body.clientWidth - bars.offsetLeft - width;
-    this.renderer?.setClearance(pid, { header, bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null });
+    const readout = dom.preadout.offsetHeight > 0 ? dom.body.clientHeight - dom.preadout.offsetTop : 0;
+    this.renderer?.setClearance(pid, { header, readout, bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null });
   }
 
   private removePanelDom(pid: string): void {
@@ -3341,7 +3345,7 @@ export class TychoViewerElement extends Base {
       this.renderer?.bind(pid, null);
       this.board.detach(pid);
     }
-    for (const part of [dom.header, dom.bars, dom.body]) this.overlayObserver?.unobserve(part);
+    for (const part of [dom.header, dom.bars, dom.preadout, dom.body]) this.overlayObserver?.unobserve(part);
     dom.host.remove();
     this.panelDom.delete(pid);
   }

@@ -84,6 +84,21 @@ export const GLYPHS = {
       'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
     ],
   },
+  sun: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
+      'M12 2v2',
+      'M12 20v2',
+      'm4.93 4.93 1.41 1.41',
+      'm17.66 17.66 1.41 1.41',
+      'M2 12h2',
+      'M20 12h2',
+      'm6.34 17.66-1.41 1.41',
+      'm19.07 4.93-1.41 1.41',
+    ],
+  },
   play: { grid: 16, fill: true, d: ['M5 3.5v9l7.5-4.5z'] },
   pause: { grid: 16, fill: true, d: ['M4.5 3H7v10H4.5zM9 3h2.5v10H9z'] },
 } as const satisfies Record<string, Glyph>;
@@ -93,8 +108,8 @@ export const GLYPHS = {
  * a cog, are not shown in the viewer. They are meant for a page, e.g. for a button that undoes a change, for an icon that opens an
  * explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display. The icons
  * `upload`, an arrow out of a tray, `copy`, two overlapping squares, and `send`, a paper plane, are meant for buttons of a page as well.
- * The icon `image`, a framed picture, is shown on the Copy image button of the footer. Every icon but `play` and `pause` is taken from
- * [Lucide](https://lucide.dev).
+ * The icon `image`, a framed picture, is shown on the Copy image button of the footer. The icon `sun`, a disc with rays, is shown at the end
+ * of a ray whose light is outside the panel. Every icon but `play` and `pause` is taken from [Lucide](https://lucide.dev).
  *
  * @useDeclaredType
  */

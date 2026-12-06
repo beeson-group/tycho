@@ -80,6 +80,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A body with an image stays drawn in a panel with a keyed `3d` camera when an input changes the layers shown while the clock is paused (#269). The dot of the body was hidden until the next frame was drawn.
 - A trajectories layer that is read from the reference in a panel about a body far from the origin of its trajectory set, e.g. the trail of Pluto about the Sun in a view of Pluto, ends at the body in every frame (#249). It jumped from frame to frame by up to the float32 step at the distance of the body, about 500 km for Pluto, because the GPU subtracted the position of the body from positions of 6e9 km in float32. The positions are now drawn relative to a point next to the body, which is subtracted in float64.
 - The Next step button of the viewer, and `next` of the viewer element, show the next step at once, paused, while the clock plays. A press while the clock played only set a pause at the next step, and the person saw no change until the clock reached this step.
+- A body label under the shown text of a label layer is hidden, on the page and in an exported video, and is shown again once it is 2 px clear of the text (#314). In the Saturn view of the solar system example, in a panel 390 px wide, "Enceladus" was written over "Saturn", which is a label layer at the tip of the rings.
 
 ## [0.5.0] - 2026-12-03
 

@@ -14,6 +14,7 @@ import {
   insetBoxLayer,
   point,
   pointsLayer,
+  lightPosition,
   rayLayer,
   trail as trailVertices,
   trackAxes,
@@ -3027,6 +3028,9 @@ class PanelRender {
   flightCamera: AnyCamera | null = null;
   trueSize = false;
   depthTested = false;
+  light: THREE.Vector3 | null = null;
+  readonly lightAt = new THREE.Vector3();
+  sun: SunMode | null = null;
 
   constructor(id: string) {
     this.id = id;
@@ -3079,7 +3083,7 @@ function depthRange(p: PanelRender): void {
   const corner =
     box === null || box.isEmpty() ? 0 : Math.hypot(...k.map((s, i) => s * Math.max(Math.abs(box.min.getComponent(i)), Math.abs(box.max.getComponent(i)))));
   const near = dist / 1000;
-  const far = 1000 * dist + target.length() + corner;
+  const far = Math.max(1000 * dist + target.length() + corner, p.light === null ? 0 : 2 * p.light.distanceTo(cam.position));
   if (cam.near === near && cam.far === far) return;
   cam.near = near;
   cam.far = far;
@@ -3281,6 +3285,53 @@ const flies = (a: Camera, b: Camera): boolean =>
 const turns = (c: Camera): boolean => c.kind === '3d' && (c.auto_rotate ?? 0) !== 0;
 const MAX_KEYFRAME_ELEVATION = Math.PI / 2 - 1e-10;
 const LOOK_AT_POLE_NUDGE = 1e-4;
+const SUN_SCREEN_X = 0.5;
+const SUN_RAISE_DEGREES = 6;
+const SUN_CENTERED_SHARE = 0.01;
+const SUN_SOLVE_STEPS = 48;
+
+interface SunMode {
+  readonly from: { position: THREE.Vector3; target: THREE.Vector3; zoom: number; userMoved: boolean };
+  readonly toward: THREE.Vector3;
+}
+
+export type SunButton = 'off' | 'on' | 'disabled';
+
+function sunDirection(p: PanelRender): THREE.Vector3 | null {
+  if (p.cameraSpec.kind !== '3d' || p.light === null || p.controls === null) return null;
+  const cam = p.camera;
+  const target = p.controls.target;
+  const half =
+    cam instanceof THREE.PerspectiveCamera ? cam.position.distanceTo(target) * Math.tan((cam.fov * Math.PI) / 360) : (cam.top - cam.bottom) / (2 * cam.zoom);
+  const toward = p.light.clone().sub(target);
+  return toward.length() <= SUN_CENTERED_SHARE * half ? null : toward.normalize();
+}
+
+export function sunPose(camera: AnyCamera, target: THREE.Vector3, light: THREE.Vector3, up: THREE.Vector3): THREE.Vector3 {
+  const toward = light.clone().sub(target).normalize();
+  const behind = toward.clone().multiplyScalar(-camera.position.distanceTo(target));
+  const probe = camera.clone();
+  const turnRaise = (angle: number) => {
+    const offset = behind.clone().applyAxisAngle(up, angle);
+    const side = offset.clone().cross(up);
+    if (side.lengthSq() > 0) offset.applyAxisAngle(side.normalize(), (SUN_RAISE_DEGREES * Math.PI) / 180);
+    probe.position.copy(target).add(offset);
+    probe.up.copy(up);
+    probe.lookAt(target);
+    probe.updateMatrixWorld();
+    const s = light.clone().project(probe);
+    return { position: probe.position.clone(), x: s.z < 1 && s.z > -1 ? s.x : Infinity };
+  };
+  const sign = turnRaise(1e-3).x >= turnRaise(0).x ? 1 : -1;
+  let [lo, hi] = [0, Math.PI / 2];
+  for (let k = 0; k < SUN_SOLVE_STEPS; k++) {
+    const mid = (lo + hi) / 2;
+    if (turnRaise(sign * mid).x < SUN_SCREEN_X) lo = mid;
+    else hi = mid;
+  }
+  return turnRaise((sign * (lo + hi)) / 2).position;
+}
+
 export class PanelAreaRenderer implements ContextHolder {
   canvas: HTMLCanvasElement;
   onChange: () => void = () => undefined;
@@ -3456,6 +3507,7 @@ export class PanelAreaRenderer implements ContextHolder {
       p.needsFit = true;
       p.userMoved = false;
       p.keptViews.clear();
+      p.sun = null;
     }
   }
 
@@ -3490,6 +3542,66 @@ export class PanelAreaRenderer implements ContextHolder {
     const p = this.panels.get(pid);
     if (p === undefined || p.cameraSpec.kind !== '3d' || p.controls === null) return;
     p.controls.rotateLeft((degrees * Math.PI) / 180);
+  }
+
+  sun(pid: string): SunButton {
+    const p = this.panels.get(pid);
+    if (p === undefined) return 'disabled';
+    if (p.sun !== null) return 'on';
+    return sunDirection(p) === null ? 'disabled' : 'off';
+  }
+
+  toggleSun(pid: string): void {
+    const p = this.panels.get(pid);
+    if (p === undefined || p.controls === null) return;
+    const target = p.controls.target;
+    const was = p.sun;
+    if (was !== null) {
+      p.sun = null;
+      this.moveCamera(p, was.from.position, was.from.target, was.from.zoom);
+      p.userMoved = was.from.userMoved;
+      return;
+    }
+    const toward = sunDirection(p);
+    if (toward === null || p.light === null) return;
+    p.sun = { from: { position: p.camera.position.clone(), target: target.clone(), zoom: p.camera.zoom, userMoved: p.userMoved }, toward };
+    this.moveCamera(p, sunPose(p.camera, target, p.light, cameraBasis(p.cameraSpec).up), target, p.camera.zoom);
+    p.userMoved = true;
+  }
+
+  private moveCamera(p: PanelRender, position: THREE.Vector3, target: THREE.Vector3, zoom: number): void {
+    const controls = p.controls!;
+    const aspect = p.rect.w / Math.max(1, p.rect.h);
+    const from = !this.transitions
+      ? null
+      : p.transition !== null
+        ? (p.transition.view ?? p.transition.from)
+        : transitionView(p.camera, controls.target, stretchOf(p.cameraSpec), aspect);
+    p.fitting = true;
+    controls.target.copy(target);
+    p.camera.position.copy(position);
+    p.camera.zoom = zoom;
+    p.camera.updateProjectionMatrix();
+    p.camera.up.copy(cameraBasis(p.cameraSpec).up);
+    p.camera.lookAt(target);
+    controls.update();
+    p.fitting = false;
+    p.transition = from === null ? null : { from, start: null, view: null, camera: new THREE.PerspectiveCamera() };
+    this.onChange();
+  }
+
+  private followLight(p: PanelRender): void {
+    const sun = p.sun;
+    if (sun === null || p.controls === null) return;
+    const toward = sunDirection(p);
+    if (toward === null || toward.equals(sun.toward)) return;
+    const target = p.controls.target;
+    p.fitting = true;
+    p.camera.position.sub(target).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(sun.toward, toward)).add(target);
+    p.camera.lookAt(target);
+    p.controls.update();
+    p.fitting = false;
+    sun.toward.copy(toward);
   }
 
   private dropControls(p: PanelRender): void {
@@ -3544,6 +3656,7 @@ export class PanelAreaRenderer implements ContextHolder {
 
   private setCamera(p: PanelRender, spec: Camera, switched = false): void {
     this.dropControls(p);
+    p.sun = null;
     const aspect = p.rect.w / Math.max(1, p.rect.h);
     let from: TransitionView | null = null;
     if (switched) {
@@ -3972,7 +4085,10 @@ export class PanelAreaRenderer implements ContextHolder {
     const env: LayerEnv = { scope: plan.scope, frames: this.ctx.geometry.frames, clock: scene.clock, channel: state.clock.channel, q, display: plan.display };
     p.error = null;
     const axes = p.cameraSpec.kind === '2d' ? planeAxes(p.cameraSpec) : ([0, 1] as [number, number]);
+    p.light = null;
     try {
+      const light = p.cameraSpec.kind === '3d' && scene.light !== undefined ? lightPosition(env, plan.reference) : null;
+      if (light !== null) p.light = p.lightAt.set(light[0], light[1], light[2]).multiply(p.scene.scale);
       for (const lp of plan.layers) {
         const d = p.draws.get(lp.index);
         if (d instanceof TrajectoryDraw && lp.kind === 'trajectories') {
@@ -4113,6 +4229,7 @@ export class PanelAreaRenderer implements ContextHolder {
       this.keyed(p, state, q);
       this.keyed3d(p, q);
       this.autoRotate(p, q);
+      this.followLight(p);
       this.follow(p);
       this.runTransition(p);
       this.runFlight(p, state, q);

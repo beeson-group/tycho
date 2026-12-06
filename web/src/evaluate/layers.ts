@@ -388,6 +388,19 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
   return result;
 }
 
+export function lightPosition(env: LayerEnv, reference: Reference): Vec3 | null {
+  const light = env.scope.scene.light;
+  if (light === undefined) return null;
+  const track = env.frames.track(light, env.channel);
+  if (track !== null) {
+    const u = trackFraction(env, track);
+    return u === null ? null : env.frames.trackPosition(track, env.display, u);
+  }
+  if (reference === null) return null;
+  const { at } = referencePoint(env, reference);
+  return vertexPosition(at, reference.set, reference.trajectory, (ctx) => env.frames.bodyPosition(light, env.display, ctx));
+}
+
 export function rayLayer(env: LayerEnv, layer: RayLayer, reference: Reference): RayLayerResult {
   const light = env.scope.scene.light;
   if (light === undefined) fail('ray', 'a ray layer is drawn in a scene without a light');

@@ -270,7 +270,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .sp { flex: 1 0 0; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
-.pheader .pencil[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
+.pheader .pencil[aria-pressed="true"],
+.pheader .sun[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
@@ -503,6 +504,7 @@ interface PanelDom {
   camera: { label: HTMLSpanElement; select: HTMLSelectElement } | null;
   hint: HTMLElement;
   pencil: HTMLButtonElement | null;
+  sun: HTMLButtonElement | null;
   close: HTMLButtonElement;
   readouts: ReadoutDom[];
   preadout: HTMLDivElement;
@@ -1789,6 +1791,11 @@ export class TychoViewerElement extends Base {
     for (const [pid, dom] of this.panelDom) {
       const off = renderer.offKeys?.(pid) ?? false;
       if (dom.follow.hidden === off) dom.follow.hidden = !off;
+      if (dom.sun !== null) {
+        const state = renderer.sun?.(pid) ?? 'disabled';
+        if (dom.sun.disabled !== (state === 'disabled')) dom.sun.disabled = state === 'disabled';
+        if (dom.sun.getAttribute('aria-pressed') !== String(state === 'on')) dom.sun.setAttribute('aria-pressed', String(state === 'on'));
+      }
       for (const r of dom.readouts) fillReadout(r, this.pieces(pid, r.parts, q));
       if (dom.barsFor !== st) {
         if (dom.plot === null) this.syncBars(pid, dom);
@@ -3240,8 +3247,17 @@ export class TychoViewerElement extends Base {
     close.addEventListener('click', () => this.store!.update((s) => withoutPanel(s, pid)));
     const camera = offersCameraSwitch(declared) ? buildCameraSwitch() : null;
     camera?.select.addEventListener('change', () => this.store!.update((s) => withCamera(scene, s, pid, camera.select.value as CameraName)));
+    const sun =
+      plotted === null && scene.light !== undefined
+        ? iconButton('sun', 'Toward the light', 'Toward the light: turn the camera to show the light and follow it, press again to turn back', 'icon sun')
+        : null;
+    sun?.setAttribute('aria-pressed', 'false');
+    sun?.addEventListener('click', () => {
+      this.renderer?.toggleSun(pid);
+      this.invalidate();
+    });
     const tools = el('span', 'tools');
-    tools.append(...(camera === null ? [] : [camera.root]), ...(pencil === null ? [] : [pencil]), home, close);
+    tools.append(...[sun, camera?.root ?? null, pencil].filter((b) => b !== null), home, close);
     header.append(title, handle.root, meta, pc, el('span', 'sp'), tools);
     header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, handle.root));
     host.append(body, header);
@@ -3258,6 +3274,7 @@ export class TychoViewerElement extends Base {
       camera,
       hint,
       pencil,
+      sun,
       close,
       readouts,
       preadout,

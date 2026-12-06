@@ -56,10 +56,12 @@ Between two samples, the runtime transforms both and then interpolates linearly 
 | Add a panel | The Add panel menu in the top bar |
 | Rearrange the panels | A drag of a panel header |
 | Reset the view of a panel | Its house icon, or a double-click |
+| Turn the camera of a panel toward the light of the scene and follow it | Its sun icon, and the icon again to turn back |
 | Reset the view of every panel | The key `f` |
 | Reset the scene to its initial state | The circular arrow in the footer |
 
 The shown panels, their layout, the input values, and the clock channel are kept in local storage, so that a reload restores them.
+The sun icon is not kept, and a reload shows it released.
 
 A scene that breaks a rule is not written.
 Every builder checks its arguments, and `write_html`, `write`, and `to_document` check the whole scene for every value its inputs can take.

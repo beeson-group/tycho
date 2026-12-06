@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { center, click, clickText, drag, editorPage, press } from './helpers/editor.mjs';
+import { center, click, clickText, drag, editorPage, frames, press } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-layouts.html';
 const TEXT = 2;
@@ -15,7 +15,6 @@ after(async () => {
 });
 
 const js = (v) => JSON.stringify(v);
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
 for (const selector of ['.reveal section.present h2', '.reveal section.present p:first-of-type']) {
   test(`a drag of the handle of ${selector} with the caret in it moves it`, async (t) => {

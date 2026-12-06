@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, state, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-align-ensemble.html';
 
@@ -31,9 +31,6 @@ async function load(platform) {
 }
 
 const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
 const screen = (page, x, y) => page.evaluate(`(() => {
   const s = document.querySelector('.reveal .slides');

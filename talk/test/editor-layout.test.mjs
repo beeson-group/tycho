@@ -5,7 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { arrange, kindOf, relayout, shift } from '../src/editor/commands/layout.ts';
-import { byteExact, center, click, drag, press, saveAndReopen } from './helpers/editor.mjs';
+import { byteExact, center, click, drag, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -51,11 +51,9 @@ async function layoutPage(platform, n) {
 }
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
 const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
 const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 const shownFrames = (page) => page.evaluate(`(() => {
   const frames = [...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length;
   const group = [...document.querySelectorAll('.beeson-frame.union.group')].some((f) => !f.hidden);
@@ -299,7 +297,6 @@ describe('the tiles of the layout chooser', () => {
   const js = (v) => JSON.stringify(v);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
 
   async function load(t, platform, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -410,7 +407,6 @@ describe('a QR code kept across Closing', () => {
     await page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
     await settle(page);
   };
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = async (page) => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
     await settle(page);
@@ -632,7 +628,6 @@ describe('a QR code without a px translate', () => {
     await page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
     await settle(page);
   };
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const near = (a, b, by = 1) => Math.abs(a - b) <= by;
 
   async function load(t, platform, translate) {

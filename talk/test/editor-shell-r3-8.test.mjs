@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { History } from '../src/editor/history.ts';
-import { center, click, drag, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { center, click, drag, frames, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -20,11 +20,8 @@ after(async () => {
   server?.close();
 });
 
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg !== undefined ? `, ${JSON.stringify(arg)}` : ''})`);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
 
 async function load(t, platform, { deck = LAYOUTS, n = 0, size = { width: 1600, height: 1000 }, scheme, keep = false } = {}) {
@@ -146,7 +143,6 @@ test('discard takes the last entry out of the history without an undo, and keeps
   assert.equal(h.canUndo, false);
 });
 
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
 const PENDING = `document.querySelector('.reveal section.present .beeson-pending')`;
 
 for (const platform of ['other']) {

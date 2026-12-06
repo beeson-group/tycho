@@ -7,7 +7,7 @@ import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { mailtoHref, parseHref, telHref } from '../src/editor/text/link.ts';
 import { nextCase, recase } from '../src/editor/text/inline.ts';
 import { substitution } from '../src/editor/text/substitute.ts';
-import { byteExact, click, drag, press, saveAndReopen, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, click, drag, frames, press, saveAndReopen, state, type, typeKeys, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -116,10 +116,7 @@ const caretBefore = (page, selector, w) =>
   })()`);
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
 async function raw(page, key, code, keyCode, mods = 0, text) {
   await page.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: keyCode, modifiers: mods, ...(text ? { text, unmodifiedText: text } : {}) });
@@ -156,7 +153,6 @@ async function roundTrip(page, edits, label, before = []) {
   await redo(page);
   await byteExact(page, edits);
 }
-
 
 let saves = 0;
 async function saved(page, edits) {

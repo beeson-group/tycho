@@ -4,7 +4,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, clickText, drag, press, previewFrames, readAtPlay, recordPreview, saveAndReopen, selectFigure, selectPicture, type } from './helpers/editor.mjs';
+import { center, click, clickText, drag, frames, press, previewFrames, readAtPlay, recordPreview, render, saveAndReopen, selectFigure, selectPicture, type } from './helpers/editor.mjs';
 import { editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { tokenize } from '../src/editor/tokens.ts';
 
@@ -289,7 +289,6 @@ describe('Play From, code line steps, and Delay', () => {
   const CODE = '<code class="language-python" data-line-numbers="1-3|4|5-7|8-9">def halo_family():';
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 
@@ -663,7 +662,6 @@ describe('the selected row through undo and redo', () => {
   const STEPPER = `${SIDE} .detail .ed-num .stepper button`;
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const js = (v) => JSON.stringify(v);
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
 
   let browser;
@@ -772,8 +770,6 @@ describe('center, ghost, Dim, and lines as steps', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
@@ -1204,7 +1200,6 @@ describe('a dimmed step in the presenter display', () => {
   const js = (v) => JSON.stringify(v);
   const wait = (page, ms = 300) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
 
   async function load(t, platform, deck, slide = 0) {

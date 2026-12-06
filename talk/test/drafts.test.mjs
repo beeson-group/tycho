@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
-import { byteExact, clickText, contrast, editorPage, GROUND, INK, press } from './helpers/editor.mjs';
+import { byteExact, clickText, contrast, editorPage, frames, GROUND, INK, press, state } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/drafts.html';
 const FINISHED = '<section>\n      <h2>A finished slide</h2>';
@@ -25,8 +25,6 @@ async function open(t, { platform = 'mac', theme = 'dark', page } = {}) {
 
 const js = (v) => JSON.stringify(v);
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${arg}`})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const SLIDE_CHIP = `document.querySelector('.beeson-draft-chip.on-slide')`;
 const chipsIn = (rows) => `[...document.querySelectorAll('${rows}')].map((r) => !!r.querySelector('.beeson-draft-chip')?.getClientRects().length)`;
 

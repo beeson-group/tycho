@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, captured, click, drag, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, captured, click, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const PANEL = '#beeson-edit-panel-format';
@@ -27,10 +27,7 @@ after(async () => {
 });
 
 const js = (v) => JSON.stringify(v);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const selection = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName + (e.className ? '.' + [...e.classList].join('.') : ''))`);
 let saves = 0;

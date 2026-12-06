@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { texDisplay, texSpan } from '../src/editor/text/substitute.ts';
-import { editorPage } from './helpers/editor.mjs';
+import { editorPage, render } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-tex-typing.html';
 
@@ -15,7 +15,6 @@ after(async () => {
 });
 
 const js = (v) => JSON.stringify(v);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 const para = (i) => `document.querySelectorAll('.reveal section.present > p')[${i}]`;
 

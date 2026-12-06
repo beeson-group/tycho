@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, captured, click, clickText, drag, editorPage, openFormula, press, saveAndReopen, selectFigure, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, captured, click, clickText, drag, editorPage, frames, openFormula, press, render, saveAndReopen, selectFigure, state, type, typeKeys, undo } from './helpers/editor.mjs';
 import { substitution } from '../src/editor/text/substitute.ts';
 import { besidePlace } from '../src/editor/ui/dialog.ts';
 import { fillLine, GRID } from '../src/editor/table.ts';
@@ -54,10 +54,7 @@ async function inspectorPage(platform, n) {
 }
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const pane = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`);
 
 const slideWith = (selector) => {
@@ -129,7 +126,6 @@ async function saved(page, edits) {
   await byteExact(page);
   assert.ok(edits.every(([, after]) => text.includes(after)));
 }
-
 
 async function typeInto(page, selector, text) {
   await click(page, `${PANEL} ${selector}`);
@@ -309,7 +305,6 @@ describe('panes kept across a change they depend on', () => {
   after(async () => { await browser?.close(); });
 
   let last = null;
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
   const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}).then(() => true)`);
 
@@ -560,10 +555,7 @@ describe('the Text and Code panes in new boxes', () => {
   }
 
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
-  const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 
   const caretAtEnd = (page, selector) =>
     page.evaluate(`(() => {
@@ -885,9 +877,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const js = (v) => JSON.stringify(v);
   const settle = (page) => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(window.BeesonEditor.status()))))');
-  const render = (page) => page.evaluate('window.BeesonEditor.render()');
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-  const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
 
   async function open(platform, { deck = 'test-deck.html', size = { width: 1440, height: 900 } } = {}) {
     const page = await browser.newPage(size);

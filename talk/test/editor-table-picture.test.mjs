@@ -2,13 +2,11 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { byteExact, click, editorPage } from './helpers/editor.mjs';
+import { byteExact, click, editorPage, render, state } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-table-rows.html';
 const js = (v) => JSON.stringify(v);
 const settle = (page) => page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(window.BeesonEditor.status()))))');
-const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 const exec = async (page, id) => {
   await page.evaluate(`window.BeesonEditor.exec(${js(id)})`);
   await settle(page);

@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { deckTex } from '../scripts/tex.mjs';
-import { click, editorPage, press, type } from './helpers/editor.mjs';
+import { click, editorPage, press, render, type } from './helpers/editor.mjs';
 
 const DIR = 'test/pages/tex-sheets';
 const DECK = `${DIR}/index.html`;
@@ -41,7 +41,6 @@ after(async () => {
 const js = (v) => JSON.stringify(v);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const status = (page) => page.evaluate('window.BeesonEditor.status()');
-const render = (page) => page.evaluate('window.BeesonEditor.render()');
 const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
 const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
 const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');

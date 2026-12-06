@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { textProblems } from '../src/editor/model/scope.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, frames, press, saveAndReopen, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const REDO = { mac: 'Mod+Shift+Z', other: 'Mod+Y' };
@@ -26,7 +26,6 @@ after(async () => {
 
 const js = (v) => JSON.stringify(v);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
 
 function sameText(actual, expected, message = 'the text differs') {

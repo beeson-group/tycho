@@ -4,6 +4,11 @@ import { deckSettled, deckUrl } from '../../scripts/chrome.mjs';
 
 const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
 
+export const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
+export const render = (page) => page.evaluate('window.BeesonEditor.render()');
+export const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
+export const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
+
 const BITS = { Alt: 1, Ctrl: 2, Meta: 4, Shift: 8 };
 
 const NAMED = {

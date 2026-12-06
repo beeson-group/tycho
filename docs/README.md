@@ -8,11 +8,6 @@ A warning fails the build, on Read the Docs and locally.
 
 `uvx nox -s docs` builds the site into `docs/_build/html`, and `uvx nox -s docs -- --serve` serves it and rebuilds it on every change.
 Both install `docs/requirements.txt`, the versions of Read the Docs, which require Python 3.12 or later.
-Without nox, run the command below.
-
-```sh
-uv run --python 3.14 --group docs sphinx-build -W --keep-going docs docs/_build/html
-```
 
 The build requires NumPy, Node.js, and npm, and fetches the intersphinx inventories of Python and NumPy.
 `conf.py` installs TypeDoc from `docs/package.json` with `npm ci` and runs it, without type checking.

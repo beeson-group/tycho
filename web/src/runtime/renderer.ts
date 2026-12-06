@@ -373,6 +373,7 @@ void main() {
 `;
 
 const DISC_FILL = 0.875;
+const DOT_BEFORE_SPHERE_RADII = 1.001;
 
 function discTexture(): THREE.Texture {
   const c = document.createElement('canvas');
@@ -2289,6 +2290,7 @@ export class BodyDraw implements Draw {
     this.extent = this.size / 2;
     this.covers = false;
     this.disc = null;
+    this.point.position.set(0, 0, 0);
     const m = this.point.material as THREE.PointsMaterial;
     m.size = this.size;
     if (this.hasImage && this.at !== null) {
@@ -2318,7 +2320,9 @@ export class BodyDraw implements Draw {
     };
     const rx = px(right);
     const ry = px(up);
-    const rs = c.z > -1 && c.z < 1 && rx > 0 && ry > 0 ? Math.sqrt(rx * ry) : 0;
+    const away = camera instanceof THREE.PerspectiveCamera ? camera.position.distanceTo(center) : Infinity;
+    const outline = away > r ? 1 / Math.sqrt(1 - (r / away) ** 2) : 1;
+    const rs = c.z > -1 && c.z < 1 && rx > 0 && ry > 0 ? outline * Math.sqrt(rx * ry) : 0;
     if (rs > 0) this.disc = { x: (c.x * rect.w) / 2, y: (c.y * rect.h) / 2, radius: rs, depth: c.z };
     const fade = dotFade(this.size, rs);
     const outside = Math.abs((c.x * rect.w) / 2) - rs > rect.w / 2 || Math.abs((c.y * rect.h) / 2) - rs > rect.h / 2;
@@ -2343,6 +2347,10 @@ export class BodyDraw implements Draw {
             .multiply(this.portrait!)
         : new THREE.Matrix4().makeBasis(new THREE.Vector3(...this.axes[0]), new THREE.Vector3(...this.axes[1]), new THREE.Vector3(...this.axes[2]));
     const toViewer = camera instanceof THREE.OrthographicCamera ? back : camera.position.clone().sub(center).normalize();
+    this.point.position
+      .copy(toViewer)
+      .multiplyScalar(DOT_BEFORE_SPHERE_RADII * r)
+      .divide(stretch);
     sphere.show(linear, this.at, stretch, toViewer, rs, this.opacity, spec.kind === '3d' && this.lit ? this.lightAt : null, spec.kind === '3d' && this.isLight);
     this.extent = Math.max(this.size / 2, rs);
     const cx = ((c.x + 1) / 2) * rect.w;
@@ -2350,8 +2358,11 @@ export class BodyDraw implements Draw {
     this.covers = rs > Math.hypot(Math.max(cx, rect.w - cx), Math.max(cy, rect.h - cy));
   }
 
-  testTrailDepth(on: boolean): void {
+  testDepth(on: boolean): void {
     (this.trail.material as THREE.LineBasicMaterial).depthTest = on;
+    const m = this.point.material as THREE.PointsMaterial;
+    m.depthTest = on;
+    m.depthWrite = on && m.opacity >= 1;
   }
 
   private get hasImage(): boolean {
@@ -2956,8 +2967,7 @@ function testLiveDepth(p: PanelRender): void {
   const on = p.trueSize;
   p.depthTested = on;
   for (const d of p.draws.values()) {
-    if (d instanceof BodyDraw) d.testTrailDepth(on);
-    else if (d instanceof MarkDraw) d.testDepth(on);
+    if (d instanceof BodyDraw || d instanceof MarkDraw) d.testDepth(on);
     else if (d instanceof TrajectoryDraw && d.group.parent === p.scene)
       d.group.traverse((o) => {
         const m = (o as THREE.Mesh).material;

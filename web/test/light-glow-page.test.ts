@@ -19,13 +19,13 @@ html, body { margin: 0; background: #000; }
 tycho-viewer { position: absolute; left: 0; top: 0; width: ${W}px; height: ${H}px; }
 </style><script src="tycho.js"></script></head><body>
 <script>
-function scene(view, lit, background) {
+function scene(view, lit, background, sunRadius) {
   return {
     format: 'tycho-scene', version: '0.6', requires: lit ? ['camera.keyframes_3d', 'bodies.radius', 'bodies.light'] : ['camera.keyframes_3d', 'bodies.radius'], title: 'light glow',
     theme: { background, foreground: background === '#000000' ? '#ffffff' : '#000000', grid: '#808080' },
     frames: { a: {} },
     bodies: {
-      sun: { frame: 'a', position: [0, 0, 0], radius: 0.3, color: '#ffc040' },
+      sun: { frame: 'a', position: [0, 0, 0], radius: sunRadius, color: '#ffc040' },
       planet: { frame: 'a', position: [10, 0, 0], radius: 0.2, color: '#3c78dc' },
     },
     ...(lit ? { light: 'sun' } : {}),
@@ -41,11 +41,11 @@ function scene(view, lit, background) {
 }
 const arrays = { off: Uint32Array.of(0, 2), pos: { data: Float64Array.of(10, 0, 0, 10, 0, 0), shape: [2, 3] }, time: Float64Array.of(0, 1) };
 const frame = () => new Promise((r) => requestAnimationFrame(r));
-async function show(view, lit = true, background = '#000000') {
+async function show(view, lit = true, background = '#000000', sunRadius = 0.3) {
   document.querySelector('tycho-viewer')?.remove();
   const v = document.createElement('tycho-viewer');
   document.body.append(v);
-  await v.loadArrays(scene(view, lit, background), arrays);
+  await v.loadArrays(scene(view, lit, background, sunRadius), arrays);
   v.pause();
   for (let k = 0; k < 3; k++) await frame();
   await new Promise((r) => setTimeout(r, 250));
@@ -169,8 +169,8 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  const at = async (view: object, lit = true, background = '#000000'): Promise<Measure> =>
-    chrome.evaluate<Measure>(`(async () => { await show(${JSON.stringify(view)}, ${lit}, '${background}'); return measure(); })()`);
+  const at = async (view: object, lit = true, background = '#000000', sunRadius = 0.3): Promise<Measure> =>
+    chrome.evaluate<Measure>(`(async () => { await show(${JSON.stringify(view)}, ${lit}, '${background}', ${sunRadius}); return measure(); })()`);
   const shot = async (): Promise<string> =>
     ((await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string }).data;
   const red = async (m: Measure, pixels: number): Promise<number | null> =>
@@ -237,6 +237,25 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     60000,
   );
 
+  it.each([10, 2.4, 1])(
+    'starts at the outline of the sphere of the light, which the perspective widens from near, in a view %f wide',
+    async (width) => {
+      const view = { center: [0, 0, 0], width, azimuth: -60, elevation: 30 };
+      const unlit = await at(view, false);
+      const outline = await chrome.evaluate<number>(`(async () => {
+        const { data: d } = await pixels('${await shot()}');
+        const j = Math.round(${unlit.sun[1]});
+        let i = Math.round(${unlit.sun[0]});
+        while (i < ${W} && d[4 * (j * ${W} + i)] + d[4 * (j * ${W} + i) + 1] + d[4 * (j * ${W} + i) + 2] > 24) i++;
+        return i - ${unlit.sun[0]};
+      })()`);
+      const lit = await at(view);
+      expect(outline, JSON.stringify({ lit, outline })).toBeGreaterThan(20);
+      expect(Math.abs(lit.radius! - outline), JSON.stringify({ lit, outline })).toBeLessThanOrEqual(1.5);
+    },
+    60000,
+  );
+
   it('is dimmer from far away than from within 215.03 radii, and the light is still a bright disc there', async () => {
     const close = await at(near);
     const full = await red(close, 1.5 * close.radius!);
@@ -281,6 +300,32 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(m).not.toBe(null);
     expect(m!.radius, JSON.stringify(m)).toBeGreaterThan(0);
     expect(await warmOutside(m!, []), warm).toBe(0);
+  }, 90000);
+
+  it('hides the dot of the light behind a nearer sphere, and draws it in front of a farther one', async () => {
+    const small = 0.03;
+    let behind: Measure | null = null;
+    for (const azimuth of [0, 90, 180, -90]) {
+      const r = await at(fromPlanet(azimuth, 0), true, '#000000', small);
+      if (r.camera[0] > 10 + 1e-6) {
+        behind = r;
+        break;
+      }
+    }
+    expect(behind).not.toBe(null);
+    expect(behind!.radius, JSON.stringify(behind)).toBeLessThan(behind!.least! / 2);
+    expect(await warmOutside(behind!, []), warm).toBe(0);
+    let before: Measure | null = null;
+    for (const azimuth of [0, 90, 180, -90]) {
+      const r = await at({ center: [0, 0, 0], width: 6, azimuth, elevation: 0 }, true, '#000000', small);
+      if (r.camera[0] < -1) {
+        before = r;
+        break;
+      }
+    }
+    expect(before).not.toBe(null);
+    expect(Math.hypot(before!.planet[0] - before!.sun[0], before!.planet[1] - before!.sun[1]), JSON.stringify(before)).toBeLessThan(1);
+    expect(await red(before!, 2), JSON.stringify(before)).toBeGreaterThan(200);
   }, 90000);
 
   it('is not drawn on a light background', async () => {

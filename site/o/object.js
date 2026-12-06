@@ -1,5 +1,7 @@
 const CATALOG = "../catalog/";
-const SITE = "../";
+const SITE =
+  document.querySelector('meta[name="tycho-site"]')?.content ??
+  new URL("../", location.href).href;
 const CLOCK = {
   mode: "fraction",
   channels: ["time"],
@@ -657,14 +659,12 @@ function linkOf() {
   if (page.shown.length === 1 && page.shown[0].release) {
     const s = page.shown[0];
     return Promise.resolve(
-      new URL(`#${s.identifier}@${s.release}/${s.path}`, location.href).href,
+      new URL(`o/#${s.identifier}@${s.release}/${s.path}`, SITE).href,
     );
   }
   return tycho
     .show(objects, { site: SITE, target: null })
-    .then((link) =>
-      link.includes("#tyo=") ? new URL(link, location.href).href : null,
-    );
+    .then((link) => (link.includes("#tyo=") ? link : null));
 }
 
 async function copied(button, write) {

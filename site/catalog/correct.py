@@ -18,8 +18,7 @@ from pytycho import cr3bp
 from pytycho.catalog import _mirrored
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-INPUT = ROOT / "examples" / "periodic-orbit-catalog" / "periodic-orbit-catalog-input.tyd"
+INPUT = HERE / "periodic-orbit-catalog-input.tyd"
 EXCLUDED = HERE / "excluded.json"
 CORRECTED = HERE / "corrected.json"
 RELEASE = "2026.12"

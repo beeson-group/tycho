@@ -35,8 +35,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release download v0.5.0 --pattern periodic-orbit-catalog-input.tyd --dir examples/periodic-orbit-catalog
-          echo "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3  examples/periodic-orbit-catalog/periodic-orbit-catalog-input.tyd" | sha256sum --check --strict
+          gh release download v0.5.0 --pattern periodic-orbit-catalog-input.tyd --dir site/catalog
+          echo "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3  site/catalog/periodic-orbit-catalog-input.tyd" | sha256sum --check --strict
       - run: uv run python site/build.py
       - name: The landing page, the catalog tool, and the object tool draw their viewers under a path prefix, on a desktop and on a phone
         working-directory: web

@@ -34,6 +34,7 @@ export type {
   BoardDetail,
   BoardMode,
   BoardOptions,
+  Overlay,
   PanelView,
   PullDetail,
   Sketch,
@@ -41,6 +42,9 @@ export type {
   SketchHistory,
   SketchJoin,
   SketchOptions,
+  SketchSelection,
+  SketchSnap,
+  ViewDetail,
 } from './runtime/board.js';
 export type { InputDetail } from './runtime/state.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';

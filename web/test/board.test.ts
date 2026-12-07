@@ -1236,6 +1236,186 @@ describe('the selection box of a board', () => {
   });
 });
 
+describe('the snap of a board', () => {
+  const SHIFT = { shiftKey: true };
+  const OPEN = [-0.4, -0.4, 0, 0.4, -0.4, 0, 0.4, 0.4, 0, -0.4, 0.4, 0, 0, 0, 0, 1.5, 0.8, 0];
+  const path = ([x, y]: [number, number], [dx, dy]: [number, number]): [number, number][] =>
+    Array.from({ length: 9 }, (_, i): [number, number] => [x + (dx * i) / 8, y + (dy * i) / 8]);
+  const ends = (s: Sketch | PlainSketch): number[] => {
+    const c = Array.from(s.controlPoints);
+    return [c[0]!, c[c.length - 3]!, c[c.length - 2]!];
+  };
+  const pin = (s: Sketch): number[] | null => {
+    if (s.closed) return null;
+    const c = Array.from(s.controlPoints);
+    c[0] = -1;
+    c[c.length - 3] = 1.5;
+    c[c.length - 2] = 0.8;
+    return c;
+  };
+
+  it('moves the ends of a stroke by the snap of the page in every frame and on release, before each event, and keeps the snapped sketch in the history', () => {
+    const { board, events, pointer } = drawing();
+    board.setSnap('flat', pin);
+    const drawn = line(0.5, -0.5, 0.5);
+    pointer('down', drawn[0]!);
+    for (const at of drawn.slice(1, 20)) pointer('move', at);
+    board.flush();
+    const live = events[events.length - 1]!;
+    expect(live).toMatchObject({ change: 'add', live: true });
+    expect(ends(live.sketch!)).toEqual([-1, 1.5, 0.8]);
+    const sampled = board.sampleOf('flat', live.sketch!.id, 4);
+    expect([sampled[0], sampled[sampled.length - 3], sampled[sampled.length - 2]]).toEqual([-1, 1.5, 0.8].map((v) => expect.closeTo(v, 12)));
+    for (const at of drawn.slice(20)) pointer('move', at);
+    pointer('up', drawn[drawn.length - 1]!);
+    const done = events[events.length - 1]!;
+    expect(done).toMatchObject({ change: 'add', live: false });
+    expect(ends(done.sketch!)).toEqual([-1, 1.5, 0.8]);
+    expect(Number.isFinite(done.error)).toBe(true);
+    expect(board.sketches.flat).toEqual([done.sketch]);
+    board.undo('flat');
+    board.redo('flat');
+    expect(board.sketches.flat).toEqual([done.sketch]);
+  });
+
+  it('samples the stroke under way by the id of its live events, and refuses the id once the stroke is cancelled', () => {
+    const { board, events, pointer } = drawing();
+    const drawn = line(0.5);
+    pointer('down', drawn[0]!);
+    for (const at of drawn.slice(1, 30)) pointer('move', at);
+    expect(() => board.sampleOf('flat', 1)).toThrow(/does not have a sketch 1/);
+    board.flush();
+    const live = events[events.length - 1]!.sketch!;
+    const sampled = board.sampleOf('flat', live.id);
+    expect(sampled.length).toBe(3 * ((live.controlPoints.length / 3 - 3) * 16 + 1));
+    expect(sampled[0]).toBeCloseTo(live.controlPoints[0]!, 12);
+    expect(board.sketches.flat).toEqual([]);
+    pointer('cancel', drawn[29]!);
+    expect(() => board.sampleOf('flat', live.id)).toThrow(RangeError);
+  });
+
+  it('snaps the dragged points in every frame of a drag, a rotation, and a scaling of the selection, and keeps the selection', () => {
+    const { board, events, pointer, stroke } = drawing();
+    const sketch = board.add('flat', OPEN, { controlPoints: true });
+    board.setSnap('flat', pin);
+    stroke(path([-0.6, 0.6], [1.2, -1.2]), 'up', 'flat', SHIFT);
+    const chosen = board.selection('flat');
+    expect(chosen).toEqual({ id: sketch.id, points: [1, 2, 3, 4] });
+    const drag = (from: [number, number], by: [number, number]): void => {
+      events.length = 0;
+      pointer('down', from);
+      for (const at of path(from, by).slice(1, 5)) pointer('move', at);
+      board.flush();
+      expect(events[0]).toMatchObject({ change: 'edit', live: true });
+      expect(ends(events[0]!.sketch!)).toEqual([-1, 1.5, 0.8]);
+      for (const at of path(from, by).slice(5)) pointer('move', at);
+      pointer('up', path(from, by)[8]!);
+      expect(events[events.length - 1]).toMatchObject({ change: 'edit', live: false });
+      expect(ends(board.sketches.flat![0]!)).toEqual([-1, 1.5, 0.8]);
+      expect(board.selection('flat')).toEqual(chosen);
+    };
+    const pinned = board.sketches.flat![0]!;
+    const turnFrom = (): [number, number] => {
+      const box = board.selectionBox('flat')!.corners;
+      return [box[4]! + 0.03, box[5]! - 0.03];
+    };
+    drag([0.4, 0.4], [-0.1, 0.05]);
+    expect(board.sketches.flat![0]!.controlPoints[3]).toBeCloseTo(pinned.controlPoints[3]! - 0.1, 9);
+    drag(turnFrom(), [0.3, 0.4]);
+    const box = board.selectionBox('flat')!.corners;
+    drag([box[4]!, box[5]!], [0.1, -0.1]);
+    expect(board.history('flat').undo).toBe(3);
+  });
+
+  it('snaps every sketch of the board at the call without a state, and the sketches that addSketch, setSketch, closeSketch, undo, and redo give', () => {
+    const { board, events, stroke } = drawing();
+    const first = board.add('flat', OPEN, { controlPoints: true });
+    const marked = board.mark('flat');
+    stroke(line(0.5));
+    const history = board.history('flat');
+    stroke([[0.4, 0.4]], 'up', 'flat', SHIFT);
+    const chosen = board.selection('flat');
+    events.length = 0;
+    board.setSnap('flat', pin);
+    expect(events.map((e) => [e.change, e.live, e.sketch!.id])).toEqual(board.sketches.flat!.map((s) => ['edit', false, s.id]));
+    expect(board.sketches.flat!.map(ends)).toEqual([
+      [-1, 1.5, 0.8],
+      [-1, 1.5, 0.8],
+    ]);
+    expect(board.history('flat')).toEqual(history);
+    expect(board.selection('flat')).toEqual(chosen);
+    events.length = 0;
+    board.setSnap('flat', pin);
+    expect(events).toEqual([]);
+    expect(
+      ends(
+        board.add(
+          'flat',
+          OPEN.map((v) => v / 2),
+          { controlPoints: true },
+        ),
+      ),
+    ).toEqual([-1, 1.5, 0.8]);
+    expect(
+      ends(
+        board.set(
+          'flat',
+          first.id,
+          OPEN.map((v) => v / 3),
+          { controlPoints: true },
+        ),
+      ),
+    ).toEqual([-1, 1.5, 0.8]);
+    board.undo('flat');
+    expect(board.history('flat').at).toBe(marked);
+    expect(board.sketches.flat!.map(ends)).toEqual([[-1, 1.5, 0.8]]);
+    board.redo('flat');
+    expect(board.sketches.flat!.map(ends)).toEqual([
+      [-1, 1.5, 0.8],
+      [-1, 1.5, 0.8],
+      [-1, 1.5, 0.8],
+    ]);
+    const shut = board.close('flat', first.id);
+    expect(shut.closed).toBe(true);
+    board.setSnap('flat', null);
+    const free = board.add('flat', OPEN, { controlPoints: true });
+    expect([...free.controlPoints]).toEqual(OPEN);
+  });
+
+  it('leaves the points that the snap does not return, and the sketch under a drag, until the next move of its pointer', () => {
+    const { board, events, pointer } = drawing();
+    const sketch = board.add('flat', OPEN, { controlPoints: true });
+    pointer('down', [0.4, 0.4]);
+    pointer('move', [0.45, 0.45]);
+    events.length = 0;
+    board.setSnap('flat', pin);
+    expect(events).toEqual([]);
+    expect([...board.sketches.flat![0]!.controlPoints]).toEqual(OPEN);
+    pointer('move', [0.5, 0.45]);
+    board.flush();
+    expect(ends(events[0]!.sketch!)).toEqual([-1, 1.5, 0.8]);
+    pointer('up', [0.5, 0.45]);
+    board.setSnap('flat', () => null);
+    board.setSnap('flat', () => undefined);
+    const kept = board.add('flat', OPEN, { controlPoints: true });
+    expect([...kept.controlPoints]).toEqual(OPEN);
+    expect(sketch.id).not.toBe(kept.id);
+  });
+
+  it('throws a RangeError for a snap that is not a function, and for control points of another count or not finite', () => {
+    const { board, events } = drawing();
+    expect(() => board.setSnap('flat', 5 as unknown as null)).toThrow(RangeError);
+    expect(() => board.setSnap('solid', pin)).toThrow(/3d camera/);
+    expect(() => board.setSnap('nope', pin)).toThrow(RangeError);
+    board.setSnap('flat', () => [0, 0, 0]);
+    expect(() => board.add('flat', OPEN, { controlPoints: true })).toThrow(/as many control points/);
+    board.setSnap('flat', (s) => Array.from(s.controlPoints, () => NaN));
+    expect(() => board.add('flat', OPEN, { controlPoints: true })).toThrow(/finite/);
+    expect(board.sketches.flat).toEqual([]);
+    expect(events).toEqual([]);
+  });
+});
+
 describe.skipIf(chromePath === null)('the board in Chrome', () => {
   let chrome: Chrome;
   let dir: string;
@@ -1262,6 +1442,8 @@ window.early = [];
 document.addEventListener('tycho-sketch', (e) => early.push({ panel: e.detail.panel, change: e.detail.change, live: e.detail.live, join: e.detail.join, error: e.detail.error }));
 window.boards = [];
 document.addEventListener('tycho-board', (e) => boards.push({ ...e.detail }));
+window.views = [];
+document.addEventListener('tycho-view', (e) => views.push({ panel: e.detail.panel, ...e.detail.view }));
 window.errors = [];
 addEventListener('error', (e) => errors.push(String(e.message)));
 addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
@@ -3388,6 +3570,211 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await call(resetScene);
     await frames();
     expect(await call(`v.sketches`)).toEqual({ p1: [], p2: [] });
+    expect(await call(`errors`)).toEqual([]);
+  }, 60000);
+  const thrown = (statement: string): Promise<string | null> => call(`(() => { try { ${statement}; return null; } catch (e) { return e.name; } })()`);
+  const viewed = (): Promise<(PanelView & { panel: string })[]> => call(`views.splice(0)`);
+  async function open3d(): Promise<void> {
+    await chrome.evaluate(`document.querySelectorAll('tycho-viewer').forEach((e) => e.remove())`);
+    await chrome.send('Page.navigate', { url: `file://${join(dir, 'pencil-3d.html')}` });
+    await chrome.evaluate(`(async () => {
+      while (!document.querySelector('tycho-viewer')?.state) await new Promise((r) => setTimeout(r, 50));
+      window.v = document.querySelector('tycho-viewer');
+      window.plain = (value) => JSON.parse(JSON.stringify(value));
+    })()`);
+  }
+
+  it('presses Select from the page with setSelecting, also on a board without a pencil, and gives the selection with sketchSelection', async () => {
+    await open('pencil.html');
+    await call(`v.setSelecting('p1', true)`);
+    expect([await call(`v.selecting('p1')`), await selecting()]).toEqual([false, [true, 'false']]);
+    await click(await middle(pencil()));
+    await call(`v.setSelecting('p1', true)`);
+    expect([await call(`v.selecting('p1')`), await selecting()]).toEqual([true, [false, 'true']]);
+    const p = await view();
+    const [cx, cy] = center(p);
+    const { lower } = await rows(p, 60);
+    await drag(straight([cx - 30, cy + 30], [cx + 150, cy + 90]));
+    expect(await call(`v.sketchSelection('p1')`)).toEqual({ id: lower.id, points: [2, 3, 4] });
+    await call(`v.setSelecting('p1', false)`);
+    expect([await call(`v.selecting('p1')`), await selecting(), await call(`v.sketchSelection('p1')`)]).toEqual([
+      false,
+      [false, 'false'],
+      { id: lower.id, points: [2, 3, 4] },
+    ]);
+    await open('page.html');
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    await call(`v.setSelecting('p1', true)`);
+    const q = await view();
+    const [qx, qy] = center(q);
+    const two = await rows(q, 60);
+    await drag(straight([qx - 150, qy - 90], [qx - 30, qy - 30]));
+    expect([await call(`v.selecting('p1')`), await call(`v.sketchSelection('p1')`)]).toEqual([true, { id: two.upper.id, points: [0, 1] }]);
+    await call(`v.setBoardMode('p1', 'show')`);
+    expect([await call(`v.selecting('p1')`), await call(`v.sketchSelection('p1')`)]).toEqual([false, null]);
+    await call(`v.setSelecting('p1', true)`);
+    expect(await call(`v.selecting('p1')`)).toBe(false);
+    expect([await thrown(`v.setSelecting('p9', true)`), await thrown(`v.setSelecting('p1', 1)`), await thrown(`v.sketchSelection('p9')`)]).toEqual([
+      'RangeError',
+      'RangeError',
+      'RangeError',
+    ]);
+    await open3d();
+    expect([await thrown(`v.setSelecting('p1', true)`), await thrown(`v.selecting('p1')`)]).toEqual(['RangeError', 'RangeError']);
+    expect(await call(`errors`)).toEqual([]);
+  }, 60000);
+
+  it('shows a box of the plane whole and centered with setPanelView, and fires tycho-view at each change of the view of a 2d panel', async () => {
+    await open('page.html');
+    const first = await viewed();
+    for (const panel of ['p1', 'p2']) near(first.filter((e) => e.panel === panel).pop()!, await call(`v.panelView('${panel}')`));
+    await frames(4);
+    expect(await viewed()).toEqual([]);
+    expect(await call(`v.setPanelView('p1', { x0: -1, x1: 3, y0: -0.5, y1: 0.5 })`)).toBeNull();
+    await frames();
+    const p = await call<PanelView>(`v.panelView('p1')`);
+    expect((p.x0 + p.x1) / 2).toBeCloseTo(1, 9);
+    expect((p.y0 + p.y1) / 2).toBeCloseTo(0, 9);
+    expect(Math.min((p.x1 - p.x0) / 4, (p.y1 - p.y0) / 1)).toBeCloseTo(1, 9);
+    expect((p.x1 - p.x0) / (p.y1 - p.y0)).toBeCloseTo(p.width / p.height, 9);
+    const told = await viewed();
+    expect(told.map((e) => e.panel)).toEqual(['p1']);
+    near(told[0]!, p);
+    await frames(6);
+    expect(await viewed()).toEqual([]);
+    const at = await view();
+    const [cx, cy] = center(at);
+    await drag(straight([cx, cy], [cx + 60, cy + 40]));
+    const panned = await viewed();
+    expect(panned.length).toBeGreaterThan(0);
+    expect(panned.every((e) => e.panel === 'p1')).toBe(true);
+    near(panned.pop()!, await call(`v.panelView('p1')`));
+    expect(await call<PanelView>(`v.panelView('p1')`)).not.toEqual(p);
+    expect([
+      await thrown(`v.setPanelView('p9', { x0: 0, x1: 1, y0: 0, y1: 1 })`),
+      await thrown(`v.setPanelView('p1', { x0: 1, x1: 1, y0: 0, y1: 1 })`),
+      await thrown(`v.setPanelView('p1', { x0: 0, x1: 1, y0: 0, y1: NaN })`),
+      await thrown(`v.setPanelView('p1', null)`),
+    ]).toEqual(['RangeError', 'RangeError', 'RangeError', 'RangeError']);
+    await open3d();
+    expect(await thrown(`v.setPanelView('p1', { x0: 0, x1: 1, y0: 0, y1: 1 })`)).toBe('RangeError');
+    expect(await call(`errors`)).toEqual([]);
+  }, 60000);
+
+  it('paints the overlay of a panel under the labels and the sketches and over them, in the px of the viewer, clipped to the panel, at each draw', async () => {
+    await open('page.html');
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    await chrome.evaluate(`(() => {
+      window.got = [];
+      window.ink = 'rgb(0, 0, 200)';
+      window.layer = {
+        under(g, view) {
+          got.push({ ...view });
+          g.fillStyle = 'rgb(200, 0, 0)';
+          g.fillRect(view.left - 50, view.top - 50, view.width + 100, view.height + 100);
+        },
+        over(g, view) {
+          g.fillStyle = ink;
+          g.fillRect(view.left + view.width / 2 - 10, view.top + view.height / 2 - 10, 20, 20);
+        },
+      };
+    })()`);
+    expect(await call(`v.setOverlay('p1', layer)`)).toBeNull();
+    await frames();
+    const p = await view();
+    const [cx, cy] = center(p);
+    near((await call<PanelView[]>(`got`)).pop()!, await call(`v.panelView('p1')`));
+    const line = straight([cx - 100, cy], [cx + 100, cy], 4).map(([x, y]) => [...onPlane(p, x, y), 0]);
+    await call(`v.addSketch('p1', ${JSON.stringify(line.flat())})`);
+    await frames();
+    const rgb = async (at: [number, number]): Promise<number[]> => (await pixel(at)).slice(0, 3);
+    expect(await rgb([cx, cy])).toEqual([0, 0, 200]);
+    expect(await rgb([cx, cy + 40])).toEqual([200, 0, 0]);
+    expect(await rgb([cx - 60, cy])).not.toEqual([200, 0, 0]);
+    const q = await view('p2');
+    expect((await pixel([q.left + 5, q.top + q.height / 2]))[0]).not.toBe(200);
+    await call(`(window.ink = 'rgb(0, 200, 0)', v.setOverlay('p1', layer))`);
+    await frames();
+    expect(await rgb([cx, cy])).toEqual([0, 200, 0]);
+    await call(`(got.length = 0, v.setPanelView('p1', { x0: -1, x1: 1, y0: -1, y1: 1 }))`);
+    await frames();
+    near((await call<PanelView[]>(`got`)).pop()!, await call(`v.panelView('p1')`));
+    await call(`v.setOverlay('p1', { over: layer.over })`);
+    await frames();
+    expect(await rgb([cx, cy + 40])).not.toEqual([200, 0, 0]);
+    expect(await rgb([cx, cy])).toEqual([0, 200, 0]);
+    await call(`v.setOverlay('p1', null)`);
+    await frames();
+    expect(await rgb([cx, cy])).not.toEqual([0, 200, 0]);
+    expect([await thrown(`v.setOverlay('p9', layer)`), await thrown(`v.setOverlay('p1', 3)`), await thrown(`v.setOverlay('p1', { over: 3 })`)]).toEqual([
+      'RangeError',
+      'RangeError',
+      'RangeError',
+    ]);
+    await open3d();
+    expect(await thrown(`v.setOverlay('p1', {})`)).toBe('RangeError');
+    expect(await call(`errors`)).toEqual([]);
+  }, 60000);
+
+  it('snaps the sketches with setSnap in every frame of a drag of the mouse, and keeps the selection at the release', async () => {
+    await open('pencil.html');
+    await click(await middle(pencil()));
+    const p = await view();
+    const { upper, lower, at } = await rows(p, 60);
+    const [ax, ay] = at(-1, 0);
+    const pin = onPlane(p, ax - 30, ay)[0];
+    await call(`v.setSnap('p1', (s) => { const c = Float64Array.from(s.controlPoints); c[0] = ${pin}; return c; })`);
+    expect(await changes()).toEqual([
+      ['p1', 'edit'],
+      ['p1', 'edit'],
+    ]);
+    expect((await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1!.map((s) => s.controlPoints[0])).toEqual([pin, pin]);
+    await click([ax - 30, ay], SHIFT);
+    await click(at(-1, 1), SHIFT);
+    expect(await selection()).toEqual({ id: upper.id, points: [0, 1] });
+    await drag(straight([ax - 27, ay - 2], [ax - 7, ay + 28]));
+    expect(await call(`errors`)).toEqual([]);
+    const edits = await events<SketchEvent>();
+    expect(edits.length).toBeGreaterThan(2);
+    expect(edits.every((e) => e.change === 'edit' && e.sketch!.id === upper.id && e.sketch!.controlPoints[0] === pin)).toBe(true);
+    const moved = (await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1!;
+    const from = pointsOf(p, { controlPoints: [pin, upper.controlPoints[1]!, 0, ...upper.controlPoints.slice(3)] });
+    expect(pointsOf(p, moved[0]!).map(([x, y], i) => [Math.round(x - from[i]![0]), Math.round(y - from[i]![1])])).toEqual([
+      [0, 30],
+      [20, 30],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ]);
+    expect(moved[1]!.controlPoints).toEqual([pin, ...lower.controlPoints.slice(1)]);
+    expect([await selection(), await history()]).toEqual([
+      { id: upper.id, points: [0, 1] },
+      { undo: 1, redo: 0, at: expect.any(Number) },
+    ]);
+    await call(`v.setSnap('p1', null)`);
+    expect(await events()).toEqual([]);
+    expect(await thrown(`v.setSnap('p1', 3)`)).toBe('RangeError');
+    expect(await call(`errors`)).toEqual([]);
+  }, 60000);
+
+  it('samples the stroke under way by the id of its live events, which v.sketches does not hold until the release', async () => {
+    await open('pencil.html');
+    await click(await middle(pencil()));
+    const [cx, cy] = center(await view());
+    const path = arc(cx, cy, 80, 3.3, 6.1);
+    await mouse('mousePressed', path[0]!);
+    for (let i = 1; i < path.length / 2; i++) {
+      await mouse('mouseMoved', path[i]!);
+      if (i % 6 === 0) await frames(1);
+    }
+    await frames();
+    const id = (await events<SketchEvent>()).filter((e) => e.live).pop()!.sketch!.id;
+    const drawn = await call<number[]>(`v.sampleSketch('p1', ${id}, 4)`);
+    expect([drawn.length % 3, drawn.length > 9, drawn.every(Number.isFinite), await kept()]).toEqual([0, true, true, []]);
+    for (let i = Math.ceil(path.length / 2); i < path.length; i++) await mouse('mouseMoved', path[i]!);
+    await mouse('mouseReleased', path[path.length - 1]!);
+    await frames();
+    expect((await call<PlainSketch[]>(`v.sketches.p1`)).map((s) => s.id)).toEqual([id]);
     expect(await call(`errors`)).toEqual([]);
   }, 60000);
 });

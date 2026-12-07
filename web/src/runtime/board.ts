@@ -200,6 +200,25 @@ export interface PullDetail {
   pixelsPerUnit: [number, number];
 }
 
+/**
+ * The snap of a board, i.e. a function of the page that moves control points of each sketch that changes, e.g. to keep the ends of a stroke
+ * on two orbits. It gets the sketch after the change, and returns x, y, and z of as many control points in the display frame, or null to keep
+ * them. Only the two coordinates of the plane of the panel are read.
+ *
+ * A snap set with `setSnap` is applied in every frame of a stroke, a drag of control points, or a drag of a selection box, at its release,
+ * and after `addSketch`, `setSketch`, `closeSketch`, `undoSketch`, and `redoSketch`, each time before the event of the change. The selection
+ * is kept. The `error` of a snapped sketch is measured against the snapped spline.
+ */
+export type SketchSnap = (sketch: Sketch) => ArrayLike<number> | null | undefined;
+
+/** The selected control points of a board, which are all of one sketch. */
+export interface SketchSelection {
+  /** The id of the sketch. */
+  id: number;
+  /** The indices of the selected control points in `controlPoints` of the sketch, in ascending order. */
+  points: number[];
+}
+
 /** The view of a panel with a 2d camera, with which a page converts between the display frame and the page, e.g. to lay a marker over a panel. */
 export interface PanelView {
   /** The part of the display plane that the panel shows, from `x0` to `x1` along the right axis of the camera. */
@@ -213,6 +232,24 @@ export interface PanelView {
   top: number;
   width: number;
   height: number;
+}
+
+/**
+ * What a page paints over a panel with a 2d camera, set with `setOverlay`. `under` is painted below the labels and the sketches of the panel,
+ * and `over` above them. Both are given the 2d context of the viewer in CSS px, measured from the top left corner of the viewer element as
+ * in {@link PanelView}, clipped to the panel, and the view of the panel at this draw.
+ */
+export interface Overlay {
+  under?(g: CanvasRenderingContext2D, view: PanelView): void;
+  over?(g: CanvasRenderingContext2D, view: PanelView): void;
+}
+
+/** The detail of the event `tycho-view`. */
+export interface ViewDetail {
+  /** The key of the panel in `state.panels`. */
+  panel: string;
+  /** The view of the panel after the change. */
+  view: PanelView;
 }
 
 export interface BoardHost {
@@ -254,6 +291,7 @@ interface PanelBoard {
   pencil: boolean;
   selection: { id: number; points: Set<number>; angle: number } | null;
   selecting: boolean;
+  snap: SketchSnap | null;
 }
 
 interface Held {
@@ -454,6 +492,7 @@ export class Board {
         ...options,
         selection: null,
         selecting: false,
+        snap: null,
       };
       this.boards.set(pid, b);
     }
@@ -530,11 +569,47 @@ export class Board {
     return box === null ? null : { corners: planar(p!, selectionCorners(box.outer)), turns: box.turns };
   }
 
-  selection(pid: string): { id: number; points: number[] } | null {
+  selection(pid: string): SketchSelection | null {
     this.axes(pid);
     const b = this.boards.get(pid);
     const chosen = b === undefined ? null : selected(b);
     return chosen === null ? null : { id: chosen.sketch.id, points: chosen.indices };
+  }
+
+  setSnap(pid: string, snap: SketchSnap | null): void {
+    this.axes(pid);
+    if (snap !== null && typeof snap !== 'function') throw new RangeError('the snap of a board is a function or null');
+    const b = this.board(pid);
+    b.snap = snap;
+    const g = this.gesture;
+    this.batch(() => {
+      for (const s of b.sketches) {
+        if (g !== null && g.pid === pid && 'sketch' in g && g.sketch === s) continue;
+        if (this.snapped(pid, b, s)) this.sketchEvent(pid, 'edit', false, s);
+      }
+    });
+    this.host.invalidate();
+  }
+
+  private snapped(pid: string, b: PanelBoard, s: Stored, p: Mapping | null = this.host.renderer()?.plane(pid) ?? null): boolean {
+    if (b.snap === null || s.points.length === 0) return false;
+    const got = b.snap(publish(b.axes, s));
+    if (got === null || got === undefined) return false;
+    if (got.length !== (s.points.length / 2) * 3) throw new RangeError('the snap of a board returns as many control points as the sketch has');
+    let changed = false;
+    const points = s.points.slice();
+    for (let i = 0; i < points.length / 2; i++) {
+      for (let k = 0; k < 2; k++) {
+        const v = got[3 * i + b.axes[k]!]!;
+        if (!Number.isFinite(v)) throw new RangeError('the snap of a board returns finite numbers');
+        changed ||= v !== points[2 * i + k];
+        points[2 * i + k] = v;
+      }
+    }
+    if (!changed) return false;
+    s.points = points;
+    if (p !== null && s.stroke.length > 0) s.error = deviation(pixels(p, s.points), s.closed, pixels(p, s.stroke), s.params);
+    return true;
   }
 
   tell(pid: string): void {
@@ -588,8 +663,10 @@ export class Board {
 
   add(pid: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
     const axes = this.axes(pid);
-    const s: Stored = { ...this.fitted(pid, axes, points, options, this.boards.get(pid)?.closingRule ?? true), id: this.nextId++ };
+    const s: Stored = { ...this.fitted(pid, axes, points, options, this.boards.get(pid)?.closingRule ?? true), id: 0 };
     const b = this.board(pid);
+    this.snapped(pid, b, s);
+    s.id = this.nextId++;
     this.batch(() => {
       if (b.single) this.cancelDrag(pid);
       b.sketches = b.single ? [s] : [...b.sketches, s];
@@ -604,6 +681,7 @@ export class Board {
     const axes = this.axes(pid);
     const { b, index } = this.sketch(pid, id);
     const s: Stored = { ...this.fitted(pid, axes, points, options, b.closingRule), id };
+    this.snapped(pid, b, s);
     this.batch(() => {
       this.cancelDrag(pid);
       if (b.selection?.id === id) b.selection = null;
@@ -616,7 +694,9 @@ export class Board {
 
   sampleOf(pid: string, id: number, perSpan = SAMPLES_PER_SPAN): Float64Array {
     const axes = this.axes(pid);
-    const { s } = this.sketch(pid, id);
+    const g = this.gesture;
+    const drawn = g?.kind === 'stroke' && g.pid === pid && g.sketch.id === id && g.sketch.points.length > 0 ? g.sketch : null;
+    const s = drawn ?? this.sketch(pid, id).s;
     if (!Number.isInteger(perSpan) || perSpan < 1) throw new RangeError('the samples per span of a sketch are a positive whole number');
     return lifted(axes, samplePoints(s.points, s.closed, perSpan));
   }
@@ -633,6 +713,7 @@ export class Board {
       s.closed = true;
       s.join = { how: 'button', ...ends(px) };
       refit(s, p, px);
+      this.snapped(pid, b, s, p);
       this.sketchEvent(pid, 'edit', false, s);
     });
     this.host.invalidate();
@@ -692,6 +773,7 @@ export class Board {
       to.push(stateOf(b, b.present.at));
       b.present = from.pop()!;
       b.sketches = b.present.sketches.map(copyOf);
+      for (const s of b.sketches) this.snapped(pid, b, s);
       b.active = b.present.active;
       if (b.selection !== null) b.selection.angle = 0;
       this.sketchEvent(pid, change, false, b.sketches.find((s) => s.id === b.active) ?? null);
@@ -919,6 +1001,7 @@ export class Board {
     s.closed = rule !== null;
     s.join = rule === null ? null : { how: rule.how, gap: rule.gap, radius: rule.radius };
     refit(s, p, rule?.samples ?? px);
+    this.snapped(g.pid, g.board, s, p);
     g.board.sketches = g.board.single ? [s] : [...g.board.sketches, s];
     g.board.active = s.id;
     this.keepState(g.board);
@@ -940,6 +1023,7 @@ export class Board {
       const px = pixels(p, g.samples);
       refit(g.sketch, p, px, g.sketch.points.length / 2);
       g.sketch.stroke = g.samples;
+      this.snapped(g.pid, g.board, g.sketch, p);
       g.ring = !g.board.closingRule || closure(subsample(px, LIVE_SAMPLES)) === null ? null : ends(px).radius;
       this.sketchEvent(g.pid, 'add', true, g.sketch, g.board);
     }
@@ -953,6 +1037,7 @@ export class Board {
         s.points[2 * i] = g.before[2 * i]! + a! - g.anchor[0];
         s.points[2 * i + 1] = g.before[2 * i + 1]! + c! - g.anchor[1];
       }
+      this.snapped(g.pid, g.board, s, null);
       s.error = deviation(pixels(p, s.points), s.closed, pixels(p, s.stroke), s.params);
       return;
     }
@@ -969,6 +1054,7 @@ export class Board {
       s.points[2 * i + 1] = back[2 * i + 1]!;
     }
     Object.assign(s, { stroke: EMPTY.stroke, params: EMPTY.params, error: 0 });
+    this.snapped(g.pid, g.board, s, null);
     if (g.board.selection !== null) g.board.selection.angle = g.angle + turn;
   }
 

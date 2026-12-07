@@ -60,6 +60,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `viewer.sampleSketch` samples the sketch of a stroke under way by the id of its live events (#332).
 - `viewer.setBoardMode` takes the options `single`, with which a board holds one sketch, `closingRule`, without which every stroke is left open, and `pencil`, without which the pencil and Select of the board are disabled in place (#323). `viewer.setSketch` replaces the points of a sketch and keeps its id, and `viewer.sampleSketch` gives points along the curve of a sketch.
 - With the attribute `pagescroll` of the viewer, the wheel and the touches over a 3d or 2d panel are left to the page until this panel is pressed, i.e. clicked or tapped, and a line is drawn around the pressed panel (#326). They are left to the page again after Escape, after a press outside the viewer, and after a scroll of the page. A drag with a mouse still turns or pans a panel at once.
+- The page Surface maps of the site, at `maps/`, shows each map that pytycho draws on a body at its full size, with its resolution in px and in km/px, its source, the dates of its images, and a label of its kind, e.g. Real color or Tinted (#341). The pages Surface maps and Single object are listed in a More menu of the header, beside the tools.
 
 ### Changed
 

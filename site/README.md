@@ -23,6 +23,7 @@ The steps in `STEPS` of `build.py` are run in order.
 | `hero` | `hero/tall.tys`, `hero/wide.tys`, `hero/narrow.tys`, and `hero/data.tyd`, the three scenes of [the viewer of the landing page](#the-viewer-of-the-landing-page) and the data that they share, drawn from the members of JPL's L1 halo family in `catalog/sample/` |
 | `catalog` | `catalog/`, the releases of the catalog of periodic orbits, written by `catalog/build.py` as [the catalog](../docs/catalog.md) describes, and [the catalog tool](#the-catalog-tool) |
 | `solar-system` | `solar-system/scene.tys`, `solar-system/views.json`, and one `.tyd` file for each view, the scene and the arrays of [the solar system](#the-solar-system) |
+| `maps` | `maps/`, the maps that pytycho ships with their facts, as [the surface maps](#surface-maps) describes |
 | `o` | Nothing new, since `o/` is copied by `sources`. With a built catalog, the step checks that the example link of `o/index.html` resolves in it |
 | `tools` | The folders of the DyLAN-licensed tools given with `--tools`, as [the header](#the-header) describes |
 | `header` | The header of every page, and the tiles and the preview of the landing page, as [the header](#the-header) describes |
@@ -509,6 +510,22 @@ The solar system has no tile.
 While `solar-system/index.html` is not built, the section is removed, hence the landing page never fetches a file that is missing.
 The box of the preview has the ratio `--preview-aspect` of `site.css`, which is 2.2, and 0.8 in a window at most 760 px wide.
 
+## Surface maps
+
+On the page `maps/`, Surface maps, each map of `src/pytycho/_maps/` is shown as it is stored, i.e. at the size at which pytycho draws it.
+The map of a body is in the equirectangular projection, and the map of the rings of Saturn runs from their inner edge to their outer edge.
+In the step `maps`, each file is copied into `maps/`, and one card is written for it from the entry of the map in [`maps/maps.json`](maps/maps.json).
+An entry gives the body, the source and its website, the dates of the images, the kind, and a note.
+The size of a map is read from the header of its file, and its scale is the circumference of the body divided by the width of the map.
+The credit of a map is taken from its row in `THIRD_PARTY_NOTICES.md`.
+The step fails when a shipped map is missing from the list, when the list has a map that is not shipped, when a kind is not one of `KINDS` of `build.py`, or when a map does not have a row in the notices.
+
+The kind of a map tells how close its colors are to the colors that an eye would see.
+Real color is a mosaic in natural color, and Enhanced color is a mosaic whose colors were stretched or taken from filters beyond the visible.
+Tinted is a gray mosaic given one color.
+Simulated is drawn from data other than images, such as radar, and Artistic is painted by hand.
+The note of each map is shown in the tooltip of its info icon, and tells what its kind means for this map.
+
 ## Single object
 
 On the page `o/`, the objects of the fragment of its link are drawn and described.
@@ -519,7 +536,9 @@ In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phon
 
 ## The header
 
-The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, whether the tool is DyLAN-licensed, whether it takes an Object from a link, and the roles in which it takes it.
+The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, whether the tool is DyLAN-licensed, whether it takes an Object from a link, the roles in which it takes it, and whether it is listed under More.
+The pages with `more` set, i.e. Surface maps and Single object, are not tools, and are listed in the More menu at the right of the tools rather than among them.
+The More menu is opened with its button, and closed with a second press, with Escape, or with a press outside it.
 Each page source holds `<header class="site">...</header>`, whose content is moved into the right part of the generated header, and `header.css` and `header.js` are linked from its `<head>`.
 A tool that is not DyLAN-licensed is shown only when `<folder>/index.html` was built, so that a dead link is never deployed.
 A DyLAN-licensed tool is always shown.
@@ -536,7 +555,7 @@ A build with `--tools` is refused while its output folder is inside this checkou
 
 When a DyLAN-licensed tool is built, the logo of the Beeson group, `brand/logo.png`, is shown beside the mark.
 The places of the logo and of the locks are reserved in every build, hence the other parts of the header stay in place.
-On a phone, the entries are opened from the Tools button, as a menu in front of the page.
+On a phone, the entries are opened from the Tools button, as a menu in front of the page, in which the entries of More follow the tools below a line.
 With `?preview`, the header is hidden.
 
 On the landing page, the step writes one tile for each tool shown whose `preview` in `TOOLS` is set, i.e. the catalog tool and the DyLAN-licensed tools.
@@ -625,6 +644,9 @@ On the landing page of the public site, it opens a view of the preview of the so
 On a desktop and on a phone, it plays the tile of the catalog tool and then the video of a DyLAN-licensed tool, and checks that only one tile plays at a time, that the tiles and the solar system stay in place, that the clock of the solar system keeps running, and that a tile stops on a second press, on Escape, and out of the viewport.
 On a desktop and on a phone, it scrolls the page with the wheel or with one finger over each panel of each viewer, and checks that the page is scrolled until the panel is pressed and that the camera is moved afterwards.
 It opens the page of the solar system and checks that the viewer fills the window below the header.
+On a desktop, it opens and closes the More menu, and checks that nothing else moves.
+On a desktop and on a phone, it opens the page of the surface maps, and checks that every map is drawn at its own size, that nothing moves while a map loads, and that no two parts overlap.
+In `tests/test_site.py`, each card of the surface maps is checked against the file, the list, and the notices that it is written from.
 In both builds, it opens the DyLAN access verification page with the address of the tailnet answered, held, or refused through the Fetch domain of the Chrome DevTools Protocol, hence the test never reaches the tailnet.
 The window of the desktop is then resized to the one of the phone, and the scene of the phone must be drawn.
 This page test is skipped while `site/_build/` is missing.

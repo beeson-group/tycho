@@ -165,6 +165,7 @@ class ContainerWriter:
         holds about 1 MiB of the array's raw bytes, and at least one row.
         Raises :class:`~pytycho.container.ContainerError` for an empty or taken ``name``, for a ``chunk_rows``
         that is not a positive integer, and for an ``array`` that is zero-dimensional or does not fit the stored dtype.
+        It also raises ``TypeError`` when ``dtype`` is not a dtype that NumPy reads.
         """
         if not isinstance(name, str) or not name:
             raise ContainerError(f"container: the array name {name!r} is not a nonempty string")
@@ -203,7 +204,13 @@ class ContainerWriter:
         return name
 
     def header(self) -> dict[str, Any]:
-        """The JSON header, as a dict."""
+        """Returns the JSON header as a dict.
+
+        The header has the keys ``format``, ``version``, ``generator``, ``meta``, and ``arrays``.
+        ``arrays`` holds one record per stored array, and each record follows the encoding rules of
+        this module, e.g. ``offset`` and ``length`` for ``raw`` and ``chunk_rows`` and ``chunks``
+        for ``shuffle-delta-deflate``.
+        """
         return {
             "format": "tycho-data",
             "version": VERSION,
@@ -213,9 +220,10 @@ class ContainerWriter:
         }
 
     def to_bytes(self) -> bytes:
-        """The whole data container, as bytes.
+        """Returns the whole data container, as bytes.
 
-        Raises :class:`~pytycho.container.ContainerError` when ``meta`` holds a NaN or an infinity.
+        Raises :class:`~pytycho.container.ContainerError` when ``meta`` holds a NaN or an infinity,
+        and ``TypeError`` when ``meta`` holds a value that the JSON header does not serialize.
         """
         try:
             header = json.dumps(self.header(), separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -226,7 +234,21 @@ class ContainerWriter:
         return head + b"".join(self._parts)
 
     def write(self, path: str | os.PathLike[str]) -> None:
-        """Writes the container to ``path``."""
+        """Writes the container to ``path``.
+
+        Raises ``OSError`` when the file cannot be written, and propagates the errors of
+        :meth:`to_bytes`, i.e. :class:`~pytycho.container.ContainerError` and ``TypeError`` from
+        the JSON header.
+
+        Example::
+
+            import numpy as np
+            from pytycho import ContainerWriter
+
+            writer = ContainerWriter()
+            writer.add_array("time", np.array([0.0, 1.0]))
+            writer.write("sample.tyd")
+        """
         with open(path, "wb") as fh:
             fh.write(self.to_bytes())
 

@@ -47,9 +47,12 @@ uvx nox -s build                                    # the sdist and the wheel, i
 python3 .github/check_versions.py                   # the four version fields agree
 node web/scripts/frame-profile.mjs <page.html>      # the cost of playback, in headless Chrome
 npm --prefix web run build:dev                      # web/dist/tycho.dev.js, for web/dev/index.html served from the root of the checkout
+npm --prefix web run fuzz -- 60s                    # Bombadil on web/dev/index.html, at a desktop and a phone size, for 60 s each
 ```
 
 Start Chrome only with `Chrome.launch` of `web/test/chrome-driver.ts` or with the scripts in `web/scripts/`, and never end it with `kill` or `pkill`. On macOS, a Chrome that is started without the arguments of `chromeArgs` in `web/scripts/chrome.mjs` copies its app into a temp folder, and this copy is left behind when Chrome is ended by a signal. Chrome reads only the last `--disable-features` of its arguments, hence a further feature is added after a comma to the one in `chromeArgs`.
+
+The fuzz run is not part of `npm --prefix web test`. Run it after a change of the controls of the viewer. Its properties are kept in `web/scripts/fuzz-spec.mjs`, and it fails when Chrome leaves a code-sign clone behind.
 
 ## Before you hand work over
 

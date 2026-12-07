@@ -24,6 +24,16 @@ Hard invariants are never traded away for other goals. When a change would break
 - The inputs of the Broucke and manifolds examples are gitignored and attached to each GitHub Release. How to download them is described in the `README.md` of each example. Example tests are skipped while their inputs are missing. Hence the examples may be broken even when `uv run pytest` is green.
 - The skill in `skills/tycho/` is written for pytycho users. It is shipped through the plugin manifests in `.claude-plugin/`. Skills for work on this repository are kept in `.agents/skills/`.
 
+## Features and their tests
+
+- The viewer is the custom element `<tycho-viewer>`, defined in `web/src/runtime/element.ts`. Try a change live with `npm --prefix web run build:dev` and `web/dev/index.html`.
+- The places of the parts of the viewer before and after each control is used (hard invariant 7) are compared in `web/test/layout-shift-page.test.ts`, also at the sizes of phones.
+- The layout on phones is tested in `web/test/phone-landscape-page.test.ts` and `web/test/picker-phone.test.ts`.
+- The themes and the palettes of the controls are tested in `web/test/chrome.test.ts`, and the camera controls in `web/test/controls.test.ts`.
+- The answers of the evaluator are compared with the conformance corpus in `web/test/conformance.test.ts`.
+- In `web/test/architecture.test.ts`, the modules imported by the evaluator are checked to be outside `web/src/runtime/`, to import no package, and to use neither the DOM nor timers. In the same test, each timer of `web/src/` that is kept is checked to be cleared, and each interval to be kept.
+- The decks and the editor of Tycho Talk are described in `talk/AGENTS.md`.
+
 ## Commands
 
 ```sh
@@ -42,6 +52,10 @@ npm --prefix web run build:dev                      # web/dist/tycho.dev.js, for
 Start Chrome only with `Chrome.launch` of `web/test/chrome-driver.ts` or with the scripts in `web/scripts/`, and never end it with `kill` or `pkill`. On macOS, a Chrome that is started without the arguments of `chromeArgs` in `web/scripts/chrome.mjs` copies its app into a temp folder, and this copy is left behind when Chrome is ended by a signal. Chrome reads only the last `--disable-features` of its arguments, hence a further feature is added after a comma to the one in `chromeArgs`.
 
 ## Before you hand work over
+
+Verify: `npm --prefix web test && npm --prefix web run typecheck`
+
+The line above is the fast check of a change in `web/`. The list below is the full check.
 
 - Run `uvx pre-commit run --all-files`, `uv run pytest`, `npm --prefix web test`, and `npm --prefix web run typecheck`. Hand work over only when all four pass.
 - Also run `uvx nox -s docs` when you change `docs/`, `spec/`, or docstrings. Run `uv run --python 3.10 --resolution lowest-direct pytest` when you change a lower bound in `pyproject.toml`.

@@ -763,7 +763,7 @@ def screen(tool: Tool, present: set[str], *, stage: bool = False) -> str:
     return (
         f'<figure class="pv{" pv-stage" if stage else ""}" data-tool="{tool.folder}" data-name="{tool.name}"{sources}>\n'
         f'<img class="pv-still" src="tiles/{tool.folder}.webp" width="{width}" height="{height}" alt="" decoding="async">'
-        f'<button type="button" class="pv-cover" tabindex="-1" aria-hidden="true"></button>'
+        f'<span class="pv-cover" aria-hidden="true"></span>'
         f'<button type="button" class="pv-pill" aria-pressed="false" aria-label="Play the preview of {tool.name}">'
         f"{PLAY}<span>Play</span></button>\n</figure>\n"
     )

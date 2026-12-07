@@ -632,6 +632,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       const catalog = await state();
       await press(second);
       const propagator = await state();
+      expect(await run<boolean>(`return document.activeElement.closest('[aria-hidden="true"]') === null;`)).toBe(true);
       await press(second);
       const stopped = await state();
       await press(first);

@@ -3020,6 +3020,17 @@ function keepOtherPointerKindFromControls(c: OrbitControls): void {
   own._onPointerUp = (e) => kept.delete(e.pointerId) || up(e);
 }
 
+function leaveWheelAndTouchToPage(c: OrbitControls, pressed: () => boolean): void {
+  const own = c as unknown as { _onPointerDown: (e: PointerEvent) => void; _onMouseWheel: (e: WheelEvent) => void };
+  const [down, wheel] = [own._onPointerDown, own._onMouseWheel];
+  own._onPointerDown = (e) => {
+    if (e.pointerType === 'mouse' || pressed()) down(e);
+  };
+  own._onMouseWheel = (e) => {
+    if (pressed()) wheel(e);
+  };
+}
+
 function raiseZoomSpeedForDragAlone(c: OrbitControls): void {
   const controls = c as unknown as { _handleMouseMoveDolly?: (e: PointerEvent) => void };
   const dolly = controls._handleMouseMoveDolly?.bind(c);
@@ -3245,6 +3256,7 @@ export class PanelAreaRenderer implements ContextHolder {
   canvas: HTMLCanvasElement;
   onChange: () => void = () => undefined;
   onContext: () => void = () => undefined;
+  pressed: (pid: string) => boolean = () => true;
   private gl: THREE.WebGLRenderer | null = null;
   private canvasUsed = false;
   private readonly preserveDrawingBuffer: boolean;
@@ -3528,6 +3540,7 @@ export class PanelAreaRenderer implements ContextHolder {
     p.camera.up.copy(cameraBasis(p.cameraSpec).up);
     const c = new OrbitControls(p.camera);
     keepOtherPointerKindFromControls(c);
+    leaveWheelAndTouchToPage(c, () => this.pressed(p.id));
     c.connect(p.element);
     c.enableDamping = false;
     c.screenSpacePanning = true;

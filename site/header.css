@@ -222,7 +222,7 @@
   display: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1099px) {
   .site-links {
     position: absolute;
     top: 100%;

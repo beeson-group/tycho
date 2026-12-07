@@ -144,6 +144,20 @@ export class Chrome {
     return r.result.value;
   }
 
+  async touchDrag(x: number, y: number, dy: number, steps = 10): Promise<void> {
+    await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i <= steps; i++) {
+      await this.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (dy * i) / steps }] });
+      await new Promise((r) => setTimeout(r, 16));
+    }
+    await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
+  async touchTap(x: number, y: number): Promise<void> {
+    await this.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await this.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
   async close(): Promise<void> {
     this.ws.close();
     await closeChrome(this.proc, this.port);

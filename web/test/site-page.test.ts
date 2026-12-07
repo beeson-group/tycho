@@ -131,6 +131,104 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     }, 60_000);
   }
 
+  for (const { name, width, height, phone } of SIZES.slice(0, 2)) {
+    const gesture = phone ? 'a drag of one finger' : 'the wheel';
+    it(`scrolls the page with ${gesture} over each panel of each viewer, and leaves ${gesture} to a panel only after this panel was pressed, on ${name}`, async () => {
+      await emulate(width, height, phone);
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
+      await chrome.evaluate(DRAWN);
+      const panels = `[...document.querySelectorAll('tycho-viewer')].flatMap((v) => [...v.shadowRoot.querySelectorAll('.panel')])`;
+      const count = await chrome.evaluate<number>(`${panels}.length`);
+      const still = `(async () => {
+        for (let same = 0, last = scrollY; same < 6; last = scrollY) {
+          await new Promise((r) => requestAnimationFrame(r));
+          same = scrollY === last ? same + 1 : 0;
+        }
+        return { scroll: scrollY, pressed: ${panels}.map((p) => p.classList.contains('pressed')) };
+      })()`;
+      const scrolled = async (at: { x: number; y: number; down: boolean }) => {
+        const before = await chrome.evaluate<{ scroll: number; pressed: boolean[] }>(still);
+        if (phone) await chrome.touchDrag(at.x, at.y, at.down ? -100 : 100);
+        else await chrome.send('Input.synthesizeScrollGesture', { x: at.x, y: at.y, yDistance: at.down ? -100 : 100, gestureSourceType: 'mouse', speed: 1200 });
+        const after = await chrome.evaluate<{ scroll: number; pressed: boolean[] }>(still);
+        return { by: Math.abs(after.scroll - before.scroll), pressed: after.pressed };
+      };
+      expect(count).toBe(previewed ? 3 : 2);
+      for (let k = 0; k < count; k++) {
+        const at = await chrome.evaluate<{ x: number; y: number; down: boolean }>(`(async () => {
+          const body = ${panels}[${k}].querySelector('.pbody');
+          body.scrollIntoView({ block: 'center' });
+          for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));
+          const r = body.getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), down: scrollY + 100 <= document.documentElement.scrollHeight - innerHeight };
+        })()`);
+        const idle = await scrolled(at);
+        expect(idle.by).toBeGreaterThan(50);
+        expect(idle.pressed).toEqual(Array(count).fill(false));
+        const again = await chrome.evaluate<{ x: number; y: number; down: boolean }>(`(() => {
+          const r = ${panels}[${k}].querySelector('.pbody').getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), down: scrollY + 100 <= document.documentElement.scrollHeight - innerHeight };
+        })()`);
+        if (phone) await chrome.touchTap(again.x, again.y);
+        else
+          for (const type of ['mousePressed', 'mouseReleased'])
+            await chrome.send('Input.dispatchMouseEvent', {
+              type,
+              x: again.x,
+              y: again.y,
+              button: 'left',
+              buttons: type === 'mousePressed' ? 1 : 0,
+              clickCount: 1,
+            });
+        const taken = await scrolled(again);
+        expect(taken.by).toBe(0);
+        expect(taken.pressed).toEqual(Array.from({ length: count }, (_, i) => i === k));
+      }
+      expect(await chrome.evaluate('window.__errors')).toEqual([]);
+    }, 60_000);
+  }
+
+  for (const { name, width, height, phone } of SIZES) {
+    it(`shows the house icon alone, without the words Timeline view, in each panel of the hero whose view was turned on ${name}, and keeps the panels in place`, async () => {
+      await emulate(width, height, phone);
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
+      await chrome.evaluate(DRAWN);
+      const bodies = `[...document.querySelector('.hero tycho-viewer').shadowRoot.querySelectorAll('.pbody')]`;
+      const places = `JSON.stringify(${bodies}.map((b) => b.getBoundingClientRect()))`;
+      const before = await chrome.evaluate<string>(places);
+      const count = await chrome.evaluate<number>(`${bodies}.length`);
+      expect(count).toBe(2);
+      for (let k = 0; k < count; k++) {
+        const at = await chrome.evaluate<{ x: number; y: number; hidden: boolean }>(`(() => {
+          const r = ${bodies}[${k}].getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), hidden: ${bodies}[${k}].querySelector('.follow').hidden };
+        })()`);
+        expect(at.hidden).toBe(true);
+        const mouse = (type: string, x: number, y: number) =>
+          chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+        await mouse('mousePressed', at.x, at.y);
+        for (let i = 1; i <= 5; i++) await mouse('mouseMoved', at.x + 8 * i, at.y + 4 * i);
+        await mouse('mouseReleased', at.x + 40, at.y + 20);
+        const button = await chrome.evaluate<{ shown: boolean; text: string; name: string | null; box: number[]; body: number[] }>(`(async () => {
+          const body = ${bodies}[${k}], follow = body.querySelector('.follow');
+          for (let i = 0; i < 60 && follow.hidden; i++) await new Promise((r) => requestAnimationFrame(r));
+          const [r, b] = [follow.getBoundingClientRect(), body.getBoundingClientRect()];
+          return { shown: !follow.hidden, text: follow.textContent, name: follow.getAttribute('aria-label'), box: [r.left, r.top, r.right, r.bottom], body: [b.left, b.top, b.right, b.bottom] };
+        })()`);
+        expect(button).toMatchObject({ shown: true, text: '', name: 'Reset view' });
+        const [left, top, right, bottom] = button.box as [number, number, number, number];
+        expect(right - left).toBe(bottom - top);
+        expect(right - left).toBeGreaterThanOrEqual(28);
+        expect(left).toBeGreaterThanOrEqual(button.body[0]!);
+        expect(top).toBeGreaterThanOrEqual(button.body[1]!);
+        expect(right).toBeLessThanOrEqual(button.body[2]!);
+        expect(bottom).toBeLessThanOrEqual(button.body[3]!);
+      }
+      expect(await chrome.evaluate<string>(places)).toBe(before);
+      expect(await chrome.evaluate('window.__errors')).toEqual([]);
+    }, 60_000);
+  }
+
   it('shows the scene of the new shape after the window is resized from a desktop to a phone', async () => {
     const [desktop, phone] = SIZES;
     await emulate(desktop!.width, desktop!.height, false);
@@ -174,8 +272,9 @@ const PHRASES = ['natural dynamics exploration', 'periodic orbit discovery', 'ri
 const LOCKED = 'For holders of a DyLAN license.';
 const HEADER = '.site-mark, .site-logo, .site-tools li, .site-tools a, .site-elsewhere a, .site-menu';
 const PREVIEW = '.preview, .preview h2, .preview h2 a, .preview p, .preview tycho-viewer';
-const LANDING = `${HEADER}, .stage, h1, .tile, .tile .pic, .tile h2, .tile h2 a, .tile p, ${PREVIEW}, .install, .pip, .install p, .foot, .foot p`;
-const OUTSIDE_MENU = `.site-mark, .site-logo, .site-menu, .stage, h1, .tile, .tile .pic, .tile h2, .tile p, ${PREVIEW}, .install, .pip, .foot`;
+const LANDING = `${HEADER}, .stage, h1, .tile, .tile .pv, .tile h2, .tile h2 a, .tile p, ${PREVIEW}, .install, .pip, .install p, .foot, .foot p`;
+const OUTSIDE_MENU = `.site-mark, .site-logo, .site-menu, .stage, h1, .tile, .tile .pv, .tile h2, .tile p, ${PREVIEW}, .install, .pip, .foot`;
+const PREVIEWS = `.pv, .pv-pill, .tile, .tile h2, .tile h2 a, .tile p, .site-lock, ${PREVIEW}, .install`;
 const LABELS = '.site-mark, .site-menu, h1, .lead, .tile h2 a, .tile p, .preview h2 a, .preview p, .pip code, .install p, .foot p';
 const VIEWS = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
@@ -199,7 +298,7 @@ const TOOLS = `<!doctype html>
 <script src="../tycho.js" defer></script>
 </head>
 <body>
-<header class="site"></header>
+<header class="site"><a class="single" href="saved.html" download>Save as HTML<span data-bytes>, 27.0 MB</span></a></header>
 </body>
 </html>
 `;
@@ -354,7 +453,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
 
   beforeAll(async () => {
     scratch = mkdtempSync(join(tmpdir(), 'tycho-site-header-'));
-    for (const folder of ['slingshot', 'orbit']) {
+    for (const folder of ['propagator', 'corrector', 'optimizer']) {
       mkdirSync(join(scratch, 'tools', folder), { recursive: true });
       writeFileSync(join(scratch, 'tools', folder, 'index.html'), TOOLS);
     }
@@ -485,7 +584,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
           await img.decode();
           const [r, slot] = [img.getBoundingClientRect(), img.parentElement.getBoundingClientRect()];
           return { places: places(${JSON.stringify(parts)}), locks: document.querySelectorAll('[data-tip="${LOCKED}"]').length, logo: [r.width, r.height, r.left - slot.left, r.top - slot.top, img.naturalWidth] };`);
-        expect(locked.locks).toBe(path === '' ? 4 : 2);
+        expect(locked.locks).toBe(path === '' ? 6 : 3);
         expect(locked.logo).toBe(0);
         expect(unlocked.locks).toBe(0);
         expect(unlocked.logo.slice(0, 4)).toEqual([28, 28, 0, 0]);
@@ -493,6 +592,60 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         expect(unlocked.places).toEqual(locked.places);
       }
     }, 60_000);
+
+    it(`plays one preview of a tool at a time on ${name}, only after a ${phone ? 'tap' : 'click'}, and keeps the tiles and the solar system in place while the solar system keeps playing`, async () => {
+      await emulate(width, height, phone);
+      await open('public/');
+      await solarSystemReady();
+      const press = async (selector: string) => {
+        const { x, y } = await chrome.evaluate<{ x: number; y: number }>(`center(${JSON.stringify(selector)})`);
+        if (phone) return tap({ x, y });
+        for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      };
+      const state = () =>
+        run<{ places: string[]; playing: string[]; media: string[]; solar: number; pressed: string[] }>(`
+          const t0 = Date.now();
+          while (document.querySelector('.pv.loading') !== null) {
+            if (Date.now() - t0 > 20000) throw new Error('a preview did not start');
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          await new Promise((r) => setTimeout(r, 300));
+          return {
+            places: places(${JSON.stringify(PREVIEWS)}),
+            playing: [...document.querySelectorAll('.pv.playing')].map((pv) => (pv.classList.contains('pv-stage') ? 'stage ' : '') + pv.dataset.tool),
+            media: [...document.querySelectorAll('.pv iframe.on, .pv video.on')].map((m) => m.tagName + ' ' + (m.paused ?? false)),
+            solar: solar.time,
+            pressed: [...document.querySelectorAll('.pv-pill[aria-pressed="true"]')].map((p) => p.textContent),
+          };`);
+      await run(`document.querySelector('.tools').scrollIntoView({ block: 'start' });`);
+      const still = await state();
+      expect(still.playing).toEqual([]);
+      expect(still.media).toEqual([]);
+      const first = phone ? '.tile:nth-child(1) .pv-cover' : '.tile:nth-child(1) .pv-pill';
+      const second = '.tile:nth-child(2) .pv-cover';
+      await press(first);
+      const catalog = await state();
+      await press(second);
+      const propagator = await state();
+      expect(await run<boolean>(`return document.activeElement.closest('[aria-hidden="true"]') === null;`)).toBe(true);
+      await press(second);
+      const stopped = await state();
+      await press(first);
+      await key('Escape', 27);
+      const escaped = await state();
+      expect([catalog.playing, propagator.playing, stopped.playing, escaped.playing]).toEqual(
+        phone ? [['stage catalog'], ['stage propagator'], [], []] : [['catalog'], ['propagator'], [], []],
+      );
+      expect([catalog.media, propagator.media]).toEqual([['IFRAME false'], ['VIDEO false']]);
+      expect([catalog.pressed, propagator.pressed, stopped.pressed]).toEqual([['Stop'], ['Stop'], []]);
+      for (const seen of [catalog, propagator, stopped, escaped]) expect(seen.places).toEqual(still.places);
+      expect(propagator.solar).toBeGreaterThan(catalog.solar);
+      expect(escaped.solar).toBeGreaterThan(propagator.solar);
+      await press(second);
+      await state();
+      await run(`scrollTo(0, document.documentElement.scrollHeight);`);
+      expect((await state()).playing).toEqual([]);
+    }, 90_000);
 
     it(`puts the mark and the entries of the header at the same places on the landing page, the catalog tool, the object tool, and the solar system on ${name}`, async () => {
       await emulate(width, height, phone);
@@ -777,9 +930,56 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         return { moved, menu: opened, hidden, expanded };`);
       expect(seen.hidden).toBe(true);
       const saved = path === '' ? [] : [expect.stringMatching(/^Save as HTML, [0-9.]+ MB$/)];
-      expect(seen.menu).toEqual(['Catalog', 'Object', 'Solar system', 'Slingshot', 'Orbit', ...saved, 'Docs', 'GitHub']);
+      expect(seen.menu).toEqual(['Solar system', 'Catalog', 'Propagator', 'Corrector', 'Optimizer', 'Object', ...saved, 'Docs', 'GitHub']);
       expect(seen.expanded).toEqual(['true', 'false', 'false']);
       expect(seen.moved).toEqual([]);
+    }, 60_000);
+  }
+
+  for (const width of [320, 390, 768, 820, 1024, 1280, 1600]) {
+    it(`keeps the labels of the header of a DyLAN-licensed tool apart and inside the window at ${width} px, beside its Save as HTML link, with the Tools menu closed and open`, async () => {
+      await emulate(width, 900, width < 500);
+      await open('licensed/propagator/');
+      const seen = await run<{ over: string[]; outside: string[]; wide: boolean; moved: string[]; open: string[] }>(`
+        const read = () => {
+          const labels = [...document.querySelectorAll('.site-mark, .site-links a, .site-menu')]
+            .filter((label) => label.getClientRects().length > 0)
+            .map((label) => ({ text: label.textContent, boxes: texts(label), lines: lines(label) }));
+          const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+          const over = labels.flatMap((a, k) =>
+            labels.slice(k + 1).filter((b) => a.boxes.some((p) => b.boxes.some((q) => hit(p, q)))).map((b) => a.text + ' over ' + b.text));
+          const outside = labels.filter((l) => l.lines !== 1 || l.boxes.some((b) => b.left < 0 || b.right > innerWidth)).map((l) => l.text);
+          return { names: labels.map((l) => l.text), over, outside };
+        };
+        const parts = '.site-mark, .site-logo, .site-menu';
+        const before = places(parts);
+        const closed = read();
+        const menu = document.querySelector('.site-menu');
+        if (menu.getClientRects().length > 0) menu.click();
+        const open = read();
+        return {
+          over: [...closed.over, ...open.over],
+          outside: [...closed.outside, ...open.outside],
+          wide: document.documentElement.scrollWidth > innerWidth,
+          moved: places(parts).filter((place, k) => place !== before[k]),
+          open: open.names.filter((name) => name !== 'Tools'),
+        };`);
+      expect(seen.over).toEqual([]);
+      expect(seen.outside).toEqual([]);
+      expect(seen.wide).toBe(false);
+      expect(seen.moved).toEqual([]);
+      expect(seen.open).toEqual([
+        'TyCHO',
+        'Solar system',
+        'Catalog',
+        'Propagator',
+        'Corrector',
+        'Optimizer',
+        'Object',
+        'Save as HTML, 27.0 MB',
+        'Docs',
+        'GitHub',
+      ]);
     }, 60_000);
   }
 
@@ -851,7 +1051,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     expect(await chrome.evaluate(`shown()`)).toBe(LOCKED);
     await tap(await chrome.evaluate(`center('.tile.locked h2 a')`));
     await chrome.evaluate(`new Promise((r) => setTimeout(r, 300))`);
-    expect(await chrome.evaluate<string>('location.pathname + location.search')).toBe('/public/access/?for=slingshot');
+    expect(await chrome.evaluate<string>('location.pathname + location.search')).toBe('/public/access/?for=propagator');
   }, 60_000);
 
   it('places a tooltip on a phone where a page that is opened on the phone places it, after the tooltip was shown on a desktop', async () => {
@@ -931,7 +1131,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }
     expect(new Set(seen.public!.gaps).size).toBe(1);
     expect(seen.licensed!.gaps).toEqual(seen.public!.gaps);
-    expect(seen.public!.inside).toEqual([true, true]);
+    expect(seen.public!.inside).toEqual([true, true, true]);
     expect(seen.licensed!.inside).toEqual([]);
   }, 60_000);
 
@@ -953,17 +1153,17 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     it(`keeps every part of the DyLAN access verification page in place on ${name} while access is verified, once it is verified, and when it could not be verified`, async () => {
       await emulate(width, height, phone);
       probe = 'hang';
-      await open('public/access/?for=slingshot#tyo=sent');
+      await open('public/access/?for=propagator#tyo=sent');
       const verifying = await access();
       await release();
       await stateIs('unverified');
       const unverified = await access();
-      const { report, forwarded } = await verify('public/access/?for=slingshot#tyo=sent');
+      const { report, forwarded } = await verify('public/access/?for=propagator#tyo=sent');
       expect([verifying.state, verifying.said, verifying.open]).toEqual(['verifying', SAID.verifying, 'hidden']);
       expect([unverified.state, unverified.said, unverified.open]).toEqual(['unverified', SAID.unverified, 'visible']);
-      expect(unverified.href).toBe(`${tailnet}slingshot/#tyo=sent`);
-      expect(report.said).toBe(`${SAID.verified} Astrodynamics slingshot is being opened…`);
-      expect(forwarded).toEqual([`${tailnet}slingshot/#tyo=sent`]);
+      expect(unverified.href).toBe(`${tailnet}propagator/#tyo=sent`);
+      expect(report.said).toBe(`${SAID.verified} Astrodynamics propagator is being opened…`);
+      expect(forwarded).toEqual([`${tailnet}propagator/#tyo=sent`]);
       expect(unverified.places).toEqual(verifying.places);
       expect(report.places).toEqual(verifying.places);
     }, 60_000);
@@ -983,13 +1183,13 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       await emulate(390, 844, true);
       probe = 'refuse';
       const [asked, before] = [probes.length, navigations.length];
-      await open(`${build}/access/?for=orbit`);
+      await open(`${build}/access/?for=corrector`);
       await stateIs('unverified');
       await run(`document.querySelector('.access-open').click();`);
       await until(() => navigations.length > before, 'the opening');
       await release();
       expect(probes.slice(asked)).toEqual([tailnet]);
-      expect(navigations.slice(before)).toEqual([`${tailnet}orbit/`]);
+      expect(navigations.slice(before)).toEqual([`${tailnet}corrector/`]);
     }, 60_000);
   }
 
@@ -997,7 +1197,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     it(`fetches no recording before access could not be verified, and then ${reduced ? 'starts none under reduced motion' : 'plays a recording that is in view'}`, async () => {
       await emulate(1440, 900, false, reduced);
       probe = 'hang';
-      await open('public/access/?for=slingshot');
+      await open('public/access/?for=propagator');
       const state = `return [...document.querySelectorAll('.recordings video')].map((v) => [v.readyState, v.paused, v.muted, v.playsInline, v.preload]);`;
       const waiting = await run<unknown[][]>(state);
       await release();
@@ -1009,6 +1209,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         while (Date.now() - t0 < 3000 && !(video.currentTime > 0 && !video.paused)) await new Promise((r) => setTimeout(r, 50));
         return video.currentTime > 0 && !video.paused;`);
       expect(waiting).toEqual([
+        [0, true, true, true, 'none'],
         [0, true, true, true, 'none'],
         [0, true, true, true, 'none'],
       ]);
@@ -1037,15 +1238,19 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }
     expect(seen.public).toEqual({
       items: [
-        ['Astrodynamics slingshot', `${origin}/public/access/?for=slingshot#tyo=`, true],
-        ['Periodic orbit sketch', `${origin}/public/access/?for=orbit#tyo=`, true],
+        ['Astrodynamics propagator', `${origin}/public/access/?for=propagator#tyo=`, true],
+        ['Differential corrector', `${origin}/public/access/?for=corrector#tyo=`, true],
+        ['Transfer optimizer, departure', `${origin}/public/access/?for=optimizer&role=departure#tyo=`, true],
+        ['Transfer optimizer, arrival', `${origin}/public/access/?for=optimizer&role=arrival#tyo=`, true],
       ],
       same: true,
     });
     expect(seen.licensed).toEqual({
       items: [
-        ['Astrodynamics slingshot', `${origin}/licensed/slingshot/#tyo=`, false],
-        ['Periodic orbit sketch', `${origin}/licensed/orbit/#tyo=`, false],
+        ['Astrodynamics propagator', `${origin}/licensed/propagator/#tyo=`, false],
+        ['Differential corrector', `${origin}/licensed/corrector/#tyo=`, false],
+        ['Transfer optimizer, departure', `${origin}/licensed/optimizer/?role=departure#tyo=`, false],
+        ['Transfer optimizer, arrival', `${origin}/licensed/optimizer/?role=arrival#tyo=`, false],
       ],
       same: true,
     });

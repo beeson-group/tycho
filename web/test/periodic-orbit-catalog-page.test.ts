@@ -1114,7 +1114,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const { px, py, members } = ui.hits;
             const p = ui.plot;
             const [a, b] = look().spot;
-            const k = members.findIndex((m, k) => m !== slot.member && Math.hypot(px[k] - a, py[k] - b) > 60 && px[k] > p.left + 40 && px[k] < p.right - 40 && py[k] > p.top + 40 && py[k] < p.bottom - 40);
+            const k = members.findIndex((m, k) => m !== slot.member && Math.hypot(px[k] - a, py[k] - b) > 60 && px[k] > p.left + 30 && px[k] < p.right - 30 && py[k] > p.top + 30 && py[k] < p.bottom - 30);
             const box = ui.chart.getBoundingClientRect();
             const caught = [['contextmenu', 2], ['mousedown', 1], ['mousedown', 0]].map(([type, button]) => {
               const event = new MouseEvent(type, { button, bubbles: true, cancelable: true });
@@ -2337,14 +2337,42 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     expect(await errors()).toEqual([]);
   }, 60_000);
 
+  for (const [wanted, shown] of [
+    ['earth-moon/lyapunov/L1', 'earth-moon/lyapunov/L1'],
+    ['saturn-titan/resonant/41', 'earth-moon/halo/L1/N'],
+  ])
+    it(`opens ${wanted === shown ? 'the branch' : 'the first branch, for a branch that the release does not have,'} of ?preview=${wanted} as a tile, paused on its first frame until it is played`, async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 500, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${page}?preview=${wanted}` });
+      await chrome.evaluate(READY);
+      const tile = await run<{ branch: string; kiosk: string | null; choose: string; box: number[]; before: [boolean, number]; after: boolean }>(`
+        const play = await TychoPreview.ready;
+        const viewer = document.querySelector('tycho-viewer');
+        const before = [viewer.playing, viewer.time];
+        await play();
+        const box = viewer.getBoundingClientRect();
+        return {
+          branch: catalogPage.catalog.find(catalogPage.slot.record).key,
+          kiosk: viewer.getAttribute('kiosk'),
+          choose: getComputedStyle(document.getElementById('choose')).display,
+          box: [box.x, box.y, box.width, box.height],
+          before,
+          after: viewer.playing,
+        };`);
+      expect(tile).toEqual({ branch: shown, kiosk: '', choose: 'none', box: [0, 0, 800, 500], before: [false, 0], after: true });
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
   it('sends a planar member to the access page of each DyLAN-licensed tool on tycho.observer, through the base of the saved page', async () => {
     await open(1440, 900, false);
     const items = await run<[string, string, string | null][]>(`
       await set(control('family'), 'lyapunov');
       return [...document.querySelectorAll('#send-menu a')].map((a) => [a.textContent, a.href.slice(0, a.href.indexOf('#tyo=') + 5), a.getAttribute('aria-disabled')]);`);
     expect(items).toEqual([
-      ['Astrodynamics slingshot', 'https://tycho.observer/access/?for=slingshot#tyo=', null],
-      ['Periodic orbit sketch', 'https://tycho.observer/access/?for=orbit#tyo=', null],
+      ['Astrodynamics propagator', 'https://tycho.observer/access/?for=propagator#tyo=', null],
+      ['Differential corrector', 'https://tycho.observer/access/?for=corrector#tyo=', null],
+      ['Transfer optimizer, departure', 'https://tycho.observer/access/?for=optimizer&role=departure#tyo=', null],
+      ['Transfer optimizer, arrival', 'https://tycho.observer/access/?for=optimizer&role=arrival#tyo=', null],
     ]);
     expect(await errors()).toEqual([]);
   }, 60_000);

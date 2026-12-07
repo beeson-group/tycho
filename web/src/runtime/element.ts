@@ -19,7 +19,7 @@ import {
   type InputValue,
 } from '../scene.js';
 import { validate } from '../validate.js';
-import { Board, type BoardMode, type PanelView, type Sketch, type SketchDetail, type SketchOptions } from './board.js';
+import { Board, type BoardMode, type BoardOptions, type PanelView, type Sketch, type SketchDetail, type SketchHistory, type SketchOptions } from './board.js';
 import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
@@ -44,6 +44,7 @@ import {
   colorbarLink,
   controlUsesKey,
   formatNumber,
+  historyKey,
   FrameMeter,
   fpsText,
   fpsTitle,
@@ -115,6 +116,7 @@ export const HOLD_MS = 450;
 export const HOLD_SHOWN_AFTER_MS = 120;
 const HOLD_RING_RADIUS = 14.5;
 const HOLD_RING_LENGTH = 2 * Math.PI * HOLD_RING_RADIUS;
+const RELEASED_BY = ['pointerdown', 'keydown', 'scroll'] as const;
 const PRESS_SHOWS = 'Press, or press Enter, to show this view.';
 const HOLD_FLIPS = 'Hold, or press Space, to show or hide this body.';
 
@@ -131,7 +133,7 @@ const STYLE = `
 button, select, input { font: inherit; color: inherit; margin: 0; }
 .root { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
 .root.kiosk { grid-template-rows: 1fr; }
-.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk .pheader .pencil, .root.kiosk .pheader .select, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader { background: none; cursor: inherit; pointer-events: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader > :not(.tools), .root.kiosk-camera:not(.kiosk-panels) .pheader .tools > :not(.sun, .reset), .root.kiosk-camera:not(.kiosk-panels) .pbody .follow { display: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader .tools { pointer-events: auto; }
@@ -144,12 +146,12 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-replay.kiosk-picker > .picker { grid-row: 1 / 2; }
 .root.kiosk-views { grid-template-rows: auto 1fr; }
 .root.kiosk-views.kiosk-replay { grid-template-rows: auto 1fr auto; }
-.root.kiosk-views > .viewsbar { grid-area: 1 / 1 / 2 / 2; display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 14px 0; }
+.root.kiosk-views > .viewsbar { grid-area: 1 / 1 / 2 / 2; display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 14px; }
 .root.kiosk-views > .panel-area { grid-area: 2 / 1 / 3 / 2; }
 .root.kiosk-views.kiosk-replay.kiosk-picker > .picker { grid-row: 2 / 3; }
 .root.picture { grid-template-rows: 1fr auto; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
-.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil), .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
+.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil, .select), .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -258,6 +260,8 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .panel-area > canvas.paint { pointer-events: none; }
 .panels { position: absolute; inset: 0; }
 .panel { position: absolute; overflow: hidden; }
+.root.pagescroll .panel:not(.pressed) > .pbody { touch-action: manipulation !important; }
+.root.pagescroll .panel.pressed { outline: 1px solid var(--fg); outline-offset: -1px; }
 .pbody { position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
 .pbody > canvas.plot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
 .pbody > canvas.plot:focus-visible { outline-offset: -2px; }
@@ -275,6 +279,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
 .pheader .pencil[aria-pressed="true"],
+.pheader .select[aria-pressed="true"],
 .pheader .sun[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
@@ -315,6 +320,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
 .pbody .follow { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .pbody .follow[hidden] { display: none; }
+.root.kiosk .pbody .follow { padding: 6px; }
 .pbody .hint { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; width: fit-content; margin: 0 auto; display: flex; flex-wrap: wrap;
   justify-content: center; gap: 6px 18px; padding: 5px 9px; border-radius: 6px; background: var(--header); color: var(--dim);
   font-size: 11px; line-height: 1.3;
@@ -373,6 +379,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
   .picker-toggle { min-width: 36px; min-height: 36px; }
   .pheader .icon { position: relative; }
   .pheader .pencil::after { content: ''; position: absolute; inset: -2px -6px -6px; }
+  .pheader .select::after { content: ''; position: absolute; inset: -2px -2px -6px; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
 @media ${PHONE_LANDSCAPE} {
@@ -508,6 +515,7 @@ interface PanelDom {
   camera: { label: HTMLSpanElement; select: HTMLSelectElement } | null;
   hint: HTMLElement;
   pencil: HTMLButtonElement | null;
+  selecting: HTMLButtonElement | null;
   sun: HTMLButtonElement | null;
   close: HTMLButtonElement;
   readouts: ReadoutDom[];
@@ -932,6 +940,13 @@ export class TychoViewerElement extends Base {
 
   private raf = 0;
   private hovered: string | null = null;
+  private pageScroll = false;
+  private pressed: string | null = null;
+  private readonly releaseOn = (ev: Event): void => {
+    if (ev.type === 'keydown' && (ev as KeyboardEvent).key !== 'Escape') return;
+    if (ev.type === 'pointerdown' && ev.composedPath().includes(this)) return;
+    this.release();
+  };
   private intersecting = true;
   private shown = false;
   private viewObserver: IntersectionObserver | null = null;
@@ -973,7 +988,23 @@ export class TychoViewerElement extends Base {
 
   disconnectedCallback(): void {
     this.board.cancel();
+    this.release();
     this.stop();
+  }
+
+  private press(pid: string): void {
+    if (this.pressed === pid) return;
+    this.release();
+    this.pressed = pid;
+    this.panelDom.get(pid)?.host.classList.add('pressed');
+    for (const type of RELEASED_BY) window.addEventListener(type, this.releaseOn, { capture: true, passive: true });
+  }
+
+  private release(): void {
+    if (this.pressed === null) return;
+    this.panelDom.get(this.pressed)?.host.classList.remove('pressed');
+    this.pressed = null;
+    for (const type of RELEASED_BY) window.removeEventListener(type, this.releaseOn, { capture: true });
   }
 
   attributeChangedCallback(name: string, before?: string | null, after?: string | null): void {
@@ -1001,13 +1032,14 @@ export class TychoViewerElement extends Base {
     this.keepPicker = kept.includes('picker');
     this.keepReplay = this.kiosk && kept.includes('replay');
     this.keepViews = this.kiosk && kept.includes('views');
+    this.pageScroll = this.hasAttribute('pagescroll');
     const shadow = this.attachShadow({ mode: 'open' });
     const style = el('style');
     style.textContent = STYLE;
     shadow.appendChild(style);
     this.root = el(
       'div',
-      `root${this.kiosk ? ' kiosk' : ''}${this.twin === 'picture' ? ' picture' : ''}${this.minimal ? ' minimal' : ''}${this.keepPanels ? ' keep-panels' : ''}${this.slideMode ? ' slide' : ''}`,
+      `root${this.kiosk ? ' kiosk' : ''}${this.twin === 'picture' ? ' picture' : ''}${this.minimal ? ' minimal' : ''}${this.keepPanels ? ' keep-panels' : ''}${this.slideMode ? ' slide' : ''}${this.pageScroll ? ' pagescroll' : ''}`,
     );
     for (const part of KIOSK_PARTS) if (kept.includes(part)) this.root.classList.add(`kiosk-${part}`);
     this.header = el('header');
@@ -1275,6 +1307,7 @@ export class TychoViewerElement extends Base {
     const twin = this.twin === null ? { transitions: !reducedMotion() } : { preserveDrawingBuffer: true, coarseDrags: false };
     this.renderer = new PanelAreaRenderer(this.canvas, this.scene, this.geometry!, { theme: this.theme!, ...twin });
     this.renderer.onChange = () => this.invalidate();
+    this.renderer.pressed = (pid) => !this.pageScroll || this.pressed === pid;
     this.renderer.onContext = () => {
       viewerContexts.settle();
       this.invalidate();
@@ -1411,13 +1444,13 @@ export class TychoViewerElement extends Base {
       localStorage.setItem(storageKey(this.sceneText), JSON.stringify(this.store.state));
       const panel = this.pencilPanel;
       if (panel === null) return;
-      const boards: Record<string, { panel: string; axes: [number, number]; pencil: boolean; sketches: { closed: boolean; points: number[] }[] }> = {};
+      const boards: Record<string, { panel: string; axes: [number, number]; mode: BoardMode; sketches: { closed: boolean; points: number[] }[] }> = {};
       for (const [pid, sketches] of Object.entries(this.board.sketches)) {
         const shown = this.shownPanel(pid)!;
         if (shown.declared !== panel || shown.axes === null) continue;
-        const pencil = this.board.mode(pid) === 'sketch';
-        if (sketches.length === 0 && !pencil) continue;
-        boards[pid] = { panel, axes: shown.axes, pencil, sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })) };
+        const mode = this.board.mode(pid) === 'pull' ? 'off' : this.board.mode(pid);
+        if (sketches.length === 0 && mode === 'off') continue;
+        boards[pid] = { panel, axes: shown.axes, mode, sketches: sketches.map((s) => ({ closed: s.closed, points: Array.from(s.controlPoints) })) };
       }
       const key = storageKey(this.sceneText, 'boards');
       if (Object.keys(boards).length > 0) localStorage.setItem(key, JSON.stringify(boards));
@@ -1428,9 +1461,23 @@ export class TychoViewerElement extends Base {
   private syncPencils(): void {
     for (const [pid, dom] of this.panelDom) {
       if (dom.pencil === null) continue;
-      dom.pencil.disabled = this.shownPanel(pid)?.axes == null;
-      dom.pencil.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
+      dom.pencil.disabled = this.shownPanel(pid)?.axes == null || !this.board.pencil(pid);
+      const sketching = this.board.mode(pid) === 'sketch';
+      dom.pencil.setAttribute('aria-pressed', String(sketching));
+      dom.selecting!.disabled = !sketching;
+      dom.selecting!.setAttribute('aria-pressed', String(sketching && this.board.selecting(pid)));
     }
+  }
+
+  private pressPencil(pid: string): void {
+    this.setBoardMode(pid, this.board.mode(pid) === 'sketch' ? 'show' : 'sketch');
+    this.board.tell(pid);
+  }
+
+  private keyPencil(): string | null {
+    if (this.kiosk) return null;
+    const pressable = Object.keys(this.store!.state.panels).filter((pid) => this.panelDom.get(pid)?.pencil?.disabled === false);
+    return this.hovered !== null && pressable.includes(this.hovered) ? this.hovered : (pressable[0] ?? null);
   }
 
   private recallBoards(): void {
@@ -1451,7 +1498,11 @@ export class TychoViewerElement extends Base {
           if (shown?.axes == null || shown.declared !== this.pencilPanel || b.panel !== shown.declared) continue;
           if (b.axes?.[0] !== shown.axes[0] || b.axes[1] !== shown.axes[1]) continue;
           if (this.board.mode(pid) !== 'off' || kept[pid]!.length > 0) continue;
-          if (b.pencil === true) this.board.setMode(pid, 'sketch');
+          const mode = b.mode === 'sketch' || b.mode === 'show' ? b.mode : b.pencil === true ? 'sketch' : 'off';
+          if (mode !== 'off') {
+            this.board.setMode(pid, mode);
+            this.board.tell(pid);
+          }
           for (const s of b.sketches) this.board.add(pid, s.points, { closed: s.closed === true, controlPoints: true });
         } catch {}
       }
@@ -1459,7 +1510,10 @@ export class TychoViewerElement extends Base {
     this.syncPencils();
   }
 
-  /** Returns to the initial state, clears every board, releases every pencil, and discards the stored state and boards, without the event `tycho-input`. */
+  /**
+   * Returns to the initial state, clears every board, and discards the stored state and boards, without the event `tycho-input`. The board
+   * of every panel with a pencil is returned from the modes `sketch` and `show` to `off`, with the event `tycho-board`.
+   */
   reset(): void {
     if (this.scene === null || this.store === null) return;
     const scene = this.scene;
@@ -1474,7 +1528,10 @@ export class TychoViewerElement extends Base {
     this.board.batch(() => {
       for (const pid of Object.keys(this.board.sketches)) {
         this.board.clear(pid);
-        if (this.shownPanel(pid)!.declared === this.pencilPanel && this.board.mode(pid) === 'sketch') this.setBoardMode(pid, 'off');
+        this.board.forget(pid);
+        if (this.shownPanel(pid)!.declared !== this.pencilPanel || (this.board.mode(pid) !== 'sketch' && this.board.mode(pid) !== 'show')) continue;
+        this.setBoardMode(pid, 'off');
+        this.board.tell(pid);
       }
       store.set(structuredClone(scene.initial));
     });
@@ -1532,19 +1589,19 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Sets the {@link BoardMode} of a board, i.e. a shown panel with a 2d camera. `panel` is a key of `state.panels`, here and in the other
-   * board methods.
+   * Sets the {@link BoardMode} of a board, i.e. a shown panel with a 2d camera, and those of its {@link BoardOptions} that are given.
+   * `panel` is a key of `state.panels`, here and in the other board methods.
    *
    * A board is kept across `load` when the new scene shows a panel under the same key, from the same declared panel, in the same plane. Any
    * other board is dropped, also when its panel is closed or switched to another declared panel or camera. Its stroke or pull under way is
-   * then cancelled, and its sketches are cleared, in the plane of the dropped board.
+   * then cancelled, and its sketches are cleared, in the plane of the dropped board. Its options and its sketch history are dropped with it.
    *
    * Boards are not drawn under `kiosk` or in a video.
    *
-   * @throws A RangeError for a panel that is not shown, for a 3d camera, and for an unknown mode.
+   * @throws A RangeError for a panel that is not shown, for a 3d camera, for an unknown mode, and for an option that is not true or false.
    */
-  setBoardMode(panel: string, mode: BoardMode): void {
-    this.board.setMode(panel, mode);
+  setBoardMode(panel: string, mode: BoardMode, options: BoardOptions = {}): void {
+    this.board.setMode(panel, mode, options);
     this.syncPencils();
     this.save();
   }
@@ -1567,6 +1624,29 @@ export class TychoViewerElement extends Base {
   }
 
   /**
+   * Fits the sketch `id` to `points` as `addSketch` does, and returns it with the event `tycho-sketch` of change `edit`. The sketch keeps its
+   * id and its place among the sketches of the panel, and the active sketch stays the same. A drag of a control point under way on the panel
+   * is cancelled first.
+   *
+   * @throws A RangeError for an unknown id, and whatever `addSketch` throws.
+   */
+  setSketch(panel: string, id: number, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
+    return this.board.set(panel, id, points, options);
+  }
+
+  /**
+   * Samples the sketch `id` along its curve, and returns x, y, and z of the samples in the display frame. `perSpan` samples are taken on each
+   * span of the spline, i.e. between two knots, and 16 by default. An open sketch of n control points gives (n - 3) * perSpan + 1 samples,
+   * from its first end to its last. A closed sketch gives n * perSpan samples once around, without its first sample again.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera, for an unknown id, and for a `perSpan` that is not a positive
+   * whole number.
+   */
+  sampleSketch(panel: string, id: number, perSpan?: number): Float64Array {
+    return this.board.sampleOf(panel, id, perSpan);
+  }
+
+  /**
    * Closes the open sketch `id` with a closed spline at the current scale of the panel, and returns it with the event `tycho-sketch`. A
    * closed sketch is returned as it is, without an event.
    *
@@ -1578,12 +1658,42 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Removes the active sketch of a panel with the change `undo`.
+   * Goes back to the state of the {@link SketchHistory} before the present one, with the change `undo`. A stroke or a drag under way is
+   * cancelled first. Nothing is done on a board without such a state.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   undoSketch(panel: string): void {
     this.board.undo(panel);
+  }
+
+  /**
+   * Returns to the state of the {@link SketchHistory} that the last `undoSketch` left, with the change `redo`. Nothing is done on a board
+   * without such a state.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
+  redoSketch(panel: string): void {
+    this.board.redo(panel);
+  }
+
+  /**
+   * The {@link SketchHistory} of a board.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
+  sketchHistory(panel: string): SketchHistory {
+    return this.board.history(panel);
+  }
+
+  /**
+   * Keeps the present sketches of a board as a new state of its {@link SketchHistory}, and returns the name of this state. A page calls it
+   * after its own changes, e.g. after `addSketch`, so that `undoSketch` goes back to the sketches before them.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
+  markSketchHistory(panel: string): number {
+    return this.board.mark(panel);
   }
 
   /**
@@ -1688,7 +1798,7 @@ export class TychoViewerElement extends Base {
     }
     if (this.store?.playing) {
       this.meter.reset();
-      this.anchor = { index: this.playPosition(), time: performance.now() };
+      if (!this.kiosk) this.anchor = { index: this.playPosition(), time: performance.now() };
     }
     this.invalidate();
   }
@@ -2145,8 +2255,23 @@ export class TychoViewerElement extends Base {
     if (this.useKey(ev)) ev.stopPropagation();
   }
 
+  private useHistoryKey(ev: KeyboardEvent, change: 'undo' | 'redo'): boolean {
+    const target = ev.composedPath()[0] as HTMLElement | undefined;
+    if (target !== undefined && (target.isContentEditable || controlUsesKey(target.tagName, (target as Partial<HTMLInputElement>).type ?? '', 'z')))
+      return false;
+    const pid = this.board.edited();
+    if (pid === null) return false;
+    ev.preventDefault();
+    if (change === 'undo') this.board.undo(pid);
+    else this.board.redo(pid);
+    return true;
+  }
+
   private useKey(ev: KeyboardEvent): boolean {
-    if (this.store === null || ev.metaKey || ev.ctrlKey || ev.altKey) return false;
+    if (this.store === null) return false;
+    const change = historyKey(ev.key, ev.ctrlKey, ev.metaKey, ev.shiftKey, ev.altKey);
+    if (change !== null) return this.useHistoryKey(ev, change);
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return false;
     if (ev.key === 'Escape') {
       if (this.menu !== null) this.closeMenu(true);
       else if (!this.closeExport?.()) return false;
@@ -2157,6 +2282,13 @@ export class TychoViewerElement extends Base {
     const target = ev.composedPath()[0] as Element | undefined;
     if (target !== undefined && ['INPUT', 'SELECT', 'BUTTON', 'TEXTAREA'].includes(target.tagName)) {
       if (controlUsesKey(target.tagName, (target as HTMLInputElement).type, ev.key)) return true;
+    }
+    if (ev.key === 'e' || ev.key === 'E') {
+      const pid = this.keyPencil();
+      if (pid === null) return false;
+      ev.preventDefault();
+      this.pressPencil(pid);
+      return true;
     }
     if (action === null) return false;
     if (action.kind === 'fit') {
@@ -3205,8 +3337,10 @@ export class TychoViewerElement extends Base {
     drop.hidden = true;
     const follow = el('button', 'btn follow');
     follow.type = 'button';
-    follow.append(icon('house'), el('span', undefined, 'Timeline view'));
-    follow.title = "Back to the timeline's camera (F returns every panel)";
+    follow.append(icon('house'));
+    if (this.kiosk) follow.setAttribute('aria-label', 'Reset view');
+    else follow.append(el('span', undefined, 'Timeline view'));
+    follow.title = this.kiosk ? 'Reset view' : "Back to the timeline's camera (F returns every panel)";
     follow.hidden = true;
     follow.addEventListener('pointerdown', stop);
     follow.addEventListener('click', () => this.fitPanel(pid));
@@ -3218,8 +3352,14 @@ export class TychoViewerElement extends Base {
       if (this.hovered === pid) this.hovered = null;
     });
     body.addEventListener('dblclick', () => {
-      if (this.board.mode(pid) === 'off') this.fitPanel(pid);
+      if (this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show') this.fitPanel(pid);
     });
+    if (this.pageScroll && plotted === null) {
+      body.addEventListener('pointerdown', (ev) => {
+        if (ev.pointerType === 'mouse') this.press(pid);
+      });
+      body.addEventListener('click', () => this.press(pid));
+    }
     const header = el('div', 'pheader');
     const title = el('span', 't');
     const choice = plotted !== null ? null : this.choice;
@@ -3257,7 +3397,14 @@ export class TychoViewerElement extends Base {
     }
     const pencil = panel.panel === this.pencilPanel ? iconButton('pencil', 'Sketch', 'Sketch: draw on this panel', 'icon pencil') : null;
     pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
-    pencil?.addEventListener('click', () => this.setBoardMode(pid, this.board.mode(pid) === 'sketch' ? 'off' : 'sketch'));
+    pencil?.addEventListener('click', () => this.pressPencil(pid));
+    const selecting =
+      pencil === null ? null : iconButton('select', 'Select', 'Select: a press or a drag selects control points, as with Shift held', 'icon select');
+    selecting?.setAttribute('aria-pressed', 'false');
+    selecting?.addEventListener('click', () => {
+      this.board.setSelecting(pid, !this.board.selecting(pid));
+      this.syncPencils();
+    });
     const home = iconButton(
       'house',
       'Reset view',
@@ -3289,7 +3436,7 @@ export class TychoViewerElement extends Base {
       this.invalidate();
     });
     const tools = el('span', 'tools');
-    tools.append(...[sun, camera?.root ?? null, pencil].filter((b) => b !== null), home, close);
+    tools.append(...[sun, camera?.root ?? null, pencil, selecting].filter((b) => b !== null), home, close);
     header.append(title, handle.root, meta, pc, el('span', 'sp'), tools);
     header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, handle.root));
     host.append(body, header);
@@ -3306,6 +3453,7 @@ export class TychoViewerElement extends Base {
       camera,
       hint,
       pencil,
+      selecting,
       sun,
       close,
       readouts,
@@ -3390,6 +3538,7 @@ export class TychoViewerElement extends Base {
   private removePanelDom(pid: string): void {
     const dom = this.panelDom.get(pid);
     if (!dom) return;
+    if (this.pressed === pid) this.release();
     if (dom.plot === null) {
       this.renderer?.bind(pid, null);
       this.board.detach(pid);

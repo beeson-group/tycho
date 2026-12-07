@@ -36,7 +36,7 @@ ICONS = ("favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.p
 CATALOG = SITE / "catalog"
 CATALOG_INPUT = CATALOG / "periodic-orbit-catalog-input.tyd"
 CATALOG_FIXTURE = ROOT / "spec" / "catalog" / "fixture"
-CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "page.css")
+CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "parameter-panel.js", "page.css")
 SOLAR_SYSTEM = "solar-system"
 SOLAR_SYSTEM_EXAMPLE = ROOT / "examples" / SOLAR_SYSTEM
 SOLAR_SYSTEM_INPUT = SOLAR_SYSTEM_EXAMPLE / "ephemeris.tyd"
@@ -52,7 +52,7 @@ DOCS = "https://pytycho.readthedocs.io/"
 GITHUB = "https://github.com/beeson-group/tycho"
 LOCKED = "For holders of a DyLAN license."
 ACCESS = "access/?for={folder}"
-TILE = (640, 400)
+TILE = (1600, 1000)
 RECORDING = (1280, 800)
 PLACEHOLDER = re.compile(r'<header class="site">(.*?)</header>', re.DOTALL)
 GENERATED = re.compile(r'<header class="site">.*?<div class="site-page">(.*?)</div>.*?</header>', re.DOTALL)
@@ -93,9 +93,23 @@ class Tool(NamedTuple):
     line: str
     tip: str
     licensed: bool
+    takes_object: bool = False
+    preview: str = ""
+    roles: tuple[str, ...] = ()
 
 
 TOOLS = (
+    Tool(
+        SOLAR_SYSTEM,
+        "Solar system",
+        "Solar system ephemeris",
+        "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
+        "The Sun, the planets, Pluto, Ceres, Halley's comet, 13 moons, and 5 spacecraft, at the positions of JPL's Horizons. "
+        "From 2050, Pioneer 10, Pioneer 11, and New Horizons follow a Kepler orbit about the Sun. "
+        "A press of a button flies to its body. "
+        "A hold hides the body, or shows it again, except for a planet, Pluto, or a moon in its own view.",
+        False,
+    ),
     Tool(
         "catalog",
         "Catalog",
@@ -104,6 +118,41 @@ TOOLS = (
         "JPL's catalog of periodic orbits of the circular restricted three-body problem, checked and extended by the Beeson group, "
         "with the stability and the bifurcations of every family.",
         False,
+        preview="?preview=saturn-titan/resonant/41",
+    ),
+    Tool(
+        "propagator",
+        "Propagator",
+        "Astrodynamics propagator",
+        "5 models, 5 integrators",
+        "Pull a launch velocity from a point, and release it. "
+        "Its trajectory is propagated with DyLAN in the S2BP, the CR3BP, the ER3BP, the BCR4BP, or the HR4BP of a planet and its moon.",
+        True,
+        True,
+        "?preview",
+    ),
+    Tool(
+        "corrector",
+        "Corrector",
+        "Differential corrector",
+        "4 models, 1 periodic orbit",
+        "Draw a loop. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
+        "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
+        True,
+        True,
+        "?preview",
+    ),
+    Tool(
+        "optimizer",
+        "Optimizer",
+        "Transfer optimizer",
+        "2 models, 1 impulsive transfer",
+        "Draw a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
+        "and the burns are optimized with DyLAN for the least Δv or the shortest time of flight.",
+        True,
+        True,
+        "?preview",
+        ("departure", "arrival"),
     ),
     Tool(
         "o",
@@ -113,35 +162,6 @@ TOOLS = (
         "One object of the catalog, opened from its link, its identifier, or a .tyo file. "
         "The identifier is 32 characters long and is computed from the recipe of the object.",
         False,
-    ),
-    Tool(
-        SOLAR_SYSTEM,
-        "Solar system",
-        "Solar system ephemeris",
-        "25 bodies, 5 spacecraft, 1972 to 2062",
-        "The Sun, the planets, Pluto, Ceres, Halley's comet, 13 moons, and 5 spacecraft, at the positions of JPL's Horizons. "
-        "From 2050, Pioneer 10, Pioneer 11, and New Horizons follow a Kepler orbit about the Sun. "
-        "A press of a button flies to its body. "
-        "A hold hides the body, or shows it again, except for a planet, Pluto, or a moon in its own view.",
-        False,
-    ),
-    Tool(
-        "slingshot",
-        "Slingshot",
-        "Astrodynamics slingshot",
-        "5 models, 5 integrators",
-        "Pull a launch velocity from a point, and release it. "
-        "Its trajectory is propagated with DyLAN in the S2BP, the CR3BP, the ER3BP, the BCR4BP, or the HR4BP of a planet and its moon.",
-        True,
-    ),
-    Tool(
-        "orbit",
-        "Orbit",
-        "Periodic orbit sketch",
-        "4 models, 1 periodic orbit",
-        "Draw a loop. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
-        "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
-        True,
     ),
 )
 
@@ -712,10 +732,11 @@ def shown(present: set[str]) -> list[Tool]:
 def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
     here = ' aria-current="page"' if tool.folder == current else ""
     link = f'<a href="{root}{address(tool, present)}"{here}>{tool.short}</a>'
-    licensed = f' data-licensed="{tool.name}"' if tool.licensed else ""
+    roles = f' data-roles="{" ".join(tool.roles)}"' if tool.roles else ""
+    send = f' data-send="{tool.name}"{roles}' if tool.takes_object else ""
     if tool.folder not in present:
-        return f'<li class="site-locked"{licensed}>{link}{lock()}</li>'
-    return f"<li{licensed}>{link}</li>"
+        return f'<li class="site-locked"{send}>{link}{lock()}</li>'
+    return f"<li{send}>{link}</li>"
 
 
 def site_header(root: str, current: str, present: set[str], *, logo: bool, page: str = "") -> str:
@@ -732,14 +753,41 @@ def site_header(root: str, current: str, present: set[str], *, logo: bool, page:
     )
 
 
+PLAY = (
+    '<svg class="play" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.2v9.6L10.6 6z"/></svg>'
+    '<svg class="stop" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>'
+)
+
+
+def screen(tool: Tool, present: set[str], *, stage: bool = False) -> str:
+    width, height = TILE
+    sources = f' data-live="{tool.folder}/{escape(tool.preview)}"' if tool.folder in present else ""
+    if tool.licensed:
+        sources += f' data-video="tiles/{tool.folder}.mp4"'
+    return (
+        f'<figure class="pv{" pv-stage" if stage else ""}" data-tool="{tool.folder}" data-name="{tool.name}"{sources}>\n'
+        f'<img class="pv-still" src="tiles/{tool.folder}.webp" width="{width}" height="{height}" alt="" decoding="async">'
+        f'<span class="pv-cover" aria-hidden="true"></span>'
+        f'<button type="button" class="pv-pill" aria-pressed="false" aria-label="Play the preview of {tool.name}">'
+        f"{PLAY}<span>Play</span></button>\n</figure>\n"
+    )
+
+
 def tile(tool: Tool, present: set[str], line: str) -> str:
     href, locked = address(tool, present), tool.folder not in present
-    width, height = TILE
-    picture = f'<img src="tiles/{tool.folder}.webp" width="{width}" height="{height}" alt="" decoding="async">'
     return (
-        f'<li class="tile{" locked" if locked else ""}">\n<a class="pic" href="{href}" tabindex="-1" aria-hidden="true">{picture}</a>\n'
+        f'<li class="tile{" locked" if locked else ""}">\n{screen(tool, present)}'
         f'{lock() + chr(10) if locked else ""}<h2><a href="{href}">{tool.name}</a>{about(tool)}</h2>\n<p>{escape(line)}</p>\n</li>\n'
     )
+
+
+def tiles(out: Path, present: set[str]) -> str:
+    previewed = [t for t in shown(present) if t.preview]
+    if not previewed:
+        return ""
+    listed = "".join(tile(t, present, catalog_line(out, t.line) if t.folder == "catalog" else t.line) for t in previewed)
+    stage = screen(previewed[0], present, stage=True)
+    return f'<section class="tools" aria-label="Tools">\n{stage}<ul class="tiles">\n{listed}</ul>\n</section>'
 
 
 def about(tool: Tool) -> str:
@@ -750,7 +798,7 @@ def preview(tool: Tool) -> str:
     return (
         f'<section class="preview" aria-labelledby="preview-{tool.folder}">\n'
         f'<h2 id="preview-{tool.folder}"><a href="{tool.folder}/">{tool.name}</a>{about(tool)}</h2>\n<p>{escape(tool.line)}</p>\n'
-        f'<tycho-viewer data-arrays="{tool.folder}/" kiosk="views camera" theme="dark" noexport></tycho-viewer>\n'
+        f'<tycho-viewer data-arrays="{tool.folder}/" kiosk="views camera" theme="dark" noexport pagescroll></tycho-viewer>\n'
         f'<script src="{tool.folder}/arrays.js" defer></script>\n</section>\n'
     )
 
@@ -782,13 +830,9 @@ def header(out: Path) -> None:
             f'<script src="{root}header.js" defer></script>\n</head>'
         )
         text = text.replace("</head>", links, 1)
-        previewed = set(PREVIEW.findall(text))
         text = PREVIEW.sub(lambda m: "".join(preview(t) for t in TOOLS if t.folder == m[1] and t.folder in present), text)
         if TILES in text:
-            tiled = [t for t in shown(present) if t.folder not in previewed]
-            lines = {t.folder: catalog_line(out, t.line) if t.folder == "catalog" else t.line for t in tiled}
-            tiles = "".join(tile(t, present, lines[t.folder]) for t in tiled)
-            text = text.replace(TILES, f'<ul class="tiles" aria-label="Tools">\n{tiles}</ul>')
+            text = text.replace(TILES, tiles(out, present))
         if RECORDINGS in text:
             text = text.replace(RECORDINGS, f'<ul class="recordings">\n{"".join(recording(t) for t in TOOLS if t.licensed)}</ul>')
             text = text.replace(ACCESS_PAGE, f'<main class="access" data-address="{LICENSED_ADDRESS}">', 1)

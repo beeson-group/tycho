@@ -51,7 +51,7 @@ The workflow of the site never passes `--sample`.
 ## The catalog tool
 
 The catalog tool is a copy of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) around one `<tycho-viewer>`, over the latest release of [the catalog](../docs/catalog.md).
-It is made of `catalog/index.html`, `catalog/tool.css`, [`catalog/catalog.js`](catalog/catalog.js), [`catalog/page.js`](catalog/page.js), and [`catalog/page.css`](catalog/page.css), which the step `catalog` copies into `catalog/`.
+It is made of `catalog/index.html`, `catalog/tool.css`, [`catalog/catalog.js`](catalog/catalog.js), [`catalog/parameter-panel.js`](catalog/parameter-panel.js), [`catalog/page.js`](catalog/page.js), and [`catalog/page.css`](catalog/page.css), which the step `catalog` copies into `catalog/`.
 On `<html>` of `index.html`, `data-catalog="./"` names the root of the catalog, from which `page.js` reads the manifest, and `data-theme="dark"` keeps the tool dark, as the landing page is.
 The drawn members of a branch are fetched with `members` of the runtime only when the branch is first shown.
 The maps of the bodies of a system are fetched with the drawn members of its first branch that is shown.
@@ -75,7 +75,7 @@ In `catalog.js` are the members of every family branch and their orbits in the c
 The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too.
 The DOM is not used in it, and nothing is imported.
 It propagates orbits with `tycho.propagate` and computes the Jacobi constant with `tycho.jacobi`, from the runtime that is loaded before it.
-The rest of the tool is `page.js` and `page.css`.
+The rest of the tool is `page.js`, `page.css`, and [the module of the parameter panel](#the-module-of-the-parameter-panel).
 Another page imports the module after the runtime.
 
 ```html
@@ -106,6 +106,43 @@ Every export is documented in a comment above its definition.
 | `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves and their distance, in the xy plane or in space, as described under the sketch test. |
 | `PARAMETERS` | The parameters by which members are filtered. |
 | `FAMILIES`, `librationPoints(mu)` | The names of the families, and the five libration points of a mass ratio, for a release, whose manifest lacks them. |
+
+### The module of the parameter panel
+
+In `parameter-panel.js` is the parameter panel of the catalog tool, for any tool in which one parameter of the members of a family is plotted against another.
+Nothing is imported in it, and its styles are in it too, hence a tool loads this one file after the runtime.
+In it, `tycho.icon` and `tycho.colormapCss` of the runtime are called.
+The colors `--fg`, `--bg`, `--dim`, and `--line` and the height of a control, `--control`, are read from the custom properties of the page.
+The panel is as large as its container, whose size is set by the page.
+
+```html
+<script src="https://tycho.observer/tycho.js"></script>
+<section id="chart" style="height: 400px"></section>
+<script type="module">
+  import { ParameterPanel, bifurcations } from 'https://tycho.observer/catalog/parameter-panel.js';
+
+  const panel = new ParameterPanel(document.querySelector('#chart'), { x: 'jacobi', y: 'period', onpick: (i) => console.log(i) });
+  panel.draw({
+    parameters: [
+      { id: 'jacobi', name: 'C', title: 'Jacobi constant, C' },
+      { id: 'period', name: 'T', title: 'Period, T [TU]' },
+    ],
+    members: { jacobi, period },
+    color: { parameter: 'jacobi', colormap: ['#30123b', '#7a0403'], truncate: [0.1, 0.92] },
+    marks: bifurcations({ inPlane, outOfPlane, jacobi }),
+    current: 0,
+  });
+</script>
+```
+
+| Export | Use |
+| --- | --- |
+| `ParameterPanel` | The panel, made with `new ParameterPanel(container, { x, y, onpick, onaxes })`, where `x` and `y` are the parameters of the two axes at first. The two menus of the axes, the button of the home view, and the canvas are added to the container, and the menus are named `<id of the container>-x` and `-y`. The nearest member of a click, a drag, or an arrow key is given to `onpick(i)`. After a change of an axis menu, `onaxes()` is called when the page gives it, and the panel is redrawn otherwise. Its `axes`, `window`, `plot`, `hits`, `menus`, `canvas`, `box`, `marks`, and `home` can be read. |
+| `draw(data)` of a panel | Everything is drawn again from `data`, and with `draw()` the last data are drawn again. `parameters` lists the menus as `{ id, name, title, log, factor }`, where a value is multiplied by `factor` before it is drawn. In `members` are the arrays of the parameters, with one value per member. `current` is the index of the current member. `color` is `{ parameter, colormap, truncate }`, with the colormap as a list of `#rrggbb` and the part of it that is used. `marks` is a list of `{ type, at, into }`, where `type` is a key of `BIFURCATION`, `at` is a fractional index among the members, and `into` lists the names of the families born there. Also taken are `extents` of the parameters as `[lo, hi]`, the indices `shown` of the members that are drawn in color, the first members of the `pieces`, the `selected` members, and the `ghosts` as `{ members, pieces }`. |
+| `bifurcations` | The [crossings](#crossings) of a planar family, found by the rule of `bifurcations.py` from `{ inPlane, outOfPlane, jacobi, pieces, stability }` with one value per member. It returns a list of `{ at, type, outOfPlane }`, which is given to a panel as `marks`. |
+| `BIFURCATION` | The name, the explanation, and the look of each type of mark. |
+| `scaleOf(log, lo, hi)` | The scale of an axis or of the colors over an extent, which is logarithmic only when `log` is set and the extent spans a factor of 30 or more. |
+| `tooltip()` | The one tooltip of the page, as `{ node, show(anchor), hide(), toggle(anchor, touched) }`. In it, the `data-tip` of an element of class `info` or `mark` is shown on a hover, on the focus of the keyboard, and on a tap. |
 
 ### Integrator
 
@@ -263,6 +300,12 @@ With `?preview` in the address, e.g. `periodic-orbit-catalog.html?preview`, the 
 A script of `index.html` then sets `data-preview` on `<html>`.
 In the preview, the header of the site, the title, the settings, the filters, the playback bar, the table, the detailed information, and the line between the columns are hidden, and the viewer plays on load as a kiosk viewer that keeps its panel headers.
 Below 1000 px, the four menus are shown in one row without their labels, above the viewer.
+
+With a branch in the query, e.g. `?preview=saturn-titan/resonant/41`, the catalog tool is shown as the tile of the landing page instead.
+It opens the current member of that branch, or of the first branch while the release does not have it.
+Only the viewer is shown, as a kiosk viewer without panel headers and colorbars, paused on its first frame.
+`TychoPreview.ready` of the page is then a promise of the function that plays the viewer.
+In an iframe, the page posts `{ tycho: 'preview', ready: true }` to its parent, and plays the viewer 400 ms later.
 
 ### Sample
 
@@ -462,7 +505,7 @@ It writes into the attribute `status` of the viewer that a view is loading, once
 On the landing page, the same scene is shown below the tiles as a preview, in a viewer with `kiosk="views camera"`.
 Only the views control, the sun icon, the Reset view button, and the date are kept there, and the clock is played.
 The page source holds `<section class="preview" data-tool="solar-system"></section>`, which the step `header` fills with the viewer, with the full name of the tool as a link to its page, and with its line and its tooltip.
-A tool with a preview has no tile.
+The solar system has no tile.
 While `solar-system/index.html` is not built, the section is removed, hence the landing page never fetches a file that is missing.
 The box of the preview has the ratio `--preview-aspect` of `site.css`, which is 2.2, and 0.8 in a window at most 760 px wide.
 
@@ -476,12 +519,13 @@ In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phon
 
 ## The header
 
-The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, and whether the tool is DyLAN-licensed.
+The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, whether the tool is DyLAN-licensed, whether it takes an Object from a link, and the roles in which it takes it.
 Each page source holds `<header class="site">...</header>`, whose content is moved into the right part of the generated header, and `header.css` and `header.js` are linked from its `<head>`.
 A tool that is not DyLAN-licensed is shown only when `<folder>/index.html` was built, so that a dead link is never deployed.
 A DyLAN-licensed tool is always shown.
 While its folder is missing, its entry and its tile are locked and lead to `access/?for=<folder>`, [the DyLAN access verification page](#the-dylan-access-verification-page).
-Each entry of a DyLAN-licensed tool carries its full name in `data-licensed`, from which the Send menu of the catalog tool is built.
+Each entry of a tool that takes an Object carries its full name in `data-send`, from which the Send menu of the catalog tool is built.
+An entry whose tool takes an Object in more than one role, such as the Optimizer, also carries the roles in `data-roles`, and the Send menu offers one item for each role, whose link carries the role as `?role=`.
 The folders of DyLAN-licensed tools are kept outside this repository, and are copied into the output with `--tools <folder>`, where each subfolder named in `TOOLS` is one tool.
 
 ```sh
@@ -495,9 +539,20 @@ The places of the logo and of the locks are reserved in every build, hence the o
 On a phone, the entries are opened from the Tools button, as a menu in front of the page.
 With `?preview`, the header is hidden.
 
-On the landing page, the step writes one tile for each tool shown that has no preview, with its picture from `tiles/<folder>.webp` at 640 by 400 px.
+On the landing page, the step writes one tile for each tool shown whose `preview` in `TOOLS` is set, i.e. the catalog tool and the DyLAN-licensed tools.
+A tile shows the still `tiles/<folder>.webp`, 1600 by 1000 px, with a Play button over its lower left corner.
+A click or a tap on the still or on the button plays the tile, and a second one stops it.
+A tile plays the tool itself when its folder is built, at the address `<folder>/<preview>` in an iframe of 800 by 500 CSS px that is scaled to the tile.
+Otherwise it plays the video `tiles/<folder>.mp4`, which is muted and looped.
+The iframe is shown once the tool posts `{ tycho: 'preview', ready: true }`, and the button reads Failed when the tool has not posted it within 20 s.
+The iframe takes no pointer input, hence a drag or a wheel over a tile scrolls the page.
+Only one tile plays at a time, and a tile stops when it leaves the viewport or when Escape is pressed.
+In a window at most 760 px wide, the tiles are a list with small stills, and a tap on a tile plays it on the stage above the list.
+The tiles are played by `previews.js`.
 The line of the catalog tile counts the periodic orbits and the systems of the latest release that was built.
-The pictures of the catalog tool and of the Single object tool were taken from a built site in Chrome.
+The still of the catalog tile is the catalog tool with `?preview=<branch>`, and the stills and the videos of the DyLAN-licensed tools show the preview of each tool, opened with `?preview`.
+They are recorded in Chrome from a build with the DyLAN-licensed tools, by `test/previews.mjs` of the repository of these tools, at 800 by 500 CSS px and a device pixel ratio of 2.
+A still is at most 150 kB and a video at most 900 kB.
 The info icon of a tile name and of the line of pytycho is positioned absolutely over the end padding of the text before it, hence the icon is never wrapped onto a line of its own.
 Each page holds the meta element `tycho-site`, whose content is `SITE_ADDRESS` of `build.py`, i.e. `https://tycho.observer/`.
 The Copy link button of the Single object tool copies links on this address in every build, and the copy button of the landing page copies the `pip install pytycho` line, not a link.
@@ -519,10 +574,10 @@ The three texts of the status line and the button have reserved places, hence th
 
 ## Send
 
-The Send button of the catalog tool opens a menu with one item for each DyLAN-licensed tool of the header, and each item opens the current member in that tool in a new tab.
+The Send button of the catalog tool opens a menu with one item for each tool of the header that takes an Object, i.e. Propagator and Corrector, and each item opens the current member in that tool in a new tab.
 The address of an item is the one of the entry of the header, i.e. the tool itself in a build with `--tools`, and otherwise `access/?for=<folder>` with a lock.
 The member is appended as `#tyo=`, written with `encodeLink` of the runtime.
-The DyLAN-licensed tools take planar orbits only, hence the items are disabled for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
+The two tools take planar orbits only, hence the items are disabled for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
 In the catalog saved as HTML, the addresses lead to `https://tycho.observer/` through the `<base>` element of the Page.
 
 ## The viewer of the landing page
@@ -547,6 +602,9 @@ The ratio of the width to the height of the box of each scene is set once, as `-
 The media queries of `site.css` set `--hero-aspect` and `--hero-scene` for the window.
 A script of `index.html` shows the scene that `--hero-scene` names, at the load of the page and after every change of the size of the window or of the kind of pointer.
 
+This viewer and the preview of the solar system have the attribute `pagescroll`, described in the [JavaScript API](../docs/api/javascript.md).
+The wheel, a scroll on a trackpad, and a drag of one finger over a panel therefore scroll the page until the panel is clicked or tapped.
+
 ## Previewing
 
 Serve the output under a path prefix, as GitHub Pages does, and open `http://localhost:8000/tycho/`.
@@ -562,8 +620,10 @@ In `tests/test_site.py`, the site is built, and every link of its pages is check
 The tests that need the icons are skipped while `talk/brand/` is missing.
 The bold orbit of the viewer of the landing page is propagated with pytycho, and it is checked to be closed in both frames and to stay above the Moon.
 In `web/test/site-page.test.ts`, `site/_build/` is served under a path prefix and the landing page is opened in Chrome in the windows of a desktop, a phone, a phone held sideways, and a tablet held upright and sideways.
-The same test builds a public site and a site with two made-up DyLAN-licensed tools with `--sample`, and checks that the parts of the landing page, the catalog tool, and the Single object tool stay in place while the phrase is typed, between the two builds, and while the Tools menu is opened.
+The same test builds a public site and a site with three made-up DyLAN-licensed tools with `--sample`, and checks that the parts of the landing page, the catalog tool, and the Single object tool stay in place while the phrase is typed, between the two builds, and while the Tools menu is opened.
 On the landing page of the public site, it opens a view of the preview of the solar system, and checks that the file of the view is fetched once and that every part stays in place while its arrays arrive.
+On a desktop and on a phone, it plays the tile of the catalog tool and then the video of a DyLAN-licensed tool, and checks that only one tile plays at a time, that the tiles and the solar system stay in place, that the clock of the solar system keeps running, and that a tile stops on a second press, on Escape, and out of the viewport.
+On a desktop and on a phone, it scrolls the page with the wheel or with one finger over each panel of each viewer, and checks that the page is scrolled until the panel is pressed and that the camera is moved afterwards.
 It opens the page of the solar system and checks that the viewer fills the window below the header.
 In both builds, it opens the DyLAN access verification page with the address of the tailnet answered, held, or refused through the Fetch domain of the Chrome DevTools Protocol, hence the test never reaches the tailnet.
 The window of the desktop is then resized to the one of the phone, and the scene of the phone must be drawn.
@@ -571,6 +631,7 @@ This page test is skipped while `site/_build/` is missing.
 In `web/test/site-catalog-page.test.ts`, the catalog tool is opened in the same way, from `site/_build/` when it holds the tool, and otherwise from a site that the test builds with `--sample`.
 The module of the catalog is tested in `web/test/periodic-orbit-catalog.test.ts`.
 In `web/test/periodic-orbit-catalog-page.test.ts`, the catalog tool is saved as HTML from a site built with `--sample`, over a release to which the bifurcations, the pieces, the ends, and the maps of the sample are added, and it is opened in Chrome at the size of a desktop and of a phone.
+There, it is also opened with `?preview=<branch>` as the tile of the landing page, for a branch of the release and for one that the release does not have.
 In `web/test/preview-page.test.ts`, the saved catalog tool is opened with `?preview`, also in an iframe of a page of the same origin.
 In the workflow `.github/workflows/pages.yml`, the site is built with `--fetch`, and the page tests of the landing page, the catalog tool, and the Single object tool are run on every pull request.
 At every push to `main`, the site is also deployed with GitHub Pages.

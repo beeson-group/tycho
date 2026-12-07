@@ -1,0 +1,475 @@
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { Chrome, findChrome } from './chrome-driver';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const chromePath = findChrome();
+
+const REDRAW_BUDGET_MS = 8;
+
+const PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { --bg: #05070a; --fg: #e9e6df; --dim: #8d8d88; --line: #1f242b; --control: 30px; }
+@media (pointer: coarse) { :root { --control: 42px; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-serif; }
+select, button { font: inherit; min-height: var(--control); }
+select { width: 100%; min-width: 0; }
+p { margin: 0; padding: 4px 14px; }
+#page { display: flex; }
+#viewer { flex: 1; min-width: 0; height: 600px; }
+#side { width: 420px; }
+#chart { height: 400px; }
+#chart header { padding: 8px 14px 4px; }
+@media (max-width: 760px) {
+  #page { flex-direction: column; }
+  #viewer { flex: none; height: 300px; }
+  #side { width: auto; }
+}
+</style>
+<script src="tycho.js"></script>
+</head>
+<body>
+<div id="page"><div id="viewer"></div><div id="side"><p id="above">Members</p><section id="chart"></section><p id="below">Continued</p></div></div>
+<script type="module">
+MODULE
+const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
+const PARAMETERS = [
+  { id: 'jacobi', name: 'C', title: 'Jacobi constant, C' },
+  { id: 'period', name: 'T', title: 'Period, T [TU]' },
+  { id: 'stability', name: 'log₁₀ stability', title: 'log₁₀ stability index' },
+  { id: 'x', name: 'x₀', title: 'Initial x, x₀ [DU]' },
+  { id: 'vy', name: 'ẏ₀', title: 'Initial y-velocity, ẏ₀ [DU/TU]' },
+  { id: 'mu', name: 'μ', title: 'Mass ratio, μ' },
+  { id: 'homotopy', name: 'ε', title: 'Homotopy parameter, ε' },
+];
+const column = (n, f) => Float64Array.from({ length: n }, (_, i) => f(i / 499));
+const family = (n) => ({
+  jacobi: column(n, (s) => 3.2 - 1.4 * s),
+  period: column(n, (s) => 2.7 + 4 * s * s),
+  stability: column(n, (s) => 3 * s ** 3),
+  x: column(n, (s) => 0.82 - 0.4 * s + 0.05 * Math.sin(9 * s)),
+  vy: column(n, (s) => 0.1 + 1.6 * s),
+  mu: column(n, () => 0.01215),
+  homotopy: column(n, (s) => s),
+});
+const given = (n, more = {}) => ({
+  parameters: PARAMETERS,
+  members: family(n),
+  color: { parameter: 'jacobi', colormap: COLORMAP, truncate: [0.1, 0.92] },
+  marks: [],
+  current: n - 1,
+  ...more,
+});
+const picked = [];
+const panel = new ParameterPanel(document.querySelector('#chart'), { x: 'jacobi', y: 'period', onpick: (i) => picked.push(i) });
+const frames = async () => {
+  for (let k = 0; k < 3; k++) await new Promise((r) => requestAnimationFrame(r));
+};
+const places = () =>
+  [...document.querySelectorAll('#page *')]
+    .filter((e) => !e.closest('.marks, option'))
+    .map((e) => {
+      const r = e.getBoundingClientRect();
+      return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+    });
+const moved = (before) => places().filter((place, k) => place !== before[k]);
+const set = async (control, value) => {
+  control.value = value;
+  control.dispatchEvent(new Event('change', { bubbles: true }));
+  await frames();
+};
+Object.assign(globalThis, { COLORMAP, PARAMETERS, ParameterPanel, family, given, picked, panel, frames, places, moved, set, bifurcations, scaleOf });
+</script>
+</body>
+</html>
+`;
+
+const DEVICES = [
+  { name: 'a desktop', width: 1280, height: 800, phone: false },
+  { name: 'a phone', width: 390, height: 844, phone: true },
+];
+
+const MARKS = `[{ type: 'doubling', at: 12.25 }, { type: 'quadrupling', at: 30 }, { type: 'hyperbolic', at: 47.5, into: ['Halo L1', 'Axial L1'] }]`;
+
+describe.skipIf(chromePath === null)('the parameter panel of the site, alone on a page', { timeout: 60_000 }, () => {
+  let chrome: Chrome;
+  let dir: string;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'tycho-site-parameter-panel-'));
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
+    writeFileSync(
+      join(dir, 'index.html'),
+      PAGE.replace('MODULE', () => readFileSync(join(root, 'site/catalog/parameter-panel.js'), 'utf8')),
+    );
+    chrome = await Chrome.launch(chromePath!);
+    await chrome.send('Page.enable');
+  }, 60_000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
+
+  for (const { name, width, height, phone } of DEVICES) {
+    describe(`on ${name}`, () => {
+      beforeAll(async () => {
+        await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: phone ? 3 : 1, mobile: phone });
+        await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+        await chrome.send('Page.navigate', { url: `file://${join(dir, 'index.html')}` });
+        await chrome.evaluate(`(async () => {
+          const t0 = Date.now();
+          while (!globalThis.panel) {
+            if (Date.now() - t0 > 20000) throw new Error('the page did not load');
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          await frames();
+        })()`);
+      });
+
+      async function press(x: number, y: number): Promise<void> {
+        if (phone) {
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+        }
+        await run('await frames();');
+      }
+
+      it('holds the place of its menus before the first members are given, and takes its height from its container', async () => {
+        const seen = await run<{
+          menus: { disabled: boolean; options: string[] }[];
+          home: boolean;
+          box: number[];
+          chart: number[];
+          wide: number;
+          labels: string[];
+        }>(`
+          const r = (e) => { const b = e.getBoundingClientRect(); return [b.width, b.height]; };
+          return {
+            menus: [panel.menus.x, panel.menus.y].map((m) => ({ disabled: m.disabled, options: [...m.options].map((o) => o.textContent) })),
+            home: panel.home.disabled,
+            box: r(panel.box),
+            chart: r(document.querySelector('#chart')),
+            wide: document.documentElement.scrollWidth - innerWidth,
+            labels: [...document.querySelectorAll('#chart label')].map((l) => l.textContent + ' for ' + document.getElementById(l.htmlFor).name),
+          };`);
+        expect(seen.menus).toEqual([
+          { disabled: true, options: ['–'] },
+          { disabled: true, options: ['–'] },
+        ]);
+        expect(seen.home).toBe(true);
+        expect(seen.labels).toEqual(['Abscissa for chart-x', 'Ordinate for chart-y']);
+        expect(seen.chart).toEqual([phone ? 390 : 420, 400]);
+        expect(seen.box[0]).toBe(seen.chart[0]);
+        expect(seen.box[1]).toBe(400 - 12 - (phone ? 42 : 30));
+        expect(seen.wide).toBe(0);
+      });
+
+      it('keeps every other part in place while the members grow, and while the axes, the colors, the marks, and the list of parameters change', async () => {
+        const seen = await run<{ moved: Record<string, string[]>; drawn: number[]; menus: string[][]; axes: string[]; home: boolean[] }>(`
+          const out = { moved: {}, drawn: [], menus: [], axes: [], home: [] };
+          panel.draw(given(1));
+          await frames();
+          const before = places();
+          for (const n of [2, 3, 7, 40, 180, 500]) {
+            panel.draw(given(n));
+            await frames();
+            out.drawn.push(panel.hits.members.length);
+            out.moved['members ' + n] = moved(before);
+          }
+          out.menus.push([...panel.menus.x.options].map((o) => o.textContent));
+          for (const [x, y] of [['stability', 'x'], ['mu', 'homotopy'], ['vy', 'jacobi']]) {
+            await set(panel.menus.x, x);
+            await set(panel.menus.y, y);
+            out.moved['axes ' + x + ' ' + y] = moved(before);
+          }
+          out.axes.push(panel.axes.x, panel.axes.y);
+          panel.draw(given(500, { color: { parameter: 'stability', colormap: ['#000000', '#ffffff'], truncate: [0, 1] } }));
+          await frames();
+          out.moved.colors = moved(before);
+          panel.draw(given(500, { color: undefined }));
+          await frames();
+          out.moved.uncolored = moved(before);
+          panel.draw(given(500, { marks: [{ type: 'tangent', at: 120.4 }, { type: 'tripling', at: 300 }, { type: 'krein', at: 410.5 }], current: 250 }));
+          await frames();
+          out.moved.marks = moved(before);
+          const box = panel.canvas.getBoundingClientRect();
+          panel.box.dispatchEvent(new WheelEvent('wheel', { deltaY: -300, clientX: box.left + 200, clientY: box.top + 150, bubbles: true, cancelable: true }));
+          await frames();
+          out.home.push(panel.home.disabled);
+          out.moved.zoomed = moved(before);
+          panel.home.click();
+          await frames();
+          out.home.push(panel.home.disabled);
+          out.moved.home = moved(before);
+          panel.draw(given(500, { parameters: PARAMETERS.slice(0, 5) }));
+          await frames();
+          out.menus.push([...panel.menus.y.options].map((o) => o.textContent));
+          out.axes.push(panel.axes.x, panel.axes.y, panel.menus.x.value, panel.menus.y.value);
+          out.moved.parameters = moved(before);
+          panel.draw(given(0, { parameters: [...PARAMETERS].reverse(), members: {} }));
+          await frames();
+          out.axes.push(panel.axes.x, panel.axes.y);
+          out.moved.empty = moved(before);
+          await set(panel.menus.x, 'jacobi');
+          await set(panel.menus.y, 'period');
+          return out;`);
+        expect(seen.drawn).toEqual([2, 3, 7, 40, 180, 500]);
+        expect(seen.moved).toEqual(Object.fromEntries(Object.keys(seen.moved).map((change) => [change, []])));
+        expect(Object.keys(seen.moved)).toHaveLength(16);
+        expect(seen.menus).toEqual([
+          ['C', 'T', 'log₁₀ stability', 'x₀', 'ẏ₀', 'μ', 'ε'],
+          ['C', 'T', 'log₁₀ stability', 'x₀', 'ẏ₀'],
+        ]);
+        expect(seen.axes).toEqual(['vy', 'jacobi', 'vy', 'jacobi', 'vy', 'jacobi', 'vy', 'jacobi']);
+        expect(seen.home).toEqual([false, true]);
+      });
+
+      it('takes the first two parameters for its axes when the page names none, and when a named one leaves the list', async () => {
+        const seen = await run<string[][]>(`
+          const section = document.createElement('section');
+          section.id = 'second';
+          section.style.height = '300px';
+          document.querySelector('#side').append(section);
+          const other = new ParameterPanel(section);
+          other.draw(given(20));
+          await frames();
+          const out = [[other.axes.x, other.axes.y, other.menus.x.name, other.menus.y.id]];
+          await set(other.menus.x, 'homotopy');
+          await set(other.menus.y, 'mu');
+          other.window.x = [0.2, 0.4];
+          other.window.y = [0.1, 0.3];
+          other.draw(given(20, { parameters: PARAMETERS.slice(0, 5) }));
+          await frames();
+          out.push([other.axes.x, other.axes.y, other.menus.x.value, other.menus.y.value]);
+          out.push([other.window.x, other.window.y].map(String));
+          section.remove();
+          return out;`);
+        expect(seen).toEqual([
+          ['jacobi', 'period', 'second-x', 'f-second-y'],
+          ['jacobi', 'period', 'jacobi', 'period'],
+          ['0,1', '0,1'],
+        ]);
+      });
+
+      it('draws each member once, colored by the parameter of the colors with the truncated colormap, and marks the current member', async () => {
+        const seen = await run<{ points: [number, number, string][]; rings: number[][]; hits: number[][]; ends: string[]; texts: string[] }>(`
+          const points = [];
+          const rings = [];
+          const texts = [];
+          const proto = CanvasRenderingContext2D.prototype;
+          const { fillRect, arc, fillText } = proto;
+          proto.fillRect = function (x, y, w, h) {
+            if (w === 3) points.push([x + 1.5, y + 1.5, this.fillStyle]);
+            return fillRect.call(this, x, y, w, h);
+          };
+          proto.arc = function (x, y, radius, ...rest) {
+            rings.push([x, y, radius]);
+            return arc.call(this, x, y, radius, ...rest);
+          };
+          proto.fillText = function (text, ...rest) {
+            texts.push(String(text));
+            return fillText.call(this, text, ...rest);
+          };
+          panel.draw(given(60, { current: 17 }));
+          Object.assign(proto, { fillRect, arc, fillText });
+          const probe = document.createElement('canvas').getContext('2d');
+          const css = (color) => ((probe.fillStyle = color), probe.fillStyle);
+          return {
+            points,
+            rings,
+            hits: Array.from(panel.hits.members, (i, k) => [i, panel.hits.px[k], panel.hits.py[k]]),
+            ends: [css(tycho.colormapCss(COLORMAP, 0.92)), css(tycho.colormapCss(COLORMAP, 0.1))],
+            texts,
+          };`);
+        expect(seen.points).toHaveLength(60);
+        expect(seen.hits.map(([i]) => i)).toEqual(Array.from({ length: 60 }, (_, i) => i));
+        seen.points.forEach(([x, y], k) => {
+          expect(x).toBeCloseTo(seen.hits[k]![1]!, 3);
+          expect(y).toBeCloseTo(seen.hits[k]![2]!, 3);
+        });
+        expect([seen.points[0]![2], seen.points[59]![2]]).toEqual(seen.ends);
+        expect(new Set(seen.points.map((p) => p[2])).size).toBeGreaterThan(20);
+        expect(seen.rings.map(([, , radius]) => radius)).toEqual([3, 8]);
+        for (const [x, y] of seen.rings) {
+          expect(x).toBeCloseTo(seen.hits[17]![1]!, 3);
+          expect(y).toBeCloseTo(seen.hits[17]![2]!, 3);
+        }
+        expect(seen.texts).toContain('Jacobi constant, C');
+        expect(seen.texts).toContain('Period, T [TU]');
+      });
+
+      it('reports a click as the nearest member, and an arrow key as the member beside the current one', async () => {
+        const spot = await run<{ x: number; y: number }>(`
+          picked.length = 0;
+          panel.draw(given(60, { current: 17 }));
+          await frames();
+          panel.canvas.scrollIntoView({ block: 'center' });
+          await frames();
+          const box = panel.canvas.getBoundingClientRect();
+          return { x: box.left + panel.hits.px[41] + 3, y: box.top + panel.hits.py[41] - 2 };`);
+        await press(spot.x, spot.y);
+        const seen = await run<number[]>(`
+          for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowUp']) panel.canvas.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+          return picked.splice(0);`);
+        expect(seen).toEqual([41, 18, 16, 18]);
+      });
+
+      it('draws a diamond, a hollow circle, and a cross at their fractional places among the members, and opens the tooltip of a mark from the mark', async () => {
+        const seen = await run<{ marks: { classes: string; tip: string; label: string; off: number; size: number }[]; spot: number[]; tip: boolean }>(`
+          panel.draw(given(60, { marks: [...${MARKS}, { type: 'unknown', at: 3 }] }));
+          await frames();
+          panel.canvas.scrollIntoView({ block: 'center' });
+          await frames();
+          const box = panel.canvas.getBoundingClientRect();
+          const { px, py } = panel.hits;
+          const nodes = [...document.querySelectorAll('#chart .mark')];
+          const marks = nodes.map((m, k) => {
+            const at = [12.25, 30, 47.5][k];
+            const [i, f] = [Math.floor(at), at - Math.floor(at)];
+            const r = m.getBoundingClientRect();
+            const [x, y] = [px[i] + f * (px[i + 1] - px[i]), py[i] + f * (py[i + 1] - py[i])];
+            return {
+              classes: m.className,
+              tip: m.dataset.tip,
+              label: m.getAttribute('aria-label'),
+              off: Math.hypot(r.left + r.width / 2 - box.left - x, r.top + r.height / 2 - box.top - y),
+              size: r.width,
+            };
+          });
+          const r = nodes[2].getBoundingClientRect();
+          return { marks, spot: [r.left + r.width / 2, r.top + r.height / 2], tip: document.querySelector('.tooltip')?.hidden ?? true };`);
+        expect(seen.marks.map((m) => m.classes)).toEqual(['mark', 'mark hollow', 'mark collision']);
+        expect(seen.marks.map((m) => m.tip)).toEqual([
+          'Period-doubling bifurcation: a family with twice this period starts here.',
+          'Period-quadrupling bifurcation: a family with four times this period starts here.',
+          'Collision of two hyperbolic pairs into Halo L1 and Axial L1, drawn dashed: two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side.',
+        ]);
+        expect(seen.marks.map((m) => m.label)).toEqual(seen.marks.map((m) => m.tip));
+        for (const mark of seen.marks) {
+          expect(mark.off).toBeLessThan(0.05);
+          expect(mark.size).toBe(phone ? 42 : 18);
+        }
+        expect(seen.tip).toBe(true);
+        const before = await run<string[]>(`return places();`);
+        if (phone) await press(seen.spot[0]!, seen.spot[1]!);
+        else await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.spot[0]!, y: seen.spot[1]! });
+        const shown = await run<{ hidden: boolean; text: string; role: string | null; inside: boolean; moved: string[] }>(`
+          await frames();
+          const t = document.querySelector('.tooltip');
+          const r = t.getBoundingClientRect();
+          return { hidden: t.hidden, text: t.textContent, role: t.getAttribute('role'), inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, moved: moved(${JSON.stringify(before)}) };`);
+        expect(shown).toEqual({ hidden: false, text: seen.marks[2]!.tip, role: 'tooltip', inside: true, moved: [] });
+        const redrawn = await run<boolean>(`
+          panel.draw(given(61, { marks: ${MARKS} }));
+          await frames();
+          return document.querySelector('.tooltip').hidden;`);
+        expect(redrawn).toBe(false);
+        const gone = await run<{ hidden: boolean; picked: number }>(`
+          panel.draw(given(62));
+          await frames();
+          return { hidden: document.querySelector('.tooltip').hidden, picked: picked.splice(0).length };`);
+        expect(gone).toEqual({ hidden: true, picked: 0 });
+      });
+
+      it('writes the title of the ordinate above the plot, so that no member and no ring of the current member is drawn over it', async () => {
+        const seen = await run<{ bottom: number; top: number; left: number; right: number; plot: number[] }>(`
+          let title;
+          const proto = CanvasRenderingContext2D.prototype;
+          const { fillText } = proto;
+          proto.fillText = function (text, x, y, ...rest) {
+            if (text === 'Period, T [TU]') {
+              const m = this.measureText(text);
+              const dy = this.textBaseline === 'top' ? 0 : -m.actualBoundingBoxAscent;
+              title = { top: y + dy, bottom: y + dy + m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, left: x, right: x + m.width };
+            }
+            return fillText.call(this, text, x, y, ...rest);
+          };
+          panel.draw(given(60));
+          proto.fillText = fillText;
+          const p = panel.plot;
+          return { ...title, plot: [p.left, p.top, p.right, p.bottom] };`);
+        expect(seen.bottom).toBeLessThanOrEqual(seen.plot[1]!);
+        expect(seen.top).toBeGreaterThanOrEqual(0);
+        expect(seen.left).toBeGreaterThanOrEqual(seen.plot[0]!);
+      });
+
+      it('places a parameter of one value at the middle of its axis, with its ticks spread along the axis', async () => {
+        const seen = await run<{ middle: number; spread: number[]; back: number[] }[]>(`
+          return [[3, 3], [0, 0], [2, 2 + 1e-15], [-7, -7]].map(([lo, hi]) => {
+            const scale = scaleOf(false, lo, hi);
+            const ends = [scale.from(0), scale.from(1)];
+            return {
+              middle: scale.to(lo),
+              spread: [scale.to(ends[0]), scale.to(ends[1])],
+              back: [0.1, 0.9].map((t) => scale.to(scale.from(t))),
+            };
+          });`);
+        for (const { middle, spread, back } of seen) {
+          expect(middle).toBeCloseTo(0.5, 6);
+          expect(spread[0]).toBeCloseTo(0, 6);
+          expect(spread[1]).toBeCloseTo(1, 6);
+          expect(back[0]).toBeCloseTo(0.1, 6);
+          expect(back[1]).toBeCloseTo(0.9, 6);
+        }
+      });
+
+      it('finds the marks of a family from its two stability indices with the rule that it exports', async () => {
+        const seen = await run<{ found: { at: number; type: string; outOfPlane: boolean }[]; marks: string[] }>(`
+          const s = Float64Array.from({ length: 80 }, (_, i) => i / 79);
+          const found = bifurcations({ inPlane: s.map((v) => 1.6 - 3.2 * v), outOfPlane: s.map((v) => 0.4 + 0.3 * v), jacobi: s.map((v) => 3 - v) });
+          panel.draw(given(80, { marks: found }));
+          await frames();
+          return { found, marks: [...document.querySelectorAll('#chart .mark')].map((m) => m.dataset.tip ?? '') };`);
+        expect(seen.found.map((b) => b.type)).toEqual(['tangent', 'quadrupling', 'tripling', 'doubling']);
+        expect(seen.found.every((b) => !b.outOfPlane)).toBe(true);
+        expect(seen.found[0]!.at).toBeCloseTo(0.1875 * 79, 2);
+        expect(seen.marks).toHaveLength(4);
+      });
+
+      it(`redraws 500 members with their marks in less than ${REDRAW_BUDGET_MS} ms`, async () => {
+        const cost = await run<{ draw: number; flushed: number; growing: number }>(`
+          const marks = [{ type: 'tangent', at: 120.4 }, { type: 'doubling', at: 200.2 }, { type: 'tripling', at: 300 }, { type: 'krein', at: 410.5 }];
+          const timed = (count, step) => {
+            const times = [];
+            for (let k = 0; k < count; k++) {
+              const t0 = performance.now();
+              step(k);
+              times.push(performance.now() - t0);
+            }
+            return times.sort((a, b) => a - b)[count >> 1];
+          };
+          const data = given(500, { marks, current: 250 });
+          const g = panel.canvas.getContext('2d');
+          const out = {};
+          out.draw = timed(200, (k) => panel.draw({ ...data, current: k }));
+          out.flushed = timed(100, (k) => {
+            panel.draw({ ...data, current: k });
+            g.getImageData(0, 0, 1, 1);
+          });
+          const grown = Array.from({ length: 100 }, (_, k) => given(401 + k, { marks }));
+          out.growing = timed(100, (k) => {
+            panel.draw(grown[k]);
+            g.getImageData(0, 0, 1, 1);
+          });
+          return out;`);
+        expect(cost.draw).toBeLessThan(REDRAW_BUDGET_MS);
+        expect(cost.flushed).toBeLessThan(REDRAW_BUDGET_MS);
+        expect(cost.growing).toBeLessThan(REDRAW_BUDGET_MS);
+      });
+    });
+  }
+});

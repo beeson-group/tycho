@@ -56,6 +56,7 @@ const integrate = (c) => ellipse(200, c);
 const dragged = ellipse(2000, 2)['orbit/positions'].data;
 const nearestMarker = (point) => point;
 const propagate = () => {};
+const corrected = (points) => ({ points });
 let sceneText, dataBytes;
 window.ready = (async () => {
   sceneText = await fetch('scene.tys').then((r) => r.text());
@@ -67,7 +68,7 @@ window.ready = (async () => {
 const JS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
 tycho-viewer { display: block; width: 640px; height: 480px; }
 </style><script src="tycho.js"></script></head><body>
-<tycho-viewer theme="dark"></tycho-viewer><span id="rate"></span><button id="next">Next</button>
+<tycho-viewer theme="dark"></tycho-viewer><span id="rate"></span><button id="next">Next</button><button id="undo">Undo</button><button id="correct">Correct</button>
 <script>${FIXTURE}</script>
 </body></html>`;
 
@@ -157,11 +158,17 @@ describe.skipIf(chromePath === null)('the JavaScript and HTML snippets of the do
   });
 
   it.each(jsSnippets.map((s, i) => [i, s.split('\n').find((l) => l.trim() !== '' && !l.startsWith('import')) ?? s] as const))(
-    'js snippet %i runs without an error: %s',
+    'js snippet %i runs, and the buttons of the page are then clicked on a board with a sketch, without an error: %s',
     async (i) => {
       await open('js.html');
       await chrome.evaluate('window.ready');
       await chrome.evaluate(asScript(jsSnippets[i]!));
+      await chrome.evaluate(`(async () => {
+        while (viewer.panelView('p1') === null) await new Promise((r) => requestAnimationFrame(r));
+        viewer.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0.5, 0.5, 0], { controlPoints: true });
+        for (const button of document.querySelectorAll('button')) button.click();
+        for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+      })()`);
       expect(await chrome.evaluate<boolean>(`document.querySelector('tycho-viewer').state !== null`)).toBe(true);
       expect(await chrome.evaluate<string[]>('pageErrors')).toEqual([]);
     },

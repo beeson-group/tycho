@@ -34,7 +34,15 @@ if (!target.startsWith(root + sep)) {
   process.exit(2);
 }
 
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png' };
+const types = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.css': 'text/css',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+};
 const server = createServer((req, res) => {
   const file = resolve(root, '.' + decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!file.startsWith(root + sep) || !existsSync(file) || statSync(file).isDirectory()) {

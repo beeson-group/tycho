@@ -216,20 +216,6 @@ input[type='checkbox'] {
   }
 }
 
-#tip {
-  position: fixed;
-  z-index: 10;
-  max-width: min(288px, calc(100vw - 16px));
-  margin: 0;
-  padding: 6px 9px;
-  border-radius: 4px;
-  background: var(--fg);
-  color: var(--bg);
-  font-size: 12px;
-  white-space: pre-line;
-  pointer-events: none;
-}
-
 #status {
   position: fixed;
   z-index: 9;
@@ -338,7 +324,6 @@ tycho-viewer {
 }
 
 button[name='settings'],
-button[name='home'],
 button[name='play'] {
   display: grid;
   place-items: center;
@@ -347,7 +332,6 @@ button[name='play'] {
 }
 
 button[name='settings'] .i,
-button[name='home'] .i,
 button[name='play'] .i {
   width: 16px;
   height: 16px;
@@ -445,7 +429,6 @@ button[name='send'] {
 }
 
 #filters header,
-#chart header,
 #table header,
 #about header {
   display: flex;
@@ -664,106 +647,12 @@ dd {
 
 #chart {
   grid-area: chart;
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
   border-top: 1px solid var(--line);
 }
 
 #chart header {
   padding: 8px 14px 4px;
-}
-
-#chart .field {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 6px;
-}
-
-#chart .name,
-button[name='home'] {
-  flex: none;
-}
-
-.chart-box {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-}
-
-.chart-box canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
-  cursor: crosshair;
-}
-
-.marks {
-  --mark: 18px;
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  isolation: isolate;
-  pointer-events: none;
-}
-
-.mark {
-  position: absolute;
-  width: var(--mark);
-  height: var(--mark);
-  min-height: 0;
-  margin: calc(var(--mark) / -2) 0 0 calc(var(--mark) / -2);
-  padding: 0;
-  border: 0;
-  background: none;
-  pointer-events: auto;
-  cursor: help;
-}
-
-.mark::before {
-  content: '';
-  position: absolute;
-  inset: calc(50% - 4px);
-  border: 1.5px solid var(--fg);
-  background: var(--bg);
-  transform: rotate(45deg);
-}
-
-.mark.hollow::before {
-  inset: calc(50% - 3.5px);
-  border-radius: 50%;
-  transform: none;
-}
-
-.mark.collision::before {
-  inset: calc(50% - 5px);
-  border: 0;
-  background:
-    linear-gradient(var(--fg), var(--fg)) center / 100% 1.5px no-repeat,
-    linear-gradient(var(--fg), var(--fg)) center / 1.5px 100% no-repeat;
-}
-
-.mark.hollow {
-  z-index: 1;
-}
-
-.mark.collision {
-  z-index: 2;
-}
-
-.mark.covered {
-  pointer-events: none;
-}
-
-@media (pointer: coarse) {
-  .marks {
-    --mark: var(--control);
-  }
 }
 
 #table {
@@ -1087,6 +976,28 @@ tbody td button {
     height: auto;
     min-height: 0;
   }
+}
+
+:root[data-preview]:not([data-preview='']) :is(#choose, #look) {
+  display: none;
+}
+
+:root[data-preview]:not([data-preview='']) :is(#first, #stage) {
+  display: block;
+  height: 100dvh;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
+:root[data-preview]:not([data-preview='']) tycho-viewer {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+:root[data-preview]:not([data-preview='']) tycho-viewer::part(colorbars) {
+  display: none;
 }
 
 #member [data-value='object'] dd {

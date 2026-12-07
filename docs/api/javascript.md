@@ -53,12 +53,13 @@ Without a bundler, load a fixed version from a CDN, since before version 1.0 a n
 | `data` | A URL of `data.tyd`, or a CSS selector of such a block |
 | `theme` | `dark` or `light`, a built-in palette in place of the theme of the scene |
 | `autoplay` | Plays once the scene is loaded and the element is visible |
-| `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. `replay` opens the viewer paused on the last frame of its timeline and keeps one replay button below the panels, which plays the timeline from its start. `views` keeps the views control above the panels. `camera` keeps the sun icon and the Reset view button of each panel, over the panel and without the rest of its header, and hides the Timeline view button, which does the same as Reset view. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
+| `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. `replay` opens the viewer paused on the last frame of its timeline and keeps one replay button below the panels, which plays the timeline from its start. `views` keeps the views control above the panels. `camera` keeps the sun icon and the Reset view button of each panel, over the panel and without the rest of its header, and hides the Timeline view button, which does the same as Reset view. In every other kiosk viewer, the Timeline view button is shown as the house icon alone and is named Reset view. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
 | `kiosk-phone` | Makes the viewer a kiosk on a phone, i.e. at most 720 px wide or a phone in landscape, and its value names the parts that stay, as the value of `kiosk` does. On a phone, it replaces `kiosk` and `minimal`, and elsewhere it has no effect. Whether the viewer is on a phone is decided once, when the element connects |
 | `minimal` | Hides the Add panel button, the camera switch, the icons of the panel headers but [the pencil](#the-pencil), the readouts, the View group, and Export. With `panels`, the Add panel button, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
 | `noexport` | Hides the Export video and Copy image buttons, and cancels an export started from Export video. `exportVideo`, `exportImage`, and `copyImage` still work |
 | `status` | A line of text, shown below the header of the first panel, and in place of `loading…` before a scene is shown, e.g. while the page fetches the arrays for `updateArrays` |
 | `board` | The id of a declared panel with a 2d camera, whose shown panels get [the pencil](#the-pencil), and ignored otherwise |
+| `pagescroll` | Meant for a viewer on a page that is scrolled. The wheel and the touches over a 3d or 2d panel are left to the page until this panel is pressed, i.e. clicked or tapped. The wheel, a pinch, and a drag of a finger then act on the pressed panel, around which a line is drawn. They are left to the page again after Escape, after a press outside the viewer, and after a scroll of the page. A drag with a mouse still turns or pans a panel at once, and presses it |
 
 A page written by pytycho embeds both files in the viewer instead.
 
@@ -88,7 +89,8 @@ Under `prefers-reduced-motion: reduce`, a press of a button of a views control s
 In a views control with view toggles, a hold of a button for 450 ms flips the toggle of its view, and a ring in the color of its body fills around the button while it is held.
 A press with Shift and a press of the secondary button of the mouse flip the toggle at once.
 The keys of a focused button of such a control are Space, which flips the toggle, and Enter, which shows the view.
-The clock runs only while the element is in the viewport and the page is visible.
+The clock of a viewer runs only while the element is in the viewport and the page is visible.
+The clock of a kiosk viewer keeps running while the element is out of the viewport or the page is hidden, and the viewer draws no frames then.
 The keys used by the viewer do not reach the page, so that a deck does not also navigate.
 
 ### Style
@@ -117,6 +119,7 @@ The viewer fires the events below, which bubble out of a shadow root.
 | `tycho-input` | an [InputDetail](javascript-reference.md#inputdetail) |
 | `tycho-sketch` | a [SketchDetail](javascript-reference.md#sketchdetail) |
 | `tycho-pull` | a [PullDetail](javascript-reference.md#pulldetail) |
+| `tycho-board` | a [BoardDetail](javascript-reference.md#boarddetail) |
 
 A deck advances the scene by one step per click with `next()`.
 
@@ -199,26 +202,73 @@ viewer.clearSketches('p1');
 for (const s of kept) viewer.addSketch('p1', s.controlPoints, { controlPoints: true, closed: s.closed });
 ```
 
+A page reads the curve of a sketch with `sampleSketch`, which gives points along it, and replaces its points with `setSketch`, which keeps its id.
+The [options of a board](javascript-reference.md#boardoptions) are given with its mode, and are kept until they are given again.
+Below, the board holds one sketch, which is left open.
+
+```js
+viewer.setBoardMode('p1', 'sketch', { single: true, closingRule: false });
+```
+
 ### The pencil
 
 With the attribute `board`, the person at the page draws without a script.
-Each panel that shows the declared panel of the attribute gets a pencil button before its house icon, which toggles the mode `'sketch'` of its board.
-The pencil is shown pressed whenever the board is in this mode, also when it was set with `setBoardMode`.
+Each panel that shows the declared panel of the attribute gets a pencil button before its house icon, which switches its board between the modes `'sketch'` and `'show'`.
+The [key `e`](../guide/html.md#keys) switches the board as the pencil does.
+The pencil is shown pressed whenever the board is in the mode `'sketch'`, also when it was set with `setBoardMode`.
 While the panel shows a 3d camera, the pencil is disabled, and a change of camera releases it.
-The pencil stays under `minimal`, and is hidden under `kiosk` and in a video.
+A page disables the pencil of a board in place with the option `pencil: false`, e.g. while its data cannot be sketched, and the key `e` then passes over the board.
+The viewer fires `tycho-board` for each change of mode that the page did not call for, so that a page can keep its own buttons in step with the pencil.
+Beside the pencil, a button Select is disabled until the board is in the mode `'sketch'`.
+While Select is pressed, a press acts as a press with Shift held, as described under [BoardMode](javascript-reference.md#boardmode), so that control points are selected on a touch screen without a keyboard.
+Select is released when the board leaves the mode `'sketch'`.
+The pencil and Select stay under `minimal`, and are hidden under `kiosk` and in a video.
 pytycho writes the attribute with the argument `board` of `write_html`.
+
+### The sketch history
+
+Each board keeps a [sketch history](javascript-reference.md#sketchhistory), i.e. the states of its sketches to which `undoSketch` goes back and from which `redoSketch` returns.
+The person at the page goes back with Ctrl+Z or Cmd+Z, and returns with Ctrl+Shift+Z, Cmd+Shift+Z, or Ctrl+Y, as listed under the [keys](../guide/html.md#keys).
+A page shows its own buttons with `tycho.icon('undo')` and `tycho.icon('redo')`, and disables each while `sketchHistory` gives 0 for it.
+
+```js
+const undo = document.querySelector('#undo');
+undo.addEventListener('click', () => viewer.undoSketch('p1'));
+viewer.addEventListener('tycho-sketch', () => (undo.disabled = viewer.sketchHistory('p1').undo === 0));
+```
+
+A stroke and a drag of a control point each keep a state.
+A change by a call of the page keeps a state only when the page calls `markSketchHistory` after it.
+Below, a button of the page replaces the points of a sketch with the result of its function `corrected`, and the page files the result under the name of the new state.
+After `undoSketch` or `redoSketch`, the page finds its result again under `sketchHistory('p1').at`.
+
+```js
+const results = new Map();
+document.querySelector('#correct').addEventListener('click', () => {
+  const [sketch] = viewer.sketches.p1;
+  const result = corrected(viewer.sampleSketch('p1', sketch.id));
+  viewer.setSketch('p1', sketch.id, result.points);
+  results.set(viewer.markSketchHistory('p1'), result);
+});
+```
+
+The history and the options of a board are kept across `load`, `loadArrays`, and `updateArrays` for as long as the board is kept.
+`reset()` empties the history and keeps the options.
+Neither is stored over a reload.
 
 ### Sketches over a reload
 
-The sketches of every board with a pencil, and the pressed pencils, are stored in local storage with the state.
+The sketches of every board with a pencil, and whether its mode is `'off'`, `'show'`, or `'sketch'`, are stored in local storage with the state.
+A board in the mode `'pull'` is stored as one in the mode `'off'`.
 After a reload, the sketches are added again under new ids once the scene is shown, each with a `tycho-sketch` event of change `'add'`, `error` 0, and, when closed, `join` `{how: 'forced', gap: 0, radius: 0}`.
 A page that listens from its start thus gets them as it gets drawn ones.
+A stored mode other than `'off'` is set before the sketches are added, with the event `tycho-board`.
 A page that adds its own sketches at its start calls `clearSketches` first, or they pile up at every reload.
 A panel gets its stored sketches back only while it shows the same declared panel and plane.
 
 Boards switched on with `setBoardMode` elsewhere are left to the page, which sets the mode and adds the sketches again after a reload.
 Nothing is stored without the attribute `board`, under `kiosk`, or for a scene shown with `loadArrays`.
-`reset()` and the Reset scene button clear every board, release every pencil, and discard the stored boards.
+`reset()` and the Reset scene button clear every board, return every board with a pencil from the modes `'sketch'` and `'show'` to `'off'`, and discard the stored boards.
 A stored board that cannot be read is left out, and blocked local storage is ignored.
 
 ## Video export

@@ -53,7 +53,12 @@ The chosen camera is kept in the state of the page.
 A scene leaves the switch out of a panel with `camera_switch=False`, e.g. for data in two dimensions.
 
 With `write_html(path, board="plane")`, every panel that shows the declared panel `plane`, which must have a 2d camera, gets a pencil icon.
-While the pencil is pressed, a drag draws a sketch, i.e. a smooth curve fitted to the path of the pointer.
+While the pencil is pressed, a drag draws a sketch, i.e. a smooth curve fitted to the path of the pointer, and a drag of a control point bends it.
+Shift and a click, or a click while the Select button beside the pencil is pressed, adds a control point to the selection or removes it.
+A drag with Shift from empty space selects the control points inside its rectangle, and a double click or a double tap on a curve selects all of its control points.
+A drag of a selected point moves every selected point, and a click on empty space empties the selection.
+Two or more selected points are drawn in a selection box, which moves them with a drag inside it, scales them with a drag of a corner, and rotates them with a drag just outside a corner.
+With the pencil released, the sketches stay shown without their control points, and a drag moves the view.
 Scripts read the sketches as described under [The board](../api/javascript.md#the-board).
 
 ### Moving panels and views
@@ -101,12 +106,18 @@ Text fields and selects keep every key.
 | Home or `0` | Goes to frame index 0 |
 | `1` to `9` | Goes to as many tenths of the loop |
 | `f` | Resets the view of every panel |
+| `e` | Presses and releases the pencil of a panel |
+| Ctrl+Z or Cmd+Z | Goes back one state in the sketch history of a panel |
+| Ctrl+Shift+Z, Cmd+Shift+Z, or Ctrl+Y | Returns to the state that the last Ctrl+Z left |
 | Up and down arrows | Moves the first slider over a shared input by one stop, or ten with Shift |
 | `x`, `y`, `z` | Shows a 3d panel from the positive side of the axis, or the negative side with Shift |
 | `.` and `,` | Turns a 3d panel about the up axis by 15 degrees, or 90 with Shift |
 | Escape | Closes an open menu or the export options |
 
 The keys `x`, `y`, `z`, `.`, and `,` act on the 3d panel under the pointer, or on every 3d panel when the pointer is over none.
+The key `e` acts on the panel under the pointer when this panel has a pencil, and otherwise on the first panel with a pencil.
+The keys of the sketch history act on the panel with a pressed pencil on which the last press of the pointer was made, and otherwise on the first panel with a pressed pencil.
+Without such a panel, they are left to the page.
 After `f`, a panel whose camera has keyframes follows them again, a parameter panel shows every member, and any other panel is fitted to what it draws.
 The keys that play, step, and seek require a playback control, except on a kiosk page.
 
@@ -130,6 +141,7 @@ The words are listed under `kiosk` in the [JavaScript API](../api/javascript.md)
 To put a scene on a slide without an iframe, paste the output of {func}`pytycho.build_embed` into the deck, and load {func}`pytycho.html.runtime_js` once per deck.
 Each keyword of the call is an attribute of the viewer, e.g. `theme="dark"`.
 To put the viewer in a page of your own, use the npm package ([JavaScript API](../api/javascript.md)).
+On a page that is scrolled, give the viewer the attribute `pagescroll`, with which the wheel and the touches are left to the page until a panel is pressed.
 
 ## The video export
 

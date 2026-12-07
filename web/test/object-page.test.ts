@@ -178,6 +178,14 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     expect(at.errors).toEqual([]);
   }, 60_000);
 
+  it('says that an address with a malformed percent escape is not found, without an uncaught error', async () => {
+    await open('');
+    const at = await go('#%E0%A4%A');
+    expect(at.viewer).toBe(false);
+    expect(at.status).toContain('%E0%A4%A');
+    expect(at.errors).toEqual([]);
+  }, 60_000);
+
   it('draws an orbit of a #tyo= link, finds it in the catalog, and follows a change of the fragment without a reload', async () => {
     await open('');
     await chrome.evaluate('window.__kept = true');

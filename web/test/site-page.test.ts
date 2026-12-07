@@ -148,13 +148,8 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
       })()`;
       const scrolled = async (at: { x: number; y: number; down: boolean }) => {
         const before = await chrome.evaluate<{ scroll: number; pressed: boolean[] }>(still);
-        await chrome.send('Input.synthesizeScrollGesture', {
-          x: at.x,
-          y: at.y,
-          yDistance: at.down ? -100 : 100,
-          gestureSourceType: phone ? 'touch' : 'mouse',
-          speed: 1200,
-        });
+        if (phone) await chrome.touchDrag(at.x, at.y, at.down ? -100 : 100);
+        else await chrome.send('Input.synthesizeScrollGesture', { x: at.x, y: at.y, yDistance: at.down ? -100 : 100, gestureSourceType: 'mouse', speed: 1200 });
         const after = await chrome.evaluate<{ scroll: number; pressed: boolean[] }>(still);
         return { by: Math.abs(after.scroll - before.scroll), pressed: after.pressed };
       };
@@ -174,7 +169,7 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
           const r = ${panels}[${k}].querySelector('.pbody').getBoundingClientRect();
           return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), down: scrollY + 100 <= document.documentElement.scrollHeight - innerHeight };
         })()`);
-        if (phone) await chrome.send('Input.synthesizeTapGesture', { x: again.x, y: again.y, gestureSourceType: 'touch' });
+        if (phone) await chrome.touchTap(again.x, again.y);
         else
           for (const type of ['mousePressed', 'mouseReleased'])
             await chrome.send('Input.dispatchMouseEvent', {

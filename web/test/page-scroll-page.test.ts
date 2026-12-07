@@ -114,9 +114,11 @@ describe.skipIf(chromePath === null)('a viewer with the attribute pagescroll on 
       `(() => { const r = body(${JSON.stringify(id)}, ${JSON.stringify(pid)}).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
     );
   const scrollBy = (s: (typeof SIZES)[number], at: { x: number; y: number }) =>
-    chrome.send('Input.synthesizeScrollGesture', { ...at, yDistance: -120, gestureSourceType: s.phone ? 'touch' : 'mouse', speed: 1200 });
+    s.phone
+      ? chrome.touchDrag(at.x, at.y, -120)
+      : chrome.send('Input.synthesizeScrollGesture', { ...at, yDistance: -120, gestureSourceType: 'mouse', speed: 1200 });
   const press = async (s: (typeof SIZES)[number], at: { x: number; y: number }) => {
-    if (s.phone) await chrome.send('Input.synthesizeTapGesture', { ...at, gestureSourceType: 'touch' });
+    if (s.phone) await chrome.touchTap(at.x, at.y);
     else
       for (const type of ['mousePressed', 'mouseReleased'])
         await chrome.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });

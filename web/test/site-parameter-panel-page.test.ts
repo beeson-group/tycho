@@ -385,6 +385,28 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         expect(gone).toEqual({ hidden: true, picked: 0 });
       });
 
+      it('writes the title of the ordinate above the plot, so that no member and no ring of the current member is drawn over it', async () => {
+        const seen = await run<{ bottom: number; top: number; left: number; right: number; plot: number[] }>(`
+          let title;
+          const proto = CanvasRenderingContext2D.prototype;
+          const { fillText } = proto;
+          proto.fillText = function (text, x, y, ...rest) {
+            if (text === 'Period, T [TU]') {
+              const m = this.measureText(text);
+              const dy = this.textBaseline === 'top' ? 0 : -m.actualBoundingBoxAscent;
+              title = { top: y + dy, bottom: y + dy + m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, left: x, right: x + m.width };
+            }
+            return fillText.call(this, text, x, y, ...rest);
+          };
+          panel.draw(given(60));
+          proto.fillText = fillText;
+          const p = panel.plot;
+          return { ...title, plot: [p.left, p.top, p.right, p.bottom] };`);
+        expect(seen.bottom).toBeLessThanOrEqual(seen.plot[1]!);
+        expect(seen.top).toBeGreaterThanOrEqual(0);
+        expect(seen.left).toBeGreaterThanOrEqual(seen.plot[0]!);
+      });
+
       it('places a parameter of one value at the middle of its axis, with its ticks spread along the axis', async () => {
         const seen = await run<{ middle: number; spread: number[]; back: number[] }[]>(`
           return [[3, 3], [0, 0], [2, 2 + 1e-15], [-7, -7]].map(([lo, hi]) => {

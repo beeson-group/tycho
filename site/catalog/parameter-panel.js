@@ -605,7 +605,7 @@ export class ParameterPanel {
     this.home.disabled = [...shownPart.x, ...shownPart.y].join() === '0,1,0,1';
     Object.assign(plot, {
       left: 64,
-      top: 12,
+      top: 28,
       right: box.width - 16,
       bottom: box.height - 40,
     });
@@ -648,7 +648,7 @@ export class ParameterPanel {
     g.fillStyle = ink;
     g.fillText(ax.title, (plot.left + plot.right) / 2, plot.bottom + 22);
     g.textAlign = 'left';
-    g.fillText(ay.title, plot.left + 6, plot.top + 2);
+    g.fillText(ay.title, plot.left, plot.top - 20);
 
     g.save();
     g.beginPath();

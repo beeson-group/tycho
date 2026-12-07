@@ -1114,7 +1114,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const { px, py, members } = ui.hits;
             const p = ui.plot;
             const [a, b] = look().spot;
-            const k = members.findIndex((m, k) => m !== slot.member && Math.hypot(px[k] - a, py[k] - b) > 60 && px[k] > p.left + 40 && px[k] < p.right - 40 && py[k] > p.top + 40 && py[k] < p.bottom - 40);
+            const k = members.findIndex((m, k) => m !== slot.member && Math.hypot(px[k] - a, py[k] - b) > 60 && px[k] > p.left + 30 && px[k] < p.right - 30 && py[k] > p.top + 30 && py[k] < p.bottom - 30);
             const box = ui.chart.getBoundingClientRect();
             const caught = [['contextmenu', 2], ['mousedown', 1], ['mousedown', 0]].map(([type, button]) => {
               const event = new MouseEvent(type, { button, bubbles: true, cancelable: true });

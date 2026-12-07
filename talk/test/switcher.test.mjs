@@ -313,3 +313,25 @@ test('a flip with the key d in the show of Presenter View is followed by the edi
   await byteExact(page);
   assert.deepEqual(page.errors, []);
 });
+
+const switchBox = `(() => {
+  const b = document.querySelector('.theme-switch').getBoundingClientRect();
+  return { width: Math.round(b.width * 10) / 10, height: Math.round(b.height * 10) / 10 };
+})()`;
+
+test('the mode button is at least 24 px wide and high on a phone, in both modes, and keeps its size of 28 px of the slide on a desktop', { timeout: 120000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  for (const theme of ['dark', 'light']) {
+    const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
+    await phone.goto(deckUrl('index.html', `theme=${theme}`));
+    await phone.waitFor(deckSettled);
+    const box = await phone.evaluate(switchBox);
+    assert.ok(box.width >= 24 && box.height >= 24, `${theme}, 390x844: ${JSON.stringify(box)}`);
+    const desktop = await browser.newPage({ width: 1280, height: 800 });
+    await desktop.goto(deckUrl('index.html', `theme=${theme}`));
+    await desktop.waitFor(deckSettled);
+    const scale = await desktop.evaluate(`parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--slide-scale')) || parseFloat(getComputedStyle(document.querySelector('.theme-switch')).getPropertyValue('--slide-scale'))`);
+    assert.deepEqual(await desktop.evaluate(switchBox), { width: Math.round(28 * scale * 10) / 10, height: Math.round(28 * scale * 10) / 10 }, `${theme}, 1280x800`);
+  }
+});

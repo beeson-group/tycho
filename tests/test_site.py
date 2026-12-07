@@ -10,7 +10,7 @@ import shutil
 import urllib.error
 import zlib
 from email.message import Message
-from html import escape
+from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -233,8 +233,8 @@ def header_of(page: Path) -> str:
     return header
 
 
-def entries(header: str) -> list[tuple[str, str, bool]]:
-    tools = re.search(r'<nav class="site-tools".*?</nav>', header, re.DOTALL)
+def entries(header: str, nav: str = "site-tools") -> list[tuple[str, str, bool]]:
+    tools = re.search(rf'<nav class="{nav}".*?</nav>', header, re.DOTALL)
     assert tools
     return [(href, name, "site-locked" in li) for li, href, name in re.findall(r'(<li[^>]*>)<a href="([^"]+)"[^>]*>([^<]+)</a>', tools[0])]
 
@@ -246,6 +246,7 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
         "index.html": "",
         "catalog/index.html": "../",
         "o/index.html": "../",
+        "maps/index.html": "../",
         "solar-system/index.html": "../",
         "access/index.html": "../",
     }
@@ -257,8 +258,11 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
             (f"{root}access/?for=propagator", "Propagator", True),
             (f"{root}access/?for=corrector", "Corrector", True),
             (f"{root}access/?for=optimizer", "Optimizer", True),
-            (f"{root}o/", "Object", False),
         ]
+        assert entries(header, "site-more") == [(f"{root}maps/", "Surface maps", False), (f"{root}o/", "Single object", False)]
+        assert ('class="site-more-button" aria-expanded="false" aria-controls="site-more-list" data-current>' in header) == (
+            page in ("o/index.html", "maps/index.html")
+        )
         assert header.count('data-tip="For holders of a DyLAN license."') == 3
         assert re.findall(r'<nav class="site-elsewhere".*?href="([^"]+)">Docs<.*?href="([^"]+)">GitHub<', header, re.DOTALL) == [
             ("https://pytycho.readthedocs.io/", "https://github.com/beeson-group/tycho")
@@ -270,20 +274,25 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
             "Transfer optimizer",
         ]
         assert re.findall(r'data-send="Transfer optimizer" data-roles="([^"]+)"', header) == ["departure arrival"]
-        assert re.search(r'<div class="site-links"[^>]*>.*<div class="site-page">.*</div>\n<nav class="site-elsewhere"', header, re.DOTALL)
+        assert re.search(
+            r'<div class="site-links"[^>]*>.*<div class="site-page">.*</div>\n<nav class="site-more".*</nav>\n<nav class="site-elsewhere"',
+            header,
+            re.DOTALL,
+        )
         text = (out / page).read_text(encoding="utf-8")
         assert '<meta name="tycho-site" content="https://tycho.observer/">' in text
         assert f'<link rel="stylesheet" href="{root}header.css">' in text
         assert f'<script src="{root}header.js" defer></script>' in text
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "catalog" / "index.html")) == ["../catalog/"]
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "o" / "index.html")) == ["../o/"]
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "maps" / "index.html")) == ["../maps/"]
     assert '<a class="site-mark" href="./" aria-current="page">' in header_of(out / "index.html")
     assert 'class="single" href="periodic-orbit-catalog.html" download' in header_of(out / "catalog" / "index.html")
     assert not (out / "brand" / "logo.png").exists()
 
 
 def test_the_header_is_written_once_in_the_builder_and_not_in_a_page():
-    for page in ("index.html", "catalog/index.html", "o/index.html"):
+    for page in ("index.html", "catalog/index.html", "o/index.html", "maps/index.html"):
         source = (ROOT / "site" / page).read_text(encoding="utf-8")
         assert re.findall(r"<header[^>]*>", source) == ['<header class="site">']
         assert "site-tools" not in source
@@ -313,8 +322,9 @@ def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(s
     for page, root in pages.items():
         header = header_of(out / page)
         assert [href for href, _name, locked in entries(header) if not locked] == [
-            f"{root}{f}/" for f in ("solar-system", "catalog", "propagator", "corrector", "optimizer", "o")
+            f"{root}{f}/" for f in ("solar-system", "catalog", "propagator", "corrector", "optimizer")
         ]
+        assert [href for href, _name, _locked in entries(header, "site-more")] == [f"{root}maps/", f"{root}o/"]
         assert "For holders of a DyLAN license." not in header
         assert "site-lock" not in header
         assert re.findall(r'<li data-send="([^"]+)"(?: data-roles="[^"]+")?><a', header) == [
@@ -349,8 +359,8 @@ def test_a_tool_saved_as_html_shows_the_header_of_the_public_build_without_the_l
         ("../access/?for=propagator", "Propagator", True),
         ("../access/?for=corrector", "Corrector", True),
         ("../access/?for=optimizer", "Optimizer", True),
-        ("../o/", "Object", False),
     ]
+    assert entries(header, "site-more") == [("../maps/", "Surface maps", False), ("../o/", "Single object", False)]
     assert "<img" not in header
     assert "brand/logo.png" not in saved.read_text(encoding="utf-8")
     assert 'class="single" href="periodic-orbit-catalog.html" download' in header
@@ -399,7 +409,7 @@ def test_a_tool_of_another_folder_is_saved_as_html_with_the_files_and_the_part_o
     assert "function branchName(" in saved
     assert "from '../catalog/catalog.js'" not in saved
     assert [(href, locked) for href, _name, locked in entries(header_of(out / "corrector" / "differential-corrector.html"))] == [
-        (f"../{f}/", False) for f in ("solar-system", "catalog", "propagator", "corrector", "optimizer", "o")
+        (f"../{f}/", False) for f in ("solar-system", "catalog", "propagator", "corrector", "optimizer")
     ]
     assert not (out / "corrector" / "saved.json").exists()
     assert re.search(r"Save as HTML<span data-bytes>, \d+\.\d MB</span>", (out / "corrector" / "index.html").read_text(encoding="utf-8"))
@@ -421,7 +431,8 @@ def test_a_tool_is_shown_only_when_its_folder_is_built_and_a_dylan_licensed_tool
         ("corrector", ' data-video="tiles/corrector.mp4"'),
         ("optimizer", ' data-video="tiles/optimizer.mp4"'),
     ]
-    assert [name for _href, name, _locked in entries(header_of(out / "index.html"))] == ["Propagator", "Corrector", "Optimizer", "Object"]
+    assert [name for _href, name, _locked in entries(header_of(out / "index.html"))] == ["Propagator", "Corrector", "Optimizer"]
+    assert [name for _href, name, _locked in entries(header_of(out / "index.html"), "site-more")] == ["Surface maps", "Single object"]
     assert landing.count('class="tile locked"') == 3
 
 
@@ -450,21 +461,24 @@ def test_the_dylan_access_verification_page_shows_a_recording_of_each_dylan_lice
 
 
 def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(site):
-    assert [(t.folder, t.short, t.name, t.licensed, t.takes_object) for t in site.TOOLS] == [
-        ("solar-system", "Solar system", "Solar system ephemeris", False, False),
-        ("catalog", "Catalog", "Periodic orbit catalog", False, False),
-        ("propagator", "Propagator", "Astrodynamics propagator", True, True),
-        ("corrector", "Corrector", "Differential corrector", True, True),
-        ("optimizer", "Optimizer", "Transfer optimizer", True, True),
-        ("o", "Object", "Single object", False, False),
+    assert [(t.folder, t.short, t.name, t.licensed, t.takes_object, t.more) for t in site.TOOLS] == [
+        ("solar-system", "Solar system", "Solar system ephemeris", False, False, False),
+        ("catalog", "Catalog", "Periodic orbit catalog", False, False, False),
+        ("propagator", "Propagator", "Astrodynamics propagator", True, True, False),
+        ("corrector", "Corrector", "Differential corrector", True, True, False),
+        ("optimizer", "Optimizer", "Transfer optimizer", True, True, False),
+        ("maps", "Surface maps", "Surface maps", False, False, True),
+        ("o", "Single object", "Single object", False, False, True),
     ]
     assert [t.line for t in site.TOOLS if t.folder != "catalog"] == [
         "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
         "5 models, 5 integrators",
         "4 models, 1 periodic orbit",
         "2 models, 1 impulsive transfer",
+        "Every map that pytycho draws on a body",
         "1 object, from a link or a .tyo file",
     ]
+    assert not [t.folder for t in site.TOOLS if t.more and (t.preview or t.licensed)]
 
 
 @needs_the_brand_files
@@ -771,3 +785,99 @@ def test_the_build_fetches_nothing_without_the_flag(site, tmp_path, monkeypatch)
     without_hero(site, monkeypatch)
     site.main(["--out", str(tmp_path / "out")])
     assert asked == []
+
+
+def cards(page: Path) -> list[dict[str, str]]:
+    found = re.findall(
+        r'<li class="map" id="([\w-]+)">\n<h2>([^<]+)</h2>\n<p class="facticity"><span class="kind" data-kind="(\w+)">([^<]+)</span>'
+        r'<button type="button" class="site-info" data-tip="([^"]+)"[^>]*>.*?</button></p>\n'
+        r'<a class="picture[^"]*" href="([^"]+)"><img src="([^"]+)" width="(\d+)" height="(\d+)"[^>]*></a>\n<dl class="facts">\n'
+        r"<div><dt>Resolution</dt><dd>([^<]+)</dd></div>\n"
+        r'<div><dt>Source</dt><dd><a href="([^"]+)">([^<]+)</a></dd></div>\n'
+        r"<div><dt>Captured</dt><dd>([^<]+)</dd></div>\n"
+        r"<div><dt>Credit</dt><dd>([^<]+)</dd></div>",
+        page.read_text(encoding="utf-8"),
+    )
+    keys = (
+        "map",
+        "title",
+        "kind",
+        "label",
+        "note",
+        "href",
+        "src",
+        "width",
+        "height",
+        "resolution",
+        "website",
+        "source",
+        "captured",
+        "credit",
+    )
+    return [dict(zip(keys, map(unescape, card), strict=True)) for card in found]
+
+
+def test_the_maps_page_shows_every_shipped_map_from_its_own_bytes_with_its_size_source_capture_and_kind(built, site):
+    out, _skipped = built
+    shipped = ROOT / "src" / "pytycho" / "_maps"
+    shown = cards(out / "maps" / "index.html")
+    assert sorted(card["map"] for card in shown) == sorted(path.stem for path in shipped.glob("*.webp"))
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    for card in shown:
+        assert card["href"] == card["src"] == f"{card['map']}.webp"
+        data = (out / "maps" / card["src"]).read_bytes()
+        assert data == (shipped / card["src"]).read_bytes()
+        width, height = site.webp_size(data)
+        assert (card["width"], card["height"]) == (str(width), str(height))
+        assert card["resolution"].startswith(f"{width:,} \N{MULTIPLICATION SIGN} {height:,} px, ")
+        assert re.fullmatch(r"[\d,]+(\.\d+)? km/px", card["resolution"].split("px, ")[1])
+        assert card["website"].startswith("https://")
+        assert card["label"] in site.KINDS
+        assert site.KINDS[card["label"]] == card["kind"]
+        assert f"| `{card['map']}.webp` |" in notices
+        assert notices.count(f" | {unescape(card['credit'])} |") >= 1
+        assert card["captured"]
+    assert "25 maps of 24 bodies" in (out / "maps" / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_size_of_a_webp_file_is_read_from_its_header_for_each_kind_of_webp():
+    site = load_site()
+    assert site.webp_size((ROOT / "src" / "pytycho" / "_maps" / "mars.webp").read_bytes()) == (8192, 4096)
+    assert site.webp_size((ROOT / "src" / "pytycho" / "_maps" / "saturn-rings.webp").read_bytes()) == (1024, 4)
+    extended = b"RIFF\0\0\0\0WEBPVP8X" + bytes(8) + (639).to_bytes(3, "little") + (479).to_bytes(3, "little")
+    assert site.webp_size(extended) == (640, 480)
+    with pytest.raises(SystemExit, match="not a WebP file"):
+        site.webp_size(b"RIFF\0\0\0\0AVIFVP8X" + bytes(14))
+    with pytest.raises(SystemExit, match="known kind"):
+        site.webp_size(b"RIFF\0\0\0\0WEBPVP8 " + bytes(18))
+
+
+def test_a_scale_is_written_with_two_significant_digits():
+    site = load_site()
+    assert [site.significant(value) for value in (2134.3, 9.96, 7.46, 0.0342)] == ["2,100", "10", "7.5", "0.034"]
+
+
+def test_the_maps_step_refuses_a_list_that_misses_a_shipped_map_a_fact_a_known_kind_or_a_notices_row(site, tmp_path, monkeypatch):
+    listed = json.loads((ROOT / "site" / "maps" / "maps.json").read_text(encoding="utf-8"))
+    out = tmp_path / "out"
+    shutil.copytree(ROOT / "site" / "maps", out / "maps")
+    (out / "maps" / "maps.json").write_text(json.dumps(listed[1:]), encoding="utf-8")
+    monkeypatch.setattr(site, "SITE", out)
+    with pytest.raises(SystemExit, match="pytycho ships"):
+        site.maps(out)
+    (out / "maps" / "maps.json").write_text(json.dumps([{**listed[0], "kind": "Photoshopped"}, *listed[1:]]), encoding="utf-8")
+    with pytest.raises(SystemExit, match="Photoshopped"):
+        site.maps(out)
+    (out / "maps" / "maps.json").write_text(
+        json.dumps([{key: value for key, value in listed[0].items() if key != "note"}, *listed[1:]]), encoding="utf-8"
+    )
+    with pytest.raises(SystemExit, match=f"lacks one of .* the entries of \\['{listed[0]['map']}'\\]"):
+        site.maps(out)
+    (out / "maps" / "maps.json").write_text(json.dumps(listed), encoding="utf-8")
+    notices = tmp_path / "NOTICES.md"
+    notices.write_text(
+        "\n".join(line for line in site.NOTICES.read_text(encoding="utf-8").splitlines() if "`sun.webp`" not in line), encoding="utf-8"
+    )
+    monkeypatch.setattr(site, "NOTICES", notices)
+    with pytest.raises(SystemExit, match=r"no row for the maps \['sun'\]"):
+        site.maps(out)

@@ -1,0 +1,228 @@
+[
+  {
+    "map": "sun",
+    "body": "Sun",
+    "source": "SDO/HMI continuum",
+    "website": "https://sdo.gsfc.nasa.gov/data/",
+    "captured": "1, 10, and 19 May 2024",
+    "kind": "Tinted",
+    "note": "Three days of SDO images in one map. The images are gray, and the orange is a tint. The parts beyond about 75° from the equator are filled."
+  },
+  {
+    "map": "mercury",
+    "body": "Mercury",
+    "source": "MESSENGER PIA16298",
+    "website": "https://science.nasa.gov/photojournal/a-world-view/",
+    "captured": "2011–2012",
+    "kind": "Tinted",
+    "note": "A gray mosaic of MESSENGER images that cover more than 99.9 percent of Mercury, tinted. Small parts near the poles are filled."
+  },
+  {
+    "map": "venus",
+    "body": "Venus",
+    "source": "Magellan PIA00255 and PIA00256",
+    "website": "https://science.nasa.gov/photojournal/venus-simple-cylindrical-map-of-surface-eastern-half/",
+    "captured": "1990–1991",
+    "kind": "Simulated",
+    "note": "Radar, not a photograph, since clouds hide the surface. The colors imitate the photographs of the Venera 13 and 14 landers. The gaps and the poles are filled."
+  },
+  {
+    "map": "earth",
+    "body": "Earth",
+    "source": "Blue Marble Next Generation",
+    "website": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-topography-bathymetry/",
+    "captured": "Jul 2004",
+    "kind": "Real color",
+    "note": "A composite of a month of MODIS images without clouds. The oceans are shaded by their depth, not imaged."
+  },
+  {
+    "map": "moon",
+    "body": "Moon",
+    "source": "CGI Moon Kit",
+    "website": "https://svs.gsfc.nasa.gov/4720",
+    "captured": "2010–2013",
+    "kind": "Real color",
+    "note": "LRO color images within 70° of the equator, balanced to the eye and lit evenly. The poles come from a gray map of laser albedo."
+  },
+  {
+    "map": "mars",
+    "body": "Mars",
+    "source": "Viking MDIM 2.1 color mosaic",
+    "website": "https://astrogeology.usgs.gov/search/map/mars_viking_colorized_global_mosaic_232m",
+    "captured": "1976–1980",
+    "kind": "Enhanced color",
+    "note": "Viking images. The colors come from red and violet filters and a computed green, laid over a sharper gray mosaic."
+  },
+  {
+    "map": "phobos",
+    "body": "Phobos",
+    "source": "NASA 3D Resources",
+    "website": "https://science.nasa.gov/3d-resources/mars-phobos/",
+    "captured": null,
+    "kind": "Artistic",
+    "note": "A relief map airbrushed by hand at the USGS from Viking images, and tinted. The features are real, and the shading is the artist's."
+  },
+  {
+    "map": "deimos",
+    "body": "Deimos",
+    "source": "JPL Solar System Simulator",
+    "website": "https://maps.jpl.nasa.gov/tmaps/mars.html",
+    "captured": null,
+    "kind": "Artistic",
+    "note": "A relief map airbrushed by hand at the USGS from Viking images, and tinted. Much of one hemisphere is painted shading, not imaged detail."
+  },
+  {
+    "map": "ceres",
+    "body": "Ceres",
+    "source": "Dawn FC mosaic",
+    "website": "https://astrogeology.usgs.gov/search/map/ceres_dawn_fc_global_mosaic_400m",
+    "captured": "Jun 2015",
+    "kind": "Tinted",
+    "note": "A gray mosaic of Dawn images, tinted. Small parts near the poles are filled."
+  },
+  {
+    "map": "jupiter",
+    "body": "Jupiter",
+    "source": "Cassini PIA07782",
+    "website": "https://science.nasa.gov/photojournal/cassinis-best-maps-of-jupiter-cylindrical-map",
+    "captured": "11–12 Dec 2000",
+    "kind": "Real color",
+    "note": "Close to the colors that the eye would see, from a blue and a near-infrared filter. Small gaps are filled."
+  },
+  {
+    "map": "io",
+    "body": "Io",
+    "source": "Galileo and Voyager mosaic",
+    "website": "https://astrogeology.usgs.gov/search/map/io_galileo_ssi_voyager_color_merged_global_mosaic_1km",
+    "captured": "1979, 1996–2001",
+    "kind": "Enhanced color",
+    "note": "Galileo color, stronger than the eye would see, over Galileo and Voyager images. Small parts near the poles are filled."
+  },
+  {
+    "map": "europa",
+    "body": "Europa",
+    "source": "Voyager and Galileo mosaic",
+    "website": "https://astrogeology.usgs.gov/search/map/europa_voyager_galileo_ssi_global_mosaic_500m",
+    "captured": "1979, 1996–2001",
+    "kind": "Tinted",
+    "note": "A gray mosaic, tinted. The source has no images south of 83° S, and its gaps are filled."
+  },
+  {
+    "map": "ganymede",
+    "body": "Ganymede",
+    "source": "Voyager and Galileo mosaic",
+    "website": "https://astrogeology.usgs.gov/search/map/ganymede_voyager_galileo_ssi_color_global_mosaic_1_4km",
+    "captured": "1979, 1996–2001",
+    "kind": "Enhanced color",
+    "note": "Color from near-infrared, green, and violet filters, enhanced. Small parts near the poles are filled."
+  },
+  {
+    "map": "callisto",
+    "body": "Callisto",
+    "source": "Voyager and Galileo mosaic",
+    "website": "https://astrogeology.usgs.gov/search/map/callisto_galileo_voyager_global_mosaic_1km",
+    "captured": "1979, 1996–2001",
+    "kind": "Tinted",
+    "note": "A gray mosaic, tinted. Small parts near the poles are filled."
+  },
+  {
+    "map": "saturn",
+    "body": "Saturn",
+    "source": "Cassini ISS map, Li et al. 2023",
+    "website": "https://doi.org/10.17189/rkkb-6y30",
+    "captured": "11 Aug 2011",
+    "kind": "Real color",
+    "note": "Cassini images of one day in red, green, and blue filters. The poles and the band in the shadow of the rings are filled."
+  },
+  {
+    "map": "saturn-rings",
+    "body": "Saturn",
+    "title": "Rings of Saturn",
+    "source": "Cassini PIA11142 and Voyager 2 PPS",
+    "website": "https://science.nasa.gov/photojournal/a-full-sweep-of-saturns-rings",
+    "captured": "Nov 2008, Aug 1981",
+    "kind": "Real color",
+    "note": "The colors are a Cassini mosaic of 2008. The opacity is measured from the light of a star seen through the rings by Voyager 2 in 1981."
+  },
+  {
+    "map": "enceladus",
+    "body": "Enceladus",
+    "source": "Cassini PIA18435",
+    "website": "https://science.nasa.gov/photojournal/color-maps-of-enceladus-2014",
+    "captured": "2004–2014",
+    "kind": "Enhanced color",
+    "note": "Colors from the ultraviolet to the infrared, stronger than the eye would see."
+  },
+  {
+    "map": "titan",
+    "body": "Titan",
+    "source": "Cassini PIA22770",
+    "website": "https://science.nasa.gov/photojournal/titan-mosaic-the-surface-under-the-haze",
+    "captured": "2004–2017",
+    "kind": "Tinted",
+    "note": "Cassini images in the near infrared at 938 nm, which see through the haze. The color is a tint."
+  },
+  {
+    "map": "uranus",
+    "body": "Uranus",
+    "source": "Hubble OPAL 2024",
+    "website": "https://archive.stsci.edu/hlsp/opal",
+    "captured": "9 Nov 2024",
+    "kind": "Enhanced color",
+    "note": "Hubble images of one rotation in three narrow filters, at 467, 547, and 657 nm, shown as blue, green, and red, hence not in the colors that the eye would see. The south of about 7° S was not imaged and is filled."
+  },
+  {
+    "map": "titania",
+    "body": "Titania",
+    "source": "JPL Solar System Simulator",
+    "website": "https://maps.jpl.nasa.gov/tmaps/uranus.html",
+    "captured": "Jan 1986",
+    "kind": "Tinted",
+    "note": "A gray mosaic of Voyager 2 images, tinted. Voyager 2 saw only the south, and the north of a line between 5° S and 40° S is filled."
+  },
+  {
+    "map": "oberon",
+    "body": "Oberon",
+    "source": "JPL Solar System Simulator",
+    "website": "https://maps.jpl.nasa.gov/tmaps/uranus.html",
+    "captured": "Jan 1986",
+    "kind": "Tinted",
+    "note": "A gray mosaic of Voyager 2 images, tinted. Voyager 2 saw only the south, and the north of a line between 5° S and 40° S is filled."
+  },
+  {
+    "map": "neptune",
+    "body": "Neptune",
+    "source": "Hubble OPAL 2025",
+    "website": "https://archive.stsci.edu/hlsp/opal",
+    "captured": "24–25 Aug 2025",
+    "kind": "Enhanced color",
+    "note": "Hubble images of one rotation in three narrow filters, at 467, 547, and 657 nm, shown as blue, green, and red, hence not in the colors that the eye would see. The north of a line between 30° N and 45° N was not imaged and is filled."
+  },
+  {
+    "map": "triton",
+    "body": "Triton",
+    "source": "Voyager 2 PIA18668",
+    "website": "https://science.nasa.gov/photojournal/map-of-triton/",
+    "captured": "Aug 1989",
+    "kind": "Enhanced color",
+    "note": "Voyager 2 images in orange, green, and blue, close to the natural color with more contrast. The north of a line between 0° and 45° N is filled."
+  },
+  {
+    "map": "pluto",
+    "body": "Pluto",
+    "source": "New Horizons PIA11707",
+    "website": "https://science.nasa.gov/photojournal/pluto-color-map/",
+    "captured": "Jul 2015",
+    "kind": "Enhanced color",
+    "note": "New Horizons images in blue, red, and near-infrared filters. The far side is blurrier, and the south of about 30° S, dark at the flyby, is filled."
+  },
+  {
+    "map": "charon",
+    "body": "Charon",
+    "source": "New Horizons PIA21860",
+    "website": "https://science.nasa.gov/photojournal/charons-surface-in-detail/",
+    "captured": "Jul 2015",
+    "kind": "Tinted",
+    "note": "A gray mosaic of New Horizons images, tinted. The south of about 30° S was dark at the flyby and is filled."
+  }
+]

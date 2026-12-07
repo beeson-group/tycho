@@ -90,6 +90,7 @@ of the other maps that were not imaged, from the nearest imaged latitudes. A
 part near a pole is filled with the mean color of the edge of the imaged
 part, flat, with a soft edge. The filled parts are listed below.
 
+- The parts of the Sun beyond about 75 degrees from its equator.
 - Small parts near the poles of Mercury, Ceres, Io, Ganymede, and Callisto.
 - The parts of Venus in the constant color of its source, i.e. north of
   about 82 degrees north and south of about 72 degrees south, and a dark gap

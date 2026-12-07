@@ -38,19 +38,34 @@ const startSiteHeader = () => {
     header.toggleAttribute('data-open', open);
   };
   menu?.addEventListener('click', () => openMenu(menu.getAttribute('aria-expanded') !== 'true'));
+  const more = header?.querySelector('.site-more');
+  const moreButton = more?.querySelector('.site-more-button');
+  const openMore = (open) => {
+    if (!moreButton) return;
+    moreButton.setAttribute('aria-expanded', String(open));
+    more.toggleAttribute('data-open', open);
+  };
+  moreButton?.addEventListener('click', () => openMore(moreButton.getAttribute('aria-expanded') !== 'true'));
+  more?.addEventListener('focusout', (event) => {
+    if (!more.contains(event.relatedTarget)) openMore(false);
+  });
 
   document.addEventListener(
     'pointerdown',
     (event) => {
       if (!event.target.closest?.('.site-info')) hideTip();
       if (!header?.contains(event.target)) openMenu(false);
+      if (!more?.contains(event.target)) openMore(false);
     },
     true,
   );
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     hideTip();
-    if (header?.hasAttribute('data-open')) {
+    if (more?.hasAttribute('data-open') && moreButton.getClientRects().length) {
+      openMore(false);
+      moreButton.focus();
+    } else if (header?.hasAttribute('data-open')) {
       openMenu(false);
       menu.focus();
     }

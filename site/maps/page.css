@@ -1,0 +1,143 @@
+.gallery {
+  padding: 28px var(--gutter) 0;
+}
+
+.gallery h1 {
+  font-size: clamp(1.75rem, 3vw, 2.5rem);
+}
+
+.count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 0.5rem 0 0;
+  color: var(--dim);
+}
+
+.count .notices {
+  margin-left: 14px;
+  font: 0.875rem/1.4 var(--sans);
+}
+
+.maps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr));
+  gap: 40px 28px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'name kind'
+    'picture picture'
+    'facts facts';
+  align-items: center;
+  align-content: start;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
+.map h2 {
+  grid-area: name;
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.facticity {
+  grid-area: kind;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+}
+
+.kind {
+  --kind: var(--dim);
+  padding: 1px 8px;
+  border: 1px solid var(--kind);
+  border-radius: 999px;
+  color: var(--kind);
+  font: 0.8125rem/1.4 var(--sans);
+  white-space: nowrap;
+}
+
+.kind[data-kind='real'] {
+  --kind: #7cd992;
+}
+
+.kind[data-kind='enhanced'] {
+  --kind: #6cc8e0;
+}
+
+.kind[data-kind='tinted'] {
+  --kind: #e0c070;
+}
+
+.kind[data-kind='simulated'] {
+  --kind: #f0a070;
+}
+
+.kind[data-kind='artistic'] {
+  --kind: #f08080;
+}
+
+.picture {
+  grid-area: picture;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: #000;
+}
+
+.picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.picture.strip img {
+  height: 48px;
+}
+
+.picture:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.facts {
+  grid-area: facts;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 16px;
+  margin: 0;
+  font: 0.875rem/1.45 var(--sans);
+}
+
+.facts div {
+  display: contents;
+}
+
+.facts dt {
+  color: var(--dim);
+}
+
+.facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .count .notices {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070a">
+<title>Surface maps · TyCHO</title>
+<meta name="description" content="Every map that pytycho draws on a body, at the resolution at which it is drawn, with its source, the dates of its images, and how real it is.">
+<link rel="icon" href="../brand/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="../brand/favicon-192x192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="../brand/apple-touch-icon-180x180.png">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="page.css">
+<script src="../tycho.js" defer></script>
+</head>
+<body>
+<header class="site"></header>
+
+<main class="gallery">
+  <h1>Surface maps</h1>
+  <p class="count"><span data-map-count></span><button type="button" class="site-info" data-tip="Each map of a body is the image that pytycho draws on its sphere, in the equirectangular projection, with longitude 0 at the center and north at the top. The map of the rings is drawn across them, from the inner edge at the left to the outer edge at the right. A click on a map opens it at full size." aria-label="About the maps"><span class="site-icon" data-site-icon="info"></span></button><a class="notices" href="https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies">How each map was made</a></p>
+  <ul class="maps"></ul>
+</main>
+
+<footer class="foot">
+  <p>Copyright 2026 The TyCHO Authors. Licensed under <a href="https://github.com/beeson-group/tycho/blob/main/LICENSE">Apache-2.0</a>.</p>
+  <p>A product of the <a href="https://github.com/beeson-group">Beeson group</a>.</p>
+</footer>
+</body>
+</html>

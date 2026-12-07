@@ -1278,6 +1278,23 @@ describe('the snap of a board', () => {
     expect(board.sketches.flat).toEqual([done.sketch]);
   });
 
+  for (const pointerType of ['touch', 'pen']) {
+    it(`moves the ends of a stroke of a ${pointerType} by the snap of the page in every frame and on release`, () => {
+      const { board, events, pointer } = drawing();
+      board.setSnap('flat', pin);
+      const drawn = line(0.5, -0.5, 0.5);
+      pointer('down', drawn[0]!, 'flat', { pointerType });
+      for (const at of drawn.slice(1, 20)) pointer('move', at, 'flat', { pointerType });
+      board.flush();
+      expect(events[events.length - 1]).toMatchObject({ change: 'add', live: true });
+      expect(ends(events[events.length - 1]!.sketch!)).toEqual([-1, 1.5, 0.8]);
+      for (const at of drawn.slice(20)) pointer('move', at, 'flat', { pointerType });
+      pointer('up', drawn[drawn.length - 1]!, 'flat', { pointerType });
+      expect(events[events.length - 1]).toMatchObject({ change: 'add', live: false });
+      expect(ends(events[events.length - 1]!.sketch!)).toEqual([-1, 1.5, 0.8]);
+    });
+  }
+
   it('samples the stroke under way by the id of its live events, and refuses the id once the stroke is cancelled', () => {
     const { board, events, pointer } = drawing();
     const drawn = line(0.5);

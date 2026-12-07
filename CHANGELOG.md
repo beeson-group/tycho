@@ -50,6 +50,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The Python API page documents `ContainerWriter.add_array`, `ContainerWriter.to_bytes`, and `ContainerWriter.write`.
 - The Python API reference documents the HTML helpers' parameters, return values, and errors, with an embedding example.
 
 - The grid of a 3d camera takes the step of its lines from the width that is shown, with about one line per 80 pixels of the panel and at most 18 lines across it (#266). Its lines stay sharp when the fitted box is much larger than the view or the camera is far from the plane. The step was taken from the fitted box, and a view near a planet whose box reaches to the Sun showed no line or gray noise.

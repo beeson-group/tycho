@@ -287,6 +287,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       expect(seen).toEqual([
         [false, 'true'],
         [true, null],
+        [true, null],
+        [true, null],
       ]);
       expect(await errors()).toEqual([]);
     }, 60_000);
@@ -318,6 +320,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             items: [
               ['A', 'menuitem', 'Astrodynamics propagator', true],
               ['A', 'menuitem', 'Differential corrector', true],
+              ['A', 'menuitem', 'Transfer optimizer, departure', true],
+              ['A', 'menuitem', 'Transfer optimizer, arrival', true],
             ],
           });
           expect(await errors()).toEqual([]);
@@ -352,12 +356,11 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           expect(seen.planar.map((link) => ({ ...link, href: link.href.slice(0, link.href.indexOf('#tyo=') + 5) }))).toEqual([
             { href: `${access}propagator#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
             { href: `${access}corrector#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
+            { href: `${access}optimizer&role=departure#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
+            { href: `${access}optimizer&role=arrival#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
           ]);
-          expect(seen.same).toEqual([true, true]);
-          expect(seen.spatial).toEqual([
-            { href: null, target: '_blank', rel: 'noopener', disabled: 'true' },
-            { href: null, target: '_blank', rel: 'noopener', disabled: 'true' },
-          ]);
+          expect(seen.same).toEqual([true, true, true, true]);
+          expect(seen.spatial).toEqual(Array(4).fill({ href: null, target: '_blank', rel: 'noopener', disabled: 'true' }));
           expect(seen.button).toEqual([false, true]);
           expect(seen.moved).toEqual([]);
           expect(await errors()).toEqual([]);
@@ -399,7 +402,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
               aligned: true,
               across: true,
               down: true,
-              heights: [true, true],
+              heights: [true, true, true, true],
               moved: [],
             },
             outside: [true, 'false'],
@@ -419,10 +422,11 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
           await press('ArrowDown');
           expect(await state()).toEqual(['true', 'Differential corrector']);
+          await press('ArrowUp');
+          await press('ArrowUp');
+          expect(await state()).toEqual(['true', 'Transfer optimizer, arrival']);
           await press('ArrowDown');
           expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
-          await press('ArrowUp');
-          expect(await state()).toEqual(['true', 'Differential corrector']);
           await press('Escape');
           expect(await state()).toEqual(['false', 'Send']);
           await press('Space');

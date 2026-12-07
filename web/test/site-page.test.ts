@@ -1240,6 +1240,8 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       items: [
         ['Astrodynamics propagator', `${origin}/public/access/?for=propagator#tyo=`, true],
         ['Differential corrector', `${origin}/public/access/?for=corrector#tyo=`, true],
+        ['Transfer optimizer, departure', `${origin}/public/access/?for=optimizer&role=departure#tyo=`, true],
+        ['Transfer optimizer, arrival', `${origin}/public/access/?for=optimizer&role=arrival#tyo=`, true],
       ],
       same: true,
     });
@@ -1247,6 +1249,8 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       items: [
         ['Astrodynamics propagator', `${origin}/licensed/propagator/#tyo=`, false],
         ['Differential corrector', `${origin}/licensed/corrector/#tyo=`, false],
+        ['Transfer optimizer, departure', `${origin}/licensed/optimizer/?role=departure#tyo=`, false],
+        ['Transfer optimizer, arrival', `${origin}/licensed/optimizer/?role=arrival#tyo=`, false],
       ],
       same: true,
     });

@@ -95,6 +95,7 @@ class Tool(NamedTuple):
     licensed: bool
     takes_object: bool = False
     preview: str = ""
+    roles: tuple[str, ...] = ()
 
 
 TOOLS = (
@@ -149,7 +150,9 @@ TOOLS = (
         "Draw a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
         "and the burns are optimized with DyLAN for the least Δv or the shortest time of flight.",
         True,
-        preview="?preview",
+        True,
+        "?preview",
+        ("departure", "arrival"),
     ),
     Tool(
         "o",
@@ -729,7 +732,8 @@ def shown(present: set[str]) -> list[Tool]:
 def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
     here = ' aria-current="page"' if tool.folder == current else ""
     link = f'<a href="{root}{address(tool, present)}"{here}>{tool.short}</a>'
-    send = f' data-send="{tool.name}"' if tool.takes_object else ""
+    roles = f' data-roles="{" ".join(tool.roles)}"' if tool.roles else ""
+    send = f' data-send="{tool.name}"{roles}' if tool.takes_object else ""
     if tool.folder not in present:
         return f'<li class="site-locked"{send}>{link}{lock()}</li>'
     return f"<li{send}>{link}</li>"

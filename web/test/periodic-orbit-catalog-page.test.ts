@@ -2371,6 +2371,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     expect(items).toEqual([
       ['Astrodynamics propagator', 'https://tycho.observer/access/?for=propagator#tyo=', null],
       ['Differential corrector', 'https://tycho.observer/access/?for=corrector#tyo=', null],
+      ['Transfer optimizer, departure', 'https://tycho.observer/access/?for=optimizer&role=departure#tyo=', null],
+      ['Transfer optimizer, arrival', 'https://tycho.observer/access/?for=optimizer&role=arrival#tyo=', null],
     ]);
     expect(await errors()).toEqual([]);
   }, 60_000);

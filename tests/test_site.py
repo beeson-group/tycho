@@ -264,7 +264,12 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
             ("https://pytycho.readthedocs.io/", "https://github.com/beeson-group/tycho")
         ]
         assert '<span class="site-logo"></span>' in header
-        assert re.findall(r'<li[^>]* data-send="([^"]+)"', header) == ["Astrodynamics propagator", "Differential corrector"]
+        assert re.findall(r'<li[^>]* data-send="([^"]+)"', header) == [
+            "Astrodynamics propagator",
+            "Differential corrector",
+            "Transfer optimizer",
+        ]
+        assert re.findall(r'data-send="Transfer optimizer" data-roles="([^"]+)"', header) == ["departure arrival"]
         assert re.search(r'<div class="site-links"[^>]*>.*<div class="site-page">.*</div>\n<nav class="site-elsewhere"', header, re.DOTALL)
         text = (out / page).read_text(encoding="utf-8")
         assert '<meta name="tycho-site" content="https://tycho.observer/">' in text
@@ -312,7 +317,11 @@ def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(s
         ]
         assert "For holders of a DyLAN license." not in header
         assert "site-lock" not in header
-        assert re.findall(r'<li data-send="([^"]+)"><a', header) == ["Astrodynamics propagator", "Differential corrector"]
+        assert re.findall(r'<li data-send="([^"]+)"(?: data-roles="[^"]+")?><a', header) == [
+            "Astrodynamics propagator",
+            "Differential corrector",
+            "Transfer optimizer",
+        ]
         assert f'<span class="site-logo"><img src="{root}brand/logo.png" width="28" height="28" alt="Beeson group"></span>' in header
     assert (out / "brand" / "logo.png").read_bytes() == (BRAND / "logo.png").read_bytes()
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "propagator" / "index.html")) == ["../propagator/"]
@@ -446,7 +455,7 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(si
         ("catalog", "Catalog", "Periodic orbit catalog", False, False),
         ("propagator", "Propagator", "Astrodynamics propagator", True, True),
         ("corrector", "Corrector", "Differential corrector", True, True),
-        ("optimizer", "Optimizer", "Transfer optimizer", True, False),
+        ("optimizer", "Optimizer", "Transfer optimizer", True, True),
         ("o", "Object", "Single object", False, False),
     ]
     assert [t.line for t in site.TOOLS if t.folder != "catalog"] == [

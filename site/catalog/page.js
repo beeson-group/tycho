@@ -595,15 +595,21 @@ function buildSettings() {
 }
 
 function buildSend() {
-  ui.sends = [...document.querySelectorAll('header.site [data-send]')].map((entry) => ({
-    href: entry.querySelector('a').href,
-    item: el(
-      'a',
-      { role: 'menuitem', target: '_blank', rel: 'noopener' },
-      el('span', { text: entry.dataset.send }),
-      entry.classList.contains('site-locked') ? tycho.icon('lock') : null,
-    ),
-  }));
+  ui.sends = [...document.querySelectorAll('header.site [data-send]')].flatMap((entry) =>
+    (entry.dataset.roles?.split(' ') ?? [null]).map((role) => {
+      const href = new URL(entry.querySelector('a').href);
+      if (role !== null) href.searchParams.set('role', role);
+      return {
+        href: href.href,
+        item: el(
+          'a',
+          { role: 'menuitem', target: '_blank', rel: 'noopener' },
+          el('span', { text: role === null ? entry.dataset.send : `${entry.dataset.send}, ${role}` }),
+          entry.classList.contains('site-locked') ? tycho.icon('lock') : null,
+        ),
+      };
+    }),
+  );
   const items = ui.sends.map(({ item }) => item);
   const menu = el('div', { id: 'send-menu', role: 'menu', 'aria-label': 'Send to', hidden: true }, items);
   ui.sendButton = el(

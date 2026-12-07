@@ -519,12 +519,13 @@ In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phon
 
 ## The header
 
-The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, whether the tool is DyLAN-licensed, and whether it takes an Object from a link.
+The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, whether the tool is DyLAN-licensed, whether it takes an Object from a link, and the roles in which it takes it.
 Each page source holds `<header class="site">...</header>`, whose content is moved into the right part of the generated header, and `header.css` and `header.js` are linked from its `<head>`.
 A tool that is not DyLAN-licensed is shown only when `<folder>/index.html` was built, so that a dead link is never deployed.
 A DyLAN-licensed tool is always shown.
 While its folder is missing, its entry and its tile are locked and lead to `access/?for=<folder>`, [the DyLAN access verification page](#the-dylan-access-verification-page).
 Each entry of a tool that takes an Object carries its full name in `data-send`, from which the Send menu of the catalog tool is built.
+An entry whose tool takes an Object in more than one role, such as the Optimizer, also carries the roles in `data-roles`, and the Send menu offers one item for each role, whose link carries the role as `?role=`.
 The folders of DyLAN-licensed tools are kept outside this repository, and are copied into the output with `--tools <folder>`, where each subfolder named in `TOOLS` is one tool.
 
 ```sh

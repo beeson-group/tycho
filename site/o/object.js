@@ -590,6 +590,14 @@ async function show(found, what, load = ++page.loads) {
   compute(load);
 }
 
+function decodedAddress(fragment) {
+  try {
+    return decodeURIComponent(fragment);
+  } catch {
+    return fragment;
+  }
+}
+
 async function openFragment() {
   const fragment = location.hash.slice(1);
   const load = ++page.loads;
@@ -608,7 +616,7 @@ async function openFragment() {
         load,
       );
     } else {
-      const address = decodeURIComponent(fragment);
+      const address = decodedAddress(fragment);
       const found = await tycho.lookup(address, { catalog: CATALOG });
       const shown = { ...found };
       if (found.object.kind === "family" && load === page.loads)
@@ -623,7 +631,7 @@ async function openFragment() {
     say(
       failure(
         error,
-        fragment.startsWith("tyo=") ? "the link" : decodeURIComponent(fragment),
+        fragment.startsWith("tyo=") ? "the link" : decodedAddress(fragment),
       ),
     );
   }

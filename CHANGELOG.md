@@ -82,6 +82,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- An address with a malformed percent escape, e.g. `#%E0%A4%A`, is said as not found on the object page of the site. It threw an uncaught `URIError`, and nothing was said.
 - When a viewer is removed from its page or is given a scene with `load`, its frame rate is reset at once, and the event `tycho-fps` is fired with `null`. The timer that reset the rate was left running after the viewer was stopped.
 - While a body with `true_size` changes from its dot to its sphere, the dot is drawn as large as the sphere, hence a second, smaller disc is no longer seen inside the sphere (#263).
 - In a panel with a body at its true size, the dot of a body is hidden behind a nearer sphere and behind a nearer dot, e.g. the dot of the Sun behind the Earth (#263). The dot was drawn over every sphere.

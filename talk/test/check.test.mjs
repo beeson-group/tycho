@@ -1,22 +1,30 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { decodePng } from './helpers/png.mjs';
 
-function check(t, page, { reduced = false } = {}) {
+function check(t, page, { reduced = false, browser = 'chrome', preload = reduced ? './test/helpers/reduced-motion.mjs' : null, env = process.env, limit = 0 } = {}) {
   const out = mkdtempSync(join(tmpdir(), 'beeson-check-'));
   t.after(() => rmSync(out, { recursive: true, force: true }));
   return new Promise((done) => {
-    const preload = reduced ? ['--import', './test/helpers/reduced-motion.mjs'] : [];
-    const child = spawn(process.execPath, [...preload, 'scripts/check.mjs', '--deck', `test/pages/${page}`, '--out', out]);
+    const imports = preload ? ['--import', preload] : [];
+    const child = spawn(process.execPath, [...imports, 'scripts/check.mjs', '--browser', browser, '--deck', page.includes('/') ? page : `test/pages/${page}`, '--out', out], { env });
     let stdout = '';
     let stderr = '';
+    let ended = true;
+    const timer = limit && setTimeout(() => {
+      ended = false;
+      child.kill();
+    }, limit);
     child.stdout.on('data', (chunk) => (stdout += chunk));
     child.stderr.on('data', (chunk) => (stderr += chunk));
-    child.once('close', (status) => done({ status, stdout, stderr, out }));
+    child.once('close', (status) => {
+      clearTimeout(timer);
+      done({ status, stdout, stderr, out, ended });
+    });
   });
 }
 
@@ -81,6 +89,53 @@ test('the check writes a sheet of the steps of each slide, with a frame halfway 
     assert.match(run.stdout, new RegExp(`^${theme}: 3 sheets of steps saved to .*steps-${theme}-\\*\\.png$`, 'm'));
     assert.equal(frames(`steps-${theme}-02.png`), '9', `the sheet of slide 2 holds ${frames(`steps-${theme}-02.png`)} frames, not its 5 steps and the 4 fades between them`);
   }
+});
+
+const safari = { skip: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only', timeout: 300000 };
+
+async function safariCheck(t, options) {
+  for (let wait = 0; wait < 300 && spawnSync('pgrep', ['-x', 'Safari']).status === 0; wait++) await new Promise((done) => setTimeout(done, 100));
+  const folder = mkdtempSync(join(tmpdir(), 'beeson-safari-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  writeFileSync(join(folder, 'index.html'), readFileSync('test/pages/check-moves.html', 'utf8').replaceAll('../../theme/', 'theme/'));
+  symlinkSync(resolve('theme'), join(folder, 'theme'));
+  return check(t, join(folder, 'index.html'), { browser: 'safari', ...options });
+}
+
+const safariMissing = (run) => /did not start|session not created|remote automation|the page is hidden/i.test(run.stderr) && !run.stdout.includes('slides saved');
+
+test('in Safari, the check runs the steps in the first mode only and draws their sheets in Chrome, since each copy of a WebGL canvas into another canvas can wait 15 s in Safari on a slow macOS runner', safari, async (t) => {
+  const run = await safariCheck(t);
+  if (safariMissing(run)) return t.skip(`Safari did not run: ${run.stderr.trim().split('\n').slice(-6).join(' ')}`);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stderr, /page errors/);
+  for (const n of ['01', '02', '03']) {
+    assert.ok(existsSync(join(run.out, `dark-${n}.png`)) && existsSync(join(run.out, `light-${n}.png`)), `the screenshots of slide ${n} in both modes`);
+    assert.ok(existsSync(join(run.out, `steps-dark-${n}.png`)), `steps-dark-${n}.png`);
+    assert.ok(!existsSync(join(run.out, `steps-light-${n}.png`)), `steps-light-${n}.png`);
+  }
+  assert.equal(decodePng(readFileSync(join(run.out, 'steps-dark-02.png'))).width % 968, 8);
+  assert.match(run.stdout, /^dark: 3 sheets of steps saved to .*steps-dark-\*\.png$/m);
+  assert.match(run.stdout, /^light: steps not run, since Safari runs them in the first mode only$/m);
+});
+
+test('in Safari without Chrome, the check draws the sheets of the steps in Safari', safari, async (t) => {
+  const run = await safariCheck(t, { env: { ...process.env, CHROME_PATH: join(tmpdir(), 'no-chrome-here') } });
+  if (safariMissing(run)) return t.skip(`Safari did not run: ${run.stderr.trim().split('\n').slice(-6).join(' ')}`);
+  assert.doesNotMatch(run.stderr, /Chrome not found/);
+  assert.match(run.stdout, /^dark: 3 sheets of steps saved to .*steps-dark-\*\.png$/m);
+  assert.equal(decodePng(readFileSync(join(run.out, 'steps-dark-02.png'))).width % 968, 8);
+  assert.match(run.stdout, /^editor: /m);
+});
+
+test('the check in Safari closes Chrome also when its session of Safari ends with an error', safari, async (t) => {
+  const temp = mkdtempSync(join(tmpdir(), 'beeson-temp-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const run = await safariCheck(t, { preload: './test/helpers/safari-close-fails.mjs', env: { ...process.env, TMPDIR: temp }, limit: 120000 });
+  if (safariMissing(run)) return t.skip(`Safari did not run: ${run.stderr.trim().split('\n').slice(-6).join(' ')}`);
+  assert.ok(run.ended, `the check was still running 2 minutes in:\n${run.stdout}${run.stderr}`);
+  assert.match(run.stderr, /the session of Safari ended with an error/);
+  assert.deepEqual(readdirSync(temp).filter((name) => name.startsWith('beeson-chrome-')), []);
 });
 
 test('the check fails on text off the slide at the last step of its slide, unless the slide allows outside', { timeout: 300000 }, async (t) => {

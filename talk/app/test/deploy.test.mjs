@@ -68,7 +68,7 @@ async function healthServer(t, answer) {
   return `http://127.0.0.1:${server.address().port}/api/health`;
 }
 
-async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-beta.3', loaded = [SERVER, BACKUP], env = '', answer } = {}) {
+async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-beta.3', loaded = [SERVER, BACKUP], env = '', answer, convexInstalled = false } = {}) {
   const root = scratch(t, 'run');
   const previous = checkout(join(root, 'tycho-talk-app'), previousVersion);
   const current = checkout(join(root, 'tycho-app', 'talk'), version);
@@ -81,7 +81,7 @@ async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-bet
   writeFileSync(envFile, `TYCHO_TALK_INTERNAL_SECRET=very-secret-value\n${env}`);
   const agentsDir = join(root, 'LaunchAgents');
   mkdirSync(agentsDir);
-  const old = renderLaunchAgents({ repoRoot: previous, dataDir, envFile, nodeBin: '/opt/homebrew/bin/node' });
+  const old = renderLaunchAgents({ repoRoot: previous, dataDir, envFile, nodeBin: '/opt/homebrew/bin/node', convexBin: '/opt/convex/convex-local-backend', convex: convexInstalled });
   for (const [name, xml] of Object.entries(old)) writeFileSync(join(agentsDir, name), xml);
   const log = join(root, 'calls.log');
   writeFileSync(log, '');
@@ -211,6 +211,47 @@ test('only the agents that are loaded are reloaded', async (t) => {
     `${process.cwd()} launchctl bootstrap gui/${uid} ${join(s.agentsDir, `${SERVER}.plist`)}`,
   ]);
   assert.ok(!s.calls().some((c) => c.includes(CONVEX) && !c.includes('print')));
+});
+
+test('a deploy removes the LaunchAgent of Convex from a server whose settings file does not set TYCHO_TALK_CONVEX_URL, and boots it out when it is loaded', async (t) => {
+  const s = await setup(t, { loaded: [SERVER, BACKUP, CONVEX], convexInstalled: true });
+  const file = join(s.agentsDir, `${CONVEX}.plist`);
+  assert.equal(existsSync(file), true);
+  assert.equal(await s.run({ dryRun: true }), 0, s.lines.join('\n'));
+  assert.equal(existsSync(file), true);
+  assert.match(s.lines.join('\n'), new RegExp(`Removing the LaunchAgent ${CONVEX.replaceAll('.', '\\.')}.*TYCHO_TALK_CONVEX_URL is not set`));
+
+  assert.equal(await s.run(), 0, s.lines.join('\n'));
+  assert.equal(existsSync(file), false);
+  const uid = process.getuid();
+  const convexCalls = s.calls().filter((c) => c.includes(CONVEX) && !c.includes('print'));
+  assert.deepEqual(convexCalls, [`${process.cwd()} launchctl bootout gui/${uid}/${CONVEX}`]);
+  assert.equal(existsSync(join(s.agentsDir, `${SERVER}.plist`)), true);
+});
+
+test('a deploy keeps the LaunchAgent of Convex, with its program, on a server whose settings file sets TYCHO_TALK_CONVEX_URL', async (t) => {
+  const s = await setup(t, { loaded: [SERVER, BACKUP, CONVEX], convexInstalled: true, env: 'TYCHO_TALK_CONVEX_URL=http://127.0.0.1:3210\n' });
+  assert.equal(await s.run(), 0, s.lines.join('\n'));
+  const xml = readFileSync(join(s.agentsDir, `${CONVEX}.plist`), 'utf8');
+  assert.match(xml, /<string>\/opt\/convex\/convex-local-backend<\/string>/);
+  assert.doesNotMatch(s.lines.join('\n'), /Removing the LaunchAgent/);
+});
+
+test('a failed health check puts the removed LaunchAgent of Convex back and loads it again', async (t) => {
+  const s = await setup(t, { loaded: [SERVER, BACKUP, CONVEX], convexInstalled: true, answer: () => ({ ok: true, themeVersion: '0.9.0-beta.2' }) });
+  const plists = snapshot(s.agentsDir).map((line) => line.replace(/ [\d.]+ /, ' '));
+  assert.notEqual(await s.run(), 0);
+  assert.deepEqual(
+    snapshot(s.agentsDir).map((line) => line.replace(/ [\d.]+ /, ' ')),
+    plists,
+  );
+  const uid = process.getuid();
+  const convexCalls = s.calls().filter((c) => c.includes(CONVEX) && !c.includes('print'));
+  assert.deepEqual(convexCalls, [
+    `${process.cwd()} launchctl bootout gui/${uid}/${CONVEX}`,
+    `${process.cwd()} launchctl bootout gui/${uid}/${CONVEX}`,
+    `${process.cwd()} launchctl bootstrap gui/${uid} ${join(s.agentsDir, `${CONVEX}.plist`)}`,
+  ]);
 });
 
 test('a failed health check writes the agents of the previous checkout back and exits nonzero', async (t) => {

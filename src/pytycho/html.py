@@ -84,18 +84,26 @@ def build_html(
     minimal: bool | str = False,
     board: str | None = None,
 ) -> str:
-    """Renders the page as a string.
+    """Render a standalone TyCHO page.
 
-    ``document`` is the scene as a dict or as the text of ``scene.tys``. ``title`` defaults to the
-    scene's title. ``kiosk`` hides the controls and autoplays, for slides, either as a flag or a token string such as
-    ``"panels picker"``, which names the parts that stay. ``kiosk_phone``, in the same form, makes the viewer such a kiosk on a
-    phone, in place of what ``kiosk`` and ``minimal`` say. ``autoplay`` plays the clock once the page is loaded.
-    ``minimal`` applies the viewer's ``minimal`` attribute, either as a flag or a token string such as ``"slide"``.
-    ``board`` is the id of a declared panel with a 2d camera. Every panel that shows it gets a pencil button,
-    with which the person at the page draws sketches on the panel, and the page reads them from JavaScript.
-    ``runtime`` overrides the bundled runtime, for development. Raises :class:`ValueError` when
-    the base64 of the scene or of the data is longer than :data:`MAX_STRING`, for a ``board`` that is
-    not a declared panel or that has a 3d camera, and for a ``runtime`` that holds a closing script tag.
+    :param document: The scene as a dictionary or the JSON text of ``scene.tys``.
+    :param container: The encoded data container for the scene.
+    :param title: The page title. Defaults to the scene's title or ``"TyCHO"``.
+    :param runtime: A JavaScript override for development. Defaults to the bundled runtime.
+    :param kiosk: Hide controls and autoplay for slides. Pass a flag or a token string such as
+        ``"panels picker"`` to name the parts that stay visible.
+    :param kiosk_phone: Set kiosk mode on phones, in the same form as ``kiosk``.
+        On phones this overrides ``kiosk`` and ``minimal``.
+    :param autoplay: Start the clock when the page loads.
+    :param minimal: Set the viewer's minimal attribute as a flag or a token string such as ``"slide"``.
+    :param board: ID of a declared panel with a 2D camera. Each displayed copy gets a pencil
+        button for drawing sketches that the page can read from JavaScript.
+    :returns: The HTML page as a string, with the runtime, scene, and data embedded.
+    :raises ValueError: If the encoded scene or data exceeds :data:`MAX_STRING`, the board is
+        undeclared, is a parameter panel, or has a 3D camera, or the runtime contains a closing script tag.
+    :raises json.JSONDecodeError: If scene text is malformed when read for the title or board.
+    :raises TypeError: If the scene dictionary contains a value that cannot be serialized to JSON.
+    :raises RuntimeError: If the bundled runtime is required and missing.
     """
     if title is None:
         title = (json.loads(document) if isinstance(document, str) else document).get("title") or "TyCHO"
@@ -132,15 +140,31 @@ def build_html(
 
 
 def build_embed(document: dict[str, Any] | str, container: bytes, **kwargs: Any) -> str:
-    """Renders only the ``<tycho-viewer>`` element with its two blocks, for pasting into a slide.
+    """Render a TyCHO viewer element for embedding in a page or slide.
 
-    ``document`` is the scene as a dict or as the text of ``scene.tys``. Each keyword is an attribute of the element, e.g.
-    ``theme="dark"`` or ``autoplay=True``, with an underscore written as a hyphen and a trailing underscore dropped, as in
-    ``class_="wide"``. ``True`` gives an attribute without a value, and ``False`` and ``None`` leave it out. The output DOES NOT hold
-    the runtime, which the page loads once for all its viewers from :func:`runtime_js`. Raises :class:`ValueError` for a ``theme``
-    other than ``dark`` and ``light``, for a ``board`` that :func:`build_html` refuses, for a ``scene`` or ``data`` attribute,
-    which the two blocks would override, for a name that is not an attribute name, and when the base64 of the scene or of the
-    data is longer than :data:`MAX_STRING`.
+    :param document: The scene as a dictionary or the JSON text of ``scene.tys``.
+    :param container: The encoded data container for the scene.
+    :param kwargs: Viewer attributes such as ``theme="dark"`` or ``autoplay=True``.
+        Trailing underscores are stripped, as in ``class_="wide"``, and remaining underscores
+        become hyphens. ``True`` emits a valueless attribute. ``False`` and ``None`` omit the attribute
+        when allowed by its validation.
+    :returns: The viewer element with its encoded scene and data blocks. The host page
+        loads :func:`runtime_js` once for all viewers.
+    :raises ValueError: If an attribute name is invalid or reserved by the embedded scene or data blocks,
+        the theme is invalid (supported values are ``"dark"``, ``"light"``, and ``None``), the board
+        fails the checks in :func:`build_html`, or the encoded scene or data exceeds :data:`MAX_STRING`.
+    :raises json.JSONDecodeError: If scene text is malformed when read to validate the board.
+    :raises TypeError: If the scene dictionary contains a value that cannot be serialized to JSON.
+
+    >>> import pytycho as ty
+    >>> scene = ty.Scene()
+    >>> frame = scene.frame("world")
+    >>> track = scene.trajectory_set("track", frame=frame)
+    >>> _ = track.add([[0, 0, 0], [1, 0, 0]])
+    >>> scene.clock(channels=["@index"], frame_count=2)
+    >>> _ = scene.panel("view", frame=frame, reference=ty.reference(track, 0), layers=[])
+    >>> ty.build_embed(scene.to_document(), scene.to_container(), theme="dark").startswith("<tycho-viewer")
+    True
     """
     attributes = ""
     for key, value in kwargs.items():
@@ -159,7 +183,19 @@ def build_embed(document: dict[str, Any] | str, container: bytes, **kwargs: Any)
 
 
 def write_html(path: str | os.PathLike[str], document: dict[str, Any] | str, container: bytes, **kwargs: Any) -> dict[str, int]:
-    """Writes the page from :func:`build_html` to ``path``, and returns the stored size in bytes of every array and of the page."""
+    """Write a standalone TyCHO page to disk.
+
+    :param path: Destination file for the HTML page. An existing file is overwritten.
+    :param document: The scene as a dictionary or the JSON text of ``scene.tys``.
+    :param container: The encoded data container for the scene.
+    :param kwargs: Rendering options forwarded to :func:`build_html`.
+    :returns: The stored size in bytes of each array, keyed by name, and the HTML file size under ``"page"``.
+    :raises OSError: If the page cannot be written or its size cannot be read.
+    :raises ~pytycho.container.ContainerError: If the container is invalid or unsupported.
+    :raises ValueError: If :func:`build_html` rejects a rendering input.
+    :raises TypeError: If a rendering option is unknown or a scene value cannot be serialized to JSON.
+    :raises RuntimeError: If the bundled runtime is required and missing.
+    """
     out = Path(path)
     out.write_text(build_html(document, container, **kwargs), encoding="utf-8")
     stored = Container(container)

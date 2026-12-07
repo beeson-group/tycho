@@ -65,11 +65,11 @@ path = "hatch_build.py"
 
 [tool.pytest]
 minversion = "9.0"
-addopts = ["-ra", "--showlocals"]
+addopts = ["-ra", "--showlocals", "--doctest-modules"]
 strict = true
 filterwarnings = ["error"]
 log_level = "INFO"
-testpaths = ["tests"]
+testpaths = ["tests", "src/pytycho"]
 markers = ["pydylan: requires a built PyDyLAN"]
 
 [tool.ruff]

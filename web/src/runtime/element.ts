@@ -1403,6 +1403,11 @@ export class TychoViewerElement extends Base {
   private stop(): void {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    if (this.rateTimer !== 0) {
+      window.clearTimeout(this.rateTimer);
+      this.rateTimer = 0;
+      this.showRate(null);
+    }
     for (const landed of this.landings.splice(0)) landed();
     this.shown = false;
     document.removeEventListener('visibilitychange', this.onVisibility);

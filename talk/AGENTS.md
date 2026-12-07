@@ -59,6 +59,8 @@ Start Chrome only with the commands above or with `launch()` of `scripts/chrome.
 
 ## Before you hand work over
 
+Verify: `npm run check`
+
 - In a talk synced with the web app, run `tycho-talk check --changed` and inspect the screenshots written for each changed slide. Hand work over only when the check passes without overflow, heading, or overlap errors.
 - In a standalone local talk folder, run `npm run check`, and hand work over only when it passes. Since `npm run check` does not fail on elements that overlap each other, read the steps sheets of each changed slide, `check/steps-dark-NN.png` and `check/steps-light-NN.png`, where NN is the number of the slide. Steps sheets are described under Tooling in `REFERENCE.md`.
 - NEVER assume the failure was there before your change.
@@ -81,6 +83,13 @@ TyCHO, in the folders of this repository outside `talk/`, is the group's Python 
 ## Changes to Tycho Talk
 
 The sections below, and `src/AGENTS.md`, are for changes to Tycho Talk in `talk/` of beeson-group/tycho, and none of them applies when you write a talk. Read `src/AGENTS.md` before you change `src/`, `theme/beeson.css`, `scripts/`, `test/`, or `.github/`.
+
+## Entry points
+
+- The deck is drawn by `theme/beeson.js`, which is built from `src/main.ts`.
+- The editor is opened with `?edit` in the address of the deck. It is built into `theme/editor.js` from `src/editor/main.ts`.
+- The edit command, `npm run edit`, is built into `theme/edit.mjs` from `src/edit/main.ts`. The session bundles, `theme/session*.js`, are built from `src/session/`.
+- In `test/timers.test.mjs`, each timer of `src/` that is kept is checked to be cleared, and each interval to be kept. An interval that is run for as long as its page is open is listed in `LIFELONG_INTERVALS` of the same file.
 
 ## Web app rules of thumb
 

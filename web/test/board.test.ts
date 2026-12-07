@@ -1431,6 +1431,53 @@ describe('the snap of a board', () => {
     expect(board.sketches.flat).toEqual([]);
     expect(events).toEqual([]);
   });
+
+  it('gives the snap the id that addSketch gives the sketch, and does not use up an id when the snap throws', () => {
+    const { board } = drawing();
+    const seen: number[] = [];
+    let fail = false;
+    board.setSnap('flat', (s) => {
+      if (fail) throw new Error('snap');
+      seen.push(s.id);
+      return null;
+    });
+    const first = board.add('flat', OPEN, { controlPoints: true });
+    expect(seen).toEqual([first.id]);
+    fail = true;
+    expect(() => board.add('flat', OPEN, { controlPoints: true })).toThrow('snap');
+    fail = false;
+    seen.length = 0;
+    const second = board.add('flat', OPEN, { controlPoints: true });
+    expect(seen).toEqual([second.id]);
+    expect(second.id).toBe(first.id + 1);
+  });
+
+  it('keeps the history whole when the snap throws on undo or redo', () => {
+    const { board } = drawing();
+    let fail = false;
+    board.setSnap('flat', () => {
+      if (fail) throw new Error('snap');
+      return null;
+    });
+    const first = board.add('flat', OPEN, { controlPoints: true });
+    board.mark('flat');
+    const second = board.add('flat', OPEN, { controlPoints: true });
+    board.mark('flat');
+    const ids = () => board.sketches.flat!.map((s) => s.id);
+    fail = true;
+    expect(() => board.undo('flat')).toThrow('snap');
+    expect(ids()).toEqual([first.id, second.id]);
+    fail = false;
+    board.undo('flat');
+    expect(ids()).toEqual([first.id]);
+    fail = true;
+    expect(() => board.redo('flat')).toThrow('snap');
+    expect(ids()).toEqual([first.id]);
+    fail = false;
+    board.redo('flat');
+    expect(ids()).toEqual([first.id, second.id]);
+    expect(board.history('flat')).toMatchObject({ redo: 0 });
+  });
 });
 
 describe.skipIf(chromePath === null)('the board in Chrome', () => {

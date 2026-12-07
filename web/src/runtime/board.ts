@@ -663,10 +663,10 @@ export class Board {
 
   add(pid: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
     const axes = this.axes(pid);
-    const s: Stored = { ...this.fitted(pid, axes, points, options, this.boards.get(pid)?.closingRule ?? true), id: 0 };
+    const s: Stored = { ...this.fitted(pid, axes, points, options, this.boards.get(pid)?.closingRule ?? true), id: this.nextId };
     const b = this.board(pid);
     this.snapped(pid, b, s);
-    s.id = this.nextId++;
+    this.nextId++;
     this.batch(() => {
       if (b.single) this.cancelDrag(pid);
       b.sketches = b.single ? [s] : [...b.sketches, s];
@@ -768,12 +768,13 @@ export class Board {
     if (b === undefined) return;
     const [from, to] = change === 'undo' ? [b.past, b.future] : [b.future, b.past];
     if (from.length === 0) return;
+    const sketches = from[from.length - 1]!.sketches.map(copyOf);
+    for (const s of sketches) this.snapped(pid, b, s);
     this.batch(() => {
       if (this.gesture?.pid === pid && this.gesture.kind !== 'pull') this.cancel();
       to.push(stateOf(b, b.present.at));
       b.present = from.pop()!;
-      b.sketches = b.present.sketches.map(copyOf);
-      for (const s of b.sketches) this.snapped(pid, b, s);
+      b.sketches = sketches;
       b.active = b.present.active;
       if (b.selection !== null) b.selection.angle = 0;
       this.sketchEvent(pid, change, false, b.sketches.find((s) => s.id === b.active) ?? null);

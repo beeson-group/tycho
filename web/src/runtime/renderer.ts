@@ -3572,6 +3572,46 @@ export class PanelAreaRenderer implements ContextHolder {
     p.controls.touches.ONE = on ? null : THREE.TOUCH.PAN;
   }
 
+  setView(pid: string, x0: number, x1: number, y0: number, y1: number): boolean {
+    const p = this.panels.get(pid);
+    const spec = p?.cameraSpec;
+    if (p === undefined || spec?.kind !== '2d' || p.plan === null || p.needsFit || p.rect.w < 1 || p.rect.h < 1) return false;
+    const cam = p.camera;
+    if (!(cam instanceof THREE.OrthographicCamera)) return false;
+    const { right, up, normal } = cameraBasis(spec);
+    const pxPerUnit = Math.min(p.rect.w / (x1 - x0), p.rect.h / (y1 - y0));
+    const hw = freeAspect(spec) ? (x1 - x0) / 2 : p.rect.w / (2 * pxPerUnit);
+    const hh = freeAspect(spec) ? (y1 - y0) / 2 : p.rect.h / (2 * pxPerUnit);
+    const depth = cam.position.dot(normal);
+    const center = right
+      .clone()
+      .multiplyScalar((x0 + x1) / 2)
+      .addScaledVector(up, (y0 + y1) / 2);
+    const target = center.clone().addScaledVector(normal, p.target.dot(normal));
+    p.fitting = true;
+    p.halfWidth = hw;
+    p.halfHeight = hh;
+    cam.left = -hw;
+    cam.right = hw;
+    cam.top = hh;
+    cam.bottom = -hh;
+    cam.zoom = 1;
+    cam.position.copy(center).addScaledVector(normal, depth);
+    cam.up.copy(up);
+    cam.lookAt(target);
+    cam.updateProjectionMatrix();
+    p.target.copy(target);
+    if (p.controls) {
+      p.controls.target.copy(target);
+      p.controls.update();
+    }
+    p.fitting = false;
+    p.userMoved = true;
+    this.endTransition(p);
+    this.onChange();
+    return true;
+  }
+
   plane(pid: string): PanelPlane | null {
     const p = this.panels.get(pid);
     if (p === undefined || p.plan === null || p.view === null || p.rect.w < 1 || p.rect.h < 1) return null;

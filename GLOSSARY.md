@@ -270,6 +270,12 @@ One entry with a kind and a recipe. Objects are what the catalog is made of, and
 
 Avoid "record".
 
+## Overlay
+
+What a page paints over a panel with a 2d camera at each draw of the viewer, below or above the labels and the sketches of the panel, e.g. a trajectory that follows a sketch.
+
+Avoid "layer", which names the parts of a panel in the scene.
+
 ## Page
 
 The one HTML file that a user shares, in which a scene and the runtime are embedded, and which works offline.
@@ -427,6 +433,12 @@ Avoid "drawing", "path", and "curve" for the fitted spline with its control poin
 The states of the sketches of a board to which the person at the page goes back and from which they return, each kept after a stroke, after a drag of a control point, or by a call of the page. Each state has a number as its name, under which a page files its own data for it.
 
 Avoid "undo stack" and "step" for a state.
+
+## Snap
+
+A function of the page that moves control points of each sketch of a board that changes, e.g. to keep the ends of a stroke on two orbits. The viewer applies it in every frame of a stroke or a drag, before the event of the change.
+
+Avoid "constraint" and "projection".
 
 ## Slider
 

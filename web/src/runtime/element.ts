@@ -19,7 +19,20 @@ import {
   type InputValue,
 } from '../scene.js';
 import { validate } from '../validate.js';
-import { Board, type BoardMode, type BoardOptions, type PanelView, type Sketch, type SketchDetail, type SketchHistory, type SketchOptions } from './board.js';
+import {
+  Board,
+  type BoardMode,
+  type BoardOptions,
+  type Overlay,
+  type PanelView,
+  type Sketch,
+  type SketchDetail,
+  type SketchHistory,
+  type SketchOptions,
+  type SketchSelection,
+  type SketchSnap,
+  type ViewDetail,
+} from './board.js';
 import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
@@ -69,7 +82,7 @@ import {
   type FrameReport,
   type ReadoutTile,
 } from './readouts.js';
-import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer } from './renderer.js';
+import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea } from './paint.js';
@@ -466,6 +479,31 @@ function imageDataUrl(bytes: Uint8Array): string {
   let text = '';
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return `data:${imageType(bytes)};base64,${btoa(text)}`;
+}
+
+interface Overlaid {
+  overlay: Overlay;
+  view: PanelView;
+  offset: [number, number];
+}
+
+function paintOverlays(g: CanvasRenderingContext2D, overlaid: Overlaid[], side: 'under' | 'over'): void {
+  for (const { overlay, view, offset } of overlaid) {
+    const paint = overlay[side];
+    if (typeof paint !== 'function') continue;
+    g.save();
+    g.translate(-offset[0], -offset[1]);
+    g.beginPath();
+    g.rect(view.left, view.top, view.width, view.height);
+    g.clip();
+    try {
+      paint.call(overlay, g, { ...view });
+    } catch (e) {
+      reportError(e);
+    } finally {
+      g.restore();
+    }
+  }
 }
 
 function showInRange(w: Widget, t: number): void {
@@ -906,6 +944,8 @@ export class TychoViewerElement extends Base {
   private footer!: HTMLElement;
   private canvas: HTMLCanvasElement | null = null;
   private paintCanvas: HTMLCanvasElement | null = null;
+  private overlays = new Map<string, Overlay>();
+  private toldViews = new Map<string, string>();
 
   private get heldProgress(): number | null {
     return this.heldValue !== null && this.store !== null && this.store.frame === this.heldFrame ? this.heldValue : null;
@@ -1727,21 +1767,131 @@ export class TychoViewerElement extends Base {
    */
   panelView(panel: string): PanelView | null {
     const plane = this.board.view(panel);
-    if (plane === null) return null;
+    return plane === null ? null : this.viewOf(plane);
+  }
+
+  /**
+   * Shows the box from `x0` to `x1` and from `y0` to `y1` of the display plane on a panel with a 2d camera, whole and centered, as a drag of
+   * the camera would. The box fills the panel along one axis, and the other axis shows more, unless the camera has `aspect: 'free'`. The
+   * view stays until the camera is moved or reset, also when the panel is resized.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera, and for a box that is not four finite numbers with `x0 < x1` and
+   * `y0 < y1`. An Error is thrown for a panel not yet drawn.
+   */
+  setPanelView(panel: string, box: Pick<PanelView, 'x0' | 'x1' | 'y0' | 'y1'>): void {
+    this.twoD(panel);
+    const { x0, x1, y0, y1 } = box ?? {};
+    const finite = [x0, x1, y0, y1].every((v) => typeof v === 'number' && Number.isFinite(v));
+    if (!finite || !(x0! < x1!) || !(y0! < y1!)) throw new RangeError('the box of a panel view is four finite numbers with x0 < x1 and y0 < y1');
+    if (this.renderer === null || !this.renderer.setView(panel, x0!, x1!, y0!, y1!)) throw new Error(`the panel "${panel}" is not drawn yet`);
+  }
+
+  /**
+   * Paints `overlay` over a panel with a 2d camera at each draw of the viewer, in place of the overlay set before, or nothing with null. A
+   * page calls it again with the same overlay to paint it again, e.g. after its data changed. The overlay is kept until it is set again, and
+   * it is painted while the panel is shown with a 2d camera, but not in a video or an exported image. An error thrown by the overlay is
+   * reported to the page as an uncaught error, and the viewer goes on drawing.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera, and for an overlay that is not an object or null, or whose `under`
+   * or `over` is given and is not a function.
+   */
+  setOverlay(panel: string, overlay: Overlay | null): void {
+    this.twoD(panel);
+    const painter = (key: 'under' | 'over'): boolean => overlay![key] === undefined || typeof overlay![key] === 'function';
+    if (overlay !== null && (typeof overlay !== 'object' || !painter('under') || !painter('over')))
+      throw new RangeError('an overlay is an object with the functions under and over, or null');
+    if (overlay === null) this.overlays.delete(panel);
+    else this.overlays.set(panel, overlay);
+    this.invalidate();
+  }
+
+  /**
+   * Presses or releases Select of a board in the mode `'sketch'`, as the button Select does, also on a board without a pencil. While Select
+   * is pressed, a press acts as a press with Shift held. A stroke or a drag under way on the board is cancelled first. Nothing is done on a
+   * board in another mode, and Select is released when the board leaves the mode `'sketch'`.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera, and for an `on` that is not true or false.
+   */
+  setSelecting(panel: string, on: boolean): void {
+    this.twoD(panel);
+    if (typeof on !== 'boolean') throw new RangeError('Select is pressed with true and released with false');
+    this.board.setSelecting(panel, on);
+    this.syncPencils();
+  }
+
+  /**
+   * Whether Select of a board is pressed.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
+  selecting(panel: string): boolean {
+    return this.board.selecting(panel);
+  }
+
+  /**
+   * The {@link SketchSelection} of a board, or null while no control point is selected.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera.
+   */
+  sketchSelection(panel: string): SketchSelection | null {
+    return this.board.selection(panel);
+  }
+
+  /**
+   * Sets the {@link SketchSnap} of a board, or none with null, and applies it at once to each sketch of the board, with the event
+   * `tycho-sketch` of change `edit` for each sketch that it moves. The snap is kept with the board until it is set again.
+   *
+   * @throws A RangeError for a panel that is not shown or has a 3d camera, for a snap that is not a function or null, and whatever the
+   * snap throws, also when it returns control points of the wrong count or numbers that are not finite.
+   */
+  setSnap(panel: string, snap: SketchSnap | null): void {
+    this.board.setSnap(panel, snap);
+  }
+
+  private twoD(panel: string): void {
+    const shown = this.shownPanel(panel);
+    if (shown === null) throw new RangeError(`the viewer does not show a panel "${panel}"`);
+    if (shown.axes === null) throw new RangeError(`the panel "${panel}" has a 3d camera, and needs a 2d camera`);
+  }
+
+  private viewOf(plane: PanelPlane, [dx, dy] = this.areaOffset()): PanelView {
+    const { x0, x1, y0, y1 } = plane.view;
+    return { x0, x1, y0, y1, left: dx + plane.rect.x, top: dy + plane.rect.y, width: plane.rect.w, height: plane.rect.h };
+  }
+
+  private areaOffset(): [number, number] {
     const area = this.panelArea.getBoundingClientRect();
     const box = this.getBoundingClientRect();
     const k = box.width > 0 ? this.offsetWidth / box.width : 1;
-    const { x0, x1, y0, y1 } = plane.view;
-    return {
-      x0,
-      x1,
-      y0,
-      y1,
-      left: (area.left - box.left) * k + plane.rect.x,
-      top: (area.top - box.top) * k + plane.rect.y,
-      width: plane.rect.w,
-      height: plane.rect.h,
-    };
+    return [(area.left - box.left) * k, (area.top - box.top) * k];
+  }
+
+  private planes(): [string, PanelPlane][] {
+    const renderer = this.renderer;
+    if (renderer === null || this.store === null) return [];
+    const out: [string, PanelPlane][] = [];
+    for (const pid of Object.keys(this.store.state.panels)) {
+      const plane = this.shownPanel(pid)?.axes != null ? renderer.plane(pid) : null;
+      if (plane !== null) out.push([pid, plane]);
+    }
+    return out;
+  }
+
+  private tellViews(planes: [string, PanelPlane][]): void {
+    const seen = new Set<string>();
+    let offset: [number, number] | null = null;
+    for (const [pid, plane] of planes) {
+      seen.add(pid);
+      const { x0, x1, y0, y1 } = plane.view;
+      const { x, y, w, h } = plane.rect;
+      const key = `${x0} ${x1} ${y0} ${y1} ${x} ${y} ${w} ${h}`;
+      if (this.toldViews.get(pid) === key) continue;
+      this.toldViews.set(pid, key);
+      offset ??= this.areaOffset();
+      const detail: ViewDetail = { panel: pid, view: this.viewOf(plane, offset) };
+      this.dispatchEvent(new CustomEvent('tycho-view', { detail, bubbles: true, composed: true }));
+    }
+    for (const pid of this.toldViews.keys()) if (!seen.has(pid)) this.toldViews.delete(pid);
   }
 
   private onChange(change: 'state' | 'frame' | 'playing'): void {
@@ -1917,6 +2067,7 @@ export class TychoViewerElement extends Base {
     const errors = renderer.renderAt(st, q, w, h, ratio);
     this.continueRoute();
     this.paint(q, w, h, ratio);
+    if (this.twin === null) this.tellViews(this.planes());
     if (this.animatedLayout) this.layoutDom(q);
     const status = this.getAttribute('status') ?? '';
     const said = this.panelDom.get(this.firstPanel() ?? '');
@@ -1985,11 +2136,22 @@ export class TychoViewerElement extends Base {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, bw, bh);
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const overlaid = this.twin === null ? this.overlaid() : [];
+    paintOverlays(g, overlaid, 'under');
     paintPanelArea(g, renderer, this.scene, this.store!.state, this.theme, q, w, h, (pid, parts) => {
       const r = this.pieces(pid, parts, q);
       return 'error' in r ? [] : r;
     });
     if (this.twin === null) this.board.paint(g, this.theme);
+    paintOverlays(g, overlaid, 'over');
+  }
+
+  private overlaid(): Overlaid[] {
+    if (this.overlays.size === 0) return [];
+    const offset = this.areaOffset();
+    return this.planes()
+      .filter(([pid]) => this.overlays.has(pid))
+      .map(([pid, plane]) => ({ overlay: this.overlays.get(pid)!, view: this.viewOf(plane, offset), offset }));
   }
 
   private pieces(pid: string, parts: Readout['parts'], q: number): string[] | { error: string } {

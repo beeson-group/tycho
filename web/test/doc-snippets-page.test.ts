@@ -57,6 +57,11 @@ const dragged = ellipse(2000, 2)['orbit/positions'].data;
 const nearestMarker = (point) => point;
 const propagate = () => {};
 const corrected = (points) => ({ points });
+const departure = null;
+const arrival = null;
+const nearestOn = (orbit, point) => point;
+const xs = [-0.5, 0, 0.5];
+const ys = [0, 0.5, 0];
 let sceneText, dataBytes;
 window.ready = (async () => {
   sceneText = await fetch('scene.tys').then((r) => r.text());

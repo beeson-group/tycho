@@ -120,6 +120,7 @@ The viewer fires the events below, which bubble out of a shadow root.
 | `tycho-sketch` | a [SketchDetail](javascript-reference.md#sketchdetail) |
 | `tycho-pull` | a [PullDetail](javascript-reference.md#pulldetail) |
 | `tycho-board` | a [BoardDetail](javascript-reference.md#boarddetail) |
+| `tycho-view` | a [ViewDetail](javascript-reference.md#viewdetail), at the first draw of each panel with a 2d camera and at each change of its view |
 
 A deck advances the scene by one step per click with `next()`.
 
@@ -255,6 +256,48 @@ document.querySelector('#correct').addEventListener('click', () => {
 The history and the options of a board are kept across `load`, `loadArrays`, and `updateArrays` for as long as the board is kept.
 `reset()` empties the history and keeps the options.
 Neither is stored over a reload.
+
+### The board from a page
+
+A page that draws its own buttons, or none, presses Select with `setSelecting` and reads it back with `selecting`.
+Select is kept in step with the button, also on a board without a pencil.
+`sketchSelection` gives the selected control points as a [SketchSelection](javascript-reference.md#sketchselection).
+
+A [snap](javascript-reference.md#sketchsnap) moves control points of each sketch that changes, in every frame of a stroke or a drag and before its event.
+Below, the first and the last control points of each sketch on `p1` are moved onto two orbits, with the function `nearestOn` of the page.
+The selection is kept, and the sketch in each event is already snapped.
+
+```js
+viewer.setSnap('p1', (sketch) => {
+  const points = Float64Array.from(sketch.controlPoints);
+  const n = points.length;
+  points.set(nearestOn(departure, points.subarray(0, 3)), 0);
+  points.set(nearestOn(arrival, points.subarray(n - 3)), n - 3);
+  return points;
+});
+```
+
+The sketch of a stroke under way is sent with each live event of change `'add'`, and `sampleSketch` takes its id.
+It is added to `sketches` at the release.
+
+An [overlay](javascript-reference.md#overlay) paints what the page computes over a panel, e.g. a trajectory that follows the sketch.
+It is painted at each draw, under the labels and the sketches with `under` and over them with `over`, in the CSS px of the viewer, clipped to the panel.
+Below, the page draws its points `xs` and `ys` with the view of the panel, and calls `setOverlay` again whenever they change.
+
+```js
+const overlay = {
+  over(g, v) {
+    g.beginPath();
+    xs.forEach((x, i) => g.lineTo(v.left + ((x - v.x0) / (v.x1 - v.x0)) * v.width, v.top + ((v.y1 - ys[i]) / (v.y1 - v.y0)) * v.height));
+    g.strokeStyle = '#0af';
+    g.stroke();
+  },
+};
+viewer.setOverlay('p1', overlay);
+```
+
+`setPanelView` shows a box of the plane on a panel, and `panelView` gives the view that is shown.
+The event `tycho-view` is fired after each draw in which the view of a panel with a 2d camera changed, e.g. after a pan or a zoom, so that a page sizes its marks to the scale of the panel.
 
 ### Sketches over a reload
 

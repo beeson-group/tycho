@@ -739,6 +739,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       renderAt: () => new Map(),
       refitAll: () => undefined,
       flightOf: () => null,
+      plane: () => null,
     };
     v.syncShown();
     return { v, host };
@@ -1071,7 +1072,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       const { v } = viewer();
       await v.load(JSON.stringify(scene), bytes);
       subscribeAsStartDoes(v);
-      v.renderer = { setTheme: vi.fn(), renderAt: () => new Map(), refitAll: () => undefined, flightOf: () => null };
+      v.renderer = { setTheme: vi.fn(), renderAt: () => new Map(), refitAll: () => undefined, flightOf: () => null, plane: () => null };
       v.dispatchEvent = vi.fn();
       v.syncShown();
       return { v, L, steps: scene.clock.frame_count };

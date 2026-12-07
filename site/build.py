@@ -41,12 +41,26 @@ SOLAR_SYSTEM = "solar-system"
 SOLAR_SYSTEM_EXAMPLE = ROOT / "examples" / SOLAR_SYSTEM
 SOLAR_SYSTEM_INPUT = SOLAR_SYSTEM_EXAMPLE / "ephemeris.tyd"
 HOME_MAP_BYTES = 150_000
+MAPS = "maps"
+SHIPPED_MAPS = ROOT / "src" / "pytycho" / "_maps"
+NOTICES = ROOT / "THIRD_PARTY_NOTICES.md"
+MAP_CARDS = '<ul class="maps"></ul>'
+MAP_COUNT = "<span data-map-count></span>"
+KINDS = {
+    "Real color": "real",
+    "Enhanced color": "enhanced",
+    "Tinted": "tinted",
+    "Simulated": "simulated",
+    "Artistic": "artistic",
+}
+MAP_KEYS = {"map", "body", "source", "website", "captured", "kind", "note"}
+NOTICE_ROW = re.compile(r"^\| `([\w-]+)\.webp` \| (.+?) \| (.+?) \|$", re.MULTILINE)
 BYTES = "<span data-bytes></span>"
 SITE_ADDRESS = "https://tycho.observer/"
 LICENSED_ADDRESS = "https://beeson-server.tail46620a.ts.net/"
 SAVED_PAGE_SCRIPT = SITE / "saved-page.js"
 SAVED_TOOL = "saved.json"
-NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "catalog", SAVED_PAGE_SCRIPT.name)
+NOT_COPIED = ("build.py", "README.md", "_build", "__pycache__", "catalog", "maps.json", SAVED_PAGE_SCRIPT.name)
 LOGO = "logo.png"
 DOCS = "https://pytycho.readthedocs.io/"
 GITHUB = "https://github.com/beeson-group/tycho"
@@ -96,6 +110,7 @@ class Tool(NamedTuple):
     takes_object: bool = False
     preview: str = ""
     roles: tuple[str, ...] = ()
+    more: bool = False
 
 
 TOOLS = (
@@ -155,13 +170,23 @@ TOOLS = (
         ("departure", "arrival"),
     ),
     Tool(
+        MAPS,
+        "Surface maps",
+        "Surface maps",
+        "Every map that pytycho draws on a body",
+        "The maps of the Sun, the planets, Pluto, Ceres, their moons, and the rings of Saturn, as pytycho ships them.",
+        False,
+        more=True,
+    ),
+    Tool(
         "o",
-        "Object",
+        "Single object",
         "Single object",
         "1 object, from a link or a .tyo file",
         "One object of the catalog, opened from its link, its identifier, or a .tyo file. "
         "The identifier is 32 characters long and is computed from the recipe of the object.",
         False,
+        more=True,
     ),
 )
 
@@ -559,6 +584,91 @@ def solar_system(out: Path, *, sample: bool = False) -> None:
         (folder / f"{panel}.tyd").write_bytes(container(arrays, source))
 
 
+def webp_size(data: bytes) -> tuple[int, int]:
+    if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        raise SystemExit("a map is not a WebP file")
+    kind = data[12:16]
+    if kind == b"VP8X":
+        return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
+    if kind == b"VP8L":
+        bits = int.from_bytes(data[21:25], "little")
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if kind == b"VP8 " and data[23:26] == b"\x9d\x01\x2a":
+        return int.from_bytes(data[26:28], "little") & 0x3FFF, int.from_bytes(data[28:30], "little") & 0x3FFF
+    raise SystemExit(f"a map is not a WebP file of a known kind: {kind!r}")
+
+
+def map_credits() -> dict[str, str]:
+    return {name: credit for name, _source, credit in NOTICE_ROW.findall(NOTICES.read_text(encoding="utf-8"))}
+
+
+def map_scales() -> dict[str, float]:
+    example = load("solar_system_example", SOLAR_SYSTEM_EXAMPLE / "build.py")
+    radii = {"sun": example.SUN_RADIUS_KM}
+    radii.update({body.name: body.radius_km for body in (*example.PLANETS, *example.MOONS)})
+    radii.update({name: radius for name, _label, radius, _color in example.SMALL_BODIES if radius is not None})
+    scales = {name: 2 * math.pi * radius for name, radius in radii.items()}
+    inner, outer = ty.scene._SATURN_RINGS_KM
+    scales["saturn-rings"] = outer - inner
+    return scales
+
+
+def significant(value: float) -> str:
+    rounded = float(f"{value:.2g}")
+    digits = max(0, 1 - math.floor(math.log10(rounded)))
+    return f"{rounded:,.{digits}f}"
+
+
+def map_card(entry: dict, size: tuple[int, int], credit: str, span_km: float) -> str:
+    name, body = entry["map"], entry.get("title", entry["body"])
+    width, height = size
+    note = escape(entry["note"])
+    kind = (
+        f'<span class="kind" data-kind="{KINDS[entry["kind"]]}">{entry["kind"]}</span>'
+        f'<button type="button" class="site-info" data-tip="{note}" aria-label="About the {escape(body)} map">{icon("info")}</button>'
+    )
+    captured = escape(entry["captured"]) if entry["captured"] else "&ndash;"
+    facts = (
+        f"<div><dt>Resolution</dt><dd>{width:,} &times; {height:,} px, {significant(span_km / width)} km/px</dd></div>\n"
+        f'<div><dt>Source</dt><dd><a href="{escape(entry["website"])}">{escape(entry["source"])}</a></dd></div>\n'
+        f"<div><dt>Captured</dt><dd>{captured}</dd></div>\n"
+        f"<div><dt>Credit</dt><dd>{escape(credit)}</dd></div>"
+    )
+    return (
+        f'<li class="map" id="{name}">\n<h2>{escape(body)}</h2>\n<p class="facticity">{kind}</p>\n'
+        f'<a class="picture{" strip" if height * 2 != width else ""}" href="{name}.webp">'
+        f'<img src="{name}.webp" width="{width}" height="{height}" alt="{escape(body)} map" loading="lazy" decoding="async"></a>\n'
+        f'<dl class="facts">\n{facts}\n</dl>\n</li>\n'
+    )
+
+
+def maps(out: Path) -> None:
+    folder = out / MAPS
+    entries = json.loads((SITE / MAPS / "maps.json").read_text(encoding="utf-8"))
+    shipped = sorted(path.stem for path in SHIPPED_MAPS.glob("*.webp"))
+    if incomplete := [entry.get("map") for entry in entries if not entry.keys() >= MAP_KEYS]:
+        raise SystemExit(f"site/maps/maps.json lacks one of {sorted(MAP_KEYS)} in the entries of {incomplete}")
+    listed = [entry["map"] for entry in entries]
+    if sorted(listed) != shipped:
+        raise SystemExit(f"site/maps/maps.json lists {sorted(listed)}, and pytycho ships {shipped}")
+    if unknown := sorted({entry["kind"] for entry in entries} - set(KINDS)):
+        raise SystemExit(f"site/maps/maps.json uses the kinds {unknown}, which are not among {list(KINDS)}")
+    credits, scales = map_credits(), map_scales()
+    if missing := [name for name in listed if name not in credits]:
+        raise SystemExit(f"THIRD_PARTY_NOTICES.md has no row for the maps {missing}")
+    if missing := [name for name in listed if name not in scales]:
+        raise SystemExit(f"the solar system example does not give the radius of the bodies of the maps {missing}")
+    cards = []
+    for entry in entries:
+        data = (SHIPPED_MAPS / f"{entry['map']}.webp").read_bytes()
+        (folder / f"{entry['map']}.webp").write_bytes(data)
+        cards.append(map_card(entry, webp_size(data), credits[entry["map"]], scales[entry["map"]]))
+    page = folder / "index.html"
+    count = f"{len(entries)} maps of {len({entry['body'] for entry in entries})} bodies"
+    text = page.read_text(encoding="utf-8").replace(MAP_COUNT, count)
+    page.write_text(text.replace(MAP_CARDS, f'<ul class="maps">\n{"".join(cards)}</ul>'), encoding="utf-8")
+
+
 def catalog_data(folder: Path, branches: tuple[str, ...] = ("",), names: tuple[str, ...] | None = None) -> list[str]:
     latest = json.loads((folder / "releases.json").read_text(encoding="utf-8"))["releases"][-1]["release"]
     manifest = json.loads((folder / latest / "manifest.json").read_text(encoding="utf-8"))
@@ -739,8 +849,21 @@ def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
     return f"<li{send}>{link}</li>"
 
 
+def more(root: str, current: str, present: set[str]) -> str:
+    pages = [t for t in shown(present) if t.more]
+    if not pages:
+        return ""
+    here = " data-current" if current in {t.folder for t in pages} else ""
+    button = (
+        f'<button type="button" class="site-more-button" aria-expanded="false" aria-controls="site-more-list"{here}>'
+        f"More{icon('chevronDown')}</button>"
+    )
+    entries = "".join(entry(t, root, current, present) for t in pages)
+    return f'<nav class="site-more" aria-label="More">{button}<ul id="site-more-list">{entries}</ul></nav>\n'
+
+
 def site_header(root: str, current: str, present: set[str], *, logo: bool, page: str = "") -> str:
-    entries = "".join(entry(tool, root, current, present) for tool in shown(present))
+    entries = "".join(entry(tool, root, current, present) for tool in shown(present) if not tool.more)
     picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="Beeson group">' if logo else ""
     mark = ' aria-current="page"' if current == "" else ""
     elsewhere = f'<li><a href="{DOCS}">Docs</a></li><li><a href="{GITHUB}">GitHub</a></li>'
@@ -748,7 +871,7 @@ def site_header(root: str, current: str, present: set[str], *, logo: bool, page:
     return (
         f'<header class="site">\n<a class="site-mark" href="{root or "./"}"{mark}>TyCHO</a>\n<span class="site-logo">{picture}</span>\n'
         f'<div class="site-links" id="site-links">\n<nav class="site-tools" aria-label="Tools"><ul>{entries}</ul></nav>\n'
-        f'<div class="site-page">{page}</div>\n'
+        f'<div class="site-page">{page}</div>\n{more(root, current, present)}'
         f'<nav class="site-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n{menu}\n</header>'
     )
 
@@ -846,6 +969,7 @@ STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("hero", hero),
     ("catalog", catalog),
     ("solar-system", solar_system),
+    (MAPS, maps),
     ("o", object_page),
     ("tools", tools),
     ("header", header),

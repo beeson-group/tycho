@@ -930,7 +930,18 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         return { moved, menu: opened, hidden, expanded };`);
       expect(seen.hidden).toBe(true);
       const saved = path === '' ? [] : [expect.stringMatching(/^Save as HTML, [0-9.]+ MB$/)];
-      expect(seen.menu).toEqual(['Solar system', 'Catalog', 'Propagator', 'Corrector', 'Optimizer', 'Object', ...saved, 'Docs', 'GitHub']);
+      expect(seen.menu).toEqual([
+        'Solar system',
+        'Catalog',
+        'Propagator',
+        'Corrector',
+        'Optimizer',
+        ...saved,
+        'Surface maps',
+        'Single object',
+        'Docs',
+        'GitHub',
+      ]);
       expect(seen.expanded).toEqual(['true', 'false', 'false']);
       expect(seen.moved).toEqual([]);
     }, 60_000);
@@ -942,7 +953,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       await open('licensed/propagator/');
       const seen = await run<{ over: string[]; outside: string[]; wide: boolean; moved: string[]; open: string[] }>(`
         const read = () => {
-          const labels = [...document.querySelectorAll('.site-mark, .site-links a, .site-menu')]
+          const labels = [...document.querySelectorAll('.site-mark, .site-links a, .site-more-button, .site-menu')]
             .filter((label) => label.getClientRects().length > 0)
             .map((label) => ({ text: label.textContent, boxes: texts(label), lines: lines(label) }));
           const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
@@ -975,11 +986,88 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         'Propagator',
         'Corrector',
         'Optimizer',
-        'Object',
         'Save as HTML, 27.0 MB',
+        ...(width < 1100 ? ['Surface maps', 'Single object'] : ['More']),
         'Docs',
         'GitHub',
       ]);
+    }, 60_000);
+  }
+
+  for (const path of ['', 'maps/']) {
+    it(`opens the More menu of the header on a desktop over ${path === '' ? 'the landing page' : 'the maps page'}, and closes it by a second click, by Escape, by a press outside, and when the focus leaves it, without moving the other parts`, async () => {
+      await emulate(1440, 900, false);
+      await open(`public/${path}`);
+      const seen = await run<{ moved: string[]; closed: string[]; opened: string[]; expanded: string[]; focused: boolean; current: string[] }>(`
+        const parts = '.site-mark, .site-tools li, .site-more-button, .site-elsewhere a, main, h1';
+        const before = places(parts);
+        const button = document.querySelector('.site-more-button');
+        const visible = () => [...document.querySelectorAll('.site-more a')].filter((a) => a.getClientRects().length > 0).map((a) => a.textContent);
+        const closed = visible();
+        const expanded = [];
+        button.click();
+        const opened = visible();
+        expanded.push(button.getAttribute('aria-expanded'));
+        const moved = places(parts).filter((place, k) => place !== before[k]);
+        button.click();
+        expanded.push(button.getAttribute('aria-expanded'));
+        button.click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        expanded.push(button.getAttribute('aria-expanded'));
+        const focused = document.activeElement === button;
+        button.click();
+        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        expanded.push(button.getAttribute('aria-expanded'));
+        button.click();
+        document.querySelector('.site-more a').focus();
+        expanded.push(button.getAttribute('aria-expanded'));
+        document.querySelector('.site-elsewhere a').focus();
+        expanded.push(button.getAttribute('aria-expanded'));
+        moved.push(...places(parts).filter((place, k) => place !== before[k]));
+        const current = [...document.querySelectorAll('.site-more [aria-current="page"], .site-more-button[data-current]')].map((e) => e.textContent);
+        return { moved, closed, opened, expanded, focused, current };`);
+      expect(seen.closed).toEqual([]);
+      expect(seen.opened).toEqual(['Surface maps', 'Single object']);
+      expect(seen.expanded).toEqual(['true', 'false', 'false', 'false', 'true', 'false']);
+      expect(seen.focused).toBe(true);
+      expect(seen.moved).toEqual([]);
+      expect(seen.current).toEqual(path === '' ? [] : ['More', 'Surface maps']);
+    }, 60_000);
+  }
+
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`draws every map of the maps page on ${name} at its own size, without moving a part while the maps arrive, and without two labels on each other`, async () => {
+      await emulate(width, height, phone);
+      slow.set('mars.webp', 1500);
+      await open('public/maps/');
+      const seen = await run<{ moved: string[]; drawn: string[]; over: string[]; wide: boolean; count: number }>(`
+        const parts = '.site-mark, .site-menu, h1, .count, .map, .map h2, .kind, .picture, .facts, .foot';
+        const before = places(parts);
+        for (const picture of document.querySelectorAll('.picture')) {
+          picture.scrollIntoView({ block: 'center' });
+          await new Promise((r) => setTimeout(r, 30));
+        }
+        const images = [...document.querySelectorAll('.picture img')];
+        const t0 = Date.now();
+        while (images.some((img) => !img.complete || img.naturalWidth === 0)) {
+          if (Date.now() - t0 > 20000) throw new Error('the maps did not arrive');
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        const drawn = images.filter((img) => img.naturalWidth !== Number(img.getAttribute('width')) || img.naturalHeight !== Number(img.getAttribute('height'))).map((img) => img.src);
+        const moved = places(parts).filter((place, k) => place !== before[k]);
+        const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+        const over = [...document.querySelectorAll('.map')].flatMap((card) => {
+          const labels = [...card.querySelectorAll('h2, .kind, .site-info, dt, dd')];
+          return labels.flatMap((a, k) => labels.slice(k + 1).filter((b) => !a.contains(b) && hit(a.getBoundingClientRect(), b.getBoundingClientRect())).map((b) => card.id + ': ' + a.textContent + ' over ' + b.textContent));
+        });
+        return { moved, drawn, over, wide: document.documentElement.scrollWidth > innerWidth, count: images.length };`);
+      slow.delete('mars.webp');
+      expect(seen.count).toBe(25);
+      expect(seen.drawn).toEqual([]);
+      expect(seen.moved).toEqual([]);
+      expect(seen.over).toEqual([]);
+      expect(seen.wide).toBe(false);
+      expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 60_000);
   }
 

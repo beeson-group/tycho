@@ -48,6 +48,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json",
     "test": "vitest run",
     "gen:types": "node scripts/gen-types.mjs",
+    "fuzz": "node scripts/fuzz.mjs",
     "build:types": "tsc -p tsconfig.build.json",
     "notices": "node scripts/notices.mjs --check",
     "prepack": "npm run notices && npm run build && npm run build:types && node scripts/prepack.mjs",

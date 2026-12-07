@@ -1,20 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromeArgs, closeChrome } from '../scripts/chrome.mjs';
 
-const CANDIDATES = [
-  process.env.CHROME_PATH,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome',
-  '/usr/bin/google-chrome-stable',
-  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-];
-
-export function findChrome(): string | null {
-  return CANDIDATES.find((p) => p !== undefined && p !== '' && existsSync(p)) ?? null;
-}
+export { findChrome } from '../scripts/chrome.mjs';
 
 const PROFILE_PREFIX = 'tycho-chrome-';
 

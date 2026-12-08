@@ -2213,6 +2213,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           time: number;
           scrub: number;
           t: string;
+          tone: string;
           expected: number;
         }
         const seen = await run<{
@@ -2229,17 +2230,20 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           widths: number[];
           blue: boolean;
           touch: (boolean | string)[];
+          tools: string[];
         }>(`
           const v = document.querySelector('tycho-viewer');
           const bar = document.querySelector('#stage #clock');
-          const button = v.toolStrip.button('clock');
-          const scrub = bar.querySelector('[name=scrub]');
+          const clock = bar.querySelector('tycho-clock');
+          const button = clock.shadowRoot.querySelector('button');
+          const scrub = clock.shadowRoot.querySelector('input');
           const read = () => {
             const time = catalogPage.drawn.bold.orbit.time;
             return {
               playing: v.playing,
               label: button.getAttribute('aria-label'),
-              title: button.getAttribute('aria-label'),
+              title: button.title,
+              tone: getComputedStyle(button).color,
               icons: ['play', 'pause'].map((n) => button.querySelectorAll('svg.i-' + n).length),
               time: v.time,
               scrub: Number(scrub.value),
@@ -2281,7 +2285,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const said = document.querySelector('#status').getBoundingClientRect();
           out.status = ${phone} ? said.bottom <= b.top && said.right <= b.right : said.left - b.right;
           out.widths = [scrub.getBoundingClientRect().width];
-          out.blue = getComputedStyle(scrub).accentColor === getComputedStyle(control('member')).accentColor;
+          out.blue = out.states[1].tone === getComputedStyle(control('member')).accentColor;
+          out.tools = v.toolStrip.toolIds.filter((id) => !v.toolStrip.button(id).hidden);
           const place = getComputedStyle(v.shadowRoot.querySelector('.drop'));
           out.touch = [place.borderTopColor === getComputedStyle(control('member')).accentColor, place.backgroundColor];
           return out;`);
@@ -2290,7 +2295,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.readouts).toBe(0);
         const [first, played, changed, paused, scrubbed, sought] = seen.states as [Clock, Clock, Clock, Clock, Clock, Clock];
         const shown = (clock: Clock): number => Number(/^t = (\S+) TU$/.exec(clock.t)![1]);
-        expect(first).toEqual({ playing: false, label: 'Play', title: 'Play', icons: [1, 0], time: 0, scrub: 0, t: 't = 0.000 TU', expected: 0 });
+        expect(first).toMatchObject({ playing: false, label: 'Play', title: 'Play', icons: [1, 0], time: 0, scrub: 0, t: 't = 0.000 TU', expected: 0 });
+        expect(seen.tools).not.toContain('clock');
+        expect(seen.tools).not.toContain('play');
         expect(played).toMatchObject({ playing: true, label: 'Pause', title: 'Pause', icons: [0, 1] });
         expect(played.time).toBeGreaterThan(0);
         expect(played.scrub).toBeGreaterThan(0);

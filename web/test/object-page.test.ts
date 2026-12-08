@@ -422,7 +422,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         };
       })()`;
       const before = await chrome.evaluate<{ tools: string[]; apart: boolean; labels: string[]; places: string[] }>(parts);
-      expect(before.tools).toEqual(['reset', 'zoom', 'play']);
+      expect(before.tools).toEqual(['reset', 'zoom']);
       expect(before.apart, 'the tool strip and the legend do not overlap').toBe(true);
       expect(before.labels).toEqual([`Periodic orbit ${ORBIT.slice(0, 8)}`, expect.stringMatching(/^Periodic orbit /)]);
       const scene = await chrome.evaluate<{ frame: string; main: unknown; second: unknown }>(`(() => {
@@ -439,9 +439,13 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect((await chrome.evaluate<{ places: string[] }>(parts)).places).toEqual(before.places);
       await press(row);
       expect(await chrome.evaluate<boolean>(`document.getElementById('viewer').state.inputs['show-1']`)).toBe(true);
-      for (const tool of ['zoom', 'zoom', 'play', 'play', 'reset']) {
+      for (const tool of ['zoom', 'zoom', 'reset']) {
         await press(`document.getElementById('viewer').toolStrip.shadowRoot.querySelector('[data-tool="${tool}"]')`);
         expect((await chrome.evaluate<{ places: string[] }>(parts)).places, tool).toEqual(before.places);
+      }
+      for (const label of ['Pause', 'Play']) {
+        await press(`document.getElementById('viewer').clock.shadowRoot.querySelector('button')`);
+        expect((await chrome.evaluate<{ places: string[] }>(parts)).places, label).toEqual(before.places);
       }
     }, 90_000);
   }

@@ -152,6 +152,27 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.requests.filter((url) => !url.startsWith(`${origin}${PREFIX}`) && !url.startsWith('data:'))).toEqual([]);
       });
 
+      it('plays and pauses with one button left of the scrubber of the clock bar, a range input drawn as a filled dot, and keeps Play out of the strip', async () => {
+        const look = `
+          const v = document.querySelector('tycho-viewer');
+          const clock = document.querySelector('#clock tycho-clock');
+          const play = clock.shadowRoot.querySelector('button');
+          const scrub = clock.shadowRoot.querySelector('input');
+          const a = play.getBoundingClientRect(), b = scrub.getBoundingClientRect();
+          return { sliders: document.querySelectorAll('#clock tycho-slider').length, plays: document.querySelectorAll('#clock tycho-clock').length,
+            scrub: [scrub.type, scrub.getAttribute('aria-label')], left: a.right <= b.left, label: play.getAttribute('aria-label'), playing: v.playing,
+            tools: v.toolStrip.toolIds.filter((id) => !v.toolStrip.button(id).hidden && /play|clock/.test(id)), height: b.height };`;
+        type Look = { sliders: number; plays: number; scrub: string[]; left: boolean; label: string; playing: boolean; tools: string[]; height: number };
+        const before = await run<Look>(look);
+        expect(before).toMatchObject({ sliders: 0, plays: 1, scrub: ['range', 'Time'], left: true, label: 'Play', playing: false, tools: [] });
+        expect(before.height).toBeLessThanOrEqual(phone ? 28 : 18);
+        await run(`document.querySelector('#clock tycho-clock').shadowRoot.querySelector('button').click(); await settle();`);
+        expect(await run<Look>(look)).toMatchObject({ label: 'Pause', playing: true });
+        await run(`document.querySelector('#clock tycho-clock').shadowRoot.querySelector('button').click(); await settle();`);
+        expect(await run<Look>(look)).toMatchObject({ label: 'Play', playing: false });
+        expect(await errors()).toEqual([]);
+      });
+
       it('links the current member to its page on the object tool, and saves the tool as HTML from a link with the size of the file', async () => {
         const seen = await run<{ link: string; address: string; single: string; text: string; status: number }>(`
           const { catalog, slot, ui } = catalogPage;
@@ -511,7 +532,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           const r = use?.getBoundingClientRect();
           return {
             use: use ? [use.textContent, use.assignedSlot?.name === 'action' && r.right <= v.right && r.left > v.left + v.width / 2, r.height >= 24, r.bottom <= v.bottom && (r.right <= clock.left || r.left >= clock.right || r.bottom <= clock.top || r.top >= clock.bottom)] : null,
-            scrubber: document.querySelector('#clock tycho-slider').getBoundingClientRect().width / clock.width,
+            scrubber: document.querySelector('#clock tycho-clock').shadowRoot.querySelector('input').getBoundingClientRect().width / clock.width,
             wide: document.documentElement.scrollWidth - innerWidth,
           };`;
         await at(`${origin}${PREFIX}catalog/`, size);
@@ -528,9 +549,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           const before = places();
           const out = [];
           for (let k = 0; k < 2; k++) {
-            document.querySelector('tycho-viewer').toolStrip.button('clock').click();
+            document.querySelector('#clock tycho-clock').shadowRoot.querySelector('button').click();
             await settle();
-            out.push(moved(before).filter((p) => !/^(TYCHO-SLIDER scrub|SPAN time|path|rect|circle|line|polyline) /.test(p)));
+            out.push(moved(before).filter((p) => !/^(SPAN time|path|rect|circle|line|polyline) /.test(p)));
           }
           return out;`);
         expect(moved).toEqual([[], []]);

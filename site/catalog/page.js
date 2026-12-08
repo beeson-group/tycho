@@ -788,8 +788,13 @@ function buildDivider() {
 }
 
 function buildClock() {
-  ui.scrub = Object.assign(el('tycho-slider', { name: 'scrub', compact: '' }), { label: 'Time', min: 0, max: CLOCK.frame_count - 1, step: 1 });
+  ui.scrub = Object.assign(el('tycho-clock'), { label: 'Time', max: CLOCK.frame_count - 1 });
   ui.scrub.addEventListener('input', () => viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds));
+  ui.scrub.addEventListener('tycho-play', (event) => {
+    if (event.detail.playing) viewer.play();
+    else viewer.pause();
+    syncPlay();
+  });
   ui.time = el('span', { class: 'time' });
   const request = tycho.pickRequest();
   ui.use =
@@ -809,12 +814,7 @@ function buildClock() {
 }
 
 function syncPlay() {
-  const strip = viewer?.toolStrip;
-  if (strip) {
-    if (strip.button('clock') === null) strip.addTool({ id: 'clock', icon: 'play', label: 'Play', kind: 'toggle', group: 'clock' });
-    strip.setPressed('clock', viewer.playing);
-    strip.setIcon('clock', viewer.playing ? 'pause' : 'play', viewer.playing ? 'Pause' : 'Play');
-  }
+  if (ui.scrub) ui.scrub.playing = viewer?.playing === true;
   if (viewer?.playing) follow();
 }
 
@@ -824,7 +824,10 @@ function follow() {
   const tick = () => {
     syncClock();
     if (viewer?.playing) requestAnimationFrame(tick);
-    else following = false;
+    else {
+      following = false;
+      syncPlay();
+    }
   };
   requestAnimationFrame(tick);
 }
@@ -1282,15 +1285,9 @@ function makeViewer() {
     ? { kiosk: '' }
     : preview
       ? { kiosk: 'panels' }
-      : { noexport: '', tools: 'zoom reset play table', ...(phone.matches ? { minimal: 'panels' } : {}) };
+      : { noexport: '', tools: 'zoom reset table', ...(phone.matches ? { minimal: 'panels' } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
-  made.addEventListener('tycho-tool', (event) => {
-    if (event.detail.id !== 'clock') return;
-    if (event.detail.pressed) made.play();
-    else made.pause();
-    syncPlay();
-  });
   made.addEventListener('tycho-table', (event) => {
     if (event.detail.shown)
       requestAnimationFrame(() => {

@@ -258,7 +258,7 @@ tycho-member-strip {
   accent-color: var(--interaction);
 }
 
-#clock tycho-slider {
+#clock tycho-clock {
   flex: 1;
   min-width: 0;
 }

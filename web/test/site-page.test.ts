@@ -856,7 +856,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         expect(await run<string[]>(others), 'opening the legend moves no other part').toEqual(closed);
       }
       const before = await run<Parts>(parts);
-      expect(before.tools).toEqual(['reset', 'zoom', 'play']);
+      expect(before.tools).toEqual(['reset', 'zoom']);
       expect(before.labels).toEqual(['Sun', 'Uranus', 'Neptune']);
       expect(before.frame).toContain('inertial, Sun');
       expect(before.apart, 'the tool strip and the legend do not overlap').toBe(true);
@@ -869,9 +869,13 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       expect(hidden.camera, 'hiding an entry does not move the camera').toBe(before.camera);
       await press(row);
       expect(await run<boolean>(`return solar.state.inputs['show-sun'];`)).toBe(true);
-      for (const tool of ['zoom', 'zoom', 'play', 'play', 'reset']) {
+      for (const tool of ['zoom', 'zoom', 'reset']) {
         await press(`solar.toolStrip.shadowRoot.querySelector('[data-tool="${tool}"]')`);
         expect((await run<Parts>(parts)).places, tool).toEqual(before.places);
+      }
+      for (const label of ['Play', 'Pause']) {
+        await press(`solar.clock.shadowRoot.querySelector('button')`);
+        expect((await run<Parts>(parts)).places, label).toEqual(before.places);
       }
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 60_000);

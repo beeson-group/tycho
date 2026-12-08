@@ -27,9 +27,7 @@ export function scalarValue(s: Scalar | ConstantScalar, ctx: Context): number {
   if (s === null || typeof s !== 'object') fail('context-number', `${JSON.stringify(s)} is not a scalar`);
   if ('attr' in s) return (s.factor ?? 1) * ctx.set.attr(s.attr) + (s.offset ?? 0);
   if (s.channel === INDEX_CHANNEL) fail('context-number', `${INDEX_CHANNEL} is not allowed in a frame edge`);
-  const a = ctx.set.channelAt(s.channel, ctx.trajectory, ctx.sample, ctx.shifted, ctx.revolution ?? 0);
-  const w = ctx.w ?? 0;
-  return w === 0 ? a : (1 - w) * a + w * ctx.set.channelAt(s.channel, ctx.trajectory, ctx.sample + 1, ctx.shifted, ctx.revolution ?? 0);
+  return ctx.set.channelBetween(s.channel, ctx.trajectory, ctx.sample, ctx.w ?? 0, ctx.shifted, ctx.revolution ?? 0);
 }
 
 function point(p: unknown, what: string, channels = false): Scalar[] {

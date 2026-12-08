@@ -1481,6 +1481,20 @@ export type ConstantScalar = number | Attr;
  */
 export type Point = [ConstantScalar, ConstantScalar, ConstantScalar];
 /**
+ * The value of the channel between samples is "linear", the default, or "hold", which keeps the value of the earlier sample. Only a channel part of a text reads it. (rule `timeline-parts`)
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "channelInterp".
+ */
+export type ChannelInterp = 'linear' | 'hold';
+/**
+ * The unit of the channel is plain text, e.g. "TU". It is written by pytycho and not drawn by the runtime.
+ *
+ * This interface was referenced by `Scene`'s JSON-Schema
+ * via the `definition` "channelUnit".
+ */
+export type ChannelUnit = string;
+/**
  * A list of [x, y] pairs of finite numbers for an input of kind points_2d. (rule `points-2d`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
@@ -2380,16 +2394,38 @@ export interface TrajectorySet {
            */
           array: Name;
           /**
-           * The value of the channel between samples is "linear", the default, or "hold", which keeps the value of the earlier sample. Only a channel part of a text reads it. (rule `timeline-parts`)
+           * How the channel is read between samples, as the definition channelInterp describes.
            */
-          interp?: 'linear' | 'hold';
+          interp?: ChannelInterp;
           /**
-           * The unit of the channel is plain text, e.g. "TU". It is written by pytycho and not drawn by the runtime.
+           * The unit of the channel, as the definition channelUnit describes.
            */
-          unit?: string;
+          unit?: ChannelUnit;
+        }
+      | {
+          /**
+           * The value of the channel at the first sample of each trajectory.
+           */
+          start: number;
+          /**
+           * The change of the channel from one sample to the next, finite and not zero.
+           */
+          step: number;
+          /**
+           * How the channel is read between samples, as the definition channelInterp describes.
+           */
+          interp?: ChannelInterp;
+          /**
+           * The unit of the channel, as the definition channelUnit describes.
+           */
+          unit?: ChannelUnit;
         }
       | undefined;
   };
+  /**
+   * A set is read between two samples along a straight line with "linear", the default, or through the 8 nearest samples with "lagrange-8". (rule `lagrange-8`)
+   */
+  interpolation?: 'linear' | 'lagrange-8';
   /**
    * The parameters are numbers stored once per trajectory, e.g. the Jacobi constant of each member, declared here by name. The name @index is reserved. (rule `index-channel`)
    */
@@ -3150,7 +3186,7 @@ export const PART_KEYS = {
   body: ['label', 'frame', 'position', 'trajectory', 'before', 'after', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'],
   rings: ['inner', 'outer', 'texture'],
   portrait: ['longitude', 'latitude'],
-  trajectorySet: ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'parameters', 'periodic'],
+  trajectorySet: ['label', 'frame', 'tags', 'attrs', 'trajectories', 'offsets', 'positions', 'channels', 'interpolation', 'parameters', 'periodic'],
   clock: ['mode', 'channels', 'labels', 'frame_count', 'range', 'revolutions', 'seconds', 'keyframes', 'end'],
   panel: ['label', 'frame', 'camera', 'camera_switch', 'speed', 'reference', 'layers', 'opacity', 'margin'],
   parameterPanel: ['kind', 'label', 'x', 'y', 'log', 'layers'],

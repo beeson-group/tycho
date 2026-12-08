@@ -4598,6 +4598,198 @@ def legend_toggles():
     _write_scene("legend-toggles", scene, cases, rejections)
 
 
+def lagrange():
+    start, step, m, frames = -10227.5, 4.0, 15, 87
+    phase0, phase_step, turn_step = 0.3, 0.05, 0.5
+    x = np.arange(m, dtype=np.float64)
+
+    def poly(x):
+        s = x / (m - 1)
+        return np.stack([s**7 - 0.5 * s**3 + 0.25, 2 * s**5 - s, s**2], axis=-1)
+
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    for name in ("poly", "spun", "turned"):
+        w.add_array(f"{name}/offsets", np.array([0, m]), dtype="uint32")
+        w.add_array(f"{name}/positions", poly(x), dtype="float64")
+    w.add_array("poly/t_array", start + x * step, dtype="float64")
+    w.add_array("short/offsets", np.array([0, 7]), dtype="uint32")
+    w.add_array("short/positions", poly(np.arange(7.0)), dtype="float64")
+    uniform_t = {"start": start, "step": step}
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["bodies.trajectory", "trajectory_sets.interpolation", "channels.uniform"],
+        "generator": w.generator,
+        "frames": {"ecl": {}, "spin": {"parent": "ecl", "rotation": {"axis": "z", "angle": {"channel": "phase"}}}},
+        "bodies": {"b": {"trajectory": {"set": "spun", "member": 0}}, "fixed": {"frame": "spin", "position": [0.5, 0.0, 0.0]}},
+        "trajectory_sets": {
+            "poly": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "poly/offsets",
+                "positions": "poly/positions",
+                "channels": {"t": uniform_t},
+                "interpolation": "lagrange-8",
+                "periodic": False,
+            },
+            "turned": {
+                "frame": "spin",
+                "trajectories": 1,
+                "offsets": "turned/offsets",
+                "positions": "turned/positions",
+                "channels": {"t": uniform_t, "phase": {"start": phase0, "step": turn_step}},
+                "interpolation": "lagrange-8",
+                "periodic": False,
+            },
+            "spun": {
+                "frame": "spin",
+                "trajectories": 1,
+                "offsets": "spun/offsets",
+                "positions": "spun/positions",
+                "channels": {"t": uniform_t, "phase": {"start": phase0, "step": phase_step}},
+                "interpolation": "lagrange-8",
+                "periodic": False,
+            },
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": frames, "range": [start, start + (m - 1) * step]},
+        "panels": {
+            "ecl": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "turned"}, "member": {"index": 0}},
+                "layers": [
+                    {
+                        "kind": "trajectories",
+                        "sets": {"set": "poly"},
+                        "members": "all",
+                        "reveal": "trail",
+                        "trail": {"fraction": 0.25},
+                        "head": True,
+                    },
+                    {"kind": "body", "body": "b", "trail": {"fraction": 0.25}},
+                    {
+                        "kind": "trajectories",
+                        "sets": {"set": "turned"},
+                        "members": "all",
+                        "reveal": "trail",
+                        "trail": {"fraction": 0.25},
+                        "head": True,
+                    },
+                    {"kind": "body", "body": "fixed", "trail": {"fraction": 0.25}},
+                ],
+            },
+        },
+        "initial": {"inputs": {}, "clock": {"channel": "t"}, "panels": {"p": {"panel": "ecl"}}, "layout": {"kind": "panel", "id": "p"}},
+    }
+
+    def V(p):
+        return [float(c) for c in p]
+
+    def spun(xi):
+        return rz(-(phase0 + xi * phase_step)) @ poly(np.array(xi))
+
+    def turned(xi):
+        return rz(-(phase0 + xi * turn_step)) @ poly(np.array(xi))
+
+    def fixed(xi):
+        return rz(-(phase0 + xi * turn_step)) @ np.array([0.5, 0.0, 0.0])
+
+    def through_8(f, xi):
+        k = min(int(np.floor(xi)), m - 2)
+        first = min(max(k - 3, 0), m - 8)
+        window = range(first, first + 8)
+        weights = [np.prod([(xi - i) / (j - i) for i in window if i != j]) for j in window]
+        return sum(w * f(float(j)) for w, j in zip(weights, window, strict=True))
+
+    def along(f, tail, xi):
+        if tail == xi:
+            return [V(through_8(f, xi))]
+        head = [xi - 2.0**-j for j in range(17)]
+        inner = sorted([(float(i), f(float(i))) for i in range(m) if tail < i < xi] + [(x, through_8(f, x)) for x in head if x > tail])
+        return [V(through_8(f, tail)), *(V(p) for _, p in inner), V(through_8(f, xi))]
+
+    cases = []
+    for i, where in (
+        (5, "in the window moved to the first sample"),
+        (40, "mid-trajectory"),
+        (69, "in the window moved to the last sample"),
+        (0, "at the first sample"),
+    ):
+        xi = i * (m - 1) / frames
+        tail = max(0.0, xi - 0.25 * (m - 1))
+        trail = [V(spun(tail + (xi - tail) * j / 64)) for j in range(65)]
+        cases.append(
+            {
+                "name": (
+                    f"lagrange-8, uniform-channel, and polyline, frame {i}, {where}:"
+                    " a polynomial of degree 7 and an angle of a uniform channel are read exactly,"
+                    " at the head, and the polyline to the head passes through 17 points read as the head is"
+                ),
+                "source": "analytic",
+                "state": doc["initial"],
+                "frame_index": i,
+                "tolerance": 1e-9,
+                "expected": {
+                    "panels": {
+                        "p": {
+                            "frame": "ecl",
+                            "layers": [
+                                {
+                                    "kind": "trajectories",
+                                    "set": "poly",
+                                    "members": [{"index": 0, "line": along(poly, tail, xi), "head": V(poly(np.array(xi)))}],
+                                },
+                                {"kind": "body", "body": "b", "position": V(spun(xi)), "trail": trail},
+                                {
+                                    "kind": "trajectories",
+                                    "set": "turned",
+                                    "members": [{"index": 0, "line": along(turned, tail, xi), "head": V(through_8(turned, xi))}],
+                                },
+                                {"kind": "body", "body": "fixed", "position": V(through_8(fixed, xi)), "trail": along(fixed, tail, xi)},
+                            ],
+                        }
+                    }
+                },
+            }
+        )
+    short = {
+        "frame": "ecl",
+        "trajectories": 1,
+        "offsets": "short/offsets",
+        "positions": "short/positions",
+        "channels": {"t": uniform_t},
+        "interpolation": "lagrange-8",
+        "periodic": False,
+    }
+    rejections = [
+        {"name": "lagrange-8: a trajectory of 7 samples", "rule": "lagrange-8", "scene": {"trajectory_sets": {"short": short}}},
+        {"name": "lagrange-8: a periodic set", "rule": "lagrange-8", "scene": {"trajectory_sets": {"poly": {"periodic": True}}}},
+        {
+            "name": "lagrange-8: a clock channel stored in an array",
+            "rule": "lagrange-8",
+            "scene": {"trajectory_sets": {"poly": {"channels": {"t": {"array": "poly/t_array", "start": None, "step": None}}}}},
+        },
+        {
+            "name": "lagrange-8: an unknown interpolation",
+            "rule": "lagrange-8",
+            "scene": {"trajectory_sets": {"poly": {"interpolation": "cubic"}}},
+        },
+        {
+            "name": "uniform-channel: a step of zero",
+            "rule": "uniform-channel",
+            "scene": {"trajectory_sets": {"spun": {"channels": {"phase": {"step": 0}}}}},
+        },
+        {
+            "name": "uniform-channel: a channel with both an array and a start",
+            "rule": "uniform-channel",
+            "scene": {"trajectory_sets": {"poly": {"channels": {"t": {"array": "poly/t_array"}}}}},
+        },
+    ]
+    write("lagrange", doc, w, cases)
+    (OUT / "lagrange" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"lagrange: {len(rejections)} rejections")
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -4625,6 +4817,7 @@ def main():
     stars()
     date()
     legend_toggles()
+    lagrange()
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ export const GRID_CSS = `
 .rgrid[hidden] { display: none; }
 .rgrid > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 24px; }
 .rgrid.stack > div { min-height: 20px; }
-.rgrid dt { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; color: var(--dim); font-size: 12px; white-space: nowrap; }
+.rgrid dt { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--dim); font-size: 12px; white-space: nowrap; }
 .rgrid dt > span { overflow: hidden; text-overflow: ellipsis; }
 .rgrid dt > tycho-info { margin: -4px 0; }
 .rgrid dd { display: flex; flex: none; margin: 0; white-space: nowrap; }

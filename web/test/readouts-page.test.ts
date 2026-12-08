@@ -239,6 +239,12 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
       expect(await chrome.evaluate('shown()')).toBe(INFO);
       await tap({ x: 200, y: 800 });
       expect(await chrome.evaluate('shown()')).toBeNull();
+      const edge = await chrome.evaluate<{ x: number; y: number }>(
+        `(() => { const b = icon('${id}').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top - 4 }; })()`,
+      );
+      await tap(edge);
+      expect(await chrome.evaluate('shown()')).toBe(INFO);
+      await tap({ x: 200, y: 800 });
     }
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   }, 60_000);

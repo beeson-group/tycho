@@ -1415,7 +1415,15 @@ export class TychoViewerElement extends Base {
   }
 
   private hostProperty(name: string): string {
-    return typeof getComputedStyle === 'undefined' ? '' : getComputedStyle(this).getPropertyValue(name).trim();
+    if (typeof getComputedStyle === 'undefined') return '';
+    const value = getComputedStyle(this).getPropertyValue(name).trim();
+    if (!value.includes('light-dark(') || this.shadowRoot === null) return value;
+    const bySchemeOfPage = document.createElement('span');
+    bySchemeOfPage.style.color = value;
+    this.shadowRoot.append(bySchemeOfPage);
+    const resolved = getComputedStyle(bySchemeOfPage).color;
+    bySchemeOfPage.remove();
+    return resolved;
   }
 
   private applyTheme(): void {

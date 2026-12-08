@@ -73,6 +73,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The colors and fonts of the pages of the site and of its tools are defined once, in `tokens.css`, with `light-dark()` for both color schemes and with `--tycho-background`, `--tycho-foreground`, and `--tycho-interaction` for the parts of the runtime (#343). A page color written with `light-dark()` is read by the viewer in the color scheme of the page.
 - Sketches and pulls are drawn in the color of interaction, blue, when the page does not set `--tycho-sketch` (#343).
 - The tooltips of the site, i.e. of the header and the landing page, the catalog tool, and the object tool, are the tooltip of `attachTip` of the runtime, which is placed centered below its icon or above it (#343).
 - The readouts of the viewer that are split into tiles are drawn by the grid of `<tycho-readouts>`, with the label at the left, its unit in square brackets, and the value at the right of each cell (#343).

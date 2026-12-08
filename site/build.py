@@ -76,6 +76,7 @@ RECORDINGS = '<ul class="recordings"></ul>'
 ACCESS_PAGE = '<main class="access">'
 ICON_LINK = re.compile(r'[ \t]*<link rel="(?:icon|apple-touch-icon)"[^>]*>\n')
 STYLESHEET = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
+FIRST_STYLE = re.compile(r'<link rel="stylesheet"|<style|</head>')
 SCRIPT = re.compile(r'<script(?=[^>]*\ssrc="([^"]+)")([^>]*)></script>')
 EXPORT = re.compile(r"^export[ \t]+(?=(?:(?:async[ \t]+)?function|class|const|let|var)\b)", re.MULTILINE)
 IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*(['\"])(\.\.?/[\w./-]+\.js)\2[ \t]*;?[ \t]*$", re.MULTILINE)
@@ -953,6 +954,8 @@ def header(out: Path) -> None:
             f'<script src="{root}header.js" defer></script>\n</head>'
         )
         text = text.replace("</head>", links, 1)
+        first = next(FIRST_STYLE.finditer(text)).start()
+        text = f'{text[:first]}<link rel="stylesheet" href="{root}tokens.css">\n{text[first:]}'
         text = PREVIEW.sub(lambda m: "".join(preview(t) for t in TOOLS if t.folder == m[1] and t.folder in present), text)
         if TILES in text:
             text = text.replace(TILES, tiles(out, present))

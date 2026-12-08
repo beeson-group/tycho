@@ -1,11 +1,5 @@
 .site {
-  --site-ground: #05070a;
-  --site-raised: #0b0e13;
-  --site-ink: #e9e6df;
-  --site-dim: #8d8d88;
-  --site-rule: #1f242b;
-  --site-gutter: clamp(16px, 4vw, 56px);
-  --site-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  color-scheme: dark;
   position: relative;
   z-index: 20;
   display: flex;
@@ -13,11 +7,11 @@
   box-sizing: border-box;
   height: 48px;
   margin: 0;
-  padding: 0 var(--site-gutter);
-  border-bottom: 1px solid var(--site-rule);
-  background: var(--site-ground);
-  color: var(--site-ink);
-  font: 400 14px/1.2 var(--site-sans);
+  padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 14px/1.2 var(--sans);
   letter-spacing: normal;
 }
 
@@ -36,7 +30,7 @@
 
 .site a:focus-visible,
 .site button:focus-visible {
-  outline: 2px solid var(--site-ink);
+  outline: 2px solid var(--fg);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -105,11 +99,11 @@
   right: 0;
   bottom: 0;
   height: 2px;
-  background: var(--site-ink);
+  background: var(--fg);
 }
 
 .site-locked a {
-  color: var(--site-dim);
+  color: var(--dim);
 }
 
 .site-page {
@@ -139,14 +133,14 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--site-dim);
+  color: var(--dim);
   font: inherit;
   cursor: pointer;
 }
 
 .site-more-button:hover,
 .site-more-button[aria-expanded='true'] {
-  color: var(--site-ink);
+  color: var(--fg);
 }
 
 .site-more-button .site-icon {
@@ -161,7 +155,7 @@
   right: 0;
   bottom: 0;
   height: 2px;
-  background: var(--site-ink);
+  background: var(--fg);
 }
 
 .site .site-more ul {
@@ -173,9 +167,9 @@
   gap: 0;
   min-width: 11rem;
   padding: 6px 0;
-  border: 1px solid var(--site-rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--site-raised);
+  background: var(--surface);
 }
 
 .site .site-more[data-open] ul {
@@ -199,7 +193,7 @@
   bottom: 10px;
   left: 0;
   width: 2px;
-  background: var(--site-ink);
+  background: var(--fg);
 }
 
 .site-elsewhere {
@@ -208,12 +202,12 @@
 }
 
 .site-elsewhere a {
-  color: var(--site-dim);
+  color: var(--dim);
 }
 
 .site-elsewhere a:hover,
 .site-locked a:hover {
-  color: var(--site-ink);
+  color: var(--fg);
 }
 
 .site-icon {
@@ -241,14 +235,14 @@
   border: 0;
   border-radius: 4px;
   background: none;
-  color: var(--site-dim, #8d8d88);
+  color: var(--dim);
   font: inherit;
   cursor: help;
 }
 
 .site-info:hover,
 .site-info:focus-visible {
-  color: var(--site-ink, #e9e6df);
+  color: var(--fg);
 }
 
 .site-tools .site-lock {
@@ -274,10 +268,10 @@
   min-height: 0;
   margin: 0;
   padding: 0 12px;
-  border: 1px solid var(--site-rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--site-raised);
-  color: var(--site-ink);
+  background: var(--surface);
+  color: var(--fg);
   font: inherit;
 }
 
@@ -290,15 +284,15 @@
   .site-links {
     position: absolute;
     top: 100%;
-    right: var(--site-gutter);
+    right: var(--gutter);
     display: none;
     flex-direction: column;
     min-width: 12rem;
     margin-top: 6px;
     padding: 6px 0;
-    border: 1px solid var(--site-rule);
+    border: 1px solid var(--line);
     border-radius: 6px;
-    background: var(--site-raised);
+    background: var(--surface);
   }
 
   .site[data-open] .site-links {
@@ -341,7 +335,7 @@
     order: 4;
     margin: 6px 0 0;
     padding-top: 6px;
-    border-top: 1px solid var(--site-rule);
+    border-top: 1px solid var(--line);
   }
 
   .site-more-button {
@@ -370,7 +364,7 @@
   .site-elsewhere {
     margin-top: 6px;
     padding-top: 6px;
-    border-top: 1px solid var(--site-rule);
+    border-top: 1px solid var(--line);
   }
 
   .site-page {
@@ -379,7 +373,7 @@
     justify-content: flex-start;
     margin-top: 6px;
     padding-top: 6px;
-    border-top: 1px solid var(--site-rule);
+    border-top: 1px solid var(--line);
   }
 
   .site-page:empty {

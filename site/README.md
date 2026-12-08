@@ -539,6 +539,10 @@ The header of every page is written by the step `header` from `TOOLS` of `build.
 The pages with `more` set, i.e. Surface maps and Single object, are not tools, and are listed in the More menu at the right of the tools rather than among them.
 The More menu is opened with its button, and closed with a second press, with Escape, or with a press outside it.
 Each page source holds `<header class="site">...</header>`, whose content is moved into the right part of the generated header, and `header.css` and `header.js` are linked from its `<head>`.
+In the same step, `tokens.css` is linked before the first stylesheet of each page and each tool.
+In `tokens.css`, the colors and fonts of the site and of the tools are defined once, for both color schemes with `light-dark()`, and a page or a tool picks its scheme with `color-scheme`.
+The colors `--tycho-background`, `--tycho-foreground`, and `--tycho-interaction` are read by the parts of the runtime, and `--bg`, `--fg`, `--surface`, `--line`, `--dim`, and `--interaction` by the stylesheets of the pages.
+The header is drawn in the dark scheme on every page.
 A tool that is not DyLAN-licensed is shown only when `<folder>/index.html` was built, so that a dead link is never deployed.
 A DyLAN-licensed tool is always shown.
 While its folder is missing, its entry and its tile are locked and lead to `access/?for=<folder>`, [the DyLAN access verification page](#the-dylan-access-verification-page).

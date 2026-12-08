@@ -282,6 +282,8 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
         text = (out / page).read_text(encoding="utf-8")
         assert '<meta name="tycho-site" content="https://tycho.observer/">' in text
         assert f'<link rel="stylesheet" href="{root}header.css">' in text
+        stylesheets = re.findall(r'<link rel="stylesheet" href="([^"]+)">', text)
+        assert stylesheets[0] == f"{root}tokens.css", f"{page} links {stylesheets[0]} before the tokens of the site"
         assert f'<script src="{root}header.js" defer></script>' in text
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "catalog" / "index.html")) == ["../catalog/"]
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "o" / "index.html")) == ["../o/"]
@@ -881,3 +883,14 @@ def test_the_maps_step_refuses_a_list_that_misses_a_shipped_map_a_fact_a_known_k
     monkeypatch.setattr(site, "NOTICES", notices)
     with pytest.raises(SystemExit, match=r"no row for the maps \['sun'\]"):
         site.maps(out)
+
+
+def test_each_color_and_font_of_the_site_is_defined_once_in_its_stylesheet_of_tokens():
+    tokens = ROOT / "site" / "tokens.css"
+    names = set(re.findall(r"^\s*(--[\w-]+):", tokens.read_text(encoding="utf-8"), re.MULTILINE))
+    assert {"--tycho-background", "--tycho-foreground", "--tycho-interaction", "--bg", "--fg", "--surface", "--line", "--dim"} <= names
+    for css in sorted((ROOT / "site").rglob("*.css")):
+        if css == tokens or "_build" in css.parts or "catalog" in css.parts:
+            continue
+        defined = set(re.findall(r"(--[\w-]+)\s*:", css.read_text(encoding="utf-8"))) & names
+        assert not defined, f"{css.relative_to(ROOT)} defines {sorted(defined)} again, which site/tokens.css defines"

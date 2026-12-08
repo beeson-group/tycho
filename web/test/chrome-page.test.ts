@@ -88,6 +88,19 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: [number, number][]) =>
     chrome.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
 
+  it('take a page color written with light-dark() in the color scheme of the page', async () => {
+    await open();
+    const background = (scheme: string, theme: string) =>
+      chrome.evaluate<string>(`(() => {
+        document.documentElement.style.setProperty('--tycho-background', 'light-dark(#faf8f3, #0a0b0c)');
+        document.documentElement.style.colorScheme = '${scheme}';
+        v.setAttribute('theme', '${theme}');
+        return v.style.getPropertyValue('--tycho-ui-background');
+      })()`);
+    expect(await background('dark', 'dark')).toBe('#0a0b0c');
+    expect(await background('light', 'light')).toBe('#faf8f3');
+  });
+
   it('move the panel whose header is dragged with a mouse beside the edge of the panel it is dropped near', async () => {
     await open();
     const before = await shown();

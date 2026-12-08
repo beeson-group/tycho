@@ -348,6 +348,15 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect([back, frame]).toEqual([t0, 0]);
   }, 30000);
 
+  it('draws the hover of Play only for a pointer that hovers, so that a tap leaves no background on the button', async () => {
+    await open('plain');
+    expect(
+      await call(`const rules = (list) => [...list].flatMap((r) => (r.cssRules ? [r, ...rules(r.cssRules)] : [r]));
+      return [...v.clock.shadowRoot.querySelectorAll('style')].flatMap((s) => rules(s.sheet.cssRules))
+        .filter((r) => r.selectorText?.includes(':hover')).map((r) => r.parentRule?.conditionText ?? null);`),
+    ).toEqual(['(hover: hover)']);
+  }, 30000);
+
   it('adds a tool of the page, sends tycho-tool for each use, and switches a toggle back when the event is cancelled', async () => {
     await open('plain');
     await call(`v.toolStrip.addTool({ id: 'grid', icon: 'table', label: 'Grid', kind: 'toggle' });

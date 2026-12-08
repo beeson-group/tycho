@@ -13,7 +13,7 @@ const CSS = `
 :host([hidden]) { display: none; }
 button { width: 28px; height: 28px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none;
   color: var(--fg); cursor: pointer; }
-button:hover:enabled { background: var(--raised); }
+@media (hover: hover) { button:hover:enabled { background: var(--raised); } }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 :host([playing]) button { color: var(--accent); }
 button svg { width: 16px; height: 16px; }

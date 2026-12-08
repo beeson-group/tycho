@@ -1,4 +1,4 @@
-import { Catalog, Slot, STATE, units, branchName, spread, statesCsv } from './catalog.js';
+import { Catalog, Slot, STATE, units, branchName, spread } from './catalog.js';
 import { ParameterPanel, scaleOf, BIFURCATION } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
@@ -31,14 +31,10 @@ const PARAMETER = {
 const TIP = {
   jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
   source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with pydylan past an end of JPL's family.",
-  members: 'The initial conditions of the selected members, or of every member in the table when none is selected.',
-  states: 'The states along one period of the orbit of the current member, the member on the slider.',
   drawn: 'The members of the branch that this page draws. A branch with many members is drawn with some of them, at equal steps of arc length.',
   jpl: "The members that this page draws from JPL's catalog.",
   added: "The members that this page draws from those computed with pydylan past the ends of JPL's family.",
-  object: 'The orbit in the Single object tool, with its identifier and its download.',
   pieces: 'A piece is a stretch of the family between two gaps.',
-  send: 'The member is opened in a new tab, in the tool that is chosen in the menu. The tools take planar orbits only, and Send is disabled for the members of families that leave the plane z = 0.',
 };
 const LINK_LIMIT = 1800;
 const ROUNDOFF = 1e-3;
@@ -403,7 +399,7 @@ function rest() {
 
 async function idle() {
   await loading;
-  for (let waited = null; waited !== sent; ) {
+  for (let waited = null; waited !== sent;) {
     waited = sent;
     await waited;
   }
@@ -587,53 +583,65 @@ function buildSettings() {
     tycho.icon('settings'),
   );
   popup(toggle, panel);
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), buildSend(), toggle, panel);
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), buildMenu(), toggle, panel);
 }
 
-function buildSend() {
+function download(blob, name) {
+  const link = el('a', { href: URL.createObjectURL(blob), download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function buildMenu() {
   ui.sends = [...document.querySelectorAll('header.site [data-send]')].flatMap((entry) =>
     (entry.dataset.roles?.split(' ') ?? [null]).map((role) => {
       const href = new URL(entry.querySelector('a').href);
       if (role !== null) href.searchParams.set('role', role);
-      return {
-        href: href.href,
-        item: el(
-          'a',
-          { role: 'menuitem', target: '_blank', rel: 'noopener' },
-          el('span', { text: role === null ? entry.dataset.send : `${entry.dataset.send}, ${role}` }),
-          entry.classList.contains('site-locked') ? tycho.icon('lock') : null,
-        ),
-      };
+      const label = role === null ? entry.dataset.send : `${entry.dataset.send}, ${role}`;
+      return { id: href.href, label, href: href.href, link: null };
     }),
   );
-  const items = ui.sends.map(({ item }) => item);
-  const menu = el('div', { id: 'send-menu', role: 'menu', 'aria-label': 'Send to', hidden: true }, items);
-  ui.sendButton = el(
-    'button',
-    { type: 'button', name: 'send', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
-    tycho.icon('send'),
-    el('span', { text: 'Send' }),
-  );
-  const usable = () => items.filter((item) => item.hasAttribute('href'));
-  ui.openSend = popup(ui.sendButton, menu, () => {
-    menu.style.left = '0';
-    menu.style.right = '';
-    if (menu.getBoundingClientRect().right > document.documentElement.clientWidth) {
-      menu.style.left = 'auto';
-      menu.style.right = '0';
-    }
-    usable()[0]?.focus();
-  });
-  menu.addEventListener('click', (event) => event.target.closest('[href]') && ui.openSend(false));
-  menu.addEventListener('keydown', (event) => {
-    if (event.key === 'Tab') return ui.openSend(false);
-    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    const shown = usable();
-    if (by === undefined || shown.length === 0) return;
+  const menu = document.createElement('tycho-object-menu');
+  menu.id = 'object-menu';
+  menu.offers = ['save', 'copy-image', 'contribute'];
+  menu.saves = [
+    { id: 'member', label: 'Member .tyo' },
+    { id: 'family', label: 'Family .tyo' },
+  ];
+  menu.addEventListener('tycho-object-save', (event) => {
+    if (event.detail.id !== 'family') return;
     event.preventDefault();
-    shown[(shown.indexOf(document.activeElement) + by + shown.length) % shown.length].focus();
+    tycho.get(slot.record.key, { catalog: catalog.release.catalog, release: catalog.release.name }).then(
+      (family) => download(tycho.write([family]), `${tycho.identifier(family)}.tyo`),
+      (error) => say(`The family could not be saved: ${error.message}.`),
+    );
   });
-  return el('div', { class: 'send' }, el('div', { class: 'anchor' }, ui.sendButton, menu), info(TIP.send, 'sending'));
+  menu.addEventListener('tycho-object-send', (event) => {
+    const link = event.detail.id === 'object' ? ui.objectLink : ui.sends.find((s) => s.id === event.detail.id)?.link;
+    if (link) window.open(link, '_blank', 'noopener');
+  });
+  menu.addEventListener('tycho-object-copy-image', async () => {
+    try {
+      await viewer.copyImage({ trim: true });
+      say('The image is copied.');
+    } catch (error) {
+      say(error?.rule === 'clipboard' ? `${error.message.replace(/^\[clipboard\] /, '')}.` : 'The image could not be copied.');
+    }
+  });
+  menu.addEventListener('tycho-object-contribute', async (event) => {
+    const tab = window.open('about:blank', '_blank');
+    try {
+      const made = await tycho.contribute([event.detail.object], viewer);
+      for (const file of made.files) download(file, file.name);
+      if (tab) tab.location.href = made.link;
+      else window.open(made.link, '_blank');
+    } catch (error) {
+      tab?.close();
+      say(`The contribution could not be prepared: ${error.message}.`);
+    }
+  });
+  ui.menu = menu;
+  return menu;
 }
 
 let sends = 0;
@@ -642,20 +650,20 @@ let sent = Promise.resolve();
 function syncSend() {
   const ticket = ++sends;
   const planar = catalog.families.find((f) => f.id === slot.record.family).planar;
-  for (const { item } of ui.sends) item.removeAttribute('href');
-  const fragment = planar && ui.sends.length > 0 ? tycho.encodeLink([catalog.object(slot.record.key, slot.member)]) : Promise.resolve(null);
+  const object = catalog.object(slot.record.key, slot.member);
+  ui.objectLink = `../o/#${catalog.address(slot.record.key, slot.member)}`;
+  ui.menu.object = object;
+  for (const s of ui.sends) s.link = null;
+  const targets = () => [...ui.sends.map(({ id, label, link }) => ({ id, label, disabled: link === null })), { id: 'object', label: 'Object tool' }];
+  ui.menu.targets = targets();
+  const fragment = planar && ui.sends.length > 0 ? tycho.encodeLink([object]) : Promise.resolve(null);
   sent = fragment.then((encoded) => {
     if (ticket !== sends) return;
-    for (const { href, item } of ui.sends) {
-      const link = href + (encoded ?? '');
-      if (encoded !== null && link.length <= LINK_LIMIT) {
-        item.href = link;
-        item.removeAttribute('aria-disabled');
-      } else item.setAttribute('aria-disabled', 'true');
+    for (const s of ui.sends) {
+      const link = s.href + (encoded ?? '');
+      s.link = encoded !== null && link.length <= LINK_LIMIT ? link : null;
     }
-    const none = ui.sends.every(({ item }) => item.hasAttribute('aria-disabled'));
-    if (none) ui.openSend(false);
-    ui.sendButton.disabled = none;
+    ui.menu.targets = targets();
   });
 }
 
@@ -746,7 +754,10 @@ function buildDivider() {
     divider.setPointerCapture(event.pointerId);
     divider.focus();
   });
-  divider.addEventListener('pointermove', (event) => divider.hasPointerCapture(event.pointerId) && place(first().getBoundingClientRect().right - event.clientX));
+  divider.addEventListener(
+    'pointermove',
+    (event) => divider.hasPointerCapture(event.pointerId) && place(first().getBoundingClientRect().right - event.clientX),
+  );
   divider.addEventListener('keydown', (event) => {
     const step = { ArrowLeft: 16, ArrowRight: -16 }[event.key];
     if (!step) return;
@@ -814,20 +825,7 @@ function buildMember() {
   const step = (by) => () => picked(slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
   ui.member = Object.assign(el('tycho-slider', { name: 'member', compact: '' }), { label: 'Member of the family', step: 1 });
   ui.member.addEventListener('input', () => picked(slot.members[ui.member.value]));
-  ui.values = {};
-  const pairs = [
-    ['jacobi', PARAMETER.jacobi.name, TIP.jacobi],
-    ['period', PARAMETER.period.name],
-    ['stability', PARAMETER.stability.long],
-    ['source', 'source', TIP.source],
-    ['mu', 'μ'],
-    ['object', 'object', TIP.object],
-  ].map(([id, term, tip]) => {
-    const made = pair(term, tip);
-    made.node.dataset.value = id;
-    ui.values[id] = made.value;
-    return made.node;
-  });
+  ui.readouts = document.createElement('tycho-readouts');
   return el(
     'section',
     { id: 'member', 'aria-label': 'Member' },
@@ -838,8 +836,17 @@ function buildMember() {
       ui.member,
       el('button', { type: 'button', name: 'next', 'aria-label': 'Next member', text: '›', onclick: step(1) }),
     ),
-    el('dl', { class: 'values' }, pairs),
+    ui.readouts,
   );
+}
+
+function readoutItems(u) {
+  return [
+    { key: 'jacobi', label: PARAMETER.jacobi.name, format: { decimals: 8, signed: true }, info: TIP.jacobi },
+    { key: 'period', label: PARAMETER.period.name, unit: u.timeUnit, format: { decimals: 7, integers: 3 } },
+    { key: 'source', label: 'source', chars: 5, info: TIP.source },
+    { key: 'mu', label: 'μ', format: { decimals: 10 } },
+  ];
 }
 
 let moving = 0;
@@ -1002,13 +1009,11 @@ function syncMember() {
   ui.member.value = slot.position;
   ui.member.disabled = n < 2;
   ui.count.textContent = `${n}/${slot.branch.count} in range`;
-  ui.values.source.textContent = m.source;
-  ui.values.jacobi.textContent = fixed(m.jacobi, 8);
-  ui.values.period.textContent = `${fixed(m.period * u.time, 7)} ${u.timeUnit}`;
-  ui.values.stability.textContent = fixed(m.stability, 6);
-  ui.values.mu.textContent = fixed(system().mass_ratio, 8);
-  const address = catalog.address(slot.record.key, slot.member);
-  ui.values.object.replaceChildren(el('a', { href: `../o/#${address}`, text: address.slice(0, 32) }));
+  if (ui.readouts.items[1]?.unit !== u.timeUnit) ui.readouts.items = readoutItems(u);
+  ui.readouts.set('jacobi', m.jacobi);
+  ui.readouts.set('period', m.period * u.time);
+  ui.readouts.set('source', m.source);
+  ui.readouts.set('mu', system().mass_ratio);
   syncSend();
 }
 
@@ -1094,14 +1099,6 @@ function buildTable() {
   );
   ui.scroller = el('div', { id: 'members', class: 'scroller', onscroll: () => renderRows() }, table);
   new ResizeObserver(() => renderRows()).observe(ui.scroller);
-  const download = (name, text) => {
-    const link = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: name });
-    link.click();
-    URL.revokeObjectURL(link.href);
-  };
-  const stem = () => slot.record.key.replaceAll('/', '-');
-  const button = (name, text, onclick, tip) =>
-    el('span', { class: 'action' }, el('button', { type: 'button', name, onclick }, tycho.icon('download'), el('span', { text })), info(tip, text));
   const title = el(
     'h2',
     {},
@@ -1110,32 +1107,7 @@ function buildTable() {
       syncTable(false);
     }),
   );
-  return el(
-    'section',
-    { id: 'table', 'aria-label': 'Table' },
-    el(
-      'header',
-      {},
-      title,
-      ui.tableCount,
-      button(
-        'download-members',
-        'Initial conditions (CSV)',
-        () => {
-          const indices = drawn.selected.size > 0 ? [...drawn.selected].sort((a, b) => a - b) : slot.members;
-          download(`${stem()}-initial-conditions.csv`, slot.branch.csv(indices, unit()));
-        },
-        TIP.members,
-      ),
-      button(
-        'download-states',
-        'Current orbit (CSV)',
-        () => download(`${stem()}-member-${slot.member + 1}-states.csv`, statesCsv(slot.branch.orbit(slot.member), unit())),
-        TIP.states,
-      ),
-    ),
-    ui.scroller,
-  );
+  return el('section', { id: 'table', 'aria-label': 'Table' }, el('header', {}, title, ui.tableCount), ui.scroller);
 }
 
 function syncTable(reorder) {
@@ -1241,7 +1213,9 @@ function readouts(rows) {
 function buildAbout() {
   const meta = catalog.meta;
   const added = [...catalog.records.values()].some((r) => r.added > 0);
-  const chosen = [...catalog.records.values()].some((r) => r.count < r.released) ? ' A branch with many members is drawn with some of them, at equal steps of arc length.' : '';
+  const chosen = [...catalog.records.values()].some((r) => r.count < r.released)
+    ? ' A branch with many members is drawn with some of them, at equal steps of arc length.'
+    : '';
   const thinning = `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.${chosen}`;
   ui.systemName = el('h2');
   ui.aboutSystem = readouts([['DU'], ['TU'], [''], [''], ...[1, 2, 3, 4, 5].map((k) => [`L${k} (x, y)`])]);
@@ -1384,7 +1358,19 @@ phone.addEventListener('change', () => {
   mark(FIT);
 });
 
-globalThis.catalogPage = { catalog, slot, drawn, view, ui, idle, coloring, bodyColor };
+globalThis.catalogPage = {
+  catalog,
+  slot,
+  drawn,
+  view,
+  ui,
+  idle,
+  coloring,
+  bodyColor,
+  get sent() {
+    return sent;
+  },
+};
 
 if (tiled) {
   const ready = (async () => {

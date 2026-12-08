@@ -693,10 +693,13 @@ def maps(out: Path) -> None:
     page.write_text(text.replace(MAP_CARDS, listed), encoding="utf-8")
 
 
-def catalog_data(folder: Path, branches: tuple[str, ...] = ("",), names: tuple[str, ...] | None = None) -> list[str]:
+def catalog_data(
+    folder: Path, branches: tuple[str, ...] = ("",), names: tuple[str, ...] | None = None, families: bool = False
+) -> list[str]:
     latest = json.loads((folder / "releases.json").read_text(encoding="utf-8"))["releases"][-1]["release"]
     manifest = json.loads((folder / latest / "manifest.json").read_text(encoding="utf-8"))
-    blobs = dict.fromkeys(branch["drawn"]["blob"] for branch in manifest["branches"] if branch["path"].startswith(tuple(branches)))
+    chosen = [branch for branch in manifest["branches"] if branch["path"].startswith(tuple(branches))]
+    blobs = dict.fromkeys(branch["drawn"]["blob"] for branch in chosen)
     listed = manifest.get("bodies", {})
     if unknown := sorted(set(names or ()) - set(listed)):
         raise SystemExit(f"the release {latest} does not have a map of {', '.join(unknown)}")
@@ -708,6 +711,7 @@ def catalog_data(folder: Path, branches: tuple[str, ...] = ("",), names: tuple[s
         "releases.json",
         f"{latest}/manifest.json",
         *(f"blob/{blob}.tyd" for blob in blobs),
+        *(f"object/{branch['identifier']}.tyo" for branch in chosen if families),
         *(f"map/{texture}.webp" for texture in maps),
     ]
 
@@ -779,7 +783,9 @@ def save_as_html(out: Path, folder: str, name: str, data: list[str]) -> Path:
     return saved
 
 
-SAVED: tuple[tuple[str, str, Callable[[Path], list[str]]], ...] = (("catalog", "periodic-orbit-catalog.html", catalog_data),)
+SAVED: tuple[tuple[str, str, Callable[[Path], list[str]]], ...] = (
+    ("catalog", "periodic-orbit-catalog.html", lambda folder: catalog_data(folder, families=True)),
+)
 
 
 def named_saved(out: Path) -> list[tuple[str, str, Callable[[Path], list[str]]]]:

@@ -79,6 +79,7 @@ export class TychoObjectMenuElement extends Base {
   private readonly file: HTMLInputElement;
   private offered: ObjectMenuEntry[] = ['save', 'load', 'catalog'];
   private tools: ObjectMenuTarget[] = [];
+  private kept: ObjectMenuTarget[] = [];
   private off = new Set<ObjectMenuEntry>();
   private current: TychoObject | null = null;
   private readonly outside = (event: PointerEvent) => {
@@ -149,6 +150,20 @@ export class TychoObjectMenuElement extends Base {
 
   set targets(tools: readonly ObjectMenuTarget[]) {
     this.tools = tools.map((t) => ({ ...t }));
+    this.render();
+  }
+
+  /**
+   * The entries under Save when a page saves more than one Object, e.g. a member and its family, in their order. Each sends `tycho-object-save` with its
+   * `id` in the detail, and the page cancels the event to save the Object of an entry other than {@link object}. Without them, Save has one entry,
+   * `.tyo file`, which saves {@link object}.
+   */
+  get saves(): ObjectMenuTarget[] {
+    return this.kept.map((t) => ({ ...t }));
+  }
+
+  set saves(entries: readonly ObjectMenuTarget[]) {
+    this.kept = entries.map((t) => ({ ...t }));
     this.render();
   }
 
@@ -223,7 +238,8 @@ export class TychoObjectMenuElement extends Base {
     };
     const parts: Element[] = [];
     const has = (name: ObjectMenuEntry) => this.offered.includes(name);
-    if (has('save')) parts.push(heading('Save'), entry('save'));
+    const saving = this.kept.map((t) => this.item('download', t.label, 'save', t.id, none || this.off.has('save') || t.disabled === true));
+    if (has('save')) parts.push(heading('Save'), ...(saving.length > 0 ? saving : [entry('save')]));
     if (has('load') || has('catalog')) parts.push(heading('Load'), ...(['load', 'catalog'] as const).filter(has).map(entry));
     if (this.tools.length > 0) {
       parts.push(heading('Send to'), ...this.tools.map((t) => this.item('send', t.label, 'send', t.id, none || t.disabled === true)));
@@ -249,7 +265,8 @@ export class TychoObjectMenuElement extends Base {
     const text = document.createElement('span');
     text.textContent = label;
     b.append(icon(glyph), text);
-    if (entry === 'save' || entry === 'load') b.setAttribute('aria-label', `${entry === 'save' ? 'Save' : 'Load'} .tyo file`);
+    if (entry === 'save' && target !== undefined) b.setAttribute('aria-label', `Save ${label}`);
+    else if (entry === 'save' || entry === 'load') b.setAttribute('aria-label', `${entry === 'save' ? 'Save' : 'Load'} .tyo file`);
     if (entry === 'catalog') b.setAttribute('aria-label', 'Load from the catalog');
     if (entry === 'send') b.setAttribute('aria-label', `Send to ${label}`);
     return b;
@@ -287,7 +304,7 @@ export class TychoObjectMenuElement extends Base {
     } else if (entry === 'save') {
       const blob = write([object]);
       const filename = this.filename || `${identifier(object)}.tyo`;
-      if (this.emit('tycho-object-save', { object, blob, filename }, true)) save(blob, filename);
+      if (this.emit('tycho-object-save', { id: target ?? null, object, blob, filename }, true)) save(blob, filename);
     } else if (entry === 'send') {
       this.emit('tycho-object-send', { id: target, object });
     } else {

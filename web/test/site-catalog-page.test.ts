@@ -52,7 +52,8 @@ const READY = `(async () => {
   window.control = (name) => document.querySelector('[name=' + name + ']');
   window.places = () =>
     [...document.querySelectorAll('.site *, #first *')]
-      .filter((e) => !e.closest('dd, option, .count, #settings, #send-menu, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
+      .filter((e) => !e.closest('dd, option, .count, #settings, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
+      .concat([...catalogPage.ui.readouts.shadowRoot.querySelectorAll('div, dd')])
       .map((e) => {
         const r = e.getBoundingClientRect();
         const box = e.getClientRects().length === 0 ? 'not drawn' : [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
@@ -144,10 +145,10 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
 
       it('links the current member to its page on the object tool, and saves the tool as HTML from a link with the size of the file', async () => {
         const seen = await run<{ link: string; address: string; single: string; text: string; status: number }>(`
-          const { catalog, slot } = catalogPage;
+          const { catalog, slot, ui } = catalogPage;
           const single = document.querySelector('.site a[download]');
           return {
-            link: document.querySelector('#member [data-value=object] a').getAttribute('href'),
+            link: ui.objectLink,
             address: catalog.address(slot.record.key, slot.member),
             single: single.href,
             text: single.textContent,
@@ -239,42 +240,37 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
     });
   }
 
-  describe('the Send button and its menu, which send the current member to the DyLAN-licensed tools of the header', () => {
+  describe('the Object menu of the title row, which saves the member and its family and sends the member to the tools of the header', () => {
     const open = async ({ width, height, phone } = SIZES[0]!) => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
       await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
       await chrome.evaluate(READY);
+      await chrome.evaluate(`(() => {
+        window.m = document.querySelector('#object-menu');
+        window.entries = () => [...m.shadowRoot.querySelectorAll('.menu > *')].map((e) => (e.tagName === 'BUTTON' ? [e.textContent, e.disabled] : [e.tagName, e.textContent]));
+        window.opened = [];
+        window.open = (url, target, features) => (opened.push([url, target, features]), null);
+        window.saved = [];
+        HTMLAnchorElement.prototype.click = function () { if (this.download) saved.push([this.download, this.href]); };
+      })()`);
     };
     const row = `
       const box = (e) => e.getBoundingClientRect();
       const title = box(document.querySelector('#title'));
       const h1 = box(document.querySelector('#title h1'));
-      const send = box(document.querySelector('#title .send'));
+      const menu = box(document.querySelector('#object-menu'));
       const cog = box(document.querySelector('button[name=settings]'));
       const inRow = (r) => r.top >= title.top && r.bottom <= title.bottom;
       const lines = Math.round(h1.height / parseFloat(getComputedStyle(document.querySelector('#title h1')).lineHeight));
-      const fits = { order: h1.right <= send.left && send.right <= cog.left, inRow: inRow(h1) && inRow(send) && inRow(cog), lines };`;
-    const keys: Record<string, [string, number, string?]> = {
-      Enter: ['Enter', 13, '\r'],
-      Space: [' ', 32, ' '],
-      ArrowDown: ['ArrowDown', 40],
-      ArrowUp: ['ArrowUp', 38],
-      Escape: ['Escape', 27],
-      Tab: ['Tab', 9],
-    };
-    const press = async (code: string, modifiers = 0) => {
-      const [key, windowsVirtualKeyCode, text] = keys[code]!;
-      await chrome.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode, text, modifiers });
-      await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode, modifiers });
-    };
+      const fits = { order: h1.right <= menu.left && menu.right <= cog.left, inRow: inRow(h1) && inRow(menu) && inRow(cog), lines };`;
+    const TOOLS = ['Astrodynamics propagator', 'Differential corrector', 'Transfer optimizer, departure', 'Transfer optimizer, arrival'];
 
-    it('fit the Send button with its text and its info icon into the title row of a phone 320 px wide', async () => {
+    it('fit the Object menu between the title and the cog in the title row of a phone 320 px wide', async () => {
       await open({ name: 'a narrow phone', width: 320, height: 640, phone: true });
       const seen = await run<unknown>(`${row}
-        const button = document.querySelector('button[name=send]');
-        return { fits, text: button.textContent, wide: document.documentElement.scrollWidth - innerWidth };`);
-      expect(seen).toEqual({ fits: { order: true, inRow: true, lines: 1 }, text: 'Send', wide: 0 });
+        return { fits, wide: document.documentElement.scrollWidth - innerWidth, csv: document.querySelectorAll('button[name^=download]').length };`);
+      expect(seen).toEqual({ fits: { order: true, inRow: true, lines: 1 }, wide: 0, csv: 0 });
       expect(await errors()).toEqual([]);
     }, 60_000);
 
@@ -283,13 +279,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       const seen = await run<unknown>(`
         catalogPage.ui.sends[0].href += 'x'.repeat(1800);
         await set(control('family'), 'lyapunov');
-        return [...document.querySelectorAll('#send-menu a')].map((a) => [a.hasAttribute('href'), a.getAttribute('aria-disabled')]);`);
-      expect(seen).toEqual([
-        [false, 'true'],
-        [true, null],
-        [true, null],
-        [true, null],
-      ]);
+        await catalogPage.sent;
+        return m.targets.map((t) => t.disabled === true);`);
+      expect(seen).toEqual([true, false, false, false, false]);
       expect(await errors()).toEqual([]);
     }, 60_000);
 
@@ -297,165 +289,97 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       describe(`on ${size.name}`, () => {
         beforeAll(() => open(size), 60_000);
 
-        it('are one Send button with its info icon left of the cog, with a closed menu, a one-line title, and no sideways scroll', async () => {
+        it('list Save of the member and of the family, Send to each tool and to the Object tool, Copy image, and Contribute, without Load', async () => {
           const seen = await run<unknown>(`${row}
-            const button = document.querySelector('#title .send button[name=send]');
-            const menu = document.querySelector('#title .send [role=menu]');
-            return {
-              fits,
-              wide: document.documentElement.scrollWidth - innerWidth,
-              before: document.querySelector('#title .send').nextElementSibling.getAttribute('name'),
-              button: [button.textContent, button.getAttribute('aria-haspopup'), button.getAttribute('aria-expanded'), button.querySelector('.i-send') !== null],
-              info: document.querySelector('#title .send .info') !== null,
-              menu: menu.hidden,
-              items: [...menu.children].map((a) => [a.tagName, a.getAttribute('role'), a.textContent, a.querySelector('.i-lock') !== null]),
-            };`);
+            m.open(false);
+            const listed = entries();
+            m.close(false);
+            return { fits, listed };`);
           expect(seen).toEqual({
             fits: { order: true, inRow: true, lines: 1 },
-            wide: 0,
-            before: 'settings',
-            button: ['Send', 'menu', 'false', true],
-            info: true,
-            menu: true,
-            items: [
-              ['A', 'menuitem', 'Astrodynamics propagator', true],
-              ['A', 'menuitem', 'Differential corrector', true],
-              ['A', 'menuitem', 'Transfer optimizer, departure', true],
-              ['A', 'menuitem', 'Transfer optimizer, arrival', true],
+            listed: [
+              ['H3', 'Save'],
+              ['Member .tyo', false],
+              ['Family .tyo', false],
+              ['H3', 'Send to'],
+              ...TOOLS.map((t) => [t, true]),
+              ['Object tool', false],
+              ['HR', ''],
+              ['Copy image', false],
+              ['Contribute', false],
             ],
           });
           expect(await errors()).toEqual([]);
         });
 
-        it('link a planar member to the access page of each tool with the object that the object tool shows, and are disabled in place for a spatial member', async () => {
-          const seen = await run<{ planar: { href: string }[]; spatial: unknown[]; same: boolean[]; button: boolean[]; moved: string[] }>(`
-            const links = () => [...document.querySelectorAll('#send-menu a')].map((a) => ({
-              href: a.getAttribute('href'),
-              target: a.getAttribute('target'),
-              rel: a.getAttribute('rel'),
-              disabled: a.getAttribute('aria-disabled'),
-            }));
-            const button = document.querySelector('button[name=send]');
+        it('send a planar member to the access page of each tool with the object that the object tool shows, and disable the tools in place for a spatial member', async () => {
+          const seen = await run<{ planar: boolean[]; spatial: boolean[]; links: string[]; same: boolean[]; object: string[]; moved: string[] }>(`
             await set(control('family'), 'lyapunov');
-            const { catalog, slot } = catalogPage;
+            await catalogPage.sent;
+            const { catalog, slot, ui } = catalogPage;
             const address = catalog.address(slot.record.key, slot.member);
             const found = await tycho.lookup(address, { catalog: new URL('../catalog/', location.href).href });
-            const planar = links();
-            const enabled = button.disabled;
+            const planar = m.targets.map((t) => t.disabled === true);
+            opened.length = 0;
+            for (const t of m.targets) m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: t.id, object: m.object } }));
+            const links = opened.map(([url]) => url);
             const before = places();
-            const decoded = await Promise.all(planar.map((link) => tycho.decodeLink(link.href)));
             await set(control('family'), 'halo');
+            await catalogPage.sent;
             return {
               planar,
-              spatial: links(),
-              button: [enabled, button.disabled],
+              spatial: m.targets.map((t) => t.disabled === true),
+              links: links.map((l) => (l.includes('#tyo=') ? l.slice(0, l.indexOf('#tyo=') + 5) : l)),
+              same: await Promise.all(links.slice(0, 4).map(async (l) => JSON.stringify((await tycho.decodeLink(l))[0]) === JSON.stringify(found.object))),
+              object: [links[4], '../o/#' + address, opened[0][1], opened[0][2]],
               moved: moved(before),
-              same: decoded.map((objects) => objects.length === 1 && JSON.stringify(objects[0]) === JSON.stringify(found.object)),
             };`);
           const access = `${origin}${PREFIX}access/?for=`;
-          expect(seen.planar.map((link) => ({ ...link, href: link.href.slice(0, link.href.indexOf('#tyo=') + 5) }))).toEqual([
-            { href: `${access}propagator#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
-            { href: `${access}corrector#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
-            { href: `${access}optimizer&role=departure#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
-            { href: `${access}optimizer&role=arrival#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
+          expect(seen.planar).toEqual([false, false, false, false, false]);
+          expect(seen.links.slice(0, 4)).toEqual([
+            `${access}propagator#tyo=`,
+            `${access}corrector#tyo=`,
+            `${access}optimizer&role=departure#tyo=`,
+            `${access}optimizer&role=arrival#tyo=`,
           ]);
           expect(seen.same).toEqual([true, true, true, true]);
-          expect(seen.spatial).toEqual(Array(4).fill({ href: null, target: '_blank', rel: 'noopener', disabled: 'true' }));
-          expect(seen.button).toEqual([false, true]);
+          expect(seen.object).toEqual([seen.object[1], seen.object[1], '_blank', 'noopener']);
+          expect(seen.spatial).toEqual([true, true, true, true, false]);
           expect(seen.moved).toEqual([]);
           expect(await errors()).toEqual([]);
         });
 
-        it('open the menu below the button and inside the window with a click, without moving a part, and close it with a click outside or a chosen item', async () => {
+        it('save the member as a .tyo file of its periodic orbit, and the family as a .tyo file of kind family, the object of its branch in the catalog', async () => {
           const seen = await run<unknown>(`
             await set(control('family'), 'lyapunov');
-            const button = document.querySelector('button[name=send]');
-            const menu = document.querySelector('#send-menu');
-            const before = places();
-            button.click();
-            await settle();
-            const b = button.getBoundingClientRect();
-            const m = menu.getBoundingClientRect();
-            const opened = {
-              expanded: button.getAttribute('aria-expanded'),
-              shown: !menu.hidden,
-              focus: document.activeElement.textContent,
-              below: m.top >= b.bottom,
-              aligned: Math.abs(m.left - b.left) < 0.5 || Math.abs(m.right - b.right) < 0.5,
-              across: m.left >= 0 && m.right <= document.documentElement.clientWidth,
-              down: m.top >= 0 && m.bottom <= document.documentElement.clientHeight,
-              heights: [...menu.children].map((a) => a.getBoundingClientRect().height >= 36),
-              moved: moved(before),
-            };
-            document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-            const outside = [menu.hidden, button.getAttribute('aria-expanded')];
-            button.click();
-            addEventListener('click', (event) => event.preventDefault(), { once: true });
-            menu.children[1].click();
-            return { opened, outside, chosen: [menu.hidden, button.getAttribute('aria-expanded')], after: moved(before) };`);
+            const { catalog, slot } = catalogPage;
+            saved.length = 0;
+            const save = (id) => m.dispatchEvent(new CustomEvent('tycho-object-save', { detail: { id }, cancelable: true }));
+            save('family');
+            for (const t0 = Date.now(); saved.length === 0 && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 50));
+            const [[name, href]] = saved;
+            const [family] = await tycho.read(await (await fetch(href)).blob());
+            const record = catalog.records.get(slot.record.key);
+            return {
+              name,
+              kind: family.kind,
+              identifier: tycho.identifier(family) === record.identifier && name === record.identifier + '.tyo',
+              rows: family.recipe.state.shape[1],
+              member: [m.object.kind, tycho.identifier(m.object) === catalog.address(slot.record.key, slot.member).split('@')[0]],
+              kept: save('member'),
+            };`);
           expect(seen).toEqual({
-            opened: {
-              expanded: 'true',
-              shown: true,
-              focus: 'Astrodynamics propagator',
-              below: true,
-              aligned: true,
-              across: true,
-              down: true,
-              heights: [true, true, true, true],
-              moved: [],
-            },
-            outside: [true, 'false'],
-            chosen: [true, 'false'],
-            after: [],
+            name: expect.stringMatching(/\.tyo$/),
+            kind: 'family',
+            identifier: true,
+            rows: 6,
+            member: ['periodic-orbit', true],
+            kept: true,
           });
           expect(await errors()).toEqual([]);
         });
 
-        it('open the menu with Enter or Space, move between items with the arrows, and close it with Escape or Tab', async () => {
-          const state = () =>
-            run<[string, string]>(
-              `return [document.querySelector('button[name=send]').getAttribute('aria-expanded'), document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent];`,
-            );
-          await run(`await set(control('family'), 'lyapunov'); document.querySelector('button[name=send]').focus();`);
-          await press('Enter');
-          expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
-          await press('ArrowDown');
-          expect(await state()).toEqual(['true', 'Differential corrector']);
-          await press('ArrowUp');
-          await press('ArrowUp');
-          expect(await state()).toEqual(['true', 'Transfer optimizer, arrival']);
-          await press('ArrowDown');
-          expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
-          await press('Escape');
-          expect(await state()).toEqual(['false', 'Send']);
-          await press('Space');
-          expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
-          await press('Tab');
-          expect((await state())[0]).toBe('false');
-          expect(await errors()).toEqual([]);
-        });
-
-        it('keep one popup open at a time, and close only the open one with Escape, returning the focus to its button', async () => {
-          const state = () =>
-            run<[string, string, string]>(`return [
-              document.querySelector('button[name=settings]').getAttribute('aria-expanded'),
-              document.querySelector('button[name=send]').getAttribute('aria-expanded'),
-              document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent,
-            ];`);
-          await run(`await set(control('family'), 'lyapunov'); document.querySelector('button[name=send]').focus();`);
-          await press('Enter');
-          expect(await state()).toEqual(['false', 'true', 'Astrodynamics propagator']);
-          await press('Escape');
-          expect(await state()).toEqual(['false', 'false', 'Send']);
-          await run(`document.querySelector('button[name=send]').click(); document.querySelector('button[name=settings]').click();`);
-          expect((await state()).slice(0, 2)).toEqual(['true', 'false']);
-          await press('Escape');
-          expect(await state()).toEqual(['false', 'false', 'Settings']);
-          expect(await errors()).toEqual([]);
-        });
-
-        it('keep the Send button and every other part in place when a member is picked and when a planar member follows a spatial one', async () => {
+        it('keep the Object menu and every other part in place when the menu opens and closes, when a member is picked, and when a planar member follows a spatial one', async () => {
           const moves = await run<string[]>(`
             await set(control('family'), 'halo');
             await set(control('libr'), '1');
@@ -463,6 +387,11 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             const before = places();
             const out = [];
             const check = (what) => out.push(...moved(before).map((place) => what + ': ' + place));
+            m.open(false);
+            await settle();
+            check('the menu open');
+            m.close(false);
+            check('the menu closed');
             for (const at of [0, Number(control('member').max)]) {
               await set(control('member'), at);
               check('spatial member ' + at);

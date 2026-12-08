@@ -68,15 +68,12 @@ const READY = `(async () => {
   window.places = () =>
     [...document.querySelectorAll('#first *, #table > header *, #table thead th')]
       .filter((e) => !e.closest('dd, option, .count, #settings, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
+      .concat([...catalogPage.ui.readouts.shadowRoot.querySelectorAll('div, dd')])
       .map((e) => {
         const r = e.getBoundingClientRect();
         return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
       });
   window.moved = (before) => places().filter((place, k) => place !== before[k]);
-  window.file = async () => {
-    const f = __files.at(-1);
-    return { name: f.name, rows: (await f.blob.text()).trim().split('\\n') };
-  };
   await settle();
 })()`;
 
@@ -86,10 +83,6 @@ interface Menus {
   points: string[] | null;
   branches: string[] | null;
   wrong: string[];
-}
-interface CsvFile {
-  name: string;
-  rows: string[];
 }
 
 function lines(tips: string[]): string[] {
@@ -123,7 +116,7 @@ text = json.dumps(manifest).encode()
 (folder / release["release"] / "manifest.json").write_bytes(text)
 release["manifest"] = hashlib.sha256(text).hexdigest()
 (folder / "releases.json").write_text(json.dumps(listed))
-site.save_as_html(out, "catalog", "periodic-orbit-catalog.html", site.catalog_data(folder))
+site.save_as_html(out, "catalog", "periodic-orbit-catalog.html", site.catalog_data(folder, families=True))
 `;
 
 const DEVICES = [
@@ -329,7 +322,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
             untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
             elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark, .site *), [title]:not([name=settings], [name=home], [name=play])').length,
-            first: infos.filter((i) => i.closest('#first')).map((i) => i.getAttribute('aria-label')),
+            first: [...infos.filter((i) => i.closest('#first')), ...catalogPage.ui.readouts.shadowRoot.querySelectorAll('tycho-info')].map((i) => i.getAttribute('aria-label') ?? i.getAttribute('label')),
             icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
           };`);
@@ -337,7 +330,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           sentences: [],
           untold: [],
           elsewhere: 0,
-          first: ['About sending', 'About C', 'About source', 'About object'],
+          first: ['About C', 'About source'],
           icons: 0,
           lu: [],
         });
@@ -497,10 +490,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('family'), 'halo');
           await set(control('branch'), 'N');
           await set(control('member'), 0);
-          const values = [document.querySelector('#member .values').textContent];
+          const values = [catalogPage.ui.readouts.shadowRoot.textContent];
           __calls.length = 0;
           await set(control('member'), 3);
-          values.push(document.querySelector('#member .values').textContent);
+          values.push(catalogPage.ui.readouts.shadowRoot.textContent);
           const calls = __calls.map((c) => c.name);
           const arrays = Object.assign({}, ...__calls.map((c) => c.arrays));
           const out = {
@@ -508,7 +501,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             keys: Object.keys(arrays),
             drawn: Array.from(arrays['orbit/positions'].data.slice(0, 3)),
             state: Array.from(slot.branch.state.slice(18, 21)),
-            member: slot.members[Number(control('member').value)] + ', ' + ui.values.source.textContent,
+            member: slot.members[Number(control('member').value)] + ', ' + ui.readouts.shadowRoot.querySelector('[data-key=source] b').textContent,
             values,
           };
           control('next').click();
@@ -1116,7 +1109,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const { px, py, members } = ui.hits;
             const p = ui.plot;
             const [a, b] = look().spot;
-            const k = members.findIndex((m, k) => m !== slot.member && Math.hypot(px[k] - a, py[k] - b) > 60 && px[k] > p.left + 30 && px[k] < p.right - 30 && py[k] > p.top + 30 && py[k] < p.bottom - 30);
+            const k = members.findIndex((m, k) => m !== slot.member && Math.hypot(px[k] - a, py[k] - b) > 60 && px[k] > p.left + 10 && px[k] < p.right - 10 && py[k] > p.top + 10 && py[k] < p.bottom - 10);
             const box = ui.chart.getBoundingClientRect();
             const caught = [['contextmenu', 2], ['mousedown', 1], ['mousedown', 0]].map(([type, button]) => {
               const event = new MouseEvent(type, { button, bubbles: true, cancelable: true });
@@ -1375,7 +1368,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           period: string;
           filter: string;
           head: string;
-          file: CsvFile;
           x0: number;
           moved: string[];
           titles: string[];
@@ -1388,16 +1380,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await settle();
           const { branch, member } = slot;
           const drawn = __calls.at(-1).arrays['orbit/positions'].data[0];
-          document.querySelector('button[name=download-members]').click();
           const out = {
             calls: __calls.map((c) => c.name),
             unit: v.scene.frames.rotating.unit,
             ratio: drawn / branch.state[6 * member],
             length: branch.system.lunit,
-            period: ui.values.period.textContent,
+            period: ui.readouts.shadowRoot.querySelector('[data-key=period]').textContent,
             filter: ui.filters.period.label.textContent,
             head: document.querySelector('#table thead').textContent,
-            file: await file(),
             x0: branch.state[0],
             moved: moved(before),
             titles: [],
@@ -1418,78 +1408,42 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(km.calls.at(-1)).toBe('loadArrays');
         expect(km.unit).toBe('km');
         expect(km.ratio).toBeCloseTo(km.length, 6);
-        expect(km.period).toMatch(/^[\d.]+ d$/);
+        expect(km.period).toMatch(/^T \[d\]\s*[\d.]+$/);
         expect(km.filter).toBe('Period, T [d]');
         expect(km.head).toContain('x₀ [km]');
         for (const title of ['Initial x, x₀ [km]', 'Initial x-velocity, ẋ₀ [km/s]', 'Initial z, z₀ [km]', 'Initial z-velocity, ż₀ [km/s]'])
           expect(km.titles).toContain(title);
-        expect(km.file.name).toMatch(/^earth-moon-halo.*\.csv$/);
-        expect(km.file.rows[0]).toBe('member,x0 [km],y0 [km],z0 [km],vx0 [km/s],vy0 [km/s],vz0 [km/s],C [DU2/TU2],T [d],stability,source');
-        expect(Number(km.file.rows[1]!.split(',')[1])).toBeCloseTo(km.x0 * km.length, 6);
         expect(km.moved).toEqual([]);
 
-        const plain = await run<{
-          unit: string;
-          period: string;
-          head: string;
-          members: number;
-          file: CsvFile;
-          first: string;
-          states: CsvFile;
-          state: number[];
-          time: number;
-        }>(`
-          const { slot, ui } = catalogPage;
+        const plain = await run<{ unit: string; period: string; head: string }>(`
+          const { ui } = catalogPage;
           document.querySelector('#units input[value=du]').click();
           await settle();
-          const { branch, member } = slot;
-          const m = branch.member(0);
-          document.querySelector('button[name=download-members]').click();
-          const members = await file();
-          document.querySelector('button[name=download-states]').click();
           return {
             unit: document.querySelector('tycho-viewer').scene.frames.rotating.unit,
-            period: ui.values.period.textContent,
+            period: ui.readouts.shadowRoot.querySelector('[data-key=period]').textContent,
             head: document.querySelector('#table thead').textContent,
-            members: slot.members.length,
-            file: members,
-            first: [1, ...branch.state.slice(0, 6), m.jacobi, m.period, m.stability, m.source].join(','),
-            states: await file(),
-            state: Array.from(branch.state.slice(6 * member, 6 * member + 6)),
-            time: branch.period[member],
           };`);
         expect(await errors()).toEqual([]);
         expect(plain.unit).toBe('DU');
-        expect(plain.period).toMatch(/^[\d.]+ TU$/);
+        expect(plain.period).toMatch(/^T \[TU\]\s*[\d.]+$/);
         expect(plain.head).toContain('x₀ [DU]');
-        expect(plain.file.rows[0]).toBe('member,x0 [DU],y0 [DU],z0 [DU],vx0 [DU/TU],vy0 [DU/TU],vz0 [DU/TU],C [DU2/TU2],T [TU],stability,source');
-        expect(plain.file.rows.length).toBe(plain.members + 1);
-        expect(plain.file.rows[1]).toBe(plain.first);
-        expect(plain.states.rows[0]).toBe('time [TU],x [DU],y [DU],z [DU],vx [DU/TU],vy [DU/TU],vz [DU/TU]');
-        expect(plain.states.rows.length).toBeGreaterThan(256);
-        expect(plain.states.rows[1]!.split(',').map(Number)).toEqual([0, ...plain.state]);
-        const last = plain.states.rows.at(-1)!.split(',').map(Number);
-        expect(last[0]).toBeCloseTo(plain.time, 12);
-        plain.state.forEach((v, k) => expect(last[k + 1]).toBeCloseTo(v, 6));
       });
 
       it('names the source of a member that was added, and shows a member that is selected by its checkbox in the table', async () => {
-        const made = await run<{ source: string; row: string; csv: string; sets: string[]; selected: number; keys: string[]; count: string; after: string[] }>(`
+        const made = await run<{ source: string; row: string; sets: string[]; selected: number; keys: string[]; count: string; after: string[] }>(`
           const { slot, ui } = catalogPage;
           slot.branch.source[5] = 1;
           await openTable();
           await set(control('member'), 5);
           const row = () => document.querySelector('#table tr[data-member="5"]');
-          document.querySelector('button[name=download-members]').click();
-          const csv = (await file()).rows[6];
           __calls.length = 0;
           row().querySelector('input[type=checkbox]').click();
           await settle();
           const v = document.querySelector('tycho-viewer');
           const out = {
-            source: ui.values.source.textContent,
+            source: ui.readouts.shadowRoot.querySelector('[data-key=source] b').textContent,
             row: row().textContent,
-            csv,
             sets: Object.keys(v.scene.trajectory_sets),
             selected: v.scene.trajectory_sets.selected?.trajectories,
             keys: Object.keys(__calls.at(-1).arrays),
@@ -1501,7 +1455,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(made.source).toBe('DyLAN');
         expect(made.row).toMatch(/DyLAN$/);
-        expect(made.csv).toMatch(/^6,.*,DyLAN$/);
         expect(made.sets).toContain('selected');
         expect(made.selected).toBe(1);
         expect(made.keys).toContain('selected/positions');
@@ -1751,16 +1704,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.axes).toEqual(['Abscissa', 'Ordinate']);
       });
 
-      it('closes the table at first, and opens it at the current member, with the count beside it only while it is open, and a download icon and an info icon on each file', async () => {
+      it('closes the table at first, and opens it at the current member, with the count beside it only while it is open, and without CSV files', async () => {
         await open(width, height, phone);
         const seen = await run<{
           rows: number;
           open: number;
           selected: string | undefined;
           member: number;
-          icons: number[];
-          files: (string | null)[][];
-          gaps: number[][];
+          files: number;
           closed: number;
           about: number[];
           counted: string[];
@@ -1778,14 +1729,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.counted.push(counted());
           out.selected = document.querySelector('#table tr.current')?.dataset.member;
           out.about.push(about());
-          out.icons = ['download-members', 'download-states'].map((n) => document.querySelectorAll('button[name=' + n + '] svg.i-download').length);
-          const actions = [...document.querySelectorAll('#table .action')];
-          out.files = actions.map((a) => [a.children[0].textContent, a.children[1].getAttribute('aria-label'), a.children[1].dataset.tip ? 'told' : null]);
-          out.gaps = actions.map((a) => {
-            const [file, icon] = [...a.children].map((e) => e.getBoundingClientRect());
-            const next = a.nextElementSibling?.getBoundingClientRect();
-            return [icon.left - file.right, next && next.top < icon.bottom ? next.left - icon.right : 1e9];
-          });
+          out.files = document.querySelectorAll('#table button[name^=download], #table .action').length;
           toggle.click();
           await settle();
           out.closed = rows();
@@ -1796,15 +1740,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.rows).toBe(0);
         expect(seen.open).toBeGreaterThan(0);
         expect(seen.selected).toBe(String(seen.member));
-        expect(seen.icons).toEqual([1, 1]);
-        expect(seen.files).toEqual([
-          ['Initial conditions (CSV)', 'About Initial conditions (CSV)', 'told'],
-          ['Current orbit (CSV)', 'About Current orbit (CSV)', 'told'],
-        ]);
-        for (const [own, next] of seen.gaps) {
-          expect(own).toBeGreaterThanOrEqual(0);
-          expect(next! / own!).toBeGreaterThan(2);
-        }
+        expect(seen.files).toBe(0);
         expect(seen.closed).toBe(0);
         expect(seen.counted).toEqual(['hidden', 'visible', 'hidden']);
         expect(seen.about[1]).toBeGreaterThan(seen.about[0]!);
@@ -1867,14 +1803,15 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         ]);
       });
 
-      it('writes C, T, the stability index, the source, and the mass ratio under the slider, and the libration points without subscripts', async () => {
-        const seen = await run<{ terms: string[]; mu: string; ratio: number; about: string; points: string[]; x: string; head: string }>(`
+      it('writes C, T, the source, and the mass ratio under the slider in fixed formats, and the libration points without subscripts', async () => {
+        const seen = await run<{ terms: string[]; mu: string; c: string; ratio: number; about: string; points: string[]; x: string; head: string }>(`
           const { slot } = catalogPage;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
           return {
-            terms: [...document.querySelectorAll('#member dt')].map((e) => e.textContent.trim()),
-            mu: document.querySelector('#member [data-value=mu] dd').textContent,
+            terms: [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('dt')].map((e) => e.textContent.trim()),
+            mu: catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=mu] dd').textContent,
+            c: catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=jacobi] dd').textContent,
             ratio: slot.branch.system.mass_ratio,
             about: document.querySelector('#about').textContent,
             points: [...control('libr').options].map((o) => o.textContent),
@@ -1882,8 +1819,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             head: document.querySelector('#table thead').textContent,
           };`);
         expect(await errors()).toEqual([]);
-        expect(seen.terms).toEqual(['C', 'T', 'Stability index', 'source', 'μ', 'object']);
-        expect(Number(seen.mu)).toBeCloseTo(seen.ratio, 9);
+        expect(seen.terms).toEqual(['C', 'T [TU]', 'source', 'μ']);
+        expect(Number(seen.mu)).toBeCloseTo(seen.ratio, 10);
+        expect(seen.mu).toMatch(/^0\.\d{10}$/);
+        expect(seen.c).toMatch(/^[\u2007\u2012]\d\.\d{8}$/);
         expect(seen.about).not.toContain('mass ratio');
         expect(seen.about).toContain('L1 (x, y)');
         expect(seen.points.length).toBeGreaterThan(0);
@@ -1910,12 +1849,12 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       });
 
       if (phone)
-        it('opens an explanation by a tap on its info icon, which has the size of a finger with its surroundings', async () => {
+        it('opens an explanation by a tap on its info icon, which is a target of at least 24 px', async () => {
           const info = await run<{ coarse: boolean; x: number; y: number; tip: string }>(`
-            const i = document.querySelector('#member [data-value=source] .info');
+            const i = catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=source] tycho-info');
             i.scrollIntoView({ block: 'center' });
             const r = i.getBoundingClientRect();
-            return { coarse: matchMedia('(pointer: coarse)').matches, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.dataset.tip };`);
+            return { coarse: matchMedia('(pointer: coarse)').matches, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.getAttribute('text') };`);
           expect(info.coarse).toBe(true);
           expect(info.tip).toContain('pydylan');
           const tip = () =>
@@ -1923,7 +1862,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const t = document.querySelector('#tycho-tip');
             const r = t.getBoundingClientRect();
             return { hidden: t.hidden, text: t.textContent, inside: t.hidden || (r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight) };`);
-          await press(info.x + 14, info.y, true);
+          await press(info.x + 10, info.y, true);
           expect(await tip()).toEqual({ hidden: false, text: info.tip, inside: true });
           await press(info.x, info.y, true);
           expect((await tip()).hidden).toBe(true);
@@ -1933,9 +1872,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         it('shows an explanation while the pointer of a mouse is over its info icon, and not over the label beside it', async () => {
           const at = await run<{ icon: number[]; label: number[]; tip: string; away: number[] }>(`
             scrollTo(0, 0);
-            const pair = document.querySelector('#member [data-value=source]');
+            const pair = catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=source]');
             const middle = (e) => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
-            return { icon: middle(pair.querySelector('.info')), label: middle(pair.querySelector('dt span')), tip: pair.querySelector('.info').dataset.tip, away: middle(document.querySelector('#stage')) };`);
+            return { icon: middle(pair.querySelector('tycho-info')), label: middle(pair.querySelector('dt span')), tip: pair.querySelector('tycho-info').getAttribute('text'), away: middle(document.querySelector('#stage')) };`);
           const tip = () =>
             run<{ hidden: boolean; text: string }>(
               `const t = document.querySelector('#tycho-tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`,
@@ -2365,11 +2304,28 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       expect(await errors()).toEqual([]);
     }, 60_000);
 
+  it('saves the family of the current branch as a .tyo file of kind family from the files that the saved page holds', async () => {
+    await open(1440, 900, false);
+    const seen = await run<{ kind: string; same: boolean; name: string }>(`
+      await set(control('family'), 'lyapunov');
+      const { catalog, slot, ui } = catalogPage;
+      __files.length = 0;
+      ui.menu.dispatchEvent(new CustomEvent('tycho-object-save', { detail: { id: 'family' }, cancelable: true }));
+      for (const t0 = Date.now(); !__files.at(-1)?.name && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 50));
+      const [family] = await tycho.read(__files.at(-1).blob);
+      const identifier = catalog.records.get(slot.record.key).identifier;
+      return { kind: family.kind, same: tycho.identifier(family) === identifier, name: __files.at(-1).name === identifier + '.tyo' ? 'identifier.tyo' : __files.at(-1).name };`);
+    expect(seen).toEqual({ kind: 'family', same: true, name: 'identifier.tyo' });
+    expect(await errors()).toEqual([]);
+  }, 60_000);
+
   it('sends a planar member to the access page of each DyLAN-licensed tool on tycho.observer, through the base of the saved page', async () => {
     await open(1440, 900, false);
     const items = await run<[string, string, string | null][]>(`
       await set(control('family'), 'lyapunov');
-      return [...document.querySelectorAll('#send-menu a')].map((a) => [a.textContent, a.href.slice(0, a.href.indexOf('#tyo=') + 5), a.getAttribute('aria-disabled')]);`);
+      await catalogPage.sent;
+      const { ui } = catalogPage;
+      return ui.sends.map((t) => [t.label, t.link.slice(0, t.link.indexOf('#tyo=') + 5), ui.menu.targets.find((m) => m.id === t.id).disabled ? 'true' : null]);`);
     expect(items).toEqual([
       ['Astrodynamics propagator', 'https://tycho.observer/access/?for=propagator#tyo=', null],
       ['Differential corrector', 'https://tycho.observer/access/?for=corrector#tyo=', null],

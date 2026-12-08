@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- `saves` of `<tycho-object-menu>` lists more than one entry under Save, e.g. the member and its family on the catalog tool, each sending its `id` with `tycho-object-save` (#343).
 - `<tycho-info>` of the runtime is an info icon whose tooltip is opened by a hover, by the focus of the keyboard, and by a tap, and closed by Escape, a second tap, or a tap elsewhere. `attachTip` attaches the same tooltip to another element, e.g. to the mark of a chart, and an item of `<tycho-readouts>` with `info` shows the icon beside its label (#343).
 - `<tycho-readouts>` of the runtime is a grid of readouts, with a label and its unit in square brackets and a value in each cell. A page gives its items once and then sets only their values, and the cells keep their places and widths (#343).
 - `formatFixed` of the runtime writes a number with a fixed count of characters, i.e. with trailing zeros kept, a place for the sign, and a placeholder of the same width for a value that is not finite, and `fixedChars` gives this count (#343).
@@ -77,6 +78,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The catalog tool shows C, T, the source, and μ in a `<tycho-readouts>` with fixed formats, without the Object and stability index readouts, and its Object menu in the title row saves the member and its family as `.tyo` files and sends the member to the tools and to the Object tool, in place of the Send button and the two CSV files (#343).
 - The colors and fonts of the pages of the site and of its tools are defined once, in `tokens.css`, with `light-dark()` for both color schemes and with `--tycho-background`, `--tycho-foreground`, and `--tycho-interaction` for the parts of the runtime (#343). A page color written with `light-dark()` is read by the viewer in the color scheme of the page.
 - On the Single object tool, the facts are shown in `<tycho-readouts>`, with each number in a fixed format, and Save .tyo, Load .tyo, Copy image, and Contribute are entries of the Object menu at the right of the title, in place of their buttons (#343). The buttons Copy of the identifier and Copy image are gone. Objects of a model other than `cr3bp/1`, and trajectories and transfers, are listed with their identifier and are not drawn, and their model is named in a message.
 - The sun icon of a panel is drawn in the color of interaction, blue, while it is switched on (#343).

@@ -180,7 +180,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   it('keeps the camera of a panel when the layout changes, when a panel is copied, and when the page is opened again', async () => {
     await open();
     await choose('p1', 'yz');
-    await call(`v.shadowRoot.querySelector('.add button').click()`);
+    await call(`v.shadowRoot.querySelector('.add').click()`);
     const items = await call<string[]>(`[...v.shadowRoot.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`);
     expect(items).toHaveLength(1);
     await call(`v.shadowRoot.querySelector('.menu [role=menuitem]').click()`);
@@ -263,7 +263,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
 
   it.each([
     ['narrow.html', ['cam', 'Reset view', 'Close panel']],
-    ['narrow-pencil.html', ['cam', 'Sketch', 'Reset view', 'Close panel']],
+    ['narrow-pencil.html', ['cam', 'Reset view', 'Close panel']],
   ])(
     'wraps the parts of the header in the narrowest panel of a phone, where each part stays inside the panel (%s)',
     async (name, names) => {
@@ -347,26 +347,31 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect((await call<{ change: string }[]>(`sketches.splice(0)`)).map((e) => e.change)).toEqual(['clear']);
   }, 60000);
 
-  const pencilOf = (pid = 'p1'): string => `v.shadowRoot.querySelector('.panel[data-id="${pid}"] .pencil')`;
-  const pencil = (pid = 'p1'): Promise<{ pressed: string | null; disabled: boolean } | null> =>
-    call(`((b) => b === null ? null : ({ pressed: b.getAttribute('aria-pressed'), disabled: b.disabled }))(${pencilOf(pid)})`);
+  const pencilOf = (): string => `v.toolStrip.button('pencil')`;
+  const pencil = (): Promise<{ pressed: string | null; disabled: boolean } | null> =>
+    call(`((b) => b === null ? null : ({ pressed: b.getAttribute('aria-pressed'), disabled: b.disabled }))(${pencilOf()})`);
+  const modes = (): Promise<string[]> => call(`[v.board.mode('p1'), v.board.mode('p2')]`);
 
-  it('keeps the pencil of a board in its place under a 3d camera, where it is disabled, and releases it when the camera is switched', async () => {
+  it('keeps the pencil of the tool strip in its place, gives it to the next panel on a plane while the first has a 3d camera, and releases it when the camera is switched', async () => {
     await open('pencil.html');
     await call(`${pencilOf()}.click()`);
     expect(await pencil()).toEqual({ pressed: 'true', disabled: false });
     const before = await header();
+    const strip = `((r) => [r.left, r.top, r.width, r.height])(v.toolStrip.getBoundingClientRect())`;
+    const placed = await call<number[]>(strip);
     await choose('p1', 'xz');
     expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
     expect(await call(`board('p1')`)).toEqual([false, 0]);
     await call(`${pencilOf()}.click()`);
     expect(await call(`board('p1')`)).toEqual([true, 0]);
     await choose('p1', '3d');
-    expect(await pencil()).toEqual({ pressed: 'false', disabled: true });
+    expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
     expect((await header()).parts.map((p) => [p.name, p.box])).toEqual(before.parts.map((p) => [p.name, p.box]));
+    expect(await call(strip)).toEqual(placed);
     await call(`${pencilOf()}.click()`);
-    expect(await pencil()).toEqual({ pressed: 'false', disabled: true });
-    expect(await pencil('p2')).toEqual({ pressed: 'false', disabled: false });
+    expect(await pencil()).toEqual({ pressed: 'true', disabled: false });
+    expect((await modes())[1]).toBe('sketch');
+    await call(`${pencilOf()}.click()`);
     await choose('p1', 'xy');
     expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
   }, 60000);
@@ -403,7 +408,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   it('leaves a board to the page on a declared panel with a 3d camera, which does not have a pencil on a plane either', async () => {
     await open('pencil-3d.html');
     await choose('p1', 'xy');
-    expect(await call(`v.shadowRoot.querySelectorAll('.pencil').length`)).toBe(0);
+    expect(await call(`v.toolStrip.button('pencil')?.hidden ?? true`)).toBe(true);
     await call(`v.setBoardMode('p1', 'sketch')`);
     const p = (await view())!;
     await drag(arc(p.left + p.width / 2, p.top + p.height / 2, 80, 3.6, 5.8));

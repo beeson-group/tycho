@@ -465,18 +465,17 @@ describe('the chrome under a DOM stand-in', () => {
       expect(hostEvents.style['--accent']).toBe('#f0a050');
 
       const header = byTag(root, 'header')[0]!;
-      expect(header.childNodes.map((c) => (c.tagName === 'H1' ? 'h1' : c.className))).toEqual(['h1', 'vars', 'add']);
+      expect(header.childNodes.map((c) => (c.tagName === 'H1' ? 'h1' : c.className))).toEqual(['h1', 'vars']);
       expect(byTag(header, 'h1')[0]!.textContent).toBe('Broucke families, mini');
       const vars = one('vars');
       expect(vars.getAttribute('aria-label')).toBe('Scene');
       expect(byClass(vars, 'field').map((f) => byClass(f, 'k')[0]!.textContent)).toEqual(['family', 'branch']);
       expect(byTag(vars, 'tycho-slider').map((f) => (f as unknown as { label: string }).label)).toEqual(['eccentricity']);
-      const add = one('add');
-      expect(add.childNodes.map((b) => [b.tagName, b.textContent, b.getAttribute('aria-haspopup')])).toEqual([['BUTTON', 'Add panel', 'menu']]);
-      expect(byClass(add, 'handle')).toHaveLength(0);
-
       const panels = byClass(root, 'panel');
       expect(panels.map((p) => p.dataset.id)).toEqual(['pulsating', 'inertial']);
+      const add = one('add');
+      expect([add.tagName, add.getAttribute('aria-label'), add.getAttribute('aria-haspopup')]).toEqual(['BUTTON', 'Add panel', 'menu']);
+      expect(byClass(panels[1]!, 'add')).toEqual([add]);
       const pheader = one('pheader', panels[0]);
       expect(one('t', pheader).hidden).toBe(true);
       const frameHandle = one('handle', pheader);
@@ -505,20 +504,16 @@ describe('the chrome under a DOM stand-in', () => {
 
       const caps = byClass(root, 'cap');
       expect(caps.map((c) => c.getAttribute('aria-label'))).toEqual(['Playback', 'View', 'Export']);
-      const play = one('play', caps[0]);
-      expect(play.getAttribute('aria-label')).toBe('Play (k)');
       expect(byTag(caps[0]!, 'tycho-slider')).toHaveLength(1);
       expect(one('fps', caps[0]).textContent).toBe('–– fps');
       expect([scene.clock.frame_count, one('frame', caps[0]).style.minWidth]).toEqual([64, '7ch']);
-      expect(byTag(caps[0]!, 'button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Play (k)', 'true_anomaly', 'time', '@index']);
-      expect(byTag(caps[1]!, 'button').map((b) => b.getAttribute('aria-label'))).toEqual(['Reset every view', 'Reset scene']);
-      expect(byClass(caps[1]!, 'i-house')).toHaveLength(1);
+      expect(byTag(caps[0]!, 'button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['true_anomaly', 'time', '@index']);
+      expect(byTag(caps[1]!, 'button').map((b) => b.getAttribute('aria-label'))).toEqual(['Reset scene']);
 
       const key = (k: string, shiftKey = false) =>
         v.onKey({ key: k, shiftKey, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {}, stopPropagation() {}, composedPath: () => [v] });
       key('k');
       expect(v.store.playing).toBe(true);
-      expect([play.getAttribute('aria-label'), play.classList.contains('on'), byClass(play, 'i-pause').length]).toEqual(['Pause (k)', true, 1]);
       key('5');
       expect(v.store.frame).toBe(32);
       key('ArrowRight', true);
@@ -527,9 +522,7 @@ describe('the chrome under a DOM stand-in', () => {
 
       const disclose = one('disclose', caps[2]);
       const bar = one('exportbar');
-      expect([byClass(disclose, 'i-chevronRight').length, byClass(one('add'), 'i-chevronRight').length, byClass(root, 'i-chevronDown').length]).toEqual([
-        1, 1, 0,
-      ]);
+      expect([byClass(disclose, 'i-chevronRight').length, byClass(one('add'), 'i-plus').length, byClass(root, 'i-chevronDown').length]).toEqual([1, 1, 0]);
       for (const s of byTag(root, 'select')) {
         const holder = s.parentNode!;
         expect(
@@ -844,7 +837,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect([host.style['--accent-2'], host.style['--accent-2-text'], host.style['--accent-2-tint']]).toEqual(['#d6d3d1', '#d6d3d1', '#d6d3d129']);
     });
     it('observes the attribute and does not need a scene to be set', () => {
-      expect(TychoViewerElement.observedAttributes).toEqual(['theme', 'noexport', 'status']);
+      expect(TychoViewerElement.observedAttributes).toEqual(['theme', 'noexport', 'status', 'tools']);
       expect(() => viewer({ theme: 'dark' }).v.attributeChangedCallback()).not.toThrow();
       expect(() => viewer({ noexport: '' }).v.attributeChangedCallback('noexport', null, '')).not.toThrow();
       expect(() => viewer({ status: 'Earth is loading…' }).v.attributeChangedCallback('status', null, 'Earth is loading…')).not.toThrow();

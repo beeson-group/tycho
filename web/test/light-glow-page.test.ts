@@ -159,7 +159,7 @@ function ring(d, w, h, x, y, r, channel = 0) {
 }
 async function hideText() {
   const style = document.createElement('style');
-  style.textContent = '* { color: transparent !important; }';
+  style.textContent = '* { color: transparent !important; } tycho-tool-strip { visibility: hidden !important; }';
   document.querySelector('tycho-viewer').shadowRoot.append(style);
   for (let k = 0; k < 3; k++) await frame();
 }

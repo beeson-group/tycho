@@ -542,6 +542,10 @@ export class Board {
     this.host.invalidate();
   }
 
+  count(pid: string): number {
+    return this.boards.get(pid)?.sketches.length ?? 0;
+  }
+
   pencil(pid: string): boolean {
     this.axes(pid);
     return this.boards.get(pid)?.pencil ?? true;

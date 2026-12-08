@@ -2736,8 +2736,9 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(Math.abs(moved.x0 - p.x0)).toBeGreaterThan(0.05 * (p.x1 - p.x0));
   }, 60000);
 
-  const pencil = (panel = 'p1'): string => `v.shadowRoot.querySelector('.panel[data-id="${panel}"] .pencil')`;
-  const pressed = (panel = 'p1'): Promise<string | null> => call(`${pencil(panel)}?.getAttribute('aria-pressed') ?? null`);
+  const pencil = (): string => `v.toolStrip.button('pencil')`;
+  const pressed = (panel = 'p1'): Promise<string | null> =>
+    call(`v.shownPanel('${panel}')?.declared === v.pencilPanel ? String(v.board.mode('${panel}') === 'sketch') : null`);
   const boarded = (panel = 'p1'): Promise<boolean> => call(`v.shadowRoot.querySelector('.panel[data-id="${panel}"] .pbody').classList.contains('board')`);
   const middle = (element: string): Promise<[number, number]> =>
     call(`((r) => [r.left + r.width / 2, r.top + r.height / 2])(${element}.getBoundingClientRect())`);
@@ -2760,18 +2761,18 @@ ${head}</script><script src="tycho.js"></script></head><body>
   };
   const [CTRL, META, SHIFT] = [2, 4, 8];
 
-  it('shows a pencil in the header of every panel that shows the declared panel of the attribute board, which switches between the modes sketch and show', async () => {
+  it('switches the first panel that shows the declared panel of the attribute board between the modes sketch and show with the pencil of the tool strip', async () => {
     await open('pencil-two.html');
     expect(await pressed('p1')).toBeNull();
     expect(await pressed('p2')).toBe('false');
-    expect(await call(`((b) => [b.getAttribute('aria-label'), b.title, b.nextElementSibling.getAttribute('aria-label')])(${pencil('p2')})`)).toEqual([
-      'Sketch',
-      'Sketch: draw on this panel',
+    expect(await call(`((b) => [b.getAttribute('aria-label'), b.dataset.tip, b.nextElementSibling.getAttribute('aria-label')])(${pencil()})`)).toEqual([
+      'Sketch (E)',
+      'Sketch (E)',
       'Select',
     ]);
     const p = await view('p2');
     const [cx, cy] = center(p);
-    await click(await middle(pencil('p2')));
+    await click(await middle(pencil()));
     expect(await pressed('p2')).toBe('true');
     expect(await boarded('p2')).toBe(true);
     expect(await told()).toEqual([{ panel: 'p2', mode: 'sketch' }]);
@@ -2781,7 +2782,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     near(await view('p2'), p);
     const at = marks(p, drawn[drawn.length - 1]!.sketch!);
     expect(await painted(at)).toEqual([true, true]);
-    await click(await middle(pencil('p2')));
+    await click(await middle(pencil()));
     expect(await pressed('p2')).toBe('false');
     expect(await boarded('p2')).toBe(false);
     expect(await told()).toEqual([{ panel: 'p2', mode: 'show' }]);
@@ -2804,7 +2805,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await told()).toEqual([]);
     for (const from of ['off', 'pull', 'show']) {
       await call(`v.setBoardMode('p2', '${from}')`);
-      await click(await middle(pencil('p2')));
+      await click(await middle(pencil()));
       expect(await told(), from).toEqual([{ panel: 'p2', mode: 'sketch' }]);
     }
     await call(`v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel: 'w' }, p2: { ...s.panels.p2, panel: 'v' } } }))`);
@@ -2849,8 +2850,8 @@ ${head}</script><script src="tycho.js"></script></head><body>
   const history = (panel = 'p1'): Promise<{ undo: number; redo: number; at: number }> => call(`v.sketchHistory('${panel}')`);
   const changes = async (): Promise<[string, string][]> => (await events<SketchEvent>()).filter((e) => !e.live).map((e) => [e.panel, e.change]);
 
-  const select = (panel = 'p1'): string => `v.shadowRoot.querySelector('.panel[data-id="${panel}"] .select')`;
-  const selecting = (panel = 'p1'): Promise<[boolean, string | null]> => call(`((b) => [b.disabled, b.getAttribute('aria-pressed')])(${select(panel)})`);
+  const select = (): string => `v.toolStrip.button('select')`;
+  const selecting = (): Promise<[boolean, string | null]> => call(`((b) => [b.disabled, b.getAttribute('aria-pressed')])(${select()})`);
   const selection = (panel = 'p1'): Promise<{ id: number; points: number[] } | null> => call(`v.board.selection('${panel}')`);
   const pointsOf = (p: PanelView, s: { controlPoints: number[] }): [number, number][] =>
     Array.from({ length: s.controlPoints.length / 3 }, (_, i) => onPage(p, s.controlPoints[3 * i]!, s.controlPoints[3 * i + 1]!));
@@ -2888,12 +2889,9 @@ ${head}</script><script src="tycho.js"></script></head><body>
       await call(
         `((b) => [b.getAttribute('aria-label'), b.previousElementSibling.getAttribute('aria-label'), b.nextElementSibling.getAttribute('aria-label')])(${select()})`,
       ),
-    ).toEqual(['Select', 'Sketch', 'Reset view']);
+    ).toEqual(['Select', 'Sketch (E)', 'Undo']);
     await click(await middle(pencil()));
-    expect([await selecting(), await selecting('p2')]).toEqual([
-      [false, 'false'],
-      [true, 'false'],
-    ]);
+    expect(await selecting()).toEqual([false, 'false']);
     const p = await view();
     const [cx, cy] = center(p);
     const { upper, lower, at } = await rows(p, 60);
@@ -2986,7 +2984,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await tap([at(-1, 1)[0] + 12, at(-1, 1)[1] - 12]);
     await tap(at(-1, 2));
     expect(await selection()).toEqual({ id: upper.id, points: [1, 2] });
-    await swipe(straight([cx - 130, cy - 85], [cx - 75, cy - 25], 8));
+    await swipe(straight([cx - 75, cy - 85], [cx - 108, cy - 25], 8));
     expect(await selection()).toEqual({ id: upper.id, points: [0, 1, 2] });
     expect([(await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1, await events()]).toEqual([[upper, lower], []]);
     const [x1, y1] = at(-1, 1);
@@ -3261,8 +3259,8 @@ ${head}</script><script src="tycho.js"></script></head><body>
     );
     await press('z', CTRL);
     expect(await history()).toEqual(drawn);
-    await call(`(outer.length = 0, ${pencil('p2')}.focus())`);
-    expect(await call(`v.shadowRoot.activeElement?.tagName`)).toBe('BUTTON');
+    await call(`(outer.length = 0, ${pencil()}.focus())`);
+    expect(await call(`v.shadowRoot.activeElement?.shadowRoot?.activeElement?.tagName`)).toBe('BUTTON');
     await press('z', CTRL);
     expect(await history()).toMatchObject({ undo: 1, redo: 1 });
     expect(await call(`outer`)).toEqual([]);
@@ -3302,68 +3300,43 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await call(`errors`)).toEqual([]);
   }, 60000);
 
-  it('does not show a pencil without the attribute board, for a panel with a 3d camera, and on a kiosk viewer, and shows it with Select alone under minimal', async () => {
-    const shown = (selector: string): Promise<boolean[]> =>
-      call(`[...v.shadowRoot.querySelectorAll('.pheader ${selector}')].map((b) => b.getClientRects().length > 0)`);
+  it('does not show the pencil of the tool strip without the attribute board, for a panel with a 3d camera, and on a kiosk viewer, and shows it under minimal', async () => {
+    const shown = (tool: string): Promise<boolean> =>
+      call(`((b) => !!b && !b.hidden && b.getClientRects().length > 0 && v.toolStrip.getClientRects().length > 0)(v.toolStrip.button('${tool}'))`);
     await open('page.html');
-    expect(await shown('.pencil')).toEqual([]);
+    expect([await shown('pencil'), await shown('select')]).toEqual([false, false]);
     await open('pencil.html');
-    expect(await shown('.pencil')).toEqual([true, true]);
+    expect([await shown('pencil'), await shown('select')]).toEqual([true, true]);
     await open('pencil-minimal.html');
-    expect(await shown('.pencil')).toEqual([true, true]);
-    expect(await shown('.select')).toEqual([true, true]);
-    expect(await shown('.icon:not(.pencil, .select)')).toEqual([false, false, false, false]);
+    expect([await shown('pencil'), await shown('select')]).toEqual([true, true]);
     await click(await middle(pencil()));
     expect(await pressed()).toBe('true');
     await open('pencil-kiosk.html');
-    expect(await shown('.pencil')).toEqual([false, false]);
-    expect(await shown('.select')).toEqual([false, false]);
+    expect([await shown('pencil'), await shown('select')]).toEqual([false, false]);
     await open('pencil-kiosk-panels.html');
-    expect(await shown('.reset')).toEqual([true, true]);
-    expect(await shown('.pencil, .pheader .select')).toEqual([false, false, false, false]);
+    expect(await call(`[...v.shadowRoot.querySelectorAll('.pheader .reset')].map((b) => b.getClientRects().length > 0)`)).toEqual([true, true]);
+    expect([await shown('pencil'), await shown('select')]).toEqual([false, false]);
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'pencil-3d.html')}` });
     expect(
       await chrome.evaluate(`(async () => {
         while (!document.querySelector('tycho-viewer')?.state) await new Promise((r) => setTimeout(r, 50));
         const v = document.querySelector('tycho-viewer');
-        return [v.shadowRoot.querySelectorAll('.pheader').length, v.shadowRoot.querySelectorAll('.pencil, .select').length, errors.length];
+        const b = v.toolStrip.button('pencil');
+        return [v.shadowRoot.querySelectorAll('.pheader').length, !!b && !b.hidden, errors.length];
       })()`),
-    ).toEqual([2, 0, 0]);
+    ).toEqual([2, false, 0]);
   }, 60000);
 
-  it('gives the pencil and Select the box of the other icons on a phone, where a tap within 6 px of the box of the pencil presses it and one finger then draws', async () => {
+  it('gives the pencil and Select of the tool strip a touch target of at least 24 px on a phone, where a tap presses the pencil and one finger then draws', async () => {
     const rect = (element: string): Promise<{ left: number; right: number; top: number; bottom: number; width: number; height: number }> =>
       call(`((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }))(${element}.getBoundingClientRect())`);
-    await open('page.html', true);
-    const plain = await rect(`v.shadowRoot.querySelector('.pheader')`);
-    await open('pencil.html', true);
-    expect((await rect(`${pencil()}.closest('.pheader')`)).height).toBe(plain.height);
     await open('pencil.html', 'upright');
     const box = await rect(pencil());
-    const house = await rect(`${pencil()}.parentElement.querySelector('.reset')`);
-    const beside = await rect(`${pencil()}.nextElementSibling`);
-    expect([box.width, box.height, beside.width, beside.height]).toEqual([house.width, house.height, house.width, house.height]);
-    expect([beside.left - box.right, house.left - beside.right, beside.top]).toEqual([8, 8, box.top]);
-    const under = (x: number, y: number): Promise<string | null> =>
-      call(`v.shadowRoot.elementFromPoint(${x}, ${y})?.closest('button')?.getAttribute('aria-label') ?? null`);
-    const [mx, my] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
-    expect([await under(box.left - 5, my), await under(box.right + 5, my), await under(mx, box.bottom + 5)]).toEqual(['Sketch', 'Sketch', 'Sketch']);
-    expect([await under(box.left - 7, my), await under(box.right + 7, my), await under(mx, box.bottom + 7)]).toEqual([null, 'Select', null]);
-    expect([await under(beside.right + 1, my), await under(beside.right + 3, my)]).toEqual(['Select', null]);
-    expect([await under(house.left + 1, my), await under(house.right - 1, my)]).toEqual(['Reset view', 'Reset view']);
-    expect([await under(mx, box.top - 1), await under(mx, box.top - 3)]).toEqual(['Sketch', expect.not.stringMatching('Sketch')]);
-    const overlaps = await call<number>(`((h) => {
-      const boxes = [...h.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
-      let n = 0;
-      for (let i = 0; i < boxes.length; i++) {
-        if (boxes[i].left < 0 || boxes[i].right > innerWidth) n++;
-        for (let j = i + 1; j < boxes.length; j++)
-          if (boxes[i].left < boxes[j].right && boxes[j].left < boxes[i].right && boxes[i].top < boxes[j].bottom && boxes[j].top < boxes[i].bottom) n++;
-      }
-      return n;
-    })(${pencil()}.closest('.pheader'))`);
-    expect(overlaps).toBe(0);
-    const at: [number, number] = [box.left - 4, my];
+    const beside = await rect(select());
+    expect([box.width >= 24, box.height >= 24, beside.width >= 24, beside.height >= 24]).toEqual([true, true, true, true]);
+    expect(box.bottom <= beside.top || beside.bottom <= box.top || box.right <= beside.left || beside.right <= box.left).toBe(true);
+    const my = (box.top + box.bottom) / 2;
+    const at: [number, number] = [(box.left + box.right) / 2, my];
     await touch('touchStart', [at]);
     await touch('touchEnd', []);
     await frames();
@@ -3420,7 +3393,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect([await boarded('p1'), await boarded('p2')]).toEqual([false, false]);
     expect(await told()).toEqual([{ panel: 'p1', mode: 'show' }]);
     expect(await painted(at)).toEqual([true, false]);
-    await click(await middle(pencil('p2')));
+    await call(`v.setBoardMode('p2', 'sketch')`);
     await told();
     await call(`v.store.update((s) => ({ ...s, layout: { ...s.layout, ratio: 0.4 } }))`);
     const initial = `JSON.stringify(v.state) === JSON.stringify(v.scene.initial)`;

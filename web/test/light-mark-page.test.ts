@@ -42,6 +42,7 @@ const frame = () => new Promise((r) => requestAnimationFrame(r));
 async function show(view, lit = true) {
   document.querySelector('tycho-viewer')?.remove();
   const v = document.createElement('tycho-viewer');
+  v.setAttribute('tools', '');
   document.body.append(v);
   await v.loadArrays(scene(view, lit), arrays);
   v.pause();

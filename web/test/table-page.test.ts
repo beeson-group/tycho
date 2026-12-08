@@ -75,8 +75,9 @@ window.ready = (async () => {
   viewer.pause();
   viewer.setTable(table);
   if (stripHeight !== undefined) {
+    viewer.setAttribute('tools', '');
     const s = strip(Number(stripHeight));
-    table.parentElement.appendChild(s);
+    table.parentElement.prepend(s);
     viewer.setTable(table);
   }
   await document.fonts.ready;

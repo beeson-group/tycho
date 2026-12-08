@@ -312,6 +312,48 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(await chrome.evaluate<number[]>(`pixel(${far.x}, ${far.y})`)).not.toEqual([0, 0, 0, 0]);
       });
 
+      it('zooms the plot to a box dragged with the zoom tool of the strip, by mouse or by touch, and Reset views shows every member again', async () => {
+        await open(s);
+        const zoom = `viewer.toolStrip.button('zoom')`;
+        const [from, to] = [await member(10), await member(20)];
+        const box = {
+          left: Math.min(from.x, to.x) - 4,
+          top: Math.min(from.y, to.y) - 4,
+          right: Math.max(from.x, to.x) + 4,
+          bottom: Math.max(from.y, to.y) + 4,
+        };
+        const drag = async () => {
+          if (s.mobile) {
+            await touch('touchStart', [{ x: box.left, y: box.top }]);
+            await touch('touchMove', [{ x: box.right, y: box.bottom }]);
+            await touch('touchEnd', []);
+          } else {
+            await mouse('mousePressed', { x: box.left, y: box.top }, 1);
+            await mouse('mouseMoved', { x: box.right, y: box.bottom }, 1);
+            await mouse('mouseReleased', { x: box.right, y: box.bottom });
+          }
+          await settle();
+        };
+        const whole = await picture();
+        await chrome.evaluate(`${zoom}.click(); frames(2)`);
+        expect(await chrome.evaluate<string>(`${zoom}.getAttribute('aria-pressed')`)).toBe('true');
+        await drag();
+        expect(
+          await chrome.evaluate<[string, boolean, number]>(`[${zoom}.getAttribute('aria-pressed'), ${HOME}.disabled, viewer.state.inputs?.r ?? 0.2]`),
+        ).toEqual(['false', false, 0.2]);
+        expect(await picture()).not.toBe(whole);
+        await chrome.evaluate(`viewer.toolStrip.button('reset').click(); frames(2)`);
+        await settle();
+        expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(true);
+        expect(await picture()).toBe(whole);
+        await chrome.evaluate(`${zoom}.click(); frames(2)`);
+        await chrome.evaluate(`viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true })); frames(2)`);
+        expect(await chrome.evaluate<[string, boolean]>(`[${zoom}.getAttribute('aria-pressed'), !!viewer.shadowRoot.querySelector('.zoomveil')]`)).toEqual([
+          'false',
+          false,
+        ]);
+      });
+
       it('plots the parameter that a menu of the header chooses for an axis', async () => {
         await open(s);
         expect(
@@ -478,6 +520,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
 
   it('plots the members without the numbers and the titles in a panel that is too small for them, where a tap makes a member current', async () => {
     await open({ ...SIZES[1], height: 368 });
+    await chrome.evaluate(`viewer.setAttribute('tools', '')`);
     expect(await chrome.evaluate<number>(`plot().getBoundingClientRect().height - q('.pheader').offsetHeight`)).toBeLessThan(108);
     expect(await label()).toContain('Period, T [TU] against Radius, r [DU]');
     const first = await member(0);
@@ -655,7 +698,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       await mouse('mousePressed', at, 1);
       await mouse('mouseReleased', at);
     };
-    await press('.add button');
+    await press('button.add');
     const items = await chrome.evaluate<string[]>(`[...viewer.shadowRoot.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`);
     await press(`.menu [role=menuitem]:nth-child(${items.indexOf('Family') + 1})`);
     await settle();

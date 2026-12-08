@@ -85,7 +85,7 @@ describe.skipIf(chromePath === null)('the Add panel button of a viewer', () => {
       localStorage.clear();
       v.pause();
       v.shadowRoot.querySelector('[aria-label="Reset scene"]').click();
-      window.button = () => v.shadowRoot.querySelector('.add button');
+      window.button = () => v.shadowRoot.querySelector('button.add');
       window.menu = () => v.shadowRoot.querySelector('.menu');
       window.focused = () => v.shadowRoot.activeElement;
       await document.fonts.ready;
@@ -126,7 +126,7 @@ describe.skipIf(chromePath === null)('the Add panel button of a viewer', () => {
       await Promise.all([...document.getAnimations(), ...v.shadowRoot.getAnimations()].map((a) => a.finished.catch(() => {})));
       for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
     })()`);
-  const others = () => chrome.evaluate(`audit.diff().filter((o) => !o.element.includes('div.add > button.btn > svg'))`);
+  const others = () => chrome.evaluate(`audit.diff().filter((o) => !o.element.includes('button.icon.add > svg'))`);
   const onButton = () => chrome.evaluate<boolean>('focused() === button() && menu() === null');
 
   for (const s of SIZES) {
@@ -134,30 +134,50 @@ describe.skipIf(chromePath === null)('the Add panel button of a viewer', () => {
       `shows one Add panel button, and no handles, in the header with %s declared panels at ${s.width}×${s.height}`,
       async (name) => {
         await open(name, s);
-        const got = await chrome.evaluate<{ text: string; inHeader: boolean; shown: boolean; inside: boolean; handles: number; groups: number }>(`(() => {
+        const got = await chrome.evaluate<{
+          count: number;
+          label: string;
+          tip: string;
+          inHeader: boolean;
+          shown: boolean;
+          inside: boolean;
+          groups: number;
+        }>(`(() => {
         const b = button();
         const r = b.getBoundingClientRect();
         return {
-          text: b.textContent,
-          inHeader: b.closest('header') !== null,
+          count: v.shadowRoot.querySelectorAll('button.add').length,
+          label: b.getAttribute('aria-label'),
+          tip: b.dataset.tip,
+          inHeader: b.closest('.pheader') !== null && b.closest('header') === null,
           shown: b.getClientRects().length > 0,
           inside: r.left >= 0 && r.right <= innerWidth,
-          handles: v.shadowRoot.querySelectorAll('.add .handle').length,
           groups: v.shadowRoot.querySelectorAll('.handles').length,
         };
       })()`);
-        expect(got).toEqual({ text: 'Add panel', inHeader: true, shown: true, inside: true, handles: 0, groups: 0 });
+        expect(got).toEqual({ count: 1, label: 'Add panel', tip: 'Add panel', inHeader: true, shown: true, inside: true, groups: 0 });
       },
       30000,
     );
   }
 
-  it('places the button on the row of the title of the header on a desktop', async () => {
+  const corner = `(() => {
+    const hosts = [...v.shadowRoot.querySelectorAll('.panel')].filter((p) => p.querySelector('.pheader'));
+    const box = (p) => p.getBoundingClientRect();
+    const top = Math.min(...hosts.map((p) => box(p).top));
+    const right = hosts.filter((p) => Math.abs(box(p).top - top) <= 0.5).sort((a, b) => box(b).right - box(a).right)[0];
+    const tools = button().parentElement;
+    return { inCorner: right.contains(button()), last: tools.classList.contains('tools') && tools.lastElementChild === button() };
+  })()`;
+
+  it('places the button at the right end of the tools of the header of the top right panel, and moves it there when a panel is added', async () => {
     await open('many');
-    const [title, b] = await chrome.evaluate<[number, number]>(
-      `[v.shadowRoot.querySelector('header h1'), button()].map((e) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; })`,
-    );
-    expect(Math.abs(title - b)).toBeLessThan(12);
+    expect(await chrome.evaluate(corner)).toEqual({ inCorner: true, last: true });
+    await mouse(await center('button()'));
+    await mouse(await center(`menu().querySelectorAll('[role=menuitem]')[1]`));
+    await settled();
+    expect(await panels()).toEqual(['main', 'p1']);
+    expect(await chrome.evaluate(corner)).toEqual({ inCorner: true, last: true });
   }, 30000);
 
   it('opens a menu with one item per declared panel in the declared order, and adds the panel of the item that is pressed', async () => {

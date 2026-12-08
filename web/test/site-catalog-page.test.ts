@@ -461,6 +461,34 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       });
     }
   });
+
+  it('draws the member and its legend sample in the foreground of the site, which pins the dark scheme', async () => {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+    await chrome.evaluate(READY);
+    const seen = await run<{ theme: string; site: string; layers: string[]; legend: string }>(`
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      const rgb = (color) => ((probe.style.color = color), getComputedStyle(probe).color);
+      const site = rgb('var(--tycho-foreground)');
+      const v = document.querySelector('tycho-viewer');
+      const fg = rgb(v.style.getPropertyValue('--fg'));
+      const orbit = Object.values(v.scene.panels).flatMap((p) => p.layers ?? []).filter((l) => l.sets?.set === 'orbit');
+      const member = v.scene.overlays.find((o) => o.kind === 'legend').entries.find((e) => e.label === 'Member');
+      const out = {
+        theme: catalogPage.view.theme,
+        site,
+        layers: orbit.flatMap((l) => [l.color, l.head?.edge].filter((c) => c !== undefined).map(rgb).concat(l.color === undefined ? [fg] : [])),
+        legend: member.line.color === undefined ? fg : rgb(member.line.color),
+      };
+      probe.remove();
+      return out;`);
+    expect(seen.theme).toBe('dark');
+    expect(seen.layers.length).toBeGreaterThan(0);
+    expect([...new Set(seen.layers)]).toEqual([seen.site]);
+    expect(seen.legend).toBe(seen.site);
+  }, 60_000);
+
   describe('the pick mode, in which a tool opens the catalog to pick a member in a role', () => {
     const at = async (url: string, { width, height, phone } = SIZES[0]!) => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });

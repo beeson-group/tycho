@@ -42,8 +42,8 @@ const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
 
 const PALETTE = {
-  dark: { ink: '#f2f2ef', dim: '#8d8d88', truncate: [0.1, 0.92] },
-  light: { ink: '#141413', dim: '#77756f', truncate: [0, 0.95] },
+  dark: { dim: '#8d8d88', truncate: [0.1, 0.92] },
+  light: { dim: '#77756f', truncate: [0, 0.95] },
 };
 
 const BODY_COLOR = {
@@ -59,7 +59,7 @@ const BODY_COLOR = {
   Titan: ['#d9a441', '#a8701c'],
 };
 
-const bodyColor = (name, theme) => BODY_COLOR[name]?.[theme === 'dark' ? 0 : 1] ?? PALETTE[theme].ink;
+const bodyColor = (name, theme) => BODY_COLOR[name]?.[theme === 'dark' ? 0 : 1];
 
 const DOM_PROPERTIES = new Set(['text', 'value', 'checked', 'disabled', 'hidden', 'selected']);
 
@@ -291,9 +291,8 @@ function sceneOf(arrays) {
       ...visible('member'),
       sets: { set: 'orbit' },
       members: { index: 0 },
-      color: palette.ink,
       width: 2.5,
-      head: { size: 7, edge: palette.ink, edge_width: 1 },
+      head: { size: 8 },
     },
     {
       kind: 'trajectories',
@@ -302,7 +301,6 @@ function sceneOf(arrays) {
       members: { index: 0 },
       reveal: 'trail',
       trail: { fraction: 0.06 },
-      color: palette.ink,
       width: 2,
     },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8, true_size: view.bodies },
@@ -361,7 +359,7 @@ function sceneOf(arrays) {
             align: 'end',
             baseline: 'bottom',
             entries: [
-              { label: LEGEND.member, line: { color: palette.ink, width: 2.5 }, toggle: 'show-member' },
+              { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
               { label: LEGEND.family, colors: COLORMAP.slice(1, -1), toggle: 'show-family' },
               { label: LEGEND.points, marker: { shape: 'disc', color: palette.dim }, toggle: 'show-points' },
             ],

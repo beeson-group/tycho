@@ -1491,7 +1491,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         for (const c of colors) {
           expect(c.color.parameter).toBe('value');
           expect(c.color.colormap).toEqual(['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403']);
-          expect(c.bold).toBe('#f2f2ef');
+          expect(c.bold).toBeUndefined();
           expect(c.boldLabel).toBe(c.label);
           expect(c.boldValue).toBe(c.value);
           expect(c.bars).toBe(1);

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, PALETTES, themed } from '../src/runtime/colors';
+import { controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, INTERACTION, PALETTES, themed } from '../src/runtime/colors';
 import { buildHandle, buildReadout, dropText, fillReadout, oncePerFrame, TychoViewerElement } from '../src/runtime/element';
 import { sliderDecimals } from '../src/runtime/readouts';
 import { GeometryCache } from '../src/runtime/geometry';
@@ -194,6 +194,12 @@ describe('keys', () => {
 });
 
 describe('chrome tokens', () => {
+  it('give the site the blue of interaction of the runtime, in the light and the dark scheme', () => {
+    const css = readFileSync(new URL('../../site/tokens.css', import.meta.url), 'utf8');
+    const [, light, dark] = /--tycho-interaction:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i.exec(css) ?? [];
+    expect({ light: light?.toLowerCase(), dark: dark?.toLowerCase() }).toEqual(INTERACTION);
+  });
+
   it('give the palette of the controls on the default theme', () => {
     const t = controlsTokens(DEFAULT_THEME);
     expect(t).toMatchObject({

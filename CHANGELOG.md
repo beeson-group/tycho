@@ -132,6 +132,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The member of the catalog tool, its legend sample, and the orbit of the landing page are drawn in the foreground of the site, which they missed in the dark scheme, and a test fails when the blue of interaction of the site differs from that of the runtime (#343).
 - The Table of the catalog tool starts with the column member, the number of the member that the member strip shows, padded with zeros (#343).
 - The landing page and the DyLAN access page of the site describe the propagator with "Pull an initial velocity", and the texts of the tools never say "launch" (#343).
 - The DyLAN access page of the site keeps the query of its address when it opens a tool, hence an Object sent to the transfer optimizer as the arrival arrives as the arrival (#343).

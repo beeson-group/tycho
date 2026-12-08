@@ -1,0 +1,169 @@
+[
+ {
+  "name": "legend, show_a True and show_b True: the layers whose toggle an entry sets are drawn while it is true",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "show_a": true,
+    "show_b": true
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "main"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "a",
+       "position": [
+        1.0,
+        0.0,
+        0.0
+       ]
+      },
+      {
+       "kind": "body",
+       "body": "b",
+       "position": [
+        0.0,
+        2.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "legend, show_a False and show_b True: the layers whose toggle an entry sets are drawn while it is true",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "show_a": false,
+    "show_b": true
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "main"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "b",
+       "position": [
+        0.0,
+        2.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "legend, show_a True and show_b False: the layers whose toggle an entry sets are drawn while it is true",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "show_a": true,
+    "show_b": false
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "main"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": [
+      {
+       "kind": "body",
+       "body": "a",
+       "position": [
+        1.0,
+        0.0,
+        0.0
+       ]
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "legend, show_a False and show_b False: the layers whose toggle an entry sets are drawn while it is true",
+  "source": "analytic",
+  "state": {
+   "inputs": {
+    "show_a": false,
+    "show_b": false
+   },
+   "clock": {
+    "channel": "t"
+   },
+   "panels": {
+    "p1": {
+     "panel": "main"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "p1"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "p1": {
+     "frame": "ecl",
+     "layers": []
+    }
+   }
+  }
+ }
+]

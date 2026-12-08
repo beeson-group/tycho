@@ -1421,6 +1421,10 @@ export type Overlay =
          * @minItems 1
          */
         colors?: [Color, ...Color[]];
+        /**
+         * The entry is the hide/show button of this shared input of kind toggle, and it is shown as hidden while the toggle is false. (rule `legend`)
+         */
+        toggle?: Id;
       }[];
       /**
        * The number of entries per row is all of them by default.

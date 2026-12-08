@@ -124,7 +124,7 @@ const q = (sel: string) => `v.shadowRoot.querySelector('${sel}')`;
 const wait = (ms: number) => `await new Promise((r) => setTimeout(r, ${ms}));`;
 const pick = (sel: string, value: string) => `{ const s = ${q(sel)}; s.value = ${value}; s.dispatchEvent(new Event('change', { bubbles: true })); }`;
 const slide = (nth: number) =>
-  `{ const r = v.shadowRoot.querySelectorAll('.vars input[type=range]')[${nth}]; r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`;
+  `{ const r = v.shadowRoot.querySelectorAll('.vars tycho-slider')[${nth}]; r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`;
 const has = (sel: string) => `!!${q(sel)}`;
 const tool = (id: string) => `v.toolStrip.button('${id}')`;
 const usable = (id: string) => `(() => { const b = ${tool(id)}; return !!b && !b.hidden && b.getClientRects().length > 0; })()`;
@@ -177,6 +177,21 @@ async function dragColorbar(chrome: Chrome): Promise<void> {
   for (let k = 1; k <= 4; k++) await mouse('mouseMoved', r.bottom + ((r.top - r.bottom) * k) / 4, 1);
   await mouse('mouseReleased', r.top, 0);
 }
+
+async function dragSlider(chrome: Chrome): Promise<void> {
+  const r = await chrome.evaluate<{ left: number; right: number; y: number }>(
+    `(() => { const r = ${q('.vars tycho-slider')}.shadowRoot.querySelector('.rail').getBoundingClientRect(); return { left: r.left + 12, right: r.right - 12, y: r.top + r.height / 2 }; })()`,
+  );
+  const mouse = (type: string, x: number, buttons: number) =>
+    chrome.send('Input.dispatchMouseEvent', { type, x, y: r.y, button: 'left', buttons, clickCount: 1 });
+  await mouse('mousePressed', r.left, 1);
+  for (let k = 1; k <= 6; k++) await mouse('mouseMoved', r.left + ((r.right - r.left) * k) / 6, 1);
+  await mouse('mouseReleased', r.right, 0);
+}
+
+const sliderPart = (nth: number, sel: string) => `v.shadowRoot.querySelectorAll('.vars tycho-slider')[${nth}].shadowRoot.querySelector('${sel}')`;
+const sliderKey = (nth: number, k: string) =>
+  `${sliderPart(nth, '.thumb')}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, composed: true, cancelable: true }));`;
 
 const CHANGES: Change[] = [
   { name: 'play with the button', when: usable('play'), setup: frame(5), act: `${tool('play')}.click();` },
@@ -232,13 +247,23 @@ const CHANGES: Change[] = [
   { name: 'press a tab', when: has('.vars .seg button[aria-pressed=false]'), setup: frame(5), act: `${q('.vars .seg button[aria-pressed=false]')}.click();` },
   { name: 'pick in a compact select', when: has('.vars select'), setup: frame(5), act: pick('.vars select', 's.options[s.options.length - 1].value') },
   { name: 'flip a toggle', when: visible('.vars input[type=checkbox]'), setup: frame(5), act: `${q('.vars input[type=checkbox]')}.click();` },
-  { name: 'move the first slider', when: has('.vars input[type=range]'), setup: frame(5), act: slide(0) },
-  { name: 'move the second slider', when: `v.shadowRoot.querySelectorAll('.vars input[type=range]').length > 1`, setup: frame(5), act: slide(1) },
+  { name: 'move the first slider', when: has('.vars tycho-slider'), setup: frame(5), act: slide(0) },
+  { name: 'move the second slider', when: `v.shadowRoot.querySelectorAll('.vars tycho-slider').length > 1`, setup: frame(5), act: slide(1) },
+  { name: 'drag a slider across its track', when: visible('.vars tycho-slider'), setup: frame(5), act: dragSlider },
+  {
+    name: 'type a value into a slider',
+    when: `v.shadowRoot.querySelectorAll('.vars tycho-slider').length > 1`,
+    setup: frame(5),
+    act: `{ const b = ${sliderPart(1, '.box')}; b.focus(); b.value = '999.5'; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }`,
+  },
+  { name: 'move a slider to its upper end with End', when: has('.vars tycho-slider'), setup: frame(5), act: sliderKey(1, 'End') },
+  { name: 'move a slider to its lower end with Home', when: has('.vars tycho-slider'), setup: `${frame(5)} ${sliderKey(1, 'End')}`, act: sliderKey(1, 'Home') },
   {
     name: 'move the slider of a panel',
-    when: has('.pheader input[type=range]'),
+    when: has('.pheader tycho-slider'),
     setup: frame(5),
-    act: `{ const r = ${q('.pheader input[type=range]')}; r.value = '-37.123'; r.dispatchEvent(new Event('input', { bubbles: true })); }`,
+    act: `{ const r = ${q('.pheader tycho-slider')}; r.value = -37.123; r.dispatchEvent(new Event('input', { bubbles: true })); }`,
   },
   { name: 'press an action control', when: visible('.vars .btn'), setup: frame(5), act: `${q('.vars .btn')}.click(); ${wait(300)}` },
   {

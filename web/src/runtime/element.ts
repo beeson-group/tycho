@@ -1,6 +1,6 @@
 import { decodeEmbedded, Container, MemoryArrays, type ArrayInput } from '../container.js';
 import { fail, TychoError } from '../errors.js';
-import { fits, inputDef, shownCamera, type PanelScope } from '../evaluate/resolve.js';
+import { fits, inputDef, inputValue, shownCamera, type PanelScope } from '../evaluate/resolve.js';
 import {
   CAMERA_NAMES,
   isParameterPanel,
@@ -33,7 +33,7 @@ import {
   type SketchSnap,
   type ViewDetail,
 } from './board.js';
-import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
+import { controlsTokens, hostTheme, sceneTheme, themed, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
   EXPORT_LOOPS,
@@ -51,6 +51,7 @@ import {
   type SizePreset,
 } from './export.js';
 import { GeometryCache } from './geometry.js';
+import { TychoLegendElement, type LegendEntry } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
 import { TychoToolStripElement, type ToolDetail } from './tool-strip.js';
@@ -69,32 +70,28 @@ import {
   loopPosition,
   loopSeconds,
   nearestStop,
-  numberValues,
-  parameterValues,
   partChars,
   positionIndex,
   positionProgress,
   readoutPieces,
   readsArrays,
   readoutTiles,
-  sliderDecimals,
   sliderStops,
   barEnds,
   barValue,
   captionPanel,
-  widestText,
   type ColorbarLink,
   type FrameReport,
   type ReadoutTile,
+  sliderDecimals,
 } from './readouts.js';
-export { sliderDecimals } from './readouts.js';
 import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
-import { paintPanelArea } from './paint.js';
+import { paintPanelArea, staticRuns } from './paint.js';
 import { ParameterPlot, plotData, type PlotData, type PlotView } from './parameters.js';
 import { rasterize } from './raster.js';
-import { loopSeconds as timelineSeconds, planeAxes } from '../evaluate/timeline.js';
+import { loopSeconds as timelineSeconds, opacityAt, planeAxes } from '../evaluate/timeline.js';
 import {
   inputChanges,
   repair,
@@ -111,6 +108,7 @@ import {
 } from './state.js';
 import { ratioAt, tile, withRatio, type Gutter, type Rect } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
+import { defineSlider, type TychoSliderElement } from './slider.js';
 
 const MAX_PANELS = 8;
 const COPY_NOTE_MS = 4000;
@@ -195,7 +193,6 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .k { color: var(--dim); font-size: 12px; }
 .field { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; max-width: 100%; }
 .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
-.field output { font-size: 12px; font-variant-numeric: lining-nums tabular-nums; min-width: 7ch; color: var(--fg); }
 
 .views { display: grid; gap: ${VIEW_GAP}px; }
 .views button { position: relative; width: ${VIEW_BUTTON}px; height: ${VIEW_BUTTON}px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); cursor: pointer; touch-action: manipulation; }
@@ -248,18 +245,6 @@ select { -webkit-appearance: none; appearance: none; background: var(--surface);
 select option { background: var(--raised); color: var(--fg); }
 input[type=checkbox] { accent-color: var(--accent); }
 
-input[type=range] { -webkit-appearance: none; appearance: none; background: none; width: 200px; height: 18px; cursor: pointer; --p: 0%; }
-input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
-  background: linear-gradient(to right, var(--accent) var(--p), var(--track) var(--p)); }
-input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px;
-  border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
-input[type=range]:hover::-webkit-slider-thumb { background: var(--accent-hover); }
-input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--track); }
-input[type=range]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
-input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
-input[type=range]:disabled { opacity: 0.4; cursor: default; }
-.mini input[type=range] { width: 90px; }
-
 .handle { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
   color: var(--fg); user-select: none; -webkit-user-select: none; white-space: nowrap; }
 .handle .body { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 4px; cursor: grab; touch-action: none; border-radius: 5px; }
@@ -307,7 +292,7 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .sp { flex: 1 0 0; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
-.pheader .sun[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
+.pheader .sun[aria-pressed="true"] { background: color-mix(in srgb, var(--interaction) 18%, transparent); color: var(--interaction); box-shadow: inset 0 -2px var(--interaction); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
@@ -347,6 +332,9 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 1; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
+.preadout > tycho-legend, .panel-area > tycho-legend { pointer-events: auto; text-shadow: none; }
+.preadout > tycho-legend { align-self: flex-start; }
+.panel-area > tycho-legend { position: absolute; z-index: 2; }
 .perror { position: absolute; inset: max(34px, calc(var(--header-height, 30px) + 4px)) 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
 .perror.said { color: var(--dim); }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
@@ -421,7 +409,10 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 footer > .end { order: 1; display: flex; align-items: center; gap: 8px; margin-left: auto; white-space: nowrap; }
 .cap.steps { gap: 2px; }
 .cap.steps select { max-width: 220px; font-size: 12px; }
-.cap .scrub { flex: 1 1 160px; min-width: 100px; width: auto; margin: 0 6px; }
+.cap .scrub { flex: 1 1 160px; min-width: 100px; margin: 0 6px; }
+tycho-slider { font-family: inherit; }
+tycho-slider.slider { width: 240px; max-width: 100%; }
+.pheader tycho-slider.slider { width: 220px; }
 .cap select { background: none; border-color: transparent; }
 .cap select:hover { background: var(--raised); }
 .frame, .fps { color: var(--dim); font-size: 12px; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; text-align: right; }
@@ -454,7 +445,6 @@ footer { position: relative; }
   header h1 { font-size: 15px; }
   .vars { gap: 6px 10px; }
   .field { white-space: normal; }
-  input[type=range] { width: 105px; }
   .stats { padding: 6px 10px 0; }
   footer { padding: 6px 10px 8px; gap: 6px 8px; }
   .cap.steps { max-width: 100%; }
@@ -664,12 +654,6 @@ function seg(items: { id: string; label: string }[], onPick: (id: string) => voi
       for (const [k, b] of buttons) b.setAttribute('aria-pressed', String(k === id));
     },
   };
-}
-
-function setRange(range: HTMLInputElement, value: number): void {
-  range.value = String(value);
-  const max = Number(range.max) - Number(range.min);
-  range.style.setProperty('--p', `${max > 0 ? (100 * (Number(range.value) - Number(range.min))) / max : 0}%`);
 }
 
 export function buildHandle(text: string, withSelect: boolean, labels: readonly string[] = []) {
@@ -941,6 +925,9 @@ export class TychoViewerElement extends Base {
   private canvas: HTMLCanvasElement | null = null;
   private paintCanvas: HTMLCanvasElement | null = null;
   private overlays = new Map<string, Overlay>();
+  private legends = new Map<string, { entries: LegendEntry[]; collapsed: boolean }>();
+  private readonly panelLegends = new WeakMap<HTMLElement, TychoLegendElement>();
+  private sceneLegends: { legend: TychoLegendElement; overlay: Extract<NonNullable<Scene['overlays']>[number], { kind: 'legend' }> }[] = [];
   private toldViews = new Map<string, string>();
 
   private get heldProgress(): number | null {
@@ -964,7 +951,7 @@ export class TychoViewerElement extends Base {
   private captions: ReadoutDom[] = [];
   private stepsCap: { root: HTMLElement; prev: HTMLButtonElement; next: HTMLButtonElement; select: HTMLSelectElement } | null = null;
   private playback: {
-    scrub: HTMLInputElement;
+    scrub: TychoSliderElement;
     frame: HTMLSpanElement;
     fps: HTMLSpanElement;
     channel: { set(id: string): void } | null;
@@ -1331,6 +1318,13 @@ export class TychoViewerElement extends Base {
       this.invalidate();
       return;
     }
+    if (this.renderer !== null) {
+      const collapsed = this.sceneLegends.map(({ legend }) => legend.collapsed);
+      for (const { legend } of this.sceneLegends) legend.remove();
+      this.sceneLegends = [];
+      this.buildSceneLegends();
+      this.sceneLegends.forEach(({ legend }, i) => (legend.collapsed = collapsed[i] ?? false));
+    }
     const stop = this.stopAt;
     if (stop !== null && stop.index >= 0) {
       const was = old!.steps![stop.index]!;
@@ -1361,6 +1355,7 @@ export class TychoViewerElement extends Base {
     this.panelArea.insertBefore(this.canvas, this.panelsEl);
     this.paintCanvas = el('canvas', 'paint');
     this.panelArea.insertBefore(this.paintCanvas, this.panelsEl);
+    this.buildSceneLegends();
     const twin = this.twin === null ? { transitions: !reducedMotion() } : { preserveDrawingBuffer: true, coarseDrags: false };
     this.renderer = new PanelAreaRenderer(this.canvas, this.scene, this.geometry!, { theme: this.theme!, ...twin });
     this.renderer.onChange = () => this.invalidate();
@@ -1444,6 +1439,8 @@ export class TychoViewerElement extends Base {
     this.canvas = null;
     this.paintCanvas?.remove();
     this.paintCanvas = null;
+    for (const { legend } of this.sceneLegends) legend.remove();
+    this.sceneLegends = [];
   }
 
   private connect(): boolean {
@@ -1468,7 +1465,15 @@ export class TychoViewerElement extends Base {
   }
 
   private hostProperty(name: string): string {
-    return typeof getComputedStyle === 'undefined' ? '' : getComputedStyle(this).getPropertyValue(name).trim();
+    if (typeof getComputedStyle === 'undefined') return '';
+    const value = getComputedStyle(this).getPropertyValue(name).trim();
+    if (!value.includes('light-dark(') || this.shadowRoot === null) return value;
+    const bySchemeOfPage = document.createElement('span');
+    bySchemeOfPage.style.color = value;
+    this.shadowRoot.append(bySchemeOfPage);
+    const resolved = getComputedStyle(bySchemeOfPage).color;
+    bySchemeOfPage.remove();
+    return resolved;
   }
 
   private applyTheme(): void {
@@ -1477,6 +1482,8 @@ export class TychoViewerElement extends Base {
     for (const [k, v] of Object.entries(controlsTokens(this.theme))) this.style.setProperty(k, v);
     this.renderer?.setTheme(this.theme);
     for (const dom of this.panelDom.values()) if (dom.plot !== null) dom.barsFor = null;
+    for (const { legend } of this.sceneLegends) legend.repaint();
+    for (const dom of this.panelDom.values()) this.panelLegends.get(dom.preadout)?.repaint();
     if (this.store !== null && this.panelDom.size > 0) this.syncWidgets();
     this.invalidate();
   }
@@ -1818,6 +1825,23 @@ export class TychoViewerElement extends Base {
   }
 
   /**
+   * Shows the legend `<tycho-legend>` with `entries` at the bottom left of the shown panel `panel`, in place of the legend set before, or removes it with
+   * null or an empty list. The legend is kept while the panel is shown, and it is drawn in a video and an exported image without its hidden entries. When an
+   * entry is pressed, the event `tycho-legend-toggle` is sent from the viewer with the detail `{ panel, id, hidden }`, and the page shows or hides what the
+   * entry stands for. A page that hides a part without a press calls this method again with the entry `hidden`.
+   *
+   * @throws A RangeError for a panel that is not shown, and for entries that are not a list of objects with a string `id` and `label`.
+   */
+  setLegend(panel: string, entries: readonly LegendEntry[] | null): void {
+    if (this.store === null || !Object.hasOwn(this.store.state.panels, panel)) throw new RangeError(`the panel ${JSON.stringify(panel)} is not shown`);
+    if (entries !== null && (!Array.isArray(entries) || !entries.every((e) => typeof e?.id === 'string' && typeof e.label === 'string')))
+      throw new RangeError('the entries of a legend are a list of objects with a string id and label');
+    if (entries === null || entries.length === 0) this.legends.delete(panel);
+    else this.legends.set(panel, { entries: entries.map((e) => ({ ...e })), collapsed: this.legends.get(panel)?.collapsed ?? false });
+    this.placeLegend(panel);
+  }
+
+  /**
    * Presses or releases Select of a board in the mode `'sketch'`, as the button Select does, also on a board without a pencil. While Select
    * is pressed, a press acts as a press with Shift held. A stroke or a drag under way on the board is cancelled first. Nothing is done on a
    * board in another mode, and Select is released when the board leaves the mode `'sketch'`.
@@ -2101,10 +2125,11 @@ export class TychoViewerElement extends Base {
     const first = captionPanel(scene, st);
     for (const r of this.captions) fillReadout(r, this.pieces(first, r.parts, q));
     if (this.playback) {
-      setRange(this.playback.scrub, store.frame);
+      this.playback.scrub.value = store.frame;
       setText(this.playback.frame, `${store.frame} / ${scene.clock.frame_count}`);
     }
     const tSec = q * timelineSeconds(scene.clock);
+    this.fadeSceneLegends();
     for (const w of this.sceneWidgets) showInRange(w, tSec);
     for (const dom of this.panelDom.values()) for (const w of dom.widgets) showInRange(w, tSec);
     for (const p of this.pickers) p.setTime(tSec);
@@ -2545,16 +2570,15 @@ export class TychoViewerElement extends Base {
     }
     if (this.hasPlayback()) {
       const cap = capsule('Playback', 'playback');
-      const scrub = el('input', 'scrub');
-      scrub.type = 'range';
-      scrub.min = '0';
-      scrub.max = String(scene.clock.frame_count - 1);
-      scrub.step = '1';
-      scrub.setAttribute('aria-label', 'Frame');
+      const scrub = el('tycho-slider', 'scrub');
+      scrub.compact = true;
+      scrub.label = 'Frame';
+      scrub.max = Math.max(1, scene.clock.frame_count - 1);
+      scrub.step = 1;
       scrub.addEventListener('pointerdown', stop);
       scrub.addEventListener('input', () => {
         this.pause();
-        this.store!.setFrame(Number(scrub.value));
+        this.store!.setFrame(scrub.value);
       });
       const frame = el('span', 'frame');
       frame.style.minWidth = `${2 * String(scene.clock.frame_count).length + 3}ch`;
@@ -2698,6 +2722,7 @@ export class TychoViewerElement extends Base {
     twin.geometry = this.geometry;
     twin.store = new Store(structuredClone(this.store!.state), this.scene!.clock.frame_count);
     twin.choice = twin.templateChoice();
+    twin.legends = new Map([...this.legends].map(([pid, set]) => [pid, { entries: set.entries.map((e) => ({ ...e })), collapsed: set.collapsed }]));
     twin.statusEl.hidden = true;
     twin.titleEl.textContent = this.scene!.title ?? '';
     this.root.appendChild(twin);
@@ -2706,6 +2731,7 @@ export class TychoViewerElement extends Base {
       twin.buildTopBar();
       twin.buildFooter();
       twin.start();
+      twin.sceneLegends.forEach(({ legend }, i) => (legend.collapsed = this.sceneLegends[i]?.legend.collapsed ?? false));
       if (twin.renderer === null) throw new Error(twin.statusEl.textContent ?? 'the export cannot draw the panel area');
       twin.drawAt(0, 0, ratio);
       await twin.renderer.ready();
@@ -2999,69 +3025,51 @@ export class TychoViewerElement extends Base {
       f.prepend(box);
       return { el: f, showRange, sync: (scope) => void (box.checked = current(scope) === true) };
     }
-    if (control.kind === 'slider' && v.kind === 'parameter') {
-      const range = el('input');
-      range.type = 'range';
-      range.min = '0';
-      range.step = '1';
-      const out = el('output');
+    if (control.kind === 'slider' && (v.kind === 'parameter' || v.kind === 'number')) {
+      const slider = el('tycho-slider', 'slider');
+      slider.label = control.label;
+      slider.inline = panel !== undefined;
+      slider.addEventListener('pointerdown', stop);
+      if (v.kind === 'number') {
+        slider.min = v.min;
+        slider.max = v.max;
+        slider.step = v.step ?? 0;
+        slider.decimals = sliderDecimals(v.min, v.max, v.step);
+        slider.addEventListener('input', () => write(slider.value));
+        return { el: slider, showRange, sync: (scope) => void (slider.value = Number(current(scope))) };
+      }
       let stops: number[] = [];
-      let widthFor: unknown = null;
-      let width = 7;
-      range.addEventListener('input', () => {
-        setRange(range, Number(range.value));
-        const value = stops[Number(range.value)];
+      let exact = NaN;
+      let exactAt = -1;
+      slider.step = 1;
+      slider.parse = (text) => {
+        const x = Number(text.replace(/\u2212/g, '-').trim());
+        return text.trim() === '' || !Number.isFinite(x) || stops.length === 0 ? null : nearestStop(stops, x);
+      };
+      slider.addEventListener('input', () => {
+        const value = stops[slider.value];
         if (value !== undefined) write(value);
       });
-      const f = field();
-      f.append(range, out);
       return {
-        el: f,
+        el: slider,
         showRange,
         sync: (scope) => {
-          stops = sliderStops(scope, this.geometry!.sets, control as Extract<Control, { kind: 'slider' }>);
-          if (widthFor !== this.geometry!.sets && v.parameter !== undefined) {
-            widthFor = this.geometry!.sets;
-            let [lo, hi] = [Infinity, -Infinity];
-            for (const x of parameterValues(scene, this.geometry!.sets, v.parameter)) [lo, hi] = [Math.min(lo, x), Math.max(hi, x)];
-            const values = lo <= hi ? [...parameterValues(scene, this.geometry!.sets, v.parameter), ...numberValues(lo, hi)] : [];
-            const n = widestText(values, (x) => formatNumber(x));
-            if (n > width) out.style.minWidth = `${(width = n)}ch`;
+          const next = sliderStops(scope, this.geometry!.sets, control as Extract<Control, { kind: 'slider' }>);
+          const same = next.length === stops.length && next.every((x, i) => x === stops[i]);
+          stops = next;
+          if (!same || slider.format === null) {
+            const shown = next;
+            slider.max = Math.max(1, shown.length - 1);
+            slider.format = (i) => {
+              if (shown.length === 0) return '–';
+              const k = Math.min(shown.length - 1, Math.round(i));
+              return formatNumber(k === exactAt ? exact : shown[k]!);
+            };
           }
-          range.disabled = stops.length === 0;
-          range.max = String(Math.max(0, stops.length - 1));
-          const value = current(scope) as number;
-          setRange(range, Math.max(0, nearestStop(stops, value)));
-          out.textContent = formatNumber(value);
-        },
-      };
-    }
-    if (control.kind === 'slider' && v.kind === 'number') {
-      const range = el('input');
-      range.type = 'range';
-      range.min = String(v.min);
-      range.max = String(v.max);
-      range.step = v.step !== undefined ? String(v.step) : 'any';
-      const decimals = sliderDecimals(v.min, v.max, v.step);
-      const out = el('output');
-      out.style.minWidth = `${Math.max(
-        7,
-        widestText(numberValues(v.min, v.max, v.step), (x) => formatNumber(x, undefined, decimals)),
-      )}ch`;
-      range.addEventListener('input', () => {
-        const num = Number(range.value);
-        setRange(range, num);
-        write(num);
-      });
-      const f = field();
-      f.append(range, out);
-      return {
-        el: f,
-        showRange,
-        sync: (scope) => {
-          const num = Number(current(scope));
-          setRange(range, num);
-          out.textContent = formatNumber(num, undefined, decimals);
+          slider.disabled = stops.length === 0;
+          exact = current(scope) as number;
+          exactAt = Math.max(0, nearestStop(stops, exact));
+          slider.value = exactAt;
         },
       };
     }
@@ -3599,6 +3607,7 @@ export class TychoViewerElement extends Base {
     const st = store.state;
     const first = this.firstPanel();
     const tSec = this.time;
+    this.syncSceneLegends();
     if (first !== null) {
       const scope: PanelScope = { scene, state: st, panel: st.panels[first]! };
       for (const w of this.sceneWidgets) {
@@ -3823,6 +3832,7 @@ export class TychoViewerElement extends Base {
       plot,
       plotError: '',
     });
+    this.placeLegend(pid);
     if (plot === null) {
       this.renderer?.bind(pid, body);
       this.board.attach(pid, body);
@@ -3886,6 +3896,101 @@ export class TychoViewerElement extends Base {
     const right = dom.body.clientWidth - bars.offsetLeft - width;
     const readout = dom.preadout.offsetHeight > 0 ? dom.body.clientHeight - dom.preadout.offsetTop : 0;
     this.renderer?.setClearance(pid, { header, readout, bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null });
+  }
+
+  private placeLegend(pid: string): void {
+    const dom = this.panelDom.get(pid);
+    if (dom === undefined) return;
+    const set = this.legends.get(pid);
+    let legend = this.panelLegends.get(dom.preadout);
+    if (set === undefined) {
+      legend?.remove();
+      this.panelLegends.delete(dom.preadout);
+      return;
+    }
+    if (legend === undefined) {
+      legend = document.createElement('tycho-legend') as TychoLegendElement;
+      legend.panel = pid;
+      legend.picture = this.twin !== null;
+      legend.addEventListener('pointerdown', stop);
+      legend.addEventListener('tycho-legend-collapse', (ev) => {
+        const kept = this.legends.get(pid);
+        if (kept !== undefined) kept.collapsed = (ev as CustomEvent<{ collapsed: boolean }>).detail.collapsed;
+      });
+      legend.addEventListener('tycho-legend-toggle', (ev) => {
+        const { id, hidden } = (ev as CustomEvent<{ id: string; hidden: boolean }>).detail;
+        const entry = this.legends.get(pid)?.entries.find((e) => e.id === id);
+        if (entry !== undefined) entry.hidden = hidden;
+      });
+      dom.preadout.prepend(legend);
+      this.panelLegends.set(dom.preadout, legend);
+    }
+    legend.entries = set.entries;
+    legend.collapsed = set.collapsed;
+  }
+
+  private buildSceneLegends(): void {
+    const scene = this.scene!;
+    (scene.overlays ?? []).forEach((overlay) => {
+      if (overlay.kind !== 'legend') return;
+      const legend = document.createElement('tycho-legend') as TychoLegendElement;
+      legend.picture = this.twin !== null;
+      const [fx, fy] = overlay.at;
+      const align = overlay.align ?? 'center';
+      const base = overlay.baseline ?? 'top';
+      const st = legend.style;
+      if (align === 'end') st.right = `${100 * (1 - fx)}%`;
+      else st.left = `${100 * fx}%`;
+      if (base === 'bottom' || base === 'alphabetic') st.bottom = `${100 * (1 - fy)}%`;
+      else st.top = `${100 * fy}%`;
+      if (align === 'center' || base === 'middle') st.transform = `translate(${align === 'center' ? -50 : 0}%, ${base === 'middle' ? -50 : 0}%)`;
+      if (overlay.size !== undefined) st.fontSize = `${overlay.size}px`;
+      legend.addEventListener('pointerdown', stop);
+      legend.addEventListener('tycho-legend-toggle', (ev) => {
+        const { id, hidden } = (ev as CustomEvent<{ id: string; hidden: boolean }>).detail;
+        const toggle = overlay.entries[Number(id)]?.toggle;
+        if (toggle !== undefined) this.byControl(() => this.store!.update((s) => withInput(scene, s, toggle, !hidden)));
+      });
+      this.panelArea.appendChild(legend);
+      this.sceneLegends.push({ legend, overlay });
+    });
+    this.syncSceneLegends();
+  }
+
+  private syncSceneLegends(): void {
+    const first = this.firstPanel();
+    if (this.sceneLegends.length === 0 || first === null || this.theme === null) return;
+    const scene = this.scene!;
+    const st = this.store!.state;
+    const scope: PanelScope = { scene, state: st, panel: st.panels[first]! };
+    const theme = this.theme;
+    const color = (c: string | undefined) => (c === undefined ? undefined : themed(c, theme));
+    for (const { legend, overlay } of this.sceneLegends) {
+      legend.style.color = color(overlay.color) ?? '';
+      legend.entries = overlay.entries.map((e, i): LegendEntry => {
+        const out: LegendEntry = {
+          id: String(i),
+          label: staticRuns(e.label)
+            .map((run) => run.text)
+            .join(''),
+        };
+        if (e.line !== undefined) out.line = { ...e.line, color: color(e.line.color), dash: e.line.dash as [number, number] | undefined };
+        if (e.marker !== undefined) out.marker = { shape: e.marker.shape, color: color(typeof e.marker.color === 'string' ? e.marker.color : undefined) };
+        if (e.colors !== undefined) out.colors = e.colors.map((c) => themed(c, theme));
+        if (e.toggle === undefined) out.fixed = true;
+        else out.hidden = inputValue(scope, e.toggle) === false;
+        return out;
+      });
+    }
+    this.fadeSceneLegends();
+  }
+
+  private fadeSceneLegends(): void {
+    const s = this.time;
+    for (const { legend, overlay } of this.sceneLegends) {
+      const opacity = String(opacityAt(overlay.opacity, s));
+      if (legend.style.opacity !== opacity) legend.style.opacity = opacity;
+    }
   }
 
   private removePanelDom(pid: string): void {
@@ -4129,11 +4234,13 @@ export class TychoViewerElement extends Base {
  * registered without custom elements.
  */
 export function define(tag = 'tycho-viewer'): void {
+  defineSlider();
   if (typeof customElements === 'undefined') return;
   if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
-  if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
+  if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);
   if (!customElements.get('tycho-object-menu')) customElements.define('tycho-object-menu', TychoObjectMenuElement);
   if (!customElements.get('tycho-readouts')) customElements.define('tycho-readouts', TychoReadoutsElement);
   if (!customElements.get('tycho-tip')) customElements.define('tycho-tip', TychoTipElement);
   if (!customElements.get('tycho-info')) customElements.define('tycho-info', TychoInfoElement);
+  if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
 }

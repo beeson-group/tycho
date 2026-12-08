@@ -1,0 +1,259 @@
+import type { ColormapName } from '../scene.js';
+import { colormapCss } from './colormaps.js';
+import { icon } from './icons.js';
+import { drawMarker } from './paint.js';
+import { partStyle } from './tokens.js';
+
+/** The shape of the marker of a legend entry, as in the `shape` of a marker of a scene. */
+export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross' | 'plus';
+
+/**
+ * An entry of a legend, with its `id`, its `label`, e.g. "Catalog family, L1 Lyapunov", and one sample of what the panel draws. The `id` is sent back in
+ * the event `tycho-legend-toggle`. The sample is a `line`, a `marker`, a set of `points` in the given colors, `colors` drawn as short lines side by side, or
+ * a `colormap` bar of the range `[from, to]` of a colormap, which is `[0, 1]` by default. A color is any CSS color, and the foreground of the legend by
+ * default. A `hidden` entry is shown with a crossed-out eye in place of its sample. An entry with `fixed` is not a hide/show button.
+ */
+export interface LegendEntry {
+  id: string;
+  label: string;
+  line?: { color?: string; width?: number; dash?: readonly [number, number]; opacity?: number };
+  marker?: { shape?: LegendMarkerShape; color?: string };
+  points?: readonly string[];
+  colors?: readonly string[];
+  colormap?: { name: ColormapName | readonly string[]; range?: readonly [number, number] };
+  hidden?: boolean;
+  fixed?: boolean;
+}
+
+/** The detail of the event `tycho-legend-toggle`, with the `panel` of the legend, the `id` of the entry, and whether the entry is now `hidden`. */
+export interface LegendToggleDetail {
+  panel: string;
+  id: string;
+  hidden: boolean;
+}
+
+const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
+const W = 22;
+const H = 10;
+
+const CSS = `
+:host { display: block; width: max-content; max-width: 100%; font-size: 12px; line-height: 1; }
+:host([hidden]) { display: none; }
+.lg { box-sizing: border-box; padding: 2px 4px 4px; border: 1px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--bg) 82%, transparent); }
+.lg.closed { padding: 0 2px; }
+button { display: flex; align-items: center; box-sizing: border-box; min-height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:focus-visible { outline: 2px solid var(--interaction); outline-offset: -1px; }
+.head { gap: 4px; height: 24px; padding: 0 4px 0 2px; color: var(--dim); white-space: nowrap; }
+.head svg { width: 14px; height: 14px; }
+.lg.closed .head svg { transform: rotate(180deg); }
+.lg.closed .rows { display: none; }
+.rows { display: grid; grid-auto-rows: 24px; }
+.row { display: flex; align-items: center; width: 100%; height: 24px; }
+@media (hover: hover) { button.row:hover, .head:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); } }
+.smp { display: grid; place-items: center; flex: none; width: 26px; height: 24px; }
+.smp canvas { display: block; width: ${W}px; height: ${H}px; }
+.smp svg { width: 14px; height: 14px; }
+.probe { display: none; }
+.lb { padding: 0 6px 0 4px; white-space: nowrap; }
+.off .smp, .off .lb { color: var(--dim); }
+`;
+
+type Resolve = (color: string | undefined) => string;
+
+function drawSample(c: HTMLCanvasElement, e: LegendEntry, color: Resolve): void {
+  const ratio = Math.min(Math.max(window.devicePixelRatio || 1, 2), 4);
+  c.width = W * ratio;
+  c.height = H * ratio;
+  const g = c.getContext('2d');
+  if (g === null) return;
+  g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  g.clearRect(0, 0, W, H);
+  if (e.colormap !== undefined) {
+    const [from, to] = e.colormap.range ?? [0, 1];
+    const grad = g.createLinearGradient(1, 0, 21, 0);
+    for (let k = 0; k <= 8; k++) grad.addColorStop(k / 8, colormapCss(e.colormap.name, from + ((to - from) * k) / 8));
+    g.fillStyle = grad;
+    g.fillRect(1, 2, 20, 6);
+  } else if (e.points !== undefined && e.points.length > 0) {
+    const points = e.points;
+    [4, 11, 18].forEach((x, k) => drawMarker(g, 'disc', x, 5, 4.4, color(points[k % points.length]), null, 0));
+  } else if (e.colors !== undefined && e.colors.length > 0) {
+    const n = e.colors.length;
+    e.colors.forEach((c, k) => {
+      g.fillStyle = color(c);
+      g.fillRect(1 + (20 * k) / n, 4, 20 / n, 2);
+    });
+  } else if (e.marker !== undefined) {
+    drawMarker(g, e.marker.shape ?? 'disc', 11, 5, 8, color(e.marker.color), null, 1.5);
+  } else {
+    const line = e.line ?? {};
+    g.globalAlpha = line.opacity ?? 1;
+    g.strokeStyle = color(line.color);
+    g.lineWidth = Math.min(line.width ?? 2, 3);
+    g.setLineDash(line.dash === undefined ? [] : line.dash.map((d) => d * 0.75));
+    g.beginPath();
+    g.moveTo(1, 5);
+    g.lineTo(21, 5);
+    g.stroke();
+  }
+}
+
+/**
+ * The legend of a panel, `<tycho-legend>`, with one line per entry, each with a sample of what the panel draws and a label. The sample and the label of an
+ * entry are one button, the hide/show button. A hidden entry is shown with a crossed-out eye in place of its sample and with a dimmed label. The entries are
+ * collapsed and expanded from the title "Legend". The page gives the entries in {@link entries}, and the legend is hidden while it does not have any.
+ *
+ * When an entry is pressed, its `hidden` is flipped and the event `tycho-legend-toggle` is sent with a {@link LegendToggleDetail}. The entry is kept as it was
+ * when the page calls `preventDefault` on this event. When the title is pressed, the event `tycho-legend-collapse` is sent with `{ panel, collapsed }`. Both
+ * events bubble out of the shadow root.
+ */
+export class TychoLegendElement extends Base {
+  /** The panel of the legend, which is sent back in its events, and empty by default. */
+  panel = '';
+  /** Whether the legend is drawn for an exported image or video, in which its hidden entries are left out. */
+  picture = false;
+
+  private readonly root: ShadowRoot;
+  private readonly box: HTMLDivElement;
+  private readonly head: HTMLButtonElement;
+  private readonly rows: HTMLDivElement;
+  private list: LegendEntry[] = [];
+  private readonly made = new Map<string, { row: HTMLElement; key: string }>();
+  private readonly samples = new Map<HTMLCanvasElement, LegendEntry>();
+  private readonly probe: HTMLSpanElement;
+
+  constructor() {
+    super();
+    this.root = this.attachShadow({ mode: 'open' });
+    this.box = document.createElement('div');
+    this.box.className = 'lg';
+    this.box.setAttribute('role', 'group');
+    this.box.setAttribute('aria-label', 'Legend');
+    this.head = document.createElement('button');
+    this.head.type = 'button';
+    this.head.className = 'head';
+    this.head.setAttribute('aria-expanded', 'true');
+    this.head.setAttribute('aria-controls', 'rows');
+    const title = document.createElement('span');
+    title.textContent = 'Legend';
+    this.head.append(title, icon('chevronDown'));
+    this.rows = document.createElement('div');
+    this.rows.className = 'rows';
+    this.rows.id = 'rows';
+    this.box.append(this.head, this.rows);
+    this.probe = document.createElement('span');
+    this.probe.className = 'probe';
+    this.root.append(partStyle(CSS), this.box, this.probe);
+    this.head.addEventListener('click', () => {
+      this.collapsed = !this.collapsed;
+      this.dispatchEvent(new CustomEvent('tycho-legend-collapse', { detail: { panel: this.panel, collapsed: this.collapsed }, bubbles: true, composed: true }));
+    });
+    this.rows.addEventListener('click', (event) => {
+      const row = (event.target as Element).closest('button.row') as HTMLButtonElement | null;
+      if (row !== null) this.press(row.dataset.id!);
+    });
+  }
+
+  /** The entries, in the order in which they are shown. */
+  get entries(): LegendEntry[] {
+    return this.list.map((e) => ({ ...e }));
+  }
+
+  set entries(entries: readonly LegendEntry[]) {
+    this.list = entries.map((e) => ({ ...e }));
+    this.render();
+  }
+
+  /** Whether the entries are collapsed under the title. */
+  get collapsed(): boolean {
+    return this.box.classList.contains('closed');
+  }
+
+  set collapsed(collapsed: boolean) {
+    this.box.classList.toggle('closed', collapsed);
+    this.head.setAttribute('aria-expanded', String(!collapsed));
+  }
+
+  connectedCallback(): void {
+    this.render();
+  }
+
+  /** Draws the samples again, e.g. after a change of the colors of the page. */
+  repaint(): void {
+    if (!this.isConnected) return;
+    const resolve: Resolve = (color) => {
+      this.probe.style.color = color ?? '';
+      return getComputedStyle(this.probe).color;
+    };
+    for (const [c, e] of this.samples) drawSample(c, e, resolve);
+  }
+
+  /** Shows or hides the entry `id` without sending an event. */
+  setHidden(id: string, hidden: boolean): void {
+    const e = this.list.find((x) => x.id === id);
+    if (e === undefined || (e.hidden ?? false) === hidden) return;
+    e.hidden = hidden;
+    this.render();
+  }
+
+  private press(id: string): void {
+    const e = this.list.find((x) => x.id === id);
+    if (e === undefined || e.fixed === true) return;
+    const was = e.hidden ?? false;
+    e.hidden = !was;
+    this.render();
+    const detail: LegendToggleDetail = { panel: this.panel, id, hidden: !was };
+    if (this.dispatchEvent(new CustomEvent('tycho-legend-toggle', { detail, bubbles: true, composed: true, cancelable: true }))) return;
+    e.hidden = was;
+    this.render();
+  }
+
+  private render(): void {
+    this.hidden = this.list.length === 0 || (this.picture && this.list.every((e) => e.hidden === true && e.fixed !== true));
+    const focused = this.root.activeElement as HTMLElement | null;
+    const focusedId = focused?.dataset.id;
+    const order: HTMLElement[] = [];
+    const keep = new Set<string>();
+    for (const e of this.list) {
+      if (this.picture && e.hidden === true && e.fixed !== true) continue;
+      keep.add(e.id);
+      const key = JSON.stringify(e);
+      const old = this.made.get(e.id);
+      if (old !== undefined && old.key === key) {
+        order.push(old.row);
+        continue;
+      }
+      const fixed = e.fixed === true;
+      const hidden = !fixed && e.hidden === true;
+      const row = document.createElement(fixed ? 'div' : 'button');
+      row.className = hidden ? 'row off' : 'row';
+      row.dataset.id = e.id;
+      if (row instanceof HTMLButtonElement) {
+        row.type = 'button';
+        row.setAttribute('aria-pressed', String(!hidden));
+        row.title = `${hidden ? 'Show' : 'Hide'} ${e.label}`;
+      }
+      const smp = document.createElement('span');
+      smp.className = 'smp';
+      if (hidden) smp.append(icon('eyeOff'));
+      else {
+        const c = document.createElement('canvas');
+        this.samples.set(c, e);
+        smp.append(c);
+      }
+      const lb = document.createElement('span');
+      lb.className = 'lb';
+      lb.textContent = e.label;
+      row.append(smp, lb);
+      this.made.set(e.id, { row, key });
+      order.push(row);
+    }
+    for (const id of [...this.made.keys()]) if (!keep.has(id)) this.made.delete(id);
+    const now = [...this.rows.children];
+    if (now.length !== order.length || now.some((c, i) => c !== order[i])) this.rows.replaceChildren(...order);
+    for (const c of [...this.samples.keys()]) if (!c.isConnected && !order.some((r) => r.contains(c))) this.samples.delete(c);
+    this.repaint();
+    if (focusedId !== undefined && this.root.activeElement !== this.made.get(focusedId)?.row) this.made.get(focusedId)?.row.focus({ preventScroll: true });
+  }
+}

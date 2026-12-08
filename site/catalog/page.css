@@ -263,12 +263,18 @@ input[type='checkbox'] {
   gap: 10px;
 }
 
-#clock input {
+#clock,
+#member {
+  --tycho-accent: var(--accent);
+}
+
+tycho-slider {
+  accent-color: var(--accent);
+}
+
+#clock tycho-slider {
   flex: 1;
   min-width: 0;
-  height: var(--control);
-  margin: 0;
-  accent-color: var(--accent);
 }
 
 #clock .time {
@@ -598,12 +604,9 @@ button[name='send'] {
   min-width: 0;
 }
 
-.slider input {
+.slider tycho-slider {
   flex: 1;
   min-width: 0;
-  height: var(--control);
-  margin: 0;
-  accent-color: var(--accent);
 }
 
 .slider button {

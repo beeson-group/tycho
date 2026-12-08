@@ -4532,6 +4532,72 @@ def view_values():
     print(f"view-values: {len(rejections)} rejections")
 
 
+def legend_toggles_scene(toggle_b="show_b"):
+    scene = pytycho.Scene()
+    ecl = scene.frame("ecl")
+    still = scene.trajectory_set("still", frame=ecl, dtype="float64")
+    still.add(np.zeros((2, 3)), channels={"t": np.array([0.0, 1.0])})
+    still.describe("t", interp="linear")
+    a = scene.body("a", frame=ecl, position=[1.0, 0.0, 0.0])
+    b = scene.body("b", frame=ecl, position=[0.0, 2.0, 0.0])
+    show_a = scene.toggle("show_a", default=True)
+    show_b = scene.toggle("show_b", default=True)
+    scene.clock("epoch", channels=["t"], frame_count=2, range=[0.0, 1.0])
+    scene.panel(
+        "main", frame=ecl, reference=pytycho.reference(still, 0), layers=[pytycho.body(a, visible=show_a), pytycho.body(b, visible=show_b)]
+    )
+    scene.show("p1", panel="main")
+    scene.legend(
+        [
+            pytycho.entry("A", marker=pytycho.marker("disc", color="#ffffff"), toggle=show_a),
+            pytycho.entry("B", line={"color": "#808080", "dash": [4.0, 2.0]}, toggle=toggle_b),
+            pytycho.entry("Reference", line={"color": "#808080"}),
+        ],
+        at=(0.02, 0.98),
+        align="start",
+        baseline="bottom",
+    )
+    return scene
+
+
+def legend_toggles():
+    scene = legend_toggles_scene()
+    doc = scene.to_document()
+    a = {"kind": "body", "body": "a", "position": [1.0, 0.0, 0.0]}
+    b = {"kind": "body", "body": "b", "position": [0.0, 2.0, 0.0]}
+    cases = [
+        {
+            "name": f"legend, show_a {sa} and show_b {sb}: the layers whose toggle an entry sets are drawn while it is true",
+            "source": "analytic",
+            "state": {**doc["initial"], "inputs": {"show_a": sa, "show_b": sb}},
+            "frame_index": 0,
+            "tolerance": TOL,
+            "expected": {"panels": {"p1": {"frame": "ecl", "layers": [layer for layer, on in ((a, sa), (b, sb)) if on]}}},
+        }
+        for sa, sb in ((True, True), (False, True), (True, False), (False, False))
+    ]
+    entries = doc["overlays"][0]["entries"]
+
+    def with_toggle(toggle, inputs=None):
+        patch = {"overlays": [{**doc["overlays"][0], "entries": [entries[0], {**entries[1], "toggle": toggle}, entries[2]]}]}
+        return patch if inputs is None else {"inputs": inputs, **patch}
+
+    rejections = [
+        {"name": "legend: an entry names a toggle that is not declared", "rule": "legend", "scene": with_toggle("gone")},
+        {
+            "name": "legend: an entry names an input that is not a toggle",
+            "rule": "legend",
+            "scene": with_toggle("n", {"n": {"kind": "number", "min": 0.0, "max": 1.0, "default": 0.5}}),
+        },
+        {
+            "name": "legend: an entry names a toggle with the scope per_panel",
+            "rule": "legend",
+            "scene": {"inputs": {"show_b": {"scope": "per_panel"}}},
+        },
+    ]
+    _write_scene("legend-toggles", scene, cases, rejections)
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -4558,6 +4624,7 @@ def main():
     light()
     stars()
     date()
+    legend_toggles()
 
 
 if __name__ == "__main__":

@@ -259,7 +259,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(await radius()).toBeCloseTo(RADIUS(12), 12);
         expect(await chrome.evaluate<unknown[]>(`log`)).toEqual([{ id: 'r', value: expect.closeTo(RADIUS(12), 12), panel: null }]);
         expect(await label()).toContain(`Current member: Radius, r ${RADIUS(12).toPrecision(6).replace(/0+$/, '')} DU`);
-        expect(await chrome.evaluate<string>(`q('.vars output').textContent`)).toBe(String(Number(RADIUS(12).toPrecision(6))));
+        expect(await chrome.evaluate<string>(`q('.vars tycho-slider').shadowRoot.querySelector('.box').value`)).toBe(String(Number(RADIUS(12).toPrecision(6))));
         const now = await member(12);
         expect(await chrome.evaluate<number[]>(`pixel(${now.x}, ${now.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       });
@@ -385,7 +385,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
           ],
           [
             'a move of the slider',
-            () => chrome.evaluate(`{ const r = q('.vars input[type=range]'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`),
+            () => chrome.evaluate(`{ const r = q('.vars tycho-slider'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`),
           ],
           [
             'another parameter on an axis',
@@ -433,7 +433,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
           const at = await member(k);
           expect(await chrome.evaluate<number>(`pixel(${at.x}, ${at.y})[3]`)).toBe(255);
         }
-        const moved = await count(`{ const r = q('.vars input[type=range]'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`);
+        const moved = await count(`{ const r = q('.vars tycho-slider'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`);
         expect(moved.fills + moved.strokes).toBeGreaterThan(0);
         expect(moved.fills + moved.strokes + moved.rects).toBeLessThan(8);
         const last = await member(4999);
@@ -660,7 +660,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       expect(await chrome.evaluate<number[]>(`pixel(${at.x}, ${at.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       const far = await member(39);
       expect(await chrome.evaluate<number>(`pixel(${far.x}, ${far.y})[3]`)).toBe(255);
-      await chrome.evaluate(`{ const r = q('.vars input[type=range]'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); } frames(3)`);
+      await chrome.evaluate(`{ const r = q('.vars tycho-slider'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); } frames(3)`);
       expect(await chrome.evaluate<number[]>(`pixel(${far.x}, ${far.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       const tapped = await member(12);
       expect(tapped.y).toBeGreaterThan((await chrome.evaluate<number>(`plot().getBoundingClientRect().top`)) + box.header);

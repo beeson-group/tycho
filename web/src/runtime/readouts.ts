@@ -57,9 +57,11 @@ function formatPart(x: number, p: NumberFormat): string {
 }
 
 export function sliderDecimals(min: number, max: number, step?: number): number {
-  if (step === undefined) return Math.min(6, Math.max(0, -Math.floor(Math.log10((max - min) / 100) + 1e-9)));
-  for (let d = 0; d < 6; d++) if (Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) < 1e-9 * 10 ** d) return d;
-  return 6;
+  if (step !== undefined && step > 0) {
+    for (let d = 0; d < 6; d++) if (Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) < 1e-9 * 10 ** d) return d;
+    return 6;
+  }
+  return Math.min(6, Math.max(0, -Math.floor(Math.log10((max - min) / 100) + 1e-9)));
 }
 
 function inputFormat(scene: Scene, p: Extract<Part, { input: string }>): Extract<Part, { input: string }> {

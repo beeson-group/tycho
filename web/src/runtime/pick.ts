@@ -55,11 +55,16 @@ export function pickFromCatalog(role: string, options: PickOptions = {}): Promis
   });
 }
 
-/** The request of a tool while the catalog is in its pick mode, i.e. with `?pick=<role>` in its address, and null otherwise. */
+const FOLDER_OR_ROLE = /^[a-z0-9-]+$/;
+
+/** The request of a tool while the catalog is in its pick mode, i.e. with `?pick=<role>` in its address, and null otherwise. A role and a tool are
+ * accepted only when they are made of lowercase letters, digits, and hyphens. */
 export function pickRequest(address: string = location.href): PickRequest | null {
   const params = new URL(address).searchParams;
   const role = params.get('pick');
-  return role === null || role === '' ? null : { role, tool: params.get('tool') || null };
+  const tool = params.get('tool');
+  if (role === null || !FOLDER_OR_ROLE.test(role)) return null;
+  return { role, tool: tool !== null && FOLDER_OR_ROLE.test(tool) ? tool : null };
 }
 
 function sameOriginOpener(): Window | null {

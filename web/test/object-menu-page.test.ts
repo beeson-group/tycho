@@ -300,8 +300,18 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
         tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=transfer-sketch'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=object'),
         tycho.pickRequest('https://tycho.observer/catalog/'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=..'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=a%2F..%2Fb'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=%3Cb%3E&tool=transfer-sketch'),
       ]`),
-    ).toEqual([{ role: 'arrival', tool: 'transfer-sketch' }, { role: 'object', tool: null }, null]);
+    ).toEqual([
+      { role: 'arrival', tool: 'transfer-sketch' },
+      { role: 'object', tool: null },
+      null,
+      { role: 'arrival', tool: null },
+      { role: 'arrival', tool: null },
+      null,
+    ]);
   });
 
   it('goes to the tool with the role and the Object in its address when the catalog has no opener', async () => {

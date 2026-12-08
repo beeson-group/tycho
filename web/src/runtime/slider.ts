@@ -268,7 +268,7 @@ export class TychoSliderElement extends Base {
     this.below = make('div', 'below');
     this.root.append(partStyle(SLIDER_CSS), this.nameEl, this.rail, this.box, this.below);
     this.reduced = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
-    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.layout(true));
+    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => requestAnimationFrame(() => this.layout(true)));
     this.listen();
   }
 
@@ -831,7 +831,7 @@ export class TychoSliderGroupElement extends Base {
     super();
     const root = this.attachShadow({ mode: 'open' });
     root.append(partStyle(GROUP_CSS), document.createElement('slot'));
-    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.fit());
+    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => requestAnimationFrame(() => this.fit()));
   }
 
   connectedCallback(): void {

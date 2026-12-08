@@ -185,7 +185,9 @@ describe.skipIf(chromePath === null)('the JavaScript and HTML snippets of the do
     async (i) => {
       await open(`html-${i}.html`);
       const hasViewer = htmlSnippets[i]!.includes('tycho-viewer') || htmlSnippets[i]!.includes('<iframe');
+      const drawnSliders = `[...document.querySelectorAll('tycho-slider')].filter((s) => s.shadowRoot.querySelector('.rail').clientWidth > 0).length`;
       if (hasViewer) expect(await chrome.evaluate<number>(viewersReady)).toBeGreaterThan(0);
+      else if (htmlSnippets[i]!.includes('<tycho-slider')) expect(await chrome.evaluate<number>(drawnSliders)).toBeGreaterThan(0);
       else expect(await chrome.evaluate<number>(`document.querySelectorAll('svg').length`)).toBeGreaterThan(0);
       expect(await chrome.evaluate<string[]>('pageErrors')).toEqual([]);
     },

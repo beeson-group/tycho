@@ -1698,7 +1698,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.axes).toEqual(['Abscissa', 'Ordinate']);
       });
 
-      it('hides the Table at first, and docks it at the bottom of the viewer over its full width at the current member from the Table button, which moves nothing', async () => {
+      it('hides the Table at first, and docks it at the bottom right corner of the viewer at the current member from the Table button, which moves nothing', async () => {
         await open(width, height, phone);
         const seen = await run<{
           shown: (boolean | null)[];
@@ -1729,7 +1729,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.member = slot.member;
           const t = ui.table.getBoundingClientRect();
           const area = v.shadowRoot.querySelector('.panel-area').getBoundingClientRect();
-          out.docked = ui.table.getAttribute('dock') === 'bottom' && Math.abs(t.bottom - area.bottom) < 2 && Math.abs(t.left - area.left) < 2 && t.width > area.width * 0.9;
+          out.docked = ui.table.getAttribute('dock') === 'bottom' && Math.abs(t.bottom - area.bottom) < 2 && Math.abs(t.right - area.right) < 2 && t.left >= area.left - 1;
           const row = ui.table.shadowRoot.querySelector('tr.sel')?.getBoundingClientRect();
           const scroller = ui.table.shadowRoot.querySelector('.sc').getBoundingClientRect();
           out.inSight = row !== undefined && row.top >= scroller.top - 1 && row.bottom <= scroller.bottom + 1;

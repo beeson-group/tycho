@@ -1392,6 +1392,7 @@ export class TychoViewerElement extends Base {
       this.invalidate();
     });
     for (const dom of this.panelDom.values()) this.observeOverlay(dom);
+    if (this.strip !== null) this.overlayObserver.observe(this.strip);
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibility);
     if (typeof IntersectionObserver !== 'undefined') {
@@ -3526,10 +3527,15 @@ export class TychoViewerElement extends Base {
       if (left === null || higher(left[1]) || (level(left[1]) && r.x < left[1].x)) left = [pid, r];
       if (right === null || higher(right[1]) || (level(right[1]) && r.x + r.w > right[1].x + right[1].w)) right = [pid, r];
     }
+    const was = this.stripPanel;
     this.stripPanel = left === null ? null : left[0];
     const host = left === null ? null : this.panelDom.get(left[0])!.host;
     if (host !== null && this.strip !== null && this.strip.parentNode !== host) {
       host.append(this.strip);
+      for (const pid of [was, this.stripPanel]) {
+        const dom = pid === null ? undefined : this.panelDom.get(pid);
+        if (dom !== undefined) this.measureOverlay(pid!, dom);
+      }
     }
     const tools = right === null ? null : this.panelDom.get(right[0])!.tools;
     if (tools !== null && this.addButton.parentNode !== tools) {
@@ -3932,17 +3938,19 @@ export class TychoViewerElement extends Base {
     if (this.tables.size > 0) this.placeTables();
     const header = dom.header.offsetHeight;
     const value = `${header}px`;
-    if (this.strip !== null && this.strip.parentElement === dom.host) this.strip.fit(dom.host.clientHeight - header - 12);
+    const strip = this.strip !== null && this.strip.parentElement === dom.host ? this.strip : null;
+    strip?.fit(dom.host.clientHeight - header - 12);
+    const inset = strip === null || strip.offsetWidth === 0 ? 0 : strip.offsetLeft + strip.offsetWidth - dom.body.offsetLeft;
     if (dom.host.style.getPropertyValue('--header-height') !== value) dom.host.style.setProperty('--header-height', value);
     const bars = dom.bars;
     bars.classList.toggle('tight', bars.clientHeight < MIN_COLORBAR_ROOM);
     let height = 0;
     for (const c of bars.children) height = Math.max(height, (c as HTMLElement).offsetHeight);
-    if (dom.plot !== null) return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header);
+    if (dom.plot !== null) return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header, inset);
     const width = bars.offsetWidth;
     const right = dom.body.clientWidth - bars.offsetLeft - width;
     const readout = dom.preadout.offsetHeight > 0 ? dom.body.clientHeight - dom.preadout.offsetTop : 0;
-    this.renderer?.setClearance(pid, { header, readout, bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null });
+    this.renderer?.setClearance(pid, { header, readout, strip: inset, bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null });
   }
 
   private placeLegend(pid: string): void {

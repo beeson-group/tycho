@@ -101,9 +101,11 @@ const q = (selector) => viewer.shadowRoot.querySelector(selector);
 function member(k) {
   const c = plot().getBoundingClientRect();
   const header = q('.pheader').offsetHeight;
-  let box = { left: 64, top: header + 28, right: c.width - 16, bottom: c.height - 40 };
+  const strip = q('tycho-tool-strip');
+  const inset = strip !== null && strip.parentElement.contains(plot()) && strip.offsetWidth > 0 ? strip.getBoundingClientRect().right - c.left : 0;
+  let box = { left: inset + 64, top: header + 28, right: c.width - 16, bottom: c.height - 40 };
   if (box.right - box.left < 80 || box.bottom - box.top < 40) {
-    box = { left: 8, top: c.height - header - 16 >= 24 ? header + 8 : 8, right: c.width - 8, bottom: c.height - 8 };
+    box = { left: inset + 8, top: c.height - header - 16 >= 24 ? header + 8 : 8, right: c.width - 8, bottom: c.height - 8 };
   }
   const tx = (RADII[k] - RADII[0]) / (RADII[N - 1] - RADII[0]);
   const ty = Math.log10(PERIODS[k] / PERIODS[0]) / Math.log10(PERIODS[N - 1] / PERIODS[0]);
@@ -520,11 +522,17 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
 
   it('plots the members without the numbers and the titles in a panel that is too small for them, where a tap makes a member current', async () => {
     await open({ ...SIZES[1], height: 368 });
-    await chrome.evaluate(`viewer.setAttribute('tools', '')`);
     expect(await chrome.evaluate<number>(`plot().getBoundingClientRect().height - q('.pheader').offsetHeight`)).toBeLessThan(108);
     expect(await label()).toContain('Period, T [TU] against Radius, r [DU]');
     const first = await member(0);
-    expect(first.x).toBeLessThan(40);
+    const strip = await chrome.evaluate<number>(`q('tycho-tool-strip').getBoundingClientRect().right`);
+    expect(first.x).toBeGreaterThan(strip + 4);
+    expect(first.x).toBeLessThan(strip + 40);
+    const under = await chrome.evaluate<number[]>(`(() => {
+      const r = q('tycho-tool-strip').getBoundingClientRect();
+      return Array.from({ length: N }, (_, k) => k).filter((k) => { const p = member(k); return p.x + 4 > r.left && p.x - 4 < r.right && p.y + 4 > r.top && p.y - 4 < r.bottom; });
+    })()`);
+    expect(under).toEqual([]);
     expect(await chrome.evaluate<number>(`pixel(${first.x}, ${first.y})[3]`)).toBe(255);
     const at = await member(18);
     const tap = async (p: { x: number; y: number }) => {

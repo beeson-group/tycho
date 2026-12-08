@@ -102,10 +102,10 @@ export interface Box {
   bare: boolean;
 }
 
-export function plotBox(width: number, height: number, header: number): Box {
-  const box = { left: 64, top: header + 28, right: width - 16, bottom: height - 40, bare: false };
+export function plotBox(width: number, height: number, header: number, inset = 0): Box {
+  const box = { left: inset + 64, top: header + 28, right: width - 16, bottom: height - 40, bare: false };
   if (box.right - box.left >= 80 && box.bottom - box.top >= 40) return box;
-  return { left: 8, top: header + 8, right: width - 8, bottom: height - 8, bare: true };
+  return { left: inset + 8, top: header + 8, right: width - 8, bottom: height - 8, bare: true };
 }
 
 export function nearestHit(px: ArrayLike<number>, py: ArrayLike<number>, x: number, y: number, box: Box, reach: number = REACH.mouse): number {
@@ -369,7 +369,7 @@ export class ParameterPlot {
   private theme: Theme | null = null;
   private window: PlotWindow = { x: [0, 1], y: [0, 1] };
   private shown: PlotView['shown'] = {};
-  private size = { w: 0, h: 0, header: 0 };
+  private size = { w: 0, h: 0, header: 0, inset: 0 };
   private box: Box = plotBox(0, 0, 0);
   private hits: Hits[] = [];
   private readonly members = document.createElement('canvas');
@@ -405,9 +405,10 @@ export class ParameterPlot {
     this.stale = true;
   }
 
-  place(width: number, height: number, header: number): void {
-    if (width === this.size.w && height === this.size.h && header === this.size.header) return;
-    this.size = { w: width, h: height, header };
+  place(width: number, height: number, header: number, inset = 0): void {
+    const s = this.size;
+    if (width === s.w && height === s.h && header === s.header && inset === s.inset) return;
+    this.size = { w: width, h: height, header, inset };
     this.stale = this.repaint = true;
   }
 
@@ -576,7 +577,7 @@ export class ParameterPlot {
     this.stale = false;
     this.ratio = ratio;
     const c = this.canvas;
-    const { w, h, header } = this.size;
+    const { w, h, header, inset } = this.size;
     const [bw, bh] = [Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio))];
     if (c.width !== bw || c.height !== bh) {
       c.width = bw;
@@ -590,7 +591,7 @@ export class ParameterPlot {
     this.hits = [];
     const whole = [...this.window.x, ...this.window.y].join() === '0,1,0,1';
     if (this.home.disabled !== whole) this.home.disabled = whole;
-    const box = (this.box = plotBox(w, h, header));
+    const box = (this.box = plotBox(w, h, header, inset));
     if (data === null || theme === null || box.right - box.left < 8 || box.bottom - box.top < 8) return this.describe('Parameter panel');
     if (this.repaint) this.paintMembers(data, theme, box, ratio);
     this.repaint = false;

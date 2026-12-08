@@ -928,6 +928,7 @@ const HALF_LINE_HEIGHT = 9;
 export interface Clearance {
   header: number;
   readout?: number;
+  strip?: number;
   bars: { right: number; top: number; width: number; height: number } | null;
 }
 
@@ -2652,7 +2653,12 @@ function glyphTexture(name: IconName, texels: number): THREE.Texture {
 
 export function lightMarkBand(p: { rect: Rect; outer: Rect; clearance: Clearance }): [number, number, number, number] {
   const oy = p.rect.y - p.outer.y;
-  return [0, Math.max(0, p.clearance.header - oy), p.rect.w, Math.min(p.rect.h, p.outer.h - (p.clearance.readout ?? 0) - oy)];
+  return [
+    Math.max(0, (p.clearance.strip ?? 0) - (p.rect.x - p.outer.x)),
+    Math.max(0, p.clearance.header - oy),
+    p.rect.w,
+    Math.min(p.rect.h, p.outer.h - (p.clearance.readout ?? 0) - oy),
+  ];
 }
 
 export function lightMarkAt(camera: AnyCamera, light: THREE.Vector3, rect: Rect, band: [number, number, number, number]): [number, number] | null {

@@ -389,6 +389,55 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   }, 60_000);
 
   for (const size of SIZES) {
+    it(`shows Reset views, the zoom tool, and Play, a hide/show legend entry per object, and keeps the parts in place on ${size.name} when they are used`, async () => {
+      await open('', size);
+      const perturbed = `await (async () => {
+        const o = ${member};
+        return { kind: 'periodic-orbit', recipe: { ...o.recipe, state: o.recipe.state.map((v, i) => (i === 0 ? v + 1e-4 : v)) } };
+      })()`;
+      await go(await linkOf(`${member}, ${perturbed}`));
+      const parts = `(() => {
+        const root = document.getElementById('viewer').shadowRoot;
+        const strip = document.getElementById('viewer').toolStrip;
+        const legend = root.querySelector('tycho-legend');
+        const rows = [...legend.shadowRoot.querySelectorAll('button')];
+        const all = [...strip.shadowRoot.querySelectorAll('button:not([hidden])'), ...rows, ...document.querySelectorAll('.side > *')];
+        return {
+          tools: [...strip.shadowRoot.querySelectorAll('button:not([hidden])')].map((b) => b.dataset.tool),
+          labels: rows.slice(1).map((b) => b.textContent),
+          apart: (() => {
+            const [t, l] = [strip.getBoundingClientRect(), legend.getBoundingClientRect()];
+            return t.bottom <= l.top || t.right <= l.left;
+          })(),
+          places: all.map((p) => { const r = p.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); }),
+        };
+      })()`;
+      const before = await chrome.evaluate<{ tools: string[]; apart: boolean; labels: string[]; places: string[] }>(parts);
+      expect(before.tools).toEqual(['reset', 'zoom', 'play']);
+      expect(before.apart, 'the tool strip and the legend do not overlap').toBe(true);
+      expect(before.labels).toEqual([`Periodic orbit ${ORBIT.slice(0, 8)}`, expect.stringMatching(/^Periodic orbit /)]);
+      const scene = await chrome.evaluate<{ frame: string; main: unknown; second: unknown }>(`(() => {
+        const s = globalThis.objectPage.scene;
+        const orbit = s.panels.rotating.layers.filter((l) => l.sets?.set === 'orbit');
+        return { frame: s.panels.rotating.label, main: orbit[0].color ?? null, second: [orbit[2].color, orbit[2].dash] };
+      })()`);
+      expect(scene).toEqual({ frame: 'rotating, barycenter', main: null, second: ['#8d8d88', [5, 4]] });
+      const press = (expression: string) =>
+        chrome.evaluate(`(async () => { ${expression}.click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`);
+      const row = `document.getElementById('viewer').shadowRoot.querySelector('tycho-legend').shadowRoot.querySelectorAll('button')[2]`;
+      await press(row);
+      expect(await chrome.evaluate<boolean>(`document.getElementById('viewer').state.inputs['show-1']`)).toBe(false);
+      expect((await chrome.evaluate<{ places: string[] }>(parts)).places).toEqual(before.places);
+      await press(row);
+      expect(await chrome.evaluate<boolean>(`document.getElementById('viewer').state.inputs['show-1']`)).toBe(true);
+      for (const tool of ['zoom', 'zoom', 'play', 'play', 'reset']) {
+        await press(`document.getElementById('viewer').toolStrip.shadowRoot.querySelector('[data-tool="${tool}"]')`);
+        expect((await chrome.evaluate<{ places: string[] }>(parts)).places, tool).toEqual(before.places);
+      }
+    }, 90_000);
+  }
+
+  for (const size of SIZES) {
     it(`keeps the other parts in place on ${size.name} when an object, a candidate, an error, or a copy changes the text, and keeps every fact on one line inside the side column`, async () => {
       await chrome.send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }, '');
       await open('', size);

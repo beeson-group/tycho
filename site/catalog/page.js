@@ -356,9 +356,9 @@ function sceneOf(arrays) {
       : [
           {
             kind: 'legend',
-            at: [1, 1],
+            at: [0, 1],
             columns: 1,
-            align: 'end',
+            align: 'start',
             baseline: 'bottom',
             entries: [
               { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },

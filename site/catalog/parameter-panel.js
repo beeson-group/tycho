@@ -816,7 +816,7 @@ export class ParameterPanel {
   #place(marks) {
     marks = marks.filter((mark) => mark.shown);
     const half = parseFloat(getComputedStyle(this.marks).getPropertyValue('--mark')) / 2;
-    const under = (button, mark) => Math.max(Math.abs(mark.x - button.x), Math.abs(mark.y - button.y)) < half;
+    const under = (button, mark) => Math.max(Math.abs(mark.x - button.x), Math.abs(mark.y - button.y)) < half + 1;
     const rank = (mark) => (mark.collision ? 2 : mark.hollow ? 1 : 0);
     const ranked = [...marks].sort((a, b) => rank(a) - rank(b));
     const buttons = [];

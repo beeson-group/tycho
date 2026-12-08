@@ -148,13 +148,17 @@ The clock is played and paused with this one button, and with the keys Space and
 The viewer returns the clock as `clock`, or null without a `playback` control.
 Each press of Play, Space, or `k` fires the event `tycho-play` with the state of the clock after the press.
 A page disables the clock while there is nothing to play, and the keys of the clock, i.e. Space, `k`, the left and right arrows, Home, and the digits, are then ignored too.
+In the example below, each press of Play starts the timeline from its first frame.
+The clock is paused by `seek`, hence `play` is called after it.
 
 ```js
 const showTransfer = (transfer) => {
   viewer.clock.disabled = transfer === null;
 };
 viewer.addEventListener('tycho-play', (event) => {
-  if (event.detail.playing) viewer.seek(0);
+  if (!event.detail.playing) return;
+  viewer.seek(0);
+  viewer.play();
 });
 ```
 

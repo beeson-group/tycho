@@ -217,6 +217,29 @@ class Rotation:
         return {"axis": self.axis, "angle": self.angle}
 
 
+class Pair:
+    """The pair of a primary and a secondary body from which a frame is built (rule `pair-frame`)."""
+
+    def __init__(self, primary: Any, secondary: Any, mu: float | None, at: float | None) -> None:
+        self.primary, self.secondary = _id(primary), _id(secondary)
+        if (mu is None) == (at is None):
+            raise SceneError(f"pair-frame: a pair gives {'neither' if mu is None else 'both'} of mu and at, not one")
+        if self.primary == self.secondary:
+            raise SceneError(f"pair-frame: the primary and the secondary of a pair are both {self.primary!r}")
+        self.mu = None if mu is None else _finite(mu, "the mu of a pair")
+        if self.mu is not None and not 0.0 <= self.mu < 1.0:
+            raise SceneError(f"pair-frame: the mu of a pair is {mu!r}, outside [0, 1)")
+        self.at = None if at is None else _finite(at, "the date of a frozen pair")
+
+    def to_json(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"primary": self.primary, "secondary": self.secondary}
+        if self.mu is not None:
+            out["mu"] = self.mu
+        if self.at is not None:
+            out["at"] = self.at
+        return out
+
+
 def channel(name: str) -> Channel:
     """A channel scalar."""
     return Channel(name)
@@ -230,6 +253,18 @@ def attr(name: str) -> Attr:
 def rotation(axis: str, angle: Any) -> Rotation:
     """A rotation about ``axis`` by ``angle``, which is a number, an attribute, or a channel."""
     return Rotation(axis, angle)
+
+
+def pair(primary: Any, secondary: Any, *, mu: float | None = None, at: float | None = None) -> Pair:
+    """The pulsating frame of two bodies that move along trajectories, for the ``pair`` of :meth:`Scene.frame`.
+
+    The x axis points from ``primary`` to ``secondary``, the z axis along the angular momentum of their relative motion, and the unit
+    of length is their distance. With ``mu``, the origin is the barycenter, at ``mu`` of the way from the primary to the secondary,
+    and the frame is the rotating frame of the circular restricted three-body problem (rules `pair-frame` and `pair-angle`). With
+    ``at``, a value of the first clock channel, the axes and the unit are those at ``at``, and the origin is the primary (rule
+    `pair-frozen`).
+    """
+    return Pair(primary, secondary, mu, at)
 
 
 def _scalar(value: Any, what: str, *, constant: bool = False) -> Any:
@@ -569,14 +604,23 @@ def _pulse_keyframes(place: float, last: int, starts: Sequence[float], duration:
 
 def _layer_clock(value: Any, what: str) -> dict[str, Any]:
     if not isinstance(value, Mapping) or "channel" not in value:
-        raise SceneError(f"layer-clock: the clock of {what} is a dict of a channel and a range or keyframes, not {value!r}")
-    if extra := set(value) - {"channel", "range", "keyframes"}:
+        raise SceneError(f"layer-clock: the clock of {what} is a dict of a channel and a range, keyframes, or a frame, not {value!r}")
+    if extra := set(value) - {"channel", "range", "keyframes", "frame", "since"}:
         raise SceneError(f"layer-clock: the clock of {what} has unknown keys {sorted(extra)}")
+    if "frame" in value:
+        if "range" in value or "keyframes" in value:
+            raise SceneError(f"layer-clock: the clock of {what} reads the angle of a frame, and has a range or keyframes")
+        out: dict[str, Any] = {"channel": _text(value["channel"], f"the clock channel of {what}"), "frame": _id(value["frame"])}
+        if "since" in value:
+            out["since"] = _finite(value["since"], f"the since of the clock of {what}")
+        return out
+    if "since" in value:
+        raise SceneError(f"layer-clock: the clock of {what} has a since, and does not read the angle of a frame")
     if ("range" in value) == ("keyframes" in value):
         raise SceneError(
             f"layer-clock: the clock of {what} gives {'both' if 'range' in value else 'neither'} of a range and keyframes, not one"
         )
-    out: dict[str, Any] = {"channel": _text(value["channel"], f"the clock channel of {what}")}
+    out = {"channel": _text(value["channel"], f"the clock channel of {what}")}
     if "range" in value:
         out["range"] = _pair(value["range"], f"the clock range of {what}", "layer-clock")
     else:
@@ -584,17 +628,21 @@ def _layer_clock(value: Any, what: str) -> dict[str, Any]:
     return out
 
 
-def layer_clock(channel: str, *, range: Sequence[float] | None = None, keyframes: Any = None) -> dict[str, Any]:
+def layer_clock(
+    channel: str, *, range: Sequence[float] | None = None, keyframes: Any = None, frame: Any = None, since: float | None = None
+) -> dict[str, Any]:
     """The clock of a layer (rule `layer-clock`), which reads ``channel`` in epoch mode at the value that ``range`` or ``keyframes``
     gives at the progress.
 
     ``keyframes`` is :func:`keyframes` or a list of ``(t, v)`` and ``(t, v, ease)`` with times in seconds of the timeline.
+    With ``frame``, a moving frame built by :func:`pair`, the layer reads ``channel`` at the angle that the line of the pair has
+    turned since the value ``since`` of the first clock channel, which is the start of the span of the pair by default (rule
+    `pair-angle`).
     """
     spec: dict[str, Any] = {"channel": channel}
-    if range is not None:
-        spec["range"] = range
-    if keyframes is not None:
-        spec["keyframes"] = keyframes
+    for key, value in (("range", range), ("keyframes", keyframes), ("frame", frame), ("since", since)):
+        if value is not None:
+            spec[key] = value
     return _layer_clock(spec, "a layer")
 
 
@@ -2627,8 +2675,10 @@ class Scene:
         origin: Any = None,
         rotation: Rotation | None = None,
         scale: Any = None,
+        pair: Pair | None = None,
     ) -> Frame:
-        """Declares a frame, defined against ``parent`` by ``origin``, ``rotation``, and ``scale`` (rule `transform`).
+        """Declares a frame, defined against ``parent`` by ``origin``, ``rotation``, and ``scale`` (rule `transform`), or by a
+        :func:`pair` of bodies.
 
         ``axes`` gives up to three axis titles, each a string or a list of strings, :func:`sub` parts, and :func:`sup` parts, e.g.
         ``("Jacobi constant C", ["initial x", ty.sub("0")])``.
@@ -2669,6 +2719,15 @@ class Scene:
             if s == 0.0 or (isinstance(s, Mapping) and "attr" in s and s.get("factor", 1.0) == 0.0 and s.get("offset", 0.0) == 0.0):
                 raise SceneError(f"origin: the scale of frame {id!r} is zero")
             out["scale"] = s
+        if pair is not None:
+            if not isinstance(pair, Pair):
+                raise SceneError(f"pair-frame: the pair of frame {id!r} is {pair!r}, not pair(primary, secondary, mu=...)")
+            if parent is None or any(x is not None for x in (origin, rotation, scale)):
+                raise SceneError(f"pair-frame: frame {id!r} is built from a pair, and needs a parent and no origin, rotation, or scale")
+            for bid in (pair.primary, pair.secondary):
+                if bid not in self._bodies:
+                    raise SceneError(f"pair-frame: frame {id!r} is built from body {bid!r}, which is not declared")
+            out["pair"] = pair.to_json()
         self._frames[id] = out
         return Frame(id)
 
@@ -3676,6 +3735,7 @@ class Scene:
                 ("parts.date", _has_date([self._readouts, list(self._panels.values()), self._overlays])),
                 ("trajectory_sets.interpolation", any(ts.interpolation != "linear" for ts in self._sets.values())),
                 ("channels.uniform", any(ts.uniform for ts in self._sets.values())),
+                ("frames.pair", any("pair" in f for f in self._frames.values())),
             )
             if used
         ]
@@ -3769,6 +3829,10 @@ class Scene:
         except ValueError as exc:
             failures.append(str(exc))
             tree = None
+        for panel in self._panels.values():
+            for layer in panel["layers"]:
+                if "frame" in layer.get("clock", {}):
+                    failures += self._angle_problems(layer["clock"], tree)
         choices = {k: v["values"] for k, v in self._inputs.items() if v["kind"] == "choice"}
 
         def combos(used: set[str]) -> list[dict[str, str]]:
@@ -3811,6 +3875,22 @@ class Scene:
             if not 0.0 <= st["at"] <= length:
                 failures.append(f"steps: step {st['id']!r} is at {st['at']} s, outside the loop of [0, {length}] s")
         return sorted(set(failures))
+
+    def _angle_problems(self, own: Mapping[str, Any], tree: FrameTree | None) -> list[str]:
+        frame = self._frames.get(own["frame"])
+        if frame is None or "pair" not in frame or "at" in frame["pair"]:
+            return [f"layer-clock: the clock of a layer reads the angle of frame {own['frame']!r}, which is not a moving pair frame"]
+        if "since" not in own or tree is None:
+            return []
+        try:
+            start, stop = tree.pair_span(own["frame"])
+        except ValueError as exc:
+            return [str(exc)]
+        if not start <= own["since"] <= stop:
+            return [
+                f"pair-angle: the since {own['since']} of a layer clock is outside the span [{start}, {stop}] of frame {own['frame']!r}"
+            ]
+        return []
 
     def _tree(self) -> FrameTree:
         clock = self._clock

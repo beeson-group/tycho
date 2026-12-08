@@ -37,6 +37,8 @@ export type { PickOptions, PickRequest } from './runtime/pick.js';
 export { TychoReadoutsElement } from './runtime/readout-grid.js';
 export type { ReadoutItem } from './runtime/readout-grid.js';
 export { attachTip, TychoInfoElement } from './runtime/info.js';
+export { TychoToolStripElement } from './runtime/tool-strip.js';
+export type { ToolDef, ToolDetail } from './runtime/tool-strip.js';
 export type {
   BoardDetail,
   BoardMode,

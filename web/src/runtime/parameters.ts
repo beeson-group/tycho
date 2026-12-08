@@ -419,6 +419,22 @@ export class ParameterPlot {
     this.show({ x: [0, 1], y: [0, 1] });
   }
 
+  zoomBox(left: number, top: number, right: number, bottom: number): boolean {
+    const b = this.box;
+    if (right - left < 1 || bottom - top < 1 || b.right <= b.left || b.bottom <= b.top) return false;
+    const clamp = (f: number) => Math.min(Math.max(f, 0), 1);
+    const span = ([a, z]: [number, number], f0: number, f1: number): [number, number] => {
+      const [u, w] = [clamp(f0), clamp(f1)];
+      const width = Math.max((w - u) * (z - a), DEEPEST);
+      const from = Math.min(Math.max(a + u * (z - a), 0), 1 - width);
+      return [from, from + width];
+    };
+    const fx = (px: number) => (px - b.left) / (b.right - b.left);
+    const fy = (py: number) => (b.bottom - py) / (b.bottom - b.top);
+    this.show({ x: span(this.window.x, fx(left), fx(right)), y: span(this.window.y, fy(bottom), fy(top)) });
+    return true;
+  }
+
   private show(window: PlotWindow): void {
     this.window = window;
     this.stale = this.repaint = true;

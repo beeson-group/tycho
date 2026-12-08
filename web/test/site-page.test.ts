@@ -892,7 +892,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     await open('public/solar-system/');
     await solarSystemReady();
     const added = await run<{ panels: string[]; shown: string }>(`
-      solar.shadowRoot.querySelector('.add button').click();
+      solar.shadowRoot.querySelector('button.add').click();
       await new Promise((r) => requestAnimationFrame(r));
       [...solar.shadowRoot.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'Uranus').click();
       const t0 = Date.now();

@@ -8,6 +8,9 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- The tool strip `<tycho-tool-strip>` of the runtime is one column of tool buttons in the top left panel of the viewer, with the built-in tools Sketch, Select, Undo, Redo, Clear, Reset views, the zoom tool, Play, and Table (#343). The attribute `tools` of the viewer chooses the built-in tools, a page adds tools of its own with `addTool`, and every use sends the event `tycho-tool`. A switched-on tool is drawn in the color of interaction.
+- The zoom tool of the strip zooms a panel, a parameter panel included, to a box dragged over it with a mouse or a finger, and then gives the panel back to the tool used before (#343). Escape cancels it, and Reset views undoes it.
+- A page puts its status and its main action at the right end of the footer of the viewer, into the slots `status` and `action` (#343).
 - `<tycho-info>` of the runtime is an info icon whose tooltip is opened by a hover, by the focus of the keyboard, and by a tap, and closed by Escape, a second tap, or a tap elsewhere. `attachTip` attaches the same tooltip to another element, e.g. to the mark of a chart, and an item of `<tycho-readouts>` with `info` shows the icon beside its label (#343).
 - `<tycho-readouts>` of the runtime is a grid of readouts, with a label and its unit in square brackets and a value in each cell. A page gives its items once and then sets only their values, and the cells keep their places and widths (#343).
 - `formatFixed` of the runtime writes a number with a fixed count of characters, i.e. with trailing zeros kept, a place for the sign, and a placeholder of the same width for a value that is not finite, and `fixedChars` gives this count (#343).
@@ -72,6 +75,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- Play and Pause, Reset views, the pencil, and Select of the viewer are tools of the strip, and the footer and the panel headers no longer show them (#343). Undo, Redo, and Clear are disabled in place while there is nothing to undo, redo, or clear.
+- The Add panel button of the viewer is an icon at the right end of the header of the top right panel, and the top bar no longer has a row for it (#343).
 - Sketches and pulls are drawn in the color of interaction, blue, when the page does not set `--tycho-sketch` (#343).
 - The tooltips of the site, i.e. of the header and the landing page, the catalog tool, and the object tool, are the tooltip of `attachTip` of the runtime, which is placed centered below its icon or above it (#343).
 - The readouts of the viewer that are split into tiles are drawn by the grid of `<tycho-readouts>`, with the label at the left, its unit in square brackets, and the value at the right of each cell (#343).

@@ -4,7 +4,13 @@ export const AUDIT = `(() => {
   const id = (e) => ids.get(e) ?? (ids.set(e, ++next), next);
   const elements = () => {
     const all = [...document.body.querySelectorAll('*')];
-    for (const v of document.querySelectorAll('tycho-viewer')) if (v.shadowRoot) all.push(...v.shadowRoot.querySelectorAll('*'));
+    const inside = (host) => {
+      for (const e of host.shadowRoot.querySelectorAll('*')) {
+        all.push(e);
+        if (e.shadowRoot) inside(e);
+      }
+    };
+    for (const v of document.querySelectorAll('tycho-viewer')) if (v.shadowRoot) inside(v);
     return all.filter((e) => !['SCRIPT', 'STYLE', 'TEMPLATE'].includes(e.tagName));
   };
   const sig = (e) => {

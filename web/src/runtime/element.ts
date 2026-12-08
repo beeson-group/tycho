@@ -52,7 +52,8 @@ import {
 } from './export.js';
 import { GeometryCache } from './geometry.js';
 import { TychoObjectMenuElement } from './object-menu.js';
-import { TychoInfoElement, TychoTipElement } from './info.js';
+import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
+import { TychoToolStripElement, type ToolDetail } from './tool-strip.js';
 import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
@@ -108,7 +109,7 @@ import {
   withInput,
   type DropPayload,
 } from './state.js';
-import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
+import { ratioAt, tile, withRatio, type Gutter, type Rect } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 
 const MAX_PANELS = 8;
@@ -125,6 +126,18 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
 
 const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
+
+const BUILT_IN_TOOLS: readonly [string, IconName, string, 'toggle' | 'action', string, boolean | 'board' | 'playback' | 'table'][] = [
+  ['pencil', 'pencil', 'Sketch (E)', 'toggle', 'draw', 'board'],
+  ['select', 'select', 'Select', 'toggle', 'draw', 'board'],
+  ['undo', 'undo', 'Undo', 'action', 'history', 'board'],
+  ['redo', 'redo', 'Redo', 'action', 'history', 'board'],
+  ['clear', 'bin', 'Clear', 'action', 'history', 'board'],
+  ['reset', 'house', 'Reset views (F)', 'action', 'view', true],
+  ['zoom', 'zoomIn', 'Zoom to a box', 'toggle', 'view', true],
+  ['play', 'play', 'Play (k)', 'toggle', 'clock', 'playback'],
+  ['table', 'table', 'Table', 'toggle', 'table', 'table'],
+];
 
 const KIOSK_PARTS = ['panels', 'picker', 'gradients', 'replay', 'views', 'camera'] as const;
 const VIEW_BUTTON = 32;
@@ -151,7 +164,7 @@ const STYLE = `
 button, select, input { font: inherit; color: inherit; margin: 0; }
 .root { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
 .root.kiosk { grid-template-rows: 1fr; }
-.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk .pheader .pencil, .root.kiosk .pheader .select, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk tycho-tool-strip, .root.kiosk .pheader .add, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader { background: none; cursor: inherit; pointer-events: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader > :not(.tools), .root.kiosk-camera:not(.kiosk-panels) .pheader .tools > :not(.sun, .reset), .root.kiosk-camera:not(.kiosk-panels) .pbody .follow { display: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader .tools { pointer-events: auto; }
@@ -168,9 +181,10 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-views > .panel-area { grid-area: 2 / 1 / 3 / 2; }
 .root.kiosk-views.kiosk-replay.kiosk-picker > .picker { grid-row: 2 / 3; }
 .root.picture { grid-template-rows: 1fr auto; }
-.root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker { display: none; }
-.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon:not(.pencil, .select), .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
+.root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker, .root.picture tycho-tool-strip { display: none; }
+.root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
+header:not(:has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 10px 14px 8px; max-width: 100%; }
@@ -178,7 +192,6 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .vars { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-width: 0; max-width: 100%; }
 .vars:empty { display: none; }
 .vars:not(:empty) { min-height: 30px; }
-.add { display: flex; align-items: center; min-width: 0; margin-left: auto; }
 .k { color: var(--dim); font-size: 12px; }
 .field { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; max-width: 100%; }
 .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
@@ -217,8 +230,6 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .icon:hover { background: var(--raised); color: var(--fg); }
 .icon:disabled { opacity: 0.45; cursor: default; background: none; color: var(--dim); }
 .icon svg { width: 16px; height: 16px; }
-.icon.play { color: var(--fg); }
-.icon.play.on { color: var(--accent); }
 .btn { display: inline-flex; align-items: center; gap: 6px; background: var(--surface); color: var(--fg); border: 1px solid var(--line);
   border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 .btn:hover { background: var(--raised); }
@@ -296,8 +307,6 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .pheader .sp { flex: 1 0 0; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
-.pheader .pencil[aria-pressed="true"],
-.pheader .select[aria-pressed="true"],
 .pheader .sun[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
@@ -315,6 +324,11 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 .slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
 .slot > * { grid-area: 1 / 1; }
 .handle .slot > :not(:first-child) { visibility: hidden; }
+.zoomveil { position: absolute; inset: 0; z-index: 6; cursor: crosshair; touch-action: none; }
+.zoombox { position: absolute; box-sizing: border-box; border: 1px solid var(--interaction); background: color-mix(in srgb, var(--interaction) 12%, transparent);
+  pointer-events: none; }
+.panel > tycho-tool-strip { position: absolute; left: 6px; top: calc(var(--header-height, 30px) + 6px); z-index: 7;
+  max-height: calc(100% - var(--header-height, 30px) - 12px); }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
@@ -388,8 +402,6 @@ ${GRID_CSS}
   .picker-head { padding: 0 0 0 8px; }
   .picker-toggle { min-width: 36px; min-height: 36px; }
   .pheader .icon { position: relative; }
-  .pheader .pencil::after { content: ''; position: absolute; inset: -2px -6px -6px; }
-  .pheader .select::after { content: ''; position: absolute; inset: -2px -2px -6px; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
 @media ${PHONE_LANDSCAPE} {
@@ -406,6 +418,7 @@ ${GRID_CSS}
 footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 14px 10px; }
 .cap { display: flex; align-items: center; gap: 4px; padding: 3px; min-height: 36px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .cap.playback { flex: 1 1 520px; flex-wrap: wrap; }
+footer > .end { order: 1; display: flex; align-items: center; gap: 8px; margin-left: auto; white-space: nowrap; }
 .cap.steps { gap: 2px; }
 .cap.steps select { max-width: 220px; font-size: 12px; }
 .cap .scrub { flex: 1 1 160px; min-width: 100px; width: auto; margin: 0 6px; }
@@ -541,9 +554,8 @@ interface PanelDom {
   meta: HTMLSpanElement;
   camera: { label: HTMLSpanElement; select: HTMLSelectElement } | null;
   hint: HTMLElement;
-  pencil: HTMLButtonElement | null;
-  selecting: HTMLButtonElement | null;
   sun: HTMLButtonElement | null;
+  tools: HTMLSpanElement;
   close: HTMLButtonElement;
   readouts: ReadoutDom[];
   preadout: HTMLDivElement;
@@ -866,7 +878,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * broken rule, in place of the panels.
  */
 export class TychoViewerElement extends Base {
-  static readonly observedAttributes = ['theme', 'noexport', 'status'];
+  static readonly observedAttributes = ['theme', 'noexport', 'status', 'tools'];
 
   private scene: Scene | null = null;
   private sceneText = '';
@@ -881,6 +893,7 @@ export class TychoViewerElement extends Base {
     invalidate: () => this.invalidate(),
     emit: (type, detail) => {
       if (type === 'tycho-sketch' && !(detail as SketchDetail).live) this.save();
+      if (type === 'tycho-sketch' || type === 'tycho-board') this.syncStrip();
       this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
     },
   });
@@ -920,7 +933,6 @@ export class TychoViewerElement extends Base {
   private header!: HTMLElement;
   private titleEl!: HTMLHeadingElement;
   private varsEl!: HTMLDivElement;
-  private addEl!: HTMLDivElement;
   private panelArea!: HTMLDivElement;
   private panelsEl!: HTMLDivElement;
   private statusEl!: HTMLDivElement;
@@ -952,12 +964,17 @@ export class TychoViewerElement extends Base {
   private captions: ReadoutDom[] = [];
   private stepsCap: { root: HTMLElement; prev: HTMLButtonElement; next: HTMLButtonElement; select: HTMLSelectElement } | null = null;
   private playback: {
-    play: HTMLButtonElement;
     scrub: HTMLInputElement;
     frame: HTMLSpanElement;
     fps: HTMLSpanElement;
     channel: { set(id: string): void } | null;
   } | null = null;
+  private strip: TychoToolStripElement | null = null;
+  private addButton!: HTMLButtonElement;
+  private footerEnd!: HTMLDivElement;
+  private zoomVeil: HTMLDivElement | null = null;
+  private stripPanel: string | null = null;
+  private tables = new Map<string, boolean>();
   private menu: { anchor: HTMLElement; close(focus: boolean): void } | null = null;
   private endDrag: (() => void) | null = null;
   private closeExport: (() => boolean) | null = null;
@@ -1032,7 +1049,9 @@ export class TychoViewerElement extends Base {
   }
 
   attributeChangedCallback(name: string, before?: string | null, after?: string | null): void {
-    if (name === 'status') {
+    if (name === 'tools') {
+      if (this.shadowRoot !== null && this.scene !== null) this.buildStrip();
+    } else if (name === 'status') {
       if (this.shadowRoot === null || before === after) return;
       if (this.statusEl.className === 'status') setText(this.statusEl, this.getAttribute('status') || 'loading…');
       this.invalidate();
@@ -1071,8 +1090,22 @@ export class TychoViewerElement extends Base {
     this.varsEl = el('div', 'vars');
     this.varsEl.setAttribute('role', 'group');
     this.varsEl.setAttribute('aria-label', 'Scene');
-    this.addEl = el('div', 'add');
-    this.header.append(this.titleEl, this.varsEl, this.addEl);
+    this.header.append(this.titleEl, this.varsEl);
+    const strip = document.createElement('tycho-tool-strip');
+    this.strip = strip instanceof TychoToolStripElement ? strip : null;
+    if (this.strip !== null) this.strip.defaultAction = (detail) => this.useTool(detail);
+    strip.addEventListener('pointerdown', stop);
+    this.addButton = this.buildAddButton();
+    this.footerEnd = el('div', 'end');
+    const status = el('slot');
+    status.name = 'status';
+    const action = el('slot');
+    action.name = 'action';
+    this.footerEnd.append(status, action);
+    this.footerEnd.hidden = true;
+    const slotted = () => (this.footerEnd.hidden = status.assignedNodes().length + action.assignedNodes().length === 0);
+    status.addEventListener('slotchange', slotted);
+    action.addEventListener('slotchange', slotted);
     this.panelArea = el('div', 'panel-area');
     this.panelsEl = el('div', 'panels');
     this.statusEl = el('div', 'status', this.getAttribute('status') || 'loading…');
@@ -1488,14 +1521,7 @@ export class TychoViewerElement extends Base {
   }
 
   private syncPencils(): void {
-    for (const [pid, dom] of this.panelDom) {
-      if (dom.pencil === null) continue;
-      dom.pencil.disabled = this.shownPanel(pid)?.axes == null || !this.board.pencil(pid);
-      const sketching = this.board.mode(pid) === 'sketch';
-      dom.pencil.setAttribute('aria-pressed', String(sketching));
-      dom.selecting!.disabled = !sketching;
-      dom.selecting!.setAttribute('aria-pressed', String(sketching && this.board.selecting(pid)));
-    }
+    this.syncStrip();
   }
 
   private pressPencil(pid: string): void {
@@ -1505,7 +1531,7 @@ export class TychoViewerElement extends Base {
 
   private keyPencil(): string | null {
     if (this.kiosk) return null;
-    const pressable = Object.keys(this.store!.state.panels).filter((pid) => this.panelDom.get(pid)?.pencil?.disabled === false);
+    const pressable = Object.keys(this.store!.state.panels).filter((pid) => this.pencilOf(pid));
     return this.hovered !== null && pressable.includes(this.hovered) ? this.hovered : (pressable[0] ?? null);
   }
 
@@ -1722,7 +1748,9 @@ export class TychoViewerElement extends Base {
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   markSketchHistory(panel: string): number {
-    return this.board.mark(panel);
+    const at = this.board.mark(panel);
+    this.syncStrip();
+    return at;
   }
 
   /**
@@ -1889,14 +1917,7 @@ export class TychoViewerElement extends Base {
       this.syncWidgets();
       this.save();
     } else if (change === 'playing') {
-      const t = this.playback;
-      if (t !== null) {
-        const label = store.playing ? 'Pause (k)' : 'Play (k)';
-        t.play.replaceChildren(icon(store.playing ? 'pause' : 'play'));
-        t.play.setAttribute('aria-label', label);
-        t.play.title = label;
-        t.play.classList.toggle('on', store.playing);
-      }
+      this.syncStrip();
       this.meter.reset();
       const clock = this.scene!.clock;
       if (store.playing) {
@@ -1906,7 +1927,7 @@ export class TychoViewerElement extends Base {
       } else if (this.reached !== null) this.heldProgress = positionProgress(this.reached, clock.frame_count);
       this.reached = null;
       if (!store.playing) this.stopAt = null;
-      if (t !== null) this.showRate(null);
+      if (this.playback !== null) this.showRate(null);
     }
     this.invalidate();
   }
@@ -2424,7 +2445,8 @@ export class TychoViewerElement extends Base {
     if (change !== null) return this.useHistoryKey(ev, change);
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return false;
     if (ev.key === 'Escape') {
-      if (this.menu !== null) this.closeMenu(true);
+      if (this.zoomVeil !== null) this.disarmZoom();
+      else if (this.menu !== null) this.closeMenu(true);
       else if (!this.closeExport?.()) return false;
       ev.preventDefault();
       return true;
@@ -2523,8 +2545,6 @@ export class TychoViewerElement extends Base {
     }
     if (this.hasPlayback()) {
       const cap = capsule('Playback', 'playback');
-      const play = iconButton('play', 'Play (k)', 'Play (k)', 'icon play');
-      play.addEventListener('click', () => this.store!.setPlaying(!this.store!.playing));
       const scrub = el('input', 'scrub');
       scrub.type = 'range';
       scrub.min = '0';
@@ -2553,7 +2573,7 @@ export class TychoViewerElement extends Base {
         this.refreshExport?.();
         this.invalidate();
       });
-      cap.append(play, scrub, frame, withChevron(speed));
+      cap.append(scrub, frame, withChevron(speed));
       let channel: { el: HTMLDivElement; set(id: string): void } | null = null;
       if (scene.clock.channels.length > 1) {
         channel = seg(
@@ -2568,7 +2588,7 @@ export class TychoViewerElement extends Base {
       fps.title = fpsTitle(null);
       cap.append(fps);
       this.footer.append(cap);
-      this.playback = { play, scrub, frame, fps, channel };
+      this.playback = { scrub, frame, fps, channel };
     }
     if ((scene.steps?.length ?? 0) > 0) {
       const stepsCap = capsule('Steps', 'steps');
@@ -2591,13 +2611,12 @@ export class TychoViewerElement extends Base {
       this.stepsCap = { root: stepsCap, prev, next, select };
     }
     const view = capsule('View', 'view');
-    const fit = iconButton('house', 'Reset every view', "Reset every view: return each panel to its timeline's camera, or fit it to what it draws (F)");
-    fit.addEventListener('click', () => this.fitAll());
     const reset = iconButton('rotateCcw', 'Reset scene', 'Reset scene: panels, layout, and controls as written');
     reset.addEventListener('click', () => this.byControl(() => this.reset()));
-    view.append(fit, reset);
-    this.footer.append(view);
+    view.append(reset);
+    this.footer.append(view, this.footerEnd);
     this.placeExport();
+    this.buildStrip();
   }
 
   /**
@@ -3275,7 +3294,6 @@ export class TychoViewerElement extends Base {
         this.viewsBar.append(w.el);
       } else this.varsEl.appendChild(w.el);
     }
-    this.buildAddButton();
     this.statsEl.replaceChildren();
     this.captions = (scene.readouts ?? []).filter((r) => r.place === 'caption').map((r) => buildReadout(r.parts, 'wide'));
     this.statsEl.append(...this.captions.map((r) => r.root));
@@ -3289,12 +3307,207 @@ export class TychoViewerElement extends Base {
     for (const r of readouts) reserveTiles(r, (p) => (arraysOnly && !readsArrays(scene, p) ? null : partChars(scene, sets, p)));
   }
 
-  private buildAddButton(): void {
-    const button = el('button', 'btn');
+  /**
+   * The tool strip of the viewer, a `<tycho-tool-strip>` placed in its top left panel, or null before the viewer is connected. A page adds
+   * tools of its own with its method `addTool`. The built-in tools are named by the attribute `tools`, as described in the JavaScript guide.
+   */
+  get toolStrip(): TychoToolStripElement | null {
+    return this.shadowRoot === null ? null : this.strip;
+  }
+
+  private buildStrip(): void {
+    const strip = this.strip;
+    if (strip === null) return;
+    const listed = this.getAttribute('tools');
+    const wanted = listed === null ? null : listed.split(/\s+/).filter((t) => t !== '');
+    const board = this.pencilPanel !== null;
+    const playback = this.hasPlayback();
+    for (const [id, name, label, kind, group, byDefault] of BUILT_IN_TOOLS) {
+      if (strip.button(id) === null) strip.addTool({ id, icon: name, label, kind, group });
+      const applies = id === 'play' ? playback : id === 'table' ? this.tables.size > 0 : true;
+      const fallback = byDefault === 'board' ? board : byDefault === 'playback' ? playback : byDefault === 'table' ? this.tables.size > 0 : byDefault;
+      strip.setShown(id, applies && (wanted === null ? fallback : wanted.includes(id)));
+    }
+    this.syncStrip();
+  }
+
+  private stripBoard(): string | null {
+    if (this.store === null) return null;
+    const flat = Object.keys(this.store.state.panels).filter((pid) => this.shownPanel(pid)?.axes != null);
+    if (this.stripPanel !== null && flat.includes(this.stripPanel) && this.shownPanel(this.stripPanel)!.declared === this.pencilPanel) return this.stripPanel;
+    return flat.find((pid) => this.shownPanel(pid)!.declared === this.pencilPanel) ?? flat.find((pid) => this.board.mode(pid) !== 'off') ?? null;
+  }
+
+  private pencilOf(pid: string): boolean {
+    const shown = this.shownPanel(pid);
+    return shown?.axes != null && shown.declared === this.pencilPanel && this.board.pencil(pid);
+  }
+
+  private syncStrip(): void {
+    const strip = this.strip;
+    if (strip === null || this.store === null) return;
+    const pid = this.stripBoard();
+    const sketching = pid !== null && this.board.mode(pid) === 'sketch';
+    const history = pid === null ? null : this.board.history(pid);
+    strip.setDisabled('pencil', pid === null || !this.board.pencil(pid));
+    strip.setPressed('pencil', sketching);
+    strip.setDisabled('select', !sketching);
+    strip.setPressed('select', sketching && this.board.selecting(pid));
+    strip.setDisabled('undo', history === null || history.undo === 0);
+    strip.setDisabled('redo', history === null || history.redo === 0);
+    strip.setDisabled('clear', pid === null || this.board.count(pid) === 0);
+    strip.setPressed(
+      'table',
+      [...this.tables.values()].some((shown) => shown),
+    );
+    strip.setPressed('zoom', this.zoomVeil !== null);
+    const playing = this.store.playing;
+    strip.setPressed('play', playing);
+    strip.setIcon('play', playing ? 'pause' : 'play', playing ? 'Pause (k)' : 'Play (k)');
+  }
+
+  private useTool({ id, pressed }: ToolDetail): void {
+    const pid = this.stripBoard();
+    if (id === 'zoom') {
+      if (pressed === true) this.armZoom();
+      else this.disarmZoom();
+    } else if (id === 'table') for (const panel of this.tables.keys()) this.setTableShown(panel, pressed === true);
+    else if (id === 'play') this.store?.setPlaying(!this.store.playing);
+    else if (id === 'reset') this.fitAll();
+    else if (pid !== null && id === 'pencil') this.pressPencil(pid);
+    else if (pid !== null && id === 'select') this.board.setSelecting(pid, !this.board.selecting(pid));
+    else if (pid !== null && id === 'undo') this.board.undo(pid);
+    else if (pid !== null && id === 'redo') this.board.redo(pid);
+    else if (pid !== null && id === 'clear') this.board.clear(pid);
+    this.syncStrip();
+  }
+
+  /**
+   * Tells the viewer that the panel `panel` has a table, and whether it is shown. The Table tool of the strip is shown while a panel has a
+   * table, and it is switched on while one is shown. A press of the tool sends the event `tycho-table-toggle` with `{ panel, shown }` for each
+   * panel with a table. A page removes the table of a panel with `shown` set to null.
+   */
+  setTableShown(panel: string, shown: boolean | null): void {
+    const was = this.tables.get(panel);
+    if (shown === null) this.tables.delete(panel);
+    else this.tables.set(panel, shown);
+    if (was !== shown && shown !== null && was !== undefined)
+      this.dispatchEvent(new CustomEvent('tycho-table-toggle', { detail: { panel, shown }, bubbles: true, composed: true }));
+    if ((was === undefined) !== (shown === null)) this.buildStrip();
+    else this.syncStrip();
+  }
+
+  private armZoom(): void {
+    if (this.zoomVeil !== null || this.store === null) return;
+    const veil = el('div', 'zoomveil');
+    const box = el('div', 'zoombox');
+    box.hidden = true;
+    veil.append(box);
+    let drag: { pointer: number; pid: string; bounds: DOMRect; x: number; y: number; to: [number, number] } | null = null;
+    const inside = (b: DOMRect, x: number, y: number): [number, number] => [Math.min(Math.max(x, b.left), b.right), Math.min(Math.max(y, b.top), b.bottom)];
+    const draw = () => {
+      if (drag === null) return;
+      const area = this.panelArea.getBoundingClientRect();
+      const [x0, x1] = [Math.min(drag.x, drag.to[0]), Math.max(drag.x, drag.to[0])];
+      const [y0, y1] = [Math.min(drag.y, drag.to[1]), Math.max(drag.y, drag.to[1])];
+      Object.assign(box.style, { left: `${x0 - area.left}px`, top: `${y0 - area.top}px`, width: `${x1 - x0}px`, height: `${y1 - y0}px` });
+      box.hidden = false;
+    };
+    veil.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      if (drag !== null || ev.button > 0) return;
+      const hit = this.zoomTarget(ev.clientX, ev.clientY);
+      if (hit === null) return;
+      veil.setPointerCapture?.(ev.pointerId);
+      drag = { pointer: ev.pointerId, pid: hit.pid, bounds: hit.bounds, x: ev.clientX, y: ev.clientY, to: [ev.clientX, ev.clientY] };
+      draw();
+    });
+    veil.addEventListener('pointermove', (ev) => {
+      if (drag === null || ev.pointerId !== drag.pointer) return;
+      drag.to = inside(drag.bounds, ev.clientX, ev.clientY);
+      draw();
+    });
+    const end = (ev: PointerEvent) => {
+      if (drag === null || ev.pointerId !== drag.pointer) return;
+      const done = drag;
+      drag = null;
+      if (ev.type === 'pointerup') {
+        done.to = inside(done.bounds, ev.clientX, ev.clientY);
+        this.zoomPanel(done.pid, [Math.min(done.x, done.to[0]), Math.min(done.y, done.to[1]), Math.max(done.x, done.to[0]), Math.max(done.y, done.to[1])]);
+      }
+      this.disarmZoom();
+    };
+    veil.addEventListener('pointerup', end);
+    veil.addEventListener('pointercancel', end);
+    veil.addEventListener('wheel', (ev) => ev.preventDefault(), { passive: false });
+    this.zoomVeil = veil;
+    this.panelArea.append(veil);
+    this.syncStrip();
+  }
+
+  private disarmZoom(): void {
+    if (this.zoomVeil === null) return;
+    this.zoomVeil.remove();
+    this.zoomVeil = null;
+    this.syncStrip();
+  }
+
+  private zoomTarget(x: number, y: number): { pid: string; bounds: DOMRect } | null {
+    for (const [pid, dom] of this.panelDom) {
+      if (!dom.host.isConnected) continue;
+      const target = dom.plot?.canvas ?? dom.body;
+      const b = target.getBoundingClientRect();
+      if (x >= b.left && x <= b.right && y >= b.top && y <= b.bottom) return { pid, bounds: b };
+    }
+    return null;
+  }
+
+  private zoomPanel(pid: string, [left, top, right, bottom]: [number, number, number, number]): void {
+    if (right - left < 4 || bottom - top < 4) return;
+    const dom = this.panelDom.get(pid);
+    if (dom === undefined) return;
+    if (dom.plot !== null) {
+      const c = dom.plot.canvas.getBoundingClientRect();
+      dom.plot.zoomBox(left - c.left, top - c.top, right - c.left, bottom - c.top);
+    } else {
+      const area = this.panelArea.getBoundingClientRect();
+      const k = area.width > 0 ? this.panelArea.offsetWidth / area.width : 1;
+      this.renderer?.zoomBox(pid, (left - area.left) * k, (top - area.top) * k, (right - area.left) * k, (bottom - area.top) * k);
+    }
+    this.invalidate();
+  }
+
+  private placeCorners(panels: Map<string, Rect>): void {
+    let left: [string, Rect] | null = null;
+    let right: [string, Rect] | null = null;
+    for (const [pid, r] of panels) {
+      if (!this.panelDom.has(pid)) continue;
+      const higher = (than: Rect) => r.y < than.y - 0.5;
+      const level = (than: Rect) => Math.abs(r.y - than.y) <= 0.5;
+      if (left === null || higher(left[1]) || (level(left[1]) && r.x < left[1].x)) left = [pid, r];
+      if (right === null || higher(right[1]) || (level(right[1]) && r.x + r.w > right[1].x + right[1].w)) right = [pid, r];
+    }
+    this.stripPanel = left === null ? null : left[0];
+    const host = left === null ? null : this.panelDom.get(left[0])!.host;
+    if (host !== null && this.strip !== null && this.strip.parentNode !== host) {
+      host.append(this.strip);
+    }
+    const tools = right === null ? null : this.panelDom.get(right[0])!.tools;
+    if (tools !== null && this.addButton.parentNode !== tools) {
+      const focused = this.shadowRoot?.activeElement === this.addButton;
+      tools.append(this.addButton);
+      if (focused) this.addButton.focus();
+    }
+  }
+
+  private buildAddButton(): HTMLButtonElement {
+    const button = el('button', 'icon add');
     button.type = 'button';
+    button.setAttribute('aria-label', 'Add panel');
     button.setAttribute('aria-haspopup', 'menu');
     button.setAttribute('aria-expanded', 'false');
-    button.append(icon('plus'), el('span', undefined, 'Add panel'), icon('chevronRight', 'chev'));
+    button.append(icon('plus'));
+    attachTip(button, 'Add panel');
     button.addEventListener('pointerdown', stop);
     button.addEventListener('click', () =>
       this.openMenu(
@@ -3302,7 +3515,7 @@ export class TychoViewerElement extends Base {
         this.templates().map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
       ),
     );
-    this.addEl.replaceChildren(button);
+    return button;
   }
 
   private addPanel(t: Template): void {
@@ -3546,16 +3759,6 @@ export class TychoViewerElement extends Base {
         pc.appendChild(w.el);
       }
     }
-    const pencil = panel.panel === this.pencilPanel ? iconButton('pencil', 'Sketch', 'Sketch: draw on this panel', 'icon pencil') : null;
-    pencil?.setAttribute('aria-pressed', String(this.board.mode(pid) === 'sketch'));
-    pencil?.addEventListener('click', () => this.pressPencil(pid));
-    const selecting =
-      pencil === null ? null : iconButton('select', 'Select', 'Select: a press or a drag selects control points, as with Shift held', 'icon select');
-    selecting?.setAttribute('aria-pressed', 'false');
-    selecting?.addEventListener('click', () => {
-      this.board.setSelecting(pid, !this.board.selecting(pid));
-      this.syncPencils();
-    });
     const home = iconButton(
       'house',
       'Reset view',
@@ -3587,7 +3790,7 @@ export class TychoViewerElement extends Base {
       this.invalidate();
     });
     const tools = el('span', 'tools');
-    tools.append(...[sun, camera?.root ?? null, pencil, selecting].filter((b) => b !== null), home, close);
+    tools.append(...[sun, camera?.root ?? null].filter((b) => b !== null), home, close);
     header.append(title, handle.root, meta, pc, el('span', 'sp'), tools);
     header.addEventListener('pointerdown', (ev) => this.startDrag(ev, { kind: 'panel', id: pid }, header, handle.root));
     host.append(body, header);
@@ -3603,9 +3806,8 @@ export class TychoViewerElement extends Base {
       meta,
       camera,
       hint,
-      pencil,
-      selecting,
       sun,
+      tools,
       close,
       readouts,
       preadout,
@@ -3709,6 +3911,7 @@ export class TychoViewerElement extends Base {
       if (!dom) continue;
       Object.assign(dom.host.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
     }
+    this.placeCorners(tiles.panels);
     this.gutters = tiles.gutters;
     const seen = new Set<string>();
     for (const g of tiles.gutters) {
@@ -3927,6 +4130,7 @@ export class TychoViewerElement extends Base {
  */
 export function define(tag = 'tycho-viewer'): void {
   if (typeof customElements === 'undefined') return;
+  if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
   if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
   if (!customElements.get('tycho-object-menu')) customElements.define('tycho-object-menu', TychoObjectMenuElement);
   if (!customElements.get('tycho-readouts')) customElements.define('tycho-readouts', TychoReadoutsElement);

@@ -3616,6 +3616,36 @@ export class PanelAreaRenderer implements ContextHolder {
     return true;
   }
 
+  zoomBox(pid: string, left: number, top: number, right: number, bottom: number): boolean {
+    const p = this.panels.get(pid);
+    if (p === undefined || p.rect.w < 1 || p.rect.h < 1 || right - left < 1 || bottom - top < 1) return false;
+    [left, right, top, bottom] = [left - p.rect.x, right - p.rect.x, top - p.rect.y, bottom - p.rect.y];
+    if (p.cameraSpec.kind === '2d') {
+      const v = p.view;
+      if (v === null) return false;
+      const x = (px: number) => v.x0 + (px / p.rect.w) * (v.x1 - v.x0);
+      const y = (py: number) => v.y1 - (py / p.rect.h) * (v.y1 - v.y0);
+      return this.setView(pid, x(left), x(right), y(bottom), y(top));
+    }
+    if (p.controls === null) return false;
+    const cam = p.camera;
+    const ndc = new THREE.Vector3((left + right) / p.rect.w - 1, 1 - (top + bottom) / p.rect.h, 0.5);
+    const ray = ndc.unproject(cam).sub(cam.position).normalize();
+    const toward = p.controls.target.clone().sub(cam.position);
+    const distance = toward.length();
+    toward.normalize();
+    const along = ray.dot(toward);
+    if (!(along > 1e-6) || !(distance > 0)) return false;
+    const center = cam.position.clone().addScaledVector(ray, distance / along);
+    const k = Math.max((right - left) / p.rect.w, (bottom - top) / p.rect.h);
+    const perspective = cam instanceof THREE.PerspectiveCamera;
+    const position = center.clone().addScaledVector(toward, -distance * (perspective ? k : 1));
+    this.moveCamera(p, position, center, perspective ? cam.zoom : cam.zoom / k);
+    p.userMoved = true;
+    this.onChange();
+    return true;
+  }
+
   plane(pid: string): PanelPlane | null {
     const p = this.panels.get(pid);
     if (p === undefined || p.plan === null || p.view === null || p.rect.w < 1 || p.rect.h < 1) return null;

@@ -1386,6 +1386,7 @@ export class TychoViewerElement extends Base {
     this.resizeObserver.observe(this.root);
     this.overlayObserver = new ResizeObserver((entries) => {
       const pids = new Set(entries.map((e) => (e.target.closest('.panel') as HTMLElement | null)?.dataset.id));
+      if (pids.has(undefined) && this.tables.size > 0) this.placeTables();
       for (const pid of pids) {
         const dom = pid === undefined ? undefined : this.panelDom.get(pid);
         if (dom !== undefined) this.measureOverlay(pid!, dom);
@@ -1393,6 +1394,7 @@ export class TychoViewerElement extends Base {
       this.invalidate();
     });
     for (const dom of this.panelDom.values()) this.observeOverlay(dom);
+    for (const { legend } of this.sceneLegends) this.overlayObserver.observe(legend);
     if (this.strip !== null) this.overlayObserver.observe(this.strip);
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -3949,7 +3951,14 @@ export class TychoViewerElement extends Base {
       const strip = dom.host.querySelector<HTMLElement>('[data-tool-strip]');
       const box = dom.host.getBoundingClientRect();
       const at = strip?.getBoundingClientRect();
-      entry.table.clearance = at === undefined || at.width === 0 ? { top: 0, left: 0 } : { top: at.bottom - box.top + 6, left: at.right - box.left + 6 };
+      let room = 0;
+      for (const legend of [this.panelLegends.get(dom.preadout), ...this.sceneLegends.map((s) => s.legend)]) {
+        const r = legend?.getBoundingClientRect();
+        const lowerLeft = r !== undefined && r.width > 0 && r.right > box.left && r.left < box.left + box.width / 2 && r.bottom > box.top + box.height / 2;
+        if (lowerLeft && r.top < box.bottom) room = Math.max(room, r.right - box.left + 6);
+      }
+      entry.table.clearance =
+        at === undefined || at.width === 0 ? { top: 0, left: 0, legend: room } : { top: at.bottom - box.top + 6, left: at.right - box.left + 6, legend: room };
     }
   }
 
@@ -4031,6 +4040,7 @@ export class TychoViewerElement extends Base {
         });
       });
       this.panelArea.appendChild(legend);
+      this.overlayObserver?.observe(legend);
       this.sceneLegends.push({ legend, overlay });
     });
     this.syncSceneLegends();

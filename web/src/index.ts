@@ -42,6 +42,8 @@ export { attachTip, TychoInfoElement } from './runtime/info.js';
 export { TychoToolStripElement } from './runtime/tool-strip.js';
 export type { ToolDef, ToolDetail } from './runtime/tool-strip.js';
 export { TychoSliderElement } from './runtime/slider.js';
+export { TychoClockElement } from './runtime/clock.js';
+export type { PlayDetail } from './runtime/clock.js';
 export { TychoTableElement } from './runtime/table.js';
 export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail } from './runtime/table.js';
 export { TychoMemberStripElement } from './runtime/member-strip.js';

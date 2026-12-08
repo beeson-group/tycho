@@ -279,7 +279,7 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(panelTitles(v)).toEqual(['main']);
     expect(v.store.frame).toBe(0);
     expect(v.footer.children).not.toEqual(footer);
-    expect(byClass(v.footer as FakeElement, 'scrub')[0]!.max).toBe(3);
+    expect(byTag(v.footer as FakeElement, 'tycho-clock')[0]!.max).toBe(3);
     v.store.setFrame(7);
     expect(v.store.frame).toBe(3);
   });

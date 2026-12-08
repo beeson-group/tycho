@@ -510,7 +510,8 @@ describe('the chrome under a DOM stand-in', () => {
 
       const caps = byClass(root, 'cap');
       expect(caps.map((c) => c.getAttribute('aria-label'))).toEqual(['Playback', 'View', 'Export']);
-      expect(byTag(caps[0]!, 'tycho-slider')).toHaveLength(1);
+      expect(byTag(caps[0]!, 'tycho-clock')).toHaveLength(1);
+      expect(byTag(caps[0]!, 'tycho-slider')).toHaveLength(0);
       expect(one('fps', caps[0]).textContent).toBe('–– fps');
       expect([scene.clock.frame_count, one('frame', caps[0]).style.minWidth]).toEqual([64, '7ch']);
       expect(byTag(caps[0]!, 'button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['true_anomaly', 'time', '@index']);
@@ -980,7 +981,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     it('carries the class minimal with the attribute, and keeps the scrubber and the speed menu, which a script of a page may set', async () => {
       const { v } = await live({ minimal: '' });
       expect(v.root.className).toBe('root minimal');
-      expect(byClass(v.footer as unknown as FakeElement, 'scrub')).toHaveLength(1);
+      expect(byTag(v.footer as unknown as FakeElement, 'tycho-clock')).toHaveLength(1);
       expect(byClass(v.footer as unknown as FakeElement, 'speed')).toHaveLength(1);
       expect((await live()).v.root.className).toBe('root');
     });

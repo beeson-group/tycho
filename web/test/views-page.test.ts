@@ -490,7 +490,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
   it('scrubs, steps, and refuses an export too long for its limits with a message, with a frame count of 4.7e7', async () => {
     await open('plain.html', SIZES[0]);
     const got = await chrome.evaluate<{ last: number; next: number; info: string; disabled: boolean }>(`(async () => {
-      const scrub = v.shadowRoot.querySelector('.scrub');
+      const scrub = v.clock.shadowRoot.querySelector('input');
       scrub.value = scrub.max;
       scrub.dispatchEvent(new Event('input', { bubbles: true }));
       const last = v.store.frame;

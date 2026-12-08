@@ -108,7 +108,8 @@ import {
 } from './state.js';
 import { ratioAt, tile, withRatio, type Gutter, type Rect } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
-import { defineSlider, type TychoSliderElement } from './slider.js';
+import { defineSlider } from './slider.js';
+import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js';
 import { TychoTableElement } from './table.js';
 import { TychoMemberStripElement } from './member-strip.js';
 
@@ -127,7 +128,7 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
 const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
 
-const BUILT_IN_TOOLS: readonly [string, IconName, string, 'toggle' | 'action', string, boolean | 'board' | 'playback' | 'table'][] = [
+const BUILT_IN_TOOLS: readonly [string, IconName, string, 'toggle' | 'action', string, boolean | 'board' | 'table'][] = [
   ['pencil', 'pencil', 'Sketch (E)', 'toggle', 'draw', 'board'],
   ['select', 'select', 'Select', 'toggle', 'draw', 'board'],
   ['undo', 'undo', 'Undo', 'action', 'history', 'board'],
@@ -135,7 +136,6 @@ const BUILT_IN_TOOLS: readonly [string, IconName, string, 'toggle' | 'action', s
   ['clear', 'bin', 'Clear', 'action', 'history', 'board'],
   ['reset', 'house', 'Reset views (F)', 'action', 'view', true],
   ['zoom', 'zoomIn', 'Zoom to a box', 'toggle', 'view', true],
-  ['play', 'play', 'Play (k)', 'toggle', 'clock', 'playback'],
   ['table', 'table', 'Table', 'toggle', 'table', 'table'],
 ];
 
@@ -411,7 +411,7 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 footer > .end { order: 1; display: flex; align-items: center; gap: 8px; margin-left: auto; white-space: nowrap; }
 .cap.steps { gap: 2px; }
 .cap.steps select { max-width: 220px; font-size: 12px; }
-.cap .scrub { flex: 1 1 160px; min-width: 100px; margin: 0 6px; }
+.cap tycho-clock { flex: 1 1 192px; min-width: 132px; }
 tycho-slider { font-family: inherit; }
 tycho-slider.slider { width: 240px; max-width: 100%; }
 .pheader tycho-slider.slider { width: 220px; }
@@ -954,7 +954,7 @@ export class TychoViewerElement extends Base {
   private captions: ReadoutDom[] = [];
   private stepsCap: { root: HTMLElement; prev: HTMLButtonElement; next: HTMLButtonElement; select: HTMLSelectElement } | null = null;
   private playback: {
-    scrub: TychoSliderElement;
+    clock: TychoClockElement;
     frame: HTMLSpanElement;
     fps: HTMLSpanElement;
     channel: { set(id: string): void } | null;
@@ -1988,7 +1988,7 @@ export class TychoViewerElement extends Base {
       this.syncWidgets();
       this.save();
     } else if (change === 'playing') {
-      this.syncStrip();
+      if (this.playback !== null) this.playback.clock.playing = store.playing;
       this.meter.reset();
       const clock = this.scene!.clock;
       if (store.playing) {
@@ -2172,7 +2172,7 @@ export class TychoViewerElement extends Base {
     const first = captionPanel(scene, st);
     for (const r of this.captions) fillReadout(r, this.pieces(first, r.parts, q));
     if (this.playback) {
-      this.playback.scrub.value = store.frame;
+      this.playback.clock.value = store.frame;
       setText(this.playback.frame, `${store.frame} / ${scene.clock.frame_count}`);
     }
     const tSec = q * timelineSeconds(scene.clock);
@@ -2347,6 +2347,12 @@ export class TychoViewerElement extends Base {
   /** Stops the clock. It does not do anything before a scene loads. */
   pause(): void {
     this.store?.setPlaying(false);
+  }
+
+  private pressPlay(): void {
+    const store = this.store!;
+    store.setPlaying(!store.playing);
+    this.dispatchEvent(new CustomEvent<PlayDetail>('tycho-play', { detail: { playing: store.playing }, bubbles: true, composed: true }));
   }
 
   private step(by: number): void {
@@ -2561,8 +2567,9 @@ export class TychoViewerElement extends Base {
     }
     if (!this.hasPlayback() && !this.kiosk) return false;
     ev.preventDefault();
-    if (action.kind === 'toggle') this.store.setPlaying(!this.store.playing);
-    else if (action.kind === 'step') this.step(action.by);
+    if (action.kind === 'toggle') {
+      if (this.playback?.clock.disabled !== true) this.pressPlay();
+    } else if (action.kind === 'step') this.step(action.by);
     else this.seekFrame(action.frame);
     return true;
   }
@@ -2617,15 +2624,20 @@ export class TychoViewerElement extends Base {
     }
     if (this.hasPlayback()) {
       const cap = capsule('Playback', 'playback');
-      const scrub = el('tycho-slider', 'scrub');
-      scrub.compact = true;
-      scrub.label = 'Frame';
-      scrub.max = Math.max(1, scene.clock.frame_count - 1);
-      scrub.step = 1;
-      scrub.addEventListener('pointerdown', stop);
-      scrub.addEventListener('input', () => {
+      const clock = el('tycho-clock');
+      clock.keyHint = ' (k)';
+      clock.max = scene.clock.frame_count - 1;
+      clock.value = this.store!.frame;
+      clock.playing = this.store!.playing;
+      clock.addEventListener('pointerdown', stop);
+      clock.addEventListener('tycho-play', (ev) => {
+        ev.stopPropagation();
+        this.pressPlay();
+      });
+      clock.addEventListener('input', (ev) => {
+        ev.stopPropagation();
         this.pause();
-        this.store!.setFrame(scrub.value);
+        this.store!.setFrame(clock.value);
       });
       const frame = el('span', 'frame');
       frame.style.minWidth = `${2 * String(scene.clock.frame_count).length + 3}ch`;
@@ -2644,7 +2656,7 @@ export class TychoViewerElement extends Base {
         this.refreshExport?.();
         this.invalidate();
       });
-      cap.append(scrub, frame, withChevron(speed));
+      cap.append(clock, frame, withChevron(speed));
       let channel: { el: HTMLDivElement; set(id: string): void } | null = null;
       if (scene.clock.channels.length > 1) {
         channel = seg(
@@ -2659,7 +2671,7 @@ export class TychoViewerElement extends Base {
       fps.title = fpsTitle(null);
       cap.append(fps);
       this.footer.append(cap);
-      this.playback = { scrub, frame, fps, channel };
+      this.playback = { clock, frame, fps, channel };
     }
     if ((scene.steps?.length ?? 0) > 0) {
       const stepsCap = capsule('Steps', 'steps');
@@ -3370,17 +3382,25 @@ export class TychoViewerElement extends Base {
     return this.shadowRoot === null ? null : this.strip;
   }
 
+  /**
+   * The Play button and the scrubber of the Playback group of the footer, a `<tycho-clock>`, or null without a playback control. A page
+   * disables both while there is nothing to play with `viewer.clock.disabled = true`, which also turns off the keys Space and `k`. A press
+   * of Play or of these keys fires the event `tycho-play` on the viewer, with the state of the clock after the press.
+   */
+  get clock(): TychoClockElement | null {
+    return this.playback?.clock ?? null;
+  }
+
   private buildStrip(): void {
     const strip = this.strip;
     if (strip === null) return;
     const listed = this.getAttribute('tools');
     const wanted = listed === null ? null : listed.split(/\s+/).filter((t) => t !== '');
     const board = this.pencilPanel !== null;
-    const playback = this.hasPlayback();
     for (const [id, name, label, kind, group, byDefault] of BUILT_IN_TOOLS) {
       if (strip.button(id) === null) addBuiltInTool(strip, { id, icon: name, label, kind, group });
-      const applies = id === 'play' ? playback : id === 'table' ? this.tables.size > 0 : true;
-      const fallback = byDefault === 'board' ? board : byDefault === 'playback' ? playback : byDefault === 'table' ? this.tables.size > 0 : byDefault;
+      const applies = id === 'table' ? this.tables.size > 0 : true;
+      const fallback = byDefault === 'board' ? board : byDefault === 'table' ? this.tables.size > 0 : byDefault;
       strip.setShown(id, applies && (wanted === null ? fallback : wanted.includes(id)));
     }
     this.syncStrip();
@@ -3416,9 +3436,6 @@ export class TychoViewerElement extends Base {
       [...this.tables.values()].some((entry) => entry.shown),
     );
     strip.setPressed('zoom', this.zoomVeil !== null);
-    const playing = this.store.playing;
-    strip.setPressed('play', playing);
-    strip.setIcon('play', playing ? 'pause' : 'play', playing ? 'Pause (k)' : 'Play (k)');
   }
 
   private useTool({ id, pressed }: ToolDetail): void {
@@ -3427,7 +3444,6 @@ export class TychoViewerElement extends Base {
       if (pressed === true) this.armZoom();
       else this.disarmZoom();
     } else if (id === 'table') for (const key of [...this.tables.keys()]) this.showTable(pressed === true, key === '' ? undefined : key);
-    else if (id === 'play') this.store?.setPlaying(!this.store.playing);
     else if (id === 'reset') this.fitAll();
     else if (pid !== null && id === 'pencil') this.pressPencil(pid);
     else if (pid !== null && id === 'select') this.board.setSelecting(pid, !this.board.selecting(pid));
@@ -4317,6 +4333,7 @@ export class TychoViewerElement extends Base {
  */
 export function define(tag = 'tycho-viewer'): void {
   defineSlider();
+  defineClock();
   if (typeof customElements === 'undefined') return;
   if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
   if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);

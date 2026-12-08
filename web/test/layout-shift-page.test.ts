@@ -193,9 +193,17 @@ const sliderPart = (nth: number, sel: string) => `v.shadowRoot.querySelectorAll(
 const sliderKey = (nth: number, k: string) =>
   `${sliderPart(nth, '.thumb')}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, composed: true, cancelable: true }));`;
 
+const clockPart = (sel: string) => `v.clock.shadowRoot.querySelector('${sel}')`;
+
 const CHANGES: Change[] = [
-  { name: 'play with the button', when: usable('play'), setup: frame(5), act: `${tool('play')}.click();` },
-  { name: 'pause with the button', when: usable('play'), setup: `${frame(5)} ${playUntilRate}`, act: `${tool('play')}.click();` },
+  { name: 'play with the button of the footer', when: 'v.clock !== null', setup: frame(5), act: `${clockPart('button')}.click();` },
+  { name: 'pause with the button of the footer', when: 'v.clock !== null', setup: `${frame(5)} ${playUntilRate}`, act: `${clockPart('button')}.click();` },
+  {
+    name: 'scrub the clock to its last frame',
+    when: 'v.clock !== null',
+    setup: frame(5),
+    act: `${clockPart('input')}.value = ${clockPart('input')}.max; ${clockPart('input')}.dispatchEvent(new Event('input', { bubbles: true }));`,
+  },
   { name: 'enable Undo and Clear by a sketch', when: usable('undo'), setup: frame(5), act: sketch },
   { name: 'undo a sketch with the button', when: usable('undo'), setup: `${frame(5)} ${sketch}`, act: `${tool('undo')}.click();` },
   { name: 'redo a sketch with the button', when: usable('redo'), setup: `${frame(5)} ${sketch} ${tool('undo')}.click();`, act: `${tool('redo')}.click();` },
@@ -536,7 +544,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     it(`holds the tools of the strip in the top left panel, below its header, without an overlap, at the size of a ${s.size}`, async () => {
       await open(pages[0]!.path, s);
       const first = await chrome.evaluate<string>(`Object.keys(v.state.panels)[0]`);
-      const sound = { panel: first, tools: ['Sketch (E)', 'Select', 'Undo', 'Redo', 'Clear', 'Reset views (F)', 'Zoom to a box', 'Play (k)'], faults: [] };
+      const sound = { panel: first, tools: ['Sketch (E)', 'Select', 'Undo', 'Redo', 'Clear', 'Reset views (F)', 'Zoom to a box'], faults: [] };
       expect(await chrome.evaluate(`(async () => { ${frames} return ${STRIP}; })()`)).toEqual(sound);
       await chrome.evaluate(`${tool('pencil')}.click()`);
       expect(await chrome.evaluate(`(async () => { ${frames} return ${STRIP}; })()`)).toEqual(sound);

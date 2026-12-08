@@ -162,6 +162,20 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(await call(`return v.sketches.p1.length;`)).toBe(0);
   }, 30000);
 
+  it('keeps a built-in tool that the page disables disabled through the changes of the board, until the page enables it', async () => {
+    await open('board');
+    const state = () => call<boolean[]>(`await frames(1); return ['undo', 'redo', 'clear'].map((id) => tool(id).disabled);`);
+    await call(`v.toolStrip.setDisabled('clear', true);`);
+    await call(`v.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }); v.markSketchHistory('p1');`);
+    expect(await state()).toEqual([false, true, true]);
+    await call(`tool('undo').click(); tool('redo').click();`);
+    expect(await state()).toEqual([false, true, true]);
+    await call(`v.toolStrip.setDisabled('clear', false); v.toolStrip.setDisabled('undo', true);`);
+    expect(await state()).toEqual([true, true, false]);
+    await call(`v.toolStrip.setDisabled('undo', false); tool('undo').click();`);
+    expect(await state()).toEqual([true, false, true]);
+  }, 30000);
+
   for (const s of SIZES) {
     it(`makes a strip of three tools as tall as its three tools, on a ${s.name}`, async () => {
       await open('few', s);

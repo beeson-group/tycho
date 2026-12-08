@@ -54,7 +54,7 @@ import { GeometryCache } from './geometry.js';
 import { TychoLegendElement, type LegendEntry } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
-import { TychoToolStripElement, type ToolDetail } from './tool-strip.js';
+import { setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
 import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
@@ -3404,13 +3404,13 @@ export class TychoViewerElement extends Base {
     const pid = this.stripBoard();
     const sketching = pid !== null && this.board.mode(pid) === 'sketch';
     const history = pid === null ? null : this.board.history(pid);
-    strip.setDisabled('pencil', pid === null || !this.board.pencil(pid));
+    setDisabledByViewer(strip, 'pencil', pid === null || !this.board.pencil(pid));
     strip.setPressed('pencil', sketching);
-    strip.setDisabled('select', !sketching);
+    setDisabledByViewer(strip, 'select', !sketching);
     strip.setPressed('select', sketching && this.board.selecting(pid));
-    strip.setDisabled('undo', history === null || history.undo === 0);
-    strip.setDisabled('redo', history === null || history.redo === 0);
-    strip.setDisabled('clear', pid === null || this.board.count(pid) === 0);
+    setDisabledByViewer(strip, 'undo', history === null || history.undo === 0);
+    setDisabledByViewer(strip, 'redo', history === null || history.redo === 0);
+    setDisabledByViewer(strip, 'clear', pid === null || this.board.count(pid) === 0);
     strip.setPressed(
       'table',
       [...this.tables.values()].some((entry) => entry.shown),

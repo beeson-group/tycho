@@ -32,6 +32,36 @@ interface Tool {
   group: string;
 }
 
+interface Held {
+  disabledByPage: Set<string>;
+  disabledByViewer: Set<string>;
+}
+
+const held = new WeakMap<TychoToolStripElement, Held>();
+
+function heldBy(strip: TychoToolStripElement): Held {
+  let h = held.get(strip);
+  if (h === undefined) held.set(strip, (h = { disabledByPage: new Set(), disabledByViewer: new Set() }));
+  return h;
+}
+
+function mark(ids: Set<string>, id: string, on: boolean): void {
+  if (on) ids.add(id);
+  else ids.delete(id);
+}
+
+function applyDisabled(strip: TychoToolStripElement, id: string): void {
+  const button = strip.button(id);
+  const h = heldBy(strip);
+  const off = h.disabledByPage.has(id) || h.disabledByViewer.has(id);
+  if (button !== null && button.disabled !== off) button.disabled = off;
+}
+
+export function setDisabledByViewer(strip: TychoToolStripElement, id: string, disabled: boolean): void {
+  mark(heldBy(strip).disabledByViewer, id, disabled);
+  applyDisabled(strip, id);
+}
+
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 const BUTTON = 28;
 const GAP = 3;
@@ -114,10 +144,10 @@ export class TychoToolStripElement extends Base {
     const group = def.group ?? kept?.group ?? 'page';
     if (kind === 'toggle') button.setAttribute('aria-pressed', String(def.pressed === true));
     else button.removeAttribute('aria-pressed');
-    button.disabled = def.disabled === true;
     this.label(button, def.label);
     if (kept === undefined) button.addEventListener('click', () => this.press(def.id));
     this.tools.set(def.id, { button, kind, group });
+    this.setDisabled(def.id, def.disabled === true);
     if (!this.groups.includes(group)) this.groups.push(group);
     this.arrange();
   }
@@ -153,10 +183,14 @@ export class TychoToolStripElement extends Base {
     if (tool?.kind === 'toggle' && this.pressed(id) !== on) tool.button.setAttribute('aria-pressed', String(on));
   }
 
-  /** Disables or enables the tool `id`, which is kept in its place. */
+  /**
+   * Disables or enables the tool `id`, which is kept in its place. A built-in tool that the page disables stays disabled until the page
+   * enables it, and a built-in tool that the page enables is still disabled by the viewer while it has nothing to act on.
+   */
   setDisabled(id: string, disabled: boolean): void {
-    const button = this.tools.get(id)?.button;
-    if (button !== undefined && button.disabled !== disabled) button.disabled = disabled;
+    if (!this.tools.has(id)) return;
+    mark(heldBy(this).disabledByPage, id, disabled);
+    applyDisabled(this, id);
   }
 
   /** Shows or hides the tool `id`. The tools below a hidden tool are moved up. */

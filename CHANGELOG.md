@@ -132,6 +132,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Fixed
 
 - The tool strip is as tall as its tools, and it no longer covers the legend at the bottom left of its panel (#343).
+- A built-in tool of the strip that a page disables with `setDisabled`, e.g. Undo, stays disabled until the page enables it (#343). The viewer enabled it again at the next change of the board.
 - Two labels of a panel never overlap, since the width of each label is measured in the font of the page. It was estimated from the count of its letters, and the labels "Moon" and "L2" overlapped on phones (#343).
 - The readout of a panel keeps its width when the clock is stepped, since the width of a channel in a readout is read from the values of the channel (#255).
 - An address with a malformed percent escape, e.g. `#%E0%A4%A`, is said as not found on the object page of the site. It threw an uncaught `URIError`, and nothing was said.

@@ -22,6 +22,8 @@ const COLORMAP = [
 ];
 const TRUNCATE = [0.1, 0.92];
 const INK = "#f2f2ef";
+const DASH = [5, 4];
+const FRAME = "rotating, barycenter";
 const DIM = "#8d8d88";
 const BODY_COLOR = {
   Sun: "#ffcc33",
@@ -108,7 +110,13 @@ const ui = {
   status: $("status"),
 };
 
-const page = { shown: [], selected: 0, loads: 0, drawn: false };
+const page = {
+  shown: [],
+  selected: 0,
+  loads: 0,
+  drawn: false,
+  hidden: new Set(),
+};
 
 const fixed = (x, format) => tycho.formatFixed(x, format);
 const range = (values, format) =>
@@ -117,6 +125,10 @@ const isReference = (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 const massRatioOf = (object) => object.recipe.mass_ratio;
 const capitalized = (text) => text[0].toUpperCase() + text.slice(1);
+const entryLabel = (shown) =>
+  capitalized(
+    `${KINDS[shown.object.kind] ?? shown.object.kind} ${shown.identifier.slice(0, 8)}`,
+  );
 const say = (text) => (ui.status.textContent = text);
 const drawable = (object) =>
   object.recipe?.model === MODEL && DRAWN_KINDS.includes(object.kind);
@@ -232,28 +244,23 @@ function sceneOf(group, selected) {
   const arrays = {};
   const layers = [];
   const points = [];
-  const familyValues = [];
-  const familyOrbits = [];
-  for (const shown of group) {
-    if (shown.object.kind !== "family" || !shown.members) continue;
-    const m = shown.members;
-    for (const i of thinned(m.count)) {
-      const orbit = trace(
-        m.state.subarray(6 * i, 6 * i + 6),
-        m.period[i],
-        mu,
-        FAINT,
-      );
-      if (orbit === null) continue;
-      familyOrbits.push(orbit);
-      familyValues.push(m.jacobi[i]);
-    }
-  }
-  const orbits = group.filter((s) => s.object.kind === "periodic-orbit");
-  const bold = orbits.map((s) =>
-    trace(s.object.recipe.state, s.object.recipe.period, mu, BOLD),
-  );
-  const chosen = orbits.indexOf(selected);
+  const inputs = {};
+  const entries = [];
+  const shownBy = (shown, label, sample) => {
+    const id = `show-${group.indexOf(shown)}`;
+    inputs[id] = {
+      kind: "toggle",
+      default: !page.hidden.has(shown.identifier),
+      scope: "shared",
+    };
+    entries.push({
+      id,
+      label,
+      hidden: page.hidden.has(shown.identifier),
+      ...sample,
+    });
+    return { input: id };
+  };
   const set = (id, count, extra = {}) => ({
     frame: "rotating",
     trajectories: count,
@@ -262,18 +269,39 @@ function sceneOf(group, selected) {
     channels: { time: { array: `${id}/time` } },
     ...extra,
   });
-  if (familyOrbits.length > 0) {
-    Object.assign(arrays, pack("family", familyOrbits), {
-      "family/jacobi": Float64Array.from(familyValues),
+  const families = [];
+  for (const shown of group) {
+    if (shown.object.kind !== "family" || !shown.members) continue;
+    const m = shown.members;
+    const orbits = [];
+    const values = [];
+    for (const i of thinned(m.count)) {
+      const orbit = trace(
+        m.state.subarray(6 * i, 6 * i + 6),
+        m.period[i],
+        mu,
+        FAINT,
+      );
+      if (orbit === null) continue;
+      orbits.push(orbit);
+      values.push(m.jacobi[i]);
+    }
+    if (orbits.length > 0) families.push({ shown, orbits, values });
+  }
+  const familyValues = families.flatMap((f) => f.values);
+  const lo = Math.min(...familyValues);
+  const hi = Math.max(...familyValues);
+  families.forEach(({ shown, orbits, values }, n) => {
+    const id = `family-${n}`;
+    Object.assign(arrays, pack(id, orbits), {
+      [`${id}/jacobi`]: Float64Array.from(values),
     });
-    sets.family = set("family", familyOrbits.length, {
-      parameters: { jacobi: { array: "family/jacobi", label: "C" } },
+    sets[id] = set(id, orbits.length, {
+      parameters: { jacobi: { array: `${id}/jacobi`, label: "C" } },
     });
-    const lo = Math.min(...familyValues);
-    const hi = Math.max(...familyValues);
     layers.push({
       kind: "trajectories",
-      sets: { set: "family" },
+      sets: { set: id },
       members: "all",
       color: {
         parameter: "jacobi",
@@ -283,31 +311,54 @@ function sceneOf(group, selected) {
       },
       opacity: 0.55,
       width: 1,
+      visible: shownBy(shown, entryLabel(shown), {
+        colormap: { name: COLORMAP, range: TRUNCATE },
+      }),
     });
-    for (const o of familyOrbits)
+    for (const o of orbits)
       for (let r = 0; r < o.time.length; r += 4)
         points.push([
           o.states[6 * r],
           o.states[6 * r + 1],
           o.states[6 * r + 2],
         ]);
-  }
+  });
+  const orbits = group.filter((s) => s.object.kind === "periodic-orbit");
+  const bold = orbits.map((s) =>
+    trace(s.object.recipe.state, s.object.recipe.period, mu, BOLD),
+  );
+  const drawn = orbits.filter((_, k) => bold[k] !== null);
   const drawnOrbits = bold.filter((o) => o !== null);
   if (drawnOrbits.length > 0) {
     Object.assign(arrays, pack("orbit", drawnOrbits));
     sets.orbit = set("orbit", drawnOrbits.length);
-    const head =
-      chosen >= 0 && bold[chosen] !== null
-        ? drawnOrbits.indexOf(bold[chosen])
-        : -1;
+    const head = drawn.indexOf(selected);
     drawnOrbits.forEach((o, k) => {
+      const main = k === head;
+      const visible = shownBy(
+        drawn[k],
+        entryLabel(drawn[k]),
+        main ? { line: {} } : { line: { color: DIM, dash: DASH } },
+      );
       layers.push({
         kind: "trajectories",
         sets: { set: "orbit" },
         members: { index: k },
-        color: k === head ? INK : DIM,
-        width: k === head ? 2 : 1.25,
+        ...(main ? {} : { color: DIM, dash: DASH }),
+        width: main ? 2 : 1.25,
+        visible,
       });
+      if (main)
+        layers.push({
+          kind: "trajectories",
+          sets: { set: "orbit" },
+          members: { index: k },
+          reveal: "trail",
+          trail: { fraction: 0.06 },
+          width: 2,
+          head: { size: 7 },
+          visible,
+        });
       for (let r = 0; r < o.time.length; r += 4)
         points.push([
           o.states[6 * r],
@@ -315,20 +366,12 @@ function sceneOf(group, selected) {
           o.states[6 * r + 2],
         ]);
     });
-    if (head >= 0) {
-      layers.push({
-        kind: "trajectories",
-        sets: { set: "orbit" },
-        members: { index: head },
-        reveal: "trail",
-        trail: { fraction: 0.06 },
-        color: INK,
-        width: 2,
-        head: { size: 7 },
-      });
-    }
   }
-  const anchor = sets.orbit ? "orbit" : sets.family ? "family" : "anchor";
+  const anchor = sets.orbit
+    ? "orbit"
+    : sets["family-0"]
+      ? "family-0"
+      : "anchor";
   if (anchor === "anchor") {
     sets.anchor = set("anchor", 1);
     Object.assign(arrays, {
@@ -359,10 +402,27 @@ function sceneOf(group, selected) {
       position: libration[k],
       color: DIM,
     };
+  const systemShown = group.find((s) => s.object.kind === "system");
+  const bodiesVisible =
+    systemShown === undefined
+      ? {}
+      : {
+          visible: shownBy(systemShown, entryLabel(systemShown), {
+            marker: {
+              shape: "disc",
+              color: BODY_COLOR[system.secondary] ?? INK,
+            },
+          }),
+        };
   layers.push(
-    { kind: "body", body: "primary", size: 8 },
-    { kind: "body", body: "secondary", size: 6 },
-    ...near.map((k) => ({ kind: "body", body: `L${k + 1}`, size: 4 })),
+    { kind: "body", body: "primary", size: 8, ...bodiesVisible },
+    { kind: "body", body: "secondary", size: 6, ...bodiesVisible },
+    ...near.map((k) => ({
+      kind: "body",
+      body: `L${k + 1}`,
+      size: 4,
+      ...bodiesVisible,
+    })),
   );
   const framed =
     points.length > 0
@@ -381,15 +441,16 @@ function sceneOf(group, selected) {
       version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
       requires: ["camera.keyframes_3d"],
       frames: {
-        rotating: { label: "rotating", axes: ["x", "y", "z"], unit: "DU" },
+        rotating: { label: FRAME, axes: ["x", "y", "z"], unit: "DU" },
       },
+      inputs,
       bodies,
       trajectory_sets: sets,
       clock: CLOCK,
       controls: [{ kind: "playback" }],
       panels: {
         rotating: {
-          label: "rotating",
+          label: FRAME,
           frame: "rotating",
           camera: { kind: "3d", keyframes: [framing(framed, aspect)] },
           reference: { sets: { set: anchor }, member: { index: 0 } },
@@ -403,6 +464,7 @@ function sceneOf(group, selected) {
       },
     },
     arrays,
+    entries,
   };
 }
 
@@ -542,10 +604,12 @@ async function draw(load) {
   ui.viewer.hidden = false;
   await new Promise(requestAnimationFrame);
   if (load !== page.loads) return;
-  const { scene, arrays } = sceneOf(group, selected);
+  const { scene, arrays, entries } = sceneOf(group, selected);
   page.scene = scene;
+  page.group = group;
   await ui.viewer.loadArrays(scene, arrays);
   if (load !== page.loads) return;
+  ui.viewer.setLegend("p1", entries);
   page.drawn = true;
   syncControls();
 }
@@ -598,6 +662,7 @@ async function show(found, what, load = ++page.loads) {
     say(`No object is in ${what}.`);
     return;
   }
+  page.hidden.clear();
   page.shown = found.map((f) => ({
     identifier: tycho.identifier(f.object),
     refused: !drawable(f.object),
@@ -797,6 +862,14 @@ ui.menu.addEventListener("tycho-object-contribute", async () => {
     tab?.close();
     say(`The contribution could not be prepared: ${error.message}.`);
   }
+});
+ui.viewer.addEventListener("tycho-legend-toggle", (event) => {
+  const { id, hidden } = event.detail;
+  const shown = page.group?.[Number(id.slice("show-".length))];
+  if (shown === undefined) return;
+  if (hidden) page.hidden.add(shown.identifier);
+  else page.hidden.delete(shown.identifier);
+  ui.viewer.setInput(id, !hidden);
 });
 ui.pick.addEventListener("change", () => {
   page.selected = Number(ui.pick.value);

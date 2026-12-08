@@ -82,6 +82,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The Single object page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend with a hide/show button per object drawn (#343). The main object is drawn in the foreground color and a second orbit in dashed grey, and the frame handle reads "rotating, barycenter".
 - Play and Pause, Reset views, the pencil, and Select of the viewer are tools of the strip, and the footer and the panel headers no longer show them (#343). Undo, Redo, and Clear are disabled in place while there is nothing to undo, redo, or clear.
 - The Add panel button of the viewer is an icon at the right end of the header of the top right panel, and the top bar no longer has a row for it (#343).
 - Under `minimal`, the panel headers of the viewer keep the frame handle alone, i.e. the title of each panel is hidden too, and the tool strip stays (#343).

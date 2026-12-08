@@ -1,6 +1,6 @@
 import { decodeEmbedded, Container, MemoryArrays, type ArrayInput } from '../container.js';
 import { fail, TychoError } from '../errors.js';
-import { fits, inputDef, shownCamera, type PanelScope } from '../evaluate/resolve.js';
+import { fits, inputDef, inputValue, shownCamera, type PanelScope } from '../evaluate/resolve.js';
 import {
   CAMERA_NAMES,
   isParameterPanel,
@@ -33,7 +33,7 @@ import {
   type SketchSnap,
   type ViewDetail,
 } from './board.js';
-import { controlsTokens, hostTheme, sceneTheme, type Theme } from './colors.js';
+import { controlsTokens, hostTheme, sceneTheme, themed, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
   EXPORT_LOOPS,
@@ -51,6 +51,7 @@ import {
   type SizePreset,
 } from './export.js';
 import { GeometryCache } from './geometry.js';
+import { TychoLegendElement, type LegendEntry } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
 import { TychoInfoElement, TychoTipElement } from './info.js';
 import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
@@ -86,10 +87,10 @@ import {
 import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
-import { paintPanelArea } from './paint.js';
+import { paintPanelArea, staticRuns } from './paint.js';
 import { ParameterPlot, plotData, type PlotData, type PlotView } from './parameters.js';
 import { rasterize } from './raster.js';
-import { loopSeconds as timelineSeconds, planeAxes } from '../evaluate/timeline.js';
+import { loopSeconds as timelineSeconds, opacityAt, planeAxes } from '../evaluate/timeline.js';
 import {
   inputChanges,
   repair,
@@ -317,6 +318,9 @@ input[type=checkbox] { accent-color: var(--accent); }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 1; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
+.preadout > tycho-legend, .panel-area > tycho-legend { pointer-events: auto; text-shadow: none; }
+.preadout > tycho-legend { align-self: flex-start; }
+.panel-area > tycho-legend { position: absolute; z-index: 2; }
 .perror { position: absolute; inset: max(34px, calc(var(--header-height, 30px) + 4px)) 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
 .perror.said { color: var(--dim); }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
@@ -909,6 +913,9 @@ export class TychoViewerElement extends Base {
   private canvas: HTMLCanvasElement | null = null;
   private paintCanvas: HTMLCanvasElement | null = null;
   private overlays = new Map<string, Overlay>();
+  private legends = new Map<string, { entries: LegendEntry[]; collapsed: boolean }>();
+  private readonly panelLegends = new WeakMap<HTMLElement, TychoLegendElement>();
+  private sceneLegends: { legend: TychoLegendElement; overlay: Extract<NonNullable<Scene['overlays']>[number], { kind: 'legend' }> }[] = [];
   private toldViews = new Map<string, string>();
 
   private get heldProgress(): number | null {
@@ -1278,6 +1285,13 @@ export class TychoViewerElement extends Base {
       this.invalidate();
       return;
     }
+    if (this.renderer !== null) {
+      const collapsed = this.sceneLegends.map(({ legend }) => legend.collapsed);
+      for (const { legend } of this.sceneLegends) legend.remove();
+      this.sceneLegends = [];
+      this.buildSceneLegends();
+      this.sceneLegends.forEach(({ legend }, i) => (legend.collapsed = collapsed[i] ?? false));
+    }
     const stop = this.stopAt;
     if (stop !== null && stop.index >= 0) {
       const was = old!.steps![stop.index]!;
@@ -1308,6 +1322,7 @@ export class TychoViewerElement extends Base {
     this.panelArea.insertBefore(this.canvas, this.panelsEl);
     this.paintCanvas = el('canvas', 'paint');
     this.panelArea.insertBefore(this.paintCanvas, this.panelsEl);
+    this.buildSceneLegends();
     const twin = this.twin === null ? { transitions: !reducedMotion() } : { preserveDrawingBuffer: true, coarseDrags: false };
     this.renderer = new PanelAreaRenderer(this.canvas, this.scene, this.geometry!, { theme: this.theme!, ...twin });
     this.renderer.onChange = () => this.invalidate();
@@ -1391,6 +1406,8 @@ export class TychoViewerElement extends Base {
     this.canvas = null;
     this.paintCanvas?.remove();
     this.paintCanvas = null;
+    for (const { legend } of this.sceneLegends) legend.remove();
+    this.sceneLegends = [];
   }
 
   private connect(): boolean {
@@ -1424,6 +1441,8 @@ export class TychoViewerElement extends Base {
     for (const [k, v] of Object.entries(controlsTokens(this.theme))) this.style.setProperty(k, v);
     this.renderer?.setTheme(this.theme);
     for (const dom of this.panelDom.values()) if (dom.plot !== null) dom.barsFor = null;
+    for (const { legend } of this.sceneLegends) legend.repaint();
+    for (const dom of this.panelDom.values()) this.panelLegends.get(dom.preadout)?.repaint();
     if (this.store !== null && this.panelDom.size > 0) this.syncWidgets();
     this.invalidate();
   }
@@ -1770,6 +1789,23 @@ export class TychoViewerElement extends Base {
   }
 
   /**
+   * Shows the legend `<tycho-legend>` with `entries` at the bottom left of the shown panel `panel`, in place of the legend set before, or removes it with
+   * null or an empty list. The legend is kept while the panel is shown, and it is drawn in a video and an exported image without its hidden entries. When an
+   * entry is pressed, the event `tycho-legend-toggle` is sent from the viewer with the detail `{ panel, id, hidden }`, and the page shows or hides what the
+   * entry stands for. A page that hides a part without a press calls this method again with the entry `hidden`.
+   *
+   * @throws A RangeError for a panel that is not shown, and for entries that are not a list of objects with a string `id` and `label`.
+   */
+  setLegend(panel: string, entries: readonly LegendEntry[] | null): void {
+    if (this.store === null || !Object.hasOwn(this.store.state.panels, panel)) throw new RangeError(`the panel ${JSON.stringify(panel)} is not shown`);
+    if (entries !== null && (!Array.isArray(entries) || !entries.every((e) => typeof e?.id === 'string' && typeof e.label === 'string')))
+      throw new RangeError('the entries of a legend are a list of objects with a string id and label');
+    if (entries === null || entries.length === 0) this.legends.delete(panel);
+    else this.legends.set(panel, { entries: entries.map((e) => ({ ...e })), collapsed: this.legends.get(panel)?.collapsed ?? false });
+    this.placeLegend(panel);
+  }
+
+  /**
    * Presses or releases Select of a board in the mode `'sketch'`, as the button Select does, also on a board without a pencil. While Select
    * is pressed, a press acts as a press with Shift held. A stroke or a drag under way on the board is cancelled first. Nothing is done on a
    * board in another mode, and Select is released when the board leaves the mode `'sketch'`.
@@ -2064,6 +2100,7 @@ export class TychoViewerElement extends Base {
       setText(this.playback.frame, `${store.frame} / ${scene.clock.frame_count}`);
     }
     const tSec = q * timelineSeconds(scene.clock);
+    this.fadeSceneLegends();
     for (const w of this.sceneWidgets) showInRange(w, tSec);
     for (const dom of this.panelDom.values()) for (const w of dom.widgets) showInRange(w, tSec);
     for (const p of this.pickers) p.setTime(tSec);
@@ -2658,6 +2695,7 @@ export class TychoViewerElement extends Base {
     twin.geometry = this.geometry;
     twin.store = new Store(structuredClone(this.store!.state), this.scene!.clock.frame_count);
     twin.choice = twin.templateChoice();
+    twin.legends = new Map([...this.legends].map(([pid, set]) => [pid, { entries: set.entries.map((e) => ({ ...e })), collapsed: set.collapsed }]));
     twin.statusEl.hidden = true;
     twin.titleEl.textContent = this.scene!.title ?? '';
     this.root.appendChild(twin);
@@ -2666,6 +2704,7 @@ export class TychoViewerElement extends Base {
       twin.buildTopBar();
       twin.buildFooter();
       twin.start();
+      twin.sceneLegends.forEach(({ legend }, i) => (legend.collapsed = this.sceneLegends[i]?.legend.collapsed ?? false));
       if (twin.renderer === null) throw new Error(twin.statusEl.textContent ?? 'the export cannot draw the panel area');
       twin.drawAt(0, 0, ratio);
       await twin.renderer.ready();
@@ -3347,6 +3386,7 @@ export class TychoViewerElement extends Base {
     const st = store.state;
     const first = this.firstPanel();
     const tSec = this.time;
+    this.syncSceneLegends();
     if (first !== null) {
       const scope: PanelScope = { scene, state: st, panel: st.panels[first]! };
       for (const w of this.sceneWidgets) {
@@ -3582,6 +3622,7 @@ export class TychoViewerElement extends Base {
       plot,
       plotError: '',
     });
+    this.placeLegend(pid);
     if (plot === null) {
       this.renderer?.bind(pid, body);
       this.board.attach(pid, body);
@@ -3645,6 +3686,101 @@ export class TychoViewerElement extends Base {
     const right = dom.body.clientWidth - bars.offsetLeft - width;
     const readout = dom.preadout.offsetHeight > 0 ? dom.body.clientHeight - dom.preadout.offsetTop : 0;
     this.renderer?.setClearance(pid, { header, readout, bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null });
+  }
+
+  private placeLegend(pid: string): void {
+    const dom = this.panelDom.get(pid);
+    if (dom === undefined) return;
+    const set = this.legends.get(pid);
+    let legend = this.panelLegends.get(dom.preadout);
+    if (set === undefined) {
+      legend?.remove();
+      this.panelLegends.delete(dom.preadout);
+      return;
+    }
+    if (legend === undefined) {
+      legend = document.createElement('tycho-legend') as TychoLegendElement;
+      legend.panel = pid;
+      legend.picture = this.twin !== null;
+      legend.addEventListener('pointerdown', stop);
+      legend.addEventListener('tycho-legend-collapse', (ev) => {
+        const kept = this.legends.get(pid);
+        if (kept !== undefined) kept.collapsed = (ev as CustomEvent<{ collapsed: boolean }>).detail.collapsed;
+      });
+      legend.addEventListener('tycho-legend-toggle', (ev) => {
+        const { id, hidden } = (ev as CustomEvent<{ id: string; hidden: boolean }>).detail;
+        const entry = this.legends.get(pid)?.entries.find((e) => e.id === id);
+        if (entry !== undefined) entry.hidden = hidden;
+      });
+      dom.preadout.prepend(legend);
+      this.panelLegends.set(dom.preadout, legend);
+    }
+    legend.entries = set.entries;
+    legend.collapsed = set.collapsed;
+  }
+
+  private buildSceneLegends(): void {
+    const scene = this.scene!;
+    (scene.overlays ?? []).forEach((overlay) => {
+      if (overlay.kind !== 'legend') return;
+      const legend = document.createElement('tycho-legend') as TychoLegendElement;
+      legend.picture = this.twin !== null;
+      const [fx, fy] = overlay.at;
+      const align = overlay.align ?? 'center';
+      const base = overlay.baseline ?? 'top';
+      const st = legend.style;
+      if (align === 'end') st.right = `${100 * (1 - fx)}%`;
+      else st.left = `${100 * fx}%`;
+      if (base === 'bottom' || base === 'alphabetic') st.bottom = `${100 * (1 - fy)}%`;
+      else st.top = `${100 * fy}%`;
+      if (align === 'center' || base === 'middle') st.transform = `translate(${align === 'center' ? -50 : 0}%, ${base === 'middle' ? -50 : 0}%)`;
+      if (overlay.size !== undefined) st.fontSize = `${overlay.size}px`;
+      legend.addEventListener('pointerdown', stop);
+      legend.addEventListener('tycho-legend-toggle', (ev) => {
+        const { id, hidden } = (ev as CustomEvent<{ id: string; hidden: boolean }>).detail;
+        const toggle = overlay.entries[Number(id)]?.toggle;
+        if (toggle !== undefined) this.byControl(() => this.store!.update((s) => withInput(scene, s, toggle, !hidden)));
+      });
+      this.panelArea.appendChild(legend);
+      this.sceneLegends.push({ legend, overlay });
+    });
+    this.syncSceneLegends();
+  }
+
+  private syncSceneLegends(): void {
+    const first = this.firstPanel();
+    if (this.sceneLegends.length === 0 || first === null || this.theme === null) return;
+    const scene = this.scene!;
+    const st = this.store!.state;
+    const scope: PanelScope = { scene, state: st, panel: st.panels[first]! };
+    const theme = this.theme;
+    const color = (c: string | undefined) => (c === undefined ? undefined : themed(c, theme));
+    for (const { legend, overlay } of this.sceneLegends) {
+      legend.style.color = color(overlay.color) ?? '';
+      legend.entries = overlay.entries.map((e, i): LegendEntry => {
+        const out: LegendEntry = {
+          id: String(i),
+          label: staticRuns(e.label)
+            .map((run) => run.text)
+            .join(''),
+        };
+        if (e.line !== undefined) out.line = { ...e.line, color: color(e.line.color), dash: e.line.dash as [number, number] | undefined };
+        if (e.marker !== undefined) out.marker = { shape: e.marker.shape, color: color(typeof e.marker.color === 'string' ? e.marker.color : undefined) };
+        if (e.colors !== undefined) out.colors = e.colors.map((c) => themed(c, theme));
+        if (e.toggle === undefined) out.fixed = true;
+        else out.hidden = inputValue(scope, e.toggle) === false;
+        return out;
+      });
+    }
+    this.fadeSceneLegends();
+  }
+
+  private fadeSceneLegends(): void {
+    const s = this.time;
+    for (const { legend, overlay } of this.sceneLegends) {
+      const opacity = String(opacityAt(overlay.opacity, s));
+      if (legend.style.opacity !== opacity) legend.style.opacity = opacity;
+    }
   }
 
   private removePanelDom(pid: string): void {
@@ -3889,9 +4025,10 @@ export class TychoViewerElement extends Base {
 export function define(tag = 'tycho-viewer'): void {
   defineSlider();
   if (typeof customElements === 'undefined') return;
-  if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
+  if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);
   if (!customElements.get('tycho-object-menu')) customElements.define('tycho-object-menu', TychoObjectMenuElement);
   if (!customElements.get('tycho-readouts')) customElements.define('tycho-readouts', TychoReadoutsElement);
   if (!customElements.get('tycho-tip')) customElements.define('tycho-tip', TychoTipElement);
   if (!customElements.get('tycho-info')) customElements.define('tycho-info', TychoInfoElement);
+  if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
 }

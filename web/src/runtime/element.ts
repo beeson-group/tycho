@@ -1620,7 +1620,9 @@ export class TychoViewerElement extends Base {
   /**
    * Places the Table `table` in the panel `panel`, a key of `state.panels`, or in the first panel of the layout when `panel` is left out.
    * The Table is kept in this panel when the scene is loaded again, and it is shown at first. Its attribute `dock` is set to `right`
-   * unless the page set it, e.g. to `bottom` for the wide table of the catalog. With `null`, the Table of the panel is taken out.
+   * unless the page set it, e.g. to `bottom` for the wide table of the catalog. A Table docked to the bottom keeps to the right of a legend at the
+   * bottom left of the panel while at least 320 px are left beside the legend, and scrolls the columns that do not fit. With `null`, the Table of
+   * the panel is taken out.
    */
   setTable(table: TychoTableElement | null, panel?: string): void {
     const key = panel ?? '';

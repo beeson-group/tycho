@@ -16,12 +16,13 @@ const SIZES = [
 ] as const;
 type Size = (typeof SIZES)[number];
 
-function page(attributes: string, extra = '', grid = false): string {
+function page(attributes: string, extra = '', grid = false, camera?: NonNullable<Scene['panels'][string]>['camera']): string {
   const corpus = join(root, 'spec/conformance/broucke-mini');
   const scene = JSON.parse(readFileSync(join(corpus, 'scene.tys'), 'utf-8')) as Scene;
   scene.title = 'Broucke families';
   if (!(scene.controls ?? []).some((c) => c.kind === 'playback')) scene.controls = [...(scene.controls ?? []), { kind: 'playback' }];
   if (grid) scene.panels.main!.layers.push({ kind: 'grid' });
+  if (camera !== undefined) scene.panels.main!.camera = camera;
   scene.initial = {
     ...scene.initial,
     panels: { p1: { panel: 'main', inputs: { frame: 'rotating-pulsating' } }, p2: { panel: 'main', inputs: { frame: 'barycentric-inertial' } } },
@@ -46,6 +47,7 @@ const PAGES: Record<string, string> = {
   slotted: page('', '<span slot="status">Converged</span><button slot="action">Optimize</button>'),
   few: page(' tools="reset zoom play"'),
   grid: page(' board="main"', '', true),
+  orthographic: page(' board="main"', '', false, { kind: '3d', projection: 'orthographic' }),
   early: page(' board="main"').replace(
     '</body>',
     `<script>const early = document.querySelector('tycho-viewer'); window.before = early.state == null;
@@ -285,6 +287,26 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
       return { shown: !end.hidden && action.width > 0, right: Math.round(action.right), footer: Math.round(v.shadowRoot.querySelector('footer').getBoundingClientRect().right) };`);
     expect(got.shown).toBe(true);
     expect(got.footer - got.right).toBeLessThan(24);
+  }, 30000);
+
+  it('centers an orthographic 3d panel on the center of an off-center box', async () => {
+    await open('orthographic');
+    const box = await call<{ x0: number; y0: number; x1: number; y1: number; nx: number; ny: number }>(`
+      const r = v.shadowRoot.querySelector('.panel[data-id="p1"] .pbody').getBoundingClientRect();
+      const b = { x0: r.left + r.width * 0.6, y0: r.top + r.height * 0.2, x1: r.left + r.width * 0.85, y1: r.top + r.height * 0.4 };
+      return { ...b, nx: (b.x0 + b.x1 - 2 * r.left) / r.width - 1, ny: 1 - (b.y0 + b.y1 - 2 * r.top) / r.height };`);
+    const point = `const p = v.renderer.panels.get('p1'), cam = p.camera;`;
+    expect(await call(`${point} return cam.isOrthographicCamera;`)).toBe(true);
+    await call(`${point}
+      const at = new cam.position.constructor(${box.nx}, ${box.ny}, 0).unproject(cam);
+      const toward = p.controls.target.clone().sub(cam.position).normalize();
+      window.picked = at.addScaledVector(toward, p.controls.target.clone().sub(at).dot(toward));`);
+    await call(`tool('zoom').click(); await frames();`);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x0, y: box.y0, button: 'left', buttons: 1, clickCount: 1 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x1, y: box.y1, button: 'left', buttons: 1 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x1, y: box.y1, button: 'left', buttons: 0, clickCount: 1 });
+    const ndc = await call<number[]>(`await frames(); ${point} cam.updateMatrixWorld(); const q = picked.clone().project(cam); return [q.x, q.y];`);
+    expect(Math.hypot(ndc[0]!, ndc[1]!)).toBeLessThan(0.02);
   }, 30000);
 
   for (const s of SIZES) {

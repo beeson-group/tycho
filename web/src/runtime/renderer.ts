@@ -3673,16 +3673,17 @@ export class PanelAreaRenderer implements ContextHolder {
     }
     if (p.controls === null) return false;
     const cam = p.camera;
-    const ndc = new THREE.Vector3((left + right) / p.rect.w - 1, 1 - (top + bottom) / p.rect.h, 0.5);
-    const ray = ndc.unproject(cam).sub(cam.position).normalize();
+    const at = new THREE.Vector3((left + right) / p.rect.w - 1, 1 - (top + bottom) / p.rect.h, 0.5).unproject(cam);
     const toward = p.controls.target.clone().sub(cam.position);
     const distance = toward.length();
     toward.normalize();
+    const perspective = cam instanceof THREE.PerspectiveCamera;
+    const ray = perspective ? at.clone().sub(cam.position).normalize() : toward;
+    const from = perspective ? cam.position : at;
     const along = ray.dot(toward);
     if (!(along > 1e-6) || !(distance > 0)) return false;
-    const center = cam.position.clone().addScaledVector(ray, distance / along);
+    const center = from.clone().addScaledVector(ray, p.controls.target.clone().sub(from).dot(toward) / along);
     const k = Math.max((right - left) / p.rect.w, (bottom - top) / p.rect.h);
-    const perspective = cam instanceof THREE.PerspectiveCamera;
     const position = center.clone().addScaledVector(toward, -distance * (perspective ? k : 1));
     this.moveCamera(p, position, center, perspective ? cam.zoom : cam.zoom / k);
     p.userMoved = true;

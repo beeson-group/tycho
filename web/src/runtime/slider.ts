@@ -43,8 +43,8 @@ const SLIDER_CSS = `
 @media (pointer: coarse) { :host { --thumb: 24px; --rail: 40px; --dot: 10px; --box: 30px; } }
 * { box-sizing: border-box; }
 .row { display: flex; align-items: center; gap: 8px; min-width: 0; height: var(--box); font-size: 12px; }
-.label { flex: 1 1 auto; min-width: 0; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.box { flex: none; height: var(--box); margin: 0; padding: 0 6px; font: inherit; font-variant-numeric: lining-nums tabular-nums; color: var(--fg);
+.label { flex: 0 1 auto; min-width: 0; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.box { flex: none; height: var(--box); margin: 0 0 0 auto; padding: 0 6px; font: inherit; font-variant-numeric: lining-nums tabular-nums; color: var(--fg);
   text-align: right; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
 .box:hover:enabled { border-color: var(--dim); }
 .box:focus { outline: none; }
@@ -67,7 +67,11 @@ const SLIDER_CSS = `
 .below { position: relative; min-height: ${ROW_PX + 2}px; font-size: 11px; line-height: ${ROW_PX}px; }
 .below > span { position: absolute; top: 0; white-space: nowrap; color: var(--dim); font-variant-numeric: lining-nums tabular-nums; }
 .below > .on { color: var(--fg); }
-:host([compact]) .row, :host([compact]) .below { display: none; }
+:host([compact]) .row, :host([compact]) .below, :host([inline]) .below { display: none; }
+:host([inline]) { display: grid; grid-template-columns: minmax(0, auto) minmax(64px, 1fr) auto; align-items: center; column-gap: 8px; }
+:host([inline]) .row { display: contents; }
+:host([inline]) .rail { order: 1; height: calc(var(--thumb) + 6px); }
+:host([inline]) .box { order: 2; }
 :host([disabled]) { opacity: 0.55; }
 :host([disabled]) .rail { cursor: default; }
 :host([disabled]) .thumb, :host([disabled]) .dk.in b { border-color: var(--dim); }
@@ -118,8 +122,8 @@ function parseNumber(text: string, unit: string): number | null {
   return NUMBER.test(t) ? Number(t) : null;
 }
 
-function defaultDecimals(min: number, max: number, step: number): number {
-  if (step > 0) {
+export function sliderDecimals(min: number, max: number, step?: number): number {
+  if (step !== undefined && step > 0) {
     for (let d = 0; d < 6; d++) if (Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) < 1e-9 * 10 ** d) return d;
     return 6;
   }
@@ -268,8 +272,8 @@ export class TychoSliderElement extends Base {
   }
   set value(v: number) {
     this.ensure();
-    const next = this.fit(v);
-    if (next === this._value && this.q === this.tr.pos(next)) return;
+    const next = this.fit(Number(v));
+    if (next === this._value && this.q === this.tr.pos(next) && (this.editing || this.box.value === this.text(next))) return;
     this._value = next;
     this.q = this.tr.pos(next);
     this.render(false);
@@ -358,6 +362,14 @@ export class TychoSliderElement extends Base {
     this.toggleAttribute('disabled', v);
   }
 
+  /** Whether the label, the track, and the typed value are drawn in one line, without the bounds, e.g. in the header of a panel. */
+  get inline(): boolean {
+    return this.hasAttribute('inline');
+  }
+  set inline(v: boolean) {
+    this.toggleAttribute('inline', v);
+  }
+
   /** Whether only the track is drawn, without the row above it and the bounds under it. */
   get compact(): boolean {
     return this.hasAttribute('compact');
@@ -378,7 +390,7 @@ export class TychoSliderElement extends Base {
       const small = v !== 0 && (Math.abs(v) < 1e-3 || Math.abs(v) >= 1e4);
       return small ? v.toExponential(3).replace('e+', 'e').replace(/-/g, '−') : formatNumber(v, 4);
     }
-    return formatNumber(v, undefined, this._decimals ?? defaultDecimals(this._min, this._max, this._step));
+    return formatNumber(v, undefined, this._decimals ?? sliderDecimals(this._min, this._max, this._step));
   }
 
   private fit(v: number): number {
@@ -666,6 +678,12 @@ export class TychoSliderElement extends Base {
       }
     });
     box.addEventListener('blur', () => this.commitTyped());
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'tycho-slider': TychoSliderElement;
   }
 }
 

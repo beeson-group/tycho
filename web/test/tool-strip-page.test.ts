@@ -135,6 +135,15 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(await call(`return ['pencil', 'select', 'zoom'].map((id) => tool(id).getAttribute('aria-pressed'));`)).toEqual(['true', 'true', 'true']);
   }, 30000);
 
+  it('marks a pressed tool by its icon only, without a background', async () => {
+    await open('board');
+    await call(`tool('pencil').click(); tool('zoom').click();`);
+    expect(await call(`await frames(); return ['pencil', 'zoom'].map((id) => getComputedStyle(tool(id)).backgroundColor);`)).toEqual([
+      'rgba(0, 0, 0, 0)',
+      'rgba(0, 0, 0, 0)',
+    ]);
+  }, 30000);
+
   it('closes the tooltip of a tool when the tool is clicked or tapped, and never opens it by the click or the tap', async () => {
     for (const s of SIZES) {
       await open('board', s);

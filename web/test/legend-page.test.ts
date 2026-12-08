@@ -238,6 +238,25 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     },
   );
 
+  it.each(SIZES)('keeps the stored entry and the toggle of the scene as they were when the page cancels a press, on $name', async (size) => {
+    await open(size);
+    await chrome.evaluate(`viewer.setLegend('p1', TOOL)`);
+    await frames();
+    await chrome.evaluate(`window.cancel = (e) => e.preventDefault(); document.addEventListener('tycho-legend-toggle', cancel)`);
+    await press(size, `entry(panelLegend(), 'Burns')`);
+    await press(size, `entry(sceneLegend(), 'Far orbit')`);
+    await chrome.evaluate(`document.removeEventListener('tycho-legend-toggle', cancel)`);
+    const now = await chrome.evaluate<{ stored: boolean | undefined; eye: boolean; input: boolean; pressed: string }>(`(() => ({
+      stored: viewer.legends.get('p1').entries.find((e) => e.id === 'burns').hidden,
+      eye: !!entry(panelLegend(), 'Burns').querySelector('svg.i-eyeOff'),
+      input: viewer.state.inputs?.show_far ?? true,
+      pressed: entry(sceneLegend(), 'Far orbit').getAttribute('aria-pressed'),
+    }))()`);
+    expect(now).toEqual({ stored: undefined, eye: false, input: true, pressed: 'true' });
+    await press(size, `entry(panelLegend(), 'Burns')`);
+    expect(await chrome.evaluate<boolean>(`viewer.legends.get('p1').entries.find((e) => e.id === 'burns').hidden`)).toBe(true);
+  });
+
   it('keeps the camera that the person turned when an entry hides and shows a layer', async () => {
     await open(SIZES[0]!);
     const path = [

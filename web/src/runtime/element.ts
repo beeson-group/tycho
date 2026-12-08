@@ -3974,8 +3974,10 @@ export class TychoViewerElement extends Base {
       });
       legend.addEventListener('tycho-legend-toggle', (ev) => {
         const { id, hidden } = (ev as CustomEvent<{ id: string; hidden: boolean }>).detail;
-        const entry = this.legends.get(pid)?.entries.find((e) => e.id === id);
-        if (entry !== undefined) entry.hidden = hidden;
+        queueMicrotask(() => {
+          const entry = this.legends.get(pid)?.entries.find((e) => e.id === id);
+          if (entry !== undefined && !ev.defaultPrevented) entry.hidden = hidden;
+        });
       });
       dom.preadout.prepend(legend);
       this.panelLegends.set(dom.preadout, legend);
@@ -4005,7 +4007,9 @@ export class TychoViewerElement extends Base {
       legend.addEventListener('tycho-legend-toggle', (ev) => {
         const { id, hidden } = (ev as CustomEvent<{ id: string; hidden: boolean }>).detail;
         const toggle = overlay.entries[Number(id)]?.toggle;
-        if (toggle !== undefined) this.byControl(() => this.store!.update((s) => withInput(scene, s, toggle, !hidden)));
+        queueMicrotask(() => {
+          if (toggle !== undefined && !ev.defaultPrevented) this.byControl(() => this.store!.update((s) => withInput(scene, s, toggle, !hidden)));
+        });
       });
       this.panelArea.appendChild(legend);
       this.sceneLegends.push({ legend, overlay });

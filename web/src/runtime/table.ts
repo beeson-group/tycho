@@ -230,7 +230,7 @@ export class TychoTableElement extends Base {
       this.openMenu(false);
       this.colsButton.focus();
     });
-    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.layout());
+    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => requestAnimationFrame(() => this.layout()));
   }
 
   connectedCallback(): void {

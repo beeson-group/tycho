@@ -1378,7 +1378,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }, 60_000);
   }
 
-  it('offers the DyLAN-licensed tools of the header in the Send menu of the catalog tool, at the access page in the public build and at the tools in the licensed build', async () => {
+  it('offers the DyLAN-licensed tools of the header under Send to of the Object menu of the catalog tool, at the access page in the public build and at the tools in the licensed build', async () => {
     await emulate(1440, 900, false);
     const seen: Record<string, unknown> = {};
     for (const build of ['public', 'licensed']) {
@@ -1390,19 +1390,20 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         family.dispatchEvent(new Event('change', { bubbles: true }));
         await catalogPage.idle();
         const { catalog, slot } = catalogPage;
-        const items = [...document.querySelectorAll('#send-menu a')];
-        const decoded = await tycho.decodeLink(items[0].href);
+        await catalogPage.sent;
+        const { sends, menu } = catalogPage.ui;
+        const decoded = await tycho.decodeLink(sends[0].link);
         return {
-          items: items.map((a) => [a.textContent, a.href.slice(0, a.href.indexOf('#tyo=') + 5), a.querySelector('.i-lock') !== null]),
+          items: sends.map((s) => [s.label, s.link.slice(0, s.link.indexOf('#tyo=') + 5), menu.targets.find((t) => t.id === s.id).disabled]),
           same: JSON.stringify(decoded) === JSON.stringify([catalog.object(slot.record.key, slot.member)]),
         };`);
     }
     expect(seen.public).toEqual({
       items: [
-        ['Astrodynamics propagator', `${origin}/public/access/?for=propagator#tyo=`, true],
-        ['Differential corrector', `${origin}/public/access/?for=corrector#tyo=`, true],
-        ['Transfer optimizer, departure', `${origin}/public/access/?for=optimizer&role=departure#tyo=`, true],
-        ['Transfer optimizer, arrival', `${origin}/public/access/?for=optimizer&role=arrival#tyo=`, true],
+        ['Astrodynamics propagator', `${origin}/public/access/?for=propagator#tyo=`, false],
+        ['Differential corrector', `${origin}/public/access/?for=corrector#tyo=`, false],
+        ['Transfer optimizer, departure', `${origin}/public/access/?for=optimizer&role=departure#tyo=`, false],
+        ['Transfer optimizer, arrival', `${origin}/public/access/?for=optimizer&role=arrival#tyo=`, false],
       ],
       same: true,
     });

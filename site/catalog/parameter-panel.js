@@ -513,7 +513,14 @@ export class ParameterPanel {
     const g = canvas.getContext('2d');
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     const style = getComputedStyle(this.box);
-    const [ink, dim, line] = ['--fg', '--dim', '--line'].map((name) => style.getPropertyValue(name).trim());
+    const [ink, dim, line] = ['--fg', '--dim', '--line'].map((name) => {
+      const inScheme = document.createElement('span');
+      inScheme.style.cssText = `display: none; color: var(${name})`;
+      this.box.append(inScheme);
+      const color = getComputedStyle(inScheme).color;
+      inScheme.remove();
+      return color;
+    });
     g.font = `12px ${style.fontFamily}`;
 
     const described = (id) => data.parameters.find((p) => p.id === id);

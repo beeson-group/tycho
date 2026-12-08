@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- `saves` of `<tycho-object-menu>` lists more than one entry under Save, e.g. the member and its family on the catalog tool, each sending its `id` with `tycho-object-save` (#343).
 - The tool strip `<tycho-tool-strip>` of the runtime is one column of tool buttons in the top left panel of the viewer, with the built-in tools Sketch, Select, Undo, Redo, Clear, Reset views, the zoom tool, Play, and Table (#343). The attribute `tools` of the viewer chooses the built-in tools, a page adds tools of its own with `addTool`, and every use sends the event `tycho-tool`. A switched-on tool is drawn in the color of interaction.
 - The zoom tool of the strip zooms a panel, a parameter panel included, to a box dragged over it with a mouse or a finger, and then gives the panel back to the tool used before (#343). Escape cancels it, and Reset views undoes it.
 - A page puts its status and its main action at the right end of the footer of the viewer, into the slots `status` and `action` (#343).
@@ -84,6 +85,11 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - The Solar system page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend at the bottom right with a hide/show button for the Sun and for each planet, which sets the toggle of the body without moving the camera (#343). The frame handle of each panel names the frame and its origin, e.g. "inertial, Sun" and "inertial, Jupiter".
 - The Single object page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend with a hide/show button per object drawn (#343). The main object is drawn in the foreground color and a second orbit in dashed grey, and the frame handle reads "rotating, barycenter".
+- The catalog tool opened by a tool with `pickFromCatalog` shows Use as <role> at the right end of the footer of the viewer, which sends the current member back to the tool (#343).
+- The tool strip of the catalog tool holds the zoom tool, Reset views, Play and Pause, and the Table toggle, the member is drawn in the foreground color, the legend is drawn at the bottom right of the panel, and the rotating panel is named `rotating, barycenter` (#343).
+- The catalog tool lists the members in the Table `<tycho-table>`, docked at the bottom of the viewer and shown by the Table toggle of the tool strip, with the columns of the initial state, C, T, the stability index, and the source, and a click on a row makes its member current. The members are chosen with `<tycho-member-strip>`. The table of the page, its sorting, and its checkboxes that drew more members are removed (#343).
+- The panel of the catalog tool has a legend of the member, the family, and the libration points, and each is hidden and shown by its hide/show button (#343).
+- The catalog tool shows C, T, the source, and μ in a `<tycho-readouts>` with fixed formats, without the Object and stability index readouts, and its Object menu in the title row saves the member and its family as `.tyo` files and sends the member to the tools and to the Object tool, in place of the Send button and the two CSV files (#343).
 - Play and Pause, Reset views, the pencil, and Select of the viewer are tools of the strip, and the footer and the panel headers no longer show them (#343). Undo, Redo, and Clear are disabled in place while there is nothing to undo, redo, or clear.
 - The Add panel button of the viewer is an icon at the right end of the header of the top right panel, and the top bar no longer has a row for it (#343).
 - The mark of the light and the plot of a parameter panel keep to the right of the tool strip in the panel that holds it, so that the strip covers neither (#343).

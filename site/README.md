@@ -73,7 +73,7 @@ The arc is measured with each step capped at one interval, and both ends of a br
 ### The module of the catalog
 
 In `catalog.js` are the members of every family branch and their orbits in the circular restricted three-body problem (CR3BP).
-The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too.
+The choice of a family and a member, the units, and the distance of a sketch from the members are in it too.
 The DOM is not used in it, and nothing is imported.
 It propagates orbits with `tycho.propagate` and computes the Jacobi constant with `tycho.jacobi`, from the runtime that is loaded before it.
 The rest of the tool is `page.js`, `page.css`, and [the module of the parameter panel](#the-module-of-the-parameter-panel).
@@ -99,10 +99,10 @@ Every export is documented in a comment above its definition.
 | Export | Use |
 | --- | --- |
 | `Catalog` | The catalog over a release of the catalog of TyCHO, made with `await Catalog.open(root)`, with `systems`, `families`, `system(id)`, `branches(system, family)`, `find(wish)`, and `branch(key)`. The drawn members of a branch, and of the branches born at its bifurcations, are fetched with `await load(key)` before the first use of the branch, and `address(key, i)` gives the address of a member in the release. Each entry of `families` has the flag `planar`, which is true when every member of the family stays in the xy plane. |
-| `Branch` | The drawn members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and `pieces` and `bifurcations` are those of the manifest with their rows moved onto the drawn members by `onDrawn`. Its methods are `member(i)`, `value(parameter, i)`, `extent(parameter)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
+| `Branch` | The drawn members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and `pieces` and `bifurcations` are those of the manifest with their rows moved onto the drawn members by `onDrawn`. Its methods are `member(i)`, `value(parameter, i)`, `extent(parameter)`, `filter(ranges)`, `orbit(i, options)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
 | `Slot` | The choice of one branch and of one of its members. The menus of a page are filled from `choices()`, in which only what the catalog has is offered. With `choose(wish)` the slot is moved to the branch nearest to `wish`. The members are filtered with `filter(ranges)`, one of them is made the current member with `pick(i)`, and they are previewed with `spread(count)`. |
 | `units` | The factors and the names of the units of a system, which are the nondimensional DU, DU/TU, and TU, or km, km/s, and days. |
-| `statesCsv`, `spread`, `branchName` | The CSV text of a propagated orbit, indices spread evenly over a family, and the name of a branch. |
+| `spread`, `branchName` | Indices spread evenly over a family, and the name of a branch. |
 | `tile(orbit, span)` | One period of an orbit repeated over a longer time, in at most 8192 samples, as described under the sampling. |
 | `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves and their distance, in the xy plane or in space, as described under the sketch test. |
 | `PARAMETERS` | The parameters by which members are filtered. |
@@ -298,7 +298,7 @@ The icons of the Beeson group are not written into the Page.
 
 With `?preview` in the address, e.g. `periodic-orbit-catalog.html?preview`, the catalog tool is shown as the preview that a website shows in a 16:9 iframe.
 A script of `index.html` then sets `data-preview` on `<html>`.
-In the preview, the header of the site, the title, the settings, the filters, the playback bar, the table, the detailed information, and the line between the columns are hidden, and the viewer plays on load as a kiosk viewer that keeps its panel headers.
+In the preview, the header of the site, the title, the settings, the filters, the playback bar, the Table, the detailed information, and the line between the columns are hidden, and the viewer plays on load as a kiosk viewer that keeps its panel headers.
 Below 1000 px, the four menus are shown in one row without their labels, above the viewer.
 
 With a branch in the query, e.g. `?preview=saturn-titan/resonant/41`, the catalog tool is shown as the tile of the landing page instead.
@@ -554,8 +554,8 @@ The header is drawn in the dark scheme on every page.
 A tool that is not DyLAN-licensed is shown only when `<folder>/index.html` was built, so that a dead link is never deployed.
 A DyLAN-licensed tool is always shown.
 While its folder is missing, its entry and its tile are locked and lead to `access/?for=<folder>`, [the DyLAN access verification page](#the-dylan-access-verification-page).
-Each entry of a tool that takes an Object carries its full name in `data-send`, from which the Send menu of the catalog tool is built.
-An entry whose tool takes an Object in more than one role, such as the Optimizer, also carries the roles in `data-roles`, and the Send menu offers one item for each role, whose link carries the role as `?role=`.
+Each entry of a tool that takes an Object carries its full name in `data-send`, from which the entries under Send to of the Object menu of the catalog tool are built.
+An entry whose tool takes an Object in more than one role, such as the Optimizer, also carries the roles in `data-roles`, and the Object menu offers one entry for each role, whose link carries the role as `?role=`.
 The folders of DyLAN-licensed tools are kept outside this repository, and are copied into the output with `--tools <folder>`, where each subfolder named in `TOOLS` is one tool.
 
 ```sh
@@ -602,13 +602,24 @@ A missing `?for=`, or one that is not the folder of a DyLAN-licensed tool, leads
 Without an answer after 4 s, the page shows the button Open with Tailscale ON, which opens the same address without a new check.
 The three texts of the status line and the button have reserved places, hence the other parts of the page stay in place between the three states.
 
-## Send
+## The Object menu of the catalog tool
 
-The Send button of the catalog tool opens a menu with one item for each tool of the header that takes an Object, i.e. Propagator and Corrector, and each item opens the current member in that tool in a new tab.
-The address of an item is the one of the entry of the header, i.e. the tool itself in a build with `--tools`, and otherwise `access/?for=<folder>` with a lock.
-The member is appended as `#tyo=`, written with `encodeLink` of the runtime.
-The two tools take planar orbits only, hence the items are disabled for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
+The Object menu of the catalog tool is the `<tycho-object-menu>` of the runtime, in the title row, and it acts on the current member.
+Under Save, Member .tyo writes the member as a `.tyo` file, and Family .tyo writes the object of kind `family` of its branch, i.e. the file `object/<identifier>.tyo` of the release, which `tycho.get` reads.
+The catalog saved as HTML holds the family objects of its branches, hence Family .tyo works offline too.
+Under Send to, the menu has one entry for each tool of the header that takes an Object, and one for the Object tool, and each entry opens the current member in that tool in a new tab.
+The address of an entry is the one of the entry of the header, i.e. the tool itself in a build with `--tools`, and otherwise `access/?for=<folder>`.
+The member is appended as `#tyo=`, written with `encodeLink` of the runtime, and the Object tool is opened at `o/#<address>`.
+The tools of the header take planar orbits only, hence their entries are disabled in place for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
 In the catalog saved as HTML, the addresses lead to `https://tycho.observer/` through the `<base>` element of the Page.
+The menu ends with Copy image and Contribute.
+
+## The pick mode of the catalog tool
+
+A tool opens the catalog in its pick mode with `pickFromCatalog` of the runtime, at `catalog/?pick=<role>&tool=<folder>`.
+In the pick mode, the footer of the viewer ends with the button Use as <role>, in the slot `action`, which sends the current member with `returnPick` of the runtime.
+The member goes to the window that opened the catalog, and the catalog is closed, when that window is of the same origin.
+Otherwise, the catalog is left for `../<folder>/?role=<role>#tyo=...`.
 
 ## The viewer of the landing page
 

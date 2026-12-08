@@ -231,6 +231,30 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     expect(saved).toEqual({ type: 'tycho-object-save', filename: `${saved.id}.tyo`, same: true, id: saved.id });
   });
 
+  it('lists one entry under Save for each of saves, in place of .tyo file, each sending its id, and keeps every part in place', async () => {
+    await open();
+    await click(await center(`q('button.open')`));
+    const entries = `qa('.menu > *').map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, Math.round(r.top), Math.round(r.height)].join(' '); })`;
+    await chrome.evaluate(`m.saves = [{ id: 'member', label: 'Member .tyo' }, { id: 'family', label: 'Family .tyo', disabled: true }]`);
+    await frames();
+    const before = [await places(), await chrome.evaluate<string[]>(entries)];
+    const listed = await chrome.evaluate<[string, string | null, boolean][]>(
+      `qa('.menu button').slice(0, 2).map((b) => [b.textContent, b.getAttribute('aria-label'), b.disabled])`,
+    );
+    expect(listed).toEqual([
+      ['Member .tyo', 'Save Member .tyo', false],
+      ['Family .tyo', 'Save Family .tyo', true],
+    ]);
+    await chrome.evaluate(`m.saves = [{ id: 'member', label: 'Member .tyo' }, { id: 'family', label: 'Family .tyo' }]`);
+    await frames();
+    expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
+    await chrome.evaluate(`addEventListener('tycho-object-save', (e) => e.preventDefault(), { once: true })`);
+    await click(await center(item('Family .tyo')));
+    const saved = await chrome.evaluate<[string, string]>(`[events.at(-1).type, events.at(-1).detail.id]`);
+    expect(saved).toEqual(['tycho-object-save', 'family']);
+    await chrome.evaluate(`m.saves = []`);
+  });
+
   it('reads a loaded .tyo file with read, and sends an error for a file that is not one', async () => {
     await open();
     const good = JSON.stringify({ format: 'tycho-objects', version: '1.0', objects: [ORBIT] });

@@ -1,4 +1,4 @@
-import { Catalog, Slot, STATE, units, branchName, spread, statesCsv } from './catalog.js';
+import { Catalog, Slot, STATE, units, branchName, spread } from './catalog.js';
 import { ParameterPanel, scaleOf, BIFURCATION } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
@@ -31,14 +31,10 @@ const PARAMETER = {
 const TIP = {
   jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
   source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with pydylan past an end of JPL's family.",
-  members: 'The initial conditions of the selected members, or of every member in the table when none is selected.',
-  states: 'The states along one period of the orbit of the current member, the member on the slider.',
   drawn: 'The members of the branch that this page draws. A branch with many members is drawn with some of them, at equal steps of arc length.',
   jpl: "The members that this page draws from JPL's catalog.",
   added: "The members that this page draws from those computed with pydylan past the ends of JPL's family.",
-  object: 'The orbit in the Single object tool, with its identifier and its download.',
   pieces: 'A piece is a stretch of the family between two gaps.',
-  send: 'The member is opened in a new tab, in the tool that is chosen in the menu. The tools take planar orbits only, and Send is disabled for the members of families that leave the plane z = 0.',
 };
 const LINK_LIMIT = 1800;
 const ROUNDOFF = 1e-3;
@@ -118,11 +114,12 @@ const view = {
   count: 30,
   chart: { x: 'jacobi', y: 'x' },
   window: { x: [0, 1], y: [0, 1] },
-  sort: { key: 'member', down: false },
   tripling: false,
   bodies: true,
+  shown: { member: true, family: true, points: true },
   theme: themeNow(),
 };
+const LEGEND = { member: 'Member', family: 'Family', points: 'Libration points' };
 
 const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) || {
   system: catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id,
@@ -133,7 +130,7 @@ const first = (tiled && catalog.records.get(document.documentElement.dataset.pre
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
 
-const drawn = { selected: new Set(), faint: new Map(), bold: null, extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
+const drawn = { faint: new Map(), bold: null, extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
 
 const system = () => catalog.system(slot.record.system);
 const unit = () => units(system(), view.dimensional);
@@ -205,7 +202,6 @@ function familyArrays(length) {
   drawn.positions = members.length > 0 ? spread(members.length, view.count) : Int32Array.of(0);
   const indices = members.length > 0 ? Array.from(drawn.positions, (p) => members[p]) : [slot.member];
   const arrays = { ...packSet('family', indices.map(faintOrbit), length), 'family/value': Float64Array.from(indices, coloring().value), ...offsetArrays() };
-  if (drawn.selected.size > 0) Object.assign(arrays, packSet('selected', [...drawn.selected].map(faintOrbit), length));
   return arrays;
 }
 
@@ -231,7 +227,7 @@ function camerasAbove(arrays, length) {
   const { mass_ratio: mu, L } = system();
   const xy = [(1 - mu) * length, 0];
   if (slot.record.libr !== null) xy.push(L[slot.record.libr - 1][0] * length, L[slot.record.libr - 1][1] * length);
-  for (const name of ['family', 'selected', 'orbit']) {
+  for (const name of ['family', 'orbit']) {
     const p = arrays[`${name}/positions`]?.data ?? [];
     for (let k = 0; k < p.length; k += 3) xy.push(p[k], p[k + 1]);
   }
@@ -276,12 +272,13 @@ function sceneOf(arrays) {
   const familyColor = { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
-    ...(drawn.selected.size > 0 ? { selected: set('selected', drawn.selected.size) } : {}),
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
   };
+  const visible = (part) => ({ visible: { input: `show-${part}` } });
   const layers = (inertial) => [
     {
       kind: 'trajectories',
+      ...visible('family'),
       sets: { set: 'family' },
       members: 'all',
       color: familyColor,
@@ -289,19 +286,28 @@ function sceneOf(arrays) {
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
-    ...(drawn.selected.size > 0 ? [{ kind: 'trajectories', sets: { set: 'selected' }, members: 'all', color: palette.ink, opacity: 0.85, width: 1.5 }] : []),
     {
       kind: 'trajectories',
+      ...visible('member'),
       sets: { set: 'orbit' },
       members: { index: 0 },
-      color: familyColor,
+      color: palette.ink,
       width: 2.5,
       head: { size: 7, edge: palette.ink, edge_width: 1 },
     },
-    { kind: 'trajectories', sets: { set: 'orbit' }, members: { index: 0 }, reveal: 'trail', trail: { fraction: 0.06 }, color: palette.ink, width: 2 },
+    {
+      kind: 'trajectories',
+      ...visible('member'),
+      sets: { set: 'orbit' },
+      members: { index: 0 },
+      reveal: 'trail',
+      trail: { fraction: 0.06 },
+      color: palette.ink,
+      width: 2,
+    },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8, true_size: view.bodies },
     { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6, true_size: view.bodies },
-    ...L.map((_, k) => ({ kind: 'body', body: `L${k + 1}`, size: 4 })),
+    ...L.map((_, k) => ({ kind: 'body', ...visible('points'), body: `L${k + 1}`, size: 4 })),
     { kind: 'axes' },
     { kind: 'grid' },
   ];
@@ -315,7 +321,7 @@ function sceneOf(arrays) {
     version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
     requires: above ? ['layers.read_from', 'bodies.radius', 'camera.keyframes_3d'] : ['layers.read_from', 'bodies.radius'],
     frames: {
-      rotating: frame('rotating'),
+      rotating: frame('rotating, barycenter'),
       inertial: frame('inertial', { parent: 'rotating', rotation: { axis: 'z', angle: { channel: 'time' } } }),
       'inertial-primary': frame(`inertial, ${primary}`, { parent: 'inertial', origin: { body: 'primary' } }),
       'inertial-secondary': frame(`inertial, ${secondary}`, { parent: 'inertial', origin: { body: 'secondary' } }),
@@ -344,10 +350,26 @@ function sceneOf(arrays) {
     inputs: {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
+      ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] }])),
     },
+    overlays: tiled
+      ? []
+      : [
+          {
+            kind: 'legend',
+            at: [1, 1],
+            align: 'end',
+            baseline: 'bottom',
+            entries: [
+              { label: LEGEND.member, line: { color: palette.ink, width: 2.5 }, toggle: 'show-member' },
+              { label: LEGEND.family, colors: COLORMAP.slice(1, -1), toggle: 'show-family' },
+              { label: LEGEND.points, marker: { shape: 'disc', color: palette.dim }, toggle: 'show-points' },
+            ],
+          },
+        ],
     clock: CLOCK,
     panels: {
-      rotating: panel('rotating', 'rotating', false),
+      rotating: panel('rotating, barycenter', 'rotating', false),
       'inertial-primary': panel(`inertial, ${primary}`, 'inertial-primary', true),
       'inertial-secondary': panel(`inertial, ${secondary}`, 'inertial-secondary', true),
     },
@@ -403,7 +425,7 @@ function rest() {
 
 async function idle() {
   await loading;
-  for (let waited = null; waited !== sent; ) {
+  for (let waited = null; waited !== sent;) {
     waited = sent;
     await waited;
   }
@@ -509,6 +531,7 @@ function buildMenus() {
 function buildSettings() {
   const color = select('color', 'Color by', (id) => {
     view.colorBy = id;
+    syncTable(true);
     mark(SCENE);
   });
   fill(
@@ -587,53 +610,65 @@ function buildSettings() {
     tycho.icon('settings'),
   );
   popup(toggle, panel);
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), buildSend(), toggle, panel);
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), buildMenu(), toggle, panel);
 }
 
-function buildSend() {
+function download(blob, name) {
+  const link = el('a', { href: URL.createObjectURL(blob), download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function buildMenu() {
   ui.sends = [...document.querySelectorAll('header.site [data-send]')].flatMap((entry) =>
     (entry.dataset.roles?.split(' ') ?? [null]).map((role) => {
       const href = new URL(entry.querySelector('a').href);
       if (role !== null) href.searchParams.set('role', role);
-      return {
-        href: href.href,
-        item: el(
-          'a',
-          { role: 'menuitem', target: '_blank', rel: 'noopener' },
-          el('span', { text: role === null ? entry.dataset.send : `${entry.dataset.send}, ${role}` }),
-          entry.classList.contains('site-locked') ? tycho.icon('lock') : null,
-        ),
-      };
+      const label = role === null ? entry.dataset.send : `${entry.dataset.send}, ${role}`;
+      return { id: href.href, label, href: href.href, link: null };
     }),
   );
-  const items = ui.sends.map(({ item }) => item);
-  const menu = el('div', { id: 'send-menu', role: 'menu', 'aria-label': 'Send to', hidden: true }, items);
-  ui.sendButton = el(
-    'button',
-    { type: 'button', name: 'send', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'send-menu' },
-    tycho.icon('send'),
-    el('span', { text: 'Send' }),
-  );
-  const usable = () => items.filter((item) => item.hasAttribute('href'));
-  ui.openSend = popup(ui.sendButton, menu, () => {
-    menu.style.left = '0';
-    menu.style.right = '';
-    if (menu.getBoundingClientRect().right > document.documentElement.clientWidth) {
-      menu.style.left = 'auto';
-      menu.style.right = '0';
-    }
-    usable()[0]?.focus();
-  });
-  menu.addEventListener('click', (event) => event.target.closest('[href]') && ui.openSend(false));
-  menu.addEventListener('keydown', (event) => {
-    if (event.key === 'Tab') return ui.openSend(false);
-    const by = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    const shown = usable();
-    if (by === undefined || shown.length === 0) return;
+  const menu = document.createElement('tycho-object-menu');
+  menu.id = 'object-menu';
+  menu.offers = ['save', 'copy-image', 'contribute'];
+  menu.saves = [
+    { id: 'member', label: 'Member .tyo' },
+    { id: 'family', label: 'Family .tyo' },
+  ];
+  menu.addEventListener('tycho-object-save', (event) => {
+    if (event.detail.id !== 'family') return;
     event.preventDefault();
-    shown[(shown.indexOf(document.activeElement) + by + shown.length) % shown.length].focus();
+    tycho.get(slot.record.key, { catalog: catalog.release.catalog, release: catalog.release.name }).then(
+      (family) => download(tycho.write([family]), `${tycho.identifier(family)}.tyo`),
+      (error) => say(`The family could not be saved: ${error.message}.`),
+    );
   });
-  return el('div', { class: 'send' }, el('div', { class: 'anchor' }, ui.sendButton, menu), info(TIP.send, 'sending'));
+  menu.addEventListener('tycho-object-send', (event) => {
+    const link = event.detail.id === 'object' ? ui.objectLink : ui.sends.find((s) => s.id === event.detail.id)?.link;
+    if (link) window.open(link, '_blank', 'noopener');
+  });
+  menu.addEventListener('tycho-object-copy-image', async () => {
+    try {
+      await viewer.copyImage({ trim: true });
+      say('The image is copied.');
+    } catch (error) {
+      say(error?.rule === 'clipboard' ? `${error.message.replace(/^\[clipboard\] /, '')}.` : 'The image could not be copied.');
+    }
+  });
+  menu.addEventListener('tycho-object-contribute', async (event) => {
+    const tab = window.open('about:blank', '_blank');
+    try {
+      const made = await tycho.contribute([event.detail.object], viewer);
+      for (const file of made.files) download(file, file.name);
+      if (tab) tab.location.href = made.link;
+      else window.open(made.link, '_blank');
+    } catch (error) {
+      tab?.close();
+      say(`The contribution could not be prepared: ${error.message}.`);
+    }
+  });
+  ui.menu = menu;
+  return menu;
 }
 
 let sends = 0;
@@ -642,20 +677,20 @@ let sent = Promise.resolve();
 function syncSend() {
   const ticket = ++sends;
   const planar = catalog.families.find((f) => f.id === slot.record.family).planar;
-  for (const { item } of ui.sends) item.removeAttribute('href');
-  const fragment = planar && ui.sends.length > 0 ? tycho.encodeLink([catalog.object(slot.record.key, slot.member)]) : Promise.resolve(null);
+  const object = catalog.object(slot.record.key, slot.member);
+  ui.objectLink = `../o/#${catalog.address(slot.record.key, slot.member)}`;
+  ui.menu.object = object;
+  for (const s of ui.sends) s.link = null;
+  const targets = () => [...ui.sends.map(({ id, label, link }) => ({ id, label, disabled: link === null })), { id: 'object', label: 'Object tool' }];
+  ui.menu.targets = targets();
+  const fragment = planar && ui.sends.length > 0 ? tycho.encodeLink([object]) : Promise.resolve(null);
   sent = fragment.then((encoded) => {
     if (ticket !== sends) return;
-    for (const { href, item } of ui.sends) {
-      const link = href + (encoded ?? '');
-      if (encoded !== null && link.length <= LINK_LIMIT) {
-        item.href = link;
-        item.removeAttribute('aria-disabled');
-      } else item.setAttribute('aria-disabled', 'true');
+    for (const s of ui.sends) {
+      const link = s.href + (encoded ?? '');
+      s.link = encoded !== null && link.length <= LINK_LIMIT ? link : null;
     }
-    const none = ui.sends.every(({ item }) => item.hasAttribute('aria-disabled'));
-    if (none) ui.openSend(false);
-    ui.sendButton.disabled = none;
+    ui.menu.targets = targets();
   });
 }
 
@@ -746,7 +781,10 @@ function buildDivider() {
     divider.setPointerCapture(event.pointerId);
     divider.focus();
   });
-  divider.addEventListener('pointermove', (event) => divider.hasPointerCapture(event.pointerId) && place(first().getBoundingClientRect().right - event.clientX));
+  divider.addEventListener(
+    'pointermove',
+    (event) => divider.hasPointerCapture(event.pointerId) && place(first().getBoundingClientRect().right - event.clientX),
+  );
   divider.addEventListener('keydown', (event) => {
     const step = { ArrowLeft: 16, ArrowRight: -16 }[event.key];
     if (!step) return;
@@ -757,30 +795,34 @@ function buildDivider() {
 }
 
 function buildClock() {
-  ui.play = el('button', {
-    type: 'button',
-    name: 'play',
-    onclick: () => {
-      if (viewer.playing) viewer.pause();
-      else viewer.play();
-      syncPlay();
-    },
-  });
   ui.scrub = Object.assign(el('tycho-slider', { name: 'scrub', compact: '' }), { label: 'Time', min: 0, max: CLOCK.frame_count - 1, step: 1 });
   ui.scrub.addEventListener('input', () => viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds));
   ui.time = el('span', { class: 'time' });
-  ui.clock = el('div', { id: 'clock' }, ui.play, ui.scrub, ui.time);
-  syncPlay();
+  const request = tycho.pickRequest();
+  ui.use =
+    request === null
+      ? null
+      : el('button', {
+          type: 'button',
+          name: 'use',
+          class: 'main',
+          slot: 'action',
+          text: `Use as ${request.role}`,
+          onclick: () => tycho.returnPick(catalog.object(slot.record.key, slot.member), request).catch((error) => say(error.message)),
+        });
+  ui.clock = el('div', { id: 'clock' }, ui.scrub, ui.time);
+  if (ui.use) viewer.append(ui.use);
   return ui.clock;
 }
 
 function syncPlay() {
-  const word = viewer?.playing ? 'Pause' : 'Play';
+  const strip = viewer?.toolStrip;
+  if (strip) {
+    if (strip.button('clock') === null) strip.addTool({ id: 'clock', icon: 'play', label: 'Play', kind: 'toggle', group: 'clock' });
+    strip.setPressed('clock', viewer.playing);
+    strip.setIcon('clock', viewer.playing ? 'pause' : 'play', viewer.playing ? 'Pause' : 'Play');
+  }
   if (viewer?.playing) follow();
-  if (ui.play.title === word) return;
-  ui.play.title = word;
-  ui.play.setAttribute('aria-label', word);
-  ui.play.replaceChildren(tycho.icon(viewer?.playing ? 'pause' : 'play'));
 }
 
 function follow() {
@@ -805,41 +847,33 @@ function syncClock() {
 }
 
 function placeClock() {
-  const group = viewer.shadowRoot?.querySelector('.cap.view');
-  const room = group?.getClientRects().length ? viewer.getBoundingClientRect().right - group.getBoundingClientRect().left + 12 : null;
-  ui.clock.style.right = room === null ? '' : `${Math.round(room)}px`;
+  const box = viewer.getBoundingClientRect();
+  const middle = box.left + box.width / 2;
+  const top = ui.clock.getBoundingClientRect().top;
+  const parts = [...(viewer.shadowRoot?.querySelector('footer')?.children ?? []), ui.use]
+    .filter((e) => e && e.getClientRects().length > 0)
+    .map((e) => e.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.bottom > top);
+  const before = parts.filter((r) => r.right < middle).map((r) => r.right - box.left + 10);
+  const after = parts.filter((r) => r.left >= middle).map((r) => box.right - r.left + 12);
+  ui.clock.style.left = before.length > 0 ? `${Math.round(Math.max(...before))}px` : '';
+  ui.clock.style.right = after.length > 0 ? `${Math.round(Math.max(...after))}px` : '';
 }
 
 function buildMember() {
-  const step = (by) => () => picked(slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
-  ui.member = Object.assign(el('tycho-slider', { name: 'member', compact: '' }), { label: 'Member of the family', step: 1 });
-  ui.member.addEventListener('input', () => picked(slot.members[ui.member.value]));
-  ui.values = {};
-  const pairs = [
-    ['jacobi', PARAMETER.jacobi.name, TIP.jacobi],
-    ['period', PARAMETER.period.name],
-    ['stability', PARAMETER.stability.long],
-    ['source', 'source', TIP.source],
-    ['mu', 'μ'],
-    ['object', 'object', TIP.object],
-  ].map(([id, term, tip]) => {
-    const made = pair(term, tip);
-    made.node.dataset.value = id;
-    ui.values[id] = made.value;
-    return made.node;
-  });
-  return el(
-    'section',
-    { id: 'member', 'aria-label': 'Member' },
-    el(
-      'div',
-      { class: 'slider' },
-      el('button', { type: 'button', name: 'previous', 'aria-label': 'Previous member', text: '‹', onclick: step(-1) }),
-      ui.member,
-      el('button', { type: 'button', name: 'next', 'aria-label': 'Next member', text: '›', onclick: step(1) }),
-    ),
-    el('dl', { class: 'values' }, pairs),
-  );
+  ui.member = el('tycho-member-strip', { name: 'member' });
+  ui.member.addEventListener('input', (event) => picked(slot.members[event.detail.index]));
+  ui.readouts = document.createElement('tycho-readouts');
+  return el('section', { id: 'member', 'aria-label': 'Member' }, ui.member, ui.readouts);
+}
+
+function readoutItems(u) {
+  return [
+    { key: 'jacobi', label: PARAMETER.jacobi.name, format: { decimals: 8, signed: true }, info: TIP.jacobi },
+    { key: 'period', label: PARAMETER.period.name, unit: u.timeUnit, format: { decimals: 7, integers: 3 } },
+    { key: 'source', label: 'source', chars: 5, info: TIP.source },
+    { key: 'mu', label: 'μ', format: { decimals: 10 } },
+  ];
 }
 
 let moving = 0;
@@ -864,7 +898,6 @@ async function moved(wish) {
   const before = slot.record;
   slot.choose(wish);
   if (slot.record !== before) {
-    drawn.selected.clear();
     drawn.faint.clear();
     drawn.bold = null;
     drawn.extents = {};
@@ -914,13 +947,14 @@ function stepped(parameter, side, by) {
 function filtered(ranges) {
   slot.filter(ranges);
   syncFilters();
-  for (const i of [...drawn.selected]) if (!slot.members.includes(i)) drawn.selected.delete(i);
   syncMember();
   syncTable(true);
   mark(SCENE);
 }
 
 function pickedOnBar(event) {
+  const part = event.detail.id.startsWith('show-') ? event.detail.id.slice(5) : null;
+  if (part !== null && part in view.shown) view.shown[part] = event.detail.value === true;
   if (event.detail.id !== 'member') return;
   const { value } = coloring();
   const distance = (i) => Math.abs(value(i) - event.detail.value);
@@ -998,17 +1032,15 @@ function syncMember() {
   const u = unit();
   const m = slot.branch.member(slot.member);
   const n = slot.members.length;
-  ui.member.max = Math.max(n - 1, 1);
+  ui.member.count = n;
   ui.member.value = slot.position;
   ui.member.disabled = n < 2;
   ui.count.textContent = `${n}/${slot.branch.count} in range`;
-  ui.values.source.textContent = m.source;
-  ui.values.jacobi.textContent = fixed(m.jacobi, 8);
-  ui.values.period.textContent = `${fixed(m.period * u.time, 7)} ${u.timeUnit}`;
-  ui.values.stability.textContent = fixed(m.stability, 6);
-  ui.values.mu.textContent = fixed(system().mass_ratio, 8);
-  const address = catalog.address(slot.record.key, slot.member);
-  ui.values.object.replaceChildren(el('a', { href: `../o/#${address}`, text: address.slice(0, 32) }));
+  if (ui.readouts.items[1]?.unit !== u.timeUnit) ui.readouts.items = readoutItems(u);
+  ui.readouts.set('jacobi', m.jacobi);
+  ui.readouts.set('period', m.period * u.time);
+  ui.readouts.set('source', m.source);
+  ui.readouts.set('mu', system().mass_ratio);
   syncSend();
 }
 
@@ -1050,7 +1082,6 @@ function drawChart() {
     extents: Object.fromEntries(Object.keys(PARAMETER).map((id) => [id, extentOf(id)])),
     shown: slot.members,
     pieces: branch.pieces,
-    selected: drawn.selected,
     ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),
     color: { parameter: view.colorBy, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
@@ -1058,166 +1089,57 @@ function drawChart() {
   });
 }
 
-const COLUMNS = [
-  { id: 'member', title: () => 'member', text: (m) => String(m.index + 1), width: 72 },
-  ...STATE.map((id, j) => ({
-    id,
-    title: (u) => titled(id, u),
-    text: (m, u) => fixed(m.state[j] * PARAMETER[id].factor(u), 9),
-    width: 140,
-  })),
-  ...['jacobi', 'period', 'stability'].map((p) => ({
-    id: p,
-    title: (u) => titled(p, u),
-    text: (m, u) => fixed(m[p] * (PARAMETER[p].factor?.(u) ?? 1), 8),
-    width: 120,
-  })),
-  { id: 'source', title: () => 'source', text: (m) => m.source, tip: TIP.source, width: 96 },
-];
-const CHECK_WIDTH = 56;
+function integersOf(id, u) {
+  const factor = PARAMETER[id].factor?.(u) ?? 1;
+  let most = 0;
+  for (const i of slot.members) most = Math.max(most, Math.abs(slot.branch.value(id, i) * factor));
+  return Math.max(1, String(Math.floor(most)).length);
+}
+
+function tableColumns(u) {
+  const numbers = (id, decimals) => ({ key: id, label: titled(id, u), format: { decimals, integers: integersOf(id, u), signed: true } });
+  return [
+    ...STATE.map((id) => numbers(id, 9)),
+    numbers('jacobi', 8),
+    numbers('period', 7),
+    { key: 'stability', label: titled('stability', u), format: { digits: 5 } },
+    { key: 'source', label: 'source', chars: 5 },
+  ];
+}
 
 function buildTable() {
-  ui.tableCount = el('span', { class: 'count', style: 'visibility: hidden' });
-  ui.head = el('tr');
-  ui.rows = el('tbody');
-  const widths = [CHECK_WIDTH, ...COLUMNS.map((c) => c.width)];
-  const table = el(
-    'table',
-    { style: `min-width: ${widths.reduce((sum, w) => sum + w, 0)}px` },
-    el(
-      'colgroup',
-      {},
-      widths.map((w) => el('col', { style: `width: ${w}px` })),
-    ),
-    el('thead', {}, ui.head),
-    ui.rows,
-  );
-  ui.scroller = el('div', { id: 'members', class: 'scroller', onscroll: () => renderRows() }, table);
-  new ResizeObserver(() => renderRows()).observe(ui.scroller);
-  const download = (name, text) => {
-    const link = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: name });
-    link.click();
-    URL.revokeObjectURL(link.href);
-  };
-  const stem = () => slot.record.key.replaceAll('/', '-');
-  const button = (name, text, onclick, tip) =>
-    el('span', { class: 'action' }, el('button', { type: 'button', name, onclick }, tycho.icon('download'), el('span', { text })), info(tip, text));
-  const title = el(
-    'h2',
-    {},
-    disclosure('table', 'Table', ui.scroller, (open) => {
-      ui.tableCount.style.visibility = open ? '' : 'hidden';
-      syncTable(false);
-    }),
-  );
-  return el(
-    'section',
-    { id: 'table', 'aria-label': 'Table' },
-    el(
-      'header',
-      {},
-      title,
-      ui.tableCount,
-      button(
-        'download-members',
-        'Initial conditions (CSV)',
-        () => {
-          const indices = drawn.selected.size > 0 ? [...drawn.selected].sort((a, b) => a - b) : slot.members;
-          download(`${stem()}-initial-conditions.csv`, slot.branch.csv(indices, unit()));
-        },
-        TIP.members,
-      ),
-      button(
-        'download-states',
-        'Current orbit (CSV)',
-        () => download(`${stem()}-member-${slot.member + 1}-states.csv`, statesCsv(slot.branch.orbit(slot.member), unit())),
-        TIP.states,
-      ),
-    ),
-    ui.scroller,
-  );
+  ui.table = el('tycho-table', { dock: 'bottom' });
+  ui.table.addEventListener('tycho-select', (event) => picked(Number(event.detail.id)));
+  return ui.table;
 }
 
-function syncTable(reorder) {
-  if (reorder || ui.order === undefined) {
+function syncTable(rebuild) {
+  if (rebuild) {
     const u = unit();
     const branch = slot.branch;
-    const { key, down } = view.sort;
-    const value = key === 'source' ? (i) => branch.source[i] : (i) => branch.value(key, i);
-    ui.order = Array.from(slot.members).sort((a, b) => (down ? -1 : 1) * (value(a) - value(b) || a - b));
-    ui.head.replaceChildren(
-      el('th', { scope: 'col', text: 'show' }),
-      ...COLUMNS.map(({ id, title, tip }) => {
-        const cell = el(
-          'th',
-          { scope: 'col', 'aria-sort': key === id ? (down ? 'descending' : 'ascending') : 'none' },
-          el('button', {
-            type: 'button',
-            text: title(u),
-            onclick: () => {
-              view.sort = { key: id, down: key === id && !down };
-              syncTable(true);
-            },
-          }),
-        );
-        if (tip) cell.append(info(tip, title(u)));
-        return cell;
-      }),
-    );
-  }
-  ui.tableCount.textContent = `${drawn.selected.size}/${ui.order.length} selected`;
-  renderRows();
-  const at = ui.order.indexOf(slot.member);
-  const height = rowHeight();
-  const [top, tall] = [ui.scroller.scrollTop, ui.scroller.clientHeight];
-  if (at < 0 || tall === 0 || (at * height >= top && (at + 3) * height <= top + tall)) return;
-  ui.scroller.scrollTop = Math.max(0, (at + 1.5) * height - tall / 2);
-  renderRows();
-}
-
-const rowHeight = () => parseFloat(getComputedStyle(ui.scroller).getPropertyValue('--row')) || 28;
-
-function renderRows() {
-  if (ui.scroller.hidden) return ui.rows.replaceChildren();
-  const order = ui.order ?? [];
-  const branch = slot.branch;
-  const u = unit();
-  const height = rowHeight();
-  const first = Math.max(0, Math.floor(ui.scroller.scrollTop / height) - 6);
-  const last = Math.min(order.length, first + Math.ceil((ui.scroller.clientHeight || 400) / height) + 12);
-  const spacer = (rows) => el('tr', { class: 'spacer', 'aria-hidden': 'true', style: `height: ${rows * height}px` });
-  const rows = [];
-  for (let k = first; k < last; k++) {
-    const i = order[k];
-    const m = branch.member(i);
-    const check = el('input', {
-      type: 'checkbox',
-      checked: drawn.selected.has(i),
-      'aria-label': `Show member ${i + 1} in the viewer`,
-      onchange: () => {
-        if (check.checked) drawn.selected.add(i);
-        else drawn.selected.delete(i);
-        syncTable(false);
-        mark(SCENE);
-      },
-    });
-    rows.push(
-      el(
-        'tr',
-        {
-          class: i === slot.member ? 'current' : '',
-          'aria-current': String(i === slot.member),
-          'data-member': String(i),
-          onclick: (event) => event.target !== check && picked(i),
+    const { value, range } = coloring();
+    const { truncate } = PALETTE[view.theme];
+    const span = range[1] - range[0] || 1;
+    const columns = tableColumns(u);
+    if (JSON.stringify(columns) !== JSON.stringify(ui.table.columns)) ui.table.columns = columns;
+    ui.table.caption = `${slot.members.length} members`;
+    ui.table.rows = Array.from(slot.members, (i) => {
+      const m = branch.member(i);
+      const t = Math.min(Math.max((value(i) - range[0]) / span, 0), 1);
+      return {
+        id: String(i),
+        color: tycho.colormapCss(COLORMAP, truncate[0] + t * (truncate[1] - truncate[0])),
+        values: {
+          ...Object.fromEntries(STATE.map((id, j) => [id, m.state[j] * PARAMETER[id].factor(u)])),
+          jacobi: m.jacobi,
+          period: m.period * u.time,
+          stability: m.stability,
+          source: m.source,
         },
-        el('td', {}, check),
-        COLUMNS.map(({ id, text }) =>
-          el('td', {}, id === 'member' ? el('button', { type: 'button', text: text(m, u), 'aria-label': `Select member ${i + 1}` }) : text(m, u)),
-        ),
-      ),
-    );
+      };
+    });
   }
-  ui.rows.replaceChildren(spacer(first), ...rows, spacer(order.length - last));
+  ui.table.selected = String(slot.member);
 }
 
 function readouts(rows) {
@@ -1241,7 +1163,9 @@ function readouts(rows) {
 function buildAbout() {
   const meta = catalog.meta;
   const added = [...catalog.records.values()].some((r) => r.added > 0);
-  const chosen = [...catalog.records.values()].some((r) => r.count < r.released) ? ' A branch with many members is drawn with some of them, at equal steps of arc length.' : '';
+  const chosen = [...catalog.records.values()].some((r) => r.count < r.released)
+    ? ' A branch with many members is drawn with some of them, at equal steps of arc length.'
+    : '';
   const thinning = `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.${chosen}`;
   ui.systemName = el('h2');
   ui.aboutSystem = readouts([['DU'], ['TU'], [''], [''], ...[1, 2, 3, 4, 5].map((k) => [`L${k} (x, y)`])]);
@@ -1334,13 +1258,31 @@ function applyTheme() {
   view.theme = themeNow();
   document.documentElement.dataset.theme = view.theme;
   viewer?.setAttribute('theme', view.theme);
+  syncTable(true);
   mark(SCENE);
 }
 
 function makeViewer() {
-  const kept = tiled ? { kiosk: '' } : preview ? { kiosk: 'panels' } : { noexport: '', ...(phone.matches ? { minimal: 'panels' } : {}) };
+  const kept = tiled
+    ? { kiosk: '' }
+    : preview
+      ? { kiosk: 'panels' }
+      : { noexport: '', tools: 'zoom reset play table', ...(phone.matches ? { minimal: 'panels' } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
+  made.addEventListener('tycho-tool', (event) => {
+    if (event.detail.id !== 'clock') return;
+    if (event.detail.pressed) made.play();
+    else made.pause();
+    syncPlay();
+  });
+  made.addEventListener('tycho-table', (event) => {
+    if (event.detail.shown)
+      requestAnimationFrame(() => {
+        ui.table.selected = null;
+        ui.table.selected = String(slot.member);
+      });
+  });
   const seek = made.seek.bind(made);
   made.seek = (t) => {
     seek(t);
@@ -1350,7 +1292,12 @@ function makeViewer() {
   viewer?.replaceWith(made);
   viewer = made;
   loaded = false;
-  if (ui.play) syncPlay();
+  syncPlay();
+  if (ui.use) made.append(ui.use);
+  if (ui.table && !tiled) {
+    made.setTable(ui.table);
+    made.showTable(false);
+  }
   placeView();
   return made;
 }
@@ -1359,6 +1306,7 @@ function placeView() {
   viewer.shadowRoot?.querySelector('footer')?.style.setProperty('justify-content', 'flex-end');
 }
 
+buildTable();
 ui.status = el('p', { id: 'status', role: 'status', hidden: true });
 document.body.append(
   el(
@@ -1369,7 +1317,6 @@ document.body.append(
     el('div', { id: 'look' }, buildMember(), buildChart()),
     buildDivider(),
   ),
-  buildTable(),
   buildAbout(),
   ui.status,
 );
@@ -1384,7 +1331,19 @@ phone.addEventListener('change', () => {
   mark(FIT);
 });
 
-globalThis.catalogPage = { catalog, slot, drawn, view, ui, idle, coloring, bodyColor };
+globalThis.catalogPage = {
+  catalog,
+  slot,
+  drawn,
+  view,
+  ui,
+  idle,
+  coloring,
+  bodyColor,
+  get sent() {
+    return sent;
+  },
+};
 
 if (tiled) {
   const ready = (async () => {

@@ -131,6 +131,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The DyLAN access page of the site keeps the query of its address when it opens a tool, hence an Object sent to the transfer optimizer as the arrival arrives as the arrival (#343).
 - The tool strip is as tall as its tools, and it no longer covers the legend at the bottom left of its panel (#343).
 - A built-in tool of the strip that a page disables with `setDisabled`, e.g. Undo, stays disabled until the page enables it (#343). The viewer enabled it again at the next change of the board.
 - A tool that a page adds to the strip is placed after the built-in tools also when it is added before the scene is loaded (#343). It was placed above the pencil.

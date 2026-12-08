@@ -559,6 +559,47 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       }, 60_000);
     }
 
+    it('keeps the room of the scrubber and the level of the clock bar in the pick mode, when the stage is narrowed to its least width with the divider or by the window', async () => {
+      const look = `
+        await settle();
+        const clock = document.querySelector('#clock');
+        const input = clock.querySelector('tycho-clock').shadowRoot.querySelector('input').getBoundingClientRect();
+        const footer = [...document.querySelector('tycho-viewer').shadowRoot.querySelector('footer').children]
+          .filter((e) => e.getClientRects().length > 0).map((e) => e.getBoundingClientRect());
+        const c = clock.getBoundingClientRect();
+        const middle = (r) => (r.top + r.bottom) / 2;
+        return {
+          stage: Math.round(document.querySelector('#stage').getBoundingClientRect().width),
+          scrubber: Math.round(input.width),
+          clear: footer.every((r) => r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom),
+          level: Math.max(...footer.map((r) => Math.abs(middle(r) - middle(c)))) <= 1,
+          place: [clock.style.left, clock.style.right],
+        };`;
+      type Look = { stage: number; scrubber: number; clear: boolean; level: boolean; place: string[] };
+      const url = `${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`;
+      const press = (key: string) =>
+        run(`for (let k = 0; k < 12; k++) document.querySelector('#divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`);
+      await at(url, { ...SIZES[0]!, width: 1001 });
+      await chrome.evaluate(READY);
+      const fresh = await run<Look>(look);
+      await at(url);
+      await chrome.evaluate(READY);
+      const wide = await run<Look>(look);
+      await press('ArrowLeft');
+      const narrowed = await run<Look>(look);
+      await press('ArrowRight');
+      const back = await run<Look>(look);
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1001, height: 800, deviceScaleFactor: 1, mobile: false });
+      const resized = await run<Look>(look);
+      expect(wide).toMatchObject({ stage: 1280 - 448, clear: true, level: true });
+      expect(narrowed).toMatchObject({ stage: 640, clear: true, level: true, place: wide.place });
+      expect(narrowed.scrubber).toBeGreaterThanOrEqual(96);
+      expect(back).toEqual(wide);
+      expect(resized).toEqual(fresh);
+      expect(fresh).toMatchObject({ stage: 640, clear: true, level: true, place: wide.place });
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
     for (const size of SIZES) {
       it(`shows the status in the status slot of the viewer, beside Use as at the right end of its footer, and keeps every part in place when it is said, on ${size.name}`, async () => {
         await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);

@@ -135,6 +135,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Fixed
 
 - A drag of the scrubber of the viewer shows the time of its frame (#363). After a pause between two frames, a drag back to the frame of the pause showed the time of the pause.
+- In the pick mode of the catalog tool, the stage is at least 640 px wide beside the second column, hence the scrubber of the clock bar keeps its room, and the clock bar covers no part of the footer (#364). At the least width of 480 px, the scrubber collapsed after a drag of the divider.
 - The member of the catalog tool, its legend sample, and the orbit of the landing page are drawn in the foreground of the site, which they missed in the dark scheme, and a test fails when the blue of interaction of the site differs from that of the runtime (#343).
 - The Table of the catalog tool starts with the column member, the number of the member that the member strip shows, padded with zeros (#343).
 - The landing page and the DyLAN access page of the site describe the propagator with "Pull an initial velocity", and the texts of the tools never say "launch" (#343).

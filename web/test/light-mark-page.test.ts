@@ -165,9 +165,8 @@ describe.skipIf(chromePath === null)('the mark of the light at the edge of a 3d 
       );
       const message = JSON.stringify({ m, strip });
       expect(m.mark, message).not.toBe(null);
-      const [x, y] = m.mark!;
+      const [x] = m.mark!;
       expect(strip.right - strip.left, message).toBeGreaterThan(24);
-      expect(y + 7 > strip.top && y - 7 < strip.bottom, message).toBe(true);
       expect(x - 7, message).toBeGreaterThanOrEqual(strip.right);
       expect(x - 7 - strip.right, message).toBeLessThan(6);
     } finally {

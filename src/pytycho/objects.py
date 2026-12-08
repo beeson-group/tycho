@@ -26,18 +26,42 @@ from .container import DTYPES, Container, ContainerError, stored_array
 FORMAT = "tycho-objects"
 VERSION = "1.0"
 MODEL = "cr3bp/1"
-FROZEN_KINDS = ("system", "periodic-orbit", "family")
+FROZEN_KINDS = ("system", "periodic-orbit", "family", "trajectory", "transfer")
 LINK = "#tyo="
 LINK_TEXT_LIMIT = 16 * 2**20
 """The largest length in bytes of the inflated text of a link, 16 MiB, above which :func:`decode_link` refuses the link."""
 
 _OBJECT_KEYS = ("kind", "recipe", "parameters", "source", "system", "samples")
 _BODIES = ("primary", "secondary")
-_RECIPE_KEYS = {
-    "system": {"model", "mass_ratio"},
-    "periodic-orbit": {"model", "mass_ratio", "state", "period"},
-    "family": {"model", "mass_ratio", "state", "period"},
+_MASS_RATIO = (lambda x: 0 < x <= 0.5, "(0, 0.5]")
+_UNIT = (lambda x: 0 <= x <= 1, "[0, 1]")
+_POSITIVE = (lambda x: x > 0, "(0, inf)")
+_MODELS = {
+    "cr3bp/1": ({"mass_ratio": _MASS_RATIO}, False),
+    "cr3bp/2": ({"mass_ratio": _MASS_RATIO, "secondary_parameter": _UNIT}, False),
+    "s2bp/1": ({"mass_ratio": _MASS_RATIO}, False),
+    "er3bp/1": ({"mass_ratio": _MASS_RATIO, "eccentricity": (lambda x: 0 <= x < 1, "[0, 1)")}, True),
+    "bcr4bp/1": (
+        {
+            "mass_ratio": _MASS_RATIO,
+            "sun_parameter": _UNIT,
+            "sun_mass": _POSITIVE,
+            "sun_distance": _POSITIVE,
+            "initial_sun_angle": (lambda _: True, "(-inf, inf)"),
+        },
+        True,
+    ),
+    "hr4bp/1": ({"mass_ratio": _MASS_RATIO, "hill_parameter": (lambda x: x >= 0, "[0, inf)")}, True),
 }
+_KIND_KEYS = {
+    "system": set(),
+    "periodic-orbit": {"state", "period"},
+    "family": {"state", "period"},
+    "trajectory": {"state", "duration"},
+    "transfer": {"departure", "arrival", "burns", "time_of_flight"},
+}
+_TIMED_KINDS = ("periodic-orbit", "family", "trajectory")
+_BOUNDARY_KINDS = ("periodic-orbit",)
 _SYSTEM_KEYS = {
     "primary": "name",
     "secondary": "name",
@@ -175,33 +199,82 @@ def _naif_codes_of_the_bodies(recipe: Mapping[str, Any]) -> dict[str, int]:
     return {body: recipe[body] for body in given}
 
 
+def _is_state(v: Any) -> bool:
+    return isinstance(v, list) and len(v) == 6 and all(map(_is_number, v))
+
+
+def _check_boundary(end: Any, role: str, outer: Mapping[str, Any]) -> None:
+    if not isinstance(end, Mapping) or set(end) != {"kind", "recipe"} or not isinstance(end["recipe"], Mapping):
+        _fail("object-recipe", f"the {role} of a transfer is not an object with the keys kind and recipe")
+    if end["kind"] not in _BOUNDARY_KINDS:
+        _fail("object-recipe", f"the {role} of a transfer is of the kind {_shown(end['kind'])}, not one of {', '.join(_BOUNDARY_KINDS)}")
+    recipe = end["recipe"]
+    _check_recipe(end["kind"], recipe)
+    for key in ("model", *_MODELS[outer["model"]][0]):
+        if recipe[key] != outer[key]:
+            _fail("object-recipe", f"the {key} of the {role} of a transfer differs from the {key} of the transfer")
+
+
+def _check_burns(burns: Any, flight: Any) -> None:
+    if not isinstance(burns, list) or not burns:
+        _fail("object-recipe", "the burns of a transfer are not a nonempty list")
+    last = -math.inf
+    for burn in burns:
+        if not isinstance(burn, Mapping) or set(burn) != {"time", "dv"}:
+            _fail("object-recipe", "a burn of a transfer is not an object with the keys time and dv")
+        time, dv = burn["time"], burn["dv"]
+        if not _is_number(time) or not time > last:
+            _fail("object-recipe", f"the time {_shown(time)} of a burn is not a number after the time of the burn before")
+        if not isinstance(dv, list) or len(dv) != 3 or not all(map(_is_number, dv)):
+            _fail("object-recipe", "the dv of a burn is not a list of 3 numbers")
+        last = time
+    if not _is_number(flight) or not flight > 0:
+        _fail("object-recipe", f"the time of flight {_shown(flight)} is not a positive number")
+    if last - burns[0]["time"] > flight:
+        _fail("object-recipe", f"the burns of a transfer span {last - burns[0]['time']}, more than its time of flight {flight}")
+
+
 def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
-    keys = _RECIPE_KEYS[kind]
+    model = recipe.get("model")
+    if not isinstance(model, str) or model not in _MODELS:
+        _fail("object-recipe", f"the model {_shown(model)} is not one of {', '.join(_MODELS)}")
+    if kind == "system" and model != "cr3bp/1":
+        _fail("object-recipe", f"the model of a system is 'cr3bp/1', not {model!r}")
+    parameters, forced = _MODELS[model]
+    keys = {"model", *parameters, *_KIND_KEYS[kind], *(("epoch",) if forced and kind in _TIMED_KINDS else ())}
     named = set(recipe) - set(_BODIES) if kind == "system" else set(recipe)
     if named != keys:
-        _fail("object-recipe", f"the recipe of a {kind} has the keys {sorted(named)}, not {sorted(keys)}")
-    if recipe["model"] != MODEL:
-        _fail("object-recipe", f"the model {recipe['model']!r} is not {MODEL!r}")
-    mu = recipe["mass_ratio"]
-    if not _is_number(mu) or not 0 < mu <= 0.5:
-        _fail("object-recipe", f"the mass ratio {mu!r} is not a number in (0, 0.5]")
+        _fail("object-recipe", f"the recipe of a {kind} in {model} has the keys {sorted(named)}, not {sorted(keys)}")
+    for name, (inside, interval) in parameters.items():
+        v = recipe[name]
+        if not _is_number(v) or not inside(v):
+            _fail("object-recipe", f"the {name} {_shown(v)} is not a number in {interval}")
     if kind == "system":
         _naif_codes_of_the_bodies(recipe)
-    elif kind == "periodic-orbit":
-        state, period = recipe["state"], recipe["period"]
-        if not isinstance(state, list) or len(state) != 6 or not all(map(_is_number, state)):
+    elif kind in ("periodic-orbit", "trajectory"):
+        if not _is_state(recipe["state"]):
             _fail("object-recipe", "the state is not a list of 6 numbers")
-        if not _is_number(period) or not period > 0:
-            _fail("object-recipe", f"the period {period!r} is not a positive number")
+        if kind == "periodic-orbit" and (not _is_number(recipe["period"]) or not recipe["period"] > 0):
+            _fail("object-recipe", f"the period {_shown(recipe['period'])} is not a positive number")
+        if kind == "trajectory" and (not _is_number(recipe["duration"]) or recipe["duration"] == 0):
+            _fail("object-recipe", f"the duration {_shown(recipe['duration'])} is not a nonzero number")
+        if forced and not _is_number(recipe["epoch"]):
+            _fail("object-recipe", f"the epoch {_shown(recipe['epoch'])} is not a number")
     elif kind == "family":
-        state, period = recipe["state"], recipe["period"]
+        state = recipe["state"]
         _check_reference(state, "the state")
-        _check_reference(period, "the period")
         rows = state["shape"][0]
         if state["dtype"] != "float64" or state["shape"] != [rows, 6] or rows < 1:
             _fail("object-recipe", f"the state of a family is {state['dtype']} of shape {state['shape']}, not float64 of shape [n, 6]")
-        if period["dtype"] != "float64" or period["shape"] != [rows]:
-            _fail("object-recipe", f"the period of a family is {period['dtype']} of shape {period['shape']}, not float64 of shape [{rows}]")
+        for name in ("period", "epoch") if forced else ("period",):
+            ref = recipe[name]
+            _check_reference(ref, f"the {name}")
+            if ref["dtype"] != "float64" or ref["shape"] != [rows]:
+                _fail("object-recipe", f"the {name} of a family is {ref['dtype']} of shape {ref['shape']}, not float64 of shape [{rows}]")
+    elif kind == "transfer":
+        _check_boundary(recipe["departure"], "departure", recipe)
+        _check_boundary(recipe["arrival"], "arrival", recipe)
+        _check_burns(recipe["burns"], recipe["time_of_flight"])
 
 
 def _check_tree(v: Any, where: str, level: int) -> None:
@@ -272,8 +345,9 @@ def _check_blocks(obj: Mapping[str, Any]) -> None:
 def validate_object(obj: Any) -> None:
     """Raises :class:`ObjectError` when ``obj`` is not an object that a ``.tyo`` file may hold.
 
-    The kind must be one of the frozen kinds ``system``, ``periodic-orbit``, and ``family`` (rule `object-kind`), and the recipe
-    must be the frozen recipe of its kind for the model ``cr3bp/1`` (rule `object-recipe`).
+    The kind must be one of the frozen kinds ``system``, ``periodic-orbit``, ``family``, ``trajectory``, and ``transfer`` (rule
+    `object-kind`). The recipe must be the frozen recipe of its kind for one of the models ``cr3bp/1``, ``cr3bp/2``, ``s2bp/1``,
+    ``er3bp/1``, ``bcr4bp/1``, and ``hr4bp/1`` (rule `object-recipe`).
     """
     if not isinstance(obj, Mapping):
         _fail("object-envelope", f"the object {_shown(obj)} is not a JSON object")

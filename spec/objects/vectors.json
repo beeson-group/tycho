@@ -185,6 +185,267 @@
       "canonical": "{\"kind\":\"system\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\"}}",
       "sha256": "224cd267ed6ce97984ea52f609e3639a7cb3f29973fe6bdddaa7ec85e3cfaf2e",
       "identifier": "496d4szddkmqk17aabv0krv3k9yb7wms"
+    },
+    {
+      "name": "an Earth-Moon trajectory of the CR3BP",
+      "object": {
+        "kind": "trajectory",
+        "recipe": {
+          "model": "cr3bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "state": [
+            0.84,
+            0.0,
+            0.0,
+            -0.08,
+            0.2,
+            0.0
+          ],
+          "duration": 25.0
+        },
+        "source": {
+          "name": "TyCHO propagator",
+          "integrator": "RK54",
+          "tolerance": 1e-12
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"trajectory\",\"recipe\":{\"duration\":\"=4039000000000000\",\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"state\":[\"=3feae147ae147ae1\",\"=0000000000000000\",\"=0000000000000000\",\"=bfb47ae147ae147b\",\"=3fc999999999999a\",\"=0000000000000000\"]}}",
+      "sha256": "827c78d83993c67f44f41a4cf268322d273e609d4aa3ca0bbe95a00fbebd702d",
+      "identifier": "g9y7hp1sjf37yh7m396f4t1j5mkkwr4x"
+    },
+    {
+      "name": "an Earth-Moon trajectory of the BCR4BP from the epoch 0.5",
+      "object": {
+        "kind": "trajectory",
+        "recipe": {
+          "model": "bcr4bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "sun_parameter": 1.0,
+          "sun_mass": 328900.54999999906,
+          "sun_distance": 388.81114302335106,
+          "initial_sun_angle": 3.141592653589793,
+          "epoch": 0.5,
+          "state": [
+            0.84,
+            0.0,
+            0.0,
+            -0.08,
+            0.2,
+            0.0
+          ],
+          "duration": 25.0
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"trajectory\",\"recipe\":{\"duration\":\"=4039000000000000\",\"epoch\":\"=3fe0000000000000\",\"initial_sun_angle\":\"=400921fb54442d18\",\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"bcr4bp/1\",\"state\":[\"=3feae147ae147ae1\",\"=0000000000000000\",\"=0000000000000000\",\"=bfb47ae147ae147b\",\"=3fc999999999999a\",\"=0000000000000000\"],\"sun_distance\":\"=40784cfa711b5abe\",\"sun_mass\":\"=4114131233333323\",\"sun_parameter\":\"=3ff0000000000000\"}}",
+      "sha256": "30c1e5f0279353d987536071de3246f3c6ccd124001d383f19525588cdbfb1ea",
+      "identifier": "630ybw17jd9xk1tkc1rxwcj6yf3csm94"
+    },
+    {
+      "name": "a circular orbit of radius 0.5 of the S2BP about the Earth",
+      "object": {
+        "kind": "periodic-orbit",
+        "recipe": {
+          "model": "s2bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "state": [
+            0.5,
+            0.0,
+            0.0,
+            0.0,
+            1.405595542387906,
+            0.0
+          ],
+          "period": 2.2350616225295337
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"periodic-orbit\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"s2bp/1\",\"period\":\"=4001e167fcea78ec\",\"state\":[\"=3fe0000000000000\",\"=0000000000000000\",\"=0000000000000000\",\"=0000000000000000\",\"=3ff67d51c05f59dc\",\"=0000000000000000\"]}}",
+      "sha256": "1ec856f90f2a09d023353b91d8c57e55270c1c5ece660034a178bf967f59fa65",
+      "identifier": "3v45dy8f584x08sn7e8xhhbyamkgr72y"
+    },
+    {
+      "name": "a Hohmann transfer of the S2BP about the Earth from radius 0.5 to radius 0.8",
+      "object": {
+        "kind": "transfer",
+        "recipe": {
+          "model": "s2bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "departure": {
+            "kind": "periodic-orbit",
+            "recipe": {
+              "model": "s2bp/1",
+              "mass_ratio": 0.01215058560962404,
+              "state": [
+                0.5,
+                0.0,
+                0.0,
+                0.0,
+                1.405595542387906,
+                0.0
+              ],
+              "period": 2.2350616225295337
+            }
+          },
+          "arrival": {
+            "kind": "periodic-orbit",
+            "recipe": {
+              "model": "s2bp/1",
+              "mass_ratio": 0.01215058560962404,
+              "state": [
+                0.8,
+                0.0,
+                0.0,
+                0.0,
+                1.111220845731383,
+                0.0
+              ],
+              "period": 4.523446680335895
+            }
+          },
+          "burns": [
+            {
+              "time": 0.0,
+              "dv": [
+                0.0,
+                0.15377270396385168,
+                0.0
+              ]
+            },
+            {
+              "time": 1.6564355181337471,
+              "dv": [
+                0.0,
+                -0.13661569176153432,
+                0.0
+              ]
+            }
+          ],
+          "time_of_flight": 1.6564355181337471
+        },
+        "parameters": {
+          "total_dv": 0.290388395725386
+        },
+        "source": {
+          "name": "Hohmann"
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"transfer\",\"recipe\":{\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"s2bp/1\",\"period\":\"=401218026814f841\",\"state\":[\"=3fe999999999999a\",\"=0000000000000000\",\"=0000000000000000\",\"=0000000000000000\",\"=3ff1c78f8270cbc8\",\"=0000000000000000\"]}},\"burns\":[{\"dv\":[\"=0000000000000000\",\"=3fc3aed2ef4567e0\",\"=0000000000000000\"],\"time\":\"=0000000000000000\"},{\"dv\":[\"=0000000000000000\",\"=bfc17c9f7c1e3c04\",\"=0000000000000000\"],\"time\":\"=3ffa80c287a5137e\"}],\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"s2bp/1\",\"period\":\"=4001e167fcea78ec\",\"state\":[\"=3fe0000000000000\",\"=0000000000000000\",\"=0000000000000000\",\"=0000000000000000\",\"=3ff67d51c05f59dc\",\"=0000000000000000\"]}},\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"s2bp/1\",\"time_of_flight\":\"=3ffa80c287a5137e\"}}",
+      "sha256": "7fa14585b14773831fe3a124e93694040a866ce0a5c7cfade31bc81c0447bbd0",
+      "identifier": "fygmb1dh8xsr67z3m4jejdmm0g58cv70"
+    },
+    {
+      "name": "the halo state in the CR3BP at the secondary parameter 0.5",
+      "object": {
+        "kind": "periodic-orbit",
+        "recipe": {
+          "model": "cr3bp/2",
+          "mass_ratio": 0.01215058560962404,
+          "secondary_parameter": 0.5,
+          "state": [
+            -0.4145618480314011,
+            2.772689506889051e-23,
+            0.9075312043329506,
+            -1.1555581216266303e-12,
+            1.4076145460136695,
+            3.997993612440678e-13
+          ],
+          "period": 3.123314392276159
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"periodic-orbit\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/2\",\"period\":\"=4008fc8c418f9e24\",\"secondary_parameter\":\"=3fe0000000000000\",\"state\":[\"=bfda882e6addb549\",\"=3b40c28779699000\",\"=3fed0a7ee156b45c\",\"=bd74542bcee93d0c\",\"=3ff68596d4880aa4\",\"=3d5c22251fda58f4\"]}}",
+      "sha256": "13f7382fc4ff0215f09c450ea0ea8aa7f2e38535135f5c98907b6402851398d2",
+      "identifier": "2fvkgby4zw11bw4w8m7a1tmamzse719n"
+    },
+    {
+      "name": "an orbit of the Earth-Moon ER3BP at the epoch pi",
+      "object": {
+        "kind": "periodic-orbit",
+        "recipe": {
+          "model": "er3bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "eccentricity": 0.0549,
+          "epoch": 3.141592653589793,
+          "state": [
+            0.8202952172718165,
+            0.0,
+            0.0,
+            0.0,
+            0.5155746934298557,
+            0.0
+          ],
+          "period": 6.283185307179586
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"periodic-orbit\",\"recipe\":{\"eccentricity\":\"=3fac1bda5119ce07\",\"epoch\":\"=400921fb54442d18\",\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"er3bp/1\",\"period\":\"=401921fb54442d18\",\"state\":[\"=3fea3fdbc167ece2\",\"=0000000000000000\",\"=0000000000000000\",\"=0000000000000000\",\"=3fe07f967fdda588\",\"=0000000000000000\"]}}",
+      "sha256": "e23c3d72bd6bc512f0b3fa71d13057e6a2c16100bc11985825339721e22a44a9",
+      "identifier": "w8y3twnxdf2h5w5kz9rx2c2qwthc2r80"
+    },
+    {
+      "name": "the halo state in the HR4BP at the epoch 0",
+      "object": {
+        "kind": "periodic-orbit",
+        "recipe": {
+          "model": "hr4bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "hill_parameter": 0.0808,
+          "epoch": 0.0,
+          "state": [
+            -0.4145618480314011,
+            2.772689506889051e-23,
+            0.9075312043329506,
+            -1.1555581216266303e-12,
+            1.4076145460136695,
+            3.997993612440678e-13
+          ],
+          "period": 3.123314392276159
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"periodic-orbit\",\"recipe\":{\"epoch\":\"=0000000000000000\",\"hill_parameter\":\"=3fb4af4f0d844d01\",\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"hr4bp/1\",\"period\":\"=4008fc8c418f9e24\",\"state\":[\"=bfda882e6addb549\",\"=3b40c28779699000\",\"=3fed0a7ee156b45c\",\"=bd74542bcee93d0c\",\"=3ff68596d4880aa4\",\"=3d5c22251fda58f4\"]}}",
+      "sha256": "7fe368c9c6ccd96c2636bdb1982610f7d157ebb6932743bb3d10b79cdcc45acc",
+      "identifier": "fzhphje6skcpr9hpqprsg9ggyz8nftxp"
+    },
+    {
+      "name": "a family of three members of the ER3BP, each with its epoch",
+      "object": {
+        "kind": "family",
+        "recipe": {
+          "model": "er3bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "eccentricity": 0.0549,
+          "state": {
+            "sha256": "14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925",
+            "dtype": "float64",
+            "shape": [
+              3,
+              6
+            ]
+          },
+          "period": {
+            "sha256": "29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec",
+            "dtype": "float64",
+            "shape": [
+              3
+            ]
+          },
+          "epoch": {
+            "sha256": "29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec",
+            "dtype": "float64",
+            "shape": [
+              3
+            ]
+          }
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"family\",\"recipe\":{\"eccentricity\":\"=3fac1bda5119ce07\",\"epoch\":{\"dtype\":\"float64\",\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"shape\":[\"=4008000000000000\"]},\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"er3bp/1\",\"period\":{\"dtype\":\"float64\",\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"shape\":[\"=4008000000000000\"]},\"state\":{\"dtype\":\"float64\",\"sha256\":\"14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925\",\"shape\":[\"=4008000000000000\",\"=4018000000000000\"]}}}",
+      "sha256": "6c7424d64de922529b3be7fa1545b7d82f7620e98dd52cd4884edcef54be0a39",
+      "identifier": "dht29njdx4h556svwzx1ahdqv0qqc879"
     }
   ],
   "arrays": [
@@ -296,7 +557,7 @@
     },
     {
       "name": "a byte order mark",
-      "text": "﻿{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[]}",
+      "text": "\ufeff{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[]}",
       "rule": "object-json"
     },
     {
@@ -483,6 +744,101 @@
       "name": "a NAIF ID code of the block system of a system whose recipe lacks the codes",
       "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.1},\"system\":{\"primary_naif\":399}}]}",
       "rule": "object-envelope"
+    },
+    {
+      "name": "a trajectory of a forced model without its epoch",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"bcr4bp/1\",\"mass_ratio\":0.01215058560962404,\"sun_parameter\":1.0,\"sun_mass\":328900.54999999906,\"sun_distance\":388.81114302335106,\"initial_sun_angle\":3.141592653589793,\"state\":[0.84,0.0,0.0,-0.08,0.2,0.0],\"duration\":25.0}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a periodic orbit of the CR3BP with an epoch",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-0.4145618480314011,2.772689506889051e-23,0.9075312043329506,-1.1555581216266303e-12,1.4076145460136695,3.997993612440678e-13],\"period\":3.1,\"epoch\":0.0}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a system of another model than cr3bp/1",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a secondary parameter above 1",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"cr3bp/2\",\"mass_ratio\":0.01215058560962404,\"secondary_parameter\":1.5,\"state\":[-0.4145618480314011,2.772689506889051e-23,0.9075312043329506,-1.1555581216266303e-12,1.4076145460136695,3.997993612440678e-13],\"period\":3.1}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an eccentricity of 1",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"er3bp/1\",\"mass_ratio\":0.01215058560962404,\"eccentricity\":1,\"epoch\":0,\"state\":[-0.4145618480314011,2.772689506889051e-23,0.9075312043329506,-1.1555581216266303e-12,1.4076145460136695,3.997993612440678e-13],\"period\":3.1}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a Sun parameter above 1",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"bcr4bp/1\",\"mass_ratio\":0.01215058560962404,\"sun_parameter\":2,\"sun_mass\":328900.54999999906,\"sun_distance\":388.81114302335106,\"initial_sun_angle\":3.141592653589793,\"epoch\":0.5,\"state\":[0.84,0.0,0.0,-0.08,0.2,0.0],\"duration\":25.0}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a negative Hill parameter",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"hr4bp/1\",\"mass_ratio\":0.01215058560962404,\"hill_parameter\":-0.1,\"epoch\":0,\"state\":[-0.4145618480314011,2.772689506889051e-23,0.9075312043329506,-1.1555581216266303e-12,1.4076145460136695,3.997993612440678e-13],\"period\":3.1}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a trajectory of duration 0",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-0.4145618480314011,2.772689506889051e-23,0.9075312043329506,-1.1555581216266303e-12,1.4076145460136695,3.997993612440678e-13],\"duration\":0}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a transfer whose departure has another mass ratio",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.1,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":4.523446680335895}},\"burns\":[{\"time\":0.0,\"dv\":[0.0,0.15377270396385168,0.0]},{\"time\":1.6564355181337471,\"dv\":[0.0,-0.13661569176153432,0.0]}],\"time_of_flight\":1.6564355181337471}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a transfer whose departure has another model",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-0.4145618480314011,2.772689506889051e-23,0.9075312043329506,-1.1555581216266303e-12,1.4076145460136695,3.997993612440678e-13],\"period\":3.1}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":4.523446680335895}},\"burns\":[{\"time\":0.0,\"dv\":[0.0,0.15377270396385168,0.0]},{\"time\":1.6564355181337471,\"dv\":[0.0,-0.13661569176153432,0.0]}],\"time_of_flight\":1.6564355181337471}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a transfer whose departure is a trajectory",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-0.4145618480314011,2.772689506889051e-23,0.9075312043329506,-1.1555581216266303e-12,1.4076145460136695,3.997993612440678e-13],\"duration\":1}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":4.523446680335895}},\"burns\":[{\"time\":0.0,\"dv\":[0.0,0.15377270396385168,0.0]},{\"time\":1.6564355181337471,\"dv\":[0.0,-0.13661569176153432,0.0]}],\"time_of_flight\":1.6564355181337471}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a transfer whose arrival holds a block outside its recipe",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":4.523446680335895},\"source\":{\"name\":\"JPL\"}},\"burns\":[{\"time\":0.0,\"dv\":[0.0,0.15377270396385168,0.0]},{\"time\":1.6564355181337471,\"dv\":[0.0,-0.13661569176153432,0.0]}],\"time_of_flight\":1.6564355181337471}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a transfer whose arrival recipe is broken",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":-1}},\"burns\":[{\"time\":0.0,\"dv\":[0.0,0.15377270396385168,0.0]},{\"time\":1.6564355181337471,\"dv\":[0.0,-0.13661569176153432,0.0]}],\"time_of_flight\":1.6564355181337471}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a transfer without burns",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":4.523446680335895}},\"burns\":[],\"time_of_flight\":1.6564355181337471}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a transfer whose burns are out of order",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":4.523446680335895}},\"burns\":[{\"time\":1.6564355181337471,\"dv\":[0.0,-0.13661569176153432,0.0]},{\"time\":0.0,\"dv\":[0.0,0.15377270396385168,0.0]}],\"time_of_flight\":1.6564355181337471}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a transfer whose burns span more than its time of flight",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":4.523446680335895}},\"burns\":[{\"time\":0.0,\"dv\":[0.0,0.15377270396385168,0.0]},{\"time\":1.6564355181337471,\"dv\":[0.0,-0.13661569176153432,0.0]}],\"time_of_flight\":1.0}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a burn whose dv has 2 numbers",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":4.523446680335895}},\"burns\":[{\"time\":0,\"dv\":[0,1]}],\"time_of_flight\":1.6564355181337471}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a burn without a time",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":4.523446680335895}},\"burns\":[{\"dv\":[0,1,0]}],\"time_of_flight\":1.6564355181337471}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a family of the ER3BP whose epoch has another length",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"family\",\"recipe\":{\"model\":\"er3bp/1\",\"mass_ratio\":0.01215058560962404,\"eccentricity\":0.0549,\"state\":{\"sha256\":\"14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925\",\"dtype\":\"float64\",\"shape\":[3,6]},\"period\":{\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"dtype\":\"float64\",\"shape\":[3]},\"epoch\":{\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"dtype\":\"float64\",\"shape\":[2]}}}]}",
+      "rule": "object-recipe"
     }
   ],
   "links": [

@@ -134,7 +134,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
-- A drag of the scrubber of the viewer shows the time of its frame (#363). After a pause between two frames, a drag back to the frame of the pause showed the time of the pause.
+- A drag of the scrubber of the viewer shows the time of its frame (#363). After a pause between two frames, a drag back to the frame of the pause showed the time of the pause, and Home or a digit that seeks to this frame did not draw it again.
 - The clock bar of the catalog tool is drawn in a row of its own below the viewer while its scrubber does not have room in the footer, e.g. in the pick mode at a narrow stage (#364). The scrubber collapsed after a drag of the divider, and the clock bar was drawn over the status.
 - The member of the catalog tool, its legend sample, and the orbit of the landing page are drawn in the foreground of the site, which they missed in the dark scheme, and a test fails when the blue of interaction of the site differs from that of the runtime (#343).
 - The Table of the catalog tool starts with the column member, the number of the member that the member strip shows, padded with zeros (#343).

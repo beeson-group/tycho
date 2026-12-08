@@ -2499,6 +2499,7 @@ export class TychoViewerElement extends Base {
     this.heldProgress = null;
     this.stopAt = null;
     if (store.playing) this.anchor = { index: store.frame, time: performance.now() };
+    this.invalidate();
   }
 
   private onKey(ev: KeyboardEvent): void {

@@ -1088,6 +1088,19 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       v.seek(-1);
       expect(v.currentStep).toBe('a');
     });
+    it('draws the frame again when Home or a digit seeks to the frame in which the clock was paused between two frames', async () => {
+      const { v, L, steps } = await staged();
+      const key = (k: string) =>
+        v.onKey({ key: k, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {}, stopPropagation() {}, composedPath: () => [v] });
+      const drawnAfter = (t: number, k: string) => {
+        v.seek(t);
+        v.dirty = false;
+        key(k);
+        return [v.store.frame, v.time, v.dirty];
+      };
+      expect(drawnAfter((0.5 / steps) * L, 'Home')).toEqual([0, 0, true]);
+      expect(drawnAfter(((steps / 2 + 0.5) / steps) * L, '5')).toEqual([steps / 2, L / 2, true]);
+    });
     it('goes to a stage by id or index, and refuses one it does not have', async () => {
       const { v, L } = await staged();
       v.goto('c');

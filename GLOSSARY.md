@@ -352,6 +352,10 @@ A vector that the person at the page draws on a board by a drag, from an origin 
 
 Avoid "drag" and "arrow", which is a kind of layer.
 
+## Pulsating frame
+
+The frame of two bodies, a primary and a secondary, that move along trajectories. Its x axis points from the primary to the secondary, and its z axis along the angular momentum of their relative motion. Its unit of length is the distance between the two bodies, and its origin is their barycenter, mu of the way from the primary to the secondary. For two bodies on circular orbits, it is the rotating frame of the circular restricted three-body problem (CR3BP). Its frozen variant keeps the axes and the unit of one date, and has its origin at the primary. Pages call it the frame of the pair.
+
 ## Pulse
 
 One lighting of a network diagram, which starts at a time of the timeline and runs from the first column to the last.

@@ -9,15 +9,17 @@ export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triang
 
 /**
  * An entry of a legend, with its `id`, its `label`, e.g. "Catalog family, L1 Lyapunov", and one sample of what the panel draws. The `id` is sent back in
- * the event `tycho-legend-toggle`. The sample is a `line`, a `marker`, a set of `points` in the given colors, `colors` drawn as short lines side by side, or
- * a `colormap` bar of the range `[from, to]` of a colormap, which is `[0, 1]` by default. A color is any CSS color, and the foreground of the legend by
- * default. A `hidden` entry is shown with a crossed-out eye in place of its sample. An entry with `fixed` is not a hide/show button.
+ * the event `tycho-legend-toggle`. The sample is a `line`, a `marker`, a `marker` on a `line`, a set of `points` in the given colors, `colors` drawn as
+ * short lines side by side in the width and the opacity of `line`, or a `colormap` bar of the range `[from, to]` of a colormap, which is `[0, 1]` by
+ * default. A marker is `size` CSS pixels wide, 8 by default, and a filled shape is outlined in `edge` when it is given, `edgeWidth` CSS pixels wide. A color
+ * is any CSS color, and the foreground of the legend by default. A `hidden` entry is shown with a crossed-out eye in place of its sample. An entry with
+ * `fixed` is not a hide/show button.
  */
 export interface LegendEntry {
   id: string;
   label: string;
   line?: { color?: string; width?: number; dash?: readonly [number, number]; opacity?: number };
-  marker?: { shape?: LegendMarkerShape; color?: string };
+  marker?: { shape?: LegendMarkerShape; color?: string; size?: number; edge?: string; edgeWidth?: number; opacity?: number };
   points?: readonly string[];
   colors?: readonly string[];
   colormap?: { name: ColormapName | readonly string[]; range?: readonly [number, number] };
@@ -33,8 +35,10 @@ export interface LegendToggleDetail {
 }
 
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
-const W = 22;
+const HANDLE_PX = 22;
+const PAD_PX = 6;
 const H = 10;
+const MARKER_PX = 8;
 
 const CSS = `
 :host { display: block; width: max-content; max-width: 100%; font-size: 12px; line-height: 1; }
@@ -48,55 +52,67 @@ button:focus-visible { outline: 2px solid var(--interaction); outline-offset: -1
 .head svg { width: 14px; height: 14px; }
 .lg.closed .head svg { transform: rotate(180deg); }
 .lg.closed .rows { display: none; }
-.rows { display: grid; grid-auto-rows: 24px; }
-.row { display: flex; align-items: center; width: 100%; height: 24px; }
+.rows { display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows, 1), minmax(24px, auto)); column-gap: var(--column-gap, 0); }
+.row { display: flex; align-items: center; width: 100%; min-height: 24px; }
 @media (hover: hover) { button.row:hover, .head:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); } }
-.smp { display: grid; place-items: center; flex: none; width: 26px; height: 24px; }
-.smp canvas { display: block; width: ${W}px; height: ${H}px; }
+.smp { display: grid; place-items: center; flex: none; min-width: var(--handle, ${HANDLE_PX}px); min-height: 24px; margin-left: 2px; }
+.smp canvas { display: block; }
 .smp svg { width: 14px; height: 14px; }
 .probe { display: none; }
-.lb { padding: 0 6px 0 4px; white-space: nowrap; }
+.lb { padding: 0 6px 0 var(--pad, ${PAD_PX}px); white-space: nowrap; }
 .off .smp, .off .lb { color: var(--dim); }
 `;
 
 type Resolve = (color: string | undefined) => string;
 
-function drawSample(c: HTMLCanvasElement, e: LegendEntry, color: Resolve): void {
+function drawSample(c: HTMLCanvasElement, e: LegendEntry, color: Resolve, w: number): void {
+  const m = e.marker;
+  const edgeWidth = m === undefined ? 0 : (m.edgeWidth ?? (m.edge !== undefined ? 1 : 1.5));
+  const h = Math.max(H, Math.ceil((m?.size ?? 0) + edgeWidth + 2));
   const ratio = Math.min(Math.max(window.devicePixelRatio || 1, 2), 4);
-  c.width = W * ratio;
-  c.height = H * ratio;
+  c.width = Math.round(w * ratio);
+  c.height = h * ratio;
+  c.style.width = `${w}px`;
+  c.style.height = `${h}px`;
   const g = c.getContext('2d');
   if (g === null) return;
   g.setTransform(ratio, 0, 0, ratio, 0, 0);
-  g.clearRect(0, 0, W, H);
+  g.clearRect(0, 0, w, h);
+  const y = h / 2;
+  const line = e.line ?? {};
   if (e.colormap !== undefined) {
     const [from, to] = e.colormap.range ?? [0, 1];
-    const grad = g.createLinearGradient(1, 0, 21, 0);
+    const grad = g.createLinearGradient(1, 0, w - 1, 0);
     for (let k = 0; k <= 8; k++) grad.addColorStop(k / 8, colormapCss(e.colormap.name, from + ((to - from) * k) / 8));
     g.fillStyle = grad;
-    g.fillRect(1, 2, 20, 6);
+    g.fillRect(1, y - 3, w - 2, 6);
   } else if (e.points !== undefined && e.points.length > 0) {
     const points = e.points;
-    [4, 11, 18].forEach((x, k) => drawMarker(g, 'disc', x, 5, 4.4, color(points[k % points.length]), null, 0));
+    [4 / 22, 11 / 22, 18 / 22].forEach((x, k) => drawMarker(g, 'disc', x * w, y, 4.4, color(points[k % points.length]), null, 0));
   } else if (e.colors !== undefined && e.colors.length > 0) {
     const n = e.colors.length;
+    const width = Math.min(line.width ?? 2, 3);
+    g.globalAlpha = line.opacity ?? 1;
     e.colors.forEach((c, k) => {
       g.fillStyle = color(c);
-      g.fillRect(1 + (20 * k) / n, 4, 20 / n, 2);
+      g.fillRect(1 + ((w - 2) * k) / n, y - width / 2, (w - 2) / n, width);
     });
-  } else if (e.marker !== undefined) {
-    drawMarker(g, e.marker.shape ?? 'disc', 11, 5, 8, color(e.marker.color), null, 1.5);
-  } else {
-    const line = e.line ?? {};
+  } else if (e.line !== undefined || m === undefined) {
     g.globalAlpha = line.opacity ?? 1;
     g.strokeStyle = color(line.color);
     g.lineWidth = Math.min(line.width ?? 2, 3);
     g.setLineDash(line.dash === undefined ? [] : line.dash.map((d) => d * 0.75));
     g.beginPath();
-    g.moveTo(1, 5);
-    g.lineTo(21, 5);
+    g.moveTo(1, y);
+    g.lineTo(w - 1, y);
     g.stroke();
   }
+  if (m !== undefined && e.colormap === undefined && e.points === undefined) {
+    g.globalAlpha = m.opacity ?? 1;
+    g.setLineDash([]);
+    drawMarker(g, m.shape ?? 'disc', w / 2, y, m.size ?? MARKER_PX, color(m.color), m.edge === undefined ? null : color(m.edge), edgeWidth);
+  }
+  g.globalAlpha = 1;
 }
 
 /**
@@ -113,6 +129,14 @@ export class TychoLegendElement extends Base {
   panel = '';
   /** Whether the legend is drawn for an exported image or video, in which its hidden entries are left out. */
   picture = false;
+  /** The number of columns, which the entries fill from the top down, 1 by default. */
+  columns = 1;
+  /** The length of a sample in units of the font size, or null for the length of the runtime, 22 CSS pixels. */
+  handleLength: number | null = null;
+  /** The gap between a sample and its label in units of the font size, or null for the gap of the runtime, 6 CSS pixels. */
+  handlePad: number | null = null;
+  /** The gap between two columns in units of the font size, 2 by default. */
+  columnSpacing = 2;
 
   private readonly root: ShadowRoot;
   private readonly box: HTMLDivElement;
@@ -179,14 +203,24 @@ export class TychoLegendElement extends Base {
     this.render();
   }
 
-  /** Draws the samples again, e.g. after a change of the colors of the page. */
+  /** Draws the samples again, e.g. after a change of the colors of the page or of {@link columns}, {@link handleLength}, or {@link handlePad}. */
   repaint(): void {
     if (!this.isConnected) return;
+    const em = parseFloat(getComputedStyle(this).fontSize) || 12;
+    const handle = this.handleLength === null ? HANDLE_PX : this.handleLength * em;
+    const rows = Math.ceil(this.rows.childElementCount / Math.max(1, Math.round(this.columns)));
+    const set = (name: string, value: string) => {
+      if (this.rows.style.getPropertyValue(name) !== value) this.rows.style.setProperty(name, value);
+    };
+    set('--rows', String(Math.max(1, rows)));
+    set('--column-gap', `${this.columnSpacing * em}px`);
+    set('--handle', `${handle}px`);
+    set('--pad', `${this.handlePad === null ? PAD_PX : this.handlePad * em}px`);
     const resolve: Resolve = (color) => {
       this.probe.style.color = color ?? '';
       return getComputedStyle(this.probe).color;
     };
-    for (const [c, e] of this.samples) drawSample(c, e, resolve);
+    for (const [c, e] of this.samples) drawSample(c, e, resolve, handle);
   }
 
   /** Shows or hides the entry `id` without sending an event. */

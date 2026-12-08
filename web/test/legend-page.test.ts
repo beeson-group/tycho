@@ -1,6 +1,7 @@
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
 
@@ -80,6 +81,37 @@ const TOOL = [
 ];
 </script></body></html>`;
 
+const CORPUS = fileURLToPath(new URL('../../spec/conformance/legend-toggles/', import.meta.url));
+const CORPUS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
+<script src="tycho.js"></script></head><body><script>
+const scene = ${readFileSync(join(CORPUS, 'scene.tys'), 'utf-8')};
+const change = JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}');
+const overlay = scene.overlays[0];
+Object.assign(overlay, change.overlay ?? {});
+(change.entries ?? []).forEach((e, i) => Object.assign(overlay.entries[i], e));
+const viewer = document.createElement('tycho-viewer');
+viewer.setAttribute('theme', 'dark');
+for (const [kind, text] of [['scene', btoa(JSON.stringify(scene))], ['data', '${readFileSync(join(CORPUS, 'data.tyd')).toString('base64')}']]) {
+  const block = Object.assign(document.createElement('script'), { type: 'application/octet-stream', textContent: text });
+  Object.assign(block.dataset, { tycho: kind, encoding: 'base64' });
+  viewer.append(block);
+}
+document.body.append(viewer);
+const sceneLegend = () => viewer.shadowRoot?.querySelector('.panel-area > tycho-legend') ?? null;
+const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+const rows = () => [...sceneLegend().shadowRoot.querySelectorAll('.row')].map((r) => ({ row: box(r), sample: box(r.querySelector('canvas')), label: box(r.querySelector('.lb')),
+  pad: parseFloat(getComputedStyle(r.querySelector('.lb')).paddingLeft) }));
+function pixels(i) {
+  const c = sceneLegend().shadowRoot.querySelectorAll('.row canvas')[i];
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  const at = (x, y) => [...d.slice(4 * (y * c.width + x), 4 * (y * c.width + x) + 4)];
+  const mid = Math.floor(c.height / 2);
+  const across = Array.from({ length: c.width }, (_, x) => at(x, mid)).filter((p) => p[3] > 0).length;
+  return { width: c.width, height: c.height, center: at(Math.floor(c.width / 2), mid), across, row: Array.from({ length: c.width }, (_, x) => at(x, mid)) };
+}
+</script></body></html>`;
+
 describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
   let chrome: Chrome;
   let dir: string;
@@ -88,6 +120,7 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-legend-'));
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, 'legend.html'), PAGE);
+    writeFileSync(join(dir, 'corpus.html'), CORPUS_PAGE);
     chrome = await Chrome.launch(chromePath!);
   }, 90000);
 
@@ -256,6 +289,82 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     await press(size, `entry(panelLegend(), 'Burns')`);
     expect(await chrome.evaluate<boolean>(`viewer.legends.get('p1').entries.find((e) => e.id === 'burns').hidden`)).toBe(true);
   });
+
+  async function corpus<T>(change: object, expr: string): Promise<T> {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false, maxTouchPoints: 5 });
+    await chrome.send('Page.navigate', { url: 'about:blank' });
+    await chrome.send('Page.navigate', { url: `file://${join(dir, 'corpus.html')}#${encodeURIComponent(JSON.stringify(change))}` });
+    return chrome.evaluate<T>(`(async () => {
+      for (let t = 0; t < 400 && !(typeof sceneLegend === 'function' && sceneLegend()?.shadowRoot.querySelector('.row canvas')); t++) await new Promise((r) => setTimeout(r, 25));
+      await document.fonts.ready;
+      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+      return ${expr};
+    })()`);
+  }
+
+  type Box = { left: number; right: number; top: number; bottom: number; width: number; height: number };
+  type Row = { row: Box; sample: Box; label: Box; pad: number };
+  type Pixels = { width: number; height: number; center: number[]; across: number; row: number[][] };
+  const red = (p: number[]) => p[3]! > 200 && p[0]! > 200 && p[1]! < 80 && p[2]! < 80;
+
+  it('lays the entries of a scene legend out in all of them per row by default, and in the columns of columns, filled from the top down', async () => {
+    const one = await corpus<Row[]>({}, 'rows()');
+    expect(one.map((r) => Math.round(r.row.top))).toEqual(Array(3).fill(Math.round(one[0]!.row.top)));
+    expect(one[1]!.row.left).toBeGreaterThan(one[0]!.row.right - 1);
+    const two = await corpus<Row[]>({ overlay: { columns: 2 } }, 'rows()');
+    expect(two[1]!.row.left).toBeCloseTo(two[0]!.row.left, 0);
+    expect(two[1]!.row.top).toBeGreaterThan(two[0]!.row.top + 20);
+    expect(two[2]!.row.top).toBeCloseTo(two[0]!.row.top, 0);
+    expect(two[2]!.row.left).toBeGreaterThan(two[0]!.row.right - 1);
+    const lines = await corpus<Row[]>({ overlay: { columns: 1 } }, 'rows()');
+    expect(new Set(lines.map((r) => Math.round(r.row.left))).size).toBe(1);
+  }, 30000);
+
+  it('spaces the columns of a scene legend by column_spacing in units of its size', async () => {
+    for (const spacing of [1, 3]) {
+      const rows = await corpus<Row[]>({ overlay: { size: 10, column_spacing: spacing } }, 'rows()');
+      expect(rows[1]!.row.left - rows[0]!.row.right).toBeCloseTo(10 * spacing, 0);
+    }
+  }, 30000);
+
+  it('draws the samples of a scene legend handle_length long, in units of its size', async () => {
+    const rows = await corpus<Row[]>({ overlay: { size: 10, handle_length: 4 } }, 'rows()');
+    expect(rows.map((r) => r.sample.width)).toEqual([40, 40, 40]);
+  }, 30000);
+
+  it('keeps the gap handle_pad, in units of its size, between a sample of a scene legend and its label', async () => {
+    const rows = await corpus<Row[]>({ overlay: { size: 10, handle_pad: 1.5 } }, 'rows()');
+    expect(rows.map((r) => r.pad)).toEqual([15, 15, 15]);
+  }, 30000);
+
+  it('draws the marker of a scene legend entry size CSS pixels wide', async () => {
+    const small = await corpus<Pixels>({}, 'pixels(0)');
+    const large = await corpus<Pixels>({ entries: [{ marker: { shape: 'disc', color: '#ffffff', size: 16 } }] }, 'pixels(0)');
+    expect(large.across).toBeGreaterThan(30);
+    expect(large.across).toBeLessThan(36);
+    expect(large.across).toBeGreaterThan(small.across + 10);
+  }, 30000);
+
+  it('outlines the marker of a scene legend entry in edge, edge_width CSS pixels wide', async () => {
+    const thin = await corpus<Pixels>({ entries: [{ marker: { color: '#ffffff', edge: '#ff0000', edge_width: 1, size: 12 } }] }, 'pixels(0)');
+    const thick = await corpus<Pixels>({ entries: [{ marker: { color: '#ffffff', edge: '#ff0000', edge_width: 3, size: 12 } }] }, 'pixels(0)');
+    expect(thin.center.slice(0, 3)).toEqual([255, 255, 255]);
+    expect(thin.row.filter(red).length).toBeGreaterThan(0);
+    expect(thick.row.filter(red).length).toBeGreaterThan(thin.row.filter(red).length + 2);
+  }, 30000);
+
+  it('draws the marker of a scene legend entry at its opacity', async () => {
+    const half = await corpus<Pixels>({ entries: [{ marker: { color: '#ffffff', opacity: 0.4 } }] }, 'pixels(0)');
+    expect(half.center[3]).toBeGreaterThan(90);
+    expect(half.center[3]).toBeLessThan(115);
+  }, 30000);
+
+  it('draws the marker of a scene legend entry on its line when the entry has both', async () => {
+    const both = await corpus<Pixels>({ entries: [{ line: { color: '#00ff00' }, marker: { color: '#ffffff', size: 6 } }] }, 'pixels(0)');
+    expect(both.row[4]!.slice(0, 2)).toEqual([0, 255]);
+    expect(both.center.slice(0, 3)).toEqual([255, 255, 255]);
+  }, 30000);
 
   it('keeps the camera that the person turned when an entry hides and shows a layer', async () => {
     await open(SIZES[0]!);

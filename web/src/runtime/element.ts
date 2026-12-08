@@ -91,7 +91,7 @@ import { viewerContexts } from './contexts.js';
 import { paintPanelArea, staticRuns } from './paint.js';
 import { ParameterPlot, plotData, type PlotData, type PlotView } from './parameters.js';
 import { rasterize } from './raster.js';
-import { loopSeconds as timelineSeconds, opacityAt, planeAxes } from '../evaluate/timeline.js';
+import { loopSeconds as timelineSeconds, opacityAt, planeAxes, sizeAt } from '../evaluate/timeline.js';
 import {
   inputChanges,
   repair,
@@ -4018,15 +4018,26 @@ export class TychoViewerElement extends Base {
   }
 
   private syncSceneLegends(): void {
+    this.fillSceneLegends(() => true);
+    this.fadeSceneLegends();
+  }
+
+  private fillSceneLegends(which: (overlay: (typeof this.sceneLegends)[number]['overlay']) => boolean): void {
     const first = this.firstPanel();
     if (this.sceneLegends.length === 0 || first === null || this.theme === null) return;
     const scene = this.scene!;
     const st = this.store!.state;
     const scope: PanelScope = { scene, state: st, panel: st.panels[first]! };
     const theme = this.theme;
-    const color = (c: string | undefined) => (c === undefined ? undefined : themed(c, theme));
+    const s = this.time;
+    const color = (c: unknown) => (typeof c === 'string' ? themed(c, theme) : undefined);
     for (const { legend, overlay } of this.sceneLegends) {
+      if (!which(overlay)) continue;
       legend.style.color = color(overlay.color) ?? '';
+      legend.columns = overlay.columns ?? overlay.entries.length;
+      legend.handleLength = overlay.handle_length ?? null;
+      legend.handlePad = overlay.handle_pad ?? null;
+      legend.columnSpacing = overlay.column_spacing ?? 2;
       legend.entries = overlay.entries.map((e, i): LegendEntry => {
         const out: LegendEntry = {
           id: String(i),
@@ -4035,14 +4046,22 @@ export class TychoViewerElement extends Base {
             .join(''),
         };
         if (e.line !== undefined) out.line = { ...e.line, color: color(e.line.color), dash: e.line.dash as [number, number] | undefined };
-        if (e.marker !== undefined) out.marker = { shape: e.marker.shape, color: color(typeof e.marker.color === 'string' ? e.marker.color : undefined) };
+        const m = e.marker;
+        if (m !== undefined)
+          out.marker = {
+            shape: m.shape,
+            color: color(m.color),
+            edge: color(m.edge),
+            size: m.size === undefined ? undefined : sizeAt(m.size, s, 0),
+            edgeWidth: m.edge_width === undefined ? undefined : sizeAt(m.edge_width, s, 0),
+            opacity: opacityAt(m.opacity, s),
+          };
         if (e.colors !== undefined) out.colors = e.colors.map((c) => themed(c, theme));
         if (e.toggle === undefined) out.fixed = true;
         else out.hidden = inputValue(scope, e.toggle) === false;
         return out;
       });
     }
-    this.fadeSceneLegends();
   }
 
   private fadeSceneLegends(): void {
@@ -4051,6 +4070,9 @@ export class TychoViewerElement extends Base {
       const opacity = String(opacityAt(overlay.opacity, s));
       if (legend.style.opacity !== opacity) legend.style.opacity = opacity;
     }
+    this.fillSceneLegends((overlay) =>
+      overlay.entries.some((e) => e.marker !== undefined && [e.marker.size, e.marker.edge_width, e.marker.opacity].some((v) => typeof v === 'object')),
+    );
   }
 
   private removePanelDom(pid: string): void {

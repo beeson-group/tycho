@@ -205,18 +205,15 @@ input[type='checkbox'] {
 }
 
 #status {
-  position: fixed;
-  z-index: 9;
-  left: 14px;
-  right: 14px;
-  bottom: 14px;
-  width: fit-content;
-  max-width: calc(100vw - 28px);
-  margin: 0 auto;
-  padding: 8px 12px;
-  border: 1px solid var(--interaction);
-  border-radius: 4px;
-  background: var(--bg);
+  width: min(24ch, 30vw);
+  height: 16px;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #choose,

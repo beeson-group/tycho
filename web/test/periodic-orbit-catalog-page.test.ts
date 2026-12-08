@@ -2182,6 +2182,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           over: number;
           ends: number[][];
           gap: number | null;
+          status: number | boolean;
           widths: number[];
           blue: boolean;
           touch: (boolean | string)[];
@@ -2233,7 +2234,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const ends = (r) => [Math.round(r.left - s.left), Math.round(s.right - r.right)];
           const group = [...v.shadowRoot.querySelectorAll('.cap.view')].filter(visible);
           out.ends = [ends(b), ...group.map((e) => ends(e.getBoundingClientRect()))];
-          out.gap = group.length > 0 ? group[0].getBoundingClientRect().left - b.right : null;
+          out.gap = group.length > 0 ? b.left - group[0].getBoundingClientRect().right : null;
+          const said = document.querySelector('#status').getBoundingClientRect();
+          out.status = ${phone} ? said.bottom <= b.top && said.right <= b.right : said.left - b.right;
           out.widths = [scrub.getBoundingClientRect().width];
           out.blue = getComputedStyle(scrub).accentColor === getComputedStyle(control('member')).accentColor;
           const place = getComputedStyle(v.shadowRoot.querySelector('.drop'));
@@ -2265,12 +2268,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.widths[0]).toBeGreaterThan(120);
         expect(seen.blue).toBe(true);
         const [bar, group] = seen.ends as [number[], number[] | undefined];
-        expect(bar[0]).toBeLessThan(20);
         if (phone) {
+          expect(seen.status).toBe(true);
           expect(group).toBeUndefined();
-          expect(bar[1]).toBeLessThan(20);
+          expect(bar[0]).toBeLessThan(20);
         } else {
-          expect(group![1]).toBeLessThan(20);
+          expect(group![0]).toBeLessThan(20);
+          expect(seen.status).toBeGreaterThanOrEqual(8);
+          expect(seen.status).toBeLessThanOrEqual(24);
           expect(seen.gap).toBeGreaterThanOrEqual(8);
           expect(seen.gap).toBeLessThanOrEqual(24);
         }

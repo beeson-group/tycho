@@ -504,6 +504,28 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       }, 60_000);
     }
 
+    for (const size of SIZES) {
+      it(`shows the status in the status slot of the viewer, beside Use as at the right end of its footer, and keeps every part in place when it is said, on ${size.name}`, async () => {
+        await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
+        await chrome.evaluate(READY);
+        const seen = await run<{ slot: string | undefined; said: boolean; beside: boolean; moved: string[] }>(`
+          const status = document.querySelector('#status');
+          const before = places();
+          document.querySelector('#object-menu').dispatchEvent(new CustomEvent('tycho-object-copy-image'));
+          for (const t0 = Date.now(); status.textContent === '' && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 50));
+          const s = status.getBoundingClientRect();
+          const u = document.querySelector('button[name=use]').getBoundingClientRect();
+          const v = document.querySelector('tycho-viewer').getBoundingClientRect();
+          return {
+            slot: status.assignedSlot?.name,
+            said: status.textContent !== '',
+            beside: s.right <= u.left + 1 && Math.abs(s.top + s.height / 2 - (u.top + u.height / 2)) < 2 && s.left > v.left && s.bottom <= v.bottom,
+            moved: moved(before),
+          };`);
+        expect(seen).toEqual({ slot: 'status', said: true, beside: true, moved: [] });
+      }, 60_000);
+    }
+
     it('sends the current member to the opener as an Object and closes its window', async () => {
       await at(`${origin}${PREFIX}opener/`);
       const seen = await run<{ kind: string; same: boolean; closed: boolean }>(`

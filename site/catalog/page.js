@@ -454,7 +454,6 @@ function info(text, name) {
 
 function say(text) {
   ui.status.textContent = text;
-  ui.status.hidden = text === '';
 }
 
 function field(name, label, control) {
@@ -1296,21 +1295,17 @@ function makeViewer() {
   viewer = made;
   loaded = false;
   syncPlay();
+  if (ui.status) made.append(ui.status);
   if (ui.use) made.append(ui.use);
   if (ui.table && !tiled) {
     made.setTable(ui.table);
     made.showTable(false);
   }
-  placeView();
   return made;
 }
 
-function placeView() {
-  viewer.shadowRoot?.querySelector('footer')?.style.setProperty('justify-content', 'flex-end');
-}
-
 buildTable();
-ui.status = el('p', { id: 'status', role: 'status', hidden: true });
+ui.status = el('p', { id: 'status', role: 'status', slot: 'status' });
 document.body.append(
   el(
     'main',
@@ -1321,9 +1316,7 @@ document.body.append(
     buildDivider(),
   ),
   buildAbout(),
-  ui.status,
 );
-placeView();
 syncChoice();
 syncTable(true);
 syncAbout();

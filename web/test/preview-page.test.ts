@@ -180,7 +180,7 @@ describe.skipIf(chromePath === null || !buildable)('the saved catalog as the pre
     const at = await chrome.evaluate<{ canvas: boolean; preview: boolean; site: boolean; fetched: string[] }>(`(async () => {
       const t0 = Date.now();
       const frame = () => document.querySelector('iframe').contentWindow.document;
-      while (!frame().querySelector('tycho-viewer')?.shadowRoot?.querySelector('canvas')) {
+      while (!document.querySelector('iframe')?.contentWindow?.document.querySelector('tycho-viewer')?.shadowRoot?.querySelector('canvas')) {
         if (Date.now() - t0 > 30000) throw new Error('the viewer of the iframe has no canvas');
         await new Promise((r) => setTimeout(r, 50));
       }

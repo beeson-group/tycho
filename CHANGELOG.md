@@ -77,6 +77,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - Play and Pause, Reset views, the pencil, and Select of the viewer are tools of the strip, and the footer and the panel headers no longer show them (#343). Undo, Redo, and Clear are disabled in place while there is nothing to undo, redo, or clear.
 - The Add panel button of the viewer is an icon at the right end of the header of the top right panel, and the top bar no longer has a row for it (#343).
+- Under `minimal`, the panel headers of the viewer keep the frame handle alone, i.e. the title of each panel is hidden too, and the tool strip stays (#343).
 - Sketches and pulls are drawn in the color of interaction, blue, when the page does not set `--tycho-sketch` (#343).
 - The tooltips of the site, i.e. of the header and the landing page, the catalog tool, and the object tool, are the tooltip of `attachTip` of the runtime, which is placed centered below its icon or above it (#343).
 - The readouts of the viewer that are split into tiles are drawn by the grid of `<tycho-readouts>`, with the label at the left, its unit in square brackets, and the value at the right of each cell (#343).

@@ -41,6 +41,7 @@ const PAGES: Record<string, string> = {
   plain: page(''),
   chosen: page(' board="main" tools="undo redo clear"'),
   none: page(' board="main" tools=""'),
+  minimal: page(' board="main" minimal'),
   slotted: page('', '<span slot="status">Converged</span><button slot="action">Optimize</button>'),
 };
 
@@ -176,6 +177,15 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     await call(`tool('reset').focus();
       tool('reset').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, composed: true }));`);
     expect(await call(`return v.toolStrip.shadowRoot.activeElement?.dataset.tool;`)).toBe('zoom');
+  }, 30000);
+
+  it('keeps only the frame handle in the panel headers of a minimal viewer, and its tool strip', async () => {
+    await open('minimal');
+    expect(
+      await call(`const shown = (e) => !!e && e.getClientRects().length > 0;
+      return [...v.shadowRoot.querySelectorAll('.pheader')].map((h) => [...h.querySelectorAll('.handle, .t, .cam, .icon, .add')].filter(shown).map((e) => e.className));`),
+    ).toEqual([['handle'], ['handle']]);
+    expect(await call(`return v.toolStrip.getClientRects().length > 0;`)).toBe(true);
   }, 30000);
 
   it('puts the status and the main action of a page at the right end of the footer', async () => {

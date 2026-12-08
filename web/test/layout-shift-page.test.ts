@@ -418,6 +418,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     for (const [name, attributes] of [
       ['plain', ' board="main"'],
       ['slide', ' board="main" minimal="slide"'],
+      ['minimal', ' board="main" minimal'],
       ['kiosk', ' board="main" kiosk'],
       ['kiosk with its panel headers, picker, and bare colorbars', ' board="main" kiosk="panels picker gradients"'],
     ] as const) {

@@ -1,6 +1,6 @@
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { serve, sleep, startChrome, waitFor } from './headless.mjs';
 
 const USAGE = `usage: node web/scripts/record.mjs check|write [--site site/_build] [--record site/record.json] [--base <site of the base>] [--rounds N]
@@ -23,6 +23,7 @@ if (mode !== 'check' && mode !== 'write') {
 const site = resolve(option('--site', 'site/_build'));
 const recordPath = resolve(option('--record', 'site/record.json'));
 const base = option('--base', null);
+const out = option('--out', null);
 const rounds = Number(option('--rounds', '12'));
 
 const PAGE = 'solar-system/index.html';
@@ -121,7 +122,7 @@ async function openPage(chrome, server) {
   return tab;
 }
 
-async function quiet(server, ms = 500) {
+async function quiet(server, ms = 250) {
   for (let seen = -1; seen !== server.served.length;) {
     seen = server.served.length;
     await sleep(ms);
@@ -149,7 +150,7 @@ async function exactCounts(chrome) {
         await quiet(server);
       }
       await tab.evaluate(SETTLE);
-      await sleep(1000);
+      await sleep(300);
       const draw_calls = await tab.evaluate(DRAW_CALLS);
       const fetched = server.served.slice(panel === 'full' ? 0 : opened).filter((r) => r.status === 200);
       const bytes = Object.fromEntries(fetched.map((r) => [r.path.replace(/^\//, ''), r.bytes]).sort(([a], [b]) => a.localeCompare(b)));
@@ -204,25 +205,29 @@ async function frameTimes(chrome, sites) {
 const flatten = (value, prefix = '') =>
   value !== null && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => flatten(v, prefix === '' ? k : `${prefix}.${k}`)) : [[prefix, value]];
 
+const recordOf = (counts, times) => ({
+  page: PAGE,
+  screen: { width: PHONE.width, height: PHONE.height, device_pixel_ratio: PHONE.deviceScaleFactor },
+  date: DATE.label,
+  ...counts,
+  frame_time: {
+    cpu_throttling: CPU_THROTTLING,
+    machine: cpus()[0]?.model ?? 'unknown',
+    mean_ms: Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, times === null ? null : Number(median(times[panel].at(-1)).toFixed(3))])),
+  },
+});
+
+const write = (path, record) => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(record, null, 2) + '\n');
+  console.log(`wrote ${path}`);
+};
+
 const chrome = await startChrome(chromeExtra);
 try {
   const counts = process.env.SKIP_COUNTS ? { runtime: {}, views: {} } : await exactCounts(chrome);
-  if (mode === 'write') {
-    const times = await frameTimes(chrome, [site]);
-    const record = {
-      page: PAGE,
-      screen: { width: PHONE.width, height: PHONE.height, device_pixel_ratio: PHONE.deviceScaleFactor },
-      date: DATE.label,
-      ...counts,
-      frame_time: {
-        cpu_throttling: CPU_THROTTLING,
-        machine: cpus()[0]?.model ?? 'unknown',
-        median_ms: Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, Number(median(times[panel][0]).toFixed(3))])),
-      },
-    };
-    writeFileSync(recordPath, JSON.stringify(record, null, 2) + '\n');
-    console.log(`wrote ${recordPath}`);
-  } else {
+  if (mode === 'write') write(recordPath, recordOf(counts, await frameTimes(chrome, [site])));
+  else {
     const record = JSON.parse(readFileSync(recordPath, 'utf8'));
     const was = new Map(flatten({ runtime: record.runtime, views: record.views }));
     const now = new Map(flatten(counts));
@@ -233,12 +238,10 @@ try {
       const how = typeof a === 'number' && typeof b === 'number' ? (b > a ? 'worse than' : 'better than') : 'other than';
       console.log(`${k}: the record is ${a ?? 'missing'}, the page gives ${b ?? 'missing'}, ${how} the record`);
     }
-    if (differ.length > 0) {
-      console.log(`Write the record again with: node web/scripts/record.mjs write`);
-      process.exitCode = 1;
-    } else console.log(`the bytes and the draw calls of ${Object.keys(counts.views).length} views and the bytes of the runtime match ${recordPath}`);
-    if (base !== null) {
-      const times = await frameTimes(chrome, [resolve(base), site]);
+    if (differ.length > 0) process.exitCode = 1;
+    else console.log(`the bytes and the draw calls of ${Object.keys(counts.views).length} views and the bytes of the runtime match ${recordPath}`);
+    const times = base === null ? null : await frameTimes(chrome, [resolve(base), site]);
+    if (times !== null) {
       console.log(`| view | base, ms | head, ms | head / base, median of the rounds |`);
       console.log(`|---|---|---|---|`);
       for (const panel of TIMED_VIEWS) {
@@ -251,6 +254,7 @@ try {
         }
       }
     }
+    if (out !== null) write(resolve(out), recordOf(counts, times));
   }
 } finally {
   await chrome.close();

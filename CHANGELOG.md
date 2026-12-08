@@ -8,6 +8,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- The icons `bin`, `table`, `zoomIn`, `object`, `library`, `externalLink`, `contribute`, `eraser`, `lasso`, `arrowLeftRight`, `toFirst`, and `toLast` are returned by `tycho.icon` (#343).
+- A page sets the accent of the viewer with `--tycho-accent` and its color of interaction, blue by default, with `--tycho-interaction` (#343).
 - `site/build.py` saves a tool of the site as HTML, i.e. as one file with its stylesheets, its scripts, the runtime, and the files of the release that it reads, whose links go to tycho.observer (#271). The catalog tool is saved as `catalog/periodic-orbit-catalog.html`, whose size is written into its link, and the object tool can be saved by the same step.
 - The catalog tool, and the catalog saved as HTML, are shown as the preview for a website with `?preview` in their address, also in an iframe (#271).
 - Each branch of a release of the catalog names under `drawn` the members that a page draws, at most 1000 at equal steps of arc length, and `members` of the runtime reads them with the option `drawn` (#271).

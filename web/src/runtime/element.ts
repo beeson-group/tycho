@@ -51,6 +51,7 @@ import {
   type SizePreset,
 } from './export.js';
 import { GeometryCache } from './geometry.js';
+import { TychoObjectMenuElement } from './object-menu.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
 import {
@@ -3937,9 +3938,12 @@ export class TychoViewerElement extends Base {
 }
 
 /**
- * Registers TychoViewerElement as the custom element `tag`, for a page on which the default name is taken. Either bundle calls it with the
- * default name. It does not do anything when `tag` is taken or without custom elements.
+ * Registers TychoViewerElement as the custom element `tag`, for a page on which the default name is taken, and the shared parts of the pages, e.g.
+ * TychoObjectMenuElement as `<tycho-object-menu>`. Either bundle calls it with the default name. A name that is taken is left as it is, and nothing is
+ * registered without custom elements.
  */
 export function define(tag = 'tycho-viewer'): void {
-  if (typeof customElements !== 'undefined' && !customElements.get(tag)) customElements.define(tag, TychoViewerElement);
+  if (typeof customElements === 'undefined') return;
+  if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
+  if (!customElements.get('tycho-object-menu')) customElements.define('tycho-object-menu', TychoObjectMenuElement);
 }

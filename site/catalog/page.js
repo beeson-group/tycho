@@ -5,6 +5,8 @@ const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
 const PREVIEWS = [10, 20, 30, 50, 100];
 const PHONE = '(max-width: 760px)';
+const CLOCK_INSET = 14;
+const PLAY_AND_SCRUBBER = 174;
 const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 };
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
 
@@ -788,8 +790,13 @@ function buildDivider() {
 }
 
 function buildClock() {
-  ui.scrub = Object.assign(el('tycho-slider', { name: 'scrub', compact: '' }), { label: 'Time', min: 0, max: CLOCK.frame_count - 1, step: 1 });
+  ui.scrub = Object.assign(el('tycho-clock'), { label: 'Time', max: CLOCK.frame_count - 1 });
   ui.scrub.addEventListener('input', () => viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds));
+  ui.scrub.addEventListener('tycho-play', (event) => {
+    if (event.detail.playing) viewer.play();
+    else viewer.pause();
+    syncPlay();
+  });
   ui.time = el('span', { class: 'time' });
   const request = tycho.pickRequest();
   ui.use =
@@ -809,12 +816,7 @@ function buildClock() {
 }
 
 function syncPlay() {
-  const strip = viewer?.toolStrip;
-  if (strip) {
-    if (strip.button('clock') === null) strip.addTool({ id: 'clock', icon: 'play', label: 'Play', kind: 'toggle', group: 'clock' });
-    strip.setPressed('clock', viewer.playing);
-    strip.setIcon('clock', viewer.playing ? 'pause' : 'play', viewer.playing ? 'Pause' : 'Play');
-  }
+  if (ui.scrub) ui.scrub.playing = viewer?.playing === true;
   if (viewer?.playing) follow();
 }
 
@@ -824,7 +826,10 @@ function follow() {
   const tick = () => {
     syncClock();
     if (viewer?.playing) requestAnimationFrame(tick);
-    else following = false;
+    else {
+      following = false;
+      syncPlay();
+    }
   };
   requestAnimationFrame(tick);
 }
@@ -840,17 +845,25 @@ function syncClock() {
 }
 
 function placeClock() {
+  const stage = ui.clock.parentElement;
+  stage.classList.remove('narrow');
+  ui.clock.style.bottom = '';
   const box = viewer.getBoundingClientRect();
   const middle = box.left + box.width / 2;
-  const top = ui.clock.getBoundingClientRect().top;
+  const { top, height } = ui.clock.getBoundingClientRect();
   const parts = [...(viewer.shadowRoot?.querySelector('footer')?.children ?? []), ui.use]
     .filter((e) => e && e.getClientRects().length > 0)
     .map((e) => e.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.bottom > top);
-  const before = parts.filter((r) => r.right < middle).map((r) => r.right - box.left + 10);
-  const after = parts.filter((r) => r.left >= middle).map((r) => box.right - r.left + 12);
-  ui.clock.style.left = before.length > 0 ? `${Math.round(Math.max(...before))}px` : '';
-  ui.clock.style.right = after.length > 0 ? `${Math.round(Math.max(...after))}px` : '';
+  const before = parts.filter((r) => (r.left + r.right) / 2 < middle).map((r) => r.right - box.left + 10);
+  const after = parts.filter((r) => (r.left + r.right) / 2 >= middle).map((r) => box.right - r.left + 12);
+  const left = Math.round(Math.max(CLOCK_INSET, ...before));
+  const right = Math.round(Math.max(CLOCK_INSET, ...after));
+  ui.clock.style.left = before.length > 0 ? `${left}px` : '';
+  ui.clock.style.right = after.length > 0 ? `${right}px` : '';
+  const tallest = parts.reduce((a, r) => (a === null || r.height > a.height ? r : a), null);
+  if (tallest !== null) ui.clock.style.bottom = `${stage.getBoundingClientRect().bottom - (tallest.top + tallest.bottom) / 2 - height / 2}px`;
+  stage.classList.toggle('narrow', phone.matches || parts.length === 0 || box.width - left - right < PLAY_AND_SCRUBBER + ui.time.offsetWidth);
 }
 
 function buildMember() {
@@ -1282,15 +1295,9 @@ function makeViewer() {
     ? { kiosk: '' }
     : preview
       ? { kiosk: 'panels' }
-      : { noexport: '', tools: 'zoom reset play table', ...(phone.matches ? { minimal: 'panels' } : {}) };
+      : { noexport: '', tools: 'zoom reset table', ...(phone.matches ? { minimal: 'panels' } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
-  made.addEventListener('tycho-tool', (event) => {
-    if (event.detail.id !== 'clock') return;
-    if (event.detail.pressed) made.play();
-    else made.pause();
-    syncPlay();
-  });
   made.addEventListener('tycho-table', (event) => {
     if (event.detail.shown)
       requestAnimationFrame(() => {
@@ -1324,7 +1331,7 @@ document.body.append(
     'main',
     { id: 'first' },
     el('div', { id: 'choose' }, buildSettings(), buildMenus(), buildFilters()),
-    el('div', { id: 'stage' }, makeViewer(), buildClock()),
+    el('div', { id: 'stage', class: phone.matches ? 'narrow' : '' }, makeViewer(), buildClock()),
     el('div', { id: 'look' }, buildMember(), buildChart()),
     buildDivider(),
   ),
@@ -1335,6 +1342,7 @@ syncTable(true);
 syncAbout();
 applyTheme();
 darkScheme.addEventListener('change', applyTheme);
+new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
 phone.addEventListener('change', () => {
   makeViewer();
   mark(FIT);

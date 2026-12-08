@@ -510,7 +510,8 @@ describe('the chrome under a DOM stand-in', () => {
 
       const caps = byClass(root, 'cap');
       expect(caps.map((c) => c.getAttribute('aria-label'))).toEqual(['Playback', 'View', 'Export']);
-      expect(byTag(caps[0]!, 'tycho-slider')).toHaveLength(1);
+      expect(byTag(caps[0]!, 'tycho-clock')).toHaveLength(1);
+      expect(byTag(caps[0]!, 'tycho-slider')).toHaveLength(0);
       expect(one('fps', caps[0]).textContent).toBe('–– fps');
       expect([scene.clock.frame_count, one('frame', caps[0]).style.minWidth]).toEqual([64, '7ch']);
       expect(byTag(caps[0]!, 'button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['true_anomaly', 'time', '@index']);
@@ -980,7 +981,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     it('carries the class minimal with the attribute, and keeps the scrubber and the speed menu, which a script of a page may set', async () => {
       const { v } = await live({ minimal: '' });
       expect(v.root.className).toBe('root minimal');
-      expect(byClass(v.footer as unknown as FakeElement, 'scrub')).toHaveLength(1);
+      expect(byTag(v.footer as unknown as FakeElement, 'tycho-clock')).toHaveLength(1);
       expect(byClass(v.footer as unknown as FakeElement, 'speed')).toHaveLength(1);
       expect((await live()).v.root.className).toBe('root');
     });
@@ -1086,6 +1087,19 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(v.currentStep).toBe('b');
       v.seek(-1);
       expect(v.currentStep).toBe('a');
+    });
+    it('draws the frame again when Home or a digit seeks to the frame in which the clock was paused between two frames', async () => {
+      const { v, L, steps } = await staged();
+      const key = (k: string) =>
+        v.onKey({ key: k, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {}, stopPropagation() {}, composedPath: () => [v] });
+      const drawnAfter = (t: number, k: string) => {
+        v.seek(t);
+        v.dirty = false;
+        key(k);
+        return [v.store.frame, v.time, v.dirty];
+      };
+      expect(drawnAfter((0.5 / steps) * L, 'Home')).toEqual([0, 0, true]);
+      expect(drawnAfter(((steps / 2 + 0.5) / steps) * L, '5')).toEqual([steps / 2, L / 2, true]);
     });
     it('goes to a stage by id or index, and refuses one it does not have', async () => {
       const { v, L } = await staged();

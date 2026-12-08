@@ -114,26 +114,25 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
         ['clear', 'Clear', 'Clear'],
         ['reset', 'Reset views (F)', 'Reset views (F)'],
         ['zoom', 'Zoom to a box', 'Zoom to a box'],
-        ['play', 'Play (k)', 'Play (k)'],
       ],
     });
     await open('plain');
-    expect(await call(`return v.toolStrip.toolIds.filter((id) => !tool(id).hidden);`)).toEqual(['reset', 'zoom', 'play']);
+    expect(await call(`return v.toolStrip.toolIds.filter((id) => !tool(id).hidden);`)).toEqual(['reset', 'zoom']);
     await open('chosen');
     expect(await call(`return v.toolStrip.toolIds.filter((id) => !tool(id).hidden);`)).toEqual(['undo', 'redo', 'clear']);
     await open('none');
     expect(await call(`return [v.toolStrip.hidden, v.toolStrip.getClientRects().length];`)).toEqual([true, 0]);
   }, 60000);
 
-  it('draws the pressed pencil, Select, and Play in the color of interaction, and never in the accent', async () => {
+  it('draws the pressed pencil, Select, and Zoom in the color of interaction, and never in the accent', async () => {
     await open('board');
-    const colors = () => call<string[]>(`await frames(); return ['pencil', 'select', 'play'].map((id) => getComputedStyle(tool(id)).color);`);
-    const [pencil, select, play] = await colors();
-    expect([pencil, play]).not.toContain('rgb(0, 128, 255)');
+    const colors = () => call<string[]>(`await frames(); return ['pencil', 'select', 'zoom'].map((id) => getComputedStyle(tool(id)).color);`);
+    const [pencil, select, zoom] = await colors();
+    expect([pencil, zoom]).not.toContain('rgb(0, 128, 255)');
     expect(select).not.toBe('rgb(0, 128, 255)');
-    await call(`tool('pencil').click(); tool('select').click(); tool('play').click();`);
+    await call(`tool('pencil').click(); tool('select').click(); tool('zoom').click();`);
     expect(await colors()).toEqual(['rgb(0, 128, 255)', 'rgb(0, 128, 255)', 'rgb(0, 128, 255)']);
-    expect(await call(`return ['pencil', 'select', 'play'].map((id) => tool(id).getAttribute('aria-pressed'));`)).toEqual(['true', 'true', 'true']);
+    expect(await call(`return ['pencil', 'select', 'zoom'].map((id) => tool(id).getAttribute('aria-pressed'));`)).toEqual(['true', 'true', 'true']);
   }, 30000);
 
   it('closes the tooltip of a tool when the tool is clicked or tapped, and never opens it by the click or the tap', async () => {
@@ -186,13 +185,13 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
   }, 30000);
 
   for (const s of SIZES) {
-    it(`makes a strip of three tools as tall as its three tools, on a ${s.name}`, async () => {
+    it(`makes a strip of two tools as tall as its two tools, on a ${s.name}`, async () => {
       await open('few', s);
       expect(
         await call(
           `await frames(); const r = v.toolStrip.getBoundingClientRect(); return [v.toolStrip.toolIds.filter((id) => !tool(id).hidden), r.width, r.height];`,
         ),
-      ).toEqual([['reset', 'zoom', 'play'], 28 + 8, 3 * 28 + 2 * 3 + 8]);
+      ).toEqual([['reset', 'zoom'], 28 + 8, 2 * 28 + 3 + 8]);
     }, 30000);
   }
 
@@ -200,7 +199,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     await open('early');
     expect(await call(`return [before, v.toolStrip.toolIds.filter((id) => !tool(id).hidden)];`)).toEqual([
       true,
-      ['pencil', 'select', 'undo', 'redo', 'clear', 'reset', 'zoom', 'play', 'grid'],
+      ['pencil', 'select', 'undo', 'redo', 'clear', 'reset', 'zoom', 'grid'],
     ]);
   }, 30000);
 
@@ -253,17 +252,109 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     }, 60000);
   }
 
-  it('plays and pauses the clock with one button of two states, the one Play of the page', async () => {
+  it('leaves Play out of the strip, and takes a page that still names play in tools or calls the strip with it without an error', async () => {
+    await open('few');
+    expect(
+      await call(`v.toolStrip.setDisabled('play', true); v.toolStrip.setPressed('play', true); v.toolStrip.setIcon('play', 'pause', 'Pause');
+      return [v.toolStrip.toolIds.filter((id) => !tool(id).hidden), tool('play'), v.playing];`),
+    ).toEqual([['reset', 'zoom'], null, false]);
+  }, 30000);
+
+  for (const s of SIZES) {
+    it(`plays and pauses the clock with one button left of the scrubber, in the Playback group of the footer, on a ${s.name}`, async () => {
+      await open('plain', s);
+      const look = `const cap = v.shadowRoot.querySelector('footer .cap.playback');
+        const clock = cap.querySelector('tycho-clock');
+        const buttons = [...v.shadowRoot.querySelectorAll('footer button, footer tycho-clock')].flatMap((e) => e.localName === 'tycho-clock' ? [...e.shadowRoot.querySelectorAll('button')] : [e]);
+        const play = clock.shadowRoot.querySelector('button');
+        const scrub = clock.shadowRoot.querySelector('input');
+        const a = play.getBoundingClientRect(), b = scrub.getBoundingClientRect();
+        return { plays: buttons.filter((e) => /^(Play|Pause)/.test(e.getAttribute('aria-label') ?? '')).length, sliders: v.shadowRoot.querySelectorAll('footer tycho-slider').length,
+          scrub: [scrub.type, scrub.getAttribute('aria-label')], left: a.right <= b.left && Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) < 2,
+          label: play.getAttribute('aria-label'), playing: v.playing, width: b.width };`;
+      type Look = { plays: number; sliders: number; scrub: string[]; left: boolean; label: string; playing: boolean; width: number };
+      const before = await call<Look>(look);
+      expect(before).toMatchObject({ plays: 1, sliders: 0, scrub: ['range', 'Frame'], left: true, label: 'Play (k)', playing: false });
+      expect(before.width).toBeGreaterThanOrEqual(100);
+      await call(`v.shadowRoot.querySelector('footer tycho-clock').shadowRoot.querySelector('button').click(); await frames(1);`);
+      expect(await call<Look>(look)).toMatchObject({ label: 'Pause (k)', playing: true });
+      await call(`v.shadowRoot.querySelector('footer tycho-clock').shadowRoot.querySelector('button').click(); await frames(1);`);
+      expect(await call<Look>(look)).toMatchObject({ label: 'Play (k)', playing: false });
+    }, 30000);
+  }
+
+  it('draws the scrubber of the clock as a filled dot in the accent on a thin track', async () => {
     await open('plain');
-    expect(await call(`return v.shadowRoot.querySelectorAll('footer [aria-label^="Play ("], footer [aria-label^="Pause ("]').length;`)).toBe(0);
-    await call(`tool('play').click();`);
-    expect(await call(`return [v.playing, tool('play').getAttribute('aria-label'), tool('play').getAttribute('aria-pressed')];`)).toEqual([
-      true,
-      'Pause (k)',
-      'true',
+    await call(`v.seekFrame(0); await frames();`);
+    const at = await call<{
+      x: number;
+      y: number;
+      height: number;
+    }>(`const r = v.shadowRoot.querySelector('footer tycho-clock').shadowRoot.querySelector('input').getBoundingClientRect();
+      return { x: Math.round(r.left + 7), y: Math.round(r.top + r.height / 2), height: r.height };`);
+    expect(at.height).toBeLessThanOrEqual(18);
+    const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: at.x - 2, y: at.y - 2, width: 5, height: 5, scale: 1 } })) as {
+      data: string;
+    };
+    const center = await call<number[]>(`const img = new Image(); img.src = 'data:image/png;base64,${data}'; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      return [...g.getImageData(2, 2, 1, 1).data].slice(0, 3);`);
+    expect(center).toEqual([255, 128, 0]);
+  }, 30000);
+
+  it('fires tycho-play for a press of Play and for the key k, disables Play with the clock of the viewer, and keeps Space and k', async () => {
+    await open('plain');
+    await call(`window.plays = []; v.addEventListener('tycho-play', (e) => plays.push([e.detail.playing, v.playing]));
+      const key = (k) => v.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k === ' ' ? 'Space' : 'Key' + k.toUpperCase(), bubbles: true, composed: true }));
+      v.clock.shadowRoot.querySelector('button').click(); key('k'); key(' '); key(' ');`);
+    expect(await call(`return [plays, v.playing];`)).toEqual([
+      [
+        [true, true],
+        [false, false],
+        [true, true],
+        [false, false],
+      ],
+      false,
     ]);
-    await call(`tool('play').click();`);
-    expect(await call(`return [v.playing, tool('play').getAttribute('aria-label')];`)).toEqual([false, 'Play (k)']);
+    await call(`v.clock.disabled = true; v.clock.shadowRoot.querySelector('button').click();
+      v.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', bubbles: true, composed: true }));`);
+    expect(await call(`return [v.playing, plays.length, v.clock.shadowRoot.querySelector('button').disabled];`)).toEqual([false, 4, true]);
+  }, 30000);
+
+  it('steps and seeks with the keys of the clock, and with none of them while the clock of the viewer is disabled', async () => {
+    await open('plain');
+    const press = `const key = (k, code = k) => v.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, bubbles: true, composed: true }));
+      const seen = []; v.seekFrame(0);
+      for (const [k, code] of [['ArrowRight'], ['5', 'Digit5'], ['ArrowLeft'], ['Home']]) { key(k, code); await frames(1); seen.push(v.clock.value); }
+      return seen;`;
+    const count = await call<number>(`return v.clock.max + 1;`);
+    expect(await call(press)).toEqual([1, Math.round(count / 2), Math.round(count / 2) - 1, 0]);
+    expect(await call(`v.clock.disabled = true; ${press}`)).toEqual([0, 0, 0, 0]);
+  }, 30000);
+
+  it('shows the time of a frame after a scrub back to the frame in which the clock was paused between two frames', async () => {
+    await open('plain');
+    const [t0, t1, held, back, frame] = await call<number[]>(`const scrub = v.clock.shadowRoot.querySelector('input');
+      const to = (f) => { scrub.value = String(f); scrub.dispatchEvent(new Event('input', { bubbles: true })); return v.time; };
+      const t0 = to(0), t1 = to(1);
+      v.seek((t0 + t1) / 2);
+      const held = v.time;
+      to(3);
+      const back = to(0);
+      await frames(1);
+      return [t0, t1, held, back, v.clock.value];`);
+    expect(held).toBeGreaterThan(t0!);
+    expect(held).toBeLessThan(t1!);
+    expect([back, frame]).toEqual([t0, 0]);
+  }, 30000);
+
+  it('draws the hover of Play only for a pointer that hovers, so that a tap leaves no background on the button', async () => {
+    await open('plain');
+    expect(
+      await call(`const rules = (list) => [...list].flatMap((r) => (r.cssRules ? [r, ...rules(r.cssRules)] : [r]));
+      return [...v.clock.shadowRoot.querySelectorAll('style')].flatMap((s) => rules(s.sheet.cssRules))
+        .filter((r) => r.selectorText?.includes(':hover')).map((r) => r.parentRule?.conditionText ?? null);`),
+    ).toEqual(['(hover: hover)']);
   }, 30000);
 
   it('adds a tool of the page, sends tycho-tool for each use, and switches a toggle back when the event is cancelled', async () => {
@@ -281,8 +372,6 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     ]);
     await call(`v.addEventListener('tycho-tool', (e) => e.preventDefault(), { once: true }); tool('grid').click();`);
     expect(await call(`return tool('grid').getAttribute('aria-pressed');`)).toBe('true');
-    await call(`v.addEventListener('tycho-tool', (e) => e.preventDefault(), { once: true }); tool('play').click();`);
-    expect(await call(`return v.playing;`)).toBe(false);
   }, 30000);
 
   it('moves the focus along the strip with the arrow keys', async () => {

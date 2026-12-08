@@ -242,10 +242,20 @@ input[type='checkbox'] {
   position: absolute;
   left: 14px;
   right: 14px;
-  bottom: 11px;
+  bottom: 14px;
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+#stage.narrow {
+  flex-direction: column;
+}
+
+#stage.narrow #clock {
+  position: static;
+  flex-wrap: wrap;
+  padding: 0 12px 10px;
 }
 
 #clock,
@@ -258,7 +268,7 @@ tycho-member-strip {
   accent-color: var(--interaction);
 }
 
-#clock tycho-slider {
+#clock tycho-clock {
   flex: 1;
   min-width: 0;
 }
@@ -691,16 +701,6 @@ button[name='table'][aria-pressed='true'] {
 }
 
 @media (max-width: 760px) {
-  #stage {
-    flex-direction: column;
-  }
-
-  #clock {
-    position: static;
-    flex-wrap: wrap;
-    padding: 0 12px 10px;
-  }
-
   body {
     font-size: 14px;
   }

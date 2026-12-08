@@ -119,6 +119,7 @@ The viewer fires the events below, which bubble out of a shadow root.
 | `tycho-drawn` | `null`, once the first frame of a scene is drawn |
 | `tycho-step` | `{id, index, at}`, i.e. the id, the index, and the time in seconds of the step that playback reached |
 | `tycho-fps` | a [FrameReport](javascript-reference.md#framereport), or `null` once a second has passed without a draw |
+| `tycho-play` | a [PlayDetail](javascript-reference.md#playdetail), at each press of Play or of the keys Space and `k` |
 | `tycho-input` | an [InputDetail](javascript-reference.md#inputdetail) |
 | `tycho-sketch` | a [SketchDetail](javascript-reference.md#sketchdetail) |
 | `tycho-pull` | a [PullDetail](javascript-reference.md#pulldetail) |
@@ -139,6 +140,29 @@ A page that hides the Playback group can show the frame rate in an element `#rat
 const rate = document.querySelector('#rate');
 viewer.addEventListener('tycho-fps', (ev) => (rate.textContent = ev.detail === null ? '–– fps' : `${ev.detail.drawn} fps`));
 ```
+
+## The clock
+
+The Playback group of the footer starts with the clock, the element `<tycho-clock>`, i.e. the Play button and, to its right, the scrubber over the frames.
+The clock is played and paused with this one button, and with the keys Space and `k`.
+The viewer returns the clock as `clock`, or null without a `playback` control.
+Each press of Play, Space, or `k` fires the event `tycho-play` with the state of the clock after the press.
+A page disables the clock while there is nothing to play, and the keys of the clock, i.e. Space, `k`, the left and right arrows, Home, and the digits, are then ignored too.
+In the example below, each press of Play starts the timeline from its first frame.
+The clock is paused by `seek`, hence `play` is called after it.
+
+```js
+const showTransfer = (transfer) => {
+  viewer.clock.disabled = transfer === null;
+};
+viewer.addEventListener('tycho-play', (event) => {
+  if (!event.detail.playing) return;
+  viewer.seek(0);
+  viewer.play();
+});
+```
+
+A page with a clock bar of its own, such as the catalog tool, places a `<tycho-clock>` in it and plays, pauses, and seeks the viewer from its events, as described under [TychoClockElement](javascript-reference.md#tychoclockelement).
 
 ## A scene over the network
 
@@ -234,9 +258,10 @@ pytycho writes the attribute with the argument `board` of `write_html`.
 
 The tool strip, the element `<tycho-tool-strip>`, is one column of tool buttons at the left edge of the top left panel, below its header.
 The viewer returns it as `toolStrip`.
-Its built-in tools are the pencil (`pencil`), Select (`select`), Undo (`undo`), Redo (`redo`), Clear (`clear`), Reset views (`reset`), the zoom tool (`zoom`), Play and Pause (`play`), and the Table toggle (`table`).
-By default, the strip shows the pencil, Select, Undo, Redo, and Clear with the attribute `board`, Play and Pause with a `playback` control, and the Table toggle while a panel has a Table.
-The attribute `tools` of the viewer chooses the built-in tools instead, e.g. without `play` on a page whose main action replaces Play.
+Its built-in tools are the pencil (`pencil`), Select (`select`), Undo (`undo`), Redo (`redo`), Clear (`clear`), Reset views (`reset`), the zoom tool (`zoom`), and the Table toggle (`table`).
+By default, the strip shows the pencil, Select, Undo, Redo, and Clear with the attribute `board`, and the Table toggle while a panel has a Table.
+The attribute `tools` of the viewer chooses the built-in tools instead, e.g. `tools="reset zoom"`.
+Play is not a tool of the strip, since it is the button of [the clock](#the-clock).
 A page adds a tool of its own with `addTool`, given an id, an icon, a label, and the kind `toggle` or `action`.
 The label of each tool is its accessible name and its tooltip.
 Each press of a tool sends the event `tycho-tool` with the id of the tool and, for a toggle, its state after the press.

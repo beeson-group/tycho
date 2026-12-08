@@ -695,7 +695,7 @@ def test_the_landing_page_shows_the_solar_system_as_a_preview_with_the_views_and
     assert landing.index('<section class="tools"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
     assert ("solar-system/", "Solar system", False) in entries(header_of(out / "index.html"))
     page = (out / "solar-system" / "index.html").read_text(encoding="utf-8")
-    assert '<tycho-viewer data-arrays="" theme="dark" tools="reset zoom play"></tycho-viewer>' in page
+    assert '<tycho-viewer data-arrays="" theme="dark" tools="reset zoom"></tycho-viewer>' in page
     assert "kiosk" not in page
 
 

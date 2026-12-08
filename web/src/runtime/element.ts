@@ -281,8 +281,8 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
 .pheader .pencil[aria-pressed="true"],
-.pheader .select[aria-pressed="true"],
-.pheader .sun[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
+.pheader .select[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
+.pheader .sun[aria-pressed="true"] { background: color-mix(in srgb, var(--interaction) 18%, transparent); color: var(--interaction); box-shadow: inset 0 -2px var(--interaction); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }

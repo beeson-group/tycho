@@ -798,6 +798,23 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       expect(at.around).toEqual([0, 0, 0, 0]);
       expect(at.scroll).toEqual([0, 0]);
       expect(at.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'page.css', 'scene.tys', 'views.json']);
+      const played = await run<{ before: string; after: string; dates: string[] }>(`
+        const root = solar.shadowRoot;
+        const parts = () => JSON.stringify([...root.querySelectorAll('.readout, .readout .line, .pheader, .pheader .tools > *, header, footer')].map((e) => {
+          const r = e.getBoundingClientRect();
+          return [r.left, r.top, r.width, r.height].map(Math.round);
+        }));
+        const date = () => root.querySelector('.readout').textContent;
+        solar.pause();
+        const before = parts();
+        const dates = [date()];
+        solar.play();
+        await new Promise((r) => setTimeout(r, 1500));
+        solar.pause();
+        dates.push(date());
+        return { before, after: parts(), dates };`);
+      expect(played.dates[1], 'the date changes while the clock plays').not.toBe(played.dates[0]);
+      expect(played.after, 'the date and the other parts stay in place while the date changes').toBe(played.before);
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 60_000);
   }

@@ -32,6 +32,8 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
           enable-cache: false
+      - name: NumPy knows each CPU feature that NPY_DISABLE_CPU_FEATURES names
+        run: uv run python -W error::ImportWarning -c "import numpy"
       - name: Download each input of the site from its GitHub Release, check its SHA-256, and build the site
         run: uv run python site/build.py --fetch
       - name: The landing page, the catalog tool with its release, and the object tool draw their viewers under a path prefix, on a desktop and on a phone

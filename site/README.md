@@ -538,6 +538,7 @@ The frame time in the record is the median of the rounds of the head, and it is 
 A site built on macOS and one built on Linux differ in the bytes of their `.tyd` files.
 On Linux, the scene differs in the last bits of some numbers between runners with and without AVX-512, because NumPy chooses its code at run time.
 Hence the workflow of the site turns off the AVX-512 code of NumPy and of OpenBLAS, and the record is the one measured on the runner of CI.
+The workflow fails when NumPy does not know a feature that `NPY_DISABLE_CPU_FEATURES` names, because NumPy only warns of such a feature and keeps its code.
 The workflow of the site runs the check after the site is built, on each pull request and on `main`, and uploads the record that it measured as the artifact `solar-system-record`.
 To lower or to raise the record, replace `record.json` with this artifact.
 

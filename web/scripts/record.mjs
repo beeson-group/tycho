@@ -1,0 +1,257 @@
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpus } from 'node:os';
+import { resolve } from 'node:path';
+import { serve, sleep, startChrome, waitFor } from './headless.mjs';
+
+const USAGE = `usage: node web/scripts/record.mjs check|write [--site site/_build] [--record site/record.json] [--base <site of the base>] [--rounds N]
+
+  check   measures the bytes and the draw calls of the Solar system page again, and fails when one differs from the record.
+          With --base, it also measures the frame time of the page of --site against the page of --base, in interleaved rounds,
+          and fails when the page of --site is slower beyond the threshold.
+  write   measures every number of the record, the frame time included, and writes the record.`;
+
+const args = process.argv.slice(2);
+const mode = args[0];
+const option = (name, fallback) => {
+  const i = args.indexOf(name);
+  return i === -1 ? fallback : args[i + 1];
+};
+if (mode !== 'check' && mode !== 'write') {
+  console.error(USAGE);
+  process.exit(2);
+}
+const site = resolve(option('--site', 'site/_build'));
+const recordPath = resolve(option('--record', 'site/record.json'));
+const base = option('--base', null);
+const rounds = Number(option('--rounds', '12'));
+
+const PAGE = 'solar-system/index.html';
+const RUNTIME = 'tycho.js';
+const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, mobile: true };
+const DATE = { label: '2026-01-01 00:00 TDB', days: 9496.5 };
+const CPU_THROTTLING = Number(process.env.RATE ?? 4);
+const TIMED_VIEWS = ['full', 'earth'];
+const FRAMES = Number(process.env.FRAMES ?? 60);
+const WARM_FRAMES = 20;
+const WARM_ROUNDS = 3;
+const SLOWER = 0.05;
+
+const viewer = `document.querySelector('tycho-viewer')`;
+
+const SETTLE = `(() => {
+  const v = ${viewer};
+  const clock = v.scene.clock;
+  const [from, to] = clock.range;
+  v.pause();
+  v.store.setFrame(Math.round(((${DATE.days} - from) / (to - from)) * clock.frame_count));
+  v.invalidate();
+  return true;
+})()`;
+
+const SHOW = (panel) => `(() => {
+  const v = ${viewer};
+  const control = v.scene.controls.find((c) => c.kind === 'views');
+  v.showView(control, ${JSON.stringify(panel)});
+  return true;
+})()`;
+
+const DRAW_CALLS = `(() => {
+  const v = ${viewer};
+  const info = v.renderer.gl.info;
+  const frame = () => {
+    v.dirty = true;
+    v.tick(performance.now());
+    if (v.raf) cancelAnimationFrame(v.raf);
+    v.raf = 0;
+  };
+  frame();
+  frame();
+  info.autoReset = false;
+  info.reset();
+  frame();
+  const calls = info.render.calls;
+  info.autoReset = true;
+  return calls;
+})()`;
+
+const FRAME_TIME = `(() => {
+  const v = ${viewer};
+  const clock = v.scene.clock;
+  const [from, to] = clock.range;
+  const start = ((${DATE.days} - from) / (to - from)) * clock.frame_count;
+  const glc = v.renderer.gl.getContext();
+  const pixel = new Uint8Array(4);
+  const sync = ${process.env.SYNC !== '0'};
+  v.store.setPlaying(true);
+  v.anchor = { index: start, time: 0 };
+  const times = [];
+  const w0 = performance.now();
+  for (let i = 0; i < ${WARM_FRAMES + FRAMES}; i++) {
+    const t0 = performance.now();
+    v.tick((1000 * i) / 60);
+    if (v.raf) cancelAnimationFrame(v.raf);
+    v.raf = 0;
+    v.getBoundingClientRect();
+    const t1 = performance.now();
+    if (sync) glc.readPixels(0, 0, 1, 1, glc.RGBA, glc.UNSIGNED_BYTE, pixel);
+    if (i >= ${WARM_FRAMES}) times.push(t1 - t0);
+  }
+  const wall = performance.now() - w0;
+  v.store.setPlaying(false);
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
+  times.sort((a, b) => a - b);
+  const q = (p) => times[Math.floor(p * (times.length - 1))];
+  return { mean, median: q(0.5), p25: q(0.25), p10: q(0.1), min: times[0], wall };
+})()`;
+
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const n = s.length;
+  return n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2;
+};
+
+const chromeExtra = ['--enable-unsafe-swiftshader', ...(process.env.CI ? ['--no-sandbox'] : [])];
+
+async function openPage(chrome, server) {
+  const tab = await chrome.openTab();
+  await tab.send('Emulation.setDeviceMetricsOverride', PHONE);
+  await tab.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await tab.send('Page.navigate', { url: server.url(PAGE) });
+  await waitFor(tab, `${viewer}?.renderer?.panels.size > 0 && ${viewer}.dataset.shown !== undefined`, 'the page did not show the Solar system');
+  return tab;
+}
+
+async function quiet(server, ms = 500) {
+  for (let seen = -1; seen !== server.served.length;) {
+    seen = server.served.length;
+    await sleep(ms);
+  }
+}
+
+const viewFiles = (folder) => JSON.parse(readFileSync(resolve(folder, 'solar-system/views.json'), 'utf8'));
+const viewPanels = (folder) => {
+  const scene = JSON.parse(readFileSync(resolve(folder, 'solar-system/scene.tys'), 'utf8'));
+  return scene.controls.find((c) => c.kind === 'views').views.flatMap((v) => [v.panel, ...(v.views ?? []).map((w) => w.panel)]);
+};
+
+async function exactCounts(chrome) {
+  const server = await serve(site);
+  const files = viewFiles(site);
+  const views = {};
+  try {
+    for (const panel of viewPanels(site)) {
+      const tab = await openPage(chrome, server);
+      await quiet(server);
+      const opened = server.served.length;
+      if (panel !== 'full') {
+        await tab.evaluate(SHOW(panel));
+        await waitFor(tab, `${viewer}.dataset.shown.split(' ').includes(${JSON.stringify(files[panel])})`, `the view ${panel} did not load its arrays`);
+        await quiet(server);
+      }
+      await tab.evaluate(SETTLE);
+      await sleep(1000);
+      const draw_calls = await tab.evaluate(DRAW_CALLS);
+      const fetched = server.served.slice(panel === 'full' ? 0 : opened).filter((r) => r.status === 200);
+      const bytes = Object.fromEntries(fetched.map((r) => [r.path.replace(/^\//, ''), r.bytes]).sort(([a], [b]) => a.localeCompare(b)));
+      views[panel] = { bytes: Object.values(bytes).reduce((a, b) => a + b, 0), files: bytes, draw_calls };
+      server.served.length = 0;
+      await tab.close();
+      console.log(`${panel}: ${views[panel].bytes} bytes, ${draw_calls} draw calls`);
+    }
+  } finally {
+    await server.close();
+  }
+  return { runtime: { file: RUNTIME, bytes: statSync(resolve(site, RUNTIME)).size }, views };
+}
+
+async function framePage(chrome, server, panel) {
+  const tab = await openPage(chrome, server);
+  if (panel !== 'full') {
+    await tab.evaluate(SHOW(panel));
+    await waitFor(tab, `${viewer}.dataset.shown.split(' ').includes(${JSON.stringify(viewFiles(server.root)[panel])})`, `the view ${panel} did not load`);
+  }
+  await tab.evaluate(SETTLE);
+  await sleep(1000);
+  await tab.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLING });
+  for (let i = 0; i < WARM_ROUNDS; i++) await tab.evaluate(FRAME_TIME);
+  return tab;
+}
+
+async function frameTimes(chrome, sites) {
+  const servers = await Promise.all(sites.map((s) => serve(s)));
+  const times = Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, sites.map(() => [])]));
+  try {
+    for (const panel of TIMED_VIEWS) {
+      const tabs = [];
+      for (const server of servers) tabs.push(await framePage(chrome, server, panel));
+      for (let round = 0; round < rounds; round++) {
+        const order = round % 2 === 0 ? tabs.map((_, i) => i) : tabs.map((_, i) => tabs.length - 1 - i);
+        for (const i of order) {
+          await tabs[i].send('Page.bringToFront');
+          const stats = await tabs[i].evaluate(FRAME_TIME);
+          if (process.env.RECORD_ROUNDS) console.log(`ROUND ${JSON.stringify({ panel, round, tab: i, ...stats })}`);
+          times[panel][i].push(stats[process.env.STAT ?? 'mean']);
+        }
+      }
+      for (const tab of tabs) await tab.close();
+    }
+  } finally {
+    for (const server of servers) await server.close();
+  }
+  return times;
+}
+
+const flatten = (value, prefix = '') =>
+  value !== null && typeof value === 'object' ? Object.entries(value).flatMap(([k, v]) => flatten(v, prefix === '' ? k : `${prefix}.${k}`)) : [[prefix, value]];
+
+const chrome = await startChrome(chromeExtra);
+try {
+  const counts = process.env.SKIP_COUNTS ? { runtime: {}, views: {} } : await exactCounts(chrome);
+  if (mode === 'write') {
+    const times = await frameTimes(chrome, [site]);
+    const record = {
+      page: PAGE,
+      screen: { width: PHONE.width, height: PHONE.height, device_pixel_ratio: PHONE.deviceScaleFactor },
+      date: DATE.label,
+      ...counts,
+      frame_time: {
+        cpu_throttling: CPU_THROTTLING,
+        machine: cpus()[0]?.model ?? 'unknown',
+        median_ms: Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, Number(median(times[panel][0]).toFixed(3))])),
+      },
+    };
+    writeFileSync(recordPath, JSON.stringify(record, null, 2) + '\n');
+    console.log(`wrote ${recordPath}`);
+  } else {
+    const record = JSON.parse(readFileSync(recordPath, 'utf8'));
+    const was = new Map(flatten({ runtime: record.runtime, views: record.views }));
+    const now = new Map(flatten(counts));
+    const differ = [...new Set([...was.keys(), ...now.keys()])].filter((k) => was.get(k) !== now.get(k));
+    for (const k of differ) {
+      const a = was.get(k);
+      const b = now.get(k);
+      const how = typeof a === 'number' && typeof b === 'number' ? (b > a ? 'worse than' : 'better than') : 'other than';
+      console.log(`${k}: the record is ${a ?? 'missing'}, the page gives ${b ?? 'missing'}, ${how} the record`);
+    }
+    if (differ.length > 0) {
+      console.log(`Write the record again with: node web/scripts/record.mjs write`);
+      process.exitCode = 1;
+    } else console.log(`the bytes and the draw calls of ${Object.keys(counts.views).length} views and the bytes of the runtime match ${recordPath}`);
+    if (base !== null) {
+      const times = await frameTimes(chrome, [resolve(base), site]);
+      console.log(`| view | base, ms | head, ms | head / base, median of the rounds |`);
+      console.log(`|---|---|---|---|`);
+      for (const panel of TIMED_VIEWS) {
+        const [b, h] = times[panel];
+        const ratio = median(h.map((x, i) => x / b[i]));
+        console.log(`| ${panel} | ${median(b).toFixed(3)} | ${median(h).toFixed(3)} | ${ratio.toFixed(4)} |`);
+        if (ratio > 1 + SLOWER) {
+          console.log(`frame_time.${panel}: the head is ${((ratio - 1) * 100).toFixed(1)} % slower than the base, beyond ${SLOWER * 100} %`);
+          process.exitCode = 1;
+        }
+      }
+    }
+  }
+} finally {
+  await chrome.close();
+}

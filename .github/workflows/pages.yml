@@ -35,6 +35,34 @@ jobs:
       - name: The landing page, the catalog tool with its release, and the object tool draw their viewers under a path prefix, on a desktop and on a phone
         working-directory: web
         run: npx vitest run test/site-page.test.ts test/site-catalog-page.test.ts test/periodic-orbit-catalog-release.test.ts test/object-page.test.ts
+      - name: Build the runtime and the Solar system page of the base of the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth 1 origin "$BASE"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+          cp examples/solar-system/ephemeris.tyd "$RUNNER_TEMP/base/examples/solar-system/"
+          npm --prefix "$RUNNER_TEMP/base/web" ci
+          npm --prefix "$RUNNER_TEMP/base/web" run build
+          cd "$RUNNER_TEMP/base" && uv run python site/build.py --out "$RUNNER_TEMP/base-site"
+      - name: The Solar system page matches its record of bytes and draw calls, and its frame time is not slower than on the base
+        env:
+          BASE_SITE: ${{ github.event_name == 'pull_request' && format('{0}/base-site', runner.temp) || '' }}
+        run: node web/scripts/record.mjs check ${BASE_SITE:+--base "$BASE_SITE"}
+      - name: A/A spread of the frame time (temporary)
+        if: github.event_name == 'pull_request'
+        env:
+          SKIP_COUNTS: '1'
+          RECORD_ROUNDS: '1'
+        run: |
+          for cfg in "4 240 1" "1 240 1" "4 240 0" "4 960 1"; do
+            set -- $cfg
+            echo "CONFIG rate=$1 frames=$2 sync=$3"
+            start=$(date +%s)
+            RATE=$1 FRAMES=$2 SYNC=$3 node web/scripts/record.mjs check --base "$RUNNER_TEMP/base-site" --rounds 10 || true
+            echo "SECONDS $(( $(date +%s) - start ))"
+          done
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:

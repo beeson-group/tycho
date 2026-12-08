@@ -1,0 +1,194 @@
+{
+  "page": "solar-system/index.html",
+  "screen": {
+    "width": 390,
+    "height": 844,
+    "device_pixel_ratio": 3
+  },
+  "date": "2026-01-01 00:00 TDB",
+  "runtime": {
+    "file": "tycho.js",
+    "bytes": 1410644
+  },
+  "views": {
+    "full": {
+      "bytes": 3509804,
+      "files": {
+        "brand/favicon-32x32.png": 2740,
+        "header.css": 5868,
+        "header.js": 1802,
+        "solar-system/arrays.js": 3113,
+        "solar-system/home.tyd": 1911360,
+        "solar-system/index.html": 3262,
+        "solar-system/page.css": 231,
+        "solar-system/scene.tys": 169552,
+        "solar-system/views.json": 524,
+        "tokens.css": 708,
+        "tycho.js": 1410644
+      },
+      "draw_calls": 32
+    },
+    "mercury": {
+      "bytes": 500616,
+      "files": {
+        "solar-system/mercury.tyd": 500616
+      },
+      "draw_calls": 6
+    },
+    "venus": {
+      "bytes": 268816,
+      "files": {
+        "solar-system/venus.tyd": 268816
+      },
+      "draw_calls": 7
+    },
+    "earth": {
+      "bytes": 470048,
+      "files": {
+        "solar-system/earth.tyd": 470048
+      },
+      "draw_calls": 14
+    },
+    "moon": {
+      "bytes": 470048,
+      "files": {
+        "solar-system/earth.tyd": 470048
+      },
+      "draw_calls": 9
+    },
+    "mars": {
+      "bytes": 7646688,
+      "files": {
+        "solar-system/mars.tyd": 7646688
+      },
+      "draw_calls": 22
+    },
+    "phobos": {
+      "bytes": 7646688,
+      "files": {
+        "solar-system/mars.tyd": 7646688
+      },
+      "draw_calls": 10
+    },
+    "deimos": {
+      "bytes": 7646688,
+      "files": {
+        "solar-system/mars.tyd": 7646688
+      },
+      "draw_calls": 9
+    },
+    "jupiter": {
+      "bytes": 1369352,
+      "files": {
+        "solar-system/jupiter.tyd": 1369352
+      },
+      "draw_calls": 38
+    },
+    "io": {
+      "bytes": 1369352,
+      "files": {
+        "solar-system/jupiter.tyd": 1369352
+      },
+      "draw_calls": 9
+    },
+    "europa": {
+      "bytes": 1369352,
+      "files": {
+        "solar-system/jupiter.tyd": 1369352
+      },
+      "draw_calls": 9
+    },
+    "ganymede": {
+      "bytes": 1369352,
+      "files": {
+        "solar-system/jupiter.tyd": 1369352
+      },
+      "draw_calls": 9
+    },
+    "callisto": {
+      "bytes": 1369352,
+      "files": {
+        "solar-system/jupiter.tyd": 1369352
+      },
+      "draw_calls": 9
+    },
+    "saturn": {
+      "bytes": 1143736,
+      "files": {
+        "solar-system/saturn.tyd": 1143736
+      },
+      "draw_calls": 22
+    },
+    "enceladus": {
+      "bytes": 1143736,
+      "files": {
+        "solar-system/saturn.tyd": 1143736
+      },
+      "draw_calls": 9
+    },
+    "titan": {
+      "bytes": 1143736,
+      "files": {
+        "solar-system/saturn.tyd": 1143736
+      },
+      "draw_calls": 9
+    },
+    "uranus": {
+      "bytes": 135736,
+      "files": {
+        "solar-system/uranus.tyd": 135736
+      },
+      "draw_calls": 22
+    },
+    "titania": {
+      "bytes": 135736,
+      "files": {
+        "solar-system/uranus.tyd": 135736
+      },
+      "draw_calls": 9
+    },
+    "oberon": {
+      "bytes": 135736,
+      "files": {
+        "solar-system/uranus.tyd": 135736
+      },
+      "draw_calls": 9
+    },
+    "neptune": {
+      "bytes": 113008,
+      "files": {
+        "solar-system/neptune.tyd": 113008
+      },
+      "draw_calls": 14
+    },
+    "triton": {
+      "bytes": 113008,
+      "files": {
+        "solar-system/neptune.tyd": 113008
+      },
+      "draw_calls": 9
+    },
+    "pluto": {
+      "bytes": 104920,
+      "files": {
+        "solar-system/pluto.tyd": 104920
+      },
+      "draw_calls": 14
+    },
+    "charon": {
+      "bytes": 104920,
+      "files": {
+        "solar-system/pluto.tyd": 104920
+      },
+      "draw_calls": 10
+    }
+  },
+  "frame_time": {
+    "cpu_throttling": 4,
+    "machine": "Apple M5 Max",
+    "median_ms": {
+      "full": 0.763,
+      "earth": 0.638
+    }
+  }
+}

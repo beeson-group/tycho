@@ -1327,7 +1327,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(filtered.left).toBeGreaterThan(0);
         expect(filtered.left).toBeLessThan(filtered.all);
-        expect(filtered.max).toBe(String(filtered.left - 1));
+        expect(filtered.max).toBe(filtered.left - 1);
         expect(filtered.count).toBe(`${filtered.left}/${filtered.all} in range`);
         expect(filtered.table).toBe(`0/${filtered.left} selected`);
         expect(filtered.inside).toBe(true);
@@ -2231,7 +2231,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const v = document.querySelector('tycho-viewer');
           const bar = document.querySelector('#stage #clock');
           const button = bar.querySelector('button[name=play]');
-          const scrub = bar.querySelector('input[name=scrub]');
+          const scrub = bar.querySelector('[name=scrub]');
           const read = () => {
             const time = catalogPage.drawn.bold.orbit.time;
             return {

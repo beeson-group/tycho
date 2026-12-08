@@ -68,25 +68,21 @@ import {
   loopPosition,
   loopSeconds,
   nearestStop,
-  numberValues,
-  parameterValues,
   partChars,
   positionIndex,
   positionProgress,
   readoutPieces,
   readsArrays,
   readoutTiles,
-  sliderDecimals,
   sliderStops,
   barEnds,
   barValue,
   captionPanel,
-  widestText,
   type ColorbarLink,
   type FrameReport,
   type ReadoutTile,
+  sliderDecimals,
 } from './readouts.js';
-export { sliderDecimals } from './readouts.js';
 import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
@@ -110,6 +106,7 @@ import {
 } from './state.js';
 import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
+import { defineSlider, type TychoSliderElement } from './slider.js';
 
 const MAX_PANELS = 8;
 const COPY_NOTE_MS = 4000;
@@ -182,7 +179,6 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .k { color: var(--dim); font-size: 12px; }
 .field { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; min-width: 0; max-width: 100%; }
 .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
-.field output { font-size: 12px; font-variant-numeric: lining-nums tabular-nums; min-width: 7ch; color: var(--fg); }
 
 .views { display: grid; gap: ${VIEW_GAP}px; }
 .views button { position: relative; width: ${VIEW_BUTTON}px; height: ${VIEW_BUTTON}px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); cursor: pointer; touch-action: manipulation; }
@@ -236,18 +232,6 @@ select { -webkit-appearance: none; appearance: none; background: var(--surface);
 .sel:has(select:open) > .chev { transform: rotate(90deg); color: var(--accent-2); }
 select option { background: var(--raised); color: var(--fg); }
 input[type=checkbox] { accent-color: var(--accent); }
-
-input[type=range] { -webkit-appearance: none; appearance: none; background: none; width: 200px; height: 18px; cursor: pointer; --p: 0%; }
-input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
-  background: linear-gradient(to right, var(--accent) var(--p), var(--track) var(--p)); }
-input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px;
-  border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
-input[type=range]:hover::-webkit-slider-thumb { background: var(--accent-hover); }
-input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--track); }
-input[type=range]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
-input[type=range]::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
-input[type=range]:disabled { opacity: 0.4; cursor: default; }
-.mini input[type=range] { width: 90px; }
 
 .handle { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
   color: var(--fg); user-select: none; -webkit-user-select: none; white-space: nowrap; }
@@ -408,7 +392,10 @@ footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; pad
 .cap.playback { flex: 1 1 520px; flex-wrap: wrap; }
 .cap.steps { gap: 2px; }
 .cap.steps select { max-width: 220px; font-size: 12px; }
-.cap .scrub { flex: 1 1 160px; min-width: 100px; width: auto; margin: 0 6px; }
+.cap .scrub { flex: 1 1 160px; min-width: 100px; margin: 0 6px; }
+tycho-slider { font-family: inherit; }
+tycho-slider.slider { width: 240px; max-width: 100%; }
+.pheader tycho-slider.slider { width: 220px; }
 .cap select { background: none; border-color: transparent; }
 .cap select:hover { background: var(--raised); }
 .frame, .fps { color: var(--dim); font-size: 12px; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; text-align: right; }
@@ -441,7 +428,6 @@ footer { position: relative; }
   header h1 { font-size: 15px; }
   .vars { gap: 6px 10px; }
   .field { white-space: normal; }
-  input[type=range] { width: 105px; }
   .stats { padding: 6px 10px 0; }
   footer { padding: 6px 10px 8px; gap: 6px 8px; }
   .cap.steps { max-width: 100%; }
@@ -652,12 +638,6 @@ function seg(items: { id: string; label: string }[], onPick: (id: string) => voi
       for (const [k, b] of buttons) b.setAttribute('aria-pressed', String(k === id));
     },
   };
-}
-
-function setRange(range: HTMLInputElement, value: number): void {
-  range.value = String(value);
-  const max = Number(range.max) - Number(range.min);
-  range.style.setProperty('--p', `${max > 0 ? (100 * (Number(range.value) - Number(range.min))) / max : 0}%`);
 }
 
 export function buildHandle(text: string, withSelect: boolean, labels: readonly string[] = []) {
@@ -953,7 +933,7 @@ export class TychoViewerElement extends Base {
   private stepsCap: { root: HTMLElement; prev: HTMLButtonElement; next: HTMLButtonElement; select: HTMLSelectElement } | null = null;
   private playback: {
     play: HTMLButtonElement;
-    scrub: HTMLInputElement;
+    scrub: TychoSliderElement;
     frame: HTMLSpanElement;
     fps: HTMLSpanElement;
     channel: { set(id: string): void } | null;
@@ -2080,7 +2060,7 @@ export class TychoViewerElement extends Base {
     const first = captionPanel(scene, st);
     for (const r of this.captions) fillReadout(r, this.pieces(first, r.parts, q));
     if (this.playback) {
-      setRange(this.playback.scrub, store.frame);
+      this.playback.scrub.value = store.frame;
       setText(this.playback.frame, `${store.frame} / ${scene.clock.frame_count}`);
     }
     const tSec = q * timelineSeconds(scene.clock);
@@ -2525,16 +2505,15 @@ export class TychoViewerElement extends Base {
       const cap = capsule('Playback', 'playback');
       const play = iconButton('play', 'Play (k)', 'Play (k)', 'icon play');
       play.addEventListener('click', () => this.store!.setPlaying(!this.store!.playing));
-      const scrub = el('input', 'scrub');
-      scrub.type = 'range';
-      scrub.min = '0';
-      scrub.max = String(scene.clock.frame_count - 1);
-      scrub.step = '1';
-      scrub.setAttribute('aria-label', 'Frame');
+      const scrub = el('tycho-slider', 'scrub');
+      scrub.compact = true;
+      scrub.label = 'Frame';
+      scrub.max = Math.max(1, scene.clock.frame_count - 1);
+      scrub.step = 1;
       scrub.addEventListener('pointerdown', stop);
       scrub.addEventListener('input', () => {
         this.pause();
-        this.store!.setFrame(Number(scrub.value));
+        this.store!.setFrame(scrub.value);
       });
       const frame = el('span', 'frame');
       frame.style.minWidth = `${2 * String(scene.clock.frame_count).length + 3}ch`;
@@ -2980,69 +2959,51 @@ export class TychoViewerElement extends Base {
       f.prepend(box);
       return { el: f, showRange, sync: (scope) => void (box.checked = current(scope) === true) };
     }
-    if (control.kind === 'slider' && v.kind === 'parameter') {
-      const range = el('input');
-      range.type = 'range';
-      range.min = '0';
-      range.step = '1';
-      const out = el('output');
+    if (control.kind === 'slider' && (v.kind === 'parameter' || v.kind === 'number')) {
+      const slider = el('tycho-slider', 'slider');
+      slider.label = control.label;
+      slider.inline = panel !== undefined;
+      slider.addEventListener('pointerdown', stop);
+      if (v.kind === 'number') {
+        slider.min = v.min;
+        slider.max = v.max;
+        slider.step = v.step ?? 0;
+        slider.decimals = sliderDecimals(v.min, v.max, v.step);
+        slider.addEventListener('input', () => write(slider.value));
+        return { el: slider, showRange, sync: (scope) => void (slider.value = Number(current(scope))) };
+      }
       let stops: number[] = [];
-      let widthFor: unknown = null;
-      let width = 7;
-      range.addEventListener('input', () => {
-        setRange(range, Number(range.value));
-        const value = stops[Number(range.value)];
+      let exact = NaN;
+      let exactAt = -1;
+      slider.step = 1;
+      slider.parse = (text) => {
+        const x = Number(text.replace(/\u2212/g, '-').trim());
+        return text.trim() === '' || !Number.isFinite(x) || stops.length === 0 ? null : nearestStop(stops, x);
+      };
+      slider.addEventListener('input', () => {
+        const value = stops[slider.value];
         if (value !== undefined) write(value);
       });
-      const f = field();
-      f.append(range, out);
       return {
-        el: f,
+        el: slider,
         showRange,
         sync: (scope) => {
-          stops = sliderStops(scope, this.geometry!.sets, control as Extract<Control, { kind: 'slider' }>);
-          if (widthFor !== this.geometry!.sets && v.parameter !== undefined) {
-            widthFor = this.geometry!.sets;
-            let [lo, hi] = [Infinity, -Infinity];
-            for (const x of parameterValues(scene, this.geometry!.sets, v.parameter)) [lo, hi] = [Math.min(lo, x), Math.max(hi, x)];
-            const values = lo <= hi ? [...parameterValues(scene, this.geometry!.sets, v.parameter), ...numberValues(lo, hi)] : [];
-            const n = widestText(values, (x) => formatNumber(x));
-            if (n > width) out.style.minWidth = `${(width = n)}ch`;
+          const next = sliderStops(scope, this.geometry!.sets, control as Extract<Control, { kind: 'slider' }>);
+          const same = next.length === stops.length && next.every((x, i) => x === stops[i]);
+          stops = next;
+          if (!same || slider.format === null) {
+            const shown = next;
+            slider.max = Math.max(1, shown.length - 1);
+            slider.format = (i) => {
+              if (shown.length === 0) return '–';
+              const k = Math.min(shown.length - 1, Math.round(i));
+              return formatNumber(k === exactAt ? exact : shown[k]!);
+            };
           }
-          range.disabled = stops.length === 0;
-          range.max = String(Math.max(0, stops.length - 1));
-          const value = current(scope) as number;
-          setRange(range, Math.max(0, nearestStop(stops, value)));
-          out.textContent = formatNumber(value);
-        },
-      };
-    }
-    if (control.kind === 'slider' && v.kind === 'number') {
-      const range = el('input');
-      range.type = 'range';
-      range.min = String(v.min);
-      range.max = String(v.max);
-      range.step = v.step !== undefined ? String(v.step) : 'any';
-      const decimals = sliderDecimals(v.min, v.max, v.step);
-      const out = el('output');
-      out.style.minWidth = `${Math.max(
-        7,
-        widestText(numberValues(v.min, v.max, v.step), (x) => formatNumber(x, undefined, decimals)),
-      )}ch`;
-      range.addEventListener('input', () => {
-        const num = Number(range.value);
-        setRange(range, num);
-        write(num);
-      });
-      const f = field();
-      f.append(range, out);
-      return {
-        el: f,
-        showRange,
-        sync: (scope) => {
-          const num = Number(current(scope));
-          setRange(range, num);
-          out.textContent = formatNumber(num, undefined, decimals);
+          slider.disabled = stops.length === 0;
+          exact = current(scope) as number;
+          exactAt = Math.max(0, nearestStop(stops, exact));
+          slider.value = exactAt;
         },
       };
     }
@@ -3926,6 +3887,7 @@ export class TychoViewerElement extends Base {
  * registered without custom elements.
  */
 export function define(tag = 'tycho-viewer'): void {
+  defineSlider();
   if (typeof customElements === 'undefined') return;
   if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
   if (!customElements.get('tycho-object-menu')) customElements.define('tycho-object-menu', TychoObjectMenuElement);

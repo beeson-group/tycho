@@ -85,9 +85,9 @@ describe.skipIf(chromePath === null)('the member strip', () => {
   }
 
   const end = (k: 0 | 1) => `(() => {
-    const dots = [...document.querySelector('tycho-member-strip').shadowRoot.querySelector('tycho-slider').shadowRoot.querySelectorAll('.dk b')];
-    const r = dots[${k} === 0 ? 0 : dots.length - 1].getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const track = document.querySelector('tycho-member-strip').shadowRoot.querySelector('tycho-slider').shadowRoot.querySelector('.track');
+    const r = track.getBoundingClientRect();
+    return { x: ${k} === 0 ? r.left + 1 : r.right - 1, y: r.top + r.height / 2 };
   })()`;
 
   it('puts the buttons of a page in its slots start and end at its two ends, in the style of its own buttons, and has no First and Last buttons', async () => {
@@ -128,6 +128,11 @@ describe.skipIf(chromePath === null)('the member strip', () => {
       for (let k = 1; k < 12; k++) expect(await moved(click(button('next')))).toEqual([]);
       expect(await chrome.evaluate(`${button('next')}.disabled`)).toBe(true);
       expect(await chrome.evaluate(`document.querySelector('tycho-member-strip').shadowRoot.querySelector('.count').textContent`)).toBe('member 12 of 12');
+      expect(
+        await chrome.evaluate(
+          `document.querySelector('tycho-member-strip').shadowRoot.querySelector('tycho-slider').shadowRoot.querySelectorAll('.dk').length`,
+        ),
+      ).toBe(0);
       await press(await chrome.evaluate(end(0)), s.mobile);
       expect(await chrome.evaluate(`document.querySelector('tycho-member-strip').shadowRoot.querySelector('.count').textContent`)).toBe('member 01 of 12');
       expect(await chrome.evaluate('events.at(-1)')).toEqual(['change', 0]);

@@ -1,10 +1,21 @@
+import { colormapCss, isColormap, type ColormapId } from './colormaps.js';
 import { formatNumber, sliderDecimals } from './readouts.js';
 import { partStyle } from './tokens.js';
 
-/** A marked value of a `<tycho-slider>`, on which the thumb snaps. Its label is printed under the track. */
+/**
+ * A marked value of a `<tycho-slider>`, on which the thumb snaps, with a docking dot on the track and its label printed under the track. A
+ * stop at `min` or at `max` gives that end its docking dot and its label, e.g. "S2BP". The label of a stop without one is its value, written
+ * as the box writes it.
+ */
 export interface SliderStop {
   value: number;
-  label: string;
+  label?: string;
+}
+
+/** The colormap of the track of a `<tycho-slider>`, drawn from `range[0]` at `min` to `range[1]` at `max`, with `range` `[0, 1]` by default. */
+export interface SliderColormap {
+  name: ColormapId;
+  range?: readonly [number, number];
 }
 
 /** The scale of a `<tycho-slider>` between two neighboring docking dots, even in the value or even in its logarithm. */
@@ -13,7 +24,7 @@ export type SliderScale = 'linear' | 'log';
 /** The detail of the `input` and `change` events of a `<tycho-slider>`, with the stop on which the thumb is docked, or `null`. */
 export interface SliderDetail {
   value: number;
-  stop: (SliderStop & { index: number }) | null;
+  stop: { value: number; label: string; index: number } | null;
 }
 
 const SNAP_PX = 8;
@@ -37,45 +48,51 @@ const SUPERSCRIPT: Record<string, string> = {
   '⁺': '+',
 };
 
+const TRACK_MIN_PX = 96;
+const GAP_PX = 8;
+const GRADIENT_STOPS = 16;
+
 const SLIDER_CSS = `
-:host { display: block; min-width: 0; --thumb: 18px; --rail: 30px; --dot: 8px; --box: 24px; -webkit-tap-highlight-color: transparent; }
+:host { display: grid; grid-template-columns: max-content minmax(${TRACK_MIN_PX}px, 1fr) auto; column-gap: ${GAP_PX}px; align-items: center; min-width: 0;
+  font-size: 12px; --thumb: 18px; --rail: 30px; --dot: 8px; --box: 24px; -webkit-tap-highlight-color: transparent; }
 :host([hidden]) { display: none; }
+:host([stacked]), :host([narrow]) { grid-template-columns: minmax(0, 1fr) auto; }
 @media (pointer: coarse) { :host { --thumb: 24px; --rail: 40px; --dot: 10px; --box: 30px; } }
 * { box-sizing: border-box; }
-.row { display: flex; align-items: center; gap: 8px; min-width: 0; height: var(--box); font-size: 12px; }
-.label { flex: 0 1 auto; min-width: 0; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.box { flex: none; height: var(--box); margin: 0 0 0 auto; padding: 0 6px; font: inherit; font-variant-numeric: lining-nums tabular-nums; color: var(--fg);
-  text-align: right; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+.name { grid-column: 1; grid-row: 1; justify-self: start; display: inline-flex; align-items: center; gap: 2px; min-height: var(--box); white-space: nowrap; }
+.label { color: var(--dim); white-space: nowrap; }
+.box { grid-column: -2 / -1; grid-row: 1; justify-self: end; height: var(--box); padding: 0 6px; font: inherit;
+  font-variant-numeric: lining-nums tabular-nums; color: var(--fg); text-align: right; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
 .box:hover:enabled { border-color: var(--dim); }
 .box:focus { outline: none; }
 .box:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
-.rail { position: relative; height: var(--rail); cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.rail { grid-column: 2; grid-row: 1; position: relative; height: var(--rail); min-width: 0; cursor: pointer; touch-action: pan-y; -webkit-user-select: none;
+  user-select: none; --c: var(--tint, var(--tone, var(--accent))); --map: var(--ramp, var(--c)); }
 .rail > * { position: absolute; pointer-events: none; }
-.track, .fill { top: calc(50% - 2px); height: 4px; }
-.track { left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); background: var(--track); }
-.fill { left: calc(var(--thumb) / 2); width: calc((100% - var(--thumb)) * var(--p, 0)); background: var(--tone, var(--accent)); }
+.track, .fill { top: calc(50% - 2px); height: 4px; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); }
+.track { background: var(--track); }
+.fill { background: var(--map); clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 0); }
 .at { left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--x, 0)); top: 50%; }
-.thumb { width: var(--thumb); height: var(--thumb); border-radius: 50%; background: var(--bg); border: 2px solid var(--tone, var(--accent));
+.thumb { width: var(--thumb); height: var(--thumb); border-radius: 50%; background: var(--bg); border: 2px solid var(--c);
   pointer-events: auto; z-index: 3; transform: translate(-50%, -50%) translateX(calc(var(--td, 0) * var(--ts, 0) * -1px)); }
 .thumb:focus { outline: none; }
 .thumb:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
 .dk { width: 0; height: 0; z-index: 4; }
 .dk b { position: absolute; left: 0; top: 0; width: var(--dot); height: var(--dot); border-radius: 50%; border: 1.5px solid var(--dim); background: var(--bg);
   transform: translate(-50%, -50%) scale(calc(1 + 0.2 * var(--s, 0))); }
-.dk.in b { border-color: var(--tone, var(--accent)); }
-.dk b::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%; background: var(--tone, var(--accent)); opacity: var(--s, 0); }
-.below { position: relative; min-height: ${ROW_PX + 2}px; font-size: 11px; line-height: ${ROW_PX}px; }
+.dk.in b { border-color: var(--c); }
+.dk b::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%; background: var(--c); opacity: var(--s, 0); }
+.below { grid-column: 2; grid-row: 2; position: relative; min-height: ${ROW_PX + 2}px; font-size: 11px; line-height: ${ROW_PX}px; }
+.below:empty { display: none; }
 .below > span { position: absolute; top: 0; white-space: nowrap; color: var(--dim); font-variant-numeric: lining-nums tabular-nums; }
 .below > .on { color: var(--fg); }
-:host([compact]) .row, :host([compact]) .below, :host([inline]) .below { display: none; }
-:host([inline]) { display: grid; grid-template-columns: minmax(0, auto) minmax(64px, 1fr) auto; align-items: center; column-gap: 8px; }
-:host([inline]) .row { display: contents; }
-:host([inline]) .rail { order: 1; height: calc(var(--thumb) + 6px); }
-:host([inline]) .box { order: 2; }
+:host([stacked]) .name, :host([narrow]) .name { grid-column: 1 / -2; }
+:host([stacked]) .rail, :host([narrow]) .rail { grid-column: 1 / -1; grid-row: 2; }
+:host([stacked]) .below, :host([narrow]) .below { grid-column: 1 / -1; grid-row: 3; }
+:host([compact]) { display: block; }
+:host([compact]) .name, :host([compact]) .box, :host([compact]) .below { display: none; }
 :host([disabled]) { opacity: 0.55; }
-:host([disabled]) .rail { cursor: default; }
-:host([disabled]) .thumb, :host([disabled]) .dk.in b { border-color: var(--dim); }
-:host([disabled]) .fill, :host([disabled]) .dk b::after { background: var(--dim); }
+:host([disabled]) .rail { cursor: default; --c: var(--dim); --map: var(--dim); }
 `;
 
 interface Track {
@@ -145,17 +162,45 @@ function decimalsOf(step: number): number {
 /**
  * The class of the `<tycho-slider>` element, the one slider of the viewer, of the site, and of the tools built on the runtime.
  *
- * The label and the typed value are drawn in a row above the track, and the printed bounds and the labels of the stops under it. The
- * docking dots of the bounds and of the stops are placed at even distances along the track. Between two neighboring docking dots, the
- * values are spaced evenly, or evenly in their logarithm when `scale` is `log`. When the thumb comes onto a docking dot, the thumb and the
- * dot are merged into one. The filled part of the track and the thumb are drawn in `--tone`, a color that a page may set, or else in the
- * accent of the page.
+ * The label, the track, and the box with the typed value are drawn in one row. The label is never cut and never wrapped. When the label, a
+ * track of 96 px, and the box do not fit in the width of the slider, the label and the box are drawn above the track, and the attribute
+ * `narrow` is set. The attribute `stacked` asks for this form at any width, e.g. for a slider with many stops whose names need the full
+ * width. The sliders of a `<tycho-slider-group>` share the column of their labels, so that their tracks start at one place, and the group
+ * decides the form of all of them together. An element with the attribute `slot="info"`, e.g. a `<tycho-info>`, is drawn after the label.
+ *
+ * The thumb snaps onto the stops, whose docking dots are placed at even distances along the track, and whose names are printed in a second
+ * row under the track. The name of the stop on which the thumb is docked is bright. The ends have neither a docking dot nor a name, unless a
+ * stop is given at `min` or at `max`. Between two neighboring docking points, the values are spaced evenly, or evenly in their logarithm when
+ * `scale` is `log`. When the thumb comes onto a docking dot, the thumb and the dot are merged into one. The box is as wide as the widest value
+ * that the slider can show, so that nothing moves while the thumb runs.
+ *
+ * The filled part of the track and the thumb are drawn in `--tone`, a color that a page may set, or else in the accent of the page. A slider
+ * given a {@link TychoSliderElement.colormap} draws the filled part of its track in that colormap along the range, and its thumb in the color of
+ * its value.
  *
  * Events `input` are fired while the value changes, and an event `change` when a value is committed by a drag, a key, or the typed value.
  * Each event is a `CustomEvent` with a {@link SliderDetail}. A value set through the property `value` does not fire an event.
+ *
+ * @example
+ * ```html
+ * <tycho-slider-group>
+ *   <tycho-slider label="Semi-major axis, a" unit="DU" min="0.02" max="5" step="0.0001" value="0.3"></tycho-slider>
+ *   <tycho-slider label="Tolerance" min="1e-14" max="1e-6" scale="log" value="1e-12">
+ *     <tycho-info slot="info" text="The relative tolerance of the integrator."></tycho-info>
+ *   </tycho-slider>
+ * </tycho-slider-group>
+ * ```
+ *
+ * @example
+ * ```js
+ * sigma.stops = [{ value: 0, label: 'S2BP' }, { value: 1, label: 'Earth–Moon' }];
+ * mu.setAttribute('stacked', '');
+ * mu.stops = systems.map((s) => ({ value: s.mu, label: s.name }));
+ * member.colormap = { name: 'turbo' };
+ * ```
  */
 export class TychoSliderElement extends Base {
-  static readonly observedAttributes = ['min', 'max', 'value', 'step', 'scale', 'label', 'unit', 'decimals', 'snap', 'disabled', 'compact'];
+  static readonly observedAttributes = ['min', 'max', 'value', 'step', 'scale', 'label', 'unit', 'decimals', 'snap', 'disabled', 'colormap', 'stacked'];
 
   private _min = 0;
   private _max = 1;
@@ -169,19 +214,24 @@ export class TychoSliderElement extends Base {
   private _format: ((value: number) => string) | null = null;
   private _parse: ((text: string) => number | null) | null = null;
   private _snap = SNAP_PX;
-  private kept: SliderStop[] = [];
+  private _colormap: SliderColormap | null = null;
+  private _chars: number | null = null;
+  private kept: { value: number; label: string }[] = [];
+  private ends: [string | null, string | null] = [null, null];
+  private tint = '';
   private tr: Track = track([0, 1], false);
   private q = 0;
   private dirty = true;
   private editing = false;
   private grabbed: number | null = null;
   private docks: Dock[] = [];
-  private names: HTMLSpanElement[] = [];
+  private names: (HTMLSpanElement | null)[] = [];
   private docked = -1;
   private raf = 0;
   private w = 0;
   private r = 9;
   private readonly root: ShadowRoot;
+  private readonly nameEl: HTMLSpanElement;
   private readonly labelEl: HTMLSpanElement;
   private readonly box: HTMLInputElement;
   private readonly rail: HTMLDivElement;
@@ -199,13 +249,15 @@ export class TychoSliderElement extends Base {
       n.className = cls;
       return n;
     };
-    const row = make('div', 'row');
+    this.nameEl = make('span', 'name');
     this.labelEl = make('span', 'label');
+    const info = document.createElement('slot');
+    info.name = 'info';
+    this.nameEl.append(this.labelEl, info);
     this.box = make('input', 'box');
     this.box.inputMode = 'decimal';
     this.box.autocomplete = 'off';
     this.box.spellcheck = false;
-    row.append(this.labelEl, this.box);
     this.rail = make('div', 'rail');
     const line = make('span', 'track');
     this.fill = make('span', 'fill');
@@ -214,9 +266,9 @@ export class TychoSliderElement extends Base {
     this.thumb.tabIndex = 0;
     this.rail.append(line, this.fill, this.thumb);
     this.below = make('div', 'below');
-    this.root.append(partStyle(SLIDER_CSS), row, this.rail, this.below);
+    this.root.append(partStyle(SLIDER_CSS), this.nameEl, this.rail, this.box, this.below);
     this.reduced = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
-    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.layout());
+    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.layout(true));
     this.listen();
   }
 
@@ -224,6 +276,7 @@ export class TychoSliderElement extends Base {
     this.ensure();
     this.sync();
     this.resize?.observe(this.rail);
+    this.resize?.observe(this);
   }
 
   disconnectedCallback(): void {
@@ -244,6 +297,8 @@ export class TychoSliderElement extends Base {
     else if (name === 'decimals') this.decimals = Number.isFinite(n) ? n : null;
     else if (name === 'snap') this.snap = Number.isFinite(n) ? n : SNAP_PX;
     else if (name === 'disabled') this.sync();
+    else if (name === 'colormap') this.colormap = text ? { name: text as ColormapId } : null;
+    else if (name === 'stacked') this.fitRow();
   }
 
   /** The lower bound. */
@@ -292,7 +347,7 @@ export class TychoSliderElement extends Base {
     if (v !== this._scale) this.change(() => (this._scale = v));
   }
 
-  /** The stops between the bounds, in increasing order of value. Stops outside the bounds are left out. */
+  /** The stops, in increasing order of value. A stop at a bound gives that end its docking dot and its name. Stops outside the bounds are left out. */
   get stops(): readonly SliderStop[] {
     return this._stops;
   }
@@ -300,7 +355,7 @@ export class TychoSliderElement extends Base {
     this.change(() => (this._stops = v.map((s) => ({ value: s.value, label: s.label }))));
   }
 
-  /** The label, written at the left of the row above the track. */
+  /** The label, written at the left of the track. */
   get label(): string {
     return this._label;
   }
@@ -316,7 +371,7 @@ export class TychoSliderElement extends Base {
     if (v !== this._unit) this.change(() => (this._unit = v));
   }
 
-  /** The count of decimals of the typed value and of the bounds, or `null` for a count that follows from the bounds and the step. */
+  /** The count of decimals of the typed value, or `null` for a count that follows from the bounds and the step. */
   get decimals(): number | null {
     return this._decimals;
   }
@@ -324,7 +379,7 @@ export class TychoSliderElement extends Base {
     if (v !== this._decimals) this.change(() => (this._decimals = v));
   }
 
-  /** The function with which values are written into the typed value, the bounds, and the text read by screen readers. */
+  /** The function with which values are written into the box, the names of the stops without a label, and the text read by screen readers. */
   get format(): ((value: number) => string) | null {
     return this._format;
   }
@@ -359,15 +414,40 @@ export class TychoSliderElement extends Base {
     this.toggleAttribute('disabled', v);
   }
 
-  /** Whether the label, the track, and the typed value are drawn in one line, without the bounds, e.g. in the header of a panel. */
-  get inline(): boolean {
-    return this.hasAttribute('inline');
+  /**
+   * The count of characters for which the box is wide, or `null` for the widest value that the slider can show. A page sets it when the
+   * values of the slider change with its data, so that the box and the track keep their widths.
+   */
+  get chars(): number | null {
+    return this._chars;
   }
-  set inline(v: boolean) {
-    this.toggleAttribute('inline', v);
+  set chars(v: number | null) {
+    if (v !== this._chars) this.change(() => (this._chars = v !== null && v > 0 ? Math.ceil(v) : null));
   }
 
-  /** Whether only the track is drawn, without the row above it and the bounds under it. */
+  /** Whether the label and the box are drawn above the track, which then takes the full width, at any width. The attribute is `stacked`. */
+  get stacked(): boolean {
+    return this.hasAttribute('stacked');
+  }
+  set stacked(v: boolean) {
+    this.toggleAttribute('stacked', v);
+  }
+
+  /**
+   * The colormap in which the filled part of the track is drawn along the range, with the thumb in the color of its value, or `null` for
+   * one color. The name is one of the colormaps of the runtime, e.g. `plasma`, or a list of at least two `#rrggbb` colors at equal steps. The
+   * attribute `colormap` takes the name of a colormap of the runtime. A name or a list that is not a colormap gives one color.
+   */
+  get colormap(): SliderColormap | null {
+    return this._colormap;
+  }
+  set colormap(v: SliderColormap | null) {
+    this._colormap = v === null || !isColormap(v.name) ? null : { name: v.name, range: v.range ?? [0, 1] };
+    this.paintMap();
+    this.render(false);
+  }
+
+  /** Whether only the track is drawn, without the label, the box, and the names of the stops. The attribute is `compact`. */
   get compact(): boolean {
     return this.hasAttribute('compact');
   }
@@ -403,8 +483,11 @@ export class TychoSliderElement extends Base {
     this.dirty = false;
     const lo = this._min;
     const hi = this._max > lo ? this._max : lo + 1;
+    const named = (s: SliderStop) => s.label ?? this.text(s.value);
     const inside = this._stops.filter((s) => s.value > lo && s.value < hi).sort((a, b) => a.value - b.value);
-    this.kept = inside.filter((s, i) => i === 0 || s.value > inside[i - 1]!.value);
+    this.kept = inside.filter((s, i) => i === 0 || s.value > inside[i - 1]!.value).map((s) => ({ value: s.value, label: named(s) }));
+    const atEnd = (v: number) => this._stops.find((s) => s.value === v);
+    this.ends = [atEnd(lo), atEnd(this._max)].map((s) => (s === undefined ? null : named(s))) as [string | null, string | null];
     this.tr = track([lo, ...this.kept.map((s) => s.value), hi], this._scale === 'log');
     this._value = this.fit(this._value);
     this.q = this.tr.pos(this._value);
@@ -416,36 +499,74 @@ export class TychoSliderElement extends Base {
     this.thumb.setAttribute('aria-valuemax', String(this._max));
     const samples = [lo, this._max, ...this.kept.map((s) => s.value)];
     for (let i = 0; i <= SAMPLES_FOR_WIDTH; i++) samples.push(this.fit(this.tr.val((i / SAMPLES_FOR_WIDTH) * this.tr.end)));
-    const widest = samples.reduce((n, x) => Math.max(n, this.text(x).length), 1);
+    const widest = this._chars ?? samples.reduce((n, x) => Math.max(n, this.text(x).length), 1);
     this.box.style.width = `calc(${widest + 1}ch + 14px)`;
     this.rail.querySelectorAll('.dk').forEach((d) => d.remove());
-    this.docks = this.tr.values.map((_, j) => {
+    this.docks = this.tr.values.flatMap((_, j) => {
+      if (this.nameAt(j) === null) return [];
       const e = document.createElement('span');
       e.className = 'dk at';
       e.style.setProperty('--x', String(j / this.tr.end));
       e.append(document.createElement('b'));
       this.rail.insertBefore(e, this.thumb);
-      return { j, el: e, d: NaN, to: NaN, from: 0, t0: 0, key: '', inside: null };
+      return [{ j, el: e, d: NaN, to: NaN, from: 0, t0: 0, key: '', inside: null }];
     });
     this.names = this.tr.values.map((_, j) => {
+      const name = this.nameAt(j);
+      if (name === null) return null;
       const s = document.createElement('span');
-      s.textContent = j === 0 ? this.text(lo) : j === this.tr.end ? this.text(this._max) : this.kept[j - 1]!.label;
+      s.textContent = name;
       return s;
     });
-    this.below.replaceChildren(...this.names);
+    this.below.replaceChildren(...this.names.filter((n) => n !== null));
     this.docked = -1;
-    this.layout();
+    this.paintMap();
+    this.layout(true);
   }
 
-  private layout(): void {
+  private nameAt(j: number): string | null {
+    if (j === 0) return this.ends[0];
+    if (j === this.tr.end) return this.ends[1];
+    return this.kept[j - 1]!.label;
+  }
+
+  /** The widths in px of the label with its info icon and of the box, which decide whether a row fits. Read by `<tycho-slider-group>`. */
+  measure(): [number, number] {
+    return [this.nameEl.offsetWidth, this.box.offsetWidth];
+  }
+
+  private fitRow(): void {
+    const group = this.parentElement;
+    if (group !== null && group.localName === GROUP_TAG) return (group as TychoSliderGroupElement).fit();
+    const [name, box] = this.measure();
+    this.toggleAttribute('narrow', !this.compact && (this.stacked || name + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth));
+  }
+
+  private paintMap(): void {
+    const map = this._colormap;
+    if (map === null) {
+      this.rail.style.removeProperty('--ramp');
+      this.rail.style.removeProperty('--tint');
+      this.tint = '';
+      return;
+    }
+    const [from, to] = map.range ?? [0, 1];
+    const colors = Array.from({ length: GRADIENT_STOPS + 1 }, (_, k) => colormapCss(map.name, from + ((to - from) * k) / GRADIENT_STOPS));
+    this.rail.style.setProperty('--ramp', `linear-gradient(to right, ${colors.join(', ')})`);
+    this.tint = '';
+  }
+
+  private layout(resized = false): void {
     if (this.dirty) return this.ensure();
+    if (resized) this.fitRow();
     this.w = this.rail.clientWidth;
     this.r = this.thumb.offsetWidth / 2 || this.r;
     const rows: [number, number][][] = [];
     let used = 1;
     const order = [0, this.tr.end, ...this.names.map((_, j) => j).slice(1, -1)];
     for (const j of order) {
-      const s = this.names[j]!;
+      const s = this.names[j];
+      if (s === null || s === undefined) continue;
       const sw = s.offsetWidth;
       const c = this.r + (this.w - 2 * this.r) * (j / this.tr.end);
       const left = Math.max(0, Math.min(this.w - sw, c - sw / 2));
@@ -456,7 +577,7 @@ export class TychoSliderElement extends Base {
       s.style.top = `${row * ROW_PX}px`;
       used = Math.max(used, row + 1);
     }
-    this.below.style.height = `${used * ROW_PX + 2}px`;
+    this.below.style.height = this.below.childElementCount > 0 ? `${used * ROW_PX + 2}px` : '';
     for (const o of this.docks) o.to = NaN;
     this.render(false);
   }
@@ -469,7 +590,7 @@ export class TychoSliderElement extends Base {
     this.box.disabled = off;
   }
 
-  private stopAt(q: number): (SliderStop & { index: number }) | null {
+  private stopAt(q: number): SliderDetail['stop'] {
     if (!Number.isInteger(q) || q <= 0 || q >= this.tr.end) return null;
     return { ...this.kept[q - 1]!, index: q - 1 };
   }
@@ -479,6 +600,12 @@ export class TychoSliderElement extends Base {
     const p = (this.tr.end > 0 ? q / this.tr.end : 0).toFixed(5);
     this.fill.style.setProperty('--p', p);
     this.thumb.style.setProperty('--x', p);
+    const map = this._colormap;
+    if (map !== null) {
+      const [from, to] = map.range ?? [0, 1];
+      const tint = colormapCss(map.name, from + (to - from) * Number(p));
+      if (tint !== this.tint) this.rail.style.setProperty('--tint', (this.tint = tint));
+    }
     const shown = this.text(this._value);
     const stop = this.stopAt(q);
     this.thumb.setAttribute('aria-valuenow', String(this._value));
@@ -486,8 +613,8 @@ export class TychoSliderElement extends Base {
     if (!this.editing && this.box.value !== shown) this.box.value = shown;
     const at = Number.isInteger(q) ? q : -1;
     if (this.docked !== at) {
-      this.names[this.docked]?.classList.remove('on');
-      if (at > 0 && at < this.tr.end) this.names[at]?.classList.add('on');
+      if (this.docked >= 0) this.names[this.docked]?.classList.remove('on');
+      if (at >= 0) this.names[at]?.classList.add('on');
       this.docked = at;
     }
     for (const o of this.docks) {
@@ -679,12 +806,71 @@ export class TychoSliderElement extends Base {
   }
 }
 
+const GROUP_TAG = 'tycho-slider-group';
+
+const GROUP_CSS = `
+:host { display: grid; grid-template-columns: max-content minmax(${TRACK_MIN_PX}px, 1fr) auto; column-gap: ${GAP_PX}px; row-gap: 6px; align-items: center; min-width: 0; }
+:host([hidden]) { display: none; }
+:host([narrow]) { grid-template-columns: minmax(0, 1fr) auto; }
+::slotted(*) { grid-column: 1 / -1; }
+::slotted(tycho-slider:not([compact])) { grid-template-columns: subgrid; }
+`;
+
+/**
+ * The class of the `<tycho-slider-group>` element, a group of `<tycho-slider>` elements drawn one below the other, whose labels share one
+ * column so that their tracks start at one place, and whose boxes share another. When the widest label, a track of 96 px, and the widest box
+ * do not fit in the width of the group, or when the group has the attribute `stacked`, each slider of the group draws its label and its box
+ * above its track, and the group and its sliders get the attribute `narrow`. The form follows from the width only, never from a value.
+ */
+export class TychoSliderGroupElement extends Base {
+  static readonly observedAttributes = ['stacked'];
+
+  private readonly resize: ResizeObserver | null;
+
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: 'open' });
+    root.append(partStyle(GROUP_CSS), document.createElement('slot'));
+    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.fit());
+  }
+
+  connectedCallback(): void {
+    this.resize?.observe(this);
+  }
+
+  disconnectedCallback(): void {
+    this.resize?.disconnect();
+  }
+
+  attributeChangedCallback(): void {
+    this.fit();
+  }
+
+  /** Decides again whether the sliders of the group fit in one row each, e.g. after a label was changed. */
+  fit(): void {
+    const sliders = [...this.children].filter((c): c is TychoSliderElement => c instanceof TychoSliderElement && !c.compact);
+    let name = 0;
+    let box = 0;
+    for (const s of sliders) {
+      const [n, b] = s.measure();
+      name = Math.max(name, n);
+      box = Math.max(box, b);
+    }
+    const narrow = this.hasAttribute('stacked') || name + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth;
+    this.toggleAttribute('narrow', narrow);
+    for (const s of sliders) s.toggleAttribute('narrow', narrow);
+  }
+}
+
 declare global {
   interface HTMLElementTagNameMap {
     'tycho-slider': TychoSliderElement;
+    'tycho-slider-group': TychoSliderGroupElement;
   }
 }
 
 export function defineSlider(tag = 'tycho-slider'): void {
-  if (typeof customElements !== 'undefined' && !customElements.get(tag)) customElements.define(tag, TychoSliderElement);
+  if (typeof customElements === 'undefined') return;
+  if (!customElements.get(tag)) customElements.define(tag, TychoSliderElement);
+  if (!customElements.get(GROUP_TAG)) customElements.define(GROUP_TAG, TychoSliderGroupElement);
 }

@@ -276,6 +276,18 @@ const CHANGES: Change[] = [
   { name: 'move a slider to its upper end with End', when: has('.vars tycho-slider'), setup: frame(5), act: sliderKey(1, 'End') },
   { name: 'move a slider to its lower end with Home', when: has('.vars tycho-slider'), setup: `${frame(5)} ${sliderKey(1, 'End')}`, act: sliderKey(1, 'Home') },
   {
+    name: 'move the first slider from its lower to its upper end, past its widest value, with End',
+    when: has('.vars tycho-slider'),
+    setup: `${frame(5)} ${sliderKey(0, 'Home')}`,
+    act: sliderKey(0, 'End'),
+  },
+  {
+    name: 'move the slider of a panel from its lower to its upper end with End',
+    when: has('.pheader tycho-slider'),
+    setup: `${frame(5)} ${q('.pheader tycho-slider')}.shadowRoot.querySelector('.thumb').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, composed: true, cancelable: true }));`,
+    act: `${q('.pheader tycho-slider')}.shadowRoot.querySelector('.thumb').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, composed: true, cancelable: true }));`,
+  },
+  {
     name: 'move the slider of a panel',
     when: has('.pheader tycho-slider'),
     setup: frame(5),

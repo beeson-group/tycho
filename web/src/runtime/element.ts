@@ -113,6 +113,7 @@ import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js
 import { TychoTableElement } from './table.js';
 import { TychoMemberStripElement } from './member-strip.js';
 
+const PARAMETER_BOX_CHARS = '−1.23457e−10'.length;
 const MAX_PANELS = 8;
 const COPY_NOTE_MS = 4000;
 const MIN_COLORBAR_ROOM = 56;
@@ -414,8 +415,8 @@ footer > .end { order: 1; display: flex; align-items: center; gap: 8px; margin-l
 .cap.steps select { max-width: 220px; font-size: 12px; }
 .cap tycho-clock { flex: 1 1 192px; min-width: 132px; }
 tycho-slider { font-family: inherit; }
-tycho-slider.slider { width: 240px; max-width: 100%; }
-.pheader tycho-slider.slider { width: 220px; }
+tycho-slider.slider { width: 320px; max-width: 100%; }
+.pheader tycho-slider.slider { width: 300px; }
 .cap select { background: none; border-color: transparent; }
 .cap select:hover { background: var(--raised); }
 .frame, .fps { color: var(--dim); font-size: 12px; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; text-align: right; }
@@ -3089,7 +3090,6 @@ export class TychoViewerElement extends Base {
     if (control.kind === 'slider' && (v.kind === 'parameter' || v.kind === 'number')) {
       const slider = el('tycho-slider', 'slider');
       slider.label = control.label;
-      slider.inline = panel !== undefined;
       slider.addEventListener('pointerdown', stop);
       if (v.kind === 'number') {
         slider.min = v.min;
@@ -3100,6 +3100,7 @@ export class TychoViewerElement extends Base {
         return { el: slider, showRange, sync: (scope) => void (slider.value = Number(current(scope))) };
       }
       let stops: number[] = [];
+      slider.chars = PARAMETER_BOX_CHARS;
       let exact = NaN;
       let exactAt = -1;
       slider.step = 1;

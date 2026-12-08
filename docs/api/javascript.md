@@ -99,13 +99,24 @@ The keys used by the viewer do not reach the page, so that a deck does not also 
 | Custom property of the host | Effect |
 |---|---|
 | `--tycho-background`, `--tycho-foreground`, `--tycho-grid` | Override the theme |
-| `--tycho-accent` | The color of the page, e.g. of a switched-on toggle of the legend, by default orange |
+| `--tycho-accent` | The color of the page, e.g. of the main button, of the filled track of a slider, and of a switched-on toggle of the legend, by default orange |
+| `--tycho-accent-text` | The color of the text on the accent, e.g. on the main button, by default black or white, whichever contrasts more with the accent |
 | `--tycho-interaction` | The color of interaction, i.e. of a switched-on control, the active tool, and the sketches, by default blue |
 | `--tycho-sketch` | The color of the sketches and pulls of [a board](#the-board), by default the color of interaction |
 | `--tycho-accent-2` | The color of what the pointer or the keyboard touches, e.g. a dragged frame handle, by default violet |
 | `--tycho-font` | The font of the text drawn on a canvas, by default the font of the host |
 
 The properties are read again when `theme` changes, hence a page may set them per theme, e.g. under `tycho-viewer[theme="light"]`.
+A value written with `light-dark()` is read in the color scheme of the page.
+A page that sets `--tycho-accent` and `--tycho-accent-text` on its root gives its accent to the viewer and to the parts of the runtime outside the viewer, e.g. a `<tycho-slider>`.
+Outside the viewer, the text on the accent is black unless the page sets `--tycho-accent-text`.
+
+```css
+:root {
+  --tycho-accent: light-dark(#236060, #ca923e);
+  --tycho-accent-text: light-dark(#ffffff, #000000);
+}
+```
 
 The colorbars of each panel are the CSS parts `colorbars` and `colorbars-<id>`, where `<id>` is the id of the declared panel.
 A page thus hides them with `tycho-viewer::part(colorbars) { display: none; }`, or shows those of one declared panel only.
@@ -163,6 +174,61 @@ viewer.addEventListener('tycho-play', (event) => {
 ```
 
 A page with a clock bar of its own, such as the catalog tool, places a `<tycho-clock>` in it and plays, pauses, and seeks the viewer from its events, as described under [TychoClockElement](javascript-reference.md#tychoclockelement).
+
+## The slider
+
+The slider of the runtime is the element `<tycho-slider>`, i.e. a label, a track, and a box with the typed value, in one row.
+The sliders of a scene and of the pages of the site are drawn with it.
+Its attributes are `label`, `unit`, `min`, `max`, `value`, `step`, `scale`, `decimals`, `snap`, `disabled`, `compact`, `stacked`, and `colormap`, as described under [TychoSliderElement](javascript-reference.md#tychosliderelement).
+
+The stops of a slider are values on which the thumb snaps, each with a docking dot on the track and a name in a second row under the track.
+The name of the stop on which the thumb is docked is bright.
+The ends of a slider have neither a docking dot nor a name, unless a stop is given at `min` or at `max`.
+The name of such an end may be a word, e.g. the model that the slider reaches there.
+A stop without a `label` is named by its value.
+
+The box is as wide as the widest value that the slider can show, hence no part moves while the thumb runs.
+The label is never cut and never wrapped.
+When the label, a track of 96 px, and the box do not fit in the width of the slider, the label and the box are drawn above the track, and the slider gets the attribute `narrow`.
+The attribute `stacked` asks for this form at any width, e.g. for a slider with many stops whose names need the full width under the track.
+An element with the attribute `slot="info"`, e.g. a `<tycho-info>`, is drawn after the label.
+
+The sliders in a `<tycho-slider-group>` share the column of their labels, so that their tracks start at one place.
+The group decides the form of all its sliders together, from its width only.
+
+A slider with a `colormap` draws the filled part of its track in that colormap along its range, and its thumb in the color of its value.
+The colormap is a name of a colormap of the runtime, e.g. `plasma`, or a list of at least two `#rrggbb` colors at equal steps, with a `range` of the colormap that is `[0, 1]` by default.
+A slider without a colormap draws its track in `--tone`, or else in the accent of the page.
+
+```html
+<tycho-slider-group>
+  <tycho-slider label="Semi-major axis, a" unit="DU" min="0.02" max="5" step="0.0001" value="0.3"></tycho-slider>
+  <tycho-slider label="Eccentricity, e" min="0" max="0.95" step="0.01" value="0.2"></tycho-slider>
+  <tycho-slider label="Tolerance" min="1e-14" max="1e-6" scale="log" value="1e-12">
+    <tycho-info slot="info" text="The relative tolerance of the integrator."></tycho-info>
+  </tycho-slider>
+</tycho-slider-group>
+```
+
+```js
+const sigma = document.createElement('tycho-slider');
+Object.assign(sigma, { label: 'Secondary parameter, σ', min: 0, max: 1, step: 0.001, value: 1 });
+sigma.stops = [
+  { value: 0, label: 'S2BP' },
+  { value: 1, label: 'Earth–Moon' },
+];
+const mu = document.createElement('tycho-slider');
+Object.assign(mu, { label: 'Mass ratio, μ', min: 1e-9, max: 0.5, scale: 'log', value: 0.01215, stacked: true });
+mu.stops = [
+  { value: 2.366e-4, label: 'Saturn–Titan' },
+  { value: 0.01215, label: 'Earth–Moon' },
+  { value: 0.10878, label: 'Pluto–Charon' },
+];
+const member = document.createElement('tycho-slider');
+Object.assign(member, { label: 'Member', min: 0, max: 99, step: 1, value: 0 });
+member.colormap = { name: 'plasma', range: [0.1, 0.9] };
+document.body.append(sigma, mu, member);
+```
 
 ## A scene over the network
 

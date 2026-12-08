@@ -29,6 +29,26 @@ window.events = [];
 for (const s of document.querySelectorAll('tycho-slider')) for (const type of ['input', 'change']) s.addEventListener(type, (e) => events.push([s.id, type, e.detail.value, e.detail.stop?.label ?? null]));
 </script></body></html>`;
 
+const FORMS = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+html, body { margin: 0; background: #050505; color: #f2f2ef; color-scheme: dark; font-family: Arial, sans-serif; }
+main { display: grid; gap: 12px; padding: 16px; width: 360px; max-width: calc(100vw - 32px); box-sizing: border-box; }
+</style><script src="tycho.js"></script></head><body><main>
+<tycho-slider-group id="group">
+  <tycho-slider id="ga" label="a" unit="DU" min="0.02" max="5" step="0.0001" value="0.3"></tycho-slider>
+  <tycho-slider id="ge" label="e" min="0" max="0.95" step="0.01" value="0.2"></tycho-slider>
+  <tycho-slider id="gw" label="ω" unit="deg" min="0" max="360" step="1" value="120"><tycho-info slot="info" text="The argument of periapsis."></tycho-info></tycho-slider>
+</tycho-slider-group>
+<tycho-slider id="sigma" label="Secondary parameter, σ" min="0" max="1" step="0.001" value="1"></tycho-slider>
+<tycho-slider id="mu" stacked></tycho-slider>
+<tycho-slider id="member" label="Member" min="0" max="9" step="1" value="0" colormap="plasma"></tycho-slider>
+</main><script>
+sigma.stops = [{ value: 0, label: 'S2BP' }, { value: 1, label: 'Earth–Moon' }];
+Object.assign(mu, { label: 'Mass ratio, μ', min: 1e-9, max: 0.5, scale: 'log', value: 0.01215, stops: [
+  { value: 2.7e-8, label: 'Mars–Phobos' }, { value: 1.9e-7, label: 'Saturn–Enceladus' }, { value: 2.5e-5, label: 'Jupiter–Europa' },
+  { value: 2.366e-4, label: 'Saturn–Titan' }, { value: 0.01215, label: 'Earth–Moon' }, { value: 0.10878, label: 'Pluto–Charon' },
+] });
+</script></body></html>`;
+
 const SIZES = [
   { size: 'desktop', width: 1200, height: 800, mobile: false },
   { size: 'phone', width: 390, height: 844, mobile: true },
@@ -51,6 +71,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-slider-'));
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, 'slider.html'), PAGE);
+    writeFileSync(join(dir, 'forms.html'), FORMS);
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -59,10 +80,10 @@ describe.skipIf(chromePath === null)('the slider', () => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function open(s: (typeof SIZES)[number]): Promise<void> {
+  async function open(s: (typeof SIZES)[number], page = 'slider.html'): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: s.mobile, maxTouchPoints: 5 });
-    await chrome.send('Page.navigate', { url: `file://${join(dir, 'slider.html')}` });
+    await chrome.send('Page.navigate', { url: `file://${join(dir, page)}` });
     await chrome.evaluate(`(async () => {
       while (!customElements.get('tycho-slider')) await new Promise((r) => setTimeout(r, 20));
       window.audit = ${AUDIT};
@@ -203,6 +224,96 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(await moved(() => chrome.evaluate(`crowd.value = 0.123`))).toEqual([]);
       }, 60000);
 
+      it('draws a slider without stops in one row, with the tracks of a group starting at one place, and no docking dot or name at its ends', async () => {
+        await open(s, 'forms.html');
+        const rows = await chrome.evaluate<{ name: number; rail: number; box: number; left: number; right: number; dots: number; below: string }[]>(
+          `['ga', 'ge', 'gw'].map((id) => {
+            const r = (sel) => document.getElementById(id).shadowRoot.querySelector(sel).getBoundingClientRect();
+            const mid = (b) => Math.round(b.top + b.height / 2);
+            return { name: mid(r('.name')), rail: mid(r('.rail')), box: mid(r('.box')), left: Math.round(r('.rail').left), right: Math.round(r('.box').right),
+              dots: document.getElementById(id).shadowRoot.querySelectorAll('.dk').length, below: getComputedStyle(document.getElementById(id).shadowRoot.querySelector('.below')).display };
+          })`,
+        );
+        for (const r of rows) {
+          expect(Math.abs(r.name - r.rail)).toBeLessThanOrEqual(1);
+          expect(Math.abs(r.box - r.rail)).toBeLessThanOrEqual(1);
+          expect(r).toMatchObject({ left: rows[0]!.left, right: rows[0]!.right, dots: 0, below: 'none' });
+        }
+        expect(await chrome.evaluate(`document.getElementById('group').hasAttribute('narrow')`)).toBe(false);
+        const info = await chrome.evaluate<{ label: number; info: [number, number]; rail: number }>(`(() => {
+          const g = document.getElementById('gw');
+          const i = g.querySelector('tycho-info').getBoundingClientRect();
+          return { label: g.shadowRoot.querySelector('.label').getBoundingClientRect().right, info: [i.left, i.right], rail: g.shadowRoot.querySelector('.rail').getBoundingClientRect().left };
+        })()`);
+        expect(info.info[0]).toBeGreaterThanOrEqual(info.label);
+        expect(info.info[1]).toBeLessThanOrEqual(info.rail);
+        expect(await moved(() => chrome.evaluate(`${key('ga', 'End')} ${key('ge', 'End')} ${key('gw', 'Home')}`))).toEqual([]);
+      }, 60000);
+
+      it('puts the label and the box of each slider of a group above its track when the row is too narrow, without cutting a label, by the width only', async () => {
+        await open(s, 'forms.html');
+        await chrome.evaluate(`document.getElementById('group').style.width = '200px'`);
+        await chrome.evaluate(`(async () => { ${frames} })()`);
+        const forms = await chrome.evaluate<{ narrow: boolean; below: boolean; cut: boolean; full: boolean }[]>(
+          `['ga', 'ge', 'gw'].map((id) => {
+            const e = document.getElementById(id);
+            const r = (sel) => e.shadowRoot.querySelector(sel).getBoundingClientRect();
+            const label = e.shadowRoot.querySelector('.label');
+            return { narrow: e.hasAttribute('narrow'), below: r('.rail').top >= r('.box').bottom - 1, cut: label.scrollWidth > label.clientWidth + 0.5,
+              full: Math.abs(r('.rail').width - e.getBoundingClientRect().width) < 1 };
+          })`,
+        );
+        for (const f of forms) expect(f).toEqual({ narrow: true, below: true, cut: false, full: true });
+        expect(await moved(() => chrome.evaluate(`${key('ga', 'End')} ${key('gw', 'Home')}`))).toEqual([]);
+        expect(await chrome.evaluate(`document.getElementById('group').hasAttribute('narrow')`)).toBe(true);
+        await chrome.evaluate(`document.getElementById('group').style.width = ''`);
+        await chrome.evaluate(`(async () => { ${frames} })()`);
+        expect(await chrome.evaluate(`document.getElementById('ga').hasAttribute('narrow')`)).toBe(false);
+      }, 60000);
+
+      it('gives an end a docking dot and a name only when a stop is given there, and brightens the name of the docked end', async () => {
+        await open(s, 'forms.html');
+        const names = `[...document.getElementById('sigma').shadowRoot.querySelectorAll('.below > span')].map((e) => [e.textContent, e.classList.contains('on')])`;
+        expect(await chrome.evaluate(`document.getElementById('sigma').shadowRoot.querySelectorAll('.dk').length`)).toBe(2);
+        expect(await chrome.evaluate(names)).toEqual([
+          ['S2BP', false],
+          ['Earth–Moon', true],
+        ]);
+        expect(await moved(() => chrome.evaluate(key('sigma', 'Home')))).toEqual([]);
+        expect(await chrome.evaluate(names)).toEqual([
+          ['S2BP', true],
+          ['Earth–Moon', false],
+        ]);
+        const sigma = await chrome.evaluate<{ name: number; rail: number }>(
+          `(() => { const r = (sel) => document.getElementById('sigma').shadowRoot.querySelector(sel).getBoundingClientRect(); return { name: r('.name').top + r('.name').height / 2, rail: r('.rail').top + r('.rail').height / 2 }; })()`,
+        );
+        expect(Math.abs(sigma.name - sigma.rail)).toBeLessThanOrEqual(1);
+      }, 60000);
+
+      it('draws a stacked slider with its label and box above a track of the full width, and the names of its stops under it', async () => {
+        await open(s, 'forms.html');
+        const mu = await chrome.evaluate<{ below: boolean; full: boolean; names: number; dots: number }>(`(() => {
+          const e = document.getElementById('mu');
+          const r = (sel) => e.shadowRoot.querySelector(sel).getBoundingClientRect();
+          return { below: r('.rail').top >= r('.box').bottom - 1 && r('.below').top >= r('.rail').bottom - 1, full: Math.abs(r('.rail').width - e.getBoundingClientRect().width) < 1,
+            names: e.shadowRoot.querySelectorAll('.below > span').length, dots: e.shadowRoot.querySelectorAll('.dk').length };
+        })()`);
+        expect(mu).toEqual({ below: true, full: true, names: 6, dots: 6 });
+        expect(await moved(() => chrome.evaluate(`${key('mu', 'End')} ${key('mu', 'Home')}`))).toEqual([]);
+      }, 60000);
+
+      it('draws the filled track of a slider with a colormap in that colormap, and its thumb in the color of its value', async () => {
+        await open(s, 'forms.html');
+        const look = `(() => { const e = document.getElementById('member'); return [getComputedStyle(e.shadowRoot.querySelector('.thumb')).borderTopColor, getComputedStyle(e.shadowRoot.querySelector('.fill')).backgroundImage]; })()`;
+        const [low, image] = await chrome.evaluate<[string, string]>(look);
+        expect(low).toBe(await chrome.evaluate(`tycho.colormapCss('plasma', 0).replace(/,/g, ', ')`));
+        expect(image).toMatch(/^linear-gradient/);
+        expect(await moved(() => chrome.evaluate(key('member', 'End')))).toEqual([]);
+        expect((await chrome.evaluate<[string, string]>(look))[0]).toBe(await chrome.evaluate(`tycho.colormapCss('plasma', 1).replace(/,/g, ', ')`));
+        await chrome.evaluate(`document.getElementById('member').disabled = true`);
+        expect((await chrome.evaluate<[string, string]>(look))[1]).toBe('none');
+      }, 60000);
+
       it('gives the thumb, the track, and the typed value a touch target of at least 24 px, with the role slider', async () => {
         await open(s);
         const sizes = await chrome.evaluate<number[]>(
@@ -211,7 +322,10 @@ describe.skipIf(chromePath === null)('the slider', () => {
         if (s.mobile) for (const n of sizes) expect(n).toBeGreaterThanOrEqual(24);
         expect(await chrome.evaluate(`${part('a', '.thumb')}.getAttribute('role')`)).toBe('slider');
         expect(await chrome.evaluate(`${part('a', '.label')}.textContent`)).toBe('Semi-major axis, a [DU]');
-        expect(await chrome.evaluate(`getComputedStyle(${part('scrub', '.row')}).display`)).toBe('none');
+        expect(await chrome.evaluate(`[getComputedStyle(${part('scrub', '.name')}).display, getComputedStyle(${part('scrub', '.box')}).display]`)).toEqual([
+          'none',
+          'none',
+        ]);
       }, 60000);
     });
   }

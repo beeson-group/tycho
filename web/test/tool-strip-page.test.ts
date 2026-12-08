@@ -321,6 +321,22 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(await call(`return [v.playing, plays.length, v.clock.shadowRoot.querySelector('button').disabled];`)).toEqual([false, 4, true]);
   }, 30000);
 
+  it('shows the time of a frame after a scrub back to the frame in which the clock was paused between two frames', async () => {
+    await open('plain');
+    const [t0, t1, held, back, frame] = await call<number[]>(`const scrub = v.clock.shadowRoot.querySelector('input');
+      const to = (f) => { scrub.value = String(f); scrub.dispatchEvent(new Event('input', { bubbles: true })); return v.time; };
+      const t0 = to(0), t1 = to(1);
+      v.seek((t0 + t1) / 2);
+      const held = v.time;
+      to(3);
+      const back = to(0);
+      await frames(1);
+      return [t0, t1, held, back, v.clock.value];`);
+    expect(held).toBeGreaterThan(t0!);
+    expect(held).toBeLessThan(t1!);
+    expect([back, frame]).toEqual([t0, 0]);
+  }, 30000);
+
   it('adds a tool of the page, sends tycho-tool for each use, and switches a toggle back when the event is cancelled', async () => {
     await open('plain');
     await call(`v.toolStrip.addTool({ id: 'grid', icon: 'table', label: 'Grid', kind: 'toggle' });

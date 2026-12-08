@@ -2637,7 +2637,7 @@ export class TychoViewerElement extends Base {
       clock.addEventListener('input', (ev) => {
         ev.stopPropagation();
         this.pause();
-        this.store!.setFrame(clock.value);
+        this.seekFrame(clock.value);
       });
       const frame = el('span', 'frame');
       frame.style.minWidth = `${2 * String(scene.clock.frame_count).length + 3}ch`;

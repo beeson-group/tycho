@@ -94,6 +94,27 @@ describe.skipIf(chromePath === null)('the slider', () => {
     return chrome.evaluate(`(async () => { ${frames} return audit.diff(); })()`);
   }
 
+  it('reaches both bounds with End and Home, and rounds to the step, when the step is finer than 12 significant digits', async () => {
+    await open(SIZES[0]!);
+    await chrome.evaluate(`(() => {
+      const fine = document.createElement('tycho-slider');
+      fine.id = 'fine';
+      Object.assign(fine, { label: 'Fine', min: 1, max: 1.0000000000002, step: 1e-13, value: 1 });
+      document.querySelector('main').append(fine);
+    })()`);
+    const at = async (k: string) => {
+      await chrome.evaluate(key('fine', k));
+      return chrome.evaluate<number>(`document.getElementById('fine').value`);
+    };
+    expect(await at('End')).toBe(1.0000000000002);
+    expect(await at('ArrowLeft')).toBe(1.0000000000001);
+    expect(await at('Home')).toBe(1);
+    expect(await at('ArrowRight')).toBe(1.0000000000001);
+    await chrome.evaluate(`document.getElementById('a').max = 5.0005`);
+    expect(await chrome.evaluate(`(async () => { ${key('a', 'End')} return document.getElementById('a').value; })()`)).toBe(5.0005);
+    expect(await chrome.evaluate(`(() => { const a = document.getElementById('a'); a.value = 0.30049999; return a.value; })()`)).toBe(0.3);
+  }, 60000);
+
   for (const s of SIZES) {
     describe(`at the size of a ${s.size}`, () => {
       it('moves no other part when the thumb is dragged across a stop', async () => {

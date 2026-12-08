@@ -137,6 +137,11 @@ interface Dock {
   inside: boolean | null;
 }
 
+function decimalsOf(step: number): number {
+  const [digits, exponent] = step.toExponential().split('e');
+  return Math.min(100, Math.max(0, (digits!.split('.')[1]?.length ?? 0) - Number(exponent)));
+}
+
 /**
  * The class of the `<tycho-slider>` element, the one slider of the viewer, of the site, and of the tools built on the runtime.
  *
@@ -387,9 +392,10 @@ export class TychoSliderElement extends Base {
 
   private fit(v: number): number {
     const { _min: lo, _max: hi, _step: step } = this;
-    let x = Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
-    if (step > 0) x = Math.min(hi, Math.max(lo, Number((lo + Math.round((x - lo) / step) * step).toPrecision(12))));
-    return x;
+    const x = Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
+    if (step <= 0) return x;
+    const onStep = Math.min(hi, Number((lo + Math.round((x - lo) / step) * step).toFixed(Math.max(decimalsOf(step), decimalsOf(lo)))));
+    return Math.abs(hi - x) < Math.abs(onStep - x) ? hi : onStep;
   }
 
   private ensure(): void {

@@ -182,6 +182,15 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         `!document.getElementById('drop').hidden && document.getElementById('example').getAttribute('href') === ${JSON.stringify(`#${ADDRESS}`)}`,
       ),
     ).toBe(true);
+    expect(
+      await chrome.evaluate<boolean>(`(async () => {
+        const menu = document.getElementById('menu');
+        menu.shadowRoot.querySelector('.open').click();
+        await new Promise((r) => setTimeout(r, 50));
+        return menu.shadowRoot.querySelector('[data-entry="save"]').disabled;
+      })()`),
+      'Save is disabled while no object is shown',
+    ).toBe(true);
     expect(at.errors).toEqual([]);
   }, 60_000);
 

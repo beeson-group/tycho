@@ -843,6 +843,18 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         };`;
       type Parts = { tools: string[]; labels: string[]; frame: string; apart: boolean; places: string[]; camera: string };
       await run('solar.pause();');
+      const others = `const root = solar.shadowRoot;
+        const all = [...solar.toolStrip.shadowRoot.querySelectorAll('button:not([hidden])'), ...root.querySelectorAll('.readout, .pheader, .pheader .tools > *, header, footer')];
+        return all.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });`;
+      const closed = await run<string[]>(others);
+      expect(await run<boolean>(`return solar.shadowRoot.querySelector('tycho-legend').collapsed;`), 'the legend starts collapsed on a phone only').toBe(phone);
+      if (phone) {
+        await run(
+          `solar.shadowRoot.querySelector('tycho-legend').shadowRoot.querySelector('button').click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));`,
+        );
+        expect(await run<boolean>(`return solar.shadowRoot.querySelector('tycho-legend').collapsed;`)).toBe(false);
+        expect(await run<string[]>(others), 'opening the legend moves no other part').toEqual(closed);
+      }
       const before = await run<Parts>(parts);
       expect(before.tools).toEqual(['reset', 'zoom', 'play']);
       expect(before.labels).toEqual(['Sun', 'Uranus', 'Neptune']);

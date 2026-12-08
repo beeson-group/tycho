@@ -83,6 +83,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- On a phone, a legend given by the scene starts collapsed under its title, so that it does not cover the plot, e.g. the legend of the Sun and the planets on the Solar system page (#343).
 - The Solar system page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend at the bottom right with a hide/show button for the Sun and for each planet, which sets the toggle of the body without moving the camera (#343). The frame handle of each panel names the frame and its origin, e.g. "inertial, Sun" and "inertial, Jupiter".
 - The Single object page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend with a hide/show button per object drawn (#343). The main object is drawn in the foreground color and a second orbit in dashed grey, and the frame handle reads "rotating, barycenter".
 - The catalog tool opened by a tool with `pickFromCatalog` shows Use as <role> at the right end of the footer of the viewer, which sends the current member back to the tool (#343).

@@ -3990,6 +3990,7 @@ export class TychoViewerElement extends Base {
       if (overlay.kind !== 'legend') return;
       const legend = document.createElement('tycho-legend') as TychoLegendElement;
       legend.picture = this.twin !== null;
+      legend.collapsed = typeof matchMedia === 'function' && matchMedia(PHONE).matches;
       const [fx, fy] = overlay.at;
       const align = overlay.align ?? 'center';
       const base = overlay.baseline ?? 'top';

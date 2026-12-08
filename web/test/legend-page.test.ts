@@ -104,6 +104,9 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'legend.html')}` });
     await chrome.evaluate(`new Promise((r) => { const t = () => (typeof ready === 'object' ? r(1) : setTimeout(t, 30)); t(); })`);
     await chrome.evaluate(`ready`);
+    expect(await chrome.evaluate<boolean>('sceneLegend().collapsed'), 'a legend of the scene starts collapsed on a phone only').toBe(size.mobile);
+    if (size.mobile) await chrome.evaluate(`sceneLegend().shadowRoot.querySelector('.head').click()`);
+    await frames();
   }
 
   const center = (expr: string) =>

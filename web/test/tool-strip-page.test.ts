@@ -126,6 +126,27 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(await call(`return ['pencil', 'select', 'play'].map((id) => tool(id).getAttribute('aria-pressed'));`)).toEqual(['true', 'true', 'true']);
   }, 30000);
 
+  it('closes the tooltip of a tool when the tool is clicked or tapped, and never opens it by the click or the tap', async () => {
+    for (const s of SIZES) {
+      await open('board', s);
+      const at = await call<{ x: number; y: number }>(
+        `const r = tool('zoom').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };`,
+      );
+      if (s.mobile) {
+        await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+        await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+        await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
+        await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+      }
+      expect(await call(`await frames(); return [tool('zoom').getAttribute('aria-pressed'), document.getElementById('tycho-tip')?.hidden ?? true];`)).toEqual([
+        'true',
+        true,
+      ]);
+    }
+  }, 60000);
+
   it('disables Undo, Redo, and Clear in place while there is nothing to undo, redo, or clear, and calls the board of the viewer', async () => {
     await open('board');
     const state = () => call<boolean[]>(`await frames(1); return ['undo', 'redo', 'clear'].map((id) => tool(id).disabled);`);

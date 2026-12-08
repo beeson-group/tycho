@@ -186,7 +186,7 @@ export class TychoToolStripElement extends Base {
 
   private label(button: HTMLButtonElement, label: string): void {
     button.setAttribute('aria-label', label);
-    attachTip(button, label);
+    attachTip(button, label, { tap: false });
   }
 
   private press(id: string): void {

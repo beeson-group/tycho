@@ -57,6 +57,8 @@ function place(anchor: HTMLElement): void {
   tip.style.top = `${top}px`;
 }
 
+const untapped = new WeakSet<HTMLElement>();
+
 function show(anchor: HTMLElement): void {
   const text = anchor.dataset.tip ?? '';
   if (text === '') return hide();
@@ -117,6 +119,7 @@ function listen(): void {
   document.addEventListener('click', (e) => {
     const anchor = anchorOf(e);
     if (anchor === null) return;
+    if (untapped.has(anchor)) return hide();
     const touched = (e as PointerEvent).pointerType !== undefined && (e as PointerEvent).pointerType !== 'mouse';
     if (shown === anchor && touched) hide();
     else show(anchor);
@@ -137,7 +140,7 @@ function listen(): void {
 /**
  * Attaches the tooltip of the info icon to the element `element`, e.g. to the mark of a bifurcation on a chart. The tooltip is opened by a
  * hover of the mouse over the element, by the focus of the keyboard, and by a tap, and it is closed by Escape, by a second tap, and by a
- * tap elsewhere. It is placed below the element, or above it when the space below is too small, at least 8 px inside the window.
+ * tap elsewhere. With `options.tap` false, a click or a tap on the element closes its tooltip and never opens it. It is placed below the element, or above it when the space below is too small, at least 8 px inside the window.
  *
  * The text of the tooltip is `text`, or the attribute `data-tip` of the element when `text` is not given. It is kept in `data-tip`, and
  * a page changes it there. An open tooltip is closed when its text changes or the element is removed, and it follows the element when the
@@ -151,8 +154,10 @@ function listen(): void {
  * tycho.attachTip(mark, 'Period doubling at member 41');
  * ```
  */
-export function attachTip(element: HTMLElement, text?: string): void {
+export function attachTip(element: HTMLElement, text?: string, options: { tap?: boolean } = {}): void {
   if (text !== undefined) element.dataset.tip = text;
+  if (options.tap === false) untapped.add(element);
+  else untapped.delete(element);
   if (document.body !== null) tipBubble();
   if (!anchors.has(element)) {
     anchors.add(element);

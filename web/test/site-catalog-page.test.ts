@@ -191,6 +191,48 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.status).toBe(200);
       });
 
+      it('docks the Table to the bottom right corner of the panel, with the chips of Columns in lines of positions, velocities, and the rest, and keeps it off the legend while it is narrower than the room beside the legend', async () => {
+        const seen = await run<{ lines: string[][]; right: number; kept: boolean; clear: boolean; grew: boolean }>(`
+          const v = document.querySelector('tycho-viewer');
+          const table = catalogPage.ui.table;
+          v.showTable(true);
+          await settle();
+          const panel = table.parentElement.getBoundingClientRect();
+          const legend = v.shadowRoot.querySelector('tycho-legend').getBoundingClientRect();
+          const chip = (key) => table.shadowRoot.querySelector('.chip[data-key="' + key + '"]');
+          table.shadowRoot.querySelector('.cols').click();
+          const chips = [...table.shadowRoot.querySelectorAll('.chip')];
+          const places = () => [...table.shadowRoot.querySelectorAll('.chip')].map((c) => JSON.stringify(c.getBoundingClientRect()));
+          const tops = [...new Set(chips.map((c) => Math.round(c.getBoundingClientRect().top)))];
+          const lines = tops.map((t) => chips.filter((c) => Math.round(c.getBoundingClientRect().top) === t).map((c) => c.dataset.key));
+          const wide = table.getBoundingClientRect();
+          const before = places();
+          let kept = true;
+          const hidden = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'jacobi', 'period', 'stability'];
+          for (const key of hidden) {
+            chip(key).click();
+            await settle();
+            kept &&= places().every((p, k) => p === before[k]);
+          }
+          const narrow = table.getBoundingClientRect();
+          const clear = narrow.left >= legend.right || narrow.top >= legend.bottom;
+          for (const key of hidden) chip(key).click();
+          table.shadowRoot.querySelector('.cols').click();
+          v.showTable(false);
+          await settle();
+          return { lines, right: Math.abs(narrow.right - panel.right) + Math.abs(wide.right - panel.right), kept, clear, grew: narrow.left > wide.left };`);
+        expect(seen.lines).toEqual([
+          ['x', 'y', 'z'],
+          ['vx', 'vy', 'vz'],
+          ['jacobi', 'period', 'stability', 'source'],
+        ]);
+        expect(seen.right).toBeLessThan(1);
+        expect(seen.kept).toBe(true);
+        expect(seen.grew).toBe(true);
+        expect(seen.clear).toBe(true);
+        expect(await errors()).toEqual([]);
+      });
+
       it('lays the readouts C, T, source, and μ out in two rows of two, each value inside its cell', async () => {
         const seen = await run<{ rows: number[][]; inside: boolean }>(`
           const cells = [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('.rgrid > div')];

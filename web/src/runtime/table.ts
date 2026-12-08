@@ -5,7 +5,8 @@ import { partStyle } from './tokens.js';
 /**
  * A column of a {@link TychoTableElement}. The label is written with its unit in square brackets, as in `T [TU]`. A number is written in
  * the format `format`, and a value that is text, e.g. `JPL`, is given a width of `chars` characters. A column is shown at first unless
- * `shown` is `false`.
+ * `shown` is `false`. In the chooser of Columns, a new line of chips is started at each column whose `group` differs from the `group` of
+ * the column before it, e.g. one line for the positions and one for the velocities.
  */
 export interface TableColumn {
   key: string;
@@ -13,6 +14,7 @@ export interface TableColumn {
   format?: FixedFormat;
   chars?: number;
   shown?: boolean;
+  group?: string;
 }
 
 /** A row of a {@link TychoTableElement}, with its values by the key of their column and the color of the bar at its left edge. */
@@ -56,12 +58,12 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
 
 const CSS = `
 :host { --row: 22px; --gutter: 0px; position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-width: min(100%, 220px);
-  max-height: var(--tycho-table-height, 320px); overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 12px;
+  max-height: var(--tycho-table-height, 320px); border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 12px;
   line-height: 1.4; -webkit-tap-highlight-color: transparent; }
 @media (pointer: coarse) { :host { --row: 28px; } }
 :host([hidden]) { display: none; }
 :host([dock="right"]) { position: absolute; right: 6px; top: calc(var(--header-height, 30px) + 6px); z-index: 3; max-height: calc(100% - var(--header-height, 30px) - 12px); }
-:host([dock="bottom"]) { position: absolute; left: 0; bottom: 0; z-index: 3; max-height: none; border-width: 1px 1px 0 0; border-radius: 0 6px 0 0; }
+:host([dock="bottom"]) { position: absolute; right: 0; bottom: 0; z-index: 3; max-height: none; border-width: 1px 0 0 1px; border-radius: 6px 0 0 0; }
 :host([gutter]) { border: 0; background: none; pointer-events: none; }
 :host([gutter]) .hd, :host([gutter]) .sc, :host([gutter]) .menu { pointer-events: auto; background: var(--bg); }
 :host([gutter]) .hd { border-top: 1px solid var(--line); border-left: 1px solid var(--line); border-top-left-radius: 6px; }
@@ -77,15 +79,17 @@ button { font: inherit; color: inherit; }
 .cols[hidden] { display: none; }
 .cols:hover { border-color: var(--dim); }
 .cols[aria-expanded="true"] { border-color: var(--interaction); color: var(--interaction); }
-.menu { position: absolute; z-index: 4; right: 4px; top: ${HEAD_PX + 3}px; display: flex; flex-wrap: wrap; gap: 4px; width: max-content;
-  max-width: min(300px, calc(100% - 8px)); max-height: calc(100% - ${HEAD_PX + 7}px); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 6px;
+.menu { position: absolute; z-index: 4; right: 4px; top: ${HEAD_PX + 3}px; display: flex; flex-direction: column; gap: 4px; width: max-content;
+  max-height: calc(100% - ${HEAD_PX + 7}px); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--bg); box-shadow: 0 4px 12px light-dark(#0002, #0006); }
 .menu[hidden] { display: none; }
+.line { display: flex; flex-wrap: wrap; gap: 4px; max-width: 300px; }
 .chip { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 13px; background: none; color: var(--dim); white-space: nowrap; cursor: pointer; }
 @media (pointer: coarse) { .chip { height: 32px; border-radius: 16px; } }
-.chip[aria-pressed="true"] { border-color: var(--interaction); background: color-mix(in srgb, var(--interaction) 18%, var(--bg)); color: var(--interaction); }
+.chip[aria-pressed="true"] { border-color: var(--interaction); color: var(--interaction); }
 .cols:focus-visible, .chip:focus-visible, .act:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
-.sc { position: relative; flex: 1; min-height: 0; margin-left: var(--gutter); overflow: auto; overscroll-behavior: contain; outline: 0; }
+.sc { position: relative; flex: 1; min-height: 0; margin-left: var(--gutter); overflow: auto; overscroll-behavior: contain; outline: 0; border-radius: 0 0 5px 5px; }
+:host([dock="bottom"]) .sc { border-radius: 0; }
 .sc:focus-visible { box-shadow: inset 0 0 0 2px var(--interaction); }
 table { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 th, td { height: var(--row); padding: 0 8px 0 2px; overflow: hidden; text-align: right; white-space: pre; font-weight: 400;
@@ -124,9 +128,10 @@ function written(column: TableColumn, value: number | string | undefined): strin
  * scroll sideways. Every cell of a column has one width, since a number is written in the fixed format of its column. Only the rows in
  * sight are drawn, hence a table of a few thousand rows scrolls smoothly on a slow phone.
  *
- * The button Columns in the header of the table opens a chip for every column but the first. A chip of a shown column is drawn in the
- * color of interaction, and a click on a chip shows or hides its column. A hidden column does not take any space: the table is as wide
- * as its shown columns, up to {@link TychoTableElement.maxWidth}.
+ * The button Columns in the header of the table opens a chip for every column but the first, in lines given by the `group` of the
+ * columns. A chip of a shown column is drawn with its outline and its text in the color of interaction, and a click on a chip shows or
+ * hides its column. The chips keep their places when one is clicked. A hidden column does not take any space: the table is as wide as
+ * its shown columns, up to {@link TychoTableElement.maxWidth}.
  *
  * Each row is drawn with a bar at its left edge in its `color`. A row is selected by a click or a tap, and the selected row is drawn on a
  * gray background. While the table has the focus, a row is selected with the arrow keys, Page Up, Page Down, Home, and End. A row may be
@@ -136,7 +141,7 @@ function written(column: TableColumn, value: number | string | undefined): strin
  *
  * A table is placed in a panel of a `<tycho-viewer>` with {@link TychoViewerElement.setTable}, and its attribute `dock` gives its place.
  * With `right`, the table is placed at the right edge of the panel, below its header. With `bottom`, the table is docked to the bottom
- * of the panel at its left edge, and it is as wide as the panel when its shown columns fill it. It then has as many rows as fit below
+ * right corner of the panel, it grows to the left as columns are shown, and it is as wide as the panel when its shown columns fill it. It then has as many rows as fit below
  * the tool strip of the panel, the element with the attribute `data-tool-strip`, at most seven. Where fewer than three rows fit, e.g. on
  * a phone, the table passes under the tool strip, with a gutter as wide as the strip.
  *
@@ -337,7 +342,7 @@ export class TychoTableElement extends Base {
     const focused = (this.root.activeElement as HTMLElement | null)?.dataset.key === key;
     this.build();
     this.sc.scrollLeft = left;
-    if (focused) ([...this.menu.children] as HTMLElement[]).find((c) => c.dataset.key === key)?.focus();
+    if (focused) this.menu.querySelector<HTMLElement>(`.chip[data-key="${key}"]`)?.focus();
     this.dispatchEvent(new CustomEvent<TableColumnsDetail>('tycho-columns', { detail: { shown: this.shown }, bubbles: true, composed: true }));
   }
 
@@ -376,17 +381,21 @@ export class TychoTableElement extends Base {
     this.table.style.width = `calc(${chars}ch + ${px}px)`;
     this.table.dataset.px = String(px + 2);
     this.table.dataset.chars = String(chars);
-    this.menu.replaceChildren(
-      ...this._columns.slice(1).map((c) => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'chip';
-        chip.dataset.key = c.key;
-        chip.textContent = c.label;
-        chip.setAttribute('aria-pressed', String(!this.hiddenKeys.has(c.key)));
-        return chip;
-      }),
-    );
+    const lines: HTMLDivElement[] = [];
+    this._columns.slice(1).forEach((c, k) => {
+      if (k === 0 || c.group !== this._columns[k]!.group) {
+        lines.push(document.createElement('div'));
+        lines.at(-1)!.className = 'line';
+      }
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.dataset.key = c.key;
+      chip.textContent = c.label;
+      chip.setAttribute('aria-pressed', String(!this.hiddenKeys.has(c.key)));
+      lines.at(-1)!.appendChild(chip);
+    });
+    this.menu.replaceChildren(...lines);
     this.colsButton.hidden = this._columns.length < 2;
     this.layout();
     this.renderRows(true);

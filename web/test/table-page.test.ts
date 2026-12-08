@@ -38,9 +38,9 @@ if (dock === 'bottom') {
   table.setAttribute('dock', 'bottom');
   table.columns = [
     { key: 'member', label: 'member', format: { decimals: 0, integers: 4 } },
-    { key: 'x', label: 'x [DU]', format: { decimals: 6, signed: true } },
-    { key: 'z', label: 'z [DU]', format: { decimals: 6, signed: true } },
-    { key: 'vy', label: 'vy [DU/TU]', format: { decimals: 6, signed: true } },
+    { key: 'x', label: 'x [DU]', format: { decimals: 6, signed: true }, group: 'position' },
+    { key: 'z', label: 'z [DU]', format: { decimals: 6, signed: true }, group: 'position' },
+    { key: 'vy', label: 'vy [DU/TU]', format: { decimals: 6, signed: true }, group: 'velocity' },
     { key: 'C', label: 'C', format: { decimals: 6 } },
     { key: 'T', label: 'T [TU]', format: { decimals: 5, integers: 2 } },
     { key: 'nu', label: 'stability', format: { digits: 4, exponent: 2 } },
@@ -209,7 +209,35 @@ describe.skipIf(chromePath === null)('the table', () => {
         ]);
       }, 60000);
 
-      it('docks to the bottom of the panel, full width below the tool strip, and draws only the rows in sight', async () => {
+      it('lays the chips of Columns in one line per group, keeps every chip in place when one is clicked, and marks a shown column by its outline and its text', async () => {
+        await open('viewer.html#bottom-300', s);
+        await chrome.evaluate(click(inTable('.cols')));
+        const chips = `[...${inTable('.menu')}.querySelectorAll('.chip')]`;
+        const places = `${chips}.map((c) => { const r = c.getBoundingClientRect(); return [c.dataset.key, r.left, r.top, r.width]; })`;
+        const lines = await chrome.evaluate<string[][]>(`(() => {
+          const tops = [...new Set(${chips}.map((c) => Math.round(c.getBoundingClientRect().top)))];
+          return tops.map((t) => ${chips}.filter((c) => Math.round(c.getBoundingClientRect().top) === t).map((c) => c.dataset.key));
+        })()`);
+        expect(lines).toEqual([['x', 'z'], ['vy'], ['C', 'T', 'nu', 'source']]);
+        const before = await chrome.evaluate(places);
+        for (const key of ['x', 'vy', 'C', 'x', 'vy', 'C']) {
+          await chrome.evaluate(`(async () => { ${click(inTable(`.chip[data-key="${key}"]`))} ${frames} })()`);
+          expect(await chrome.evaluate(places)).toEqual(before);
+        }
+        await chrome.evaluate(`(async () => { ${click(inTable('.chip[data-key="z"]'))} ${frames} })()`);
+        const look = await chrome.evaluate<string[][]>(`['x', 'z'].map((key) => {
+          const c = getComputedStyle(table.shadowRoot.querySelector('.chip[data-key="' + key + '"]'));
+          return [c.backgroundColor, c.borderColor, c.color];
+        })`);
+        const blue =
+          await chrome.evaluate<string>(`(() => { const b = document.createElement('b'); b.style.color = 'var(--interaction)'; ${inTable('.menu')}.append(b);
+          const c = getComputedStyle(b).color; b.remove(); return c; })()`);
+        expect(look[0]).toEqual([look[1]![0], blue, blue]);
+        expect(look[1]![1]).not.toBe(blue);
+        expect(look[1]![2]).not.toBe(blue);
+      }, 60000);
+
+      it('docks to the bottom right corner of the panel below the tool strip, grows to the left as columns are shown, and draws only the rows in sight', async () => {
         await open('viewer.html#bottom-300', s);
         const box = await chrome.evaluate<{ panel: DOMRect; table: DOMRect; strip: DOMRect; rows: number; drawn: number; row: number }>(`(() => {
           const panel = ${rect(`table.parentElement`)}, strip = ${rect(`table.parentElement.querySelector('[data-tool-strip]')`)};
@@ -218,8 +246,14 @@ describe.skipIf(chromePath === null)('the table', () => {
             drawn: sc.querySelectorAll('tr[data-id]').length };
         })()`);
         expect(Math.abs(box.table.bottom - box.panel.bottom)).toBeLessThan(1);
-        expect(Math.abs(box.table.left - box.panel.left)).toBeLessThan(1);
+        expect(Math.abs(box.table.right - box.panel.right)).toBeLessThan(1);
         expect(box.table.top).toBeGreaterThanOrEqual(box.strip.bottom);
+        const few = ['x', 'z', 'vy', 'C', 'T', 'nu'].map((key) => click(inTable(`.chip[data-key="${key}"]`))).join(' ');
+        await chrome.evaluate(`(async () => { ${click(inTable('.cols'))} ${few} ${frames} })()`);
+        const narrow = await chrome.evaluate<DOMRect>(rect('table'));
+        expect(Math.abs(narrow.right - box.panel.right)).toBeLessThan(1);
+        expect(narrow.left).toBeGreaterThan(box.table.left + 20);
+        await chrome.evaluate(`(async () => { ${few} ${click(inTable('.cols'))} ${frames} })()`);
         expect(box.rows).toBe(7);
         expect(box.drawn).toBeLessThan(60);
         await chrome.evaluate(`${inTable('.sc')}.scrollTop = 1000 * ${box.row}`);

@@ -1106,7 +1106,7 @@ function tableColumns(u) {
   const numbers = (id, decimals) => ({ key: id, label: titled(id, u), format: { decimals, integers: integersOf(id, u), signed: true } });
   return [
     { key: 'member', label: 'member', chars: String(Math.max(1, slot.members.length)).length },
-    ...STATE.map((id) => numbers(id, 9)),
+    ...STATE.map((id) => ({ ...numbers(id, 9), group: id.startsWith('v') ? 'velocity' : 'position' })),
     numbers('jacobi', 8),
     numbers('period', 7),
     { key: 'stability', label: titled('stability', u), format: { digits: 5 } },

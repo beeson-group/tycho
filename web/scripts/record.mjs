@@ -24,7 +24,7 @@ const site = resolve(option('--site', 'site/_build'));
 const recordPath = resolve(option('--record', 'site/record.json'));
 const base = option('--base', null);
 const out = option('--out', null);
-const rounds = Number(option('--rounds', '10'));
+const rounds = Number(option('--rounds', '6'));
 
 const PAGE = 'solar-system/index.html';
 const RUNTIME = 'tycho.js';
@@ -36,7 +36,6 @@ const FRAMES = 60;
 const WARM_FRAMES = 10;
 const WARM_ROUNDS = 1;
 const SLOWER = 0.05;
-const SITES = ['127.0.0.1', 'localhost'];
 
 const viewer = `document.querySelector('tycho-viewer')`;
 
@@ -86,7 +85,6 @@ const FRAME_TIME = `(() => {
   v.store.setPlaying(true);
   v.anchor = { index: start, time: 0 };
   const times = [];
-  const w0 = performance.now();
   for (let i = 0; i < ${WARM_FRAMES + FRAMES}; i++) {
     const t0 = performance.now();
     v.tick((1000 * i) / 60);
@@ -97,12 +95,9 @@ const FRAME_TIME = `(() => {
     glc.readPixels(0, 0, 1, 1, glc.RGBA, glc.UNSIGNED_BYTE, pixel);
     if (i >= ${WARM_FRAMES}) times.push(t1 - t0);
   }
-  const wall = performance.now() - w0;
   v.store.setPlaying(false);
-  const mean = times.reduce((a, b) => a + b, 0) / times.length;
   times.sort((a, b) => a - b);
-  const q = (p) => times[Math.floor(p * (times.length - 1))];
-  return { mean, median: q(0.5), p25: q(0.25), p10: q(0.1), min: times[0], wall };
+  return { median: times[times.length >> 1] };
 })()`;
 
 const median = (xs) => {
@@ -179,20 +174,22 @@ async function framePage(chrome, server, panel) {
 }
 
 async function frameTimes(chrome, sites) {
-  const servers = await Promise.all(sites.map((s, i) => serve(s, SITES[i])));
+  const servers = await Promise.all(sites.map((s) => serve(s)));
+  const layout = [0, 1, 1, 0].map((i) => i % sites.length);
   const times = Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, sites.map(() => [])]));
   try {
     for (const panel of TIMED_VIEWS) {
       const tabs = [];
-      for (const server of servers) tabs.push(await framePage(chrome, server, panel));
+      for (const i of layout) tabs.push(await framePage(chrome, servers[i], panel));
       for (let round = 0; round < rounds; round++) {
-        const order = round % 2 === 0 ? tabs.map((_, i) => i) : tabs.map((_, i) => tabs.length - 1 - i);
-        for (const i of order) {
-          await tabs[i].send('Page.bringToFront');
-          const stats = await tabs[i].evaluate(FRAME_TIME);
-          if (process.env.RECORD_ROUNDS) console.log(`ROUND ${JSON.stringify({ panel, round, tab: i, ...stats })}`);
-          times[panel][i].push(stats.median);
+        const order = round % 2 === 0 ? layout.map((_, k) => k) : layout.map((_, k) => layout.length - 1 - k);
+        const sums = sites.map(() => 0);
+        for (const k of order) {
+          await tabs[k].send('Page.bringToFront');
+          const { median } = await tabs[k].evaluate(FRAME_TIME);
+          sums[layout[k]] += median / 2;
         }
+        sums.forEach((x, i) => times[panel][i].push(x));
       }
       for (const tab of tabs) await tab.close();
     }

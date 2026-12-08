@@ -1053,12 +1053,12 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   }
 
   for (const { name, width, height, phone } of VIEWS) {
-    it(`draws every map of the maps page on ${name} at its own size, without moving a part while the maps arrive, and without two labels on each other`, async () => {
+    it(`draws every map of the maps page on ${name} at its own size, without moving a part while the maps arrive, without two labels on each other, and with each fact on one line inside its card`, async () => {
       await emulate(width, height, phone);
       slow.set('mars.webp', 1500);
       await open('public/maps/');
-      const seen = await run<{ moved: string[]; drawn: string[]; over: string[]; wide: boolean; count: number }>(`
-        const parts = '.site-mark, .site-menu, h1, .count, .map, .map h2, .kind, .picture, .facts, .foot';
+      const seen = await run<{ moved: string[]; drawn: string[]; over: string[]; wide: boolean; count: number; facts: string[]; outside: string[] }>(`
+        const parts = '.site-mark, .site-menu, h1, .count, .count tycho-info, .map, .map h2, .kind, .map tycho-info, .picture, .facts, .source, .foot';
         const before = places(parts);
         for (const picture of document.querySelectorAll('.picture')) {
           picture.scrollIntoView({ block: 'center' });
@@ -1074,16 +1074,26 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         const moved = places(parts).filter((place, k) => place !== before[k]);
         const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
         const over = [...document.querySelectorAll('.map')].flatMap((card) => {
-          const labels = [...card.querySelectorAll('h2, .kind, .site-info, dt, dd')];
+          const labels = [...card.querySelectorAll('h2, .kind, tycho-info, dt, dd'), ...card.querySelector('.facts').shadowRoot.querySelectorAll('dt, dd')];
           return labels.flatMap((a, k) => labels.slice(k + 1).filter((b) => !a.contains(b) && hit(a.getBoundingClientRect(), b.getBoundingClientRect())).map((b) => card.id + ': ' + a.textContent + ' over ' + b.textContent));
         });
-        return { moved, drawn, over, wide: document.documentElement.scrollWidth > innerWidth, count: images.length };`);
+        const facts = [...document.querySelectorAll('.map .facts')].map((f) => [...f.shadowRoot.querySelectorAll('dd b')].map((b) => b.textContent).join(' | '));
+        const outside = [...document.querySelectorAll('.map')].flatMap((card) => {
+          const box = card.getBoundingClientRect();
+          return [...card.querySelector('.facts').shadowRoot.querySelectorAll('dt, dd b')]
+            .filter((e) => e.getClientRects().length !== 1 || e.getBoundingClientRect().right > box.right + 0.5)
+            .map((e) => card.id + ': ' + e.textContent);
+        });
+        return { moved, drawn, over, wide: document.documentElement.scrollWidth > innerWidth, count: images.length, facts, outside };`);
       slow.delete('mars.webp');
       expect(seen.count).toBe(25);
       expect(seen.drawn).toEqual([]);
       expect(seen.moved).toEqual([]);
       expect(seen.over).toEqual([]);
       expect(seen.wide).toBe(false);
+      expect(seen.facts).toHaveLength(25);
+      expect(seen.facts[0]).toMatch(/^[\d,]+ × [\d,]+ \| [\d.,]+ \| .+$/);
+      expect(seen.outside, 'each fact is on one line inside its card').toEqual([]);
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 60_000);
   }

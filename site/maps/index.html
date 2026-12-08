@@ -13,13 +13,14 @@
 <link rel="stylesheet" href="../site.css">
 <link rel="stylesheet" href="page.css">
 <script src="../tycho.js" defer></script>
+<script src="page.js" defer></script>
 </head>
 <body>
 <header class="site"></header>
 
 <main class="gallery">
   <h1>Surface maps</h1>
-  <p class="count"><span data-map-count></span><button type="button" class="site-info" data-tip="Each map of a body is the image that pytycho draws on its sphere, in the equirectangular projection, with longitude 0 at the center and north at the top. The map of the rings is drawn across them, from the inner edge at the left to the outer edge at the right. A click on a map opens it at full size." aria-label="About the maps"><span class="site-icon" data-site-icon="info"></span></button><a class="notices" href="https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies">How each map was made</a></p>
+  <p class="count"><span data-map-count></span><tycho-info text="Each map of a body is the image that pytycho draws on its sphere, in the equirectangular projection, with longitude 0 at the center and north at the top. The map of the rings is drawn across them, from the inner edge at the left to the outer edge at the right. A click on a map opens it at full size." label="About the maps"></tycho-info><a class="notices" href="https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies">How each map was made</a></p>
   <ul class="maps"></ul>
 </main>
 

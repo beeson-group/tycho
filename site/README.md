@@ -517,13 +517,16 @@ In the step `maps`, each file is copied into `maps/`, and one card is written fo
 An entry gives the body, the source and its website, the dates of the images, the kind, and a note.
 The size of a map is read from the header of its file, and its scale is the circumference of the body divided by the width of the map.
 The credit of a map is taken from its row in `THIRD_PARTY_NOTICES.md`.
+The resolution, the scale, and the dates of the images are shown in a `<tycho-readouts>` of the runtime, which `maps/page.js` fills from the attributes `data-items` of the list and `data-values` of each card.
+Each fact is given the width of its longest value over all maps, hence the facts of every card are aligned.
+The source and the credit are written below them, as text that may be wrapped.
 The step fails when a shipped map is missing from the list, when the list has a map that is not shipped, when a kind is not one of `KINDS` of `build.py`, or when a map does not have a row in the notices.
 
 The kind of a map tells how close its colors are to the colors that an eye would see.
 Real color is a mosaic in natural color, and Enhanced color is a mosaic whose colors were stretched or taken from filters beyond the visible.
 Tinted is a gray mosaic given one color.
 Simulated is drawn from data other than images, such as radar, and Artistic is painted by hand.
-The note of each map is shown in the tooltip of its info icon, and tells what its kind means for this map.
+The note of each map is shown in the tooltip of its info icon, a `<tycho-info>` of the runtime, and tells what its kind means for this map.
 
 ## Single object
 
@@ -541,6 +544,7 @@ In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phon
 
 The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, whether the tool is DyLAN-licensed, whether it takes an Object from a link, the roles in which it takes it, and whether it is listed under More.
 The pages with `more` set, i.e. Surface maps and Single object, are not tools, and are listed in the More menu at the right of the tools rather than among them.
+The entry of a page with `icon` set shows this icon of the runtime before its name, e.g. the `object` icon of the Object tool before Single object.
 The More menu is opened with its button, and closed with a second press, with Escape, or with a press outside it.
 Each page source holds `<header class="site">...</header>`, whose content is moved into the right part of the generated header, and `header.css` and `header.js` are linked from its `<head>`.
 In the same step, `tokens.css` is linked before the first stylesheet of each page and each tool.

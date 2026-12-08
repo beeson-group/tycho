@@ -236,7 +236,12 @@ def header_of(page: Path) -> str:
 def entries(header: str, nav: str = "site-tools") -> list[tuple[str, str, bool]]:
     tools = re.search(rf'<nav class="{nav}".*?</nav>', header, re.DOTALL)
     assert tools
-    return [(href, name, "site-locked" in li) for li, href, name in re.findall(r'(<li[^>]*>)<a href="([^"]+)"[^>]*>([^<]+)</a>', tools[0])]
+    return [
+        (href, name, "site-locked" in li)
+        for li, href, name in re.findall(
+            r'(<li[^>]*>)<a href="([^"]+)"[^>]*>(?:<span class="site-icon"[^>]*></span>)?([^<]+)</a>', tools[0]
+        )
+    ]
 
 
 @needs_the_brand_files
@@ -363,6 +368,7 @@ def test_a_tool_saved_as_html_shows_the_header_of_the_public_build_without_the_l
         ("../access/?for=optimizer", "Optimizer", True),
     ]
     assert entries(header, "site-more") == [("../maps/", "Surface maps", False), ("../o/", "Single object", False)]
+    assert '<a href="../o/"><span class="site-icon" data-site-icon="object"></span>Single object</a>' in header
     assert "<img" not in header
     assert "brand/logo.png" not in saved.read_text(encoding="utf-8")
     assert 'class="single" href="periodic-orbit-catalog.html" download' in header
@@ -792,31 +798,16 @@ def test_the_build_fetches_nothing_without_the_flag(site, tmp_path, monkeypatch)
 def cards(page: Path) -> list[dict[str, str]]:
     found = re.findall(
         r'<li class="map" id="([\w-]+)">\n<h2>([^<]+)</h2>\n<p class="facticity"><span class="kind" data-kind="(\w+)">([^<]+)</span>'
-        r'<button type="button" class="site-info" data-tip="([^"]+)"[^>]*>.*?</button></p>\n'
-        r'<a class="picture[^"]*" href="([^"]+)"><img src="([^"]+)" width="(\d+)" height="(\d+)"[^>]*></a>\n<dl class="facts">\n'
-        r"<div><dt>Resolution</dt><dd>([^<]+)</dd></div>\n"
+        r'<tycho-info text="([^"]+)" label="About the [^"]+ map"></tycho-info></p>\n'
+        r'<a class="picture[^"]*" href="([^"]+)"><img src="([^"]+)" width="(\d+)" height="(\d+)"[^>]*></a>\n'
+        r'<tycho-readouts class="facts" stack data-values="([^"]+)"></tycho-readouts>\n<dl class="source">\n'
         r'<div><dt>Source</dt><dd><a href="([^"]+)">([^<]+)</a></dd></div>\n'
-        r"<div><dt>Captured</dt><dd>([^<]+)</dd></div>\n"
         r"<div><dt>Credit</dt><dd>([^<]+)</dd></div>",
         page.read_text(encoding="utf-8"),
     )
-    keys = (
-        "map",
-        "title",
-        "kind",
-        "label",
-        "note",
-        "href",
-        "src",
-        "width",
-        "height",
-        "resolution",
-        "website",
-        "source",
-        "captured",
-        "credit",
-    )
-    return [dict(zip(keys, map(unescape, card), strict=True)) for card in found]
+    keys = ("map", "title", "kind", "label", "note", "href", "src", "width", "height", "values", "website", "source", "credit")
+    shown = [dict(zip(keys, map(unescape, card), strict=True)) for card in found]
+    return [{**card, **json.loads(card.pop("values"))} for card in shown]
 
 
 def test_the_maps_page_shows_every_shipped_map_from_its_own_bytes_with_its_size_source_capture_and_kind(built, site):
@@ -831,15 +822,20 @@ def test_the_maps_page_shows_every_shipped_map_from_its_own_bytes_with_its_size_
         assert data == (shipped / card["src"]).read_bytes()
         width, height = site.webp_size(data)
         assert (card["width"], card["height"]) == (str(width), str(height))
-        assert card["resolution"].startswith(f"{width:,} \N{MULTIPLICATION SIGN} {height:,} px, ")
-        assert re.fullmatch(r"[\d,]+(\.\d+)? km/px", card["resolution"].split("px, ")[1])
+        assert card["resolution"] == f"{width:,} \N{MULTIPLICATION SIGN} {height:,}"
+        assert re.fullmatch(r"[\d,]+(\.\d+)?", card["scale"])
         assert card["website"].startswith("https://")
         assert card["label"] in site.KINDS
         assert site.KINDS[card["label"]] == card["kind"]
         assert f"| `{card['map']}.webp` |" in notices
         assert notices.count(f" | {unescape(card['credit'])} |") >= 1
         assert card["captured"]
-    assert "25 maps of 24 bodies" in (out / "maps" / "index.html").read_text(encoding="utf-8")
+    page = (out / "maps" / "index.html").read_text(encoding="utf-8")
+    assert "25 maps of 24 bodies" in page
+    [items] = re.findall(r'<ul class="maps" data-items="([^"]+)">', page)
+    assert [(item["key"], item["label"], item.get("unit"), item["chars"]) for item in json.loads(unescape(items))] == [
+        (key, label, unit or None, max(len(card[key]) for card in shown)) for key, label, unit in site.MAP_FACTS
+    ]
 
 
 def test_the_size_of_a_webp_file_is_read_from_its_header_for_each_kind_of_webp():

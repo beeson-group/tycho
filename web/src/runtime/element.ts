@@ -107,6 +107,7 @@ import {
 import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 import { defineSlider, type TychoSliderElement } from './slider.js';
+import { TychoTableElement } from './table.js';
 
 const MAX_PANELS = 8;
 const COPY_NOTE_MS = 4000;
@@ -924,6 +925,7 @@ export class TychoViewerElement extends Base {
   private stopAt: { x: number; index: number } | null = null;
 
   private readonly panelDom = new Map<string, PanelDom>();
+  private readonly tables = new Map<string, { table: TychoTableElement; shown: boolean }>();
   private readonly plotViews = new Map<string, { panel: string; view: PlotView }>();
   private readonly gutterDom = new Map<string, HTMLDivElement>();
   private gutters: Gutter[] = [];
@@ -1556,6 +1558,48 @@ export class TychoViewerElement extends Base {
    */
   get state(): State | null {
     return this.store?.state ?? null;
+  }
+
+  /**
+   * Places the Table `table` in the panel `panel`, a key of `state.panels`, or in the first panel of the layout when `panel` is left out.
+   * The Table is kept in this panel when the scene is loaded again, and it is shown at first. Its attribute `dock` is set to `right`
+   * unless the page set it, e.g. to `bottom` for the wide table of the catalog. With `null`, the Table of the panel is taken out.
+   */
+  setTable(table: TychoTableElement | null, panel?: string): void {
+    const key = panel ?? '';
+    const was = this.tables.get(key);
+    if (was !== undefined && was.table !== table) was.table.remove();
+    if (table === null) {
+      this.tables.delete(key);
+      return;
+    }
+    if (!table.hasAttribute('dock')) table.setAttribute('dock', 'right');
+    this.tables.set(key, { table, shown: was?.shown ?? true });
+    this.placeTables();
+  }
+
+  /**
+   * Shows or hides the Table of the panel `panel`, or of the first panel when `panel` is left out, e.g. from the Table button of the tool
+   * strip. The event `tycho-table` is fired when the Table is shown or hidden, with the detail `{ panel, shown }`, where `panel` is the key
+   * of `state.panels`.
+   */
+  showTable(shown: boolean, panel?: string): void {
+    const entry = this.tableOf(panel);
+    if (entry === undefined || entry.shown === shown) return;
+    entry.shown = shown;
+    entry.table.hidden = !shown;
+    this.placeTables();
+    const pid = panel ?? this.firstPanel() ?? '';
+    this.dispatchEvent(new CustomEvent('tycho-table', { detail: { panel: pid, shown }, bubbles: true, composed: true }));
+  }
+
+  /** Whether the Table of the panel `panel`, or of the first panel when `panel` is left out, is shown, or `null` when the panel does not have a Table. */
+  tableShown(panel?: string): boolean | null {
+    return this.tableOf(panel)?.shown ?? null;
+  }
+
+  private tableOf(panel?: string): { table: TychoTableElement; shown: boolean } | undefined {
+    return this.tables.get(panel ?? '') ?? (panel !== undefined && panel === this.firstPanel() ? this.tables.get('') : undefined);
   }
 
   /**
@@ -3427,6 +3471,7 @@ export class TychoViewerElement extends Base {
     }
     this.plotViews.clear();
     this.syncPencils();
+    this.placeTables();
   }
 
   private createPanelDom(pid: string, panel: ShownPanel): void {
@@ -3632,7 +3677,21 @@ export class TychoViewerElement extends Base {
     if (dom.plot !== null) this.overlayObserver?.observe(dom.body);
   }
 
+  private placeTables(): void {
+    for (const [key, entry] of this.tables) {
+      const dom = this.panelDom.get(key === '' ? (this.firstPanel() ?? '') : key);
+      if (dom === undefined) continue;
+      if (entry.table.parentElement !== dom.host) dom.host.appendChild(entry.table);
+      entry.table.hidden = !entry.shown;
+      const strip = dom.host.querySelector<HTMLElement>('[data-tool-strip]');
+      const box = dom.host.getBoundingClientRect();
+      const at = strip?.getBoundingClientRect();
+      entry.table.clearance = at === undefined || at.width === 0 ? { top: 0, left: 0 } : { top: at.bottom - box.top + 6, left: at.right - box.left + 6 };
+    }
+  }
+
   private measureOverlay(pid: string, dom: PanelDom): void {
+    if (this.tables.size > 0) this.placeTables();
     const header = dom.header.offsetHeight;
     const value = `${header}px`;
     if (dom.host.style.getPropertyValue('--header-height') !== value) dom.host.style.setProperty('--header-height', value);
@@ -3894,4 +3953,5 @@ export function define(tag = 'tycho-viewer'): void {
   if (!customElements.get('tycho-readouts')) customElements.define('tycho-readouts', TychoReadoutsElement);
   if (!customElements.get('tycho-tip')) customElements.define('tycho-tip', TychoTipElement);
   if (!customElements.get('tycho-info')) customElements.define('tycho-info', TychoInfoElement);
+  if (!customElements.get('tycho-table')) customElements.define('tycho-table', TychoTableElement);
 }

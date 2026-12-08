@@ -1,5 +1,5 @@
 import { Catalog, Slot, STATE, units, branchName, spread, statesCsv } from './catalog.js';
-import { ParameterPanel, tooltip, scaleOf, BIFURCATION } from './parameter-panel.js';
+import { ParameterPanel, scaleOf, BIFURCATION } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -414,9 +414,6 @@ async function idle() {
 }
 
 const ui = {};
-const tooltips = tooltip();
-ui.tip = tooltips.node;
-ui.tip.id = 'tip';
 
 function info(text, name) {
   const node = el(
@@ -426,11 +423,10 @@ function info(text, name) {
       class: 'info',
       'data-tip': text,
       'aria-label': `About ${name}`,
-      'aria-describedby': 'tip',
-      onclick: (event) => tooltips.toggle(node, event.pointerType !== 'mouse'),
     },
     tycho.icon('info'),
   );
+  tycho.attachTip(node);
   return node;
 }
 
@@ -770,16 +766,8 @@ function buildClock() {
       syncPlay();
     },
   });
-  ui.scrub = el('input', {
-    type: 'range',
-    name: 'scrub',
-    min: '0',
-    max: String(CLOCK.frame_count - 1),
-    step: '1',
-    value: '0',
-    'aria-label': 'Time',
-    oninput: () => viewer.seek((Number(ui.scrub.value) / CLOCK.frame_count) * CLOCK.seconds),
-  });
+  ui.scrub = Object.assign(el('tycho-slider', { name: 'scrub', compact: '' }), { label: 'Time', min: 0, max: CLOCK.frame_count - 1, step: 1 });
+  ui.scrub.addEventListener('input', () => viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds));
   ui.time = el('span', { class: 'time' });
   ui.clock = el('div', { id: 'clock' }, ui.play, ui.scrub, ui.time);
   syncPlay();
@@ -809,8 +797,7 @@ function follow() {
 function syncClock() {
   if (!loaded) return;
   const q = viewer.time / CLOCK.seconds;
-  const scrub = String(Math.round(q * CLOCK.frame_count));
-  if (ui.scrub.value !== scrub) ui.scrub.value = scrub;
+  ui.scrub.value = Math.round(q * CLOCK.frame_count);
   const { time } = boldOrbit();
   const u = unit();
   const text = `t = ${fixed((time[0] + q * (time[time.length - 1] - time[0])) * u.time, 4)} ${u.timeUnit}`;
@@ -825,14 +812,8 @@ function placeClock() {
 
 function buildMember() {
   const step = (by) => () => picked(slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
-  ui.member = el('input', {
-    type: 'range',
-    name: 'member',
-    min: '0',
-    step: '1',
-    'aria-label': 'Member of the family',
-    oninput: () => picked(slot.members[Number(ui.member.value)]),
-  });
+  ui.member = Object.assign(el('tycho-slider', { name: 'member', compact: '' }), { label: 'Member of the family', step: 1 });
+  ui.member.addEventListener('input', () => picked(slot.members[ui.member.value]));
   ui.values = {};
   const pairs = [
     ['jacobi', PARAMETER.jacobi.name, TIP.jacobi],
@@ -1017,8 +998,8 @@ function syncMember() {
   const u = unit();
   const m = slot.branch.member(slot.member);
   const n = slot.members.length;
-  ui.member.max = String(Math.max(n - 1, 0));
-  ui.member.value = String(slot.position);
+  ui.member.max = Math.max(n - 1, 1);
+  ui.member.value = slot.position;
   ui.member.disabled = n < 2;
   ui.count.textContent = `${n}/${slot.branch.count} in range`;
   ui.values.source.textContent = m.source;
@@ -1391,7 +1372,6 @@ document.body.append(
   buildTable(),
   buildAbout(),
   ui.status,
-  ui.tip,
 );
 placeView();
 syncChoice();

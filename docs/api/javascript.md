@@ -98,7 +98,9 @@ The keys used by the viewer do not reach the page, so that a deck does not also 
 | Custom property of the host | Effect |
 |---|---|
 | `--tycho-background`, `--tycho-foreground`, `--tycho-grid` | Override the theme |
-| `--tycho-sketch` | The color of the sketches and pulls of [a board](#the-board), by default the orange accent of the controls |
+| `--tycho-accent` | The color of the page, e.g. of a switched-on toggle of the legend, by default orange |
+| `--tycho-interaction` | The color of interaction, i.e. of a switched-on control, the active tool, and the sketches, by default blue |
+| `--tycho-sketch` | The color of the sketches and pulls of [a board](#the-board), by default the color of interaction |
 | `--tycho-accent-2` | The color of what the pointer or the keyboard touches, e.g. a dragged frame handle, by default violet |
 | `--tycho-font` | The font of the text drawn on a canvas, by default the font of the host |
 

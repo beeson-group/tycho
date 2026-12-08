@@ -3,8 +3,14 @@ export const AUDIT = `(() => {
   let next = 0;
   const id = (e) => ids.get(e) ?? (ids.set(e, ++next), next);
   const elements = () => {
-    const all = [...document.body.querySelectorAll('*')];
-    for (const v of document.querySelectorAll('tycho-viewer')) if (v.shadowRoot) all.push(...v.shadowRoot.querySelectorAll('*'));
+    const all = [];
+    const walk = (root) => {
+      for (const e of root.querySelectorAll('*')) {
+        all.push(e);
+        if (e.shadowRoot) walk(e.shadowRoot);
+      }
+    };
+    walk(document.body);
     return all.filter((e) => !['SCRIPT', 'STYLE', 'TEMPLATE'].includes(e.tagName));
   };
   const sig = (e) => {

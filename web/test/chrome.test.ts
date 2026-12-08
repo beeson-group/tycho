@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, PALETTES, themed } from '../src/runtime/colors';
-import { buildHandle, buildReadout, dropText, fillReadout, oncePerFrame, sliderDecimals, TychoViewerElement } from '../src/runtime/element';
+import { buildHandle, buildReadout, dropText, fillReadout, oncePerFrame, TychoViewerElement } from '../src/runtime/element';
+import { sliderDecimals } from '../src/runtime/readouts';
 import { GeometryCache } from '../src/runtime/geometry';
 import { PanelAreaRenderer } from '../src/runtime/renderer';
 import { GLYPHS, icon } from '../src/runtime/icons';
@@ -49,11 +50,11 @@ describe('readout tiles', () => {
       { label: 'mu', part: 7, unit: '', width: null },
     ]);
   });
-  it('put scene constants last, take ":" as well as "=", and give a width to what changes during playback, i.e. a clock or a channel', () => {
+  it('put scene constants last, take ":" as well as "=", and give a width to a clock, while the width of a channel is read from its values', () => {
     const parts: Readout['parts'] = ['mu: ', { attr: 'mu' }, ', frame ', { clock: 'frame_index' }, ', t = ', { channel: 't' }, ' TU'];
     expect(readoutTiles(parts)).toEqual([
       { label: 'frame', part: 3, unit: '', width: 5 },
-      { label: 't', part: 5, unit: 'TU', width: 11 },
+      { label: 't', part: 5, unit: 'TU', width: null },
       { label: 'mu', part: 1, unit: '', width: null },
     ]);
   });
@@ -413,11 +414,10 @@ describe('the chrome under a DOM stand-in', () => {
 
     const tiles = buildReadout(BROUCKE_CAPTION, 'wide');
     const dts = byTag(tiles.root as unknown as FakeElement, 'dt').map((d) => d.textContent);
-    expect(dts).toEqual(['e', 'period', 'closure error', 'mu']);
+    expect(dts).toEqual(['e', 'period [rad]', 'closure error [DU]', 'mu']);
     fillReadout(tiles, ['e = ', '0.3000', ', period ', '6.2832', ' rad, closure error ', '9.4e−13', ' DU, mu = ', '0.0121550']);
     expect(tiles.values.map((b) => b.textContent)).toEqual(['0.3000', '6.2832', '9.4e−13', '0.0121550']);
-    expect(byClass(tiles.root as unknown as FakeElement, 'u').map((u) => u.textContent)).toEqual(['rad', 'DU']);
-    expect(tiles.values[0]!.style.minWidth).toBeUndefined();
+    expect(tiles.values[0]!.style.width).toBeUndefined();
     fillReadout(tiles, { error: 'no set matches' });
     expect([tiles.list!.hidden, tiles.line.hidden, tiles.line.textContent]).toEqual([true, false, 'no set matches']);
 
@@ -469,7 +469,8 @@ describe('the chrome under a DOM stand-in', () => {
       expect(byTag(header, 'h1')[0]!.textContent).toBe('Broucke families, mini');
       const vars = one('vars');
       expect(vars.getAttribute('aria-label')).toBe('Scene');
-      expect(byClass(vars, 'field').map((f) => byClass(f, 'k')[0]!.textContent)).toEqual(['family', 'branch', 'eccentricity']);
+      expect(byClass(vars, 'field').map((f) => byClass(f, 'k')[0]!.textContent)).toEqual(['family', 'branch']);
+      expect(byTag(vars, 'tycho-slider').map((f) => (f as unknown as { label: string }).label)).toEqual(['eccentricity']);
       const add = one('add');
       expect(add.childNodes.map((b) => [b.tagName, b.textContent, b.getAttribute('aria-haspopup')])).toEqual([['BUTTON', 'Add panel', 'menu']]);
       expect(byClass(add, 'handle')).toHaveLength(0);
@@ -491,9 +492,8 @@ describe('the chrome under a DOM stand-in', () => {
       select.dispatchEvent({ type: 'change' });
       expect(v.state.panels.pulsating.inputs.frame).toBe('inertial-m1');
       expect(shown!.textContent).toBe('inertial-m1');
-      const preadout = one('stack', panels[0]);
-      expect(byTag(preadout, 'dt').map((d) => d.textContent)).toEqual(['true anomaly']);
-      expect(one('u', preadout).textContent).toBe('rad');
+      const preadout = one('preadout', panels[0]);
+      expect(byTag(preadout, 'dt').map((d) => d.textContent)).toEqual(['true anomaly [rad]']);
 
       const stats = one('stats');
       expect(byTag(stats, 'dt').map((d) => d.textContent)).toEqual(['e', 'mu']);
@@ -507,7 +507,7 @@ describe('the chrome under a DOM stand-in', () => {
       expect(caps.map((c) => c.getAttribute('aria-label'))).toEqual(['Playback', 'View', 'Export']);
       const play = one('play', caps[0]);
       expect(play.getAttribute('aria-label')).toBe('Play (k)');
-      expect(byTag(caps[0]!, 'input').map((i) => i.type)).toEqual(['range']);
+      expect(byTag(caps[0]!, 'tycho-slider')).toHaveLength(1);
       expect(one('fps', caps[0]).textContent).toBe('–– fps');
       expect([scene.clock.frame_count, one('frame', caps[0]).style.minWidth]).toEqual([64, '7ch']);
       expect(byTag(caps[0]!, 'button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Play (k)', 'true_anomaly', 'time', '@index']);
@@ -1408,11 +1408,13 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       };
       const root = byClass(v.shadowRoot as FakeElement, 'root')[0]!;
       const field = (label: string) => byClass(byClass(root, 'vars')[0]!, 'field').find((f) => byClass(f, 'k')[0]!.textContent === label)!;
-      return { v, scene, stops, events, root, field };
+      const slider = () =>
+        byTag(byClass(root, 'vars')[0]!, 'tycho-slider')[0]! as unknown as Omit<FakeElement, 'value'> & { value: number; format: (i: number) => string };
+      return { v, scene, stops, events, root, field, slider };
     }
 
     it('tells the page of a value that a tab, a toggle, a slider, a colorbar, or a key of the slider set, and does not repeat a value', async () => {
-      const { v, stops, events, field } = await told();
+      const { v, stops, events, field, slider } = await told();
       expect(stops.length).toBeGreaterThan(2);
       const tab = (label: string) => byTag(field('family'), 'button').find((b) => b.textContent === label)!;
       tab('8').click();
@@ -1429,8 +1431,8 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       box.dispatchEvent({ type: 'change' });
       expect(events()).toEqual([{ id: 'faint', value: true, panel: null }]);
 
-      const range = byTag(field('eccentricity'), 'input')[0]!;
-      range.value = '1';
+      const range = slider();
+      range.value = 1;
       range.dispatchEvent({ type: 'input' });
       expect(events()).toEqual([{ id: 'e', value: stops[1], panel: null }]);
 
@@ -1481,7 +1483,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
     });
 
     it('sets a shared input and an input of a shown panel from the page, shows them in the controls, and does not fire the event', async () => {
-      const { v, stops, events, field } = await told();
+      const { v, stops, events, field, slider } = await told();
       v.setInput('e', stops[2]);
       v.setInput('family', '8');
       v.setInput('faint', true);
@@ -1489,7 +1491,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       const state = v.state as State;
       expect(state.inputs).toEqual({ e: stops[2], family: '8', faint: true });
       expect([state.panels.pulsating!.inputs!.frame, state.panels.inertial!.inputs!.frame]).toEqual(['inertial-m1', 'barycentric-inertial']);
-      expect(byTag(field('eccentricity'), 'output')[0]!.textContent).toBe(formatNumber(stops[2]!));
+      expect(slider().format(slider().value)).toBe(formatNumber(stops[2]!));
       expect(byTag(field('faint'), 'input')[0]!.checked).toBe(true);
       v.setInput('e', (stops[0]! + stops[1]!) / 2);
       expect((v.state as State).inputs!.e).toBe((stops[0]! + stops[1]!) / 2);

@@ -634,7 +634,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.');
         expect(seen.fold).toBe('Simple fold bifurcation.');
         const tip = () =>
-          run<{ hidden: boolean; text: string }>(`const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`);
+          run<{ hidden: boolean; text: string }>(
+            `const t = document.querySelector('#tycho-tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`,
+          );
         expect((await tip()).hidden).toBe(true);
         if (phone) {
           await press(seen.x, seen.y, true);
@@ -837,7 +839,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.label).toBe(seen.tips.join('\n'));
         const tip = () =>
           run<{ hidden: boolean; text: string; lines: string }>(
-            `const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.textContent, lines: getComputedStyle(t).whiteSpace };`,
+            `const t = document.querySelector('#tycho-tip'); return { hidden: t.hidden, text: t.textContent, lines: getComputedStyle(t).whiteSpace };`,
           );
         if (phone) await press(seen.x, seen.y, true);
         else await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.x, y: seen.y });
@@ -1325,7 +1327,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(filtered.left).toBeGreaterThan(0);
         expect(filtered.left).toBeLessThan(filtered.all);
-        expect(filtered.max).toBe(String(filtered.left - 1));
+        expect(filtered.max).toBe(filtered.left - 1);
         expect(filtered.count).toBe(`${filtered.left}/${filtered.all} in range`);
         expect(filtered.table).toBe(`0/${filtered.left} selected`);
         expect(filtered.inside).toBe(true);
@@ -1918,7 +1920,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(info.tip).toContain('pydylan');
           const tip = () =>
             run<{ hidden: boolean; text: string; inside: boolean }>(`
-            const t = document.querySelector('#tip');
+            const t = document.querySelector('#tycho-tip');
             const r = t.getBoundingClientRect();
             return { hidden: t.hidden, text: t.textContent, inside: t.hidden || (r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight) };`);
           await press(info.x + 14, info.y, true);
@@ -1936,7 +1938,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             return { icon: middle(pair.querySelector('.info')), label: middle(pair.querySelector('dt span')), tip: pair.querySelector('.info').dataset.tip, away: middle(document.querySelector('#stage')) };`);
           const tip = () =>
             run<{ hidden: boolean; text: string }>(
-              `const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`,
+              `const t = document.querySelector('#tycho-tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`,
             );
           const move = (to: number[]) => chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to[0], y: to[1] });
           await move(at.label);
@@ -2229,7 +2231,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const v = document.querySelector('tycho-viewer');
           const bar = document.querySelector('#stage #clock');
           const button = bar.querySelector('button[name=play]');
-          const scrub = bar.querySelector('input[name=scrub]');
+          const scrub = bar.querySelector('[name=scrub]');
           const read = () => {
             const time = catalogPage.drawn.bold.orbit.time;
             return {

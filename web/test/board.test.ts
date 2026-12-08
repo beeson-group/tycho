@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import { Board, type BoardDetail, type PanelView, type PullDetail, type Sketch, type SketchDetail } from '../src/runtime/board';
-import { mixHex, PALETTES } from '../src/runtime/colors';
+import { INTERACTION, mixHex, PALETTES } from '../src/runtime/colors';
 import type { PanelAreaRenderer, PanelPlane } from '../src/runtime/renderer';
 import { closure, ends, LIVE_SAMPLES, subsample } from '../src/runtime/sketch';
 import type { Scene } from '../src/scene';
@@ -1644,7 +1644,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
   const pixel = ([x, y]: [number, number]): Promise<number[]> =>
     call(`((c, a) => [...c.getContext('2d').getImageData(Math.round((${x} - a.left) * c.width / a.width), Math.round((${y} - a.top) * c.height / a.height), 1, 1).data])
       (v.shadowRoot.querySelector('canvas.paint'), v.shadowRoot.querySelector('.panel-area').getBoundingClientRect())`);
-  const ORANGE = [240, 160, 80, 255];
+  const BLUE_OF_INTERACTION = [...[1, 3, 5].map((i) => parseInt(INTERACTION.dark.slice(i, i + 2), 16)), 255];
   const marks = (p: PanelView, s: Omit<PlainSketch, 'id'>): { curve: [number, number]; point: [number, number] } => {
     const count = s.controlPoints.length / 3;
     const curve = Array.from({ length: 201 }, (_, i) => splineAt({ id: 0, ...s }, ((count - 3) * i) / 200)).map(([x, y]) => onPage(p, x, y));
@@ -1828,7 +1828,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await drag(arc(cx, cy, 80, 3.6, 5.8));
     const s = (await events<SketchEvent>()).pop()!.sketch!;
     const first = onPage(p, s.controlPoints[0]!, s.controlPoints[1]!);
-    expect(await pixel(first)).toEqual(ORANGE);
+    expect(await pixel(first)).toEqual(BLUE_OF_INTERACTION);
     const count = s.controlPoints.length / 3;
     const curve = Array.from({ length: 201 }, (_, i) => splineAt(s, ((count - 3) * i) / 200)).map(([x, y]) => onPage(p, x, y));
     const away = ([x, y]: [number, number]): number => Math.min(...curve.map(([a, b]) => Math.hypot(a - x, b - y)));
@@ -1848,7 +1848,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await mouse('mousePressed', [cx + 150, cy + 100]);
     await mouse('mouseMoved', [cx + 190, cy + 130]);
     await frames();
-    expect(await pixel([cx + 150, cy + 100])).toEqual(ORANGE);
+    expect(await pixel([cx + 150, cy + 100])).toEqual(BLUE_OF_INTERACTION);
     expect((await pixel(curve[100]!))[3]).toBe(0);
     expect((await pixel(farthest))[3]).toBe(0);
     await mouse('mouseReleased', [cx + 190, cy + 130]);
@@ -1924,9 +1924,9 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await mouse('mousePressed', [cx, cy]);
     for (let i = 1; i <= 10; i++) await mouse('mouseMoved', [cx + 12 * i, cy - 8 * i]);
     await frames();
-    expect(await pixel([cx - 40, cy + 25])).toEqual(ORANGE);
+    expect(await pixel([cx - 40, cy + 25])).toEqual(BLUE_OF_INTERACTION);
     const ring = await pixel([cx + 120 + 7, cy - 80]);
-    expect(ring.slice(0, 3).map((c, i) => Math.abs(c - ORANGE[i]!) <= 2)).toEqual([true, true, true]);
+    expect(ring.slice(0, 3).map((c, i) => Math.abs(c - BLUE_OF_INTERACTION[i]!) <= 2)).toEqual([true, true, true]);
     expect(ring[3]).toBeGreaterThan(60);
     expect((await pixel([cx + 40, cy - 27.5]))[3]).toBeGreaterThan(150);
     expect((await pixel([cx - 40, cy - 25]))[3]).toBe(0);
@@ -1988,6 +1988,17 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(blue(around)).toBe(true);
     expect(around[3]).toBeGreaterThan(60);
     await mouse('mouseReleased', [cx + 120, cy + 100]);
+  }, 60000);
+
+  it('paints sketches in the interaction blue of the theme when the host does not set --tycho-sketch', async () => {
+    await open();
+    await call(`v.setBoardMode('p1', 'sketch')`);
+    const p = await view();
+    const [cx, cy] = center(p);
+    await drag(arc(cx - 150, cy, 60, 3.6, 5.8));
+    const s = (await events<SketchEvent>()).pop()!.sketch!;
+    const first = onPage(p, s.controlPoints[0]!, s.controlPoints[1]!);
+    expect(await pixel(first)).toEqual(BLUE_OF_INTERACTION);
   }, 60000);
 
   it('sends one event for all the moves of the pointer within an animation frame', async () => {

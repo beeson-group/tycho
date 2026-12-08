@@ -264,13 +264,13 @@ describe('readouts (section 2.9)', () => {
     const { k, w } = tc.locate(2 / 6);
     const tv = (1 - w) * t[s + k]! + w * t[s + k + 1]!;
     const text = readoutText({ scene: c.scene, geometry: c.geometry, state: st, panel: 'p1', frameIndex: 8 }, c.parts);
-    expect(text).toBe(`e=${formatNumber(e, 3)} d=2 t=${formatNumber(tv, 4)} i=2/6 shift ${formatNumber(0.2)}`);
+    expect(text).toBe(`e=${formatNumber(e, 3)} d=2 t=${formatNumber(tv, 4)} i=2/6 shift ${formatNumber(0.2, 6)}`);
   });
   it('gives a dash for a part that a reference trajectory without a matching trajectory set cannot give', () => {
     const c = corpus();
     const st = withInput(c.scene, c.scene.initial, 'group', 'absent');
     const text = readoutText({ scene: c.scene, geometry: c.geometry, state: st, panel: 'p2', frameIndex: 0 }, c.parts);
-    expect(text).toBe('e=— d=— t=— i=0/6 tilt 0.2');
+    expect(text).toBe('e=— d=— t=— i=0/6 tilt 0.200000');
   });
   it('shows a choice by its label and a toggle as on or off', () => {
     const s = baseScene({
@@ -297,10 +297,10 @@ describe('readouts (section 2.9)', () => {
     const geometry = new GeometryCache(c.scene, c.data);
     const read = (channel: string, frameIndex: number) =>
       readoutText({ scene: c.scene, geometry, state: { ...c.scene.initial, clock: { channel } }, panel: 'p1', frameIndex }, c.scene.readouts![0]!.parts);
-    expect([4, 8, 12, 16, 20, 21, 22, 23].map((i) => read('@index', i))).toEqual(['1', '2.5', '3.5', '5', '6', '6.25', '6.5', '7']);
-    for (const i of [17, 20, 23]) expect(read('a', i)).toBe(formatNumber((7.5 * i) / 24));
+    expect([4, 8, 12, 16, 20, 21, 22, 23].map((i) => read('@index', i))).toEqual(['1', '2.50000', '3.50000', '5', '6', '6.25000', '6.50000', '7']);
+    for (const i of [17, 20, 23]) expect(read('a', i)).toBe(formatNumber((7.5 * i) / 24, Number.isInteger((7.5 * i) / 24) ? undefined : 6));
     const parts: Readout['parts'] = [{ channel: 'a' }, ' at ', { clock: 'frame_index' }];
     const st = { ...c.scene.initial, clock: { channel: '@index' } };
-    expect(readoutText({ scene: c.scene, geometry, state: st, panel: 'p1', frameIndex: 20, progress: 20.5 / 24 }, parts)).toBe('6.125 at 20');
+    expect(readoutText({ scene: c.scene, geometry, state: st, panel: 'p1', frameIndex: 20, progress: 20.5 / 24 }, parts)).toBe('6.12500 at 20');
   });
 });

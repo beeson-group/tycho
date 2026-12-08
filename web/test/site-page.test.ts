@@ -333,7 +333,7 @@ window.lines = (element) => {
   }
   return tops.length;
 };
-window.shown = () => { const tip = document.getElementById('site-tip'); return tip && !tip.hidden ? tip.textContent : null; };
+window.shown = () => { const tip = document.getElementById('tycho-tip'); return tip && !tip.hidden ? tip.textContent : null; };
 window.center = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 `;
 const REPORTER = `${HELPERS}
@@ -1147,7 +1147,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       await chrome.evaluate(`document.querySelector('.install').scrollIntoView({ block: 'center' })`);
       await tap(await chrome.evaluate(`center('.install .site-info')`));
       return chrome.evaluate<number[]>(
-        `(() => { const b = document.getElementById('site-tip').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`,
+        `(() => { const b = document.getElementById('tycho-tip').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`,
       );
     };
     await emulate(390, 844, true);
@@ -1164,7 +1164,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   }, 60_000);
 
   it('moves an open tooltip with its icon when a phone is turned, to the place where the tooltip is opened after the turn', async () => {
-    const box = `(() => { const b = document.getElementById('site-tip').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`;
+    const box = `(() => { const b = document.getElementById('tycho-tip').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`;
     await emulate(390, 844, true);
     await open('public/');
     await chrome.evaluate(`document.querySelector('.tile h2').scrollIntoView({ block: 'center' })`);

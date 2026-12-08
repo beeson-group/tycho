@@ -1312,6 +1312,18 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     expect(seen.licensed!.inside).toEqual([]);
   }, 60_000);
 
+  for (const width of [1600, 1440, 1100, 880, 800, 390]) {
+    it(`puts the Play button of every shown preview of a tool in its bottom left corner, at one inset, at ${width} px`, async () => {
+      await emulate(width, 900, width < 760);
+      await open('public/');
+      const insets = await run<number[][]>(`return [...document.querySelectorAll('.pv')].map((pv) => [pv, pv.querySelector('.pv-pill')])
+        .filter(([pv, pill]) => pv.getClientRects().length > 0 && getComputedStyle(pill).clipPath === 'none')
+        .map(([pv, pill]) => { const [a, b] = [pv.getBoundingClientRect(), pill.getBoundingClientRect()]; return [Math.round(b.left - a.left), Math.round(a.bottom - b.bottom)]; });`);
+      expect(insets.length).toBeGreaterThan(0);
+      for (const inset of insets) expect(inset).toEqual([11, 11]);
+    }, 30_000);
+  }
+
   for (const width of [320, 360, 390, 414, 760]) {
     it(`keeps each info icon of the landing page on the line of the last word before it at ${width} px`, async () => {
       await emulate(width, 800, true);

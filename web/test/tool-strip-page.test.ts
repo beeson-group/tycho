@@ -44,6 +44,11 @@ const PAGES: Record<string, string> = {
   minimal: page(' board="main" minimal'),
   slotted: page('', '<span slot="status">Converged</span><button slot="action">Optimize</button>'),
   few: page(' tools="reset zoom play"'),
+  early: page(' board="main"').replace(
+    '</body>',
+    `<script>const early = document.querySelector('tycho-viewer'); window.before = early.state == null;
+early.toolStrip.addTool({ id: 'grid', icon: 'table', label: 'Grid', kind: 'toggle' });</script></body>`,
+  ),
 };
 
 describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
@@ -186,6 +191,14 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
       ).toEqual([['reset', 'zoom', 'play'], 28 + 8, 3 * 28 + 2 * 3 + 8]);
     }, 30000);
   }
+
+  it('places a tool that the page adds before the scene is loaded after the built-in tools', async () => {
+    await open('early');
+    expect(await call(`return [before, v.toolStrip.toolIds.filter((id) => !tool(id).hidden)];`)).toEqual([
+      true,
+      ['pencil', 'select', 'undo', 'redo', 'clear', 'reset', 'zoom', 'play', 'grid'],
+    ]);
+  }, 30000);
 
   it('plays and pauses the clock with one button of two states, the one Play of the page', async () => {
     await open('plain');

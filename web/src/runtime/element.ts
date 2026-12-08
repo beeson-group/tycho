@@ -54,7 +54,7 @@ import { GeometryCache } from './geometry.js';
 import { TychoLegendElement, type LegendEntry } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
-import { setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
+import { addBuiltInTool, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
 import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
@@ -3378,7 +3378,7 @@ export class TychoViewerElement extends Base {
     const board = this.pencilPanel !== null;
     const playback = this.hasPlayback();
     for (const [id, name, label, kind, group, byDefault] of BUILT_IN_TOOLS) {
-      if (strip.button(id) === null) strip.addTool({ id, icon: name, label, kind, group });
+      if (strip.button(id) === null) addBuiltInTool(strip, { id, icon: name, label, kind, group });
       const applies = id === 'play' ? playback : id === 'table' ? this.tables.size > 0 : true;
       const fallback = byDefault === 'board' ? board : byDefault === 'playback' ? playback : byDefault === 'table' ? this.tables.size > 0 : byDefault;
       strip.setShown(id, applies && (wanted === null ? fallback : wanted.includes(id)));

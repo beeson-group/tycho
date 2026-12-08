@@ -12,7 +12,7 @@ export interface ToolDef {
   label: string;
   /** `toggle` for a tool that is switched on and off, and `action` for a tool that acts once per press, by default `action`. */
   kind?: 'toggle' | 'action';
-  /** The group of the tool, by default `page`. Two groups are separated by a rule, and a new group is placed after the others. */
+  /** The group of the tool, by default `page`. Two groups are separated by a rule. The groups of a page follow the built-in tools, each new group after the others. */
   group?: string;
   /** Whether a toggle is switched on. */
   pressed?: boolean;
@@ -33,6 +33,7 @@ interface Tool {
 }
 
 interface Held {
+  builtIn: Set<string>;
   disabledByPage: Set<string>;
   disabledByViewer: Set<string>;
 }
@@ -41,7 +42,7 @@ const held = new WeakMap<TychoToolStripElement, Held>();
 
 function heldBy(strip: TychoToolStripElement): Held {
   let h = held.get(strip);
-  if (h === undefined) held.set(strip, (h = { disabledByPage: new Set(), disabledByViewer: new Set() }));
+  if (h === undefined) held.set(strip, (h = { builtIn: new Set(), disabledByPage: new Set(), disabledByViewer: new Set() }));
   return h;
 }
 
@@ -55,6 +56,11 @@ function applyDisabled(strip: TychoToolStripElement, id: string): void {
   const h = heldBy(strip);
   const off = h.disabledByPage.has(id) || h.disabledByViewer.has(id);
   if (button !== null && button.disabled !== off) button.disabled = off;
+}
+
+export function addBuiltInTool(strip: TychoToolStripElement, def: ToolDef): void {
+  heldBy(strip).builtIn.add(def.id);
+  strip.addTool(def);
 }
 
 export function setDisabledByViewer(strip: TychoToolStripElement, id: string, disabled: boolean): void {
@@ -239,7 +245,9 @@ export class TychoToolStripElement extends Base {
   }
 
   private arrange(): void {
-    const order = [...this.tools.values()].sort((a, b) => this.groups.indexOf(a.group) - this.groups.indexOf(b.group));
+    const builtIn = heldBy(this).builtIn;
+    const rank = ([id, t]: [string, Tool]) => (builtIn.has(id) ? 0 : this.groups.length) + this.groups.indexOf(t.group);
+    const order = [...this.tools].sort((a, b) => rank(a) - rank(b)).map(([, t]) => t);
     let group: string | null = null;
     for (const tool of order) {
       if (this.root.lastChild !== tool.button) this.root.append(tool.button);

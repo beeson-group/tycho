@@ -19,6 +19,12 @@ window.events = [];
 for (const t of ['input', 'change']) strip.addEventListener(t, (e) => events.push([t, e.detail.index]));
 </script></body></html>`;
 
+const SLOTS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body { margin: 0; padding: 12px; background: #05070a; color-scheme: dark; font-family: system-ui, sans-serif; }</style>
+<script src="tycho.js"></script></head><body><div style="max-width: 480px"><tycho-member-strip>
+<button type="button" slot="start" aria-label="Continue before first">B</button><button type="button" slot="end" aria-label="Continue past last">P</button>
+</tycho-member-strip></div><script>document.querySelector('tycho-member-strip').count = 12;</script></body></html>`;
+
 const NARROW_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body { margin: 0; font-family: system-ui, sans-serif; }</style><script src="tycho.js"></script></head>
 <body><tycho-member-strip></tycho-member-strip><script>document.querySelector('tycho-member-strip').count = 9999;</script></body></html>`;
@@ -40,6 +46,7 @@ describe.skipIf(chromePath === null)('the member strip', () => {
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, 'strip.html'), STRIP_PAGE);
     writeFileSync(join(dir, 'narrow.html'), NARROW_PAGE);
+    writeFileSync(join(dir, 'slots.html'), SLOTS_PAGE);
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -69,6 +76,38 @@ describe.skipIf(chromePath === null)('the member strip', () => {
 
   const click = (sel: string) => `${sel}.click();`;
 
+  async function press(at: { x: number; y: number }, touch: boolean): Promise<void> {
+    if (touch) {
+      for (const type of ['touchStart', 'touchEnd']) await chrome.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [at] });
+      return;
+    }
+    for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+  }
+
+  const end = (k: 0 | 1) => `(() => {
+    const dots = [...document.querySelector('tycho-member-strip').shadowRoot.querySelector('tycho-slider').shadowRoot.querySelectorAll('.dk b')];
+    const r = dots[${k} === 0 ? 0 : dots.length - 1].getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`;
+
+  it('puts the buttons of a page in its slots start and end at its two ends, in the style of its own buttons, and has no First and Last buttons', async () => {
+    await open('slots.html', SIZES[0]);
+    expect(
+      await chrome.evaluate(`(() => {
+        const strip = document.querySelector('tycho-member-strip');
+        const parts = [...strip.shadowRoot.querySelectorAll('button, tycho-slider, .count, slot')].flatMap((e) => (e.localName === 'slot' ? e.assignedElements() : [e]));
+        const named = parts.map((e) => e.getAttribute('aria-label') ?? e.localName ?? e.className);
+        const lefts = parts.map((e) => e.getBoundingClientRect().left);
+        const look = (e) => { const c = getComputedStyle(e); return [c.width, c.height, c.borderRadius, c.borderTopColor, c.backgroundColor].join(' '); };
+        return { named, ordered: lefts.every((x, k) => k === 0 || x > lefts[k - 1]), same: look(parts[0]) === look(strip.shadowRoot.querySelector('button[name="previous"]')) };
+      })()`),
+    ).toEqual({
+      named: ['Continue before first', 'Previous member', 'tycho-slider', 'Next member', 'Continue past last', 'span'],
+      ordered: true,
+      same: true,
+    });
+  }, 60000);
+
   it('fits a phone 320 px wide with a family of 9999 members, its slider included', async () => {
     await open('narrow.html', SIZES[2]);
     expect(
@@ -82,19 +121,23 @@ describe.skipIf(chromePath === null)('the member strip', () => {
   }, 60000);
 
   for (const s of SIZES) {
-    it(`steps the member strip from the first to the last member without moving a part, at the size of a ${s.size}`, async () => {
+    it(`steps the member strip from the first to the last member without moving a part, and goes to the first or the last member by a press on an end of its slider, at the size of a ${s.size}`, async () => {
       await open('strip.html', s);
       const button = (name: string) => `document.querySelector('tycho-member-strip').shadowRoot.querySelector('button[name="${name}"]')`;
       expect(await chrome.evaluate(`${button('previous')}.disabled`)).toBe(true);
       for (let k = 1; k < 12; k++) expect(await moved(click(button('next')))).toEqual([]);
       expect(await chrome.evaluate(`${button('next')}.disabled`)).toBe(true);
       expect(await chrome.evaluate(`document.querySelector('tycho-member-strip').shadowRoot.querySelector('.count').textContent`)).toBe('member 12 of 12');
-      expect(await moved(click(button('first')))).toEqual([]);
+      await press(await chrome.evaluate(end(0)), s.mobile);
       expect(await chrome.evaluate(`document.querySelector('tycho-member-strip').shadowRoot.querySelector('.count').textContent`)).toBe('member 01 of 12');
+      expect(await chrome.evaluate('events.at(-1)')).toEqual(['change', 0]);
       expect(await moved(`strip.count = 1500;`)).toEqual([]);
-      expect(await moved(click(button('last')))).toEqual([]);
+      await press(await chrome.evaluate(end(1)), s.mobile);
       expect(await chrome.evaluate('events.at(-1)')).toEqual(['change', 1499]);
-      expect(await chrome.evaluate(`${button('first')}.getBoundingClientRect().height`)).toBeGreaterThanOrEqual(24);
+      expect(
+        await chrome.evaluate(`document.querySelector('tycho-member-strip').shadowRoot.querySelectorAll('button[name="first"], button[name="last"]').length`),
+      ).toBe(0);
+      expect(await chrome.evaluate(`${button('next')}.getBoundingClientRect().height`)).toBeGreaterThanOrEqual(24);
     }, 120000);
   }
 });

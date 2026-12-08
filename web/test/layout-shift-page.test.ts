@@ -218,11 +218,19 @@ const CHANGES: Change[] = [
   {
     name: 'show the Table tool when a panel gets a table',
     setup: frame(5),
-    act: `v.setTableShown(${board}, false);`,
-    grows: 'tycho-tool-strip[Tools] moved by (0, 0) and resized by (0, ',
+    act: `const t = document.createElement('tycho-table'); v.setTable(t); v.showTable(false);`,
+    grows: 'tycho-tool-strip[Tools]',
   },
-  { name: 'switch the table on with the Table tool', setup: `${frame(5)} v.setTableShown(${board}, false);`, act: `${tool('table')}.click();` },
-  { name: 'switch the table off with the Table tool', setup: `${frame(5)} v.setTableShown(${board}, true);`, act: `${tool('table')}.click();` },
+  {
+    name: 'switch the table on with the Table tool',
+    setup: `${frame(5)} const t = document.createElement('tycho-table'); v.setTable(t); v.showTable(false);`,
+    act: `${tool('table')}.click();`,
+  },
+  {
+    name: 'switch the table off with the Table tool',
+    setup: `${frame(5)} const t = document.createElement('tycho-table'); v.setTable(t); v.showTable(false); v.showTable(true);`,
+    act: `${tool('table')}.click();`,
+  },
   { name: 'play until the rate shows', setup: frame(5), act: playUntilRate },
   { name: 'play with k', setup: frame(5), act: key('k') },
   { name: 'pause with k', setup: `${frame(5)} ${playUntilRate}`, act: key('k') },
@@ -500,7 +508,8 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       const out = await chrome.evaluate<Offender[]>(`(async () => { ${frames} return audit.diff(); })()`);
       for (const o of out) {
         const line = `${o.element} moved by (${o.dx}, ${o.dy}) and resized by (${o.dw}, ${o.dh})`;
-        if (c.grows === undefined || !line.endsWith(c.grows + `${o.dh})`) || o.dh <= 0) found.push(`${c.name}: ${line}`);
+        const grown = c.grows !== undefined && o.element.endsWith(c.grows) && o.dx === 0 && o.dy === 0 && o.dw >= 0 && o.dh >= 0 && o.dw + o.dh > 0;
+        if (!grown) found.push(`${c.name}: ${line}`);
       }
     }
     return { found, skipped };

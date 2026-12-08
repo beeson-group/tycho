@@ -174,6 +174,13 @@ export class TychoToolStripElement extends Base {
     this.label(button, label);
   }
 
+  /** Lays the tools out in as many columns as needed for the strip, borders included, to be at most `height` pixels tall. */
+  fit(height: number): void {
+    const rows = Math.max(1, Math.floor((height - 8 + GAP) / (BUTTON + GAP)));
+    const value = `repeat(${rows}, ${BUTTON}px)`;
+    if (this.style.gridTemplateRows !== value) this.style.gridTemplateRows = value;
+  }
+
   private label(button: HTMLButtonElement, label: string): void {
     button.setAttribute('aria-label', label);
     attachTip(button, label);

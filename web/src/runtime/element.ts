@@ -109,6 +109,8 @@ import {
 import { ratioAt, tile, withRatio, type Gutter, type Rect } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 import { defineSlider, type TychoSliderElement } from './slider.js';
+import { TychoTableElement } from './table.js';
+import { TychoMemberStripElement } from './member-strip.js';
 
 const MAX_PANELS = 8;
 const COPY_NOTE_MS = 4000;
@@ -943,6 +945,7 @@ export class TychoViewerElement extends Base {
   private stopAt: { x: number; index: number } | null = null;
 
   private readonly panelDom = new Map<string, PanelDom>();
+  private readonly tables = new Map<string, { table: TychoTableElement; shown: boolean }>();
   private readonly plotViews = new Map<string, { panel: string; view: PlotView }>();
   private readonly gutterDom = new Map<string, HTMLDivElement>();
   private gutters: Gutter[] = [];
@@ -961,7 +964,6 @@ export class TychoViewerElement extends Base {
   private footerEnd!: HTMLDivElement;
   private zoomVeil: HTMLDivElement | null = null;
   private stripPanel: string | null = null;
-  private tables = new Map<string, boolean>();
   private menu: { anchor: HTMLElement; close(focus: boolean): void } | null = null;
   private endDrag: (() => void) | null = null;
   private closeExport: (() => boolean) | null = null;
@@ -1609,6 +1611,50 @@ export class TychoViewerElement extends Base {
    */
   get state(): State | null {
     return this.store?.state ?? null;
+  }
+
+  /**
+   * Places the Table `table` in the panel `panel`, a key of `state.panels`, or in the first panel of the layout when `panel` is left out.
+   * The Table is kept in this panel when the scene is loaded again, and it is shown at first. Its attribute `dock` is set to `right`
+   * unless the page set it, e.g. to `bottom` for the wide table of the catalog. With `null`, the Table of the panel is taken out.
+   */
+  setTable(table: TychoTableElement | null, panel?: string): void {
+    const key = panel ?? '';
+    const was = this.tables.get(key);
+    if (was !== undefined && was.table !== table) was.table.remove();
+    if (table === null) {
+      if (this.tables.delete(key)) this.buildStrip();
+      return;
+    }
+    if (!table.hasAttribute('dock')) table.setAttribute('dock', 'right');
+    this.tables.set(key, { table, shown: was?.shown ?? true });
+    this.placeTables();
+    if (was === undefined) this.buildStrip();
+  }
+
+  /**
+   * Shows or hides the Table of the panel `panel`, or of the first panel when `panel` is left out, e.g. from the Table button of the tool
+   * strip. The event `tycho-table` is fired when the Table is shown or hidden, with the detail `{ panel, shown }`, where `panel` is the key
+   * of `state.panels`.
+   */
+  showTable(shown: boolean, panel?: string): void {
+    const entry = this.tableOf(panel);
+    if (entry === undefined || entry.shown === shown) return;
+    entry.shown = shown;
+    entry.table.hidden = !shown;
+    this.placeTables();
+    this.syncStrip();
+    const pid = panel ?? this.firstPanel() ?? '';
+    this.dispatchEvent(new CustomEvent('tycho-table', { detail: { panel: pid, shown }, bubbles: true, composed: true }));
+  }
+
+  /** Whether the Table of the panel `panel`, or of the first panel when `panel` is left out, is shown, or `null` when the panel does not have a Table. */
+  tableShown(panel?: string): boolean | null {
+    return this.tableOf(panel)?.shown ?? null;
+  }
+
+  private tableOf(panel?: string): { table: TychoTableElement; shown: boolean } | undefined {
+    return this.tables.get(panel ?? '') ?? (panel !== undefined && panel === this.firstPanel() ? this.tables.get('') : undefined);
   }
 
   /**
@@ -3366,7 +3412,7 @@ export class TychoViewerElement extends Base {
     strip.setDisabled('clear', pid === null || this.board.count(pid) === 0);
     strip.setPressed(
       'table',
-      [...this.tables.values()].some((shown) => shown),
+      [...this.tables.values()].some((entry) => entry.shown),
     );
     strip.setPressed('zoom', this.zoomVeil !== null);
     const playing = this.store.playing;
@@ -3379,7 +3425,7 @@ export class TychoViewerElement extends Base {
     if (id === 'zoom') {
       if (pressed === true) this.armZoom();
       else this.disarmZoom();
-    } else if (id === 'table') for (const panel of this.tables.keys()) this.setTableShown(panel, pressed === true);
+    } else if (id === 'table') for (const key of [...this.tables.keys()]) this.showTable(pressed === true, key === '' ? undefined : key);
     else if (id === 'play') this.store?.setPlaying(!this.store.playing);
     else if (id === 'reset') this.fitAll();
     else if (pid !== null && id === 'pencil') this.pressPencil(pid);
@@ -3388,21 +3434,6 @@ export class TychoViewerElement extends Base {
     else if (pid !== null && id === 'redo') this.board.redo(pid);
     else if (pid !== null && id === 'clear') this.board.clear(pid);
     this.syncStrip();
-  }
-
-  /**
-   * Tells the viewer that the panel `panel` has a table, and whether it is shown. The Table tool of the strip is shown while a panel has a
-   * table, and it is switched on while one is shown. A press of the tool sends the event `tycho-table-toggle` with `{ panel, shown }` for each
-   * panel with a table. A page removes the table of a panel with `shown` set to null.
-   */
-  setTableShown(panel: string, shown: boolean | null): void {
-    const was = this.tables.get(panel);
-    if (shown === null) this.tables.delete(panel);
-    else this.tables.set(panel, shown);
-    if (was !== shown && shown !== null && was !== undefined)
-      this.dispatchEvent(new CustomEvent('tycho-table-toggle', { detail: { panel, shown }, bubbles: true, composed: true }));
-    if ((was === undefined) !== (shown === null)) this.buildStrip();
-    else this.syncStrip();
   }
 
   private armZoom(): void {
@@ -3688,6 +3719,7 @@ export class TychoViewerElement extends Base {
     }
     this.plotViews.clear();
     this.syncPencils();
+    this.placeTables();
   }
 
   private createPanelDom(pid: string, panel: ShownPanel): void {
@@ -3883,9 +3915,24 @@ export class TychoViewerElement extends Base {
     if (dom.plot !== null) this.overlayObserver?.observe(dom.body);
   }
 
+  private placeTables(): void {
+    for (const [key, entry] of this.tables) {
+      const dom = this.panelDom.get(key === '' ? (this.firstPanel() ?? '') : key);
+      if (dom === undefined) continue;
+      if (entry.table.parentElement !== dom.host) dom.host.appendChild(entry.table);
+      entry.table.hidden = !entry.shown;
+      const strip = dom.host.querySelector<HTMLElement>('[data-tool-strip]');
+      const box = dom.host.getBoundingClientRect();
+      const at = strip?.getBoundingClientRect();
+      entry.table.clearance = at === undefined || at.width === 0 ? { top: 0, left: 0 } : { top: at.bottom - box.top + 6, left: at.right - box.left + 6 };
+    }
+  }
+
   private measureOverlay(pid: string, dom: PanelDom): void {
+    if (this.tables.size > 0) this.placeTables();
     const header = dom.header.offsetHeight;
     const value = `${header}px`;
+    if (this.strip !== null && this.strip.parentElement === dom.host) this.strip.fit(dom.host.clientHeight - header - 12);
     if (dom.host.style.getPropertyValue('--header-height') !== value) dom.host.style.setProperty('--header-height', value);
     const bars = dom.bars;
     bars.classList.toggle('tight', bars.clientHeight < MIN_COLORBAR_ROOM);
@@ -4242,5 +4289,7 @@ export function define(tag = 'tycho-viewer'): void {
   if (!customElements.get('tycho-readouts')) customElements.define('tycho-readouts', TychoReadoutsElement);
   if (!customElements.get('tycho-tip')) customElements.define('tycho-tip', TychoTipElement);
   if (!customElements.get('tycho-info')) customElements.define('tycho-info', TychoInfoElement);
+  if (!customElements.get('tycho-table')) customElements.define('tycho-table', TychoTableElement);
+  if (!customElements.get('tycho-member-strip')) customElements.define('tycho-member-strip', TychoMemberStripElement);
   if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
 }

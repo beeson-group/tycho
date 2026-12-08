@@ -222,7 +222,7 @@ const write = (path, record) => {
 
 const chrome = await startChrome(chromeExtra);
 try {
-  const counts = process.env.SKIP_COUNTS ? { runtime: {}, views: {} } : await exactCounts(chrome);
+  const counts = await exactCounts(chrome);
   if (mode === 'write') write(recordPath, recordOf(counts, await frameTimes(chrome, [site])));
   else {
     const record = JSON.parse(readFileSync(recordPath, 'utf8'));

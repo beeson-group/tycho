@@ -529,12 +529,15 @@ The frame time is the CPU time of a frame, i.e. of the tick of the viewer and of
 The script plays the clock from the fixed date and drives the frames itself, at 60 frames per second.
 After each frame, it reads one pixel outside the timed span, which waits for the GPU, hence each frame starts with an idle GPU.
 A round is 60 frames after 10 frames of warm-up, and its value is its median frame.
-Rounds of the base and of the head are alternated, ten of each, after one round of warm-up on each page.
-The check takes the median of the ten ratios of the head to the base.
+Each site is opened in two tabs, and the four tabs are opened in the order base, head, head, base, each in a browser context of its own.
+After one round of warm-up in each tab, six rounds are measured in each tab, and the order of the tabs is reversed from one round to the next.
+The value of a site in a round is the mean of its two tabs, and the check takes the median of the six ratios of the head to the base.
+A view whose ratio is above 1.05 is measured again in four new tabs, and the check fails only when the second ratio is also above 1.05.
 The frame time in the record is the median of the rounds of the head, and it is kept only for information.
 
 A site built on macOS and one built on Linux differ in the bytes of their `.tyd` files.
-Hence the record is the one measured on the runner of CI.
+On Linux, the scene differs in the last bits of some numbers between runners with and without AVX-512, because NumPy chooses its code at run time.
+Hence the workflow of the site turns off the AVX-512 code of NumPy and of OpenBLAS, and the record is the one measured on the runner of CI.
 The workflow of the site runs the check after the site is built, on each pull request and on `main`, and uploads the record that it measured as the artifact `solar-system-record`.
 To lower or to raise the record, replace `record.json` with this artifact.
 

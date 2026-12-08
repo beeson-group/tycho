@@ -58,46 +58,6 @@ jobs:
         with:
           name: solar-system-record
           path: ${{ runner.temp }}/record/record.json
-      - name: Differences between four builds of the scene (temporary)
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        run: |
-          for i in 1 2 3 4; do
-            uv run python -c "
-          import sys, pathlib, shutil
-          sys.path.insert(0, 'site')
-          import build
-          out = pathlib.Path('$RUNNER_TEMP/scene-$i')
-          (out / 'solar-system').mkdir(parents=True)
-          build.solar_system(out)
-          "
-            wc -c "$RUNNER_TEMP/scene-$i/solar-system/scene.tys" "$RUNNER_TEMP"/scene-$i/solar-system/*.tyd | head -3
-          done
-          python3 - "$RUNNER_TEMP" <<'PY'
-          import sys, difflib, pathlib
-          texts = [pathlib.Path(sys.argv[1], f"scene-{i}", "solar-system", "scene.tys").read_text() for i in (1, 2, 3, 4)]
-          for i in (1, 2, 3):
-              a, b = texts[0], texts[i]
-              if a == b:
-                  print("build", i + 1, "equals build 1")
-                  continue
-              sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
-              ops = [op for op in sm.get_opcodes() if op[0] != "equal"]
-              print("build", i + 1, "differs from build 1 in", len(ops), "places")
-              for tag, i1, i2, j1, j2 in ops[:15]:
-                  print(tag, repr(a[max(0, i1 - 60):i2 + 10]), "->", repr(b[j1:j2]))
-          PY
-      - name: A/A spread of the frame time (temporary)
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          SKIP_COUNTS: '1'
-          RECORD_ROUNDS: '1'
-        run: |
-          for run in 1 2 3; do
-            echo "CONFIG final run=$run"
-            start=$(date +%s)
-            node web/scripts/record.mjs check --base "$RUNNER_TEMP/base-site" || true
-            echo "SECONDS $(( $(date +%s) - start ))"
-          done
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:

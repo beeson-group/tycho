@@ -156,6 +156,10 @@ The move of the camera from one view of a views control to another, over 2.5 s, 
 
 Avoid "zoom" and "transition".
 
+## Forced model
+
+A model whose equations depend on the independent variable, e.g. the ER3BP and the BCR4BP. A state of a forced model is given with its epoch, i.e. the value of the independent variable at the state.
+
 ## Frame
 
 A reference frame, i.e. the coordinate system in which positions are expressed, such as the rotating frame of the restricted three-body problem.
@@ -182,7 +186,7 @@ Avoid "animation frame", "step", and "tick".
 
 ## Frozen recipe
 
-The recipe of a kind of object whose keys and their meaning are fixed for a model, so that the identifiers computed from it stay valid. The recipes of the kinds system, periodic orbit, and family are frozen for the model `cr3bp/1`.
+The recipe of a kind of object whose keys and their meaning are fixed for a model, so that the identifiers computed from it stay valid. The recipes of the kinds system, periodic orbit, family, trajectory, and transfer are frozen for the models listed on the Objects page of the docs.
 
 ## Ghost
 

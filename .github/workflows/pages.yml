@@ -55,6 +55,26 @@ jobs:
         with:
           name: solar-system-record
           path: ${{ runner.temp }}/record/record.json
+      - name: Differences between the scenes of the head and of the base (temporary)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: |
+          python3 - "$RUNNER_TEMP/base-site/solar-system/scene.tys" site/_build/solar-system/scene.tys <<'PY'
+          import json, sys
+          a, b = (json.load(open(p)) for p in sys.argv[1:])
+          out = []
+          def walk(x, y, path):
+              if type(x) is not type(y):
+                  out.append((path, x, y)); return
+              if isinstance(x, dict):
+                  for k in sorted(set(x) | set(y)): walk(x.get(k), y.get(k), f"{path}.{k}")
+              elif isinstance(x, list):
+                  if len(x) != len(y): out.append((path, len(x), len(y))); return
+                  for i, (u, v) in enumerate(zip(x, y)): walk(u, v, f"{path}[{i}]")
+              elif x != y: out.append((path, x, y))
+          walk(a, b, "")
+          print(len(out), "differences")
+          for d in out[:80]: print(*d)
+          PY
       - name: A/A spread of the frame time (temporary)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         env:

@@ -43,6 +43,7 @@ const PAGES: Record<string, string> = {
   none: page(' board="main" tools=""'),
   minimal: page(' board="main" minimal'),
   slotted: page('', '<span slot="status">Converged</span><button slot="action">Optimize</button>'),
+  few: page(' tools="reset zoom play"'),
 };
 
 describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
@@ -160,6 +161,17 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     await call(`tool('clear').click();`);
     expect(await call(`return v.sketches.p1.length;`)).toBe(0);
   }, 30000);
+
+  for (const s of SIZES) {
+    it(`makes a strip of three tools as tall as its three tools, on a ${s.name}`, async () => {
+      await open('few', s);
+      expect(
+        await call(
+          `await frames(); const r = v.toolStrip.getBoundingClientRect(); return [v.toolStrip.toolIds.filter((id) => !tool(id).hidden), r.width, r.height];`,
+        ),
+      ).toEqual([['reset', 'zoom', 'play'], 28 + 8, 3 * 28 + 2 * 3 + 8]);
+    }, 30000);
+  }
 
   it('plays and pauses the clock with one button of two states, the one Play of the page', async () => {
     await open('plain');

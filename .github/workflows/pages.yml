@@ -43,6 +43,7 @@ jobs:
           git fetch --no-tags --depth 1 origin "$BASE"
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
           cp examples/solar-system/ephemeris.tyd "$RUNNER_TEMP/base/examples/solar-system/"
+          cp site/catalog/periodic-orbit-catalog-input.tyd "$RUNNER_TEMP/base/site/catalog/"
           npm --prefix "$RUNNER_TEMP/base/web" ci
           npm --prefix "$RUNNER_TEMP/base/web" run build
           cd "$RUNNER_TEMP/base" && uv run python site/build.py --out "$RUNNER_TEMP/base-site"

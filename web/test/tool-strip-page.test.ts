@@ -205,6 +205,27 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
   }, 30000);
 
   for (const s of SIZES) {
+    it(`keeps the tick labels and the axis titles of a 2d panel clear of the strip, and moves none when a tool is shown or hidden, on a ${s.name}`, async () => {
+      await open('grid', s);
+      const look = `await frames(4);
+        const strip = v.toolStrip.getBoundingClientRect();
+        const labels = [...v.shadowRoot.querySelectorAll('.panel[data-id="p1"] .labels > span')].filter((e) => !e.hidden && e.getBoundingClientRect().width > 0);
+        const box = (e) => { const r = e.getBoundingClientRect(); return [e.textContent, Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
+        return { tools: v.toolStrip.toolIds.filter((id) => !tool(id).hidden).length, labels: labels.map(box),
+          over: labels.filter((e) => { const r = e.getBoundingClientRect(); return r.left < strip.right && r.right > strip.left && r.top < strip.bottom && r.bottom > strip.top; }).map(box) };`;
+      type Look = { tools: number; labels: (string | number)[][]; over: (string | number)[][] };
+      const before = await call<Look>(look);
+      expect(before.tools).toBeGreaterThanOrEqual(7);
+      expect(before.labels.length).toBeGreaterThan(2);
+      expect(before.over).toEqual([]);
+      await call(`v.toolStrip.setShown('zoom', false);`);
+      const hidden = await call<Look>(look);
+      expect(hidden.tools).toBe(before.tools - 1);
+      expect(hidden.labels).toEqual(before.labels);
+      await call(`v.toolStrip.setShown('zoom', true);`);
+      expect((await call<Look>(look)).labels).toEqual(before.labels);
+    }, 60000);
+
     it(`covers the tick labels behind the legend of the page, on a ${s.name}`, async () => {
       await open('grid', s);
       await call(`v.setLegend('p1', [

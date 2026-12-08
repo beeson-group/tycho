@@ -943,27 +943,27 @@ export function labelOver(l: PanelLabel, box: [number, number, number, number]):
   return ll - grow[0]! < box[2] && box[0] < lr + grow[0]! && lt - grow[1]! < box[3] && box[1] < lb + grow[1]!;
 }
 
-export function planeLabels(v: PlaneView, ticks: boolean, titles: [PanelLabel['text'], PanelLabel['text']] | null, top = 0): PanelLabel[] {
+export function planeLabels(v: PlaneView, ticks: boolean, titles: [PanelLabel['text'], PanelLabel['text']] | null, top = 0, left = 0): PanelLabel[] {
   const out: PanelLabel[] = [];
   const sx = (x: number) => ((x - v.x0) / (v.x1 - v.x0)) * v.w;
   const sy = (y: number) => v.h - ((y - v.y0) / (v.y1 - v.y0)) * v.h;
   if (ticks) {
-    const left: PanelLabel[] = [];
+    const yTicks: PanelLabel[] = [];
     for (const y of multiples(v.y0, v.y1, v.stepY)) {
       const py = sy(y);
-      if (py > Math.max(22, top + HALF_LINE_HEIGHT) && py < v.h - 44) left.push({ text: tickText(y, v.stepY), x: 0, y: py, align: 'end', kind: 'tick' });
+      if (py > Math.max(22, top + HALF_LINE_HEIGHT) && py < v.h - 44) yTicks.push({ text: tickText(y, v.stepY), x: 0, y: py, align: 'end', kind: 'tick' });
     }
-    const column = Math.max(44, 22 + Math.max(0, ...left.map((l) => tickWidth(plainText(l.text)))));
+    const column = left + Math.max(44, 22 + Math.max(0, ...yTicks.map((l) => tickWidth(plainText(l.text)))));
     for (const x of multiples(v.x0, v.x1, v.stepX)) {
       const px = sx(x);
       if (px > column + 12 && px < v.w - 16) out.push({ text: tickText(x, v.stepX), x: px, y: v.h - 28, align: 'center', kind: 'tick' });
     }
-    for (const l of left) out.push({ ...l, x: column });
+    for (const l of yTicks) out.push({ ...l, x: column });
   }
   if (titles !== null) {
     if (plainText(titles[0]) !== '' && v.h >= TITLE_MIN_PANEL_SIZE) out.push({ text: titles[0], x: v.w / 2, y: v.h - 10, align: 'center', kind: 'title' });
     if (plainText(titles[1]) !== '' && v.w >= TITLE_MIN_PANEL_SIZE)
-      out.push({ text: titles[1], x: 10, y: v.h / 2, align: 'center', rotate: true, kind: 'title' });
+      out.push({ text: titles[1], x: left + 10, y: v.h / 2, align: 'center', rotate: true, kind: 'title' });
   }
   return out;
 }
@@ -4397,7 +4397,7 @@ export class PanelAreaRenderer implements ContextHolder {
       const title = (i: number) => axisTitle(names[i], frame?.unit);
       const axes = marks.some((d) => d.follows && d.kind === 'axes');
       const ticks = marks.some((d) => d.ticks);
-      for (const l of planeLabels(p.view, ticks, axes ? [title(ix), title(iy)] : null, p.clearance.header - oy)) {
+      for (const l of planeLabels(p.view, ticks, axes ? [title(ix), title(iy)] : null, p.clearance.header - oy, Math.max(0, (p.clearance.strip ?? 0) - ox))) {
         const item = { ...l, x: l.x + ox, y: l.y + oy, hidden: false };
         items.push(item);
         ticksAndTitles.push(item);

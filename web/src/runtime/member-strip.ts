@@ -20,12 +20,17 @@ button:disabled { color: var(--dim); cursor: default; opacity: 0.55; }
 button:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
 svg.i { width: 16px; height: 16px; }
 tycho-slider { flex: 1; min-width: 56px; }
-.count { flex: none; color: var(--dim); white-space: pre; text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+.count { flex: none; width: calc((2 * var(--digits) + 11) * 1ch); color: var(--dim); white-space: pre; text-align: right;
+  font-variant-numeric: lining-nums tabular-nums; }
+@media (max-width: 360px) {
+  .count { width: calc((2 * var(--digits) + 4) * 1ch); }
+  .word { display: none; }
+}
 `;
 
 /**
  * The class of the `<tycho-member-strip>` element, the one strip with which a member of a family is chosen, on the catalog and on the
- * tools. Its parts are the buttons First, Previous, Next, and Last, a slider over the members, and the count `member n of N`. The number
+ * tools. Its parts are the buttons First, Previous, Next, and Last, a slider over the members, and the count `member n of N`, shortened to `n of N` on a phone narrower than 361 px. The number
  * n is padded with zeros to the digits of N, and the count is given the width of a family of up to 9999 members, so that it keeps its
  * width while the member changes.
  *
@@ -50,6 +55,7 @@ export class TychoMemberStripElement extends Base {
   private readonly slider: TychoSliderElement;
   private readonly buttons: Record<'first' | 'previous' | 'next' | 'last', HTMLButtonElement>;
   private readonly countEl: HTMLSpanElement;
+  private readonly numbers = document.createTextNode('');
 
   constructor() {
     super();
@@ -87,6 +93,10 @@ export class TychoMemberStripElement extends Base {
     this.countEl = document.createElement('span');
     this.countEl.className = 'count';
     this.countEl.setAttribute('aria-live', 'off');
+    const word = document.createElement('span');
+    word.className = 'word';
+    word.textContent = 'member ';
+    this.countEl.append(word, this.numbers);
     const { first, previous, next, last } = this.buttons;
     root.append(partStyle(CSS), first, previous, this.slider, next, last, this.countEl);
     this.sync();
@@ -148,8 +158,8 @@ export class TychoMemberStripElement extends Base {
     this.buttons.next.disabled = off || this._value >= n - 1;
     this.buttons.last.disabled = off || this._value >= n - 1;
     const digits = Math.max(RESERVED_DIGITS, String(n).length);
-    this.countEl.style.width = `${2 * digits + 11}ch`;
-    const text = n === 0 ? 'member – of –' : `member ${this.ordinal(this._value)} of ${n}`;
-    if (this.countEl.textContent !== text) this.countEl.textContent = text;
+    if (this.countEl.style.getPropertyValue('--digits') !== String(digits)) this.countEl.style.setProperty('--digits', String(digits));
+    const text = n === 0 ? '– of –' : `${this.ordinal(this._value)} of ${n}`;
+    if (this.numbers.data !== text) this.numbers.data = text;
   }
 }

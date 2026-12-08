@@ -19,9 +19,14 @@ window.events = [];
 for (const t of ['input', 'change']) strip.addEventListener(t, (e) => events.push([t, e.detail.index]));
 </script></body></html>`;
 
+const NARROW_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body { margin: 0; font-family: system-ui, sans-serif; }</style><script src="tycho.js"></script></head>
+<body><tycho-member-strip></tycho-member-strip><script>document.querySelector('tycho-member-strip').count = 9999;</script></body></html>`;
+
 const SIZES = [
   { size: 'desktop', width: 1200, height: 800, mobile: false },
   { size: 'phone', width: 390, height: 844, mobile: true },
+  { size: 'phone 320 px wide', width: 320, height: 568, mobile: true },
 ] as const;
 
 const frames = `for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => setTimeout(r, 200));`;
@@ -34,6 +39,7 @@ describe.skipIf(chromePath === null)('the member strip', () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-member-strip-'));
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, 'strip.html'), STRIP_PAGE);
+    writeFileSync(join(dir, 'narrow.html'), NARROW_PAGE);
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -62,6 +68,18 @@ describe.skipIf(chromePath === null)('the member strip', () => {
   }
 
   const click = (sel: string) => `${sel}.click();`;
+
+  it('fits a phone 320 px wide with a family of 9999 members, its slider included', async () => {
+    await open('narrow.html', SIZES[2]);
+    expect(
+      await chrome.evaluate(`(() => {
+        const strip = document.querySelector('tycho-member-strip');
+        const parts = [...strip.shadowRoot.children].filter((e) => e.localName !== 'style').map((e) => e.getBoundingClientRect());
+        return { right: Math.max(...parts.map((r) => Math.round(r.right))) <= 320, overflow: strip.scrollWidth <= strip.clientWidth,
+          slider: Math.round(strip.shadowRoot.querySelector('tycho-slider').getBoundingClientRect().width) >= 56 };
+      })()`),
+    ).toEqual({ right: true, overflow: true, slider: true });
+  }, 60000);
 
   for (const s of SIZES) {
     it(`steps the member strip from the first to the last member without moving a part, at the size of a ${s.size}`, async () => {

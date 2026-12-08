@@ -869,7 +869,7 @@ function placeClock() {
 function buildMember() {
   ui.member = el('tycho-member-strip', { name: 'member' });
   ui.member.addEventListener('input', (event) => picked(slot.members[event.detail.index]));
-  ui.readouts = document.createElement('tycho-readouts');
+  ui.readouts = el('tycho-readouts', { columns: '2' });
   return el('section', { id: 'member', 'aria-label': 'Member' }, ui.member, ui.readouts);
 }
 

@@ -191,6 +191,22 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.status).toBe(200);
       });
 
+      it('lays the readouts C, T, source, and μ out in two rows of two, each value inside its cell', async () => {
+        const seen = await run<{ rows: number[][]; inside: boolean }>(`
+          const cells = [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('.rgrid > div')];
+          const boxes = cells.map((c) => c.getBoundingClientRect());
+          const tops = [...new Set(boxes.map((b) => Math.round(b.top)))];
+          return {
+            rows: tops.map((t) => boxes.flatMap((b, k) => (Math.round(b.top) === t ? [k] : []))),
+            inside: cells.every((c) => c.querySelector('b').getBoundingClientRect().right <= c.getBoundingClientRect().right + 0.5),
+          };`);
+        expect(seen.rows).toEqual([
+          [0, 1],
+          [2, 3],
+        ]);
+        expect(seen.inside).toBe(true);
+      });
+
       it('lists Member, Family, and the libration points in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
         const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[]; stacked: boolean }>(`
           const v = document.querySelector('tycho-viewer');

@@ -69,7 +69,8 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * The class of the `<tycho-readouts>` element, a grid of readouts with a label and a value in each cell. A page gives the items once,
  * with {@link TychoReadoutsElement.items}, and then sets only their values, with {@link TychoReadoutsElement.set}. The cells keep their
  * places and their widths when the values change, and a value is never wrapped onto a second line. The cells are placed in columns of
- * about 200 px, as many as the width of the element holds, or in one column with the attribute `stack`.
+ * about 200 px, as many as the width of the element holds, in one column with the attribute `stack`, or in the count of columns given by
+ * the attribute `columns`, which share the width of the element.
  *
  * @example
  * ```js
@@ -133,17 +134,24 @@ export class TychoReadoutsElement extends Base {
   }
 
   static get observedAttributes(): string[] {
-    return ['stack'];
+    return ['stack', 'columns'];
   }
 
   attributeChangedCallback(): void {
-    this.list?.classList.toggle('stack', this.hasAttribute('stack'));
+    if (this.list !== null) this.applyLayout(this.list);
+  }
+
+  private applyLayout(list: HTMLElement): void {
+    list.classList.toggle('stack', this.hasAttribute('stack'));
+    const columns = Number(this.getAttribute('columns'));
+    list.style.gridTemplateColumns = Number.isInteger(columns) && columns > 0 ? `repeat(${columns}, minmax(0, 1fr))` : '';
   }
 
   private ensureList(): HTMLElement {
     if (this.list !== null) return this.list;
     const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
     this.list = gridList(this.hasAttribute('stack'));
+    this.applyLayout(this.list);
     root.append(partStyle(`:host { display: block; font-size: 13px; line-height: 1.4; }\n${GRID_CSS}`), this.list);
     return this.list;
   }

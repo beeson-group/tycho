@@ -807,6 +807,12 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         if (e.marker !== undefined) checkMarker(where, e.marker, 'timeline');
         if (e.line?.color !== undefined && !COLOR.test(e.line.color)) fail('timeline', `${where} has a line color that is not #rrggbb`);
         for (const c of e.colors ?? []) if (!COLOR.test(c)) fail('timeline', `${where} has a color ${JSON.stringify(c)} that is not #rrggbb`);
+        if (e.toggle !== undefined) {
+          const input = inputDef(scene, e.toggle);
+          if (input?.kind !== 'toggle')
+            fail('legend', `${where} has an entry that names ${JSON.stringify(e.toggle)} as its toggle, which is not a declared toggle`);
+          if (input.scope === 'per_panel') fail('legend', `${where} has an entry that names toggle ${e.toggle}, whose scope is per_panel, not shared`);
+        }
       }
     } else fail('version', `overlay kind ${JSON.stringify((o as { kind: unknown }).kind)} is not implemented`);
   }

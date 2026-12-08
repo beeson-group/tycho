@@ -406,3 +406,21 @@ def test_a_legend_label_takes_sub_and_sup_parts():
     assert ty.entry(["\u03bb", ty.sub("r1")], line={"color": "#1b9e77"})["label"] == ["\u03bb", {"sub": "r1"}]
     with pytest.raises(ty.SceneError, match=r"^timeline:"):
         ty.entry(["t = ", ty.clock_value()])
+
+
+def test_a_legend_entry_names_a_shared_toggle_that_its_button_sets():
+    from test_corpus import _generate
+
+    generate = _generate()
+    doc = generate.legend_toggles_scene().to_document()
+    assert [e.get("toggle") for e in doc["overlays"][0]["entries"]] == ["show_a", "show_b", None]
+    with pytest.raises(ty.SceneError, match=r"legend: an entry of a legend names 'gone' as its toggle, which is not a declared toggle"):
+        generate.legend_toggles_scene(toggle_b="gone").to_document()
+    scene = generate.legend_toggles_scene()
+    scene.toggle("near", scope="per_panel")
+    scene.legend([ty.entry("Near", line={"color": "#ffffff"}, toggle="near")], at=(0.5, 0.5))
+    with pytest.raises(ty.SceneError, match=r"legend: an entry of a legend names toggle 'near', whose scope is per_panel, not shared"):
+        scene.to_document()
+    number = ty.Scene().number("n", min=0.0, max=1.0, default=0.5)
+    with pytest.raises(ty.SceneError, match=r"legend: the toggle of a legend entry names 'n', which is a number, not a toggle"):
+        ty.entry("N", line={"color": "#ffffff"}, toggle=number)

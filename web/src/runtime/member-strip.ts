@@ -1,5 +1,5 @@
 import { icon, type IconName } from './icons.js';
-import { defineSlider, type TychoSliderElement } from './slider.js';
+import { defineSlider, type SliderColormap, type TychoSliderElement } from './slider.js';
 import { partStyle } from './tokens.js';
 
 /** The detail of the events `input` and `change` of a {@link TychoMemberStripElement}, with the index of the member, from 0. */
@@ -135,6 +135,14 @@ export class TychoMemberStripElement extends Base {
   set value(index: number) {
     this._value = Math.min(Math.max(0, Math.round(index)), Math.max(0, this._count - 1));
     this.sync();
+  }
+
+  /** The colormap of the track of the slider, e.g. the colors of the members in their order, or `null` for one color. See {@link TychoSliderElement.colormap}. */
+  get colormap(): SliderColormap | null {
+    return this.slider.colormap;
+  }
+  set colormap(map: SliderColormap | null) {
+    this.slider.colormap = map;
   }
 
   /** Whether the strip is disabled, e.g. while a family is continued. The attribute is `disabled`. */

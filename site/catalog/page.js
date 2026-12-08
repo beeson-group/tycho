@@ -1114,12 +1114,14 @@ function syncTable(rebuild) {
     if (JSON.stringify(columns) !== JSON.stringify(ui.table.columns)) ui.table.columns = columns;
     ui.table.caption = `${slot.members.length} members`;
     const digits = String(Math.max(1, slot.members.length)).length;
+    const at = (i) => truncate[0] + Math.min(Math.max((value(i) - range[0]) / span, 0), 1) * (truncate[1] - truncate[0]);
+    const hex = (i) => `#${tycho.colormap(COLORMAP, at(i)).map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
+    ui.member.colormap = slot.members.length > 1 ? { name: Array.from(slot.members, hex) } : null;
     ui.table.rows = Array.from(slot.members, (i, k) => {
       const m = branch.member(i);
-      const t = Math.min(Math.max((value(i) - range[0]) / span, 0), 1);
       return {
         id: String(i),
-        color: tycho.colormapCss(COLORMAP, truncate[0] + t * (truncate[1] - truncate[0])),
+        color: tycho.colormapCss(COLORMAP, at(i)),
         values: {
           member: String(k + 1).padStart(digits, '0'),
           ...Object.fromEntries(STATE.map((id, j) => [id, m.state[j] * PARAMETER[id].factor(u)])),

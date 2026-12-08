@@ -614,6 +614,13 @@ The tools of the header take planar orbits only, hence their entries are disable
 In the catalog saved as HTML, the addresses lead to `https://tycho.observer/` through the `<base>` element of the Page.
 The menu ends with Copy image and Contribute.
 
+## The pick mode of the catalog tool
+
+A tool opens the catalog in its pick mode with `pickFromCatalog` of the runtime, at `catalog/?pick=<role>&tool=<folder>`.
+In the pick mode, the clock ends with the button Use as <role>, which sends the current member with `returnPick` of the runtime.
+The member goes to the window that opened the catalog, and the catalog is closed, when that window is of the same origin.
+Otherwise, the catalog is left for `../<folder>/?role=<role>#tyo=...`.
+
 ## The viewer of the landing page
 
 In the viewer of the landing page, the Earth-Moon L1 halo family is drawn in two panels, one in the rotating frame and one in the inertial frame of the Earth.

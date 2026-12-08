@@ -32,6 +32,13 @@ for (const kind of ['error', 'warn']) {
   };
 }`;
 
+const OPENER = `<!doctype html><html><head><meta charset="utf-8"></head><body><p id="status">opener</p>
+<script src="../tycho.js"></script>
+<script>
+  const open = window.open.bind(window);
+  window.open = (...args) => (window.popup = open(...args));
+</script></body></html>`;
+
 const READY = `(async () => {
   const t0 = Date.now();
   while (!window.catalogPage || !document.querySelector('tycho-viewer')?.state) {
@@ -86,13 +93,14 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
     server = createServer((req, res) => {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       if (!path.startsWith(PREFIX)) return void res.writeHead(404).end();
+      if (path === `${PREFIX}opener/` || path === `${PREFIX}optimizer/`) return void res.writeHead(200, { 'content-type': 'text/html' }).end(OPENER);
       let file = join(site, path.slice(PREFIX.length));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(site) || !existsSync(file)) return void res.writeHead(404).end();
       res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
     origin = await listen(server);
-    chrome = await Chrome.launch(chromePath!);
+    chrome = await Chrome.launch(chromePath!, ['--disable-popup-blocking']);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: HOOKS });
   }, 180_000);
@@ -451,5 +459,82 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         });
       });
     }
+  });
+  describe('the pick mode, in which a tool opens the catalog to pick a member in a role', () => {
+    const at = async (url: string, { width, height, phone } = SIZES[0]!) => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url });
+    };
+
+    for (const size of SIZES) {
+      it(`shows Use as <role> in the clock only in the pick mode, and keeps every other part in place, on ${size.name}`, async () => {
+        const look = `
+          const use = document.querySelector('button[name=use]');
+          const clock = document.querySelector('#clock').getBoundingClientRect();
+          const r = use?.getBoundingClientRect();
+          return {
+            use: use ? [use.textContent, r.left >= clock.left && r.right <= clock.right, r.height >= 24, r.top >= clock.top && r.bottom <= clock.bottom] : null,
+            wide: document.documentElement.scrollWidth - innerWidth,
+            places: places().filter((p) => !p.startsWith('BUTTON use') && !/^(TYCHO-SLIDER scrub|SPAN time)/.test(p)),
+          };`;
+        await at(`${origin}${PREFIX}catalog/`, size);
+        await chrome.evaluate(READY);
+        const plain = await run<{ use: unknown; wide: number; places: string[] }>(look);
+        await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
+        await chrome.evaluate(READY);
+        const picking = await run<{ use: unknown; wide: number; places: string[] }>(look);
+        expect(plain.use).toBeNull();
+        expect(picking.use).toEqual(['Use as departure', true, true, true]);
+        expect(picking.wide).toBeLessThanOrEqual(0);
+        expect(picking.places.filter((p, k) => p !== plain.places[k])).toEqual([]);
+        expect(await errors()).toEqual([]);
+      }, 60_000);
+    }
+
+    it('sends the current member to the opener as an Object and closes its window', async () => {
+      await at(`${origin}${PREFIX}opener/`);
+      const seen = await run<{ kind: string; same: boolean; closed: boolean }>(`
+        for (const t0 = Date.now(); !window.tycho; await new Promise((r) => setTimeout(r, 50))) {
+          if (Date.now() - t0 > 10000) throw new Error('the opener did not load the runtime');
+        }
+        const picked = tycho.pickFromCatalog('departure', { catalog: '../catalog/', tool: 'optimizer' });
+        const t0 = Date.now();
+        while (!popup.catalogPage || !popup.document.querySelector('tycho-viewer')?.state) {
+          if (Date.now() - t0 > 30000) throw new Error('the catalog did not load in its window');
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        await popup.catalogPage.idle();
+        const { catalog, slot } = popup.catalogPage;
+        const expected = popup.tycho.identifier(catalog.object(slot.record.key, slot.member));
+        popup.document.querySelector('button[name=use]').click();
+        const object = await picked;
+        await new Promise((r) => setTimeout(r, 200));
+        return { kind: object.kind, same: tycho.identifier(object) === expected, closed: popup.closed };`);
+      expect(seen).toEqual({ kind: 'periodic-orbit', same: true, closed: true });
+    }, 60_000);
+
+    it('goes to the tool with the role and the member in its address when the catalog has no opener', async () => {
+      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=optimizer`);
+      await chrome.evaluate(READY);
+      const expected = await run<string>(`
+        const { catalog, slot } = catalogPage;
+        const id = tycho.identifier(catalog.object(slot.record.key, slot.member));
+        document.querySelector('button[name=use]').click();
+        return id;`);
+      let back: { path: string; role: string | null; same: boolean } | null = null;
+      for (let t0 = Date.now(); back === null && Date.now() - t0 < 15000; await new Promise((r) => setTimeout(r, 100))) {
+        back = await chrome
+          .evaluate<{ path: string; role: string | null; same: boolean } | null>(
+            `(async () => {
+              if (!location.pathname.endsWith('/optimizer/') || !window.tycho) return null;
+              const [object] = await tycho.decodeLink(location.hash);
+              return { path: location.pathname, role: new URL(location.href).searchParams.get('role'), same: tycho.identifier(object) === ${JSON.stringify(expected)} };
+            })()`,
+          )
+          .catch(() => null);
+      }
+      expect(back).toEqual({ path: `${PREFIX}optimizer/`, role: 'arrival', same: true });
+    }, 60_000);
   });
 });

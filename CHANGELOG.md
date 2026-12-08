@@ -78,6 +78,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The catalog tool opened by a tool with `pickFromCatalog` shows Use as <role> at the end of its clock, which sends the current member back to the tool (#343).
 - The panel of the catalog tool has a legend of the member, the family, and the libration points, and each is hidden and shown by its hide/show button (#343).
 - The catalog tool shows C, T, the source, and μ in a `<tycho-readouts>` with fixed formats, without the Object and stability index readouts, and its Object menu in the title row saves the member and its family as `.tyo` files and sends the member to the tools and to the Object tool, in place of the Send button and the two CSV files (#343).
 - The colors and fonts of the pages of the site and of its tools are defined once, in `tokens.css`, with `light-dark()` for both color schemes and with `--tycho-background`, `--tycho-foreground`, and `--tycho-interaction` for the parts of the runtime (#343). A page color written with `light-dark()` is read by the viewer in the color scheme of the page.

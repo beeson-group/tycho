@@ -810,7 +810,18 @@ function buildClock() {
   ui.scrub = Object.assign(el('tycho-slider', { name: 'scrub', compact: '' }), { label: 'Time', min: 0, max: CLOCK.frame_count - 1, step: 1 });
   ui.scrub.addEventListener('input', () => viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds));
   ui.time = el('span', { class: 'time' });
-  ui.clock = el('div', { id: 'clock' }, ui.play, ui.scrub, ui.time);
+  const request = tycho.pickRequest();
+  ui.use =
+    request === null
+      ? null
+      : el('button', {
+          type: 'button',
+          name: 'use',
+          class: 'main',
+          text: `Use as ${request.role}`,
+          onclick: () => tycho.returnPick(catalog.object(slot.record.key, slot.member), request).catch((error) => say(error.message)),
+        });
+  ui.clock = el('div', { id: 'clock' }, ui.play, ui.scrub, ui.time, ui.use);
   syncPlay();
   return ui.clock;
 }

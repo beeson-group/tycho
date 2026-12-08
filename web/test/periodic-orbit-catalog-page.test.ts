@@ -1766,6 +1766,49 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.moved).toEqual([[], []]);
       });
 
+      it('writes the detailed information with tycho-readouts in fixed formats, with each unit in square brackets after its label, and keeps every part in place when the units change', async () => {
+        const seen = await run<{ grids: number; terms: string[][]; values: string[][]; moved: string[]; dashes: string[] }>(`
+          const about = document.querySelector('button[name=about]');
+          if (about.getAttribute('aria-expanded') !== 'true') about.click();
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await settle();
+          const grids = [...document.querySelectorAll('#details tycho-readouts')];
+          const cells = () => grids.flatMap((g) => [...g.shadowRoot.querySelectorAll('div, dt, dd, b')]);
+          const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' '); };
+          const parts = () =>
+            [...document.querySelectorAll('#about *:not(tycho-readouts *)'), ...cells()].map((e, k) => k + ' ' + e.tagName + (e.tagName === 'DT' ? ' ' + e.textContent : '') + ': ' + box(e));
+          const labelChanged = (p, k) => p.startsWith(k + ' DT ') && p.split(': ')[0] !== before[k].split(': ')[0];
+          const terms = () => grids.flatMap((g) => [...g.shadowRoot.querySelectorAll('dt')].map((e) => e.textContent.trim()));
+          const values = () => grids.flatMap((g) => [...g.shadowRoot.querySelectorAll('dd')].map((e) => e.textContent));
+          const units = async (id) => {
+            document.querySelector('#units input[value=' + id + ']').click();
+            await settle();
+          };
+          const before = parts();
+          const out = { grids: grids.length, terms: [terms()], values: [values()], moved: [] };
+          await units('km');
+          out.terms.push(terms());
+          out.values.push(values());
+          out.moved.push(...parts().filter((p, k) => p !== before[k] && !labelChanged(p, k)).map((p) => 'km ' + p));
+          await units('du');
+          out.moved.push(...parts().filter((p, k) => p !== before[k]).map((p) => 'du ' + p));
+          out.dashes = [...document.querySelectorAll('#details dd')].map((e) => e.textContent);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.grids).toBe(2);
+        expect(seen.dashes).toEqual([]);
+        const [du, km] = seen.terms as [string[], string[]];
+        expect(du).toContain('L1 (x, y) [DU]');
+        expect(km).toContain('L1 (x, y) [km]');
+        expect(du).toContain('Period, T [TU]');
+        expect(km).toContain('Period, T [d]');
+        expect(du).toContain('DU [km]');
+        for (const values of seen.values) for (const value of values) expect(value).not.toMatch(/ (km|s|d|TU|DU)$/);
+        expect(seen.values[0]!.map((v) => v.length)).toEqual(seen.values[1]!.map((v) => v.length));
+        expect(seen.moved).toEqual([]);
+      });
+
       it('closes the detailed information at first, and points the chevron of a title right while its part is closed and down while it is open', async () => {
         await open(width, height, phone);
         const seen = await run<{
@@ -1832,7 +1875,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             mu: catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=mu] dd').textContent,
             c: catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=jacobi] dd').textContent,
             ratio: slot.branch.system.mass_ratio,
-            about: document.querySelector('#about').textContent,
+            about: [document.querySelector('#about'), ...[...document.querySelectorAll('#about tycho-readouts')].map((g) => g.shadowRoot)].map((e) => e.textContent).join(' '),
             points: [...control('libr').options].map((o) => o.textContent),
             x: [...control('chart-x').options].find((o) => o.value === 'x').textContent,
             head: catalogPage.ui.table.columns.map((c) => c.label).join(' '),
@@ -1910,7 +1953,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const below = await run<number[]>(`
             const toggle = document.querySelector('button[name=about]');
             if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
-            const i = document.querySelector('#about .info');
+            const i = document.querySelector('#about [aria-label=Family] tycho-readouts').shadowRoot.querySelector('tycho-info');
             i.scrollIntoView({ block: 'center' });
             await settle();
             const r = i.getBoundingClientRect();

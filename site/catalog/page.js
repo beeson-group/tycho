@@ -35,6 +35,7 @@ const TIP = {
   jpl: "The members that this page draws from JPL's catalog.",
   added: "The members that this page draws from those computed with pydylan past the ends of JPL's family.",
   pieces: 'A piece is a stretch of the family between two gaps.',
+  end: ['How the branch ends at its first member, when it is known.', 'How the branch ends at its last member, when it is known.'],
 };
 const LINK_LIMIT = 1800;
 const ROUNDOFF = 1e-3;
@@ -479,12 +480,6 @@ function segmented(name, label, options, value, onchange) {
     ),
   );
   return el('div', { class: 'field', 'data-field': name }, el('span', { class: 'name' }, el('span', { text: label })), group);
-}
-
-function pair(term, tip) {
-  const value = el('dd');
-  const icon = tip === undefined ? null : info(tip, term);
-  return { node: el('div', { class: 'pair' }, el('dt', {}, el('span', { text: term }), icon), value), value, info: icon };
 }
 
 function disclosure(name, label, panel, onchange) {
@@ -1142,24 +1137,6 @@ function syncTable(rebuild) {
   ui.table.selected = String(slot.member);
 }
 
-function readouts(rows) {
-  const pairs = rows.map(([term, tip]) => pair(term, tip));
-  const list = el(
-    'dl',
-    { class: 'values' },
-    pairs.map((p) => p.node),
-  );
-  const write = (values) =>
-    values.forEach((value, k) => {
-      const [text, tip] = Array.isArray(value) ? value : [value];
-      pairs[k].value.textContent = text;
-      if (!Array.isArray(value)) return;
-      pairs[k].info.dataset.tip = tip ?? '';
-      pairs[k].info.style.visibility = tip ? '' : 'hidden';
-    });
-  return { list, write, pairs };
-}
-
 function buildAbout() {
   const meta = catalog.meta;
   const added = [...catalog.records.values()].some((r) => r.added > 0);
@@ -1168,23 +1145,14 @@ function buildAbout() {
     : '';
   const thinning = `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.${chosen}`;
   ui.systemName = el('h2');
-  ui.aboutSystem = readouts([['DU'], ['TU'], [''], [''], ...[1, 2, 3, 4, 5].map((k) => [`L${k} (x, y)`])]);
+  ui.aboutSystem = el('tycho-readouts', { stack: '' });
   ui.familyName = el('h2');
-  ui.aboutFamily = readouts([
-    ['members', TIP.drawn],
-    ['JPL', TIP.jpl],
-    ['DyLAN', TIP.added],
-    ['mirror of'],
-    ['pieces', TIP.pieces],
-    ...['period', 'jacobi', 'stability'].map((p) => [PARAMETER[p].long]),
-    ['first end', ''],
-    ['last end', ''],
-  ]);
+  ui.aboutFamily = el('tycho-readouts', { stack: '' });
   const details = el(
     'div',
     { id: 'details' },
-    el('section', { 'aria-label': 'System' }, ui.systemName, ui.aboutSystem.list),
-    el('section', { 'aria-label': 'Family' }, ui.familyName, ui.aboutFamily.list),
+    el('section', { 'aria-label': 'System' }, ui.systemName, ui.aboutSystem),
+    el('section', { 'aria-label': 'Family' }, ui.familyName, ui.aboutFamily),
     el(
       'section',
       { class: 'credits', 'aria-label': 'Credits' },
@@ -1211,47 +1179,93 @@ function buildAbout() {
   return el('footer', { id: 'about' }, el('header', {}, el('h2', {}, disclosure('about', 'Detailed information', details))), details);
 }
 
+const digitsOf = (values) => Math.max(1, ...values.filter(Number.isFinite).map((v) => String(Math.floor(Math.abs(v))).length));
+
+const ABOUT = (() => {
+  const systems = catalog.systems;
+  const records = [...catalog.records.values()];
+  const days = (s) => s.tunit / 86400;
+  const sized = (integers, digits) => ({ decimals: Math.max(0, digits - integers), integers });
+  const lkm = digitsOf(systems.flatMap((s) => s.L.flat().map((v) => v * s.lunit)));
+  const range = (parameter, scale) =>
+    digitsOf(records.flatMap((r) => (r.limits?.[parameter] ?? []).flatMap((v) => scale(catalog.system(r.system)).map((f) => v * f))));
+  const ends = records.flatMap((r) => r.ends.map((e) => (e === null ? '–' : endText(e))));
+  const mirrors = records.map((r) => catalog.records.get(r.mirror_of)).filter(Boolean).map((m) => nameOf(m));
+  return {
+    du: sized(digitsOf(systems.map((s) => s.lunit)), 10),
+    tus: sized(digitsOf(systems.map((s) => s.tunit)), 10),
+    tud: sized(digitsOf(systems.map(days)), 8),
+    radius: sized(digitsOf(systems.flatMap((s) => [s.radius_primary, s.radius_secondary])), 7),
+    point: { du: { decimals: 9, signed: true }, km: { ...sized(lkm, 10), signed: true } },
+    count: { decimals: 0, integers: digitsOf(records.flatMap((r) => [r.released, r.count, r.jpl ?? 0, r.added ?? 0, r.pieces.length + 1])) },
+    period: { decimals: 6, integers: range('period', (s) => [1, days(s)]) },
+    jacobi: { decimals: 8, integers: range('jacobi', () => [1]), signed: true },
+    stability: { digits: 5 },
+    mirror: Math.max(1, ...mirrors.map((m) => m.length)),
+    end: Math.max(1, ...ends.map((e) => e.length)),
+  };
+})();
+
+function endText(given) {
+  return String(given.reason ?? '').replace(/^natural: /, '') || '–';
+}
+
 function syncAbout() {
   const s = system();
   const u = unit();
-  const point = (p) => `${fixed(p[0] * u.length, 9)}, ${fixed(p[1] * u.length, 9)}${u.dimensional ? ' km' : ''}`;
+  const point = ABOUT.point[u.dimensional ? 'km' : 'du'];
+  const pointChars = 2 * tycho.fixedChars(point) + 2;
   ui.systemName.textContent = s.name;
-  ui.aboutSystem.pairs[2].node.querySelector('dt span').textContent = `${s.primary} radius`;
-  ui.aboutSystem.pairs[3].node.querySelector('dt span').textContent = `${s.secondary} radius`;
-  ui.aboutSystem.write([
-    `${show(s.lunit, 10)} km`,
-    `${show(s.tunit, 10)} s = ${show(s.tunit / 86400, 8)} d`,
-    `${show(s.radius_primary, 7)} km`,
-    `${show(s.radius_secondary, 7)} km`,
-    ...s.L.map(point),
-  ]);
+  ui.aboutSystem.items = [
+    { key: 'du', label: 'DU', unit: 'km', format: ABOUT.du },
+    { key: 'tu-s', label: 'TU', unit: 's', format: ABOUT.tus },
+    { key: 'tu-d', label: 'TU', unit: 'd', format: ABOUT.tud },
+    { key: 'r1', label: `${s.primary} radius`, unit: 'km', format: ABOUT.radius },
+    { key: 'r2', label: `${s.secondary} radius`, unit: 'km', format: ABOUT.radius },
+    ...s.L.map((_, k) => ({ key: `L${k + 1}`, label: `L${k + 1} (x, y)`, unit: u.lengthUnit, chars: pointChars })),
+  ];
+  ui.aboutSystem.set('du', s.lunit);
+  ui.aboutSystem.set('tu-s', s.tunit);
+  ui.aboutSystem.set('tu-d', s.tunit / 86400);
+  ui.aboutSystem.set('r1', s.radius_primary);
+  ui.aboutSystem.set('r2', s.radius_secondary);
+  s.L.forEach((p, k) => ui.aboutSystem.set(`L${k + 1}`, `${tycho.formatFixed(p[0] * u.length, point)}, ${tycho.formatFixed(p[1] * u.length, point)}`));
 
   const r = slot.record;
+  const ranged = (parameter) => {
+    const format = ABOUT[parameter];
+    return { key: parameter, label: PARAMETER[parameter].long, unit: PARAMETER[parameter].unit(u), chars: 2 * tycho.fixedChars(format) + 4 };
+  };
   const range = (parameter) => {
     const [lo, hi] = r.limits?.[parameter] ?? extentOf(parameter);
     const factor = PARAMETER[parameter].factor?.(u) ?? 1;
-    const word = PARAMETER[parameter].unit(u);
-    return `${show(lo * factor, 7)} to ${show(hi * factor, 7)}${word ? ` ${word}` : ''}`;
+    return `${tycho.formatFixed(lo * factor, ABOUT[parameter])} to ${tycho.formatFixed(hi * factor, ABOUT[parameter])}`;
   };
   const end = (k) => {
     const given = r.ends[k];
-    if (given === null) return ['–'];
-    return [String(given.reason ?? '').replace(/^natural: /, '') || '–', given.detail || undefined];
+    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: given?.detail || TIP.end[k] };
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
   ui.familyName.textContent = nameOf(r);
-  ui.aboutFamily.write([
-    String(slot.branch.count),
-    r.jpl === undefined ? '–' : String(r.jpl),
-    String(r.added ?? 0),
-    mirrored ? nameOf(mirrored) : '–',
-    String(r.pieces.length + 1),
-    range('period'),
-    range('jacobi'),
-    range('stability'),
+  ui.aboutFamily.items = [
+    { key: 'members', label: 'members', format: ABOUT.count, info: TIP.drawn },
+    { key: 'jpl', label: 'JPL', format: ABOUT.count, info: TIP.jpl },
+    { key: 'added', label: 'DyLAN', format: ABOUT.count, info: TIP.added },
+    { key: 'mirror', label: 'mirror of', chars: ABOUT.mirror },
+    { key: 'pieces', label: 'pieces', format: ABOUT.count, info: TIP.pieces },
+    ranged('period'),
+    ranged('jacobi'),
+    ranged('stability'),
     end(0),
     end(1),
-  ]);
+  ];
+  ui.aboutFamily.set('members', slot.branch.count);
+  ui.aboutFamily.set('jpl', r.jpl ?? NaN);
+  ui.aboutFamily.set('added', r.added ?? 0);
+  ui.aboutFamily.set('mirror', mirrored ? nameOf(mirrored) : '–');
+  ui.aboutFamily.set('pieces', r.pieces.length + 1);
+  for (const parameter of ['period', 'jacobi', 'stability']) ui.aboutFamily.set(parameter, range(parameter));
+  r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '–' : endText(given)));
 }
 
 function applyTheme() {

@@ -83,6 +83,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The Detailed information of the catalog tool is drawn with `<tycho-readouts>`, i.e. in fixed formats with each unit in square brackets after its label, and its parts stay in place when the units change (#343). A `<tycho-readouts>` with `stack` is as wide as the element, and no longer as wide as its widest cell.
 - The status of the catalog tool, e.g. `Loading the branch…` or an error, is shown in the slot `status` at the right end of the footer of the viewer, beside Use as, in a place that it keeps while it is empty (#343).
 - On a phone, a legend given by the scene starts collapsed under its title, so that it does not cover the plot, e.g. the legend of the Sun and the planets on the Solar system page (#343).
 - The Solar system page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend at the bottom right with a hide/show button for the Sun and for each planet, which sets the toggle of the body without moving the camera (#343). The frame handle of each panel names the frame and its origin, e.g. "inertial, Sun" and "inertial, Jupiter".

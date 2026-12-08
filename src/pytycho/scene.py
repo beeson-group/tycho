@@ -2278,7 +2278,7 @@ def _camera_keyframes(value: Any, aspect: str) -> list[dict[str, Any]]:
 def _entry(value: Any) -> dict[str, Any]:
     if not isinstance(value, Mapping) or "label" not in value:
         raise SceneError(f"timeline: a legend entry is a dict with a label, not {value!r}")
-    if extra := set(value) - {"label", "line", "marker", "colors", "toggle"}:
+    if extra := set(value) - {"label", "line", "marker", "colors", "colormap", "toggle"}:
         raise SceneError(f"timeline: a legend entry has unknown keys {sorted(extra)}")
     out: dict[str, Any] = {"label": _static_text(value["label"], "timeline: the label of a legend entry")}
     if "line" in value:
@@ -2304,6 +2304,8 @@ def _entry(value: Any) -> dict[str, Any]:
         if isinstance(colors, (str, bytes, Mapping)) or not isinstance(colors, Sequence) or len(colors) == 0:
             raise SceneError(f"timeline: the colors of a legend entry are a nonempty list of colors, not {colors!r}")
         out["colors"] = [_color(c, "a color of a legend entry") for c in colors]
+    if "colormap" in value:
+        out["colormap"] = _named_colormap(value["colormap"], "the colormap of a legend entry", "timeline")
     if "toggle" in value:
         toggle = value["toggle"]
         out["toggle"] = _input_ref(toggle, "legend: the toggle of a legend entry", "toggle")["input"]
@@ -2316,14 +2318,22 @@ def entry(
     line: Mapping[str, Any] | None = None,
     marker: Mapping[str, Any] | None = None,
     colors: Sequence[str] | None = None,
+    colormap: str | Sequence[str] | None = None,
     toggle: Any = None,
 ) -> dict[str, Any]:
-    """A legend entry: ``label`` with a ``line`` (``{"color", "width", "dash", "opacity"}``), a :func:`marker`, or ``colors``, a list of
-    colors drawn as short lines side by side.
+    """A legend entry: ``label`` with a ``line`` (``{"color", "width", "dash", "opacity"}``), a :func:`marker`, ``colors``, a list of
+    colors drawn as short lines side by side, or ``colormap``, a colormap drawn as a bar, given by its name or as at least two colors.
     With ``toggle``, a shared input of kind toggle, the entry is the hide/show button of the toggle, and it is shown as hidden while
     the toggle is false."""
     spec: dict[str, Any] = {"label": label}
-    for key, value in (("line", line), ("marker", marker), ("colors", None if colors is None else list(colors)), ("toggle", toggle)):
+    entries = (
+        ("line", line),
+        ("marker", marker),
+        ("colors", None if colors is None else list(colors)),
+        ("colormap", colormap),
+        ("toggle", toggle),
+    )
+    for key, value in entries:
         if value is not None:
             spec[key] = value
     return _entry(spec)

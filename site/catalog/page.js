@@ -364,7 +364,7 @@ function sceneOf(arrays) {
             baseline: 'bottom',
             entries: [
               { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
-              { label: LEGEND.family, colors: COLORMAP.slice(1, -1), toggle: 'show-family' },
+              { label: LEGEND.family, colormap: COLORMAP.slice(1, -1), toggle: 'show-family' },
               { label: LEGEND.points, marker: { shape: 'disc', color: palette.dim }, toggle: 'show-points' },
             ],
           },

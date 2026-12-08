@@ -1422,6 +1422,10 @@ export type Overlay =
          */
         colors?: [Color, ...Color[]];
         /**
+         * The entry is drawn as a bar of this colormap, e.g. for a family whose members are colored by a parameter.
+         */
+        colormap?: Colormap;
+        /**
          * The entry is the hide/show button of this shared input of kind toggle, and it is shown as hidden while the toggle is false. (rule `legend`)
          */
         toggle?: Id;

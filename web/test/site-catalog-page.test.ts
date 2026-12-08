@@ -250,9 +250,10 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       });
 
       it('lists Member, Family, and the libration points in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
-        const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[]; stacked: boolean }>(`
+        const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[]; stacked: boolean; samples: string[][] }>(`
           const v = document.querySelector('tycho-viewer');
           const legend = () => v.shadowRoot.querySelector('tycho-legend');
+          const samples = legend().entries.map((e) => ['line', 'marker', 'colors', 'colormap'].filter((k) => e[k] !== undefined));
           const rows = () => [...legend().shadowRoot.querySelectorAll('.row')];
           const area = v.shadowRoot.querySelector('.panel-area').getBoundingClientRect();
           const box = legend().getBoundingClientRect();
@@ -278,11 +279,13 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           return {
             stacked: boxes.every((b, i) => i === 0 || (b.top >= boxes[i - 1].bottom - 0.5 && Math.abs(b.left - boxes[0].left) < 0.5)),
             labels: rows().map((r) => r.textContent),
+            samples,
             corner: box.left - area.left < 40 && box.left >= area.left && area.bottom - box.bottom < 80 && box.bottom <= area.bottom,
             steps,
             moved: moves,
           };`);
         expect(seen.labels).toEqual(['Member', 'Family', 'Libration points']);
+        expect(seen.samples, 'the family is drawn as the colormap bar').toEqual([['line'], ['colormap'], ['marker']]);
         expect(seen.stacked, 'one entry per line').toBe(true);
         expect(seen.corner).toBe(true);
         expect(seen.steps).toEqual([

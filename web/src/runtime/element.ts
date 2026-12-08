@@ -4076,6 +4076,7 @@ export class TychoViewerElement extends Base {
             opacity: opacityAt(m.opacity, s),
           };
         if (e.colors !== undefined) out.colors = e.colors.map((c) => themed(c, theme));
+        if (e.colormap !== undefined) out.colormap = { name: e.colormap };
         if (e.toggle === undefined) out.fixed = true;
         else out.hidden = inputValue(scope, e.toggle) === false;
         return out;

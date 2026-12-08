@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- A legend entry of a scene takes a `colormap`, a name or at least two colors, which is drawn as a bar, and `entry` of pytycho takes it as `colormap` (#366).
 - `saves` of `<tycho-object-menu>` lists more than one entry under Save, e.g. the member and its family on the catalog tool, each sending its `id` with `tycho-object-save` (#343).
 - The tool strip `<tycho-tool-strip>` of the runtime is one column of tool buttons in the top left panel of the viewer, with the built-in tools Sketch, Select, Undo, Redo, Clear, Reset views, the zoom tool, and Table (#343). The attribute `tools` of the viewer chooses the built-in tools, a page adds tools of its own with `addTool`, and every use sends the event `tycho-tool`. A switched-on tool is shown by its icon in the color of interaction, without a background (#366).
 - The zoom tool of the strip zooms a panel, a parameter panel included, to a box dragged over it with a mouse or a finger, and then gives the panel back to the tool used before (#343). Escape cancels it, and Reset views undoes it.
@@ -84,6 +85,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- On the catalog tool, the Family entry of the legend is drawn as the colormap bar of the runtime, as on the Corrector and the Single object page (#366).
 - On the catalog tool, the readouts C, T, source, and μ form a grid of two rows of two, on a desktop and on a phone (#366).
 - The Detailed information of the catalog tool is drawn with `<tycho-readouts>`, i.e. in fixed formats with each unit in square brackets after its label, and its parts stay in place when the units change (#343). A `<tycho-readouts>` with `stack` is as wide as the element, and no longer as wide as its widest cell.
 - The status of the catalog tool, e.g. `Loading the branch…` or an error, is shown in the slot `status` at the right end of the footer of the viewer, beside Use as, in a place that it keeps while it is empty (#343).

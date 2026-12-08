@@ -4552,6 +4552,7 @@ def legend_toggles_scene(toggle_b="show_b"):
             pytycho.entry("A", marker=pytycho.marker("disc", color="#ffffff"), toggle=show_a),
             pytycho.entry("B", line={"color": "#808080", "dash": [4.0, 2.0]}, toggle=toggle_b),
             pytycho.entry("Reference", line={"color": "#808080"}),
+            pytycho.entry("Family", colormap="viridis"),
         ],
         at=(0.02, 0.98),
         align="start",
@@ -4579,7 +4580,7 @@ def legend_toggles():
     entries = doc["overlays"][0]["entries"]
 
     def with_toggle(toggle, inputs=None):
-        patch = {"overlays": [{**doc["overlays"][0], "entries": [entries[0], {**entries[1], "toggle": toggle}, entries[2]]}]}
+        patch = {"overlays": [{**doc["overlays"][0], "entries": [entries[0], {**entries[1], "toggle": toggle}, *entries[2:]]}]}
         return patch if inputs is None else {"inputs": inputs, **patch}
 
     rejections = [
@@ -4593,6 +4594,11 @@ def legend_toggles():
             "name": "legend: an entry names a toggle with the scope per_panel",
             "rule": "legend",
             "scene": {"inputs": {"show_b": {"scope": "per_panel"}}},
+        },
+        {
+            "name": "legend: an entry has a colormap of one color",
+            "rule": "timeline",
+            "scene": {"overlays": [{**doc["overlays"][0], "entries": [*entries[:3], {"label": "Family", "colormap": ["#ffffff"]}]}]},
         },
     ]
     _write_scene("legend-toggles", scene, cases, rejections)

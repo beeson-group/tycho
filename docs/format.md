@@ -393,7 +393,7 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
 ## Overlays
 
 The `overlays` of a scene are texts and legends drawn over the whole panel area, at `at`, the fractions `[fx, fy]` of its width and its height.
-A legend lists entries, each with a label and a sample of what a panel draws, i.e. a `line`, a `marker`, or `colors` side by side.
+A legend lists entries, each with a label and a sample of what a panel draws, i.e. a `line`, a `marker`, `colors` side by side, or a `colormap` drawn as a bar.
 An exported image or video shows the legend as the viewer shows it, without its hidden entries.
 
 - `legend`. The `toggle` of a legend entry names a shared input of kind toggle, e.g. the toggle that a layer reads through `visible`.

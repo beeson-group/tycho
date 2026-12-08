@@ -10,7 +10,7 @@ if (chromePath === null && process.env.CI) throw new Error('the test of the imag
 const W = 800;
 const H = 600;
 
-const page = (camera: string): string => `<!doctype html><html><head><meta charset="utf-8">
+const page = (camera: string, keyed = true): string => `<!doctype html><html><head><meta charset="utf-8">
 <style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
 <script src="tycho.js"></script></head><body><tycho-viewer theme="dark"></tycho-viewer><script>
 const viewer = document.querySelector('tycho-viewer');
@@ -27,7 +27,7 @@ const orbit = (radius) => {
 const time = Float64Array.from({ length: SAMPLES }, (_, i) => i);
 const set = (name) => ({ frame: 'a', trajectories: 1, offsets: 'offsets', positions: name + '/positions', channels: { time: { array: 'time' } } });
 const camera = ${camera};
-camera.keyframes = [camera.kind === '2d' ? { at: 0, width: 4, center: [30, 0] } : { at: 0, center: [30, 0, 0], width: 4, azimuth: -90, elevation: 20 }];
+if (${keyed}) camera.keyframes = [camera.kind === '2d' ? { at: 0, width: 4, center: [30, 0] } : { at: 0, center: [30, 0, 0], width: 4, azimuth: -90, elevation: 20 }];
 const scene = {
   format: 'tycho-scene', version: '0.6', title: 'The image of a body',
   frames: { a: {} },
@@ -90,6 +90,8 @@ describe.skipIf(chromePath === null)('the image of a body', () => {
     writeFileSync(join(dir, '3d.html'), page(`{ kind: '3d', projection: 'orthographic' }`));
     writeFileSync(join(dir, 'perspective.html'), page(`{ kind: '3d' }`));
     writeFileSync(join(dir, '2d.html'), page(`{ kind: '2d' }`));
+    writeFileSync(join(dir, '3d-unkeyed.html'), page(`{ kind: '3d', projection: 'orthographic' }`, false));
+    writeFileSync(join(dir, '2d-unkeyed.html'), page(`{ kind: '2d' }`, false));
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   }, 90000);
@@ -149,6 +151,26 @@ describe.skipIf(chromePath === null)('the image of a body', () => {
       for (const shown of [false, true]) {
         await chrome.evaluate(`viewer.setInput('show', ${shown})`);
         expect({ shown, ...(await chrome.evaluate<{ off: boolean; pose: string }>(pose)) }).toEqual({ shown, ...moved });
+      }
+    },
+    60000,
+  );
+
+  it.each(['3d-unkeyed', '2d-unkeyed'])(
+    'keeps the camera of a %s panel that the person did not move when a toggle hides and shows a layer',
+    async (name) => {
+      await chrome.send('Page.navigate', { url: `file://${join(dir, name)}.html` });
+      await chrome.evaluate(`new Promise((r) => { const t = () => (typeof ready === 'object' ? r(1) : setTimeout(t, 30)); t(); })`);
+      await chrome.evaluate(`ready`);
+      const pose = `(async () => {
+        for (let i = 0; i < 3; i++) await frame();
+        const c = viewer.renderer.panels.get('p1').camera;
+        return [...c.position.toArray(), ...c.quaternion.toArray(), c.zoom, c.top ?? 0].map((x) => x.toPrecision(9)).join();
+      })()`;
+      const before = await chrome.evaluate<string>(pose);
+      for (const shown of [false, true]) {
+        await chrome.evaluate(`viewer.setInput('show', ${shown})`);
+        expect({ shown, pose: await chrome.evaluate<string>(pose) }).toEqual({ shown, pose: before });
       }
     },
     60000,

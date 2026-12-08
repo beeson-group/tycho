@@ -33,18 +33,36 @@ export interface TychoObject {
 
 const FORMAT = 'tycho-objects';
 const VERSION = '1.0';
-const MODEL = 'cr3bp/1';
-const FROZEN_KINDS = ['system', 'periodic-orbit', 'family'];
+const FROZEN_KINDS = ['system', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
 const LINK = '#tyo=';
 /** The largest length in bytes of the inflated text of a link, 16 MiB, above which {@link decodeLink} refuses the link. */
 export const LINK_TEXT_LIMIT = 16 * 2 ** 20;
 const OBJECT_KEYS = ['kind', 'recipe', 'parameters', 'source', 'system', 'samples'];
 const BODIES = ['primary', 'secondary'] as const;
-const RECIPE_KEYS: Record<string, string[]> = {
-  system: ['mass_ratio', 'model'],
-  'periodic-orbit': ['mass_ratio', 'model', 'period', 'state'],
-  family: ['mass_ratio', 'model', 'period', 'state'],
+type Range = [(x: number) => boolean, string];
+const MASS_RATIO: Range = [(x) => x > 0 && x <= 0.5, '(0, 0.5]'];
+const UNIT: Range = [(x) => x >= 0 && x <= 1, '[0, 1]'];
+const POSITIVE: Range = [(x) => x > 0, '(0, inf)'];
+const MODELS: Record<string, { parameters: Record<string, Range>; forced: boolean }> = {
+  'cr3bp/1': { parameters: { mass_ratio: MASS_RATIO }, forced: false },
+  'cr3bp/2': { parameters: { mass_ratio: MASS_RATIO, secondary_parameter: UNIT }, forced: false },
+  's2bp/1': { parameters: { mass_ratio: MASS_RATIO }, forced: false },
+  'er3bp/1': { parameters: { mass_ratio: MASS_RATIO, eccentricity: [(x) => x >= 0 && x < 1, '[0, 1)'] }, forced: true },
+  'bcr4bp/1': {
+    parameters: { mass_ratio: MASS_RATIO, sun_parameter: UNIT, sun_mass: POSITIVE, sun_distance: POSITIVE, initial_sun_angle: [() => true, '(-inf, inf)'] },
+    forced: true,
+  },
+  'hr4bp/1': { parameters: { mass_ratio: MASS_RATIO, hill_parameter: [(x) => x >= 0, '[0, inf)'] }, forced: true },
 };
+const KIND_KEYS: Record<string, string[]> = {
+  system: [],
+  'periodic-orbit': ['period', 'state'],
+  family: ['period', 'state'],
+  trajectory: ['duration', 'state'],
+  transfer: ['arrival', 'burns', 'departure', 'time_of_flight'],
+};
+const TIMED_KINDS = ['periodic-orbit', 'family', 'trajectory'];
+const BOUNDARY_KINDS = ['periodic-orbit'];
 const SYSTEM_KEYS: Record<string, 'name' | 'integer' | 'positive'> = {
   primary: 'name',
   secondary: 'name',
@@ -191,19 +209,65 @@ function naifCodesOfTheBodies(recipe: Record<string, unknown>): Partial<Record<(
   return Object.fromEntries(given.map((body) => [body, recipe[body] as number]));
 }
 
+function isState(x: unknown): boolean {
+  return Array.isArray(x) && x.length === 6 && Array.from(x).every(isNumber);
+}
+
+function checkBoundary(end: unknown, role: string, outer: Record<string, unknown>): void {
+  if (!isObject(end) || !sameKeys(end, ['kind', 'recipe']) || !isObject(end.recipe)) {
+    fail('object-recipe', `the ${role} of a transfer is not an object with the keys kind and recipe`);
+  }
+  if (typeof end.kind !== 'string' || !BOUNDARY_KINDS.includes(end.kind)) {
+    fail('object-recipe', `the ${role} of a transfer is of the kind ${JSON.stringify(end.kind)}, not one of ${BOUNDARY_KINDS.join(', ')}`);
+  }
+  const recipe = end.recipe as Record<string, unknown>;
+  checkRecipe(end.kind, recipe);
+  const shared = ['model', ...Object.keys(MODELS[outer.model as string]!.parameters)];
+  const other = shared.find((key) => recipe[key] !== outer[key]);
+  if (other !== undefined) fail('object-recipe', `the ${other} of the ${role} of a transfer differs from the ${other} of the transfer`);
+}
+
+function checkBurns(burns: unknown, flight: unknown): void {
+  if (!Array.isArray(burns) || burns.length === 0) fail('object-recipe', 'the burns of a transfer are not a nonempty list');
+  let last = -Infinity;
+  for (const burn of burns as unknown[]) {
+    if (!isObject(burn) || !sameKeys(burn, ['time', 'dv'])) fail('object-recipe', 'a burn of a transfer is not an object with the keys time and dv');
+    const { time, dv } = burn;
+    if (!isNumber(time) || !(time > last))
+      fail('object-recipe', `the time ${JSON.stringify(time)} of a burn is not a number after the time of the burn before`);
+    if (!Array.isArray(dv) || dv.length !== 3 || !Array.from(dv).every(isNumber)) fail('object-recipe', 'the dv of a burn is not a list of 3 numbers');
+    last = time;
+  }
+  if (!isNumber(flight) || !(flight > 0)) fail('object-recipe', `the time of flight ${JSON.stringify(flight)} is not a positive number`);
+  const first = (burns[0] as { time: number }).time;
+  if (last - first > flight) fail('object-recipe', `the burns of a transfer span ${last - first}, more than its time of flight ${flight}`);
+}
+
 function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
-  const keys = RECIPE_KEYS[kind]!;
+  const model = recipe.model;
+  const known = typeof model === 'string' && Object.hasOwn(MODELS, model);
+  if (!known) fail('object-recipe', `the model ${JSON.stringify(model)} is not one of ${Object.keys(MODELS).join(', ')}`);
+  if (kind === 'system' && model !== 'cr3bp/1') fail('object-recipe', `the model of a system is "cr3bp/1", not ${JSON.stringify(model)}`);
+  const { parameters, forced } = MODELS[model]!;
+  const keys = ['model', ...Object.keys(parameters), ...KIND_KEYS[kind]!, ...(forced && TIMED_KINDS.includes(kind) ? ['epoch'] : [])].sort();
   const named = Object.keys(recipe).filter((k) => kind !== 'system' || !(BODIES as readonly string[]).includes(k));
-  if (named.sort().join() !== keys.join()) fail('object-recipe', `the recipe of a ${kind} has the keys ${named.join(', ')}, not ${keys.join(', ')}`);
-  if (recipe.model !== MODEL) fail('object-recipe', `the model ${JSON.stringify(recipe.model)} is not "${MODEL}"`);
-  const mu = recipe.mass_ratio;
-  if (!isNumber(mu) || !(mu > 0 && mu <= 0.5)) fail('object-recipe', `the mass ratio ${JSON.stringify(mu)} is not a number in (0, 0.5]`);
-  const { state, period } = recipe;
+  if (named.sort().join() !== keys.join())
+    fail('object-recipe', `the recipe of a ${kind} in ${model} has the keys ${named.join(', ')}, not ${keys.join(', ')}`);
+  for (const [name, [inside, range]] of Object.entries(parameters)) {
+    const v = recipe[name];
+    if (!isNumber(v) || !inside(v)) fail('object-recipe', `the ${name} ${JSON.stringify(v)} is not a number in ${range}`);
+  }
+  const { state, period, epoch } = recipe;
   if (kind === 'system') {
     naifCodesOfTheBodies(recipe);
-  } else if (kind === 'periodic-orbit') {
-    if (!Array.isArray(state) || state.length !== 6 || !Array.from(state).every(isNumber)) fail('object-recipe', 'the state is not a list of 6 numbers');
-    if (!isNumber(period) || !(period > 0)) fail('object-recipe', `the period ${JSON.stringify(period)} is not a positive number`);
+  } else if (kind === 'periodic-orbit' || kind === 'trajectory') {
+    if (!isState(state)) fail('object-recipe', 'the state is not a list of 6 numbers');
+    if (kind === 'periodic-orbit' && (!isNumber(period) || !(period > 0)))
+      fail('object-recipe', `the period ${JSON.stringify(period)} is not a positive number`);
+    const duration = recipe.duration;
+    if (kind === 'trajectory' && (!isNumber(duration) || duration === 0))
+      fail('object-recipe', `the duration ${JSON.stringify(duration)} is not a nonzero number`);
+    if (forced && !isNumber(epoch)) fail('object-recipe', `the epoch ${JSON.stringify(epoch)} is not a number`);
   } else if (kind === 'family') {
     checkReference(state, 'the state');
     checkReference(period, 'the period');
@@ -211,9 +275,16 @@ function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
     if (state.dtype !== 'float64' || state.shape.length !== 2 || state.shape[1] !== 6 || rows < 1) {
       fail('object-recipe', `the state of a family is ${state.dtype} of shape [${state.shape.join(', ')}], not float64 of shape [n, 6]`);
     }
-    if (period.dtype !== 'float64' || period.shape.length !== 1 || period.shape[0] !== rows) {
-      fail('object-recipe', `the period of a family is ${period.dtype} of shape [${period.shape.join(', ')}], not float64 of shape [${rows}]`);
+    for (const [name, ref] of [['period', period], ...(forced ? [['epoch', epoch]] : [])] as [string, unknown][]) {
+      checkReference(ref, `the ${name}`);
+      if (ref.dtype !== 'float64' || ref.shape.length !== 1 || ref.shape[0] !== rows) {
+        fail('object-recipe', `the ${name} of a family is ${ref.dtype} of shape [${ref.shape.join(', ')}], not float64 of shape [${rows}]`);
+      }
     }
+  } else if (kind === 'transfer') {
+    checkBoundary(recipe.departure, 'departure', recipe);
+    checkBoundary(recipe.arrival, 'arrival', recipe);
+    checkBurns(recipe.burns, recipe.time_of_flight);
   }
 }
 
@@ -270,8 +341,9 @@ function checkBlocks(object: Record<string, unknown>): void {
 }
 
 /**
- * Throws a TychoError when `object` is not an object that a `.tyo` file may hold. The kind must be one of the frozen kinds `system`, `periodic-orbit`, and
- * `family` (rule `object-kind`), and the recipe must be the frozen recipe of its kind for the model `cr3bp/1` (rule `object-recipe`).
+ * Throws a TychoError when `object` is not an object that a `.tyo` file may hold. The kind must be one of the frozen kinds `system`, `periodic-orbit`,
+ * `family`, `trajectory`, and `transfer` (rule `object-kind`), and the recipe must be the frozen recipe of its kind for one of the models `cr3bp/1`,
+ * `cr3bp/2`, `s2bp/1`, `er3bp/1`, `bcr4bp/1`, and `hr4bp/1` (rule `object-recipe`).
  */
 export function validateObject(object: unknown): asserts object is TychoObject {
   if (!isObject(object)) fail('object-envelope', 'an object is not a JSON object');

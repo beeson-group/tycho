@@ -20,7 +20,7 @@
 
 <main class="object">
   <div class="stage" id="stage">
-    <tycho-viewer id="viewer" minimal autoplay noexport theme="dark" hidden></tycho-viewer>
+    <tycho-viewer id="viewer" minimal autoplay noexport theme="dark" tools="reset zoom play" hidden></tycho-viewer>
     <label class="drop" id="drop">
       <span>Drop a .tyo file here</span>
       <span class="button">Choose a file</span>
@@ -29,30 +29,18 @@
   </div>
 
   <aside class="side">
-    <h1>Single object</h1>
+    <div class="title">
+      <h1>Single object</h1>
+      <tycho-object-menu id="menu"></tycho-object-menu>
+    </div>
     <div class="pick">
       <label for="pick">Shown</label>
       <select id="pick" disabled><option>–</option></select>
     </div>
-    <dl class="facts">
-      <div class="wide"><dt>Identifier</dt><button type="button" class="small" id="copy-identifier" disabled>Copy</button><dd><code id="identifier">–</code></dd></div>
-      <div><dt>Kind</dt><dd><span id="kind">–</span><span class="candidate" id="candidate" hidden>candidate<button type="button" class="info" id="candidate-info" aria-label="About candidates" data-tip="A periodic orbit whose closure, i.e. the norm of its state after one period minus its initial state, exceeds 1e−10 times the Frobenius norm of its monodromy matrix, or a hundredth of its extent, i.e. of the largest distance of its positions from the initial one. An orbit that cannot be propagated over its period is a candidate as well. Whether an orbit is a candidate is computed on this page, and never read from the file."></button></span></dd></div>
-      <div><dt>System</dt><dd id="system">–</dd></div>
-      <div><dt>Mass ratio, μ</dt><dd id="mass-ratio">–</dd></div>
-      <div><dt>Members</dt><dd id="members">–</dd></div>
-      <div><dt>Period, T [TU]</dt><dd id="period">–</dd></div>
-      <div><dt>Jacobi constant, C</dt><dd id="jacobi">–</dd></div>
-      <div><dt>Stability index</dt><dd id="stability">–</dd></div>
-      <div><dt>Source</dt><dd id="source">–</dd></div>
-      <div><dt>Release</dt><dd id="release">–</dd></div>
-      <div><dt>Path</dt><dd id="path">–</dd></div>
-    </dl>
+    <tycho-readouts class="facts" id="facts" stack></tycho-readouts>
     <div class="actions">
-      <button type="button" id="download" disabled>Download .tyo</button>
       <button type="button" id="copy-link" disabled>Copy link</button>
       <button type="button" id="figure" disabled>Save PNG</button>
-      <button type="button" id="copy-figure" disabled>Copy image</button>
-      <button type="button" id="contribute" disabled>Contribute</button>
     </div>
     <form class="open" id="open">
       <label for="address">Identifier, address, or link</label>
@@ -66,7 +54,6 @@
   </aside>
 </main>
 
-<div class="tip" id="tip" role="tooltip" hidden></div>
 
 <footer class="foot">
   <p>Copyright 2026 The TyCHO Authors. Licensed under <a href="https://github.com/beeson-group/tycho/blob/main/LICENSE">Apache-2.0</a>.</p>

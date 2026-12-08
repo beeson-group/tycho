@@ -73,7 +73,7 @@ The arc is measured with each step capped at one interval, and both ends of a br
 ### The module of the catalog
 
 In `catalog.js` are the members of every family branch and their orbits in the circular restricted three-body problem (CR3BP).
-The choice of a family and a member, the units, the text of the CSV files, and the distance of a sketch from the members are in it too.
+The choice of a family and a member, the units, and the distance of a sketch from the members are in it too.
 The DOM is not used in it, and nothing is imported.
 It propagates orbits with `tycho.propagate` and computes the Jacobi constant with `tycho.jacobi`, from the runtime that is loaded before it.
 The rest of the tool is `page.js`, `page.css`, and [the module of the parameter panel](#the-module-of-the-parameter-panel).
@@ -99,10 +99,10 @@ Every export is documented in a comment above its definition.
 | Export | Use |
 | --- | --- |
 | `Catalog` | The catalog over a release of the catalog of TyCHO, made with `await Catalog.open(root)`, with `systems`, `families`, `system(id)`, `branches(system, family)`, `find(wish)`, and `branch(key)`. The drawn members of a branch, and of the branches born at its bifurcations, are fetched with `await load(key)` before the first use of the branch, and `address(key, i)` gives the address of a member in the release. Each entry of `families` has the flag `planar`, which is true when every member of the family stays in the xy plane. |
-| `Branch` | The drawn members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and `pieces` and `bifurcations` are those of the manifest with their rows moved onto the drawn members by `onDrawn`. Its methods are `member(i)`, `value(parameter, i)`, `extent(parameter)`, `filter(ranges)`, `orbit(i, options)`, `csv(indices, unit)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
+| `Branch` | The drawn members of one family branch. Its arrays are `state`, `period`, `jacobi`, `stability`, and `source`, and `pieces` and `bifurcations` are those of the manifest with their rows moved onto the drawn members by `onDrawn`. Its methods are `member(i)`, `value(parameter, i)`, `extent(parameter)`, `filter(ranges)`, `orbit(i, options)`, `distance(i, curve)`, `nearest(curve)`, and `search(curve)`. |
 | `Slot` | The choice of one branch and of one of its members. The menus of a page are filled from `choices()`, in which only what the catalog has is offered. With `choose(wish)` the slot is moved to the branch nearest to `wish`. The members are filtered with `filter(ranges)`, one of them is made the current member with `pick(i)`, and they are previewed with `spread(count)`. |
 | `units` | The factors and the names of the units of a system, which are the nondimensional DU, DU/TU, and TU, or km, km/s, and days. |
-| `statesCsv`, `spread`, `branchName` | The CSV text of a propagated orbit, indices spread evenly over a family, and the name of a branch. |
+| `spread`, `branchName` | Indices spread evenly over a family, and the name of a branch. |
 | `tile(orbit, span)` | One period of an orbit repeated over a longer time, in at most 8192 samples, as described under the sampling. |
 | `splineCurve`, `orbitCurve`, `resample`, `curveDistance` | Closed curves and their distance, in the xy plane or in space, as described under the sketch test. |
 | `PARAMETERS` | The parameters by which members are filtered. |
@@ -141,9 +141,8 @@ The panel is as large as its container, whose size is set by the page.
 | `ParameterPanel` | The panel, made with `new ParameterPanel(container, { x, y, onpick, onaxes })`, where `x` and `y` are the parameters of the two axes at first. The two menus of the axes, the button of the home view, and the canvas are added to the container, and the menus are named `<id of the container>-x` and `-y`. The nearest member of a click, a drag, or an arrow key is given to `onpick(i)`. After a change of an axis menu, `onaxes()` is called when the page gives it, and the panel is redrawn otherwise. Its `axes`, `window`, `plot`, `hits`, `menus`, `canvas`, `box`, `marks`, and `home` can be read. |
 | `draw(data)` of a panel | Everything is drawn again from `data`, and with `draw()` the last data are drawn again. `parameters` lists the menus as `{ id, name, title, log, factor }`, where a value is multiplied by `factor` before it is drawn. In `members` are the arrays of the parameters, with one value per member. `current` is the index of the current member. `color` is `{ parameter, colormap, truncate }`, with the colormap as a list of `#rrggbb` and the part of it that is used. `marks` is a list of `{ type, at, into }`, where `type` is a key of `BIFURCATION`, `at` is a fractional index among the members, and `into` lists the names of the families born there. Also taken are `extents` of the parameters as `[lo, hi]`, the indices `shown` of the members that are drawn in color, the first members of the `pieces`, the `selected` members, and the `ghosts` as `{ members, pieces }`. |
 | `bifurcations` | The [crossings](#crossings) of a planar family, found by the rule of `bifurcations.py` from `{ inPlane, outOfPlane, jacobi, pieces, stability }` with one value per member. It returns a list of `{ at, type, outOfPlane }`, which is given to a panel as `marks`. |
-| `BIFURCATION` | The name, the explanation, and the look of each type of mark. |
+| `BIFURCATION` | The name, the explanation, and the look of each type of mark. The `data-tip` of a mark is shown in the tooltip of `attachTip` of the runtime. |
 | `scaleOf(log, lo, hi)` | The scale of an axis or of the colors over an extent, which is logarithmic only when `log` is set and the extent spans a factor of 30 or more. |
-| `tooltip()` | The one tooltip of the page, as `{ node, show(anchor), hide(), toggle(anchor, touched) }`. In it, the `data-tip` of an element of class `info` or `mark` is shown on a hover, on the focus of the keyboard, and on a tap. |
 
 ### Integrator
 
@@ -299,7 +298,7 @@ The icons of the Beeson group are not written into the Page.
 
 With `?preview` in the address, e.g. `periodic-orbit-catalog.html?preview`, the catalog tool is shown as the preview that a website shows in a 16:9 iframe.
 A script of `index.html` then sets `data-preview` on `<html>`.
-In the preview, the header of the site, the title, the settings, the filters, the playback bar, the table, the detailed information, and the line between the columns are hidden, and the viewer plays on load as a kiosk viewer that keeps its panel headers.
+In the preview, the header of the site, the title, the settings, the filters, the playback bar, the Table, the detailed information, and the line between the columns are hidden, and the viewer plays on load as a kiosk viewer that keeps its panel headers.
 Below 1000 px, the four menus are shown in one row without their labels, above the viewer.
 
 With a branch in the query, e.g. `?preview=saturn-titan/resonant/41`, the catalog tool is shown as the tile of the landing page instead.
@@ -518,13 +517,16 @@ In the step `maps`, each file is copied into `maps/`, and one card is written fo
 An entry gives the body, the source and its website, the dates of the images, the kind, and a note.
 The size of a map is read from the header of its file, and its scale is the circumference of the body divided by the width of the map.
 The credit of a map is taken from its row in `THIRD_PARTY_NOTICES.md`.
+The resolution, the scale, and the dates of the images are shown in a `<tycho-readouts>` of the runtime, which `maps/page.js` fills from the attributes `data-items` of the list and `data-values` of each card.
+Each fact is given the width of its longest value over all maps, hence the facts of every card are aligned.
+The source and the credit are written below them, as text that may be wrapped.
 The step fails when a shipped map is missing from the list, when the list has a map that is not shipped, when a kind is not one of `KINDS` of `build.py`, or when a map does not have a row in the notices.
 
 The kind of a map tells how close its colors are to the colors that an eye would see.
 Real color is a mosaic in natural color, and Enhanced color is a mosaic whose colors were stretched or taken from filters beyond the visible.
 Tinted is a gray mosaic given one color.
 Simulated is drawn from data other than images, such as radar, and Artistic is painted by hand.
-The note of each map is shown in the tooltip of its info icon, and tells what its kind means for this map.
+The note of each map is shown in the tooltip of its info icon, a `<tycho-info>` of the runtime, and tells what its kind means for this map.
 
 ## Single object
 
@@ -532,19 +534,28 @@ On the page `o/`, the objects of the fragment of its link are drawn and describe
 A fragment `#tyo=...` holds the objects themselves, and any other fragment is an address or a name of [the catalog](../docs/catalog.md), which is read from `../catalog/`.
 A `.tyo` file is opened from the file input or by a drop, and an identifier, an address, or a link from the field.
 Whether a periodic orbit is a candidate is computed on the page, and its stability index too when the object does not give it.
+The facts of the object are shown in a `<tycho-readouts>` of the runtime, each number in a fixed format.
+The objects are saved and loaded as a `.tyo` file, their image is copied, and their contribution is prepared from the Object menu, `<tycho-object-menu>`, at the right of the title.
+Only systems, periodic orbits, and families of the model `cr3bp/1` are drawn.
+Objects of other models and of the kinds `trajectory` and `transfer` are listed with their identifier, and their model is named in a message.
 In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phone with the fixture catalog of `spec/catalog/fixture/` served as `catalog/`, hence the test does not need the full catalog.
 
 ## The header
 
 The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, whether the tool is DyLAN-licensed, whether it takes an Object from a link, the roles in which it takes it, and whether it is listed under More.
 The pages with `more` set, i.e. Surface maps and Single object, are not tools, and are listed in the More menu at the right of the tools rather than among them.
+The entry of a page with `icon` set shows this icon of the runtime before its name, e.g. the `object` icon of the Object tool before Single object.
 The More menu is opened with its button, and closed with a second press, with Escape, or with a press outside it.
 Each page source holds `<header class="site">...</header>`, whose content is moved into the right part of the generated header, and `header.css` and `header.js` are linked from its `<head>`.
+In the same step, `tokens.css` is linked before the first stylesheet of each page and each tool.
+In `tokens.css`, the colors and fonts of the site and of the tools are defined once, for both color schemes with `light-dark()`, and a page or a tool picks its scheme with `color-scheme`.
+The colors `--tycho-background`, `--tycho-foreground`, and `--tycho-interaction` are read by the parts of the runtime, and `--bg`, `--fg`, `--surface`, `--line`, `--dim`, and `--interaction` by the stylesheets of the pages.
+The header is drawn in the dark scheme on every page.
 A tool that is not DyLAN-licensed is shown only when `<folder>/index.html` was built, so that a dead link is never deployed.
 A DyLAN-licensed tool is always shown.
 While its folder is missing, its entry and its tile are locked and lead to `access/?for=<folder>`, [the DyLAN access verification page](#the-dylan-access-verification-page).
-Each entry of a tool that takes an Object carries its full name in `data-send`, from which the Send menu of the catalog tool is built.
-An entry whose tool takes an Object in more than one role, such as the Optimizer, also carries the roles in `data-roles`, and the Send menu offers one item for each role, whose link carries the role as `?role=`.
+Each entry of a tool that takes an Object carries its full name in `data-send`, from which the entries under Send to of the Object menu of the catalog tool are built.
+An entry whose tool takes an Object in more than one role, such as the Optimizer, also carries the roles in `data-roles`, and the Object menu offers one entry for each role, whose link carries the role as `?role=`.
 The folders of DyLAN-licensed tools are kept outside this repository, and are copied into the output with `--tools <folder>`, where each subfolder named in `TOOLS` is one tool.
 
 ```sh
@@ -591,13 +602,24 @@ A missing `?for=`, or one that is not the folder of a DyLAN-licensed tool, leads
 Without an answer after 4 s, the page shows the button Open with Tailscale ON, which opens the same address without a new check.
 The three texts of the status line and the button have reserved places, hence the other parts of the page stay in place between the three states.
 
-## Send
+## The Object menu of the catalog tool
 
-The Send button of the catalog tool opens a menu with one item for each tool of the header that takes an Object, i.e. Propagator and Corrector, and each item opens the current member in that tool in a new tab.
-The address of an item is the one of the entry of the header, i.e. the tool itself in a build with `--tools`, and otherwise `access/?for=<folder>` with a lock.
-The member is appended as `#tyo=`, written with `encodeLink` of the runtime.
-The two tools take planar orbits only, hence the items are disabled for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
+The Object menu of the catalog tool is the `<tycho-object-menu>` of the runtime, in the title row, and it acts on the current member.
+Under Save, Member .tyo writes the member as a `.tyo` file, and Family .tyo writes the object of kind `family` of its branch, i.e. the file `object/<identifier>.tyo` of the release, which `tycho.get` reads.
+The catalog saved as HTML holds the family objects of its branches, hence Family .tyo works offline too.
+Under Send to, the menu has one entry for each tool of the header that takes an Object, and one for the Object tool, and each entry opens the current member in that tool in a new tab.
+The address of an entry is the one of the entry of the header, i.e. the tool itself in a build with `--tools`, and otherwise `access/?for=<folder>`.
+The member is appended as `#tyo=`, written with `encodeLink` of the runtime, and the Object tool is opened at `o/#<address>`.
+The tools of the header take planar orbits only, hence their entries are disabled in place for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
 In the catalog saved as HTML, the addresses lead to `https://tycho.observer/` through the `<base>` element of the Page.
+The menu ends with Copy image and Contribute.
+
+## The pick mode of the catalog tool
+
+A tool opens the catalog in its pick mode with `pickFromCatalog` of the runtime, at `catalog/?pick=<role>&tool=<folder>`.
+In the pick mode, the footer of the viewer ends with the button Use as <role>, in the slot `action`, which sends the current member with `returnPick` of the runtime.
+The member goes to the window that opened the catalog, and the catalog is closed, when that window is of the same origin.
+Otherwise, the catalog is left for `../<folder>/?role=<role>#tyo=...`.
 
 ## The viewer of the landing page
 

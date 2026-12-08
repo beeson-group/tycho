@@ -101,9 +101,11 @@ const q = (selector) => viewer.shadowRoot.querySelector(selector);
 function member(k) {
   const c = plot().getBoundingClientRect();
   const header = q('.pheader').offsetHeight;
-  let box = { left: 64, top: header + 28, right: c.width - 16, bottom: c.height - 40 };
+  const strip = q('tycho-tool-strip');
+  const inset = strip !== null && strip.parentElement.contains(plot()) && strip.offsetWidth > 0 ? strip.getBoundingClientRect().right - c.left : 0;
+  let box = { left: inset + 64, top: header + 28, right: c.width - 16, bottom: c.height - 40 };
   if (box.right - box.left < 80 || box.bottom - box.top < 40) {
-    box = { left: 8, top: c.height - header - 16 >= 24 ? header + 8 : 8, right: c.width - 8, bottom: c.height - 8 };
+    box = { left: inset + 8, top: c.height - header - 16 >= 24 ? header + 8 : 8, right: c.width - 8, bottom: c.height - 8 };
   }
   const tx = (RADII[k] - RADII[0]) / (RADII[N - 1] - RADII[0]);
   const ty = Math.log10(PERIODS[k] / PERIODS[0]) / Math.log10(PERIODS[N - 1] / PERIODS[0]);
@@ -259,7 +261,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(await radius()).toBeCloseTo(RADIUS(12), 12);
         expect(await chrome.evaluate<unknown[]>(`log`)).toEqual([{ id: 'r', value: expect.closeTo(RADIUS(12), 12), panel: null }]);
         expect(await label()).toContain(`Current member: Radius, r ${RADIUS(12).toPrecision(6).replace(/0+$/, '')} DU`);
-        expect(await chrome.evaluate<string>(`q('.vars output').textContent`)).toBe(String(Number(RADIUS(12).toPrecision(6))));
+        expect(await chrome.evaluate<string>(`q('.vars tycho-slider').shadowRoot.querySelector('.box').value`)).toBe(String(Number(RADIUS(12).toPrecision(6))));
         const now = await member(12);
         expect(await chrome.evaluate<number[]>(`pixel(${now.x}, ${now.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       });
@@ -312,6 +314,48 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(await chrome.evaluate<number[]>(`pixel(${far.x}, ${far.y})`)).not.toEqual([0, 0, 0, 0]);
       });
 
+      it('zooms the plot to a box dragged with the zoom tool of the strip, by mouse or by touch, and Reset views shows every member again', async () => {
+        await open(s);
+        const zoom = `viewer.toolStrip.button('zoom')`;
+        const [from, to] = [await member(10), await member(20)];
+        const box = {
+          left: Math.min(from.x, to.x) - 4,
+          top: Math.min(from.y, to.y) - 4,
+          right: Math.max(from.x, to.x) + 4,
+          bottom: Math.max(from.y, to.y) + 4,
+        };
+        const drag = async () => {
+          if (s.mobile) {
+            await touch('touchStart', [{ x: box.left, y: box.top }]);
+            await touch('touchMove', [{ x: box.right, y: box.bottom }]);
+            await touch('touchEnd', []);
+          } else {
+            await mouse('mousePressed', { x: box.left, y: box.top }, 1);
+            await mouse('mouseMoved', { x: box.right, y: box.bottom }, 1);
+            await mouse('mouseReleased', { x: box.right, y: box.bottom });
+          }
+          await settle();
+        };
+        const whole = await picture();
+        await chrome.evaluate(`${zoom}.click(); frames(2)`);
+        expect(await chrome.evaluate<string>(`${zoom}.getAttribute('aria-pressed')`)).toBe('true');
+        await drag();
+        expect(
+          await chrome.evaluate<[string, boolean, number]>(`[${zoom}.getAttribute('aria-pressed'), ${HOME}.disabled, viewer.state.inputs?.r ?? 0.2]`),
+        ).toEqual(['false', false, 0.2]);
+        expect(await picture()).not.toBe(whole);
+        await chrome.evaluate(`viewer.toolStrip.button('reset').click(); frames(2)`);
+        await settle();
+        expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(true);
+        expect(await picture()).toBe(whole);
+        await chrome.evaluate(`${zoom}.click(); frames(2)`);
+        await chrome.evaluate(`viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true })); frames(2)`);
+        expect(await chrome.evaluate<[string, boolean]>(`[${zoom}.getAttribute('aria-pressed'), !!viewer.shadowRoot.querySelector('.zoomveil')]`)).toEqual([
+          'false',
+          false,
+        ]);
+      });
+
       it('plots the parameter that a menu of the header chooses for an axis', async () => {
         await open(s);
         expect(
@@ -343,7 +387,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
           ],
           [
             'a move of the slider',
-            () => chrome.evaluate(`{ const r = q('.vars input[type=range]'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`),
+            () => chrome.evaluate(`{ const r = q('.vars tycho-slider'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`),
           ],
           [
             'another parameter on an axis',
@@ -391,7 +435,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
           const at = await member(k);
           expect(await chrome.evaluate<number>(`pixel(${at.x}, ${at.y})[3]`)).toBe(255);
         }
-        const moved = await count(`{ const r = q('.vars input[type=range]'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`);
+        const moved = await count(`{ const r = q('.vars tycho-slider'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`);
         expect(moved.fills + moved.strokes).toBeGreaterThan(0);
         expect(moved.fills + moved.strokes + moved.rects).toBeLessThan(8);
         const last = await member(4999);
@@ -481,7 +525,14 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     expect(await chrome.evaluate<number>(`plot().getBoundingClientRect().height - q('.pheader').offsetHeight`)).toBeLessThan(108);
     expect(await label()).toContain('Period, T [TU] against Radius, r [DU]');
     const first = await member(0);
-    expect(first.x).toBeLessThan(40);
+    const strip = await chrome.evaluate<number>(`q('tycho-tool-strip').getBoundingClientRect().right`);
+    expect(first.x).toBeGreaterThan(strip + 4);
+    expect(first.x).toBeLessThan(strip + 40);
+    const under = await chrome.evaluate<number[]>(`(() => {
+      const r = q('tycho-tool-strip').getBoundingClientRect();
+      return Array.from({ length: N }, (_, k) => k).filter((k) => { const p = member(k); return p.x + 4 > r.left && p.x - 4 < r.right && p.y + 4 > r.top && p.y - 4 < r.bottom; });
+    })()`);
+    expect(under).toEqual([]);
     expect(await chrome.evaluate<number>(`pixel(${first.x}, ${first.y})[3]`)).toBe(255);
     const at = await member(18);
     const tap = async (p: { x: number; y: number }) => {
@@ -617,7 +668,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       expect(await chrome.evaluate<number[]>(`pixel(${at.x}, ${at.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       const far = await member(39);
       expect(await chrome.evaluate<number>(`pixel(${far.x}, ${far.y})[3]`)).toBe(255);
-      await chrome.evaluate(`{ const r = q('.vars input[type=range]'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); } frames(3)`);
+      await chrome.evaluate(`{ const r = q('.vars tycho-slider'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); } frames(3)`);
       expect(await chrome.evaluate<number[]>(`pixel(${far.x}, ${far.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
       const tapped = await member(12);
       expect(tapped.y).toBeGreaterThan((await chrome.evaluate<number>(`plot().getBoundingClientRect().top`)) + box.header);
@@ -655,7 +706,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       await mouse('mousePressed', at, 1);
       await mouse('mouseReleased', at);
     };
-    await press('.add button');
+    await press('button.add');
     const items = await chrome.evaluate<string[]>(`[...viewer.shadowRoot.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`);
     await press(`.menu [role=menuitem]:nth-child(${items.indexOf('Family') + 1})`);
     await settle();

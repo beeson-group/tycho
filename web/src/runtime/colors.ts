@@ -14,6 +14,8 @@ export interface Theme {
   sceneBackground?: string;
   sketch?: string;
   accent2?: string;
+  accent?: string;
+  interaction?: string;
 }
 
 export function themed(hex: string, theme: Theme): string {
@@ -78,6 +80,10 @@ export function hostTheme(base: Theme, name: string | null, read: (property: str
   if (sketch !== null) out.sketch = sketch;
   const accent2 = cssColorHex(read('--tycho-accent-2'));
   if (accent2 !== null) out.accent2 = accent2;
+  const accent = cssColorHex(read('--tycho-accent'));
+  if (accent !== null) out.accent = accent;
+  const interaction = cssColorHex(read('--tycho-interaction'));
+  if (interaction !== null) out.interaction = interaction;
   out.sceneForeground = base.foreground;
   out.sceneBackground = base.background;
   if (base.gutter !== undefined) {
@@ -89,25 +95,41 @@ export function hostTheme(base: Theme, name: string | null, read: (property: str
 
 export const ACCENT = { accent: '#f0a050', hover: '#ffb366', press: '#d98a3a', violet: '#c050f0', violetText: '#d98cff', error: '#ff7a7a' } as const;
 
+export const INTERACTION = { dark: '#5aa9ff', light: '#1560bd' } as const;
+
+export const TOWARD_BACKGROUND = { surface: 0.95, raised: 0.82, line: 0.8, dim: 0.287, track: 0.574 } as const;
+
+export function isDark(hex: string): boolean {
+  return hexRgb(hex).reduce((a, b) => a + b, 0) < 1.5;
+}
+
 export function controlsTokens(theme: Theme): Record<string, string> {
   const bg = mixHex(theme.background, theme.background, 0);
   const fg = mixHex(theme.foreground, theme.foreground, 0);
-  const surface = mixHex(fg, bg, 0.95);
-  const dark = hexRgb(bg).reduce((a, b) => a + b, 0) < 1.5;
+  const surface = mixHex(fg, bg, TOWARD_BACKGROUND.surface);
+  const dark = isDark(bg);
+  const accent = theme.accent ?? ACCENT.accent;
+  const interaction = theme.interaction ?? INTERACTION[dark ? 'dark' : 'light'];
   return {
+    '--tycho-ui-background': bg,
+    '--tycho-ui-foreground': fg,
+    '--tycho-ui-accent': accent,
+    '--tycho-ui-interaction': interaction,
+    '--tycho-ui-highlight': dark ? '#ffffff' : '#000000',
     '--bg': bg,
     '--fg': fg,
     '--surface': surface,
-    '--raised': mixHex(fg, bg, 0.82),
-    '--line': mixHex(fg, bg, 0.8),
-    '--dim': mixHex(fg, bg, 0.287),
-    '--track': mixHex(fg, bg, 0.574),
+    '--raised': mixHex(fg, bg, TOWARD_BACKGROUND.raised),
+    '--line': mixHex(fg, bg, TOWARD_BACKGROUND.line),
+    '--dim': mixHex(fg, bg, TOWARD_BACKGROUND.dim),
+    '--track': mixHex(fg, bg, TOWARD_BACKGROUND.track),
     '--gutter': theme.gutter ?? mixHex(fg, bg, 0.9),
     '--header': `${surface}cc`,
-    '--accent': ACCENT.accent,
+    '--interaction': interaction,
+    '--accent': accent,
     '--accent-hover': ACCENT.hover,
     '--accent-press': ACCENT.press,
-    '--accent-tint': mixHex(ACCENT.accent, surface, 0.84),
+    '--accent-tint': mixHex(accent, surface, 0.84),
     '--accent-2': theme.accent2 ?? ACCENT.violet,
     '--accent-2-text': theme.accent2 ?? ACCENT.violetText,
     '--accent-2-tint': `${theme.accent2 ?? ACCENT.violet}29`,

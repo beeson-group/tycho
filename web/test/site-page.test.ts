@@ -333,7 +333,7 @@ window.lines = (element) => {
   }
   return tops.length;
 };
-window.shown = () => { const tip = document.getElementById('site-tip'); return tip && !tip.hidden ? tip.textContent : null; };
+window.shown = () => { const tip = document.getElementById('tycho-tip'); return tip && !tip.hidden ? tip.textContent : null; };
 window.center = (selector) => { const r = document.querySelector(selector).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 `;
 const REPORTER = `${HELPERS}
@@ -798,6 +798,81 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       expect(at.around).toEqual([0, 0, 0, 0]);
       expect(at.scroll).toEqual([0, 0]);
       expect(at.fetched.sort()).toEqual(['arrays.js', 'home.tyd', 'page.css', 'scene.tys', 'views.json']);
+      const played = await run<{ before: string; after: string; dates: string[] }>(`
+        const root = solar.shadowRoot;
+        const parts = () => JSON.stringify([...root.querySelectorAll('.readout, .readout .line, .pheader, .pheader .tools > *, header, footer')].map((e) => {
+          const r = e.getBoundingClientRect();
+          return [r.left, r.top, r.width, r.height].map(Math.round);
+        }));
+        const date = () => root.querySelector('.readout').textContent;
+        solar.pause();
+        const before = parts();
+        const dates = [date()];
+        solar.play();
+        await new Promise((r) => setTimeout(r, 1500));
+        solar.pause();
+        dates.push(date());
+        return { before, after: parts(), dates };`);
+      expect(played.dates[1], 'the date changes while the clock plays').not.toBe(played.dates[0]);
+      expect(played.after, 'the date and the other parts stay in place while the date changes').toBe(played.before);
+      expect(await run<string[]>('return window.__errors;')).toEqual([]);
+    }, 60_000);
+  }
+
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`shows Reset views, the zoom tool, and Play on the solar system page on ${name}, a legend entry per toggle of a body, and keeps the camera and the other parts in place when they are used`, async () => {
+      await emulate(width, height, phone);
+      await open('public/solar-system/');
+      await solarSystemReady();
+      const parts = `
+        const root = solar.shadowRoot;
+        const strip = solar.toolStrip;
+        const legend = root.querySelector('tycho-legend');
+        const rows = [...legend.shadowRoot.querySelectorAll('button')];
+        const all = [...strip.shadowRoot.querySelectorAll('button:not([hidden])'), ...rows, ...root.querySelectorAll('.readout, .pheader, .pheader .tools > *, header, footer')];
+        const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); };
+        const stripBox = strip.getBoundingClientRect();
+        const legendBox = legend.getBoundingClientRect();
+        return {
+          tools: [...strip.shadowRoot.querySelectorAll('button:not([hidden])')].map((b) => b.dataset.tool),
+          labels: rows.slice(1).map((b) => b.textContent),
+          frame: root.querySelector('.pheader .handle').textContent,
+          apart: stripBox.bottom <= legendBox.top || stripBox.right <= legendBox.left,
+          places: all.map(box),
+          camera: JSON.stringify(solar.state.panels),
+        };`;
+      type Parts = { tools: string[]; labels: string[]; frame: string; apart: boolean; places: string[]; camera: string };
+      await run('solar.pause();');
+      const others = `const root = solar.shadowRoot;
+        const all = [...solar.toolStrip.shadowRoot.querySelectorAll('button:not([hidden])'), ...root.querySelectorAll('.readout, .pheader, .pheader .tools > *, header, footer')];
+        return all.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });`;
+      const closed = await run<string[]>(others);
+      expect(await run<boolean>(`return solar.shadowRoot.querySelector('tycho-legend').collapsed;`), 'the legend starts collapsed on a phone only').toBe(phone);
+      if (phone) {
+        await run(
+          `solar.shadowRoot.querySelector('tycho-legend').shadowRoot.querySelector('button').click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));`,
+        );
+        expect(await run<boolean>(`return solar.shadowRoot.querySelector('tycho-legend').collapsed;`)).toBe(false);
+        expect(await run<string[]>(others), 'opening the legend moves no other part').toEqual(closed);
+      }
+      const before = await run<Parts>(parts);
+      expect(before.tools).toEqual(['reset', 'zoom', 'play']);
+      expect(before.labels).toEqual(['Sun', 'Uranus', 'Neptune']);
+      expect(before.frame).toContain('inertial, Sun');
+      expect(before.apart, 'the tool strip and the legend do not overlap').toBe(true);
+      const press = (expression: string) => run(`${expression}.click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));`);
+      const row = `solar.shadowRoot.querySelector('tycho-legend').shadowRoot.querySelectorAll('button')[1]`;
+      await press(row);
+      expect(await run<boolean>(`return solar.state.inputs['show-sun'];`)).toBe(false);
+      const hidden = await run<Parts>(parts);
+      expect(hidden.places).toEqual(before.places);
+      expect(hidden.camera, 'hiding an entry does not move the camera').toBe(before.camera);
+      await press(row);
+      expect(await run<boolean>(`return solar.state.inputs['show-sun'];`)).toBe(true);
+      for (const tool of ['zoom', 'zoom', 'play', 'play', 'reset']) {
+        await press(`solar.toolStrip.shadowRoot.querySelector('[data-tool="${tool}"]')`);
+        expect((await run<Parts>(parts)).places, tool).toEqual(before.places);
+      }
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 60_000);
   }
@@ -892,7 +967,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     await open('public/solar-system/');
     await solarSystemReady();
     const added = await run<{ panels: string[]; shown: string }>(`
-      solar.shadowRoot.querySelector('.add button').click();
+      solar.shadowRoot.querySelector('button.add').click();
       await new Promise((r) => requestAnimationFrame(r));
       [...solar.shadowRoot.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === 'Uranus').click();
       const t0 = Date.now();
@@ -1036,12 +1111,12 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   }
 
   for (const { name, width, height, phone } of VIEWS) {
-    it(`draws every map of the maps page on ${name} at its own size, without moving a part while the maps arrive, and without two labels on each other`, async () => {
+    it(`draws every map of the maps page on ${name} at its own size, without moving a part while the maps arrive, without two labels on each other, and with each fact on one line inside its card`, async () => {
       await emulate(width, height, phone);
       slow.set('mars.webp', 1500);
       await open('public/maps/');
-      const seen = await run<{ moved: string[]; drawn: string[]; over: string[]; wide: boolean; count: number }>(`
-        const parts = '.site-mark, .site-menu, h1, .count, .map, .map h2, .kind, .picture, .facts, .foot';
+      const seen = await run<{ moved: string[]; drawn: string[]; over: string[]; wide: boolean; count: number; facts: string[]; outside: string[] }>(`
+        const parts = '.site-mark, .site-menu, h1, .count, .count tycho-info, .map, .map h2, .kind, .map tycho-info, .picture, .facts, .source, .foot';
         const before = places(parts);
         for (const picture of document.querySelectorAll('.picture')) {
           picture.scrollIntoView({ block: 'center' });
@@ -1057,16 +1132,26 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         const moved = places(parts).filter((place, k) => place !== before[k]);
         const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
         const over = [...document.querySelectorAll('.map')].flatMap((card) => {
-          const labels = [...card.querySelectorAll('h2, .kind, .site-info, dt, dd')];
+          const labels = [...card.querySelectorAll('h2, .kind, tycho-info, dt, dd'), ...card.querySelector('.facts').shadowRoot.querySelectorAll('dt, dd')];
           return labels.flatMap((a, k) => labels.slice(k + 1).filter((b) => !a.contains(b) && hit(a.getBoundingClientRect(), b.getBoundingClientRect())).map((b) => card.id + ': ' + a.textContent + ' over ' + b.textContent));
         });
-        return { moved, drawn, over, wide: document.documentElement.scrollWidth > innerWidth, count: images.length };`);
+        const facts = [...document.querySelectorAll('.map .facts')].map((f) => [...f.shadowRoot.querySelectorAll('dd b')].map((b) => b.textContent).join(' | '));
+        const outside = [...document.querySelectorAll('.map')].flatMap((card) => {
+          const box = card.getBoundingClientRect();
+          return [...card.querySelector('.facts').shadowRoot.querySelectorAll('dt, dd b')]
+            .filter((e) => e.getClientRects().length !== 1 || e.getBoundingClientRect().right > box.right + 0.5)
+            .map((e) => card.id + ': ' + e.textContent);
+        });
+        return { moved, drawn, over, wide: document.documentElement.scrollWidth > innerWidth, count: images.length, facts, outside };`);
       slow.delete('mars.webp');
       expect(seen.count).toBe(25);
       expect(seen.drawn).toEqual([]);
       expect(seen.moved).toEqual([]);
       expect(seen.over).toEqual([]);
       expect(seen.wide).toBe(false);
+      expect(seen.facts).toHaveLength(25);
+      expect(seen.facts[0]).toMatch(/^[\d,]+ × [\d,]+ \| [\d.,]+ \| .+$/);
+      expect(seen.outside, 'each fact is on one line inside its card').toEqual([]);
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 60_000);
   }
@@ -1147,7 +1232,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       await chrome.evaluate(`document.querySelector('.install').scrollIntoView({ block: 'center' })`);
       await tap(await chrome.evaluate(`center('.install .site-info')`));
       return chrome.evaluate<number[]>(
-        `(() => { const b = document.getElementById('site-tip').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`,
+        `(() => { const b = document.getElementById('tycho-tip').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`,
       );
     };
     await emulate(390, 844, true);
@@ -1164,7 +1249,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   }, 60_000);
 
   it('moves an open tooltip with its icon when a phone is turned, to the place where the tooltip is opened after the turn', async () => {
-    const box = `(() => { const b = document.getElementById('site-tip').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`;
+    const box = `(() => { const b = document.getElementById('tycho-tip').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); })()`;
     await emulate(390, 844, true);
     await open('public/');
     await chrome.evaluate(`document.querySelector('.tile h2').scrollIntoView({ block: 'center' })`);
@@ -1257,6 +1342,13 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }, 60_000);
   }
 
+  it('forwards the role of the Object to the transfer optimizer, after DyLAN access is verified', async () => {
+    await emulate(1440, 900, false);
+    const { report, forwarded } = await verify('public/access/?for=optimizer&role=arrival#tyo=sent');
+    expect(report.said).toBe(`${SAID.verified} Transfer optimizer is being opened…`);
+    expect(forwarded).toEqual([`${tailnet}optimizer/?role=arrival#tyo=sent`]);
+  }, 60_000);
+
   for (const query of ['', '?for=catalog', '?for=https://example.com/', '?for=..%2F..%2Fexample', '?for=__proto__']) {
     it(`forwards a member to the root of the DyLAN-licensed build, without naming a tool, from access/${query}`, async () => {
       await emulate(1440, 900, false);
@@ -1305,7 +1397,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }, 60_000);
   }
 
-  it('offers the DyLAN-licensed tools of the header in the Send menu of the catalog tool, at the access page in the public build and at the tools in the licensed build', async () => {
+  it('offers the DyLAN-licensed tools of the header under Send to of the Object menu of the catalog tool, at the access page in the public build and at the tools in the licensed build', async () => {
     await emulate(1440, 900, false);
     const seen: Record<string, unknown> = {};
     for (const build of ['public', 'licensed']) {
@@ -1317,19 +1409,20 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         family.dispatchEvent(new Event('change', { bubbles: true }));
         await catalogPage.idle();
         const { catalog, slot } = catalogPage;
-        const items = [...document.querySelectorAll('#send-menu a')];
-        const decoded = await tycho.decodeLink(items[0].href);
+        await catalogPage.sent;
+        const { sends, menu } = catalogPage.ui;
+        const decoded = await tycho.decodeLink(sends[0].link);
         return {
-          items: items.map((a) => [a.textContent, a.href.slice(0, a.href.indexOf('#tyo=') + 5), a.querySelector('.i-lock') !== null]),
+          items: sends.map((s) => [s.label, s.link.slice(0, s.link.indexOf('#tyo=') + 5), menu.targets.find((t) => t.id === s.id).disabled]),
           same: JSON.stringify(decoded) === JSON.stringify([catalog.object(slot.record.key, slot.member)]),
         };`);
     }
     expect(seen.public).toEqual({
       items: [
-        ['Astrodynamics propagator', `${origin}/public/access/?for=propagator#tyo=`, true],
-        ['Differential corrector', `${origin}/public/access/?for=corrector#tyo=`, true],
-        ['Transfer optimizer, departure', `${origin}/public/access/?for=optimizer&role=departure#tyo=`, true],
-        ['Transfer optimizer, arrival', `${origin}/public/access/?for=optimizer&role=arrival#tyo=`, true],
+        ['Astrodynamics propagator', `${origin}/public/access/?for=propagator#tyo=`, false],
+        ['Differential corrector', `${origin}/public/access/?for=corrector#tyo=`, false],
+        ['Transfer optimizer, departure', `${origin}/public/access/?for=optimizer&role=departure#tyo=`, false],
+        ['Transfer optimizer, arrival', `${origin}/public/access/?for=optimizer&role=arrival#tyo=`, false],
       ],
       same: true,
     });

@@ -2278,7 +2278,7 @@ def _camera_keyframes(value: Any, aspect: str) -> list[dict[str, Any]]:
 def _entry(value: Any) -> dict[str, Any]:
     if not isinstance(value, Mapping) or "label" not in value:
         raise SceneError(f"timeline: a legend entry is a dict with a label, not {value!r}")
-    if extra := set(value) - {"label", "line", "marker", "colors"}:
+    if extra := set(value) - {"label", "line", "marker", "colors", "toggle"}:
         raise SceneError(f"timeline: a legend entry has unknown keys {sorted(extra)}")
     out: dict[str, Any] = {"label": _static_text(value["label"], "timeline: the label of a legend entry")}
     if "line" in value:
@@ -2304,16 +2304,26 @@ def _entry(value: Any) -> dict[str, Any]:
         if isinstance(colors, (str, bytes, Mapping)) or not isinstance(colors, Sequence) or len(colors) == 0:
             raise SceneError(f"timeline: the colors of a legend entry are a nonempty list of colors, not {colors!r}")
         out["colors"] = [_color(c, "a color of a legend entry") for c in colors]
+    if "toggle" in value:
+        toggle = value["toggle"]
+        out["toggle"] = _input_ref(toggle, "legend: the toggle of a legend entry", "toggle")["input"]
     return out
 
 
 def entry(
-    label: Any, *, line: Mapping[str, Any] | None = None, marker: Mapping[str, Any] | None = None, colors: Sequence[str] | None = None
+    label: Any,
+    *,
+    line: Mapping[str, Any] | None = None,
+    marker: Mapping[str, Any] | None = None,
+    colors: Sequence[str] | None = None,
+    toggle: Any = None,
 ) -> dict[str, Any]:
     """A legend entry: ``label`` with a ``line`` (``{"color", "width", "dash", "opacity"}``), a :func:`marker`, or ``colors``, a list of
-    colors drawn as short lines side by side."""
+    colors drawn as short lines side by side.
+    With ``toggle``, a shared input of kind toggle, the entry is the hide/show button of the toggle, and it is shown as hidden while
+    the toggle is false."""
     spec: dict[str, Any] = {"label": label}
-    for key, value in (("line", line), ("marker", marker), ("colors", None if colors is None else list(colors))):
+    for key, value in (("line", line), ("marker", marker), ("colors", None if colors is None else list(colors)), ("toggle", toggle)):
         if value is not None:
             spec[key] = value
     return _entry(spec)
@@ -3745,6 +3755,12 @@ class Scene:
         for readout in self._readouts:
             failures += self._check_readout(readout, doc["initial"], panel_ok, combos)
         for overlay in self._overlays:
+            for e in overlay.get("entries", []) if overlay["kind"] == "legend" else []:
+                spec = self._inputs.get(e.get("toggle")) if "toggle" in e else {"kind": "toggle"}
+                if spec is None or spec["kind"] != "toggle":
+                    failures.append(f"legend: an entry of a legend names {e['toggle']!r} as its toggle, which is not a declared toggle")
+                elif spec.get("scope") == "per_panel":
+                    failures.append(f"legend: an entry of a legend names toggle {e['toggle']!r}, whose scope is per_panel, not shared")
             if overlay["kind"] == "text" and isinstance(overlay["text"], list):
                 failures += self._check_readout({"place": "caption", "parts": overlay["text"]}, doc["initial"], panel_ok, combos)
         clock = doc["clock"]

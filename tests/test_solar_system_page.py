@@ -595,6 +595,29 @@ def test_every_planet_view_draws_one_grid_under_its_other_layers_and_no_dashed_r
     assert [layer["text"] for layer in layers if layer["kind"] == "label" and "Orbit plane" in layer["text"]] == []
 
 
+def test_the_legend_lists_the_sun_and_the_planets_each_as_the_hide_show_button_of_its_toggle_at_the_bottom_right():
+    scene = ty.Scene()
+    shown = {name: scene.toggle(f"show-{name}", default=True) for name in ("sun", "earth")}
+    build.legend(scene, [("Sun", build.SUN_COLOR, shown["sun"]), ("Earth", "#56b4e9", shown["earth"])])
+    (legend,) = scene._overlays
+    assert [(e["label"], e["marker"]["color"], e["toggle"]) for e in legend["entries"]] == [
+        ("Sun", build.SUN_COLOR, "show-sun"),
+        ("Earth", "#56b4e9", "show-earth"),
+    ]
+    assert (legend["at"], legend["align"], legend["baseline"], legend["columns"]) == ([0.99, 0.99], "end", "bottom", 1)
+
+
+@NEEDS_EPHEMERIS
+def test_the_legend_names_a_toggle_of_each_planet_and_the_sun_and_the_frame_of_each_panel_names_its_origin(solar):
+    doc = solar[0].to_document()
+    (legend,) = [o for o in doc["overlays"] if o["kind"] == "legend"]
+    assert [e["toggle"] for e in legend["entries"]] == ["show-sun", *(f"show-{p.name}" for p in build.PLANETS)]
+    labels = {pid: doc["frames"][panel["frame"]]["label"] for pid, panel in doc["panels"].items()}
+    assert labels["full"] == "inertial, Sun"
+    assert all(labels[p.name] == f"inertial, {p.label}" for p in build.PLANETS)
+    assert all(labels[m.name] == f"inertial, {m.label}" for m in build.MOONS)
+
+
 @NEEDS_EPHEMERIS
 @pytest.mark.parametrize("planet", build.PLANETS, ids=[p.name for p in build.PLANETS])
 def test_a_planet_view_draws_the_trail_of_the_planet_about_the_sun_read_from_the_planet_below_its_globe_and_moons(solar, planet):

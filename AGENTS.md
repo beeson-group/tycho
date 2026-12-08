@@ -14,7 +14,8 @@ Hard invariants are never traded away for other goals. When a change would break
 4. Pages are single files that work offline. The data and the runtime are embedded, and nothing is fetched while a Page is viewed. A tool of the site is not a Page: the runtime and the catalog are fetched from the site.
 5. Dependencies are not added to the runtime beyond three.js and mp4-muxer.
 6. Every feature is supported in all browsers. Pages can be viewed and presented, and every control can be used, in current Chrome, Firefox, and Safari, on desktops and phones. Extras such as the video export may be missing in one browser. The user is then told so in a message.
-7. Parts of the viewer and of a page stay in place. When a control is used, when the clock is played or paused, or when the data or the units are changed, the other parts are not moved. Parts may be moved only when something is shown or hidden on purpose, e.g. when a menu or a section that is closed at first is opened. Each control whose text, width, or presence can change is covered by a test in which the places of the other parts are compared before and after the change.
+7. Parts of the viewer and of a page stay in place. When a control is used, when the clock is played or paused, or when the data or the units are changed, the other parts are not moved. Parts may be moved only when something is shown or hidden on purpose, e.g. when a menu or a section that is closed at first is opened. Every number is shown with a fixed count of digits, padded with zeros, e.g. 0.5000 in place of 0.5. Numbers are set in tabular figures with a place kept for the sign, so that only their digits change. The text of a readout or a label is not wrapped onto another line when a value changes. Each control or readout whose text, width, or presence can change is covered by a test in which the places of the other parts are compared before and after the change.
+8. There is one source of truth for every part and every value. A part that is shown on more than one page, such as a slider, a legend, a table, or a readout, is implemented once, in the runtime. This implementation is used on every page, with one design and one placement. Each value is stored once, and this one copy is read for every part on which the value is shown.
 
 ## Where things are
 
@@ -27,7 +28,7 @@ Hard invariants are never traded away for other goals. When a change would break
 ## Features and their tests
 
 - The viewer is the custom element `<tycho-viewer>`, defined in `web/src/runtime/element.ts`. Try a change live with `npm --prefix web run build:dev` and `web/dev/index.html`.
-- The places of the parts of the viewer before and after each control is used (hard invariant 7) are compared in `web/test/layout-shift-page.test.ts`, also at the sizes of phones.
+- The places of the parts of the viewer before and after each control or readout changes (hard invariant 7) are compared in `web/test/layout-shift-page.test.ts`, also at the sizes of phones.
 - The layout on phones is tested in `web/test/phone-landscape-page.test.ts` and `web/test/picker-phone.test.ts`.
 - The themes and the palettes of the controls are tested in `web/test/chrome.test.ts`, and the camera controls in `web/test/controls.test.ts`.
 - The answers of the evaluator are compared with the conformance corpus in `web/test/conformance.test.ts`.

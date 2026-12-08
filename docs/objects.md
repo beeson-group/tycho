@@ -1,6 +1,6 @@
 # Objects
 
-An object is one astrodynamics result, e.g. a system, a periodic orbit, or a family of periodic orbits.
+An object is one astrodynamics result, e.g. a system, a periodic orbit, a family of periodic orbits, a trajectory, or a transfer.
 It is made of a kind and a recipe, i.e. what is needed to compute it again.
 Its identifier is computed from the kind and the recipe alone, hence two people who compute the same orbit get the same identifier.
 Objects are exchanged between scripts and pages as `.tyo` files and as links, and their arrays are kept in a [data container](format.md#the-data-container), `.tyd`.
@@ -44,30 +44,161 @@ The unit of length is given in km, and the unit of time in s.
 
 ## Frozen recipes
 
-The recipes of the kinds `system`, `periodic-orbit`, and `family` are frozen for the model `cr3bp/1`.
+The recipes of the kinds `system`, `periodic-orbit`, `family`, `trajectory`, and `transfer` are frozen for the models below.
 An object of any other kind is refused until the recipe of its kind is frozen.
-Every recipe holds the model and the mass ratio inline.
+Every recipe holds its model and the parameters of its model inline.
 
 | Kind | Recipe |
 |---|---|
 | `system` | `model`, `mass_ratio`, and optionally `primary` and `secondary` |
-| `periodic-orbit` | `model`, `mass_ratio`, `state`, `period` |
-| `family` | `model`, `mass_ratio`, `state`, `period`, with the state and the period of every member in two array references |
+| `periodic-orbit` | `model`, the parameters of the model, `state`, `period`, and `epoch` in a forced model |
+| `family` | `model`, the parameters of the model, `state`, `period`, and `epoch` in a forced model, with the values of every member in array references |
+| `trajectory` | `model`, the parameters of the model, `state`, `duration`, and `epoch` in a forced model |
+| `transfer` | `model`, the parameters of the model, `departure`, `arrival`, `burns`, `time_of_flight` |
+
+### Models
+
+A model is named by its equations and a version, e.g. `cr3bp/1`.
+A reader refuses a model it does not know, hence a model of other equations or of other parameters is given a new name or a new version.
+The models below are frozen, with their parameters.
+
+| Model | Equations | Parameters | Forced |
+|---|---|---|---|
+| `cr3bp/1` | The circular restricted three-body problem (CR3BP) | `mass_ratio` | No |
+| `cr3bp/2` | The CR3BP with the secondary parameter σ | `mass_ratio`, `secondary_parameter` | No |
+| `s2bp/1` | The two-body problem about the primary (S2BP) | `mass_ratio` | No |
+| `er3bp/1` | The elliptic restricted three-body problem (ER3BP) | `mass_ratio`, `eccentricity` | Yes |
+| `bcr4bp/1` | The bicircular restricted four-body problem (BCR4BP) | `mass_ratio`, `sun_parameter`, `sun_mass`, `sun_distance`, `initial_sun_angle` | Yes |
+| `hr4bp/1` | The Hill restricted four-body problem (HR4BP) | `mass_ratio`, `hill_parameter` | Yes |
 
 The model `cr3bp/1` is the circular restricted three-body problem in the rotating frame, with its origin at the barycenter.
 The primary and the secondary are placed on the x axis at `-mass_ratio` and `1 - mass_ratio`, respectively.
 The z axis points along the orbital angular momentum of the primary and the secondary.
 A state is `[x, y, z, vx, vy, vz]` in normalized units of length and velocity, and a period is given in normalized units of time.
 The mass ratio is a number in (0, 0.5].
+Every other model takes the mass ratio, the frame, and the units of `cr3bp/1` unless its entry below says otherwise.
 
+- `cr3bp/2`. The gravity of the secondary is scaled by the secondary parameter σ, a number in [0, 1].
+  At σ = 1, the model is `cr3bp/1`, and at σ = 0, it is the two-body problem about the primary, with the gravitational parameter 1 - `mass_ratio`.
+  An object of `cr3bp/1` keeps its model and its identifier, and an object at σ = 1 may be written in either model, with two identifiers.
+- `s2bp/1`. The two-body problem about the primary, with the gravitational parameter 1 - `mass_ratio` in normalized units.
+  Its frame is inertial, with its origin at the primary and its axes along those of the rotating frame at time 0.
+- `er3bp/1`. The eccentricity of the orbit of the secondary about the primary is a number in [0, 1).
+  The independent variable is the true anomaly of the secondary, in rad.
+  The frame rotates and pulsates with the primary and the secondary, and a length is given in units of their distance.
+- `bcr4bp/1`. The Sun moves on a circle about the barycenter of the primary and the secondary, in the plane of their orbit.
+  Both terms of the Sun are multiplied by the Sun parameter ε, `sun_parameter`, a number in [0, 1], hence the model is `cr3bp/1` at ε = 0.
+  The mass of the Sun, `sun_mass`, is a positive number in units of the mass of the primary and the secondary together.
+  The distance of the Sun from their barycenter, `sun_distance`, is a positive number in normalized units of length.
+  The angle of the Sun from the x axis at time 0, `initial_sun_angle`, is given in rad.
+- `hr4bp/1`. The primary and the secondary move on Hill's variation orbit about their barycenter under the Sun.
+  The Hill parameter, `hill_parameter`, is a number of at least 0, and the model is `cr3bp/1` at 0.
+
+The equations of a forced model depend on the independent variable, i.e. on the time or on the true anomaly.
+In a forced model, the epoch is the value of the independent variable at which a state is given.
+In a model that is not forced, a state is given at time 0, and a recipe does not hold an epoch.
+
+### Systems
+
+A system is given with the model `cr3bp/1` alone.
 The `primary` and the `secondary` of a system are the NAIF ID codes of its bodies, i.e. the integers by which bodies are identified in SPICE, e.g. 399 for the Earth and 301 for the Moon.
 Hence two systems of the same mass ratio but of other bodies have two identifiers.
 Both keys are given, or neither is.
 A system without them is given by its mass ratio alone, e.g. `496d4szddkmqk17aabv0krv3k9yb7wms` is the identifier of the system of the Earth–Moon mass ratio without its bodies.
 
+### Periodic orbits and families
+
 The state of a periodic orbit is a list of 6 numbers, and its period is a positive number.
+Its epoch, in a forced model, is a number.
 The state of a family is a reference to an array of `float64` of shape `[n, 6]`, with one row per member.
-Its period is a reference to an array of `float64` of shape `[n]`.
+Its period, and its epoch in a forced model, are references to arrays of `float64` of shape `[n]`.
+
+### Trajectories
+
+A trajectory is the path from an initial state over a duration, as a propagator computes it again.
+Its `state` is the initial state, a list of 6 numbers, and its `duration` is a nonzero number in units of the independent variable, negative for a propagation backward in time.
+Its `epoch`, in a forced model, is the value of the independent variable at the initial state.
+The integrator and its tolerance are not part of the recipe, and they may be given in the block `source`.
+The states along the trajectory may be given in `samples`, e.g. as `time` of shape `[n]` and `state` of shape `[n, 6]`.
+
+```json
+{
+  "kind": "trajectory",
+  "recipe": {
+    "model": "cr3bp/1",
+    "mass_ratio": 0.01215058560962404,
+    "state": [0.84, 0, 0, -0.08, 0.2, 0],
+    "duration": 25
+  },
+  "source": { "name": "TyCHO propagator", "integrator": "RK54", "tolerance": 1e-12 }
+}
+```
+
+Its identifier is `g9y7hp1sjf37yh7m396f4t1j5mkkwr4x`.
+
+### Transfers
+
+A transfer is the path from a departure orbit to an arrival orbit with impulsive burns.
+Its `departure` and its `arrival` are its boundary conditions, held by value as `{"kind": ..., "recipe": ...}`, with no other key.
+Each is a periodic orbit of the model of the transfer, with the same values of its parameters.
+Hence a transfer is never without its boundary conditions, and its identifier changes when one of them changes.
+The clock of a transfer is the one at which the departure orbit is at its state, i.e. at its epoch in a forced model and at time 0 otherwise.
+
+Its `burns` are a nonempty list of `{"time": number, "dv": [dvx, dvy, dvz]}`, in the order of their times, each later than the one before.
+The time of a burn is a value of the independent variable on the clock of the transfer.
+Its `dv` is the change of velocity, in normalized units of velocity, in the frame of the model.
+The `time_of_flight` is a positive number, from the first burn to the arrival on the arrival orbit, and the burns span at most the time of flight.
+The arcs between the burns are computed again from the departure orbit and the burns, hence the recipe does not hold them.
+Their states may be given in `samples`, as for a trajectory, and the total Δv in `parameters`.
+
+The transfer below is the Hohmann transfer of the two-body problem about the Earth from a circular orbit of radius 0.5 to a circular orbit of radius 0.8, in the units of the Earth–Moon system.
+
+```json
+{
+  "kind": "transfer",
+  "recipe": {
+    "model": "s2bp/1",
+    "mass_ratio": 0.01215058560962404,
+    "departure": {
+      "kind": "periodic-orbit",
+      "recipe": {
+        "model": "s2bp/1",
+        "mass_ratio": 0.01215058560962404,
+        "state": [0.5, 0.0, 0.0, 0.0, 1.405595542387906, 0.0],
+        "period": 2.2350616225295337
+      }
+    },
+    "arrival": {
+      "kind": "periodic-orbit",
+      "recipe": {
+        "model": "s2bp/1",
+        "mass_ratio": 0.01215058560962404,
+        "state": [0.8, 0.0, 0.0, 0.0, 1.111220845731383, 0.0],
+        "period": 4.523446680335895
+      }
+    },
+    "burns": [
+      {
+        "time": 0.0,
+        "dv": [0.0, 0.15377270396385168, 0.0]
+      },
+      {
+        "time": 1.6564355181337471,
+        "dv": [0.0, -0.13661569176153432, 0.0]
+      }
+    ],
+    "time_of_flight": 1.6564355181337471
+  },
+  "parameters": {
+    "total_dv": 0.290388395725386
+  },
+  "source": {
+    "name": "Hohmann"
+  }
+}
+```
+
+Its identifier is `fygmb1dh8xsr67z3m4jejdmm0g58cv70`.
 
 ## Array references
 
@@ -123,8 +254,9 @@ Each is read as a binary64, rounded to nearest with ties to even.
   A system is also refused when `primary_naif` or `secondary_naif` of its block `system` differs from `primary` or `secondary` of its recipe, or is given while its recipe lacks them.
   It is also refused when its arrays and objects would nest deeper than the limit of rule `object-json` in a file, or when a key or a string of it holds a lone surrogate, i.e. a code point from U+D800 to U+DFFF, which UTF-8 does not encode.
   In pytycho, an integer that is beyond the range of binary64 is refused there as the runtime refuses an infinity.
-- `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `periodic-orbit`, and `family`.
-- `object-recipe`. An object is refused when its recipe does not have the keys of its kind, when its model is not `cr3bp/1`, or when a value of the recipe is not as [the frozen recipes](#frozen-recipes) give it.
+- `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `periodic-orbit`, `family`, `trajectory`, and `transfer`.
+- `object-recipe`. An object is refused when its model is not one of [the frozen models](#models), when its recipe does not have the keys of its kind and of its model, or when a value of the recipe is not as [the frozen recipes](#frozen-recipes) give it.
+  A transfer is also refused when its departure or its arrival is not a periodic orbit of its model with the same values of the parameters, or when its burns are not in the order of their times.
 - `object-array`. An array of a floating dtype is refused as the array of a reference when it holds NaN or an infinity.
   An array reference is refused when it does not have the keys `sha256`, `dtype`, and `shape`, when its SHA-256 is not 64 lowercase hexadecimal digits, when its dtype is not one of rule `array-dtype`, or when its shape is not a nonempty list of counts.
   An array is refused when its data container lacks it, or when its dtype, its shape, or its SHA-256 differ from its reference.

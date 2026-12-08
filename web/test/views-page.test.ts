@@ -326,7 +326,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
       before.push(status());
       w.remove();
       const lines = () => [...v.shadowRoot.querySelectorAll('.perror')].map((e) => e.textContent);
-      v.shadowRoot.querySelector('.add button').click();
+      v.shadowRoot.querySelector('button.add').click();
       ${frames}
       v.shadowRoot.querySelector('[role="menuitem"]').click();
       ${frames}
@@ -348,7 +348,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     const said = await chrome.evaluate<{ panels: number; first: string; others: string[] }>(`(async () => {
       const root = v.shadowRoot;
       if (root.querySelectorAll('.panel').length < 2) {
-        root.querySelector('.add button').click();
+        root.querySelector('button.add').click();
         ${frames}
         root.querySelector('[role="menuitem"]').click();
         ${frames}
@@ -371,7 +371,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     const said = await chrome.evaluate<{ header: number; clear: boolean; lines: number }>(`(async () => {
       const root = v.shadowRoot;
       for (let i = 0; i < 2; i++) {
-        root.querySelector('.add button').click();
+        root.querySelector('button.add').click();
         ${frames}
         root.querySelector('[role="menuitem"]').click();
         ${frames}

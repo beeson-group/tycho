@@ -58,7 +58,8 @@ function measure() {
   const client = (q) => q === null ? null : [x0 + q[0], y0 + q[1]];
   const host = v.shadowRoot.querySelector('.panel');
   const box = host.getBoundingClientRect();
-  const band = { left: box.left, right: box.right, top: host.querySelector('.pheader').getBoundingClientRect().bottom, bottom: host.querySelector('.preadout').getBoundingClientRect().top };
+  const strip = host.querySelector('tycho-tool-strip');
+  const band = { left: strip === null || strip.offsetWidth === 0 ? box.left : strip.getBoundingClientRect().right, right: box.right, top: host.querySelector('.pheader').getBoundingClientRect().bottom, bottom: host.querySelector('.preadout').getBoundingClientRect().top };
   const cam = p.camera;
   cam.updateMatrixWorld();
   const k = p.scene.scale;
@@ -154,6 +155,26 @@ describe.skipIf(chromePath === null)('the mark of the light at the edge of a 3d 
     expect(Math.hypot(u[0] - m.toward![0], u[1] - m.toward![1]), message).toBeLessThan(0.01);
   }, 30000);
 
+  it('keeps clear of the tool strip at the size of a phone', async () => {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await chrome.evaluate(`document.head.insertAdjacentHTML('beforeend', '<style id="phone">tycho-viewer { width: 390px; height: 844px; }</style>')`);
+    try {
+      const m = await at(outside);
+      const strip = await chrome.evaluate<{ left: number; right: number; top: number; bottom: number }>(
+        `(() => { const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('tycho-tool-strip').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`,
+      );
+      const message = JSON.stringify({ m, strip });
+      expect(m.mark, message).not.toBe(null);
+      const [x] = m.mark!;
+      expect(strip.right - strip.left, message).toBeGreaterThan(24);
+      expect(x - 7, message).toBeGreaterThanOrEqual(strip.right);
+      expect(x - 7 - strip.right, message).toBeLessThan(6);
+    } finally {
+      await chrome.evaluate(`document.getElementById('phone').remove()`);
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+    }
+  }, 30000);
+
   it('is drawn in the color of the light, and no line is drawn from the body to it', async () => {
     const m = await at(outside);
     const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string };
@@ -213,7 +234,8 @@ describe.skipIf(chromePath === null)('the mark of the light at the edge of a 3d 
       }).catch((e) => { if (e.name !== 'AbortError') throw e; });
       const g = frame.getContext('2d');
       const d = g.getImageData(0, 0, frame.width, frame.height).data;
-      const at = ${JSON.stringify(m.mark)};
+      const strip = ${m.band.left} - v.shadowRoot.querySelector('.panel').getBoundingClientRect().left;
+      const at = [${m.mark![0]} - strip, ${m.mark![1]}];
       return { mark: warmAround(d, frame.width, at[0], at[1], 9) };
     })()`);
     expect(r.mark, JSON.stringify({ m, r })).toBeGreaterThan(15);

@@ -1,4 +1,4 @@
-import { ACCENT, mixHex, type Theme } from './colors.js';
+import { INTERACTION, isDark, mixHex, type Theme } from './colors.js';
 import { rgba } from './paint.js';
 import type { PanelAreaRenderer, PanelPlane } from './renderer.js';
 import { hitSelectionBox, rotateSelection, scaleSelection, selectionBox, selectionCorners, turnOfSelection, type SelectionBox } from './selection.js';
@@ -540,6 +540,10 @@ export class Board {
       this.apply(pid, b);
     });
     this.host.invalidate();
+  }
+
+  count(pid: string): number {
+    return this.boards.get(pid)?.sketches.length ?? 0;
   }
 
   pencil(pid: string): boolean {
@@ -1131,7 +1135,7 @@ export class Board {
   paint(g: CanvasRenderingContext2D, theme: Theme): void {
     if (this.host.inert()) return;
     const muted = mixHex(theme.foreground, theme.background, 0.45);
-    const color = theme.sketch ?? ACCENT.accent;
+    const color = theme.sketch ?? theme.interaction ?? (isDark(theme.background) ? INTERACTION.dark : INTERACTION.light);
     for (const [pid, b] of this.boards) {
       if (b.mode === 'off') continue;
       const p = this.host.renderer()?.plane(pid) ?? null;

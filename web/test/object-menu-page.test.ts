@@ -1,0 +1,378 @@
+import { readFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { Chrome, findChrome } from './chrome-driver';
+
+const chromePath = findChrome();
+if (chromePath === null && process.env.CI) throw new Error('the test of the Object menu needs Google Chrome, which CI provides at /usr/bin/google-chrome');
+
+const ORBIT = {
+  kind: 'periodic-orbit',
+  recipe: {
+    model: 'cr3bp/1',
+    mass_ratio: 0.01215058560962404,
+    state: [-0.4145618480314011, 0, 0.9075312043329507, 0, 1.4076145460136695, 0],
+    period: 3.123314392276159,
+  },
+};
+
+const SIZES = [
+  { name: 'a desktop', width: 1280, height: 800, mobile: false },
+  { name: 'a phone', width: 390, height: 844, mobile: true },
+];
+
+const TOOL = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body { margin: 0; font: 14px system-ui; } header { display: flex; align-items: center; gap: 8px; padding: 8px; } h1 { margin: 0; font-size: 16px; flex: 1; }
+main { padding: 8px; } p { margin: 0 0 8px; }</style></head>
+<body><header><h1 id="title">Propagator</h1><tycho-object-menu id="menu"></tycho-object-menu><button id="after" type="button">Units</button></header>
+<main><p id="text">An initial state, propagated over a duration.</p><button id="below" type="button">Propagate</button></main>
+<script src="/tycho.js"></script>
+<script>
+  window.events = [];
+  const menu = document.getElementById('menu');
+  for (const type of ['tycho-object-save', 'tycho-object-load', 'tycho-object-send', 'tycho-object-copy-image', 'tycho-object-contribute', 'tycho-object-error']) {
+    document.addEventListener(type, (event) => {
+      if (type === 'tycho-object-save') event.preventDefault();
+      window.events.push({ type, detail: event.detail });
+    });
+  }
+  menu.object = ${JSON.stringify(ORBIT)};
+  menu.offers = ['save', 'load', 'catalog', 'copy-image', 'contribute'];
+  menu.targets = [{ id: 'corrector', label: 'Corrector' }, { id: 'object-tool', label: 'Object tool' }];
+</script></body></html>`;
+
+const CATALOG = `<!doctype html><html><head><meta charset="utf-8"></head><body><p id="status">catalog</p>
+<script src="/tycho.js"></script>
+<script>
+  const request = tycho.pickRequest();
+  if (new URL(location.href).searchParams.has('close')) window.close();
+  else if (request) tycho.returnPick(${JSON.stringify(ORBIT)}, request);
+</script></body></html>`;
+
+const PLACES = `(() => ['title', 'menu', 'after', 'text', 'below'].map((id) => {
+  const r = document.getElementById(id).getBoundingClientRect();
+  return [id, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' ');
+}))()`;
+
+describe.skipIf(chromePath === null)('the Object menu of a page', () => {
+  let chrome: Chrome;
+  let server: Server;
+  let origin: string;
+
+  beforeAll(async () => {
+    const bundle = readFileSync(inject('tychoBundle'));
+    server = createServer((req, res) => {
+      const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+      if (path === '/tycho.js') res.writeHead(200, { 'content-type': 'text/javascript' }).end(bundle);
+      else if (path === '/tool/') res.writeHead(200, { 'content-type': 'text/html' }).end(TOOL);
+      else if (path === '/catalog/') res.writeHead(200, { 'content-type': 'text/html' }).end(CATALOG);
+      else res.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+    chrome = await Chrome.launch(chromePath!, ['--disable-popup-blocking']);
+  }, 60000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    await new Promise((resolve) => server?.close(resolve));
+  });
+
+  const frames = () => chrome.evaluate(`(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); })()`);
+
+  async function open(size = SIZES[0]!, path = '/tool/'): Promise<void> {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.mobile });
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: size.mobile, maxTouchPoints: 5 });
+    await chrome.send('Page.navigate', { url: origin + path });
+    await chrome.evaluate(`(async () => {
+      const t0 = Date.now();
+      while (!document.getElementById('menu')?.shadowRoot) {
+        if (Date.now() - t0 > 20000) throw new Error('the page did not load');
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      window.m = document.getElementById('menu');
+      window.q = (s) => m.shadowRoot.querySelector(s);
+      window.qa = (s) => [...m.shadowRoot.querySelectorAll(s)];
+      await document.fonts.ready;
+    })()`);
+    await frames();
+  }
+
+  const center = (expr: string) =>
+    chrome.evaluate<[number, number]>(`(() => { const r = (${expr}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+  const click = async ([x, y]: [number, number]) => {
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+    await frames();
+  };
+  const tap = async ([x, y]: [number, number]) => {
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await chrome.evaluate('new Promise((r) => setTimeout(r, 300))');
+    await frames();
+  };
+  const press = async (key: string) => {
+    const codes: Record<string, [string, number]> = {
+      Escape: ['Escape', 27],
+      ArrowDown: ['ArrowDown', 40],
+      ArrowUp: ['ArrowUp', 38],
+      End: ['End', 35],
+      Tab: ['Tab', 9],
+    };
+    const [code, windowsVirtualKeyCode] = codes[key]!;
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode });
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+    await frames();
+  };
+  const places = () => chrome.evaluate<string[]>(PLACES);
+  const item = (label: string) => `qa('.menu button').find((b) => b.textContent === ${JSON.stringify(label)})`;
+
+  it.each(SIZES)('shows only the icon of the Object tool on its button, with an accessible name and a target of at least 24 px, on $name', async (size) => {
+    await open(size);
+    const button = await chrome.evaluate<{ text: string; label: string | null; icon: boolean; w: number; h: number; popup: string | null }>(`(() => {
+      const b = q('button.open'), r = b.getBoundingClientRect();
+      return { text: b.textContent, label: b.getAttribute('aria-label'), icon: !!b.querySelector('svg.i-object'), w: r.width, h: r.height, popup: b.getAttribute('aria-haspopup') };
+    })()`);
+    expect(button).toMatchObject({ text: '', label: 'Object', icon: true, popup: 'menu' });
+    expect(Math.min(button.w, button.h)).toBeGreaterThanOrEqual(24);
+  });
+
+  it.each(SIZES)('opens and closes in place, without moving the other parts of the page, on $name', async (size) => {
+    await open(size);
+    const before = await places();
+    await (size.mobile ? tap : click)(await center(`q('button.open')`));
+    expect(await chrome.evaluate('m.isOpen')).toBe(true);
+    expect(await places()).toEqual(before);
+    const menu = await chrome.evaluate<{ left: number; right: number; bottom: number; heights: number[] }>(`(() => {
+      const r = q('.menu').getBoundingClientRect();
+      return { left: r.left, right: r.right, bottom: r.bottom, heights: qa('.menu button').map((b) => b.getBoundingClientRect().height) };
+    })()`);
+    expect(menu.left).toBeGreaterThanOrEqual(0);
+    expect(menu.right).toBeLessThanOrEqual(size.width);
+    expect(menu.bottom).toBeLessThanOrEqual(size.height);
+    expect(Math.min(...menu.heights)).toBeGreaterThanOrEqual(24);
+    await (size.mobile ? tap : click)(await center(`document.getElementById('text')`));
+    expect(await chrome.evaluate('m.isOpen')).toBe(false);
+    expect(await places()).toEqual(before);
+  });
+
+  it.each(SIZES)('keeps every entry in its place when an entry is disabled and enabled while the menu is open, on $name', async (size) => {
+    await open(size);
+    await click(await center(`q('button.open')`));
+    const entries = `qa('.menu > *').map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); })`;
+    const before = [await places(), await chrome.evaluate<string[]>(entries)];
+    await chrome.evaluate(
+      `m.disabled = ['save', 'catalog']; m.targets = [{ id: 'corrector', label: 'Corrector', disabled: true }, { id: 'object-tool', label: 'Object tool' }]`,
+    );
+    await frames();
+    expect(await chrome.evaluate(`[${item('.tyo file')}.disabled, ${item('Catalog')}.disabled, ${item('Corrector')}.disabled]`)).toEqual([true, true, true]);
+    expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
+    await chrome.evaluate(`m.disabled = []; m.targets = [{ id: 'corrector', label: 'Corrector' }, { id: 'object-tool', label: 'Object tool' }]`);
+    await frames();
+    expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
+  });
+
+  it('fits the window of a phone in landscape and scrolls its own entries, with the last one in reach of a tap', async () => {
+    const landscape = { name: 'a phone in landscape', width: 844, height: 390, mobile: true };
+    await open(landscape);
+    await chrome.evaluate(`m.targets = ['Propagator', 'Corrector', 'Transfer optimizer as departure', 'Transfer optimizer as arrival', 'Object tool']
+      .map((label) => ({ id: label, label }))`);
+    await tap(await center(`q('button.open')`));
+    const menu = await chrome.evaluate<{ top: number; bottom: number; scrolls: boolean }>(`(() => {
+      const r = q('.menu').getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, scrolls: q('.menu').scrollHeight > q('.menu').clientHeight };
+    })()`);
+    expect(menu.top).toBeGreaterThanOrEqual(0);
+    expect(menu.bottom).toBeLessThanOrEqual(landscape.height);
+    expect(menu.scrolls).toBe(true);
+    const [x, y] = await center(`q('.menu')`);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 600 });
+    await chrome.evaluate('new Promise((r) => setTimeout(r, 300))');
+    await frames();
+    const last = await chrome.evaluate<{ open: boolean; inside: boolean }>(`(() => {
+      const r = ${item('Contribute')}.getBoundingClientRect(), box = q('.menu').getBoundingClientRect();
+      return { open: m.isOpen, inside: r.top >= box.top && r.bottom <= box.bottom };
+    })()`);
+    expect(last).toEqual({ open: true, inside: true });
+    await tap(await center(item('Contribute')));
+    expect(await chrome.evaluate(`events.map((e) => e.type)`)).toEqual(['tycho-object-contribute']);
+  });
+
+  it('groups the entries under Save, Load, and Send to, each with its icon at the left', async () => {
+    await open();
+    await click(await center(`q('button.open')`));
+    const rows = await chrome.evaluate<string[]>(
+      `qa('.menu > *').map((e) => e.tagName === 'BUTTON' ? e.querySelector('svg').getAttribute('class').split(' ')[1] + ' ' + e.textContent : e.tagName + ' ' + e.textContent)`,
+    );
+    expect(rows).toEqual([
+      'H3 Save',
+      'i-download .tyo file',
+      'H3 Load',
+      'i-upload .tyo file',
+      'i-library Catalog',
+      'H3 Send to',
+      'i-send Corrector',
+      'i-send Object tool',
+      'HR ',
+      'i-image Copy image',
+      'i-contribute Contribute',
+    ]);
+    const firstChild = await chrome.evaluate<string[]>(`qa('.menu button').map((b) => b.firstElementChild.tagName)`);
+    expect(new Set(firstChild)).toEqual(new Set(['svg']));
+  });
+
+  it('opens from the keyboard, moves between the entries with the arrow keys, and closes with Escape back on its button', async () => {
+    await open();
+    await chrome.evaluate(`q('button.open').focus()`);
+    await press('ArrowDown');
+    expect(await chrome.evaluate(`[m.isOpen, q('button.open').getAttribute('aria-expanded'), m.shadowRoot.activeElement.getAttribute('aria-label')]`)).toEqual([
+      true,
+      'true',
+      'Save .tyo file',
+    ]);
+    await press('ArrowDown');
+    expect(await chrome.evaluate(`m.shadowRoot.activeElement.getAttribute('aria-label')`)).toBe('Load .tyo file');
+    await press('End');
+    expect(await chrome.evaluate(`m.shadowRoot.activeElement.textContent`)).toBe('Contribute');
+    await press('ArrowDown');
+    expect(await chrome.evaluate(`m.shadowRoot.activeElement.getAttribute('aria-label')`)).toBe('Save .tyo file');
+    await press('Escape');
+    expect(await chrome.evaluate(`[m.isOpen, m.shadowRoot.activeElement === q('button.open'), q('button.open').getAttribute('aria-expanded')]`)).toEqual([
+      false,
+      true,
+      'false',
+    ]);
+  });
+
+  it('writes the Object with write on Save, under the name of its identifier', async () => {
+    await open();
+    await click(await center(`q('button.open')`));
+    await click(await center(item('.tyo file')));
+    const saved = await chrome.evaluate<{ type: string; filename: string; same: boolean; id: string }>(`(async () => {
+      const e = events.at(-1);
+      const [object] = await tycho.read(e.detail.blob);
+      return { type: e.type, filename: e.detail.filename, same: JSON.stringify(object) === JSON.stringify(m.object), id: tycho.identifier(m.object) };
+    })()`);
+    expect(saved).toEqual({ type: 'tycho-object-save', filename: `${saved.id}.tyo`, same: true, id: saved.id });
+  });
+
+  it('lists one entry under Save for each of saves, in place of .tyo file, each sending its id, and keeps every part in place', async () => {
+    await open();
+    await click(await center(`q('button.open')`));
+    const entries = `qa('.menu > *').map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, Math.round(r.top), Math.round(r.height)].join(' '); })`;
+    await chrome.evaluate(`m.saves = [{ id: 'member', label: 'Member .tyo' }, { id: 'family', label: 'Family .tyo', disabled: true }]`);
+    await frames();
+    const before = [await places(), await chrome.evaluate<string[]>(entries)];
+    const listed = await chrome.evaluate<[string, string | null, boolean][]>(
+      `qa('.menu button').slice(0, 2).map((b) => [b.textContent, b.getAttribute('aria-label'), b.disabled])`,
+    );
+    expect(listed).toEqual([
+      ['Member .tyo', 'Save Member .tyo', false],
+      ['Family .tyo', 'Save Family .tyo', true],
+    ]);
+    await chrome.evaluate(`m.saves = [{ id: 'member', label: 'Member .tyo' }, { id: 'family', label: 'Family .tyo' }]`);
+    await frames();
+    expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
+    await chrome.evaluate(`addEventListener('tycho-object-save', (e) => e.preventDefault(), { once: true })`);
+    await click(await center(item('Family .tyo')));
+    const saved = await chrome.evaluate<[string, string]>(`[events.at(-1).type, events.at(-1).detail.id]`);
+    expect(saved).toEqual(['tycho-object-save', 'family']);
+    await chrome.evaluate(`m.saves = []`);
+  });
+
+  it('reads a loaded .tyo file with read, and sends an error for a file that is not one', async () => {
+    await open();
+    const good = JSON.stringify({ format: 'tycho-objects', version: '1.0', objects: [ORBIT] });
+    for (const text of [good, '{"format": "tycho-objects"}']) {
+      await chrome.evaluate(`(async () => {
+        const input = q('input[type=file]'), files = new DataTransfer(), n = events.length;
+        files.items.add(new File([${JSON.stringify(text)}], 'orbit.tyo'));
+        input.files = files.files;
+        input.dispatchEvent(new Event('change'));
+        for (const t0 = Date.now(); events.length === n && Date.now() - t0 < 5000; ) await new Promise((r) => setTimeout(r, 20));
+      })()`);
+    }
+    const got = await chrome.evaluate<[string, string, number, string][]>(
+      `events.map((e) => [e.type, e.detail.source ?? '', e.detail.objects?.length ?? 0, e.detail.error?.rule ?? ''])`,
+    );
+    expect(got).toEqual([
+      ['tycho-object-load', 'file', 1, ''],
+      ['tycho-object-error', '', 0, 'object-envelope'],
+    ]);
+  });
+
+  it('sends one event per tool of Send to, and none for a disabled tool or while the Object is missing', async () => {
+    await open();
+    await click(await center(`q('button.open')`));
+    await click(await center(item('Corrector')));
+    await chrome.evaluate(`m.targets = [{ id: 'corrector', label: 'Corrector', disabled: true }]`);
+    await click(await center(`q('button.open')`));
+    await click(await center(item('Corrector')));
+    await chrome.evaluate(`m.close(); m.targets = [{ id: 'corrector', label: 'Corrector' }]; m.object = null`);
+    await click(await center(`q('button.open')`));
+    expect(await chrome.evaluate(`[${item('Corrector')}.disabled, qa('.menu button')[0].disabled, ${item('Catalog')}.disabled]`)).toEqual([true, true, false]);
+    expect(await chrome.evaluate(`events.map((e) => [e.type, e.detail.id, e.detail.object.kind])`)).toEqual([
+      ['tycho-object-send', 'corrector', 'periodic-orbit'],
+    ]);
+  });
+
+  it('loads a member picked in the catalog, which is opened in a new window and posts it back to its opener', async () => {
+    await open();
+    const picked = await chrome.evaluate<{ kind: string; same: boolean }>(`(async () => {
+      const object = await tycho.pickFromCatalog('departure', { catalog: '../catalog/' });
+      return { kind: object.kind, same: tycho.identifier(object) === tycho.identifier(${JSON.stringify(ORBIT)}) };
+    })()`);
+    expect(picked).toEqual({ kind: 'periodic-orbit', same: true });
+  });
+
+  it('sends tycho-object-load from the entry Catalog', async () => {
+    await open();
+    await click(await center(`q('button.open')`));
+    await click(await center(item('Catalog')));
+    await chrome.evaluate(
+      `(async () => { const t0 = Date.now(); while (events.length === 0 && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 20)); })()`,
+    );
+    expect(await chrome.evaluate(`events.map((e) => [e.type, e.detail.source, e.detail.objects[0].kind])`)).toEqual([
+      ['tycho-object-load', 'catalog', 'periodic-orbit'],
+    ]);
+  });
+
+  it('resolves with null when the window of the catalog is closed without a pick', async () => {
+    await open();
+    expect(await chrome.evaluate(`tycho.pickFromCatalog('arrival', { catalog: '../catalog/?close=1' })`)).toBeNull();
+  });
+
+  it('reads the request of the pick mode from the address of the catalog', async () => {
+    await open();
+    expect(
+      await chrome.evaluate(`[
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=transfer-sketch'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=object'),
+        tycho.pickRequest('https://tycho.observer/catalog/'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=..'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=a%2F..%2Fb'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=%3Cb%3E&tool=transfer-sketch'),
+      ]`),
+    ).toEqual([
+      { role: 'arrival', tool: 'transfer-sketch' },
+      { role: 'object', tool: null },
+      null,
+      { role: 'arrival', tool: null },
+      { role: 'arrival', tool: null },
+      null,
+    ]);
+  });
+
+  it('goes to the tool with the role and the Object in its address when the catalog has no opener', async () => {
+    await chrome.send('Page.navigate', { url: `${origin}/catalog/?pick=arrival&tool=tool` });
+    for (let t0 = Date.now(); Date.now() - t0 < 10000; await new Promise((r) => setTimeout(r, 50))) {
+      const hash = await chrome.evaluate<string>('location.pathname + location.hash').catch(() => '');
+      if (hash.startsWith('/tool/#tyo=') && (await chrome.evaluate('typeof tycho').catch(() => '')) === 'object') break;
+    }
+    const back = await chrome.evaluate<{ path: string; role: string | null; kind: string }>(`(async () => ({
+      path: location.pathname, role: new URL(location.href).searchParams.get('role'), kind: (await tycho.decodeLink(location.hash))[0].kind,
+    }))()`);
+    expect(back).toEqual({ path: '/tool/', role: 'arrival', kind: 'periodic-orbit' });
+  });
+});

@@ -222,9 +222,9 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     }));
     v.store.setFrame(5);
     v.play();
-    const nodes = () => [...byClass(v.shadowRoot as FakeElement, 'panel'), ...v.footer.children, ...v.varsEl.children, ...v.addEl.children];
+    const nodes = () => [...byClass(v.shadowRoot as FakeElement, 'panel'), ...v.footer.children, ...v.varsEl.children, v.addButton];
     const before = nodes();
-    v.openMenu(v.addEl, [{ label: 'Split', run() {} }]);
+    v.openMenu(v.addButton, [{ label: 'Split', run() {} }]);
     await v.loadArrays(next(), arrays(), { keepView: true });
     expect(v.menu === null).toBe(change === 'a new panel label');
     const after = nodes();
@@ -234,7 +234,7 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.titleEl.textContent).toBe(next().title);
     expect(panelTitles(v)).toEqual(['main', next().panels.side!.label]);
     v.closeMenu(false);
-    byTag(v.addEl as FakeElement, 'button')[0]!.click();
+    (v.addButton as FakeElement).click();
     expect(byTag(byClass(v.shadowRoot as FakeElement, 'menu')[0]!, 'button').map((b) => b.textContent)).toEqual(['main', next().panels.side!.label]);
     expect(v.playing).toBe(true);
   });
@@ -279,7 +279,7 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(panelTitles(v)).toEqual(['main']);
     expect(v.store.frame).toBe(0);
     expect(v.footer.children).not.toEqual(footer);
-    expect(byClass(v.footer as FakeElement, 'scrub')[0]!.max).toBe('3');
+    expect(byClass(v.footer as FakeElement, 'scrub')[0]!.max).toBe(3);
     v.store.setFrame(7);
     expect(v.store.frame).toBe(3);
   });

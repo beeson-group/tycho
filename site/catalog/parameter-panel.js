@@ -46,7 +46,6 @@ const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
 const ZOOM_DRAG = Math.LN2 / 100;
 const SHADES = 128;
-const ANCHORS = '.info, .mark';
 
 const STYLE = `
 .parameter-panel {
@@ -163,20 +162,6 @@ const STYLE = `
   .marks {
     --mark: var(--control);
   }
-}
-
-.tooltip {
-  position: fixed;
-  z-index: 10;
-  max-width: min(288px, calc(100vw - 16px));
-  margin: 0;
-  padding: 6px 9px;
-  border-radius: 4px;
-  background: var(--fg);
-  color: var(--bg);
-  font-size: 12px;
-  white-space: pre-line;
-  pointer-events: none;
 }
 `;
 
@@ -322,54 +307,7 @@ function tag(name, props = {}, ...children) {
   return node;
 }
 
-let tips = null;
-
-export function tooltip() {
-  if (tips !== null) return tips;
-  document.head.prepend(tag('style', { text: STYLE }));
-  const node = tag('div', { class: 'tooltip', role: 'tooltip', hidden: true });
-  tips = {
-    node,
-    explained: null,
-    show(anchor) {
-      if (!anchor.dataset.tip) return tips.hide();
-      if (!node.isConnected) document.body.append(node);
-      tips.explained = anchor;
-      node.textContent = anchor.dataset.tip;
-      node.hidden = false;
-      const box = anchor.getBoundingClientRect();
-      const { width, height } = node.getBoundingClientRect();
-      const below = box.bottom + 6 + height <= innerHeight;
-      node.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
-      node.style.top = `${below ? box.bottom + 6 : Math.max(8, box.top - height - 6)}px`;
-    },
-    hide() {
-      tips.explained = null;
-      node.hidden = true;
-    },
-    toggle(anchor, touched) {
-      if (tips.explained === anchor && touched) tips.hide();
-      else tips.show(anchor);
-    },
-  };
-  document.addEventListener('pointerover', (event) => {
-    if (event.pointerType !== 'mouse') return;
-    const anchor = event.target.closest?.(ANCHORS) ?? null;
-    if (anchor === tips.explained) return;
-    if (anchor === null) tips.hide();
-    else tips.show(anchor);
-  });
-  document.addEventListener('pointerdown', (event) => event.target.closest?.(ANCHORS) || tips.hide(), true);
-  document.addEventListener('focusin', (event) => event.target.matches?.('.info:focus-visible, .mark:focus-visible') && tips.show(event.target));
-  document.addEventListener('focusout', tips.hide);
-  document.addEventListener('keydown', (event) => event.key === 'Escape' && tips.hide());
-  document.addEventListener('scroll', tips.hide, {
-    capture: true,
-    passive: true,
-  });
-  document.documentElement.addEventListener('pointerleave', (event) => event.pointerType === 'mouse' && tips.hide());
-  return tips;
-}
+let styled = false;
 
 export class ParameterPanel {
   #data = null;
@@ -380,7 +318,8 @@ export class ParameterPanel {
   #onaxes;
 
   constructor(container, { x, y, onpick, onaxes } = {}) {
-    tooltip();
+    if (!styled) document.head.prepend(tag('style', { text: STYLE }));
+    styled = true;
     this.#onpick = onpick;
     this.#onaxes = onaxes;
     this.axes = { x, y };
@@ -574,7 +513,14 @@ export class ParameterPanel {
     const g = canvas.getContext('2d');
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     const style = getComputedStyle(this.box);
-    const [ink, dim, line] = ['--fg', '--dim', '--line'].map((name) => style.getPropertyValue(name).trim());
+    const [ink, dim, line] = ['--fg', '--dim', '--line'].map((name) => {
+      const inScheme = document.createElement('span');
+      inScheme.style.cssText = `display: none; color: var(${name})`;
+      this.box.append(inScheme);
+      const color = getComputedStyle(inScheme).color;
+      inScheme.remove();
+      return color;
+    });
     g.font = `12px ${style.fontFamily}`;
 
     const described = (id) => data.parameters.find((p) => p.id === id);
@@ -785,18 +731,12 @@ export class ParameterPanel {
     for (const mark of ranked) if (!buttons.some((button) => under(button, mark))) buttons.push(mark);
     const nodes = [...this.marks.children];
     while (nodes.length < marks.length) {
-      const node = tag('button', {
-        type: 'button',
-        class: 'mark',
-        onpointerdown: (event) => (node.touched = event.pointerType !== 'mouse'),
-        onclick: () => tips.toggle(node, node.touched),
-      });
+      const node = tag('button', { type: 'button', class: 'mark' });
+      tycho.attachTip(node);
       this.marks.append(node);
       nodes.push(node);
     }
     for (const node of nodes.slice(marks.length)) node.remove();
-    const explained = tips.explained;
-    const explaining = explained?.dataset.tip;
     marks.forEach((mark, k) => {
       const node = nodes[k];
       const own = buttons.includes(mark);
@@ -816,9 +756,5 @@ export class ParameterPanel {
         node.setAttribute('aria-hidden', 'true');
       }
     });
-    if (explained?.classList.contains('mark') && (this.marks.contains(explained) || !explained.isConnected)) {
-      if (explained.isConnected && explained.dataset.tip === explaining) tips.show(explained);
-      else tips.hide();
-    }
   }
 }

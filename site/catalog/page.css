@@ -1,24 +1,12 @@
 :root {
   color-scheme: light;
-  --bg: #faf8f3;
-  --fg: #141413;
-  --surface: #f1eee7;
-  --line: #dcd8ce;
-  --dim: #6b6963;
-  --accent: #1560bd;
-  --touch: var(--accent);
+  --touch: var(--interaction);
   --control: 30px;
   --row: 28px;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #050505;
-  --fg: #f2f2ef;
-  --surface: #131312;
-  --line: #2c2c29;
-  --dim: #9a9a94;
-  --accent: #5aa9ff;
 }
 
 @media (pointer: coarse) {
@@ -114,7 +102,7 @@ input[type='checkbox'] {
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--interaction);
 }
 
 .field {
@@ -217,18 +205,15 @@ input[type='checkbox'] {
 }
 
 #status {
-  position: fixed;
-  z-index: 9;
-  left: 14px;
-  right: 14px;
-  bottom: 14px;
-  width: fit-content;
-  max-width: calc(100vw - 28px);
-  margin: 0 auto;
-  padding: 8px 12px;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  background: var(--bg);
+  width: min(24ch, 30vw);
+  height: 16px;
+  margin: 0;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 #choose,
@@ -263,12 +248,29 @@ input[type='checkbox'] {
   gap: 10px;
 }
 
-#clock input {
+#clock,
+#member {
+  --tycho-accent: var(--interaction);
+}
+
+tycho-slider,
+tycho-member-strip {
+  accent-color: var(--interaction);
+}
+
+#clock tycho-slider {
   flex: 1;
   min-width: 0;
-  height: var(--control);
-  margin: 0;
-  accent-color: var(--accent);
+}
+
+button[name='use'] {
+  flex: none;
+  padding: 0 12px;
+  border-color: var(--interaction);
+  background: var(--interaction);
+  color: var(--bg);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 #clock .time {
@@ -307,14 +309,10 @@ tycho-viewer {
   margin-right: auto;
 }
 
-.disclosure,
-.action button:not(.info) {
+.disclosure {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.disclosure {
   padding: 0 10px 0 6px;
   font-weight: 600;
 }
@@ -324,7 +322,8 @@ tycho-viewer {
 }
 
 button[name='settings'],
-button[name='play'] {
+button[name='play'],
+button[name='table'] {
   display: grid;
   place-items: center;
   width: var(--control);
@@ -332,9 +331,15 @@ button[name='play'] {
 }
 
 button[name='settings'] .i,
-button[name='play'] .i {
+button[name='play'] .i,
+button[name='table'] .i {
   width: 16px;
   height: 16px;
+}
+
+button[name='table'][aria-pressed='true'] {
+  border-color: var(--interaction);
+  color: var(--interaction);
 }
 
 #menus,
@@ -343,8 +348,7 @@ button[name='play'] .i {
   gap: 8px;
 }
 
-#settings,
-#send-menu {
+#settings {
   position: absolute;
   z-index: 5;
   top: calc(100% + 6px);
@@ -352,9 +356,6 @@ button[name='play'] .i {
   border-radius: 6px;
   background: var(--bg);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
-}
-
-#settings {
   right: 0;
   width: min(420px, calc(100vw - 24px));
   grid-template-columns: auto 1fr 1fr;
@@ -363,55 +364,6 @@ button[name='play'] .i {
 
 #settings .switch {
   grid-column: 1 / -1;
-}
-
-.send {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.send .anchor {
-  position: relative;
-}
-
-button[name='send'] {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-#send-menu {
-  display: grid;
-  min-width: 100%;
-  padding: 4px;
-}
-
-#send-menu a {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: max(36px, var(--control));
-  padding: 0 10px;
-  border-radius: 4px;
-  color: inherit;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-#send-menu a .i {
-  width: 13px;
-  height: 13px;
-  color: var(--dim);
-}
-
-#send-menu a[href]:is(:hover, :focus-visible) {
-  background: var(--surface);
-}
-
-#send-menu a[aria-disabled='true'] {
-  color: var(--dim);
-  cursor: default;
 }
 
 .check {
@@ -429,7 +381,6 @@ button[name='send'] {
 }
 
 #filters header,
-#table header,
 #about header {
   display: flex;
   align-items: center;
@@ -488,7 +439,7 @@ button[name='send'] {
 }
 
 .bins i.in {
-  background: var(--accent);
+  background: var(--interaction);
   opacity: 0.75;
 }
 
@@ -512,7 +463,7 @@ button[name='send'] {
 }
 
 .dual .fill {
-  background: var(--accent);
+  background: var(--interaction);
 }
 
 .dual input {
@@ -545,7 +496,7 @@ button[name='send'] {
   width: var(--thumb);
   height: var(--thumb);
   margin-top: calc((var(--control) - var(--thumb)) / 2);
-  border: 2px solid var(--accent);
+  border: 2px solid var(--interaction);
   border-radius: 50%;
   background: var(--bg);
   cursor: ew-resize;
@@ -557,7 +508,7 @@ button[name='send'] {
   box-sizing: border-box;
   width: var(--thumb);
   height: var(--thumb);
-  border: 2px solid var(--accent);
+  border: 2px solid var(--interaction);
   border-radius: 50%;
   background: var(--bg);
   cursor: ew-resize;
@@ -591,60 +542,6 @@ button[name='send'] {
   padding: 12px 14px;
 }
 
-.slider {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.slider input {
-  flex: 1;
-  min-width: 0;
-  height: var(--control);
-  margin: 0;
-  accent-color: var(--accent);
-}
-
-.slider button {
-  flex: 0 0 var(--control);
-  padding: 0;
-  font-size: 16px;
-  line-height: 1;
-}
-
-.values {
-  display: grid;
-  gap: 2px 24px;
-  margin: 0;
-}
-
-.pair {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-  min-height: 20px;
-}
-
-dt {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--dim);
-  white-space: nowrap;
-}
-
-dd {
-  margin: 0;
-  text-align: right;
-}
-
-#member dd {
-  white-space: nowrap;
-}
-
 #chart {
   grid-area: chart;
   flex: 1;
@@ -653,121 +550,6 @@ dd {
 
 #chart header {
   padding: 8px 14px 4px;
-}
-
-#table {
-  border-top: 1px solid var(--line);
-}
-
-#table header {
-  flex-wrap: wrap;
-  padding: 8px 14px;
-}
-
-#table .count {
-  margin: 0 auto 0 4px;
-}
-
-.action {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.action:not(:last-child) {
-  margin-right: 10px;
-}
-
-.scroller {
-  height: min(72dvh, 720px);
-  overflow: auto;
-  border-top: 1px solid var(--line);
-}
-
-table {
-  border-collapse: collapse;
-  table-layout: fixed;
-  width: 100%;
-  white-space: nowrap;
-}
-
-thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--bg);
-  box-shadow: inset 0 -1px var(--line);
-  padding: 0 10px;
-  height: var(--row);
-  font-weight: 400;
-  color: var(--dim);
-  text-align: right;
-}
-
-thead th:first-child,
-tbody td:first-child {
-  text-align: center;
-}
-
-thead th > * {
-  vertical-align: middle;
-}
-
-thead th .info {
-  margin-left: 6px;
-}
-
-thead button:not(.info) {
-  border: 0;
-  background: none;
-  padding: 0;
-  min-height: 0;
-  height: var(--row);
-  color: inherit;
-}
-
-thead th[aria-sort='ascending'] button:not(.info)::after {
-  content: ' \2191';
-}
-
-thead th[aria-sort='descending'] button:not(.info)::after {
-  content: ' \2193';
-}
-
-thead th:not([aria-sort='none']) button:not(.info) {
-  color: var(--fg);
-}
-
-tbody tr:not(.spacer) {
-  height: var(--row);
-  cursor: pointer;
-}
-
-tbody tr:not(.spacer):hover {
-  background: var(--surface);
-}
-
-tbody tr.current {
-  background: var(--surface);
-  box-shadow: inset 3px 0 var(--accent);
-  font-weight: 600;
-}
-
-tbody td {
-  padding: 0 10px;
-  overflow: hidden;
-  text-align: right;
-}
-
-tbody td button {
-  border: 0;
-  background: none;
-  padding: 0;
-  min-height: 0;
-  font-weight: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--line);
-  text-underline-offset: 3px;
 }
 
 #about {
@@ -788,10 +570,6 @@ tbody td button {
   gap: 8px;
   align-content: start;
   min-width: 0;
-}
-
-#about .values {
-  gap: 3px;
 }
 
 #about p {
@@ -829,7 +607,7 @@ tbody td button {
   }
 
   #divider:is(:hover, :focus-visible, :active) {
-    background: linear-gradient(var(--accent), var(--accent)) center / 2px 100% no-repeat;
+    background: linear-gradient(var(--interaction), var(--interaction)) center / 2px 100% no-repeat;
   }
 
   :is(#choose, #look) {
@@ -848,10 +626,6 @@ tbody td button {
   #member {
     padding: 10px 14px;
     border-top: 1px solid var(--line);
-  }
-
-  #member .values {
-    grid-template-columns: 1fr 1fr;
   }
 }
 
@@ -887,10 +661,6 @@ tbody td button {
     padding: 10px 12px;
   }
 
-  #member .values {
-    grid-template-columns: 1fr 1fr;
-  }
-
   #chart {
     order: 4;
     flex: none;
@@ -915,10 +685,6 @@ tbody td button {
     grid-template-columns: 88px minmax(0, 1fr) 88px;
   }
 
-  #table header {
-    padding: 8px 12px;
-  }
-
   #about {
     padding: 8px 12px 40px;
   }
@@ -931,6 +697,7 @@ tbody td button {
 
   #clock {
     position: static;
+    flex-wrap: wrap;
     padding: 0 12px 10px;
   }
 
@@ -939,7 +706,7 @@ tbody td button {
   }
 }
 
-:root[data-preview] :is(#title, #filters, #clock, #table, #about, #divider) {
+:root[data-preview] :is(#title, #filters, #clock, #about, #divider) {
   display: none;
 }
 
@@ -998,16 +765,4 @@ tbody td button {
 
 :root[data-preview]:not([data-preview='']) tycho-viewer::part(colorbars) {
   display: none;
-}
-
-#member [data-value='object'] dd {
-  min-width: 0;
-}
-
-#member [data-value='object'] a {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: inherit;
-  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }

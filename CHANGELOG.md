@@ -8,6 +8,25 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- `saves` of `<tycho-object-menu>` lists more than one entry under Save, e.g. the member and its family on the catalog tool, each sending its `id` with `tycho-object-save` (#343).
+- The tool strip `<tycho-tool-strip>` of the runtime is one column of tool buttons in the top left panel of the viewer, with the built-in tools Sketch, Select, Undo, Redo, Clear, Reset views, the zoom tool, Play, and Table (#343). The attribute `tools` of the viewer chooses the built-in tools, a page adds tools of its own with `addTool`, and every use sends the event `tycho-tool`. A switched-on tool is drawn in the color of interaction.
+- The zoom tool of the strip zooms a panel, a parameter panel included, to a box dragged over it with a mouse or a finger, and then gives the panel back to the tool used before (#343). Escape cancels it, and Reset views undoes it.
+- A page puts its status and its main action at the right end of the footer of the viewer, into the slots `status` and `action` (#343).
+- The member strip `<tycho-member-strip>` of the runtime chooses a member of a family with the buttons First, Previous, Next, and Last, a slider over the members, and the count `member n of N`, which keeps its width, and fires `input` and `change` with the index of the member (#343).
+- The Table `<tycho-table>` of the runtime lists rows under the columns of a page, written in the fixed format, with a chooser of the shown columns, a bar in the color of each row, a row selected by a click, a tap, or the arrow keys, and an action per row such as a bin (#343). Only the rows in sight are drawn. The viewer places a Table in a panel with `setTable`, beside the plot or docked to the bottom, and shows and hides it with `showTable`, which fires `tycho-table`.
+- `<tycho-info>` of the runtime is an info icon whose tooltip is opened by a hover, by the focus of the keyboard, and by a tap, and closed by Escape, a second tap, or a tap elsewhere. `attachTip` attaches the same tooltip to another element, e.g. to the mark of a chart, and an item of `<tycho-readouts>` with `info` shows the icon beside its label (#343).
+- `<tycho-readouts>` of the runtime is a grid of readouts, with a label and its unit in square brackets and a value in each cell. A page gives its items once and then sets only their values, and the cells keep their places and widths (#343).
+- `formatFixed` of the runtime writes a number with a fixed count of characters, i.e. with trailing zeros kept, a place for the sign, and a placeholder of the same width for a value that is not finite, and `fixedChars` gives this count (#343).
+- The icons `bin`, `table`, `zoomIn`, `object`, `library`, `externalLink`, `contribute`, `eraser`, `lasso`, `arrowLeftRight`, `toFirst`, and `toLast` are returned by `tycho.icon` (#343).
+- Objects of the kinds `trajectory` and `transfer`, and objects of the models `cr3bp/2` (the CR3BP with the secondary parameter σ), `s2bp/1`, `er3bp/1`, `bcr4bp/1`, and `hr4bp/1`, are read and written by pytycho and the runtime (#343). A transfer holds its departure and its arrival orbit in its recipe, and every identifier of an object of `cr3bp/1` stays the same.
+- The Object menu `<tycho-object-menu>` is defined by the runtime, i.e. one button with the icon of the Object tool that opens the entries Save, Load, Send to, Copy image, and Contribute, of which Save writes and Load reads `.tyo` files (#343).
+- A tool loads a member of the catalog with `pickFromCatalog`, which opens the catalog in its pick mode, and the catalog reads the request with `pickRequest` and sends the member back with `returnPick` (#343).
+- A legend entry of a scene names with `toggle` a shared input of kind toggle, e.g. the toggle that a layer reads through `visible`, and `entry` of pytycho takes it as `toggle` (#343). The rule `legend` of the [format](https://pytycho.readthedocs.io/en/latest/format.html) describes the legend.
+- The legend `<tycho-legend>` is defined by the runtime, i.e. one line per entry with a sample and a label that together are the hide/show button of the entry, under the title Legend that collapses and expands the entries (#343). The sample of a hidden entry is replaced by a crossed-out eye.
+- A tool page sets the legend of a panel with `setLegend` of the viewer, which draws it at the bottom left of the panel, and hears the event `tycho-legend-toggle` when an entry is hidden or shown (#343).
+- The legend overlay of a scene is drawn as a `<tycho-legend>`, whose entries with a `toggle` set that toggle, and an exported image or video shows the legend without its hidden entries (#343). The `<tycho-legend>` keeps the `columns`, `handle_length`, `handle_pad`, and `column_spacing` of the overlay, and the `size`, `edge`, `edge_width`, and `opacity` of the marker of an entry, which may be drawn on its line (#343).
+- Pages and tools can use the slider of the runtime, `<tycho-slider>`, with printed bounds, a typed value, labeled stops on which the thumb is snapped, a log scale, a step, and the color `--tone` of its filled track (#343).
+- A page sets the accent of the viewer with `--tycho-accent` and its color of interaction, blue by default, with `--tycho-interaction` (#343).
 - `site/build.py` saves a tool of the site as HTML, i.e. as one file with its stylesheets, its scripts, the runtime, and the files of the release that it reads, whose links go to tycho.observer (#271). The catalog tool is saved as `catalog/periodic-orbit-catalog.html`, whose size is written into its link, and the object tool can be saved by the same step.
 - The catalog tool, and the catalog saved as HTML, are shown as the preview for a website with `?preview` in their address, also in an iframe (#271).
 - Each branch of a release of the catalog names under `drawn` the members that a page draws, at most 1000 at equal steps of arc length, and `members` of the runtime reads them with the option `drawn` (#271).
@@ -64,6 +83,29 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The Detailed information of the catalog tool is drawn with `<tycho-readouts>`, i.e. in fixed formats with each unit in square brackets after its label, and its parts stay in place when the units change (#343). A `<tycho-readouts>` with `stack` is as wide as the element, and no longer as wide as its widest cell.
+- The status of the catalog tool, e.g. `Loading the branch…` or an error, is shown in the slot `status` at the right end of the footer of the viewer, beside Use as, in a place that it keeps while it is empty (#343).
+- On a phone, a legend given by the scene starts collapsed under its title, so that it does not cover the plot, e.g. the legend of the Sun and the planets on the Solar system page (#343).
+- The Solar system page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend at the bottom right with a hide/show button for the Sun and for each planet, which sets the toggle of the body without moving the camera (#343). The frame handle of each panel names the frame and its origin, e.g. "inertial, Sun" and "inertial, Jupiter".
+- The Single object page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend with a hide/show button per object drawn (#343). The main object is drawn in the foreground color and a second orbit in dashed grey, and the frame handle reads "rotating, barycenter".
+- The catalog tool opened by a tool with `pickFromCatalog` shows Use as <role> at the right end of the footer of the viewer, which sends the current member back to the tool (#343).
+- The tool strip of the catalog tool holds the zoom tool, Reset views, Play and Pause, and the Table toggle, the member is drawn in the foreground color, the legend is drawn at the bottom right of the panel, and the rotating panel is named `rotating, barycenter` (#343).
+- The catalog tool lists the members in the Table `<tycho-table>`, docked at the bottom of the viewer and shown by the Table toggle of the tool strip, with the columns of the initial state, C, T, the stability index, and the source, and a click on a row makes its member current. The members are chosen with `<tycho-member-strip>`. The table of the page, its sorting, and its checkboxes that drew more members are removed (#343).
+- The panel of the catalog tool has a legend of the member, the family, and the libration points, and each is hidden and shown by its hide/show button (#343).
+- The catalog tool shows C, T, the source, and μ in a `<tycho-readouts>` with fixed formats, without the Object and stability index readouts, and its Object menu in the title row saves the member and its family as `.tyo` files and sends the member to the tools and to the Object tool, in place of the Send button and the two CSV files (#343).
+- Play and Pause, Reset views, the pencil, and Select of the viewer are tools of the strip, and the footer and the panel headers no longer show them (#343). Undo, Redo, and Clear are disabled in place while there is nothing to undo, redo, or clear.
+- The Add panel button of the viewer is an icon at the right end of the header of the top right panel, and the top bar no longer has a row for it (#343).
+- The mark of the light, the plot of a parameter panel, and the tick labels and the axis titles of a 2d panel keep to the right of the tool strip in the panel that holds it, so that the strip covers none of them (#343).
+- Under `minimal`, the panel headers of the viewer keep the frame handle alone, i.e. the title of each panel is hidden too, and the tool strip stays (#343).
+- The colors and fonts of the pages of the site and of its tools are defined once, in `tokens.css`, with `light-dark()` for both color schemes and with `--tycho-background`, `--tycho-foreground`, and `--tycho-interaction` for the parts of the runtime (#343). A page color written with `light-dark()` is read by the viewer in the color scheme of the page.
+- On the Single object tool, the facts are shown in `<tycho-readouts>`, with each number in a fixed format, and Save .tyo, Load .tyo, Copy image, and Contribute are entries of the Object menu at the right of the title, in place of their buttons (#343). The buttons Copy of the identifier and Copy image are gone. Objects of a model other than `cr3bp/1`, and trajectories and transfers, are listed with their identifier and are not drawn, and their model is named in a message.
+- The sun icon of a panel is drawn in the color of interaction, blue, while it is switched on (#343).
+- On the Surface maps page, the resolution, the scale, and the dates of the images of each map are shown in `<tycho-readouts>`, and the info icons are `<tycho-info>` (#343). In the header of the site, the entry Single object shows the icon of the Object tool.
+- Sketches and pulls are drawn in the color of interaction, blue, when the page does not set `--tycho-sketch` (#343).
+- The tooltips of the site, i.e. of the header and the landing page, the catalog tool, and the object tool, are the tooltip of `attachTip` of the runtime, which is placed centered below its icon or above it (#343).
+- The readouts of the viewer that are split into tiles are drawn by the grid of `<tycho-readouts>`, with the label at the left, its unit in square brackets, and the value at the right of each cell (#343).
+- A readout of the viewer keeps the trailing zeros of a number without `digits` or `decimals`, i.e. it shows six significant digits, and it shows a number input to the decimals of its slider (#343).
+- The sliders of the viewer, i.e. the sliders of inputs and the playback scrub, and the clock and member sliders of the catalog tool are drawn as `<tycho-slider>`. A slider of an input shows its label, its typed value, and its bounds, and the typed value can be edited (#343).
 - The clock of a kiosk viewer keeps running while the viewer is out of the viewport or the page is hidden, so that it is where it would be when the viewer is shown again (#320). No frames are drawn meanwhile.
 - In a kiosk viewer, the Timeline view button of a panel is shown as the house icon alone and is named Reset view. The hero of the landing page of the site therefore no longer spells out Timeline view.
 - The DyLAN-licensed tools of the site are named Astrodynamics propagator and Differential corrector, at `propagator/` and `corrector/`, and the tools are listed in the header in the order Solar system, Catalog, Propagator, Corrector, and Object (#319). The tools were named Astrodynamics slingshot and Periodic orbit sketch, at `slingshot/` and `orbit/`, and an address with an old folder is not redirected.
@@ -81,12 +123,27 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `viewer.undoSketch` goes back one state of the sketch history, with the active sketch of this state in its event (#323). It removed the active sketch. The event `tycho-sketch` has the new change `redo`.
 - On the landing page of the site, the line of the solar system is "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062", and the line beside `pip install pytycho` is "to use TyCHO offline with your favorite trajectory optimization engine", which continues the command. The line of a tile or of a preview is wrapped into lines of about equal length.
 
+### Deprecated
+
+- `formatNumber` of the runtime is deprecated for readouts, value boxes, and cells of tables, since the width of its text changes with the value. `formatFixed` is used in its place (#343).
+
 ### Removed
 
 - The periodic orbit catalog example, `examples/periodic-orbit-catalog/`, is removed, together with its slide `periodic-orbit-catalog-slide.html` and its preview `periodic-orbit-catalog-preview.html` (#271). The periodic orbit catalog page is the catalog tool of the site saved as HTML, and its scripts are in `site/catalog/`.
 
 ### Fixed
 
+- The member of the catalog tool, its legend sample, and the orbit of the landing page are drawn in the foreground of the site, which they missed in the dark scheme, and a test fails when the blue of interaction of the site differs from that of the runtime (#343).
+- The Table of the catalog tool starts with the column member, the number of the member that the member strip shows, padded with zeros (#343).
+- The landing page and the DyLAN access page of the site describe the propagator with "Pull an initial velocity", and the texts of the tools never say "launch" (#343).
+- The DyLAN access page of the site keeps the query of its address when it opens a tool, hence an Object sent to the transfer optimizer as the arrival arrives as the arrival (#343).
+- The tool strip is as tall as its tools, and it no longer covers the legend at the bottom left of its panel (#343).
+- A built-in tool of the strip that a page disables with `setDisabled`, e.g. Undo, stays disabled until the page enables it (#343). The viewer enabled it again at the next change of the board.
+- A tool that a page adds to the strip is placed after the built-in tools also when it is added before the scene is loaded (#343). It was placed above the pencil.
+- The legend of a panel covers the tick labels of the axes behind it (#343). The tick labels were drawn over the legend.
+- The member strip fits a phone 320 px wide, since its count is shortened to `n of N` on a phone narrower than 361 px (#343). It needed 332 px.
+- Two labels of a panel never overlap, since the width of each label is measured in the font of the page. It was estimated from the count of its letters, and the labels "Moon" and "L2" overlapped on phones (#343).
+- The readout of a panel keeps its width when the clock is stepped, since the width of a channel in a readout is read from the values of the channel (#255).
 - An address with a malformed percent escape, e.g. `#%E0%A4%A`, is said as not found on the object page of the site. It threw an uncaught `URIError`, and nothing was said.
 - When a viewer is removed from its page or is given a scene with `load`, its frame rate is reset at once, and the event `tycho-fps` is fired with `null`. The timer that reset the rate was left running after the viewer was stopped.
 - While a body with `true_size` changes from its dot to its sphere, the dot is drawn as large as the sphere, hence a second, smaller disc is no longer seen inside the sphere (#263).
@@ -97,7 +154,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The Copy link button of the Single object tool copies a link on `https://tycho.observer/` in every build of the site, also when the site is served from another address (#271).
 - On a phone, the info icon of a tile name and of the line of pytycho is no longer wrapped onto a line of its own, and Save as HTML is shown in the Tools menu with its size (#271).
 - In a window narrower than 1100 px, the header of the site shows its entries and the Save as HTML link in the Tools menu (#319). Between 761 px and 1099 px, the last entries were drawn over the Save as HTML link of a tool.
-- A camera that the person turned, moved, or zoomed stays where it was left when an input changes the layers that a panel shows, e.g. when a hold of a button of the views control hides a body (#270). The panel was fitted again, and a keyed camera went back to its keyframes.
+- A camera that the person turned, moved, or zoomed stays where it was left when an input changes the layers that a panel shows, e.g. when a hold of a button of the views control hides a body (#270). The panel was fitted again, and a keyed camera went back to its keyframes. A camera that the person did not move also stays where it is when a layer is hidden or shown (#343).
 - `orbitCurve` and `curveDistance` of `catalog.js`, the module of the periodic orbit catalog, take a dimension of 3, with which two orbits are compared in space (#201). A halo orbit and its mirror image across the xy plane had the distance zero, since two orbits were compared in this plane only. A sketch is still compared with an orbit in the xy plane.
 - On Windows, three.js no longer logs the warning X4000 of the shader compiler, "use of potentially uninitialized variable (f_corner)", when the viewer draws wide lines (#222).
 - A body without a trajectory, such as a Sun fixed in the root frame, is drawn at its place at the clock value in a panel about a body with a trajectory, whatever the time grid of the reference trajectory (#249).

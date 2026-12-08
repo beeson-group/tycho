@@ -32,6 +32,13 @@ for (const kind of ['error', 'warn']) {
   };
 }`;
 
+const OPENER = `<!doctype html><html><head><meta charset="utf-8"></head><body><p id="status">opener</p>
+<script src="../tycho.js"></script>
+<script>
+  const open = window.open.bind(window);
+  window.open = (...args) => (window.popup = open(...args));
+</script></body></html>`;
+
 const READY = `(async () => {
   const t0 = Date.now();
   while (!window.catalogPage || !document.querySelector('tycho-viewer')?.state) {
@@ -43,6 +50,7 @@ const READY = `(async () => {
     for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
   };
   window.set = async (control, value) => {
+    if (control.tagName === 'TYCHO-MEMBER-STRIP') control = control.shadowRoot.querySelector('tycho-slider');
     control.value = String(value);
     for (const type of control.tagName === 'SELECT' ? ['change'] : control.type === 'range' ? ['input'] : ['input', 'change']) {
       control.dispatchEvent(new Event(type, { bubbles: true }));
@@ -52,7 +60,8 @@ const READY = `(async () => {
   window.control = (name) => document.querySelector('[name=' + name + ']');
   window.places = () =>
     [...document.querySelectorAll('.site *, #first *')]
-      .filter((e) => !e.closest('dd, option, .count, #settings, #send-menu, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
+      .filter((e) => !e.closest('dd, option, .count, #settings, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
+      .concat([...catalogPage.ui.readouts.shadowRoot.querySelectorAll('div, dd')])
       .map((e) => {
         const r = e.getBoundingClientRect();
         const box = e.getClientRects().length === 0 ? 'not drawn' : [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
@@ -85,13 +94,14 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
     server = createServer((req, res) => {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       if (!path.startsWith(PREFIX)) return void res.writeHead(404).end();
+      if (path === `${PREFIX}opener/` || path === `${PREFIX}optimizer/`) return void res.writeHead(200, { 'content-type': 'text/html' }).end(OPENER);
       let file = join(site, path.slice(PREFIX.length));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(site) || !existsSync(file)) return void res.writeHead(404).end();
       res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
     origin = await listen(server);
-    chrome = await Chrome.launch(chromePath!);
+    chrome = await Chrome.launch(chromePath!, ['--disable-popup-blocking']);
     await chrome.send('Page.enable');
     await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: HOOKS });
   }, 180_000);
@@ -144,10 +154,10 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
 
       it('links the current member to its page on the object tool, and saves the tool as HTML from a link with the size of the file', async () => {
         const seen = await run<{ link: string; address: string; single: string; text: string; status: number }>(`
-          const { catalog, slot } = catalogPage;
+          const { catalog, slot, ui } = catalogPage;
           const single = document.querySelector('.site a[download]');
           return {
-            link: document.querySelector('#member [data-value=object] a').getAttribute('href'),
+            link: ui.objectLink,
             address: catalog.address(slot.record.key, slot.member),
             single: single.href,
             text: single.textContent,
@@ -158,6 +168,53 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.text).toMatch(/^Save as HTML, [0-9.]+ MB$/);
         expect(seen.single).toBe(`${origin}${PREFIX}catalog/periodic-orbit-catalog.html`);
         expect(seen.status).toBe(200);
+      });
+
+      it('lists Member, Family, and the libration points in the legend at the bottom right of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
+        const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[]; stacked: boolean }>(`
+          const v = document.querySelector('tycho-viewer');
+          const legend = () => v.shadowRoot.querySelector('tycho-legend');
+          const rows = () => [...legend().shadowRoot.querySelectorAll('.row')];
+          const area = v.shadowRoot.querySelector('.panel-area').getBoundingClientRect();
+          const box = legend().getBoundingClientRect();
+          const before = places();
+          const layers = () => v.scene.panels.rotating.layers.length;
+          const all = layers();
+          const steps = [];
+          for (const k of [0, 1, 2]) {
+            rows()[k].click();
+            await settle();
+            steps.push([rows()[k].getAttribute('aria-pressed'), v.state.inputs['show-' + ['member', 'family', 'points'][k]], { ...catalogPage.view.shown }]);
+          }
+          await set(control('color'), 'period');
+          steps.push(['kept', v.state.inputs['show-member'], v.state.inputs['show-points'], rows().map((r) => r.classList.contains('off'))]);
+          for (const k of [0, 1, 2]) rows()[k].click();
+          await settle();
+          await set(control('color'), 'jacobi');
+          steps.push(['back', { ...catalogPage.view.shown }, layers() === all]);
+          const moves = moved(before);
+          legend().collapsed = false;
+          await settle();
+          const boxes = rows().map((r) => r.getBoundingClientRect());
+          return {
+            stacked: boxes.every((b, i) => i === 0 || (b.top >= boxes[i - 1].bottom - 0.5 && Math.abs(b.left - boxes[0].left) < 0.5)),
+            labels: rows().map((r) => r.textContent),
+            corner: area.right - box.right < 40 && area.bottom - box.bottom < 80 && box.bottom <= area.bottom,
+            steps,
+            moved: moves,
+          };`);
+        expect(seen.labels).toEqual(['Member', 'Family', 'Libration points']);
+        expect(seen.stacked, 'one entry per line').toBe(true);
+        expect(seen.corner).toBe(true);
+        expect(seen.steps).toEqual([
+          ['false', false, { member: false, family: true, points: true }],
+          ['false', false, { member: false, family: false, points: true }],
+          ['false', false, { member: false, family: false, points: false }],
+          ['kept', false, false, [true, true, true]],
+          ['back', { member: true, family: true, points: true }, true],
+        ]);
+        expect(seen.moved).toEqual([]);
+        expect(await errors()).toEqual([]);
       });
 
       it('fetches the blobs of the drawn members of a branch and of the branches that it bifurcates into when the branch is first shown, and not again', async () => {
@@ -212,11 +269,11 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
           await set(control('branch'), 'N');
-          for (const at of [0, Number(control('member').max)]) {
+          for (const at of [0, control('member').count - 1]) {
             await set(control('member'), at);
             check('member ' + at);
           }
-          control('previous').click();
+          control('member').shadowRoot.querySelector('[name=previous]').click();
           await settle();
           check('the previous member');
           await set(control('jacobi-lowest'), catalogPage.slot.branch.jacobi[2]);
@@ -239,42 +296,37 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
     });
   }
 
-  describe('the Send button and its menu, which send the current member to the DyLAN-licensed tools of the header', () => {
+  describe('the Object menu of the title row, which saves the member and its family and sends the member to the tools of the header', () => {
     const open = async ({ width, height, phone } = SIZES[0]!) => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
       await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
       await chrome.evaluate(READY);
+      await chrome.evaluate(`(() => {
+        window.m = document.querySelector('#object-menu');
+        window.entries = () => [...m.shadowRoot.querySelectorAll('.menu > *')].map((e) => (e.tagName === 'BUTTON' ? [e.textContent, e.disabled] : [e.tagName, e.textContent]));
+        window.opened = [];
+        window.open = (url, target, features) => (opened.push([url, target, features]), null);
+        window.saved = [];
+        HTMLAnchorElement.prototype.click = function () { if (this.download) saved.push([this.download, this.href]); };
+      })()`);
     };
     const row = `
       const box = (e) => e.getBoundingClientRect();
       const title = box(document.querySelector('#title'));
       const h1 = box(document.querySelector('#title h1'));
-      const send = box(document.querySelector('#title .send'));
+      const menu = box(document.querySelector('#object-menu'));
       const cog = box(document.querySelector('button[name=settings]'));
       const inRow = (r) => r.top >= title.top && r.bottom <= title.bottom;
       const lines = Math.round(h1.height / parseFloat(getComputedStyle(document.querySelector('#title h1')).lineHeight));
-      const fits = { order: h1.right <= send.left && send.right <= cog.left, inRow: inRow(h1) && inRow(send) && inRow(cog), lines };`;
-    const keys: Record<string, [string, number, string?]> = {
-      Enter: ['Enter', 13, '\r'],
-      Space: [' ', 32, ' '],
-      ArrowDown: ['ArrowDown', 40],
-      ArrowUp: ['ArrowUp', 38],
-      Escape: ['Escape', 27],
-      Tab: ['Tab', 9],
-    };
-    const press = async (code: string, modifiers = 0) => {
-      const [key, windowsVirtualKeyCode, text] = keys[code]!;
-      await chrome.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode, text, modifiers });
-      await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode, modifiers });
-    };
+      const fits = { order: h1.right <= menu.left && menu.right <= cog.left, inRow: inRow(h1) && inRow(menu) && inRow(cog), lines };`;
+    const TOOLS = ['Astrodynamics propagator', 'Differential corrector', 'Transfer optimizer, departure', 'Transfer optimizer, arrival'];
 
-    it('fit the Send button with its text and its info icon into the title row of a phone 320 px wide', async () => {
+    it('fit the Object menu between the title and the cog in the title row of a phone 320 px wide', async () => {
       await open({ name: 'a narrow phone', width: 320, height: 640, phone: true });
       const seen = await run<unknown>(`${row}
-        const button = document.querySelector('button[name=send]');
-        return { fits, text: button.textContent, wide: document.documentElement.scrollWidth - innerWidth };`);
-      expect(seen).toEqual({ fits: { order: true, inRow: true, lines: 1 }, text: 'Send', wide: 0 });
+        return { fits, wide: document.documentElement.scrollWidth - innerWidth, csv: document.querySelectorAll('button[name^=download]').length };`);
+      expect(seen).toEqual({ fits: { order: true, inRow: true, lines: 1 }, wide: 0, csv: 0 });
       expect(await errors()).toEqual([]);
     }, 60_000);
 
@@ -283,13 +335,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       const seen = await run<unknown>(`
         catalogPage.ui.sends[0].href += 'x'.repeat(1800);
         await set(control('family'), 'lyapunov');
-        return [...document.querySelectorAll('#send-menu a')].map((a) => [a.hasAttribute('href'), a.getAttribute('aria-disabled')]);`);
-      expect(seen).toEqual([
-        [false, 'true'],
-        [true, null],
-        [true, null],
-        [true, null],
-      ]);
+        await catalogPage.sent;
+        return m.targets.map((t) => t.disabled === true);`);
+      expect(seen).toEqual([true, false, false, false, false]);
       expect(await errors()).toEqual([]);
     }, 60_000);
 
@@ -297,165 +345,97 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       describe(`on ${size.name}`, () => {
         beforeAll(() => open(size), 60_000);
 
-        it('are one Send button with its info icon left of the cog, with a closed menu, a one-line title, and no sideways scroll', async () => {
+        it('list Save of the member and of the family, Send to each tool and to the Object tool, Copy image, and Contribute, without Load', async () => {
           const seen = await run<unknown>(`${row}
-            const button = document.querySelector('#title .send button[name=send]');
-            const menu = document.querySelector('#title .send [role=menu]');
-            return {
-              fits,
-              wide: document.documentElement.scrollWidth - innerWidth,
-              before: document.querySelector('#title .send').nextElementSibling.getAttribute('name'),
-              button: [button.textContent, button.getAttribute('aria-haspopup'), button.getAttribute('aria-expanded'), button.querySelector('.i-send') !== null],
-              info: document.querySelector('#title .send .info') !== null,
-              menu: menu.hidden,
-              items: [...menu.children].map((a) => [a.tagName, a.getAttribute('role'), a.textContent, a.querySelector('.i-lock') !== null]),
-            };`);
+            m.open(false);
+            const listed = entries();
+            m.close(false);
+            return { fits, listed };`);
           expect(seen).toEqual({
             fits: { order: true, inRow: true, lines: 1 },
-            wide: 0,
-            before: 'settings',
-            button: ['Send', 'menu', 'false', true],
-            info: true,
-            menu: true,
-            items: [
-              ['A', 'menuitem', 'Astrodynamics propagator', true],
-              ['A', 'menuitem', 'Differential corrector', true],
-              ['A', 'menuitem', 'Transfer optimizer, departure', true],
-              ['A', 'menuitem', 'Transfer optimizer, arrival', true],
+            listed: [
+              ['H3', 'Save'],
+              ['Member .tyo', false],
+              ['Family .tyo', false],
+              ['H3', 'Send to'],
+              ...TOOLS.map((t) => [t, true]),
+              ['Object tool', false],
+              ['HR', ''],
+              ['Copy image', false],
+              ['Contribute', false],
             ],
           });
           expect(await errors()).toEqual([]);
         });
 
-        it('link a planar member to the access page of each tool with the object that the object tool shows, and are disabled in place for a spatial member', async () => {
-          const seen = await run<{ planar: { href: string }[]; spatial: unknown[]; same: boolean[]; button: boolean[]; moved: string[] }>(`
-            const links = () => [...document.querySelectorAll('#send-menu a')].map((a) => ({
-              href: a.getAttribute('href'),
-              target: a.getAttribute('target'),
-              rel: a.getAttribute('rel'),
-              disabled: a.getAttribute('aria-disabled'),
-            }));
-            const button = document.querySelector('button[name=send]');
+        it('send a planar member to the access page of each tool with the object that the object tool shows, and disable the tools in place for a spatial member', async () => {
+          const seen = await run<{ planar: boolean[]; spatial: boolean[]; links: string[]; same: boolean[]; object: string[]; moved: string[] }>(`
             await set(control('family'), 'lyapunov');
-            const { catalog, slot } = catalogPage;
+            await catalogPage.sent;
+            const { catalog, slot, ui } = catalogPage;
             const address = catalog.address(slot.record.key, slot.member);
             const found = await tycho.lookup(address, { catalog: new URL('../catalog/', location.href).href });
-            const planar = links();
-            const enabled = button.disabled;
+            const planar = m.targets.map((t) => t.disabled === true);
+            opened.length = 0;
+            for (const t of m.targets) m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: t.id, object: m.object } }));
+            const links = opened.map(([url]) => url);
             const before = places();
-            const decoded = await Promise.all(planar.map((link) => tycho.decodeLink(link.href)));
             await set(control('family'), 'halo');
+            await catalogPage.sent;
             return {
               planar,
-              spatial: links(),
-              button: [enabled, button.disabled],
+              spatial: m.targets.map((t) => t.disabled === true),
+              links: links.map((l) => (l.includes('#tyo=') ? l.slice(0, l.indexOf('#tyo=') + 5) : l)),
+              same: await Promise.all(links.slice(0, 4).map(async (l) => JSON.stringify((await tycho.decodeLink(l))[0]) === JSON.stringify(found.object))),
+              object: [links[4], '../o/#' + address, opened[0][1], opened[0][2]],
               moved: moved(before),
-              same: decoded.map((objects) => objects.length === 1 && JSON.stringify(objects[0]) === JSON.stringify(found.object)),
             };`);
           const access = `${origin}${PREFIX}access/?for=`;
-          expect(seen.planar.map((link) => ({ ...link, href: link.href.slice(0, link.href.indexOf('#tyo=') + 5) }))).toEqual([
-            { href: `${access}propagator#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
-            { href: `${access}corrector#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
-            { href: `${access}optimizer&role=departure#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
-            { href: `${access}optimizer&role=arrival#tyo=`, target: '_blank', rel: 'noopener', disabled: null },
+          expect(seen.planar).toEqual([false, false, false, false, false]);
+          expect(seen.links.slice(0, 4)).toEqual([
+            `${access}propagator#tyo=`,
+            `${access}corrector#tyo=`,
+            `${access}optimizer&role=departure#tyo=`,
+            `${access}optimizer&role=arrival#tyo=`,
           ]);
           expect(seen.same).toEqual([true, true, true, true]);
-          expect(seen.spatial).toEqual(Array(4).fill({ href: null, target: '_blank', rel: 'noopener', disabled: 'true' }));
-          expect(seen.button).toEqual([false, true]);
+          expect(seen.object).toEqual([seen.object[1], seen.object[1], '_blank', 'noopener']);
+          expect(seen.spatial).toEqual([true, true, true, true, false]);
           expect(seen.moved).toEqual([]);
           expect(await errors()).toEqual([]);
         });
 
-        it('open the menu below the button and inside the window with a click, without moving a part, and close it with a click outside or a chosen item', async () => {
+        it('save the member as a .tyo file of its periodic orbit, and the family as a .tyo file of kind family, the object of its branch in the catalog', async () => {
           const seen = await run<unknown>(`
             await set(control('family'), 'lyapunov');
-            const button = document.querySelector('button[name=send]');
-            const menu = document.querySelector('#send-menu');
-            const before = places();
-            button.click();
-            await settle();
-            const b = button.getBoundingClientRect();
-            const m = menu.getBoundingClientRect();
-            const opened = {
-              expanded: button.getAttribute('aria-expanded'),
-              shown: !menu.hidden,
-              focus: document.activeElement.textContent,
-              below: m.top >= b.bottom,
-              aligned: Math.abs(m.left - b.left) < 0.5 || Math.abs(m.right - b.right) < 0.5,
-              across: m.left >= 0 && m.right <= document.documentElement.clientWidth,
-              down: m.top >= 0 && m.bottom <= document.documentElement.clientHeight,
-              heights: [...menu.children].map((a) => a.getBoundingClientRect().height >= 36),
-              moved: moved(before),
-            };
-            document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-            const outside = [menu.hidden, button.getAttribute('aria-expanded')];
-            button.click();
-            addEventListener('click', (event) => event.preventDefault(), { once: true });
-            menu.children[1].click();
-            return { opened, outside, chosen: [menu.hidden, button.getAttribute('aria-expanded')], after: moved(before) };`);
+            const { catalog, slot } = catalogPage;
+            saved.length = 0;
+            const save = (id) => m.dispatchEvent(new CustomEvent('tycho-object-save', { detail: { id }, cancelable: true }));
+            save('family');
+            for (const t0 = Date.now(); saved.length === 0 && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 50));
+            const [[name, href]] = saved;
+            const [family] = await tycho.read(await (await fetch(href)).blob());
+            const record = catalog.records.get(slot.record.key);
+            return {
+              name,
+              kind: family.kind,
+              identifier: tycho.identifier(family) === record.identifier && name === record.identifier + '.tyo',
+              rows: family.recipe.state.shape[1],
+              member: [m.object.kind, tycho.identifier(m.object) === catalog.address(slot.record.key, slot.member).split('@')[0]],
+              kept: save('member'),
+            };`);
           expect(seen).toEqual({
-            opened: {
-              expanded: 'true',
-              shown: true,
-              focus: 'Astrodynamics propagator',
-              below: true,
-              aligned: true,
-              across: true,
-              down: true,
-              heights: [true, true, true, true],
-              moved: [],
-            },
-            outside: [true, 'false'],
-            chosen: [true, 'false'],
-            after: [],
+            name: expect.stringMatching(/\.tyo$/),
+            kind: 'family',
+            identifier: true,
+            rows: 6,
+            member: ['periodic-orbit', true],
+            kept: true,
           });
           expect(await errors()).toEqual([]);
         });
 
-        it('open the menu with Enter or Space, move between items with the arrows, and close it with Escape or Tab', async () => {
-          const state = () =>
-            run<[string, string]>(
-              `return [document.querySelector('button[name=send]').getAttribute('aria-expanded'), document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent];`,
-            );
-          await run(`await set(control('family'), 'lyapunov'); document.querySelector('button[name=send]').focus();`);
-          await press('Enter');
-          expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
-          await press('ArrowDown');
-          expect(await state()).toEqual(['true', 'Differential corrector']);
-          await press('ArrowUp');
-          await press('ArrowUp');
-          expect(await state()).toEqual(['true', 'Transfer optimizer, arrival']);
-          await press('ArrowDown');
-          expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
-          await press('Escape');
-          expect(await state()).toEqual(['false', 'Send']);
-          await press('Space');
-          expect(await state()).toEqual(['true', 'Astrodynamics propagator']);
-          await press('Tab');
-          expect((await state())[0]).toBe('false');
-          expect(await errors()).toEqual([]);
-        });
-
-        it('keep one popup open at a time, and close only the open one with Escape, returning the focus to its button', async () => {
-          const state = () =>
-            run<[string, string, string]>(`return [
-              document.querySelector('button[name=settings]').getAttribute('aria-expanded'),
-              document.querySelector('button[name=send]').getAttribute('aria-expanded'),
-              document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent,
-            ];`);
-          await run(`await set(control('family'), 'lyapunov'); document.querySelector('button[name=send]').focus();`);
-          await press('Enter');
-          expect(await state()).toEqual(['false', 'true', 'Astrodynamics propagator']);
-          await press('Escape');
-          expect(await state()).toEqual(['false', 'false', 'Send']);
-          await run(`document.querySelector('button[name=send]').click(); document.querySelector('button[name=settings]').click();`);
-          expect((await state()).slice(0, 2)).toEqual(['true', 'false']);
-          await press('Escape');
-          expect(await state()).toEqual(['false', 'false', 'Settings']);
-          expect(await errors()).toEqual([]);
-        });
-
-        it('keep the Send button and every other part in place when a member is picked and when a planar member follows a spatial one', async () => {
+        it('keep the Object menu and every other part in place when the menu opens and closes, when a member is picked, and when a planar member follows a spatial one', async () => {
           const moves = await run<string[]>(`
             await set(control('family'), 'halo');
             await set(control('libr'), '1');
@@ -463,13 +443,18 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             const before = places();
             const out = [];
             const check = (what) => out.push(...moved(before).map((place) => what + ': ' + place));
-            for (const at of [0, Number(control('member').max)]) {
+            m.open(false);
+            await settle();
+            check('the menu open');
+            m.close(false);
+            check('the menu closed');
+            for (const at of [0, control('member').count - 1]) {
               await set(control('member'), at);
               check('spatial member ' + at);
             }
             await set(control('family'), 'lyapunov');
             check('a planar family');
-            for (const at of [0, Number(control('member').max)]) {
+            for (const at of [0, control('member').count - 1]) {
               await set(control('member'), at);
               check('planar member ' + at);
             }
@@ -481,5 +466,143 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         });
       });
     }
+  });
+
+  it('draws the member and its legend sample in the foreground of the site, which pins the dark scheme', async () => {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+    await chrome.evaluate(READY);
+    const seen = await run<{ theme: string; site: string; layers: string[]; legend: string }>(`
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      const rgb = (color) => ((probe.style.color = color), getComputedStyle(probe).color);
+      const site = rgb('var(--tycho-foreground)');
+      const v = document.querySelector('tycho-viewer');
+      const fg = rgb(v.style.getPropertyValue('--fg'));
+      const orbit = Object.values(v.scene.panels).flatMap((p) => p.layers ?? []).filter((l) => l.sets?.set === 'orbit');
+      const member = v.scene.overlays.find((o) => o.kind === 'legend').entries.find((e) => e.label === 'Member');
+      const out = {
+        theme: catalogPage.view.theme,
+        site,
+        layers: orbit.flatMap((l) => [l.color, l.head?.edge].filter((c) => c !== undefined).map(rgb).concat(l.color === undefined ? [fg] : [])),
+        legend: member.line.color === undefined ? fg : rgb(member.line.color),
+      };
+      probe.remove();
+      return out;`);
+    expect(seen.theme).toBe('dark');
+    expect(seen.layers.length).toBeGreaterThan(0);
+    expect([...new Set(seen.layers)]).toEqual([seen.site]);
+    expect(seen.legend).toBe(seen.site);
+  }, 60_000);
+
+  describe('the pick mode, in which a tool opens the catalog to pick a member in a role', () => {
+    const at = async (url: string, { width, height, phone } = SIZES[0]!) => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url });
+    };
+
+    for (const size of SIZES) {
+      it(`shows Use as <role> at the right end of the footer of the viewer only in the pick mode, leaves room for the scrubber, and keeps every part in place when the clock is played and paused, on ${size.name}`, async () => {
+        const look = `
+          const use = document.querySelector('button[name=use]');
+          const clock = document.querySelector('#clock').getBoundingClientRect();
+          const v = document.querySelector('tycho-viewer').getBoundingClientRect();
+          const r = use?.getBoundingClientRect();
+          return {
+            use: use ? [use.textContent, use.assignedSlot?.name === 'action' && r.right <= v.right && r.left > v.left + v.width / 2, r.height >= 24, r.bottom <= v.bottom && (r.right <= clock.left || r.left >= clock.right || r.bottom <= clock.top || r.top >= clock.bottom)] : null,
+            scrubber: document.querySelector('#clock tycho-slider').getBoundingClientRect().width / clock.width,
+            wide: document.documentElement.scrollWidth - innerWidth,
+          };`;
+        await at(`${origin}${PREFIX}catalog/`, size);
+        await chrome.evaluate(READY);
+        const plain = await run<{ use: unknown; scrubber: number; wide: number }>(look);
+        await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
+        await chrome.evaluate(READY);
+        const picking = await run<{ use: unknown; scrubber: number; wide: number }>(look);
+        expect(plain.use).toBeNull();
+        expect(picking.use).toEqual(['Use as departure', true, true, true]);
+        expect(picking.scrubber).toBeGreaterThan(0.3);
+        expect(picking.wide).toBeLessThanOrEqual(0);
+        const moved = await run<string[][]>(`
+          const before = places();
+          const out = [];
+          for (let k = 0; k < 2; k++) {
+            document.querySelector('tycho-viewer').toolStrip.button('clock').click();
+            await settle();
+            out.push(moved(before).filter((p) => !/^(TYCHO-SLIDER scrub|SPAN time|path|rect|circle|line|polyline) /.test(p)));
+          }
+          return out;`);
+        expect(moved).toEqual([[], []]);
+        expect(await errors()).toEqual([]);
+      }, 60_000);
+    }
+
+    for (const size of SIZES) {
+      it(`shows the status in the status slot of the viewer, beside Use as at the right end of its footer, and keeps every part in place when it is said, on ${size.name}`, async () => {
+        await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
+        await chrome.evaluate(READY);
+        const seen = await run<{ slot: string | undefined; said: boolean; beside: boolean; moved: string[] }>(`
+          const status = document.querySelector('#status');
+          const before = places();
+          document.querySelector('#object-menu').dispatchEvent(new CustomEvent('tycho-object-copy-image'));
+          for (const t0 = Date.now(); status.textContent === '' && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 50));
+          const s = status.getBoundingClientRect();
+          const u = document.querySelector('button[name=use]').getBoundingClientRect();
+          const v = document.querySelector('tycho-viewer').getBoundingClientRect();
+          return {
+            slot: status.assignedSlot?.name,
+            said: status.textContent !== '',
+            beside: s.right <= u.left + 1 && Math.abs(s.top + s.height / 2 - (u.top + u.height / 2)) < 2 && s.left > v.left && s.bottom <= v.bottom,
+            moved: moved(before),
+          };`);
+        expect(seen).toEqual({ slot: 'status', said: true, beside: true, moved: [] });
+      }, 60_000);
+    }
+
+    it('sends the current member to the opener as an Object and closes its window', async () => {
+      await at(`${origin}${PREFIX}opener/`);
+      const seen = await run<{ kind: string; same: boolean; closed: boolean }>(`
+        for (const t0 = Date.now(); !window.tycho; await new Promise((r) => setTimeout(r, 50))) {
+          if (Date.now() - t0 > 10000) throw new Error('the opener did not load the runtime');
+        }
+        const picked = tycho.pickFromCatalog('departure', { catalog: '../catalog/', tool: 'optimizer' });
+        const t0 = Date.now();
+        while (!popup.catalogPage || !popup.document.querySelector('tycho-viewer')?.state) {
+          if (Date.now() - t0 > 30000) throw new Error('the catalog did not load in its window');
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        await popup.catalogPage.idle();
+        const { catalog, slot } = popup.catalogPage;
+        const expected = popup.tycho.identifier(catalog.object(slot.record.key, slot.member));
+        popup.document.querySelector('button[name=use]').click();
+        const object = await picked;
+        await new Promise((r) => setTimeout(r, 200));
+        return { kind: object.kind, same: tycho.identifier(object) === expected, closed: popup.closed };`);
+      expect(seen).toEqual({ kind: 'periodic-orbit', same: true, closed: true });
+    }, 60_000);
+
+    it('goes to the tool with the role and the member in its address when the catalog has no opener', async () => {
+      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=optimizer`);
+      await chrome.evaluate(READY);
+      const expected = await run<string>(`
+        const { catalog, slot } = catalogPage;
+        const id = tycho.identifier(catalog.object(slot.record.key, slot.member));
+        document.querySelector('button[name=use]').click();
+        return id;`);
+      let back: { path: string; role: string | null; same: boolean } | null = null;
+      for (let t0 = Date.now(); back === null && Date.now() - t0 < 15000; await new Promise((r) => setTimeout(r, 100))) {
+        back = await chrome
+          .evaluate<{ path: string; role: string | null; same: boolean } | null>(
+            `(async () => {
+              if (!location.pathname.endsWith('/optimizer/') || !window.tycho) return null;
+              const [object] = await tycho.decodeLink(location.hash);
+              return { path: location.pathname, role: new URL(location.href).searchParams.get('role'), same: tycho.identifier(object) === ${JSON.stringify(expected)} };
+            })()`,
+          )
+          .catch(() => null);
+      }
+      expect(back).toEqual({ path: `${PREFIX}optimizer/`, role: 'arrival', same: true });
+    }, 60_000);
   });
 });

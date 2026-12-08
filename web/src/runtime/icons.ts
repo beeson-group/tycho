@@ -132,6 +132,42 @@ export const GLYPHS = {
       'm19.07 4.93-1.41 1.41',
     ],
   },
+  bin: {
+    grid: 24,
+    fill: false,
+    d: ['M10 11v6', 'M14 11v6', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M3 6h18', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'],
+  },
+  table: {
+    grid: 24,
+    fill: false,
+    d: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M3 8.5h18', 'M3 14.7h18', 'M9 8.5v12.5', 'M15 8.5v12.5'],
+  },
+  zoomIn: { grid: 24, fill: false, d: ['M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0', 'm21 21-4.34-4.34', 'M11 8v6', 'M8 11h6'] },
+  object: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z',
+      'm3.3 7 8.7 5 8.7-5',
+      'M12 22V12',
+    ],
+  },
+  library: { grid: 24, fill: false, d: ['m16 6 4 14', 'M12 6v14', 'M8 8v12', 'M4 4v16'] },
+  externalLink: { grid: 24, fill: false, d: ['M14 3h7v7', 'M21 3 11 13', 'M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5'] },
+  contribute: {
+    grid: 24,
+    fill: false,
+    d: ['M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0', 'M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0', 'M13 6h3a2 2 0 0 1 2 2v7', 'M6 9v12'],
+  },
+  eraser: { grid: 24, fill: false, d: ['M10.5 21 3 13.5 12.5 4 20 11.5z', 'M6.8 9.7l7.5 7.5', 'M10.5 21H21'] },
+  lasso: {
+    grid: 24,
+    fill: false,
+    d: ['M8.6 17.6C4.8 16.8 2 14.1 2 11c0-3.9 4.5-7 10-7s10 3.1 10 7-4.5 7-10 7', 'M8.5 18.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M9.5 20c-.5 1.2-1.5 2-3 2'],
+  },
+  arrowLeftRight: { grid: 24, fill: false, d: ['M7 4 3 8l4 4', 'M3 8h18', 'M17 12l4 4-4 4', 'M21 16H3'] },
+  toFirst: { grid: 24, fill: false, d: ['M20 5v14', 'M4 12h12', 'M9 7l-5 5 5 5'] },
+  toLast: { grid: 24, fill: false, d: ['M4 5v14', 'M20 12H8', 'M15 7l5 5-5 5'] },
   play: { grid: 16, fill: true, d: ['M5 3.5v9l7.5-4.5z'] },
   pause: { grid: 16, fill: true, d: ['M4.5 3H7v10H4.5zM9 3h2.5v10H9z'] },
 } as const satisfies Record<string, Glyph>;
@@ -145,6 +181,13 @@ export const GLYPHS = {
  * change back and for one that starts a selection. The icons `eye`, an eye, and `eyeOff`, a crossed-out eye, are meant for a button
  * that hides and shows a part of a page, drawn as `eye` while the part is shown.
  * The icon `lock`, a padlock, is meant for a page, e.g. for an entry that leads to a tool that is not open to everyone.
+ * The icon `bin`, a waste bin, is shown on the button that clears a panel and on the action that deletes a row of a table. The icon
+ * `table`, a frame with an empty header row above three columns, is shown on the button that shows and hides a table. The icon `zoomIn`,
+ * a lens with a plus, is shown on the zoom tool, since the plain `magnifier` stands for a magnification factor. The icon `object`, a
+ * box, stands for an object of TyCHO and opens the Object menu. The icons `library`, books on a shelf, `externalLink`, an arrow out of a
+ * frame, and `contribute`, two joined nodes, are meant for the entries of the Object menu that load from the catalog, open a page, and
+ * contribute an object. The icons `eraser`, `lasso`, `arrowLeftRight`, `toFirst`, an arrow to a bar at the left, and `toLast`, an
+ * arrow to a bar at the right, are meant for the tools of a page, e.g. for the first and the last member of a family.
  * The icon `image`, a framed picture, is shown on the Copy image button of the footer. The icon `sun`, a disc with rays, is shown on the
  * button of a panel header that turns the camera toward the light, and at the edge of a panel whose light is outside it. Every icon
  * but `play` and `pause` is taken from [Lucide](https://lucide.dev).

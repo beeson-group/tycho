@@ -28,7 +28,7 @@ function checked(objects: readonly TychoObject[]): void {
 
 const pageOf = (site: string): string => `${site.replace(/\/+$/, '')}/o/`;
 
-function save(blob: Blob, name: string): void {
+export function save(blob: Blob, name: string): void {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;

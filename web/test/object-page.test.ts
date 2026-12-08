@@ -26,6 +26,7 @@ interface Shown {
   drawn: number;
   identifier: string;
   kind: string;
+  model: string;
   members: string;
   release: string;
   path: string;
@@ -43,25 +44,28 @@ interface Shown {
 const SETTLED = `(async () => {
   const t0 = Date.now();
   const page = () => globalThis.objectPage;
-  while (!page() || (page().shown.length > 0 && !page().drawn) || (page().shown.length === 0 && document.getElementById('status').textContent === '' && location.hash !== '')) {
+  while (!page() || (page().shown.some((s) => !s.refused) && !page().drawn) || (page().shown.length === 0 && document.getElementById('status').textContent === '' && location.hash !== '')) {
     if (Date.now() - t0 > 30000) throw new Error('the page did not settle');
     await new Promise((r) => setTimeout(r, 50));
   }
   await new Promise((r) => setTimeout(r, 300));
   const text = (id) => document.getElementById(id).textContent;
+  const fact = (key) => document.getElementById('facts').shadowRoot.querySelector('[data-key="' + key + '"] b').textContent;
+  const menu = document.getElementById('menu');
   const fetched = performance.getEntriesByType('resource');
   return {
     drawn: window.__drawn,
-    identifier: text('identifier'),
-    kind: text('kind'),
-    members: text('members'),
-    release: text('release'),
-    path: text('path'),
+    identifier: fact('identifier'),
+    kind: fact('kind'),
+    model: fact('model'),
+    members: fact('members'),
+    release: fact('release'),
+    path: fact('path'),
     status: text('status'),
-    candidate: !document.getElementById('candidate').hidden,
+    candidate: fact('candidate') === 'yes',
     viewer: !document.getElementById('viewer').hidden,
-    contribute: !document.getElementById('contribute').disabled,
-    download: !document.getElementById('download').disabled,
+    contribute: menu.object !== null && !menu.disabled.includes('contribute'),
+    download: menu.object !== null && !menu.disabled.includes('save'),
     errors: window.__errors,
     failed: fetched.filter((e) => e.responseStatus >= 400).map((e) => e.name),
     outside: fetched.map((e) => e.name).filter((u) => !u.startsWith(location.origin + '${PREFIX}') && !u.startsWith('data:')),
@@ -69,8 +73,11 @@ const SETTLED = `(async () => {
   };
 })()`;
 
+const CANDIDATE = `new Promise((r) => { const t = setInterval(() => document.getElementById('facts').shadowRoot.querySelector('[data-key="candidate"] b').textContent === 'yes' && (clearInterval(t), r()), 50); })`;
+
 const PLACES = `(() => {
-  const parts = [...document.querySelectorAll('.site, .stage, .side h1, .pick, .facts > div, .facts dt, .facts .small, .actions button, .open, .open input, .example, .status, .foot')];
+  const cells = [...document.getElementById('facts').shadowRoot.querySelectorAll('dt, dd')];
+  const parts = [...document.querySelectorAll('.site, .stage, .side h1, tycho-object-menu, .pick, .facts, .actions button, .open, .open input, .example, .status, .foot'), ...cells];
   return parts.map((p) => { const r = p.getBoundingClientRect(); return [p.className || p.tagName, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); });
 })()`;
 
@@ -175,6 +182,15 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         `!document.getElementById('drop').hidden && document.getElementById('example').getAttribute('href') === ${JSON.stringify(`#${ADDRESS}`)}`,
       ),
     ).toBe(true);
+    expect(
+      await chrome.evaluate<boolean>(`(async () => {
+        const menu = document.getElementById('menu');
+        menu.shadowRoot.querySelector('.open').click();
+        await new Promise((r) => setTimeout(r, 50));
+        return menu.shadowRoot.querySelector('[data-entry="save"]').disabled;
+      })()`),
+      'Save is disabled while no object is shown',
+    ).toBe(true);
     expect(at.errors).toEqual([]);
   }, 60_000);
 
@@ -216,9 +232,10 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       const o = ${member};
       return { kind: 'periodic-orbit', recipe: { ...o.recipe, state: o.recipe.state.map((v, i) => (i === 0 ? v + 1e-4 : v)) } };
     })()`;
-    const at = await go(await linkOf(perturbed));
-    await chrome.evaluate(`new Promise((r) => { const t = setInterval(() => !document.getElementById('candidate').hidden && (clearInterval(t), r()), 50); })`);
-    expect(await chrome.evaluate<boolean>(`!document.getElementById('candidate').hidden`)).toBe(true);
+    await go(await linkOf(perturbed));
+    await chrome.evaluate(CANDIDATE);
+    const at = await chrome.evaluate<Shown>(SETTLED);
+    expect(at.candidate).toBe(true);
     expect(at.errors).toEqual([]);
   }, 60_000);
 
@@ -316,8 +333,121 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     60_000,
   );
 
+  it.each([
+    [
+      'a periodic orbit of the model cr3bp/2',
+      `(async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`,
+      'periodic orbit',
+      'cr3bp/2',
+    ],
+    [
+      'a trajectory of the model cr3bp/1',
+      `(async () => { const o = ${member}; return { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: o.recipe.mass_ratio, state: o.recipe.state, duration: 1 } }; })()`,
+      'trajectory',
+      'cr3bp/1',
+    ],
+  ])(
+    'lists %s with its identifier and refuses to draw it, with a message that names its model',
+    async (_, object, kind, model) => {
+      await open('');
+      const refused = `await ${object}`;
+      const id = await chrome.evaluate<string>(`(async () => tycho.identifier(${refused}))()`);
+      const at = await go(await linkOf(`${refused}, ${SYSTEM}`));
+      expect([at.kind, at.model]).toEqual(['system', 'cr3bp/1']);
+      expect(at.viewer).toBe(true);
+      expect(at.status).toContain(`The ${kind} ${id} of the model ${model} is not drawn`);
+      expect(await chrome.evaluate<string[]>(`[...document.getElementById('pick').options].map((o) => o.textContent)`)).toEqual([
+        `1. ${kind} ${id.slice(0, 8)}`,
+        expect.stringMatching(/^2\. system /),
+      ]);
+      expect(at.errors).toEqual([]);
+      const alone = await go(await linkOf(refused));
+      expect([alone.identifier, alone.model, alone.viewer]).toEqual([id, model, false]);
+      expect(alone.status).toContain(`of the model ${model} is not drawn`);
+      expect(alone.errors).toEqual([]);
+    },
+    60_000,
+  );
+
+  it('saves every object shown as one .tyo file from the Object menu, and draws the objects that the menu loads', async () => {
+    await open(`#${ADDRESS}`);
+    const saved = await chrome.evaluate<{ prevented: boolean; names: string[] }>(`(async () => {
+      const names = [];
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { names.push(this.download); };
+      const menu = document.getElementById('menu');
+      let prevented = false;
+      addEventListener('tycho-object-save', (e) => setTimeout(() => (prevented = e.defaultPrevented)), { once: true });
+      menu.shadowRoot.querySelector('.open').click();
+      menu.shadowRoot.querySelector('[data-entry="save"]').click();
+      await new Promise((r) => setTimeout(r, 100));
+      HTMLAnchorElement.prototype.click = click;
+      return { prevented, names };
+    })()`);
+    expect(saved).toEqual({ prevented: true, names: [`${ORBIT}.tyo`] });
+    await chrome.evaluate(`(async () => {
+      globalThis.objectPage.drawn = false;
+      const objects = [${SYSTEM}];
+      document.getElementById('menu').dispatchEvent(new CustomEvent('tycho-object-load', { bubbles: true, composed: true, detail: { objects, source: 'file' } }));
+    })()`);
+    await chrome.evaluate(`new Promise((r) => { const t = setInterval(() => globalThis.objectPage.drawn && (clearInterval(t), r()), 50); })`);
+    const at = await chrome.evaluate<Shown>(SETTLED);
+    expect(at.kind).toBe('system');
+    expect(await chrome.evaluate<string>('location.hash')).toBe(await linkOf(SYSTEM));
+    expect(at.errors).toEqual([]);
+  }, 60_000);
+
   for (const size of SIZES) {
-    it(`keeps the other parts in place on ${size.name} when an object, a candidate, an error, or a copy changes the text, and shows the whole candidate mark`, async () => {
+    it(`shows Reset views, the zoom tool, and Play, a hide/show legend entry per object, and keeps the parts in place on ${size.name} when they are used`, async () => {
+      await open('', size);
+      const perturbed = `await (async () => {
+        const o = ${member};
+        return { kind: 'periodic-orbit', recipe: { ...o.recipe, state: o.recipe.state.map((v, i) => (i === 0 ? v + 1e-4 : v)) } };
+      })()`;
+      await go(await linkOf(`${member}, ${perturbed}`));
+      const parts = `(() => {
+        const root = document.getElementById('viewer').shadowRoot;
+        const strip = document.getElementById('viewer').toolStrip;
+        const legend = root.querySelector('tycho-legend');
+        const rows = [...legend.shadowRoot.querySelectorAll('button')];
+        const all = [...strip.shadowRoot.querySelectorAll('button:not([hidden])'), ...rows, ...document.querySelectorAll('.side > *')];
+        return {
+          tools: [...strip.shadowRoot.querySelectorAll('button:not([hidden])')].map((b) => b.dataset.tool),
+          labels: rows.slice(1).map((b) => b.textContent),
+          apart: (() => {
+            const [t, l] = [strip.getBoundingClientRect(), legend.getBoundingClientRect()];
+            return t.bottom <= l.top || t.right <= l.left;
+          })(),
+          places: all.map((p) => { const r = p.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); }),
+        };
+      })()`;
+      const before = await chrome.evaluate<{ tools: string[]; apart: boolean; labels: string[]; places: string[] }>(parts);
+      expect(before.tools).toEqual(['reset', 'zoom', 'play']);
+      expect(before.apart, 'the tool strip and the legend do not overlap').toBe(true);
+      expect(before.labels).toEqual([`Periodic orbit ${ORBIT.slice(0, 8)}`, expect.stringMatching(/^Periodic orbit /)]);
+      const scene = await chrome.evaluate<{ frame: string; main: unknown; second: unknown }>(`(() => {
+        const s = globalThis.objectPage.scene;
+        const orbit = s.panels.rotating.layers.filter((l) => l.sets?.set === 'orbit');
+        return { frame: s.panels.rotating.label, main: orbit[0].color ?? null, second: [orbit[2].color, orbit[2].dash] };
+      })()`);
+      expect(scene).toEqual({ frame: 'rotating, barycenter', main: null, second: ['#8d8d88', [5, 4]] });
+      const press = (expression: string) =>
+        chrome.evaluate(`(async () => { ${expression}.click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`);
+      const row = `document.getElementById('viewer').shadowRoot.querySelector('tycho-legend').shadowRoot.querySelectorAll('button')[2]`;
+      await press(row);
+      expect(await chrome.evaluate<boolean>(`document.getElementById('viewer').state.inputs['show-1']`)).toBe(false);
+      expect((await chrome.evaluate<{ places: string[] }>(parts)).places).toEqual(before.places);
+      await press(row);
+      expect(await chrome.evaluate<boolean>(`document.getElementById('viewer').state.inputs['show-1']`)).toBe(true);
+      for (const tool of ['zoom', 'zoom', 'play', 'play', 'reset']) {
+        await press(`document.getElementById('viewer').toolStrip.shadowRoot.querySelector('[data-tool="${tool}"]')`);
+        expect((await chrome.evaluate<{ places: string[] }>(parts)).places, tool).toEqual(before.places);
+      }
+    }, 90_000);
+  }
+
+  for (const size of SIZES) {
+    it(`keeps the other parts in place on ${size.name} when an object, a candidate, an error, or a copy changes the text, and keeps every fact on one line inside the side column`, async () => {
       await chrome.send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }, '');
       await open('', size);
       const empty = await places();
@@ -328,26 +458,31 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         return { kind: 'periodic-orbit', recipe: { ...o.recipe, state: o.recipe.state.map((v, i) => (i === 0 ? v + 1e-4 : v)) } };
       })()`;
       await go(await linkOf(perturbed));
-      await chrome.evaluate(
-        `new Promise((r) => { const t = setInterval(() => !document.getElementById('candidate').hidden && (clearInterval(t), r()), 50); })`,
-      );
+      await chrome.evaluate(CANDIDATE);
       expect(await places()).toEqual(empty);
-      const row = await chrome.evaluate<{ kind: number; mark: number; left: number; right: number }>(`(() => {
-        const mark = document.getElementById('candidate').getBoundingClientRect();
-        const row = document.getElementById('candidate').parentElement.getBoundingClientRect();
-        return { kind: document.getElementById('kind').getBoundingClientRect().right, mark: mark.left, left: row.left, right: row.right - mark.right };
+      const shown = await chrome.evaluate<{ wide: boolean; lines: number }>(`(() => {
+        const facts = document.getElementById('facts');
+        const values = [...facts.shadowRoot.querySelectorAll('dd b')];
+        return {
+          wide: facts.getBoundingClientRect().right > document.querySelector('.side').getBoundingClientRect().right + 1,
+          lines: Math.max(...values.map((b) => Math.round(b.getBoundingClientRect().height / parseFloat(getComputedStyle(b).lineHeight)))),
+        };
       })()`);
-      expect(row.right, 'the candidate mark ends inside its row').toBeGreaterThanOrEqual(0);
-      expect(row.mark, 'the candidate mark begins after the kind').toBeGreaterThanOrEqual(row.kind);
-      for (const id of ['copy-identifier', 'copy-link', 'copy-figure']) {
-        await chrome.evaluate(`(async () => {
-          const button = document.getElementById('${id}');
-          button.click();
-          for (let t = 0; t < 100 && button.textContent !== 'Copied' && button.textContent !== 'Failed'; t++) await new Promise((r) => setTimeout(r, 50));
-        })()`);
-        expect(await chrome.evaluate<string>(`document.getElementById('${id}').textContent`)).toBe('Copied');
-        expect(await places()).toEqual(empty);
-      }
+      expect(shown.wide, 'the facts end inside the side column').toBe(false);
+      expect(shown.lines, 'no value of the facts is wrapped').toBe(1);
+      await chrome.evaluate(`(async () => {
+        const button = document.getElementById('copy-link');
+        button.click();
+        for (let t = 0; t < 100 && button.textContent !== 'Copied' && button.textContent !== 'Failed'; t++) await new Promise((r) => setTimeout(r, 50));
+      })()`);
+      expect(await chrome.evaluate<string>(`document.getElementById('copy-link').textContent`)).toBe('Copied');
+      expect(await places()).toEqual(empty);
+      await chrome.evaluate(`(async () => {
+        document.getElementById('menu').dispatchEvent(new CustomEvent('tycho-object-copy-image', { bubbles: true, composed: true, detail: {} }));
+        for (let t = 0; t < 100 && document.getElementById('status').textContent === ''; t++) await new Promise((r) => setTimeout(r, 50));
+      })()`);
+      expect(await chrome.evaluate<string>(`document.getElementById('status').textContent`)).toBe('The image is copied.');
+      expect(await places()).toEqual(empty);
       await go('#zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz');
       expect(await places()).toEqual(empty);
     }, 90_000);

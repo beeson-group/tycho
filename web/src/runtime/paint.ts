@@ -1,7 +1,7 @@
-import type { Box, LabelLayer, Marker, Overlay, Readout, Scene, State, StaticText } from '../scene.js';
+import type { Box, LabelLayer, Marker, Readout, Scene, State, StaticText } from '../scene.js';
 import type { PanelAreaRenderer } from './renderer.js';
-import { loopSeconds, opacityAt, sizeAt } from '../evaluate/timeline.js';
-import { hexRgb, themed, themedMarker, type Theme } from './colors.js';
+import { loopSeconds, opacityAt } from '../evaluate/timeline.js';
+import { hexRgb, themed, type Theme } from './colors.js';
 import { captionPanel } from './readouts.js';
 import type { Rect } from './tiles.js';
 
@@ -396,103 +396,6 @@ export function drawBox(g: G, b: BoxPaint, theme: Theme): void {
   g.restore();
 }
 
-export function drawLegend(g: G, legend: Extract<Overlay, { kind: 'legend' }>, w: number, h: number, theme: Theme, s: number): void {
-  const opacity = opacityAt(legend.opacity, s);
-  if (opacity <= 0 || legend.entries.length === 0) return;
-  const size = legend.size ?? LABEL_SIZE;
-  const font = theme.font ?? FONT;
-  g.save();
-  g.globalAlpha *= opacity;
-  g.font = `${size}px ${font}`;
-  const handle = (legend.handle_length ?? 2) * size;
-  const gap = (legend.handle_pad ?? 0.8) * size;
-  const columnGap = (legend.column_spacing ?? 2) * size;
-  const columns = Math.max(1, Math.min(legend.columns ?? legend.entries.length, legend.entries.length));
-  const rows = Math.ceil(legend.entries.length / columns);
-  const handleWidth = (_: (typeof legend.entries)[number]) => handle;
-  const cells = legend.entries.map((e, i) => ({ e, col: Math.floor(i / rows), row: i % rows }));
-  const colWidth: number[] = Array.from({ length: columns }, () => 0);
-  const labelStyle: TextStyle = {
-    size,
-    color: themed(legend.color ?? theme.foreground, theme),
-    weight: 'normal',
-    font,
-    align: 'start',
-    baseline: 'middle',
-    opacity: 1,
-  };
-  for (const c of cells) colWidth[c.col] = Math.max(colWidth[c.col]!, handleWidth(c.e) + gap + textRect(g, staticRuns(c.e.label), 0, 0, labelStyle)[2]);
-  const total = colWidth.reduce((a, b) => a + b, 0) + columnGap * (columns - 1);
-  const lh = (TEXT_HEIGHT + 0.5) * size;
-  const inner = 0.4 * size;
-  const outer = 0.5 * size;
-  const below = (e: (typeof legend.entries)[number]): number =>
-    staticRuns(e.label).some((r) => r.shift === 'sub') ? (SUB_DROP + (SCRIPT_SIZE - 1) * TEXT_DESCENT) * size : 0;
-  const offsets = cells.map(({ col, row }) => {
-    let y = 0;
-    for (let r = 0; r < row; r++) y += lh + below(legend.entries[col * rows + r]!);
-    return y;
-  });
-  const height = Math.max(...cells.map((c, i) => offsets[i]! + lh + below(c.e))) - 0.5 * size;
-  const ax = legend.at[0] * w;
-  const ay = legend.at[1] * h;
-  const align = legend.align ?? 'center';
-  const left = align === 'center' ? ax - total / 2 : align === 'end' ? ax - outer - inner - total : ax + outer + inner;
-  const base = legend.baseline ?? 'top';
-  const top = base === 'middle' ? ay - height / 2 : base === 'bottom' ? ay - outer - inner - height : ay + outer + inner;
-  for (const [i, { e, col }] of cells.entries()) {
-    const cx = left + colWidth.slice(0, col).reduce((a, b) => a + b, 0) + columnGap * col;
-    const ty = top + offsets[i]! + (TEXT_HEIGHT / 2) * size;
-    const cy = ty + (TEXT_ASCENT - TEXT_HEIGHT / 2 - 0.35) * size;
-    const hw = handleWidth(e);
-    if (e.colors !== undefined) {
-      const n = e.colors.length;
-      const part = hw / n;
-      e.colors.forEach((c, i) => {
-        g.strokeStyle = themed(c, theme);
-        g.lineWidth = e.line?.width ?? 2;
-        g.globalAlpha = opacity * (e.line?.opacity ?? 1);
-        g.lineCap = 'butt';
-        g.beginPath();
-        g.moveTo(cx + i * part, cy);
-        g.lineTo(cx + (i + 1) * part, cy);
-        g.stroke();
-      });
-      g.globalAlpha = opacity;
-    } else if (e.line !== undefined) {
-      g.save();
-      g.globalAlpha = opacity * (e.line.opacity ?? 1);
-      g.strokeStyle = themed(e.line.color ?? theme.foreground, theme);
-      g.lineWidth = e.line.width ?? 2;
-      g.lineCap = e.line.dash === undefined ? 'square' : 'butt';
-      if (e.line.dash !== undefined) g.setLineDash(e.line.dash);
-      g.beginPath();
-      g.moveTo(cx, cy);
-      g.lineTo(cx + hw, cy);
-      g.stroke();
-      g.restore();
-    }
-    if (e.marker !== undefined) {
-      const m = themedMarker(e.marker, theme);
-      g.save();
-      g.globalAlpha = opacity * opacityAt(m.opacity, s);
-      drawMarker(
-        g,
-        m.shape ?? 'disc',
-        cx + hw / 2,
-        cy,
-        sizeAt(m.size, s, 0.6 * size),
-        m.color ?? theme.foreground,
-        m.edge ?? null,
-        typeof m.edge_width === 'number' ? m.edge_width : m.edge ? 1 : 0,
-      );
-      g.restore();
-    }
-    drawText(g, staticRuns(e.label), cx + hw + gap, ty, labelStyle);
-  }
-  g.restore();
-}
-
 export function coverPanel(g: G, r: Rect, opacity: number, theme: Theme): void {
   if (opacity >= 1) return;
   g.save();
@@ -542,8 +445,7 @@ export function paintPanelArea(
     g.restore();
   }
   for (const o of scene.overlays ?? []) {
-    if (o.kind === 'legend') drawLegend(g, o, w, h, theme, s);
-    else if (o.kind === 'text') {
+    if (o.kind === 'text') {
       const parts = typeof o.text === 'string' ? [o.text] : o.text;
       drawText(g, runsOf(parts, text(first, parts)), o.at[0] * w, o.at[1] * h, styleOf(o, theme, s));
     }

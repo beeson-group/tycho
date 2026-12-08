@@ -1,9 +1,4 @@
 :root[data-theme='dark'] {
-  --bg: #05070a;
-  --fg: #e9e6df;
-  --surface: #0b0e13;
-  --line: #1f242b;
-  --dim: #8d8d88;
   --site: 48px;
 }
 

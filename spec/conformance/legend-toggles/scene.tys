@@ -1,0 +1,146 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "generator": "pytycho 0.5.0",
+ "frames": {
+  "ecl": {}
+ },
+ "bodies": {
+  "a": {
+   "frame": "ecl",
+   "position": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  "b": {
+   "frame": "ecl",
+   "position": [
+    0.0,
+    2.0,
+    0.0
+   ]
+  }
+ },
+ "trajectory_sets": {
+  "still": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "still/offsets",
+   "positions": "still/positions",
+   "channels": {
+    "t": {
+     "array": "still/channels/t",
+     "interp": "linear"
+    }
+   },
+   "periodic": false
+  }
+ },
+ "inputs": {
+  "show_a": {
+   "kind": "toggle",
+   "default": true,
+   "scope": "shared"
+  },
+  "show_b": {
+   "kind": "toggle",
+   "default": true,
+   "scope": "shared"
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 2,
+  "range": [
+   0.0,
+   1.0
+  ]
+ },
+ "panels": {
+  "main": {
+   "frame": "ecl",
+   "reference": {
+    "sets": {
+     "set": "still"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "visible": {
+      "input": "show_a"
+     },
+     "body": "a"
+    },
+    {
+     "kind": "body",
+     "visible": {
+      "input": "show_b"
+     },
+     "body": "b"
+    }
+   ]
+  }
+ },
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p1": {
+    "panel": "main"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p1"
+  }
+ },
+ "overlays": [
+  {
+   "kind": "legend",
+   "at": [
+    0.02,
+    0.98
+   ],
+   "entries": [
+    {
+     "label": "A",
+     "marker": {
+      "shape": "disc",
+      "color": "#ffffff"
+     },
+     "toggle": "show_a"
+    },
+    {
+     "label": "B",
+     "line": {
+      "color": "#808080",
+      "dash": [
+       4.0,
+       2.0
+      ]
+     },
+     "toggle": "show_b"
+    },
+    {
+     "label": "Reference",
+     "line": {
+      "color": "#808080"
+     }
+    }
+   ],
+   "align": "start",
+   "baseline": "bottom"
+  }
+ ]
+}

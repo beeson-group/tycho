@@ -631,13 +631,17 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
   return { declaredId: panel.panel, declared, camera: shownCameraSpec(declared, panel), display, scope, reference, layers };
 }
 
+const layerSetId = (l: LayerPlan): string => (l.kind === 'trajectories' || l.kind === 'points' ? (l.set?.id ?? '') : '');
+
 export function contentKey(plan: PanelPlan): string {
-  return [
-    plan.declaredId,
-    plan.display,
-    plan.reference?.set.id ?? '',
-    ...plan.layers.map((l) => (l.kind === 'trajectories' || l.kind === 'points' ? (l.set?.id ?? '') : '')),
-  ].join('\0');
+  return [plan.declaredId, plan.display, plan.reference?.set.id ?? '', ...plan.layers.map(layerSetId)].join('\0');
+}
+
+export function onlyShownChanged(prev: PanelPlan, plan: PanelPlan): boolean {
+  if (prev.layers.length === 0 || prev.declaredId !== plan.declaredId || prev.display !== plan.display) return false;
+  if ((prev.reference?.set.id ?? '') !== (plan.reference?.set.id ?? '')) return false;
+  const ids = new Map(prev.layers.map((l) => [l.index, layerSetId(l)]));
+  return plan.layers.every((l) => !ids.has(l.index) || ids.get(l.index) === layerSetId(l));
 }
 
 type Box6 = [number, number, number, number, number, number];
@@ -811,9 +815,45 @@ function tickText(v: number, step: number): string {
 
 const tickWidth = (s: string): number => 7 * s.length - 3.5 * (s.split('.').length - 1);
 
+type LabelMeasure = (font: string, text: string) => number;
+
+let labelMeasure: LabelMeasure | null = null;
+let labelFamily: string | null = null;
+const labelWidths = new Map<string, number>();
+const LABEL_WIDTHS_KEPT = 4096;
+
+export function measureLabelsWith(measure: LabelMeasure | null, family: string | null): void {
+  if (measure === labelMeasure && family === labelFamily) return;
+  labelMeasure = measure;
+  labelFamily = family;
+  labelWidths.clear();
+}
+
+let measureContext: CanvasRenderingContext2D | null | undefined;
+
+export const canvasLabelMeasure: LabelMeasure = (font, text) => {
+  measureContext ??= document.createElement('canvas').getContext('2d');
+  if (measureContext === null) return (tickWidth(text) * parseFloat(font)) / 12;
+  measureContext.font = font;
+  return measureContext.measureText(text).width;
+};
+
+function labelWidth(text: string, size: number): number {
+  if (labelMeasure === null || labelFamily === null) return (tickWidth(text) * size) / 12;
+  const font = `${size}px ${labelFamily}`;
+  const key = `${font}\u0000${text}`;
+  let w = labelWidths.get(key);
+  if (w === undefined) {
+    if (labelWidths.size >= LABEL_WIDTHS_KEPT) labelWidths.clear();
+    w = labelMeasure(font, text);
+    labelWidths.set(key, w);
+  }
+  return w;
+}
+
 export function labelBox(l: PanelLabel): [number, number, number, number] {
   const size = l.kind === 'title' ? 13 : 12;
-  const along = (tickWidth(plainText(l.text)) * size) / 12;
+  const along = labelWidth(plainText(l.text), size);
   const from = l.align === 'center' ? -along / 2 : l.align === 'end' ? -along : 0;
   return l.rotate ? [l.x - size / 2, l.y - from - along, l.x + size / 2, l.y - from] : [l.x + from, l.y - size / 2, l.x + from + along, l.y + size / 2];
 }
@@ -888,6 +928,7 @@ const HALF_LINE_HEIGHT = 9;
 export interface Clearance {
   header: number;
   readout?: number;
+  strip?: number;
   bars: { right: number; top: number; width: number; height: number } | null;
 }
 
@@ -902,27 +943,27 @@ export function labelOver(l: PanelLabel, box: [number, number, number, number]):
   return ll - grow[0]! < box[2] && box[0] < lr + grow[0]! && lt - grow[1]! < box[3] && box[1] < lb + grow[1]!;
 }
 
-export function planeLabels(v: PlaneView, ticks: boolean, titles: [PanelLabel['text'], PanelLabel['text']] | null, top = 0): PanelLabel[] {
+export function planeLabels(v: PlaneView, ticks: boolean, titles: [PanelLabel['text'], PanelLabel['text']] | null, top = 0, left = 0): PanelLabel[] {
   const out: PanelLabel[] = [];
   const sx = (x: number) => ((x - v.x0) / (v.x1 - v.x0)) * v.w;
   const sy = (y: number) => v.h - ((y - v.y0) / (v.y1 - v.y0)) * v.h;
   if (ticks) {
-    const left: PanelLabel[] = [];
+    const yTicks: PanelLabel[] = [];
     for (const y of multiples(v.y0, v.y1, v.stepY)) {
       const py = sy(y);
-      if (py > Math.max(22, top + HALF_LINE_HEIGHT) && py < v.h - 44) left.push({ text: tickText(y, v.stepY), x: 0, y: py, align: 'end', kind: 'tick' });
+      if (py > Math.max(22, top + HALF_LINE_HEIGHT) && py < v.h - 44) yTicks.push({ text: tickText(y, v.stepY), x: 0, y: py, align: 'end', kind: 'tick' });
     }
-    const column = Math.max(44, 22 + Math.max(0, ...left.map((l) => tickWidth(plainText(l.text)))));
+    const column = left + Math.max(44, 22 + Math.max(0, ...yTicks.map((l) => tickWidth(plainText(l.text)))));
     for (const x of multiples(v.x0, v.x1, v.stepX)) {
       const px = sx(x);
       if (px > column + 12 && px < v.w - 16) out.push({ text: tickText(x, v.stepX), x: px, y: v.h - 28, align: 'center', kind: 'tick' });
     }
-    for (const l of left) out.push({ ...l, x: column });
+    for (const l of yTicks) out.push({ ...l, x: column });
   }
   if (titles !== null) {
     if (plainText(titles[0]) !== '' && v.h >= TITLE_MIN_PANEL_SIZE) out.push({ text: titles[0], x: v.w / 2, y: v.h - 10, align: 'center', kind: 'title' });
     if (plainText(titles[1]) !== '' && v.w >= TITLE_MIN_PANEL_SIZE)
-      out.push({ text: titles[1], x: 10, y: v.h / 2, align: 'center', rotate: true, kind: 'title' });
+      out.push({ text: titles[1], x: left + 10, y: v.h / 2, align: 'center', rotate: true, kind: 'title' });
   }
   return out;
 }
@@ -2612,7 +2653,12 @@ function glyphTexture(name: IconName, texels: number): THREE.Texture {
 
 export function lightMarkBand(p: { rect: Rect; outer: Rect; clearance: Clearance }): [number, number, number, number] {
   const oy = p.rect.y - p.outer.y;
-  return [0, Math.max(0, p.clearance.header - oy), p.rect.w, Math.min(p.rect.h, p.outer.h - (p.clearance.readout ?? 0) - oy)];
+  return [
+    Math.max(0, (p.clearance.strip ?? 0) - (p.rect.x - p.outer.x)),
+    Math.max(0, p.clearance.header - oy),
+    p.rect.w,
+    Math.min(p.rect.h, p.outer.h - (p.clearance.readout ?? 0) - oy),
+  ];
 }
 
 export function lightMarkAt(camera: AnyCamera, light: THREE.Vector3, rect: Rect, band: [number, number, number, number]): [number, number] | null {
@@ -2908,6 +2954,7 @@ class PanelRender {
   controls: OrbitControls | null = null;
   element: HTMLElement | null = null;
   labels: HTMLElement | null = null;
+  labelFamily: string | null = null;
   clearance: Clearance = { header: 0, bars: null };
   plan: PanelPlan | null = null;
   planBeforeError: PanelPlan | null = null;
@@ -3411,6 +3458,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.dropControls(p);
     p.labels?.remove();
     p.labels = null;
+    p.labelFamily = null;
     p.element = element;
     if (element !== null) {
       p.labels = document.createElement('div');
@@ -3608,6 +3656,37 @@ export class PanelAreaRenderer implements ContextHolder {
     p.fitting = false;
     p.userMoved = true;
     this.endTransition(p);
+    this.onChange();
+    return true;
+  }
+
+  zoomBox(pid: string, left: number, top: number, right: number, bottom: number): boolean {
+    const p = this.panels.get(pid);
+    if (p === undefined || p.rect.w < 1 || p.rect.h < 1 || right - left < 1 || bottom - top < 1) return false;
+    [left, right, top, bottom] = [left - p.rect.x, right - p.rect.x, top - p.rect.y, bottom - p.rect.y];
+    if (p.cameraSpec.kind === '2d') {
+      const v = p.view;
+      if (v === null) return false;
+      const x = (px: number) => v.x0 + (px / p.rect.w) * (v.x1 - v.x0);
+      const y = (py: number) => v.y1 - (py / p.rect.h) * (v.y1 - v.y0);
+      return this.setView(pid, x(left), x(right), y(bottom), y(top));
+    }
+    if (p.controls === null) return false;
+    const cam = p.camera;
+    const at = new THREE.Vector3((left + right) / p.rect.w - 1, 1 - (top + bottom) / p.rect.h, 0.5).unproject(cam);
+    const toward = p.controls.target.clone().sub(cam.position);
+    const distance = toward.length();
+    toward.normalize();
+    const perspective = cam instanceof THREE.PerspectiveCamera;
+    const ray = perspective ? at.clone().sub(cam.position).normalize() : toward;
+    const from = perspective ? cam.position : at;
+    const along = ray.dot(toward);
+    if (!(along > 1e-6) || !(distance > 0)) return false;
+    const center = from.clone().addScaledVector(ray, p.controls.target.clone().sub(from).dot(toward) / along);
+    const k = Math.max((right - left) / p.rect.w, (bottom - top) / p.rect.h);
+    const position = center.clone().addScaledVector(toward, -distance * (perspective ? k : 1));
+    this.moveCamera(p, position, center, perspective ? cam.zoom : cam.zoom / k);
+    p.userMoved = true;
     this.onChange();
     return true;
   }
@@ -3936,7 +4015,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const content = contentKey(plan);
     if (content !== p.content) {
       p.content = content;
-      if (!p.keepView && !(same && p.userMoved)) this.refit(p.id);
+      if (!p.keepView && !(same && (p.userMoved || (prev !== null && onlyShownChanged(prev, plan))))) this.refit(p.id);
     }
     p.keepView = false;
     p.plan = plan;
@@ -4318,7 +4397,7 @@ export class PanelAreaRenderer implements ContextHolder {
       const title = (i: number) => axisTitle(names[i], frame?.unit);
       const axes = marks.some((d) => d.follows && d.kind === 'axes');
       const ticks = marks.some((d) => d.ticks);
-      for (const l of planeLabels(p.view, ticks, axes ? [title(ix), title(iy)] : null, p.clearance.header - oy)) {
+      for (const l of planeLabels(p.view, ticks, axes ? [title(ix), title(iy)] : null, p.clearance.header - oy, Math.max(0, (p.clearance.strip ?? 0) - ox))) {
         const item = { ...l, x: l.x + ox, y: l.y + oy, hidden: false };
         items.push(item);
         ticksAndTitles.push(item);
@@ -4402,6 +4481,8 @@ export class PanelAreaRenderer implements ContextHolder {
   private placeLabels(p: PanelRender): void {
     const el = p.labels;
     if (el === null) return;
+    p.labelFamily ??= getComputedStyle(el).fontFamily || null;
+    measureLabelsWith(canvasLabelMeasure, p.labelFamily);
     const items = this.labelItems(p);
     while (el.children.length < items.length) el.appendChild(document.createElement('span'));
     while (el.children.length > items.length) el.lastChild!.remove();

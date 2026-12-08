@@ -30,6 +30,23 @@ export { CATALOG, get, lookup, manifest, members, query } from './catalog.js';
 export type { CatalogBranch, CatalogEnd, CatalogOptions, CatalogSystem, Found, Manifest, Members, Query } from './catalog.js';
 export type * from './evaluate/types.js';
 export { TychoViewerElement, define } from './runtime/element.js';
+export { TychoObjectMenuElement } from './runtime/object-menu.js';
+export type { ObjectLoadDetail, ObjectMenuEntry, ObjectMenuTarget } from './runtime/object-menu.js';
+export { TychoLegendElement } from './runtime/legend.js';
+export type { LegendEntry, LegendMarkerShape, LegendToggleDetail } from './runtime/legend.js';
+export { pickFromCatalog, pickRequest, returnPick } from './runtime/pick.js';
+export type { PickOptions, PickRequest } from './runtime/pick.js';
+export { TychoReadoutsElement } from './runtime/readout-grid.js';
+export type { ReadoutItem } from './runtime/readout-grid.js';
+export { attachTip, TychoInfoElement } from './runtime/info.js';
+export { TychoToolStripElement } from './runtime/tool-strip.js';
+export type { ToolDef, ToolDetail } from './runtime/tool-strip.js';
+export { TychoSliderElement } from './runtime/slider.js';
+export { TychoTableElement } from './runtime/table.js';
+export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail } from './runtime/table.js';
+export { TychoMemberStripElement } from './runtime/member-strip.js';
+export type { MemberDetail } from './runtime/member-strip.js';
+export type { SliderDetail, SliderScale, SliderStop } from './runtime/slider.js';
 export type {
   BoardDetail,
   BoardMode,
@@ -50,6 +67,8 @@ export type { InputDetail } from './runtime/state.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
 export type { ExportLimits, ExportOptions, ExportSize, ImageOptions, SizePreset } from './runtime/export.js';
 export { formatNumber } from './runtime/readouts.js';
+export { fixedChars, formatFixed } from './runtime/fixed.js';
+export type { FixedFormat } from './runtime/fixed.js';
 export type { FrameReport } from './runtime/readouts.js';
 export { colormap, colormapCss } from './runtime/colormaps.js';
 export type { ColormapId } from './runtime/colormaps.js';

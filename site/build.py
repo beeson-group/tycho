@@ -76,6 +76,7 @@ RECORDINGS = '<ul class="recordings"></ul>'
 ACCESS_PAGE = '<main class="access">'
 ICON_LINK = re.compile(r'[ \t]*<link rel="(?:icon|apple-touch-icon)"[^>]*>\n')
 STYLESHEET = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
+FIRST_STYLE = re.compile(r'<link rel="stylesheet"|<style|</head>')
 SCRIPT = re.compile(r'<script(?=[^>]*\ssrc="([^"]+)")([^>]*)></script>')
 EXPORT = re.compile(r"^export[ \t]+(?=(?:(?:async[ \t]+)?function|class|const|let|var)\b)", re.MULTILINE)
 IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*(['\"])(\.\.?/[\w./-]+\.js)\2[ \t]*;?[ \t]*$", re.MULTILINE)
@@ -111,6 +112,7 @@ class Tool(NamedTuple):
     preview: str = ""
     roles: tuple[str, ...] = ()
     more: bool = False
+    icon: str = ""
 
 
 TOOLS = (
@@ -140,7 +142,7 @@ TOOLS = (
         "Propagator",
         "Astrodynamics propagator",
         "5 models, 5 integrators",
-        "Pull a launch velocity from a point, and release it. "
+        "Pull an initial velocity from a point, and release it. "
         "Its trajectory is propagated with DyLAN in the S2BP, the CR3BP, the ER3BP, the BCR4BP, or the HR4BP of a planet and its moon.",
         True,
         True,
@@ -187,6 +189,7 @@ TOOLS = (
         "The identifier is 32 characters long and is computed from the recipe of the object.",
         False,
         more=True,
+        icon="object",
     ),
 )
 
@@ -352,9 +355,7 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
     body_color = literal("BODY_COLOR")
     ground = "#05070a"
 
-    scene = ty.Scene(
-        title="Earth-Moon L1 halo family", theme={"background": ground, "foreground": palette["ink"], "grid": "#1a1d22", "gutter": ground}
-    )
+    scene = ty.Scene(title="Earth-Moon L1 halo family", theme={"background": ground, "grid": "#1a1d22", "gutter": ground})
     rotating = scene.frame("rotating", label="rotating", axes=("x", "y", "z"), unit="DU")
     moon_fixed = scene.frame(
         "secondary-fixed", label=f"{system['secondary']}-fixed", parent=rotating, origin=(1 - mu, 0, 0), rotation=ty.rotation("z", np.pi)
@@ -397,19 +398,18 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
         "range": [float(jacobi.min()), float(jacobi.max())],
         "truncate": palette["truncate"],
     }
-    ink = palette["ink"]
     layers = {
         "rotating": [
             ty.trajectories(family, color=color, opacity=0.4, width=1),
-            ty.trajectories(orbit, color=ink, width=2, head={"size": 6}),
+            ty.trajectories(orbit, width=2, head={"size": 6}),
             ty.body("primary", size=8, true_size=True),
             ty.body("secondary", size=6, true_size=True),
             ty.body("L1", size=3),
             ty.body("L2", size=3),
         ],
         "inertial": [
-            ty.trajectories(orbit, trail=1.0, color=ink, opacity=0.35, width=1),
-            ty.trajectories(orbit, trail=0.12, taper=(0.3, 0.0), color=ink, width=2, head={"size": 6}),
+            ty.trajectories(orbit, trail=1.0, opacity=0.35, width=1),
+            ty.trajectories(orbit, trail=0.12, taper=(0.3, 0.0), width=2, head={"size": 6}),
             ty.body("primary", size=8, true_size=True),
             ty.body("secondary", size=6, true_size=True, trail=1.0),
         ],
@@ -519,7 +519,7 @@ def sample_solar_system() -> ty.Scene:
     scene = ty.Scene(
         title="A sample of the solar system", theme={"background": "#000000", "foreground": "#d0d0d0", "grid": "#404040"}, light="sun"
     )
-    ecliptic = scene.frame("ecliptic", label="ecliptic J2000", unit="AU")
+    ecliptic = scene.frame("ecliptic", label="inertial, Sun", unit="AU")
     scene.body("sun", frame=ecliptic, position=(0.0, 0.0, 0.0), label="Sun", color="#ffcc33", radius=0.05, texture="sun", image="sun")
     bodies = scene.trajectory_set("bodies", frame=ecliptic, label="planets")
     planets = (("uranus", "Uranus", "#9fd3d6", 1.0, 360.0), ("neptune", "Neptune", "#4f6fd8", 1.5, 720.0))
@@ -532,7 +532,7 @@ def sample_solar_system() -> ty.Scene:
     around += [ty.body(name, size=10.0, true_size=True, visible=shown[name]) for name in ("uranus", "neptune")]
     reference = ty.reference({"set": "bodies"}, {"index": 0})
     scene.panel("full", frame=ecliptic, label="Solar system", reference=reference, layers=around, camera=camera(4.0))
-    centered = scene.frame("uranus-centered", label="Uranus, ecliptic", parent=ecliptic, origin={"body": "uranus"})
+    centered = scene.frame("uranus-centered", label="inertial, Uranus", parent=ecliptic, origin={"body": "uranus"})
     orbit = scene.trajectory_set("oberon", frame=centered, label="Oberon")
     orbit.add(circle(0.2, 30.0), channels={"t": days})
     scene.body("oberon", trajectory=(orbit, 0), label="Oberon", color="#a09890", radius=0.01, texture="oberon", image="oberon")
@@ -540,13 +540,13 @@ def sample_solar_system() -> ty.Scene:
     scene.panel("uranus", frame=centered, label="Uranus", reference=reference, layers=around + moon, camera=camera(0.6))
     scene.panel(
         "oberon",
-        frame=scene.frame("oberon-centered", parent=centered, origin={"body": "oberon"}),
+        frame=scene.frame("oberon-centered", label="inertial, Oberon", parent=centered, origin={"body": "oberon"}),
         label="Oberon",
         reference=reference,
         layers=around + moon,
         camera=camera(0.1),
     )
-    centered = scene.frame("neptune-centered", label="Neptune, ecliptic", parent=ecliptic, origin={"body": "neptune"})
+    centered = scene.frame("neptune-centered", label="inertial, Neptune", parent=ecliptic, origin={"body": "neptune"})
     scene.panel("neptune", frame=centered, label="Neptune", reference=reference, layers=around, camera=camera(0.3))
     scene.show("view", panel="full")
     inner = [{"panel": "oberon", "body": "oberon", "toggle": shown["oberon"]}]
@@ -556,6 +556,14 @@ def sample_solar_system() -> ty.Scene:
             {"panel": "uranus", "body": "uranus", "toggle": shown["uranus"], "views": inner},
             {"panel": "neptune", "body": "neptune", "toggle": shown["neptune"]},
         ]
+    )
+    entries = [("Sun", "#ffcc33", "sun"), *((label, color, name) for name, label, color, _, _ in planets)]
+    scene.legend(
+        [ty.entry(label, marker=ty.marker("disc", color=color), toggle=shown[name]) for label, color, name in entries],
+        (0.99, 0.99),
+        columns=1,
+        align="end",
+        baseline="bottom",
     )
     scene.playback()
     scene.readout("panel", "Date [TDB] ", ty.clock_value(date={"epoch": "2000-01-01T12:00", "to": "minute"}))
@@ -619,26 +627,44 @@ def significant(value: float) -> str:
     return f"{rounded:,.{digits}f}"
 
 
-def map_card(entry: dict, size: tuple[int, int], credit: str, span_km: float) -> str:
+MAP_FACTS = (("resolution", "Resolution", "px"), ("scale", "Scale", "km/px"), ("captured", "Captured", ""))
+
+
+def map_values(entry: dict, size: tuple[int, int], span_km: float) -> dict[str, str]:
+    width, height = size
+    return {
+        "resolution": f"{width:,} \N{MULTIPLICATION SIGN} {height:,}",
+        "scale": significant(span_km / width),
+        "captured": entry["captured"] or "\N{EN DASH}",
+    }
+
+
+def map_items(values: list[dict[str, str]]) -> str:
+    items = [
+        {"key": key, "label": label, **({"unit": unit} if unit else {}), "chars": max(len(v[key]) for v in values)}
+        for key, label, unit in MAP_FACTS
+    ]
+    return escape(json.dumps(items, ensure_ascii=False))
+
+
+def map_card(entry: dict, size: tuple[int, int], credit: str, values: dict[str, str]) -> str:
     name, body = entry["map"], entry.get("title", entry["body"])
     width, height = size
     note = escape(entry["note"])
     kind = (
         f'<span class="kind" data-kind="{KINDS[entry["kind"]]}">{entry["kind"]}</span>'
-        f'<button type="button" class="site-info" data-tip="{note}" aria-label="About the {escape(body)} map">{icon("info")}</button>'
+        f'<tycho-info text="{note}" label="About the {escape(body)} map"></tycho-info>'
     )
-    captured = escape(entry["captured"]) if entry["captured"] else "&ndash;"
-    facts = (
-        f"<div><dt>Resolution</dt><dd>{width:,} &times; {height:,} px, {significant(span_km / width)} km/px</dd></div>\n"
+    facts = f'<tycho-readouts class="facts" stack data-values="{escape(json.dumps(values, ensure_ascii=False))}"></tycho-readouts>'
+    source = (
         f'<div><dt>Source</dt><dd><a href="{escape(entry["website"])}">{escape(entry["source"])}</a></dd></div>\n'
-        f"<div><dt>Captured</dt><dd>{captured}</dd></div>\n"
         f"<div><dt>Credit</dt><dd>{escape(credit)}</dd></div>"
     )
     return (
         f'<li class="map" id="{name}">\n<h2>{escape(body)}</h2>\n<p class="facticity">{kind}</p>\n'
         f'<a class="picture{" strip" if height * 2 != width else ""}" href="{name}.webp">'
         f'<img src="{name}.webp" width="{width}" height="{height}" alt="{escape(body)} map" loading="lazy" decoding="async"></a>\n'
-        f'<dl class="facts">\n{facts}\n</dl>\n</li>\n'
+        f'{facts}\n<dl class="source">\n{source}\n</dl>\n</li>\n'
     )
 
 
@@ -658,21 +684,27 @@ def maps(out: Path) -> None:
         raise SystemExit(f"THIRD_PARTY_NOTICES.md has no row for the maps {missing}")
     if missing := [name for name in listed if name not in scales]:
         raise SystemExit(f"the solar system example does not give the radius of the bodies of the maps {missing}")
-    cards = []
+    shown = []
     for entry in entries:
         data = (SHIPPED_MAPS / f"{entry['map']}.webp").read_bytes()
         (folder / f"{entry['map']}.webp").write_bytes(data)
-        cards.append(map_card(entry, webp_size(data), credits[entry["map"]], scales[entry["map"]]))
+        size = webp_size(data)
+        shown.append((entry, size, map_values(entry, size, scales[entry["map"]])))
+    cards = [map_card(entry, size, credits[entry["map"]], values) for entry, size, values in shown]
     page = folder / "index.html"
     count = f"{len(entries)} maps of {len({entry['body'] for entry in entries})} bodies"
     text = page.read_text(encoding="utf-8").replace(MAP_COUNT, count)
-    page.write_text(text.replace(MAP_CARDS, f'<ul class="maps">\n{"".join(cards)}</ul>'), encoding="utf-8")
+    listed = f'<ul class="maps" data-items="{map_items([values for _entry, _size, values in shown])}">\n{"".join(cards)}</ul>'
+    page.write_text(text.replace(MAP_CARDS, listed), encoding="utf-8")
 
 
-def catalog_data(folder: Path, branches: tuple[str, ...] = ("",), names: tuple[str, ...] | None = None) -> list[str]:
+def catalog_data(
+    folder: Path, branches: tuple[str, ...] = ("",), names: tuple[str, ...] | None = None, families: bool = False
+) -> list[str]:
     latest = json.loads((folder / "releases.json").read_text(encoding="utf-8"))["releases"][-1]["release"]
     manifest = json.loads((folder / latest / "manifest.json").read_text(encoding="utf-8"))
-    blobs = dict.fromkeys(branch["drawn"]["blob"] for branch in manifest["branches"] if branch["path"].startswith(tuple(branches)))
+    chosen = [branch for branch in manifest["branches"] if branch["path"].startswith(tuple(branches))]
+    blobs = dict.fromkeys(branch["drawn"]["blob"] for branch in chosen)
     listed = manifest.get("bodies", {})
     if unknown := sorted(set(names or ()) - set(listed)):
         raise SystemExit(f"the release {latest} does not have a map of {', '.join(unknown)}")
@@ -684,6 +716,7 @@ def catalog_data(folder: Path, branches: tuple[str, ...] = ("",), names: tuple[s
         "releases.json",
         f"{latest}/manifest.json",
         *(f"blob/{blob}.tyd" for blob in blobs),
+        *(f"object/{branch['identifier']}.tyo" for branch in chosen if families),
         *(f"map/{texture}.webp" for texture in maps),
     ]
 
@@ -755,7 +788,9 @@ def save_as_html(out: Path, folder: str, name: str, data: list[str]) -> Path:
     return saved
 
 
-SAVED: tuple[tuple[str, str, Callable[[Path], list[str]]], ...] = (("catalog", "periodic-orbit-catalog.html", catalog_data),)
+SAVED: tuple[tuple[str, str, Callable[[Path], list[str]]], ...] = (
+    ("catalog", "periodic-orbit-catalog.html", lambda folder: catalog_data(folder, families=True)),
+)
 
 
 def named_saved(out: Path) -> list[tuple[str, str, Callable[[Path], list[str]]]]:
@@ -841,7 +876,7 @@ def shown(present: set[str]) -> list[Tool]:
 
 def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
     here = ' aria-current="page"' if tool.folder == current else ""
-    link = f'<a href="{root}{address(tool, present)}"{here}>{tool.short}</a>'
+    link = f'<a href="{root}{address(tool, present)}"{here}>{icon(tool.icon) if tool.icon else ""}{tool.short}</a>'
     roles = f' data-roles="{" ".join(tool.roles)}"' if tool.roles else ""
     send = f' data-send="{tool.name}"{roles}' if tool.takes_object else ""
     if tool.folder not in present:
@@ -953,6 +988,8 @@ def header(out: Path) -> None:
             f'<script src="{root}header.js" defer></script>\n</head>'
         )
         text = text.replace("</head>", links, 1)
+        first = next(FIRST_STYLE.finditer(text)).start()
+        text = f'{text[:first]}<link rel="stylesheet" href="{root}tokens.css">\n{text[first:]}'
         text = PREVIEW.sub(lambda m: "".join(preview(t) for t in TOOLS if t.folder == m[1] and t.folder in present), text)
         if TILES in text:
             text = text.replace(TILES, tiles(out, present))

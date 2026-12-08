@@ -390,6 +390,17 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
   A planet that takes years and a moon that takes hours can thus be watched on one clock, each in a panel of its own.
 - `steps`. The `steps` of a scene are the named times at which a presentation is paused, with distinct identifiers and nondecreasing times in `[0, L]`.
 
+## Overlays
+
+The `overlays` of a scene are texts and legends drawn over the whole panel area, at `at`, the fractions `[fx, fy]` of its width and its height.
+A legend lists entries, each with a label and a sample of what a panel draws, i.e. a `line`, a `marker`, or `colors` side by side.
+An exported image or video shows the legend as the viewer shows it, without its hidden entries.
+
+- `legend`. The `toggle` of a legend entry names a shared input of kind toggle, e.g. the toggle that a layer reads through `visible`.
+  The sample and the label of the entry are then one button, the hide/show button, which sets the toggle.
+  While the toggle is false, the entry is shown as hidden, with a crossed-out eye in place of its sample.
+  An entry without a `toggle` is not a button.
+
 ## Export
 
 - `export`. A video longer than the stated ceiling, in seconds or in images, is not exported.

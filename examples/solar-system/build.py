@@ -156,6 +156,7 @@ SPACECRAFT = (
 )
 SUN_RADIUS_KM = 695700.0
 SUN_COLOR = "#FFCC33"
+LEGEND_AT = (0.99, 0.99)
 SUN_POLE_DEG = (286.13, 63.87)
 SUN_MERIDIAN_DEG = (84.176, 14.1844000)
 OBLIQUITY = inspect.signature(ty.Scene.body_fixed_frame).parameters["obliquity"].default
@@ -386,7 +387,7 @@ def trail_fraction(revolutions: float, period: float, span: float) -> float:
 
 
 def declare_sun_bodies(scene: ty.Scene, source: ty.Container) -> tuple[dict[str, float], np.ndarray]:
-    ecliptic = scene.frame("ecliptic", label="ecliptic J2000", unit="AU")
+    ecliptic = scene.frame("ecliptic", label="inertial, Sun", unit="AU")
     scene.array(STARS, ty.bright_stars("ecliptic"))
     spin = spin_frame(scene, "sun-fixed", ecliptic, SUN_POLE_DEG, SUN_MERIDIAN_DEG)
     scene.body(
@@ -588,7 +589,7 @@ def planet_panel(
             )
         )
         layers += [ty.body(flyby["passage"], size=DOT_SIZE) for flyby, _, _ in flybys]
-    view = plane_frame(scene, f"{planet.name}-view", centered, normal, f"{planet.label}, inertial")
+    view = plane_frame(scene, f"{planet.name}-view", centered, normal, f"inertial, {planet.label}")
     camera = {
         "kind": "3d",
         "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
@@ -603,7 +604,7 @@ def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet
     r, v = state_at_j2000(source.array(f"{moon.name}/time"), source.array(f"{moon.name}/positions"))
     normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
     azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0], np.array([0.0, 0.0, 1.0]))
-    view = plane_frame(scene, f"{moon.name}-view", f"{moon.name}-center", normal, f"{moon.label}, inertial")
+    view = plane_frame(scene, f"{moon.name}-view", f"{moon.name}-center", normal, f"inertial, {moon.label}")
     siblings = [m for m in MOONS if m.planet == planet.name and m != moon]
     layers = [
         ty.grid(opacity=GRID_OPACITY),
@@ -672,6 +673,11 @@ def steps(scene: ty.Scene, source: ty.Container) -> None:
         scene.step(id, value=max(day, START_DAY), label=label)
 
 
+def legend(scene: ty.Scene, bodies: Sequence[tuple[str, str, Any]]) -> None:
+    entries = [ty.entry(label, marker=ty.marker("disc", color=color), toggle=toggle) for label, color, toggle in bodies]
+    scene.legend(entries, LEGEND_AT, columns=1, align="end", baseline="bottom")
+
+
 def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:
     span = STOP_DAY - START_DAY
     scene = ty.Scene(title=TITLE, theme=THEME, light="sun")
@@ -699,6 +705,7 @@ def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:
 
     others = {planet: [p.name for p in PLANETS if p.name != planet] for planet, _ in views}
     scene.views_control([view(home, "sun")] + [view(planet, planet, moons, others[planet]) for planet, moons in views])
+    legend(scene, [("Sun", SUN_COLOR, shown["sun"])] + [(p.label, p.color, shown[p.name]) for p in PLANETS])
     scene.playback()
     scene.readout("panel", "Date [TDB] ", ty.clock_value(date=DATE))
     steps(scene, source)

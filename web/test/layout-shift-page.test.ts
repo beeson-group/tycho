@@ -114,6 +114,7 @@ interface Change {
   setup?: string;
   act: string | ((chrome: Chrome) => Promise<void>);
   when?: string;
+  grows?: string;
 }
 
 const frame = (n: number | string) => `v.pause(); v.store.setFrame(${n});`;
@@ -123,8 +124,20 @@ const q = (sel: string) => `v.shadowRoot.querySelector('${sel}')`;
 const wait = (ms: number) => `await new Promise((r) => setTimeout(r, ${ms}));`;
 const pick = (sel: string, value: string) => `{ const s = ${q(sel)}; s.value = ${value}; s.dispatchEvent(new Event('change', { bubbles: true })); }`;
 const slide = (nth: number) =>
-  `{ const r = v.shadowRoot.querySelectorAll('.vars input[type=range]')[${nth}]; r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`;
+  `{ const r = v.shadowRoot.querySelectorAll('.vars tycho-slider')[${nth}]; r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`;
 const has = (sel: string) => `!!${q(sel)}`;
+const tool = (id: string) => `v.toolStrip.button('${id}')`;
+const usable = (id: string) => `(() => { const b = ${tool(id)}; return !!b && !b.hidden && b.getClientRects().length > 0; })()`;
+const board = `Object.keys(v.state.panels)[0]`;
+const sketch = `v.addSketch(${board}, [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }); v.markSketchHistory(${board});`;
+const drag = (from: [number, number], to: [number, number]) => `{
+  const r = ${q('.panel .pbody')}.getBoundingClientRect();
+  const veil = ${q('.zoomveil')};
+  const at = ([x, y]) => ({ clientX: r.left + r.width * x, clientY: r.top + r.height * y, pointerId: 7, bubbles: true, button: 0 });
+  veil.dispatchEvent(new PointerEvent('pointerdown', at([${from}])));
+  veil.dispatchEvent(new PointerEvent('pointermove', at([${to}])));
+  veil.dispatchEvent(new PointerEvent('pointerup', at([${to}])));
+}`;
 const visible = (sel: string) => `(() => { const e = ${q(sel)}; return !!e && e.getClientRects().length > 0; })()`;
 const expandPad = `if (${q('.picker.collapsed')}) ${q('.picker-toggle')}.click();`;
 const openExport = `if (${q('.exportbar')}.hidden) ${q('.disclose')}.click();`;
@@ -165,9 +178,59 @@ async function dragColorbar(chrome: Chrome): Promise<void> {
   await mouse('mouseReleased', r.top, 0);
 }
 
+async function dragSlider(chrome: Chrome): Promise<void> {
+  const r = await chrome.evaluate<{ left: number; right: number; y: number }>(
+    `(() => { const r = ${q('.vars tycho-slider')}.shadowRoot.querySelector('.rail').getBoundingClientRect(); return { left: r.left + 12, right: r.right - 12, y: r.top + r.height / 2 }; })()`,
+  );
+  const mouse = (type: string, x: number, buttons: number) =>
+    chrome.send('Input.dispatchMouseEvent', { type, x, y: r.y, button: 'left', buttons, clickCount: 1 });
+  await mouse('mousePressed', r.left, 1);
+  for (let k = 1; k <= 6; k++) await mouse('mouseMoved', r.left + ((r.right - r.left) * k) / 6, 1);
+  await mouse('mouseReleased', r.right, 0);
+}
+
+const sliderPart = (nth: number, sel: string) => `v.shadowRoot.querySelectorAll('.vars tycho-slider')[${nth}].shadowRoot.querySelector('${sel}')`;
+const sliderKey = (nth: number, k: string) =>
+  `${sliderPart(nth, '.thumb')}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, composed: true, cancelable: true }));`;
+
 const CHANGES: Change[] = [
-  { name: 'play with the button', when: visible('.icon.play'), setup: frame(5), act: `${q('.icon.play')}.click();` },
-  { name: 'pause with the button', when: visible('.icon.play'), setup: `${frame(5)} ${playUntilRate}`, act: `${q('.icon.play')}.click();` },
+  { name: 'play with the button', when: usable('play'), setup: frame(5), act: `${tool('play')}.click();` },
+  { name: 'pause with the button', when: usable('play'), setup: `${frame(5)} ${playUntilRate}`, act: `${tool('play')}.click();` },
+  { name: 'enable Undo and Clear by a sketch', when: usable('undo'), setup: frame(5), act: sketch },
+  { name: 'undo a sketch with the button', when: usable('undo'), setup: `${frame(5)} ${sketch}`, act: `${tool('undo')}.click();` },
+  { name: 'redo a sketch with the button', when: usable('redo'), setup: `${frame(5)} ${sketch} ${tool('undo')}.click();`, act: `${tool('redo')}.click();` },
+  { name: 'clear the sketches with the bin', when: usable('clear'), setup: `${frame(5)} ${sketch}`, act: `${tool('clear')}.click();` },
+  {
+    name: 'reset the views with the house',
+    when: usable('reset'),
+    setup: `${frame(5)} ${q('.panel .pbody')}.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, bubbles: true }));`,
+    act: `${tool('reset')}.click(); ${wait(300)}`,
+  },
+  { name: 'arm the zoom tool', when: usable('zoom'), setup: frame(5), act: `${tool('zoom')}.click();` },
+  { name: 'cancel the zoom tool with Escape', when: usable('zoom'), setup: `${frame(5)} ${tool('zoom')}.click();`, act: key('Escape') },
+  { name: 'cancel the zoom tool with its button', when: usable('zoom'), setup: `${frame(5)} ${tool('zoom')}.click();`, act: `${tool('zoom')}.click();` },
+  {
+    name: 'zoom a panel to a dragged box',
+    when: usable('zoom'),
+    setup: `${frame(5)} ${tool('zoom')}.click();`,
+    act: `${drag([0.3, 0.3], [0.6, 0.5])} ${wait(300)}`,
+  },
+  {
+    name: 'show the Table tool when a panel gets a table',
+    setup: frame(5),
+    act: `const t = document.createElement('tycho-table'); v.setTable(t); v.showTable(false);`,
+    grows: 'tycho-tool-strip[Tools]',
+  },
+  {
+    name: 'switch the table on with the Table tool',
+    setup: `${frame(5)} const t = document.createElement('tycho-table'); v.setTable(t); v.showTable(false);`,
+    act: `${tool('table')}.click();`,
+  },
+  {
+    name: 'switch the table off with the Table tool',
+    setup: `${frame(5)} const t = document.createElement('tycho-table'); v.setTable(t); v.showTable(false); v.showTable(true);`,
+    act: `${tool('table')}.click();`,
+  },
   { name: 'play until the rate shows', setup: frame(5), act: playUntilRate },
   { name: 'play with k', setup: frame(5), act: key('k') },
   { name: 'pause with k', setup: `${frame(5)} ${playUntilRate}`, act: key('k') },
@@ -192,13 +255,23 @@ const CHANGES: Change[] = [
   { name: 'press a tab', when: has('.vars .seg button[aria-pressed=false]'), setup: frame(5), act: `${q('.vars .seg button[aria-pressed=false]')}.click();` },
   { name: 'pick in a compact select', when: has('.vars select'), setup: frame(5), act: pick('.vars select', 's.options[s.options.length - 1].value') },
   { name: 'flip a toggle', when: visible('.vars input[type=checkbox]'), setup: frame(5), act: `${q('.vars input[type=checkbox]')}.click();` },
-  { name: 'move the first slider', when: has('.vars input[type=range]'), setup: frame(5), act: slide(0) },
-  { name: 'move the second slider', when: `v.shadowRoot.querySelectorAll('.vars input[type=range]').length > 1`, setup: frame(5), act: slide(1) },
+  { name: 'move the first slider', when: has('.vars tycho-slider'), setup: frame(5), act: slide(0) },
+  { name: 'move the second slider', when: `v.shadowRoot.querySelectorAll('.vars tycho-slider').length > 1`, setup: frame(5), act: slide(1) },
+  { name: 'drag a slider across its track', when: visible('.vars tycho-slider'), setup: frame(5), act: dragSlider },
+  {
+    name: 'type a value into a slider',
+    when: `v.shadowRoot.querySelectorAll('.vars tycho-slider').length > 1`,
+    setup: frame(5),
+    act: `{ const b = ${sliderPart(1, '.box')}; b.focus(); b.value = '999.5'; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }`,
+  },
+  { name: 'move a slider to its upper end with End', when: has('.vars tycho-slider'), setup: frame(5), act: sliderKey(1, 'End') },
+  { name: 'move a slider to its lower end with Home', when: has('.vars tycho-slider'), setup: `${frame(5)} ${sliderKey(1, 'End')}`, act: sliderKey(1, 'Home') },
   {
     name: 'move the slider of a panel',
-    when: has('.pheader input[type=range]'),
+    when: has('.pheader tycho-slider'),
     setup: frame(5),
-    act: `{ const r = ${q('.pheader input[type=range]')}; r.value = '-37.123'; r.dispatchEvent(new Event('input', { bubbles: true })); }`,
+    act: `{ const r = ${q('.pheader tycho-slider')}; r.value = -37.123; r.dispatchEvent(new Event('input', { bubbles: true })); }`,
   },
   { name: 'press an action control', when: visible('.vars .btn'), setup: frame(5), act: `${q('.vars .btn')}.click(); ${wait(300)}` },
   {
@@ -249,56 +322,56 @@ const CHANGES: Change[] = [
     setup: `${frame(5)} ${pick('.pheader .cam select', `'yz'`)} ${wait(400)}`,
     act: `${pick('.pheader .cam select', `'3d'`)} ${wait(400)}`,
   },
-  { name: 'press the pencil of a panel', when: visible('.pheader .pencil'), setup: frame(5), act: `${q('.pheader .pencil')}.click();` },
+  { name: 'press the pencil of a panel', when: usable('pencil'), setup: frame(5), act: `${tool('pencil')}.click();` },
   {
     name: 'release the pencil of a panel',
-    when: visible('.pheader .pencil'),
-    setup: `${frame(5)} ${q('.pheader .pencil')}.click();`,
-    act: `${q('.pheader .pencil')}.click();`,
+    when: usable('pencil'),
+    setup: `${frame(5)} ${tool('pencil')}.click();`,
+    act: `${tool('pencil')}.click();`,
   },
   {
     name: 'press Select of a panel',
-    when: visible('.pheader .select'),
-    setup: `${frame(5)} ${q('.pheader .pencil')}.click();`,
-    act: `${q('.pheader .select')}.click(); if (${q('.pheader .select')}.getAttribute('aria-pressed') !== 'true') throw new Error('Select was not pressed');`,
+    when: usable('select'),
+    setup: `${frame(5)} ${tool('pencil')}.click();`,
+    act: `${tool('select')}.click(); if (${tool('select')}.getAttribute('aria-pressed') !== 'true') throw new Error('Select was not pressed');`,
   },
   {
     name: 'release Select of a panel',
-    when: visible('.pheader .select'),
-    setup: `${frame(5)} ${q('.pheader .pencil')}.click(); ${q('.pheader .select')}.click();`,
-    act: `${q('.pheader .select')}.click();`,
+    when: usable('select'),
+    setup: `${frame(5)} ${tool('pencil')}.click(); ${tool('select')}.click();`,
+    act: `${tool('select')}.click();`,
   },
   {
     name: 'release the pencil of a panel while Select is pressed',
-    when: visible('.pheader .select'),
-    setup: `${frame(5)} ${q('.pheader .pencil')}.click(); ${q('.pheader .select')}.click();`,
-    act: `${q('.pheader .pencil')}.click(); if (!${q('.pheader .select')}.disabled) throw new Error('Select was not disabled');`,
+    when: usable('select'),
+    setup: `${frame(5)} ${tool('pencil')}.click(); ${tool('select')}.click();`,
+    act: `${tool('pencil')}.click(); if (!${tool('select')}.disabled) throw new Error('Select was not disabled');`,
   },
-  { name: 'press the pencil of a panel with the key E', when: visible('.pheader .pencil'), setup: frame(5), act: key('e') },
-  { name: 'release the pencil of a panel with the key E', when: visible('.pheader .pencil'), setup: `${frame(5)} ${key('e')}`, act: key('e') },
+  { name: 'press the pencil of a panel with the key E', when: usable('pencil'), setup: frame(5), act: key('e') },
+  { name: 'release the pencil of a panel with the key E', when: usable('pencil'), setup: `${frame(5)} ${key('e')}`, act: key('e') },
   {
     name: 'show the sketches of a panel from the page',
-    when: visible('.pheader .pencil'),
+    when: usable('pencil'),
     setup: frame(5),
     act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show');`,
   },
   {
     name: 'press the pencil of a panel from the page',
-    when: visible('.pheader .pencil'),
+    when: usable('pencil'),
     setup: frame(5),
     act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'sketch');`,
   },
   {
     name: 'disable the pencil of a sketching panel from the page',
-    when: visible('.pheader .pencil'),
-    setup: `${frame(5)} ${q('.pheader .pencil')}.click();`,
-    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: false }); ${key('e')} if (!${q('.pheader .pencil')}.disabled || ${q('.pheader .pencil')}.getAttribute('aria-pressed') !== 'false') throw new Error('the pencil was not disabled');`,
+    when: usable('pencil'),
+    setup: `${frame(5)} ${tool('pencil')}.click();`,
+    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: false }); ${key('e')} if (!${tool('pencil')}.disabled || ${tool('pencil')}.getAttribute('aria-pressed') !== 'false') throw new Error('the pencil was not disabled');`,
   },
   {
     name: 'enable the pencil of a panel from the page',
-    when: visible('.pheader .pencil'),
+    when: usable('pencil'),
     setup: `${frame(5)} v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: false });`,
-    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: true }); if (${q('.pheader .pencil')}.disabled) throw new Error('the pencil was not enabled');`,
+    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: true }); if (${tool('pencil')}.disabled) throw new Error('the pencil was not enabled');`,
   },
   { name: 'show the same data with loadArrays', setup: frame(5), act: `await v.loadArrays(v.scene, ${memory}, { keepView: true }); ${wait(300)}` },
   {
@@ -378,6 +451,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     for (const [name, attributes] of [
       ['plain', ' board="main"'],
       ['slide', ' board="main" minimal="slide"'],
+      ['minimal', ' board="main" minimal'],
       ['kiosk', ' board="main" kiosk'],
       ['kiosk with its panel headers, picker, and bare colorbars', ' board="main" kiosk="panels picker gradients"'],
     ] as const) {
@@ -432,42 +506,40 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       if (typeof c.act === 'string') await chrome.evaluate(`(async () => { ${c.act} })()`);
       else await c.act(chrome);
       const out = await chrome.evaluate<Offender[]>(`(async () => { ${frames} return audit.diff(); })()`);
-      for (const o of out) found.push(`${c.name}: ${o.element} moved by (${o.dx}, ${o.dy}) and resized by (${o.dw}, ${o.dh})`);
+      for (const o of out) {
+        const line = `${o.element} moved by (${o.dx}, ${o.dy}) and resized by (${o.dw}, ${o.dh})`;
+        const grown = c.grows !== undefined && o.element.endsWith(c.grows) && o.dx === 0 && o.dy === 0 && o.dw >= 0 && o.dh >= 0 && o.dw + o.dh > 0;
+        if (!grown) found.push(`${c.name}: ${line}`);
+      }
     }
     return { found, skipped };
   }
 
-  const HEADERS = `[...v.shadowRoot.querySelectorAll('.pheader')].map((header) => {
-    const box = header.getBoundingClientRect();
-    const parts = [...header.querySelectorAll(':scope > :not(.sp, .tools), .tools > *')]
-      .filter((e) => e.getClientRects().length > 0)
-      .map((e) => ({ name: e.getAttribute('aria-label') ?? e.className, r: e.getBoundingClientRect() }));
+  const STRIP = `(() => {
+    const strip = v.toolStrip;
+    const panel = strip.parentElement.getBoundingClientRect();
+    const header = strip.parentElement.querySelector('.pheader').getBoundingClientRect();
+    const buttons = strip.toolIds.map((id) => strip.button(id)).filter((b) => !b.hidden);
     const faults = [];
-    parts.forEach((a, i) => {
-      if (a.r.left < box.left || a.r.right > box.right || a.r.top < box.top || a.r.bottom > box.bottom) faults.push(a.name + ' leaves its header');
-      for (const b of parts.slice(i + 1)) {
+    const boxes = buttons.map((b) => ({ name: b.getAttribute('aria-label'), r: b.getBoundingClientRect() }));
+    boxes.forEach((a, i) => {
+      if (a.r.left < panel.left || a.r.right > panel.right || a.r.top < header.bottom || a.r.bottom > panel.bottom) faults.push(a.name + ' leaves its panel');
+      if (a.r.width < 24 || a.r.height < 24) faults.push(a.name + ' is smaller than 24 px');
+      for (const b of boxes.slice(i + 1)) {
         if (a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) faults.push(a.name + ' overlaps ' + b.name);
       }
     });
-    return { tools: [...header.querySelectorAll('.tools > button')].filter((e) => e.getClientRects().length > 0).map((e) => e.getAttribute('aria-label')), faults };
-  })`;
+    return { panel: strip.parentElement.dataset.id, tools: boxes.map((b) => b.name), faults };
+  })()`;
 
   for (const s of SIZES) {
-    it(`holds the pencil and Select in the header of each of two panels without an overlap and without a taller header, at the size of a ${s.size}`, async () => {
+    it(`holds the tools of the strip in the top left panel, below its header, without an overlap, at the size of a ${s.size}`, async () => {
       await open(pages[0]!.path, s);
-      const headers = (): Promise<{ tools: string[]; faults: string[] }[]> => chrome.evaluate(`(async () => { ${frames} return ${HEADERS}; })()`);
-      const sound = [0, 1].map(() => ({ tools: expect.arrayContaining(['Sketch', 'Select', 'Reset view', 'Close panel']), faults: [] }));
-      expect(await headers()).toEqual(sound);
-      await chrome.evaluate(`${q('.pheader .pencil')}.click()`);
-      expect(await headers()).toEqual(sound);
-      await chrome.evaluate(`${q('.pheader .select')}.click()`);
-      expect(await headers()).toEqual(sound);
-      const heights = await chrome.evaluate<[number, number][]>(`[...v.shadowRoot.querySelectorAll('.pheader')].map((header) => {
-        const withSelect = header.getBoundingClientRect().height;
-        header.querySelector('.select').style.display = 'none';
-        return [withSelect, header.getBoundingClientRect().height];
-      })`);
-      expect(heights.map(([withSelect, without]) => withSelect - without)).toEqual([0, 0]);
+      const first = await chrome.evaluate<string>(`Object.keys(v.state.panels)[0]`);
+      const sound = { panel: first, tools: ['Sketch (E)', 'Select', 'Undo', 'Redo', 'Clear', 'Reset views (F)', 'Zoom to a box', 'Play (k)'], faults: [] };
+      expect(await chrome.evaluate(`(async () => { ${frames} return ${STRIP}; })()`)).toEqual(sound);
+      await chrome.evaluate(`${tool('pencil')}.click()`);
+      expect(await chrome.evaluate(`(async () => { ${frames} return ${STRIP}; })()`)).toEqual(sound);
     }, 60000);
 
     it(`does not move any part of the page when another part changes, at the size of a ${s.size}`, async () => {

@@ -236,7 +236,12 @@ def header_of(page: Path) -> str:
 def entries(header: str, nav: str = "site-tools") -> list[tuple[str, str, bool]]:
     tools = re.search(rf'<nav class="{nav}".*?</nav>', header, re.DOTALL)
     assert tools
-    return [(href, name, "site-locked" in li) for li, href, name in re.findall(r'(<li[^>]*>)<a href="([^"]+)"[^>]*>([^<]+)</a>', tools[0])]
+    return [
+        (href, name, "site-locked" in li)
+        for li, href, name in re.findall(
+            r'(<li[^>]*>)<a href="([^"]+)"[^>]*>(?:<span class="site-icon"[^>]*></span>)?([^<]+)</a>', tools[0]
+        )
+    ]
 
 
 @needs_the_brand_files
@@ -282,6 +287,8 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
         text = (out / page).read_text(encoding="utf-8")
         assert '<meta name="tycho-site" content="https://tycho.observer/">' in text
         assert f'<link rel="stylesheet" href="{root}header.css">' in text
+        stylesheets = re.findall(r'<link rel="stylesheet" href="([^"]+)">', text)
+        assert stylesheets[0] == f"{root}tokens.css", f"{page} links {stylesheets[0]} before the tokens of the site"
         assert f'<script src="{root}header.js" defer></script>' in text
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "catalog" / "index.html")) == ["../catalog/"]
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "o" / "index.html")) == ["../o/"]
@@ -361,6 +368,7 @@ def test_a_tool_saved_as_html_shows_the_header_of_the_public_build_without_the_l
         ("../access/?for=optimizer", "Optimizer", True),
     ]
     assert entries(header, "site-more") == [("../maps/", "Surface maps", False), ("../o/", "Single object", False)]
+    assert '<a href="../o/"><span class="site-icon" data-site-icon="object"></span>Single object</a>' in header
     assert "<img" not in header
     assert "brand/logo.png" not in saved.read_text(encoding="utf-8")
     assert 'class="single" href="periodic-orbit-catalog.html" download' in header
@@ -479,6 +487,11 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(si
         "1 object, from a link or a .tyo file",
     ]
     assert not [t.folder for t in site.TOOLS if t.more and (t.preview or t.licensed)]
+
+
+def test_the_texts_of_the_tools_say_initial_velocity_and_never_launch(site):
+    assert [t.folder for t in site.TOOLS if "launch" in f"{t.short} {t.name} {t.line} {t.tip}".lower()] == []
+    assert "initial velocity" in next(t.tip for t in site.TOOLS if t.folder == "propagator").lower()
 
 
 @needs_the_brand_files
@@ -682,7 +695,7 @@ def test_the_landing_page_shows_the_solar_system_as_a_preview_with_the_views_and
     assert landing.index('<section class="tools"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
     assert ("solar-system/", "Solar system", False) in entries(header_of(out / "index.html"))
     page = (out / "solar-system" / "index.html").read_text(encoding="utf-8")
-    assert '<tycho-viewer data-arrays="" theme="dark"></tycho-viewer>' in page
+    assert '<tycho-viewer data-arrays="" theme="dark" tools="reset zoom play"></tycho-viewer>' in page
     assert "kiosk" not in page
 
 
@@ -790,31 +803,16 @@ def test_the_build_fetches_nothing_without_the_flag(site, tmp_path, monkeypatch)
 def cards(page: Path) -> list[dict[str, str]]:
     found = re.findall(
         r'<li class="map" id="([\w-]+)">\n<h2>([^<]+)</h2>\n<p class="facticity"><span class="kind" data-kind="(\w+)">([^<]+)</span>'
-        r'<button type="button" class="site-info" data-tip="([^"]+)"[^>]*>.*?</button></p>\n'
-        r'<a class="picture[^"]*" href="([^"]+)"><img src="([^"]+)" width="(\d+)" height="(\d+)"[^>]*></a>\n<dl class="facts">\n'
-        r"<div><dt>Resolution</dt><dd>([^<]+)</dd></div>\n"
+        r'<tycho-info text="([^"]+)" label="About the [^"]+ map"></tycho-info></p>\n'
+        r'<a class="picture[^"]*" href="([^"]+)"><img src="([^"]+)" width="(\d+)" height="(\d+)"[^>]*></a>\n'
+        r'<tycho-readouts class="facts" stack data-values="([^"]+)"></tycho-readouts>\n<dl class="source">\n'
         r'<div><dt>Source</dt><dd><a href="([^"]+)">([^<]+)</a></dd></div>\n'
-        r"<div><dt>Captured</dt><dd>([^<]+)</dd></div>\n"
         r"<div><dt>Credit</dt><dd>([^<]+)</dd></div>",
         page.read_text(encoding="utf-8"),
     )
-    keys = (
-        "map",
-        "title",
-        "kind",
-        "label",
-        "note",
-        "href",
-        "src",
-        "width",
-        "height",
-        "resolution",
-        "website",
-        "source",
-        "captured",
-        "credit",
-    )
-    return [dict(zip(keys, map(unescape, card), strict=True)) for card in found]
+    keys = ("map", "title", "kind", "label", "note", "href", "src", "width", "height", "values", "website", "source", "credit")
+    shown = [dict(zip(keys, map(unescape, card), strict=True)) for card in found]
+    return [{**card, **json.loads(card.pop("values"))} for card in shown]
 
 
 def test_the_maps_page_shows_every_shipped_map_from_its_own_bytes_with_its_size_source_capture_and_kind(built, site):
@@ -829,15 +827,20 @@ def test_the_maps_page_shows_every_shipped_map_from_its_own_bytes_with_its_size_
         assert data == (shipped / card["src"]).read_bytes()
         width, height = site.webp_size(data)
         assert (card["width"], card["height"]) == (str(width), str(height))
-        assert card["resolution"].startswith(f"{width:,} \N{MULTIPLICATION SIGN} {height:,} px, ")
-        assert re.fullmatch(r"[\d,]+(\.\d+)? km/px", card["resolution"].split("px, ")[1])
+        assert card["resolution"] == f"{width:,} \N{MULTIPLICATION SIGN} {height:,}"
+        assert re.fullmatch(r"[\d,]+(\.\d+)?", card["scale"])
         assert card["website"].startswith("https://")
         assert card["label"] in site.KINDS
         assert site.KINDS[card["label"]] == card["kind"]
         assert f"| `{card['map']}.webp` |" in notices
         assert notices.count(f" | {unescape(card['credit'])} |") >= 1
         assert card["captured"]
-    assert "25 maps of 24 bodies" in (out / "maps" / "index.html").read_text(encoding="utf-8")
+    page = (out / "maps" / "index.html").read_text(encoding="utf-8")
+    assert "25 maps of 24 bodies" in page
+    [items] = re.findall(r'<ul class="maps" data-items="([^"]+)">', page)
+    assert [(item["key"], item["label"], item.get("unit"), item["chars"]) for item in json.loads(unescape(items))] == [
+        (key, label, unit or None, max(len(card[key]) for card in shown)) for key, label, unit in site.MAP_FACTS
+    ]
 
 
 def test_the_size_of_a_webp_file_is_read_from_its_header_for_each_kind_of_webp():
@@ -881,3 +884,14 @@ def test_the_maps_step_refuses_a_list_that_misses_a_shipped_map_a_fact_a_known_k
     monkeypatch.setattr(site, "NOTICES", notices)
     with pytest.raises(SystemExit, match=r"no row for the maps \['sun'\]"):
         site.maps(out)
+
+
+def test_each_color_and_font_of_the_site_is_defined_once_in_its_stylesheet_of_tokens():
+    tokens = ROOT / "site" / "tokens.css"
+    names = set(re.findall(r"^\s*(--[\w-]+):", tokens.read_text(encoding="utf-8"), re.MULTILINE))
+    assert {"--tycho-background", "--tycho-foreground", "--tycho-interaction", "--bg", "--fg", "--surface", "--line", "--dim"} <= names
+    for css in sorted((ROOT / "site").rglob("*.css")):
+        if css == tokens or "_build" in css.parts:
+            continue
+        defined = set(re.findall(r"(--[\w-]+)\s*:", css.read_text(encoding="utf-8"))) & names
+        assert not defined, f"{css.relative_to(ROOT)} defines {sorted(defined)} again, which site/tokens.css defines"

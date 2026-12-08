@@ -55,7 +55,8 @@ Without a bundler, load a fixed version from a CDN, since before version 1.0 a n
 | `autoplay` | Plays once the scene is loaded and the element is visible |
 | `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. `replay` opens the viewer paused on the last frame of its timeline and keeps one replay button below the panels, which plays the timeline from its start. `views` keeps the views control above the panels. `camera` keeps the sun icon and the Reset view button of each panel, over the panel and without the rest of its header, and hides the Timeline view button, which does the same as Reset view. In every other kiosk viewer, the Timeline view button is shown as the house icon alone and is named Reset view. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
 | `kiosk-phone` | Makes the viewer a kiosk on a phone, i.e. at most 720 px wide or a phone in landscape, and its value names the parts that stay, as the value of `kiosk` does. On a phone, it replaces `kiosk` and `minimal`, and elsewhere it has no effect. Whether the viewer is on a phone is decided once, when the element connects |
-| `minimal` | Hides the Add panel button, the camera switch, the icons of the panel headers but [the pencil](#the-pencil), the readouts, the View group, and Export. With `panels`, the Add panel button, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
+| `minimal` | Hides the title of each panel, the Add panel button, the camera switch, the icons of the panel headers, i.e. the Reset view of one panel and the close button, the readouts, the View group, and Export. The frame handle of each panel and the [tool strip](#the-tool-strip) stay. With `panels`, the Add panel button, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
+| `tools` | Names the built-in tools of the [tool strip](#the-tool-strip), separated by spaces, e.g. `tools="undo redo clear"`. An empty value hides the strip |
 | `noexport` | Hides the Export video and Copy image buttons, and cancels an export started from Export video. `exportVideo`, `exportImage`, and `copyImage` still work |
 | `status` | A line of text, shown below the header of the first panel, and in place of `loading…` before a scene is shown, e.g. while the page fetches the arrays for `updateArrays` |
 | `board` | The id of a declared panel with a 2d camera, whose shown panels get [the pencil](#the-pencil), and ignored otherwise |
@@ -98,7 +99,9 @@ The keys used by the viewer do not reach the page, so that a deck does not also 
 | Custom property of the host | Effect |
 |---|---|
 | `--tycho-background`, `--tycho-foreground`, `--tycho-grid` | Override the theme |
-| `--tycho-sketch` | The color of the sketches and pulls of [a board](#the-board), by default the orange accent of the controls |
+| `--tycho-accent` | The color of the page, e.g. of a switched-on toggle of the legend, by default orange |
+| `--tycho-interaction` | The color of interaction, i.e. of a switched-on control, the active tool, and the sketches, by default blue |
+| `--tycho-sketch` | The color of the sketches and pulls of [a board](#the-board), by default the color of interaction |
 | `--tycho-accent-2` | The color of what the pointer or the keyboard touches, e.g. a dragged frame handle, by default violet |
 | `--tycho-font` | The font of the text drawn on a canvas, by default the font of the host |
 
@@ -214,7 +217,7 @@ viewer.setBoardMode('p1', 'sketch', { single: true, closingRule: false });
 ### The pencil
 
 With the attribute `board`, the person at the page draws without a script.
-Each panel that shows the declared panel of the attribute gets a pencil button before its house icon, which switches its board between the modes `'sketch'` and `'show'`.
+The [tool strip](#the-tool-strip) gets a pencil, which switches between the modes `'sketch'` and `'show'` the board of the panel that holds the strip, or else of the first panel that shows the declared panel of the attribute.
 The [key `e`](../guide/html.md#keys) switches the board as the pencil does.
 The pencil is shown pressed whenever the board is in the mode `'sketch'`, also when it was set with `setBoardMode`.
 While the panel shows a 3d camera, the pencil is disabled, and a change of camera releases it.
@@ -224,7 +227,36 @@ Beside the pencil, a button Select is disabled until the board is in the mode `'
 While Select is pressed, a press acts as a press with Shift held, as described under [BoardMode](javascript-reference.md#boardmode), so that control points are selected on a touch screen without a keyboard.
 Select is released when the board leaves the mode `'sketch'`.
 The pencil and Select stay under `minimal`, and are hidden under `kiosk` and in a video.
+Undo, Redo, and Clear of the strip act on the same board, and each is disabled in place while there is nothing to undo, redo, or clear.
 pytycho writes the attribute with the argument `board` of `write_html`.
+
+### The tool strip
+
+The tool strip, the element `<tycho-tool-strip>`, is one column of tool buttons at the left edge of the top left panel, below its header.
+The viewer returns it as `toolStrip`.
+Its built-in tools are the pencil (`pencil`), Select (`select`), Undo (`undo`), Redo (`redo`), Clear (`clear`), Reset views (`reset`), the zoom tool (`zoom`), Play and Pause (`play`), and the Table toggle (`table`).
+By default, the strip shows the pencil, Select, Undo, Redo, and Clear with the attribute `board`, Play and Pause with a `playback` control, and the Table toggle while a panel has a Table.
+The attribute `tools` of the viewer chooses the built-in tools instead, e.g. without `play` on a page whose main action replaces Play.
+A page adds a tool of its own with `addTool`, given an id, an icon, a label, and the kind `toggle` or `action`.
+The label of each tool is its accessible name and its tooltip.
+Each press of a tool sends the event `tycho-tool` with the id of the tool and, for a toggle, its state after the press.
+A page cancels the built-in action of a tool with `preventDefault`, and a toggle is then switched back.
+A switched-on tool is drawn in the color of interaction, `--tycho-interaction`.
+
+```js
+const strip = viewer.toolStrip;
+strip.addTool({ id: 'grid', icon: 'table', label: 'Grid', kind: 'toggle' });
+viewer.addEventListener('tycho-tool', (event) => {
+  if (event.detail.id === 'grid') showGrid(event.detail.pressed);
+});
+```
+
+One press of the zoom tool arms it.
+A box then dragged over a panel, with a mouse or a finger, zooms that panel to the box, and the tool used before comes back.
+Escape, or a second press of the tool, cancels it, and Reset views undoes the zoom.
+
+The footer of the viewer keeps a place at its right end for the status and the main action of a page.
+A page puts them there as children of the viewer with the attributes `slot="status"` and `slot="action"`.
 
 ### The sketch history
 

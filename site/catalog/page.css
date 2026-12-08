@@ -1,24 +1,12 @@
 :root {
   color-scheme: light;
-  --bg: #faf8f3;
-  --fg: #141413;
-  --surface: #f1eee7;
-  --line: #dcd8ce;
-  --dim: #6b6963;
-  --accent: #1560bd;
-  --touch: var(--accent);
+  --touch: var(--interaction);
   --control: 30px;
   --row: 28px;
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #050505;
-  --fg: #f2f2ef;
-  --surface: #131312;
-  --line: #2c2c29;
-  --dim: #9a9a94;
-  --accent: #5aa9ff;
 }
 
 @media (pointer: coarse) {
@@ -114,7 +102,7 @@ input[type='checkbox'] {
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--accent);
+  accent-color: var(--interaction);
 }
 
 .field {
@@ -226,7 +214,7 @@ input[type='checkbox'] {
   max-width: calc(100vw - 28px);
   margin: 0 auto;
   padding: 8px 12px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--interaction);
   border-radius: 4px;
   background: var(--bg);
 }
@@ -265,11 +253,11 @@ input[type='checkbox'] {
 
 #clock,
 #member {
-  --tycho-accent: var(--accent);
+  --tycho-accent: var(--interaction);
 }
 
 tycho-slider {
-  accent-color: var(--accent);
+  accent-color: var(--interaction);
 }
 
 #clock tycho-slider {
@@ -447,7 +435,7 @@ button[name='play'] .i {
 }
 
 .bins i.in {
-  background: var(--accent);
+  background: var(--interaction);
   opacity: 0.75;
 }
 
@@ -471,7 +459,7 @@ button[name='play'] .i {
 }
 
 .dual .fill {
-  background: var(--accent);
+  background: var(--interaction);
 }
 
 .dual input {
@@ -504,7 +492,7 @@ button[name='play'] .i {
   width: var(--thumb);
   height: var(--thumb);
   margin-top: calc((var(--control) - var(--thumb)) / 2);
-  border: 2px solid var(--accent);
+  border: 2px solid var(--interaction);
   border-radius: 50%;
   background: var(--bg);
   cursor: ew-resize;
@@ -516,7 +504,7 @@ button[name='play'] .i {
   box-sizing: border-box;
   width: var(--thumb);
   height: var(--thumb);
-  border: 2px solid var(--accent);
+  border: 2px solid var(--interaction);
   border-radius: 50%;
   background: var(--bg);
   cursor: ew-resize;
@@ -695,7 +683,7 @@ tbody tr:not(.spacer):hover {
 
 tbody tr.current {
   background: var(--surface);
-  box-shadow: inset 3px 0 var(--accent);
+  box-shadow: inset 3px 0 var(--interaction);
   font-weight: 600;
 }
 
@@ -775,7 +763,7 @@ tbody td button {
   }
 
   #divider:is(:hover, :focus-visible, :active) {
-    background: linear-gradient(var(--accent), var(--accent)) center / 2px 100% no-repeat;
+    background: linear-gradient(var(--interaction), var(--interaction)) center / 2px 100% no-repeat;
   }
 
   :is(#choose, #look) {
@@ -870,7 +858,12 @@ tbody td button {
 
   #clock {
     position: static;
+    flex-wrap: wrap;
     padding: 0 12px 10px;
+  }
+
+  #clock .main {
+    flex: 1 0 100%;
   }
 
   body {

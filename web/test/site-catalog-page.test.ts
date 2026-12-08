@@ -468,26 +468,36 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
     };
 
     for (const size of SIZES) {
-      it(`shows Use as <role> in the clock only in the pick mode, and keeps every other part in place, on ${size.name}`, async () => {
+      it(`shows Use as <role> in the clock only in the pick mode, leaves room for the scrubber, and keeps every part in place when the clock is played and paused, on ${size.name}`, async () => {
         const look = `
           const use = document.querySelector('button[name=use]');
           const clock = document.querySelector('#clock').getBoundingClientRect();
           const r = use?.getBoundingClientRect();
           return {
             use: use ? [use.textContent, r.left >= clock.left && r.right <= clock.right, r.height >= 24, r.top >= clock.top && r.bottom <= clock.bottom] : null,
+            scrubber: document.querySelector('#clock tycho-slider').getBoundingClientRect().width / clock.width,
             wide: document.documentElement.scrollWidth - innerWidth,
-            places: places().filter((p) => !p.startsWith('BUTTON use') && !/^(TYCHO-SLIDER scrub|SPAN time)/.test(p)),
           };`;
         await at(`${origin}${PREFIX}catalog/`, size);
         await chrome.evaluate(READY);
-        const plain = await run<{ use: unknown; wide: number; places: string[] }>(look);
+        const plain = await run<{ use: unknown; scrubber: number; wide: number }>(look);
         await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
         await chrome.evaluate(READY);
-        const picking = await run<{ use: unknown; wide: number; places: string[] }>(look);
+        const picking = await run<{ use: unknown; scrubber: number; wide: number }>(look);
         expect(plain.use).toBeNull();
         expect(picking.use).toEqual(['Use as departure', true, true, true]);
+        expect(picking.scrubber).toBeGreaterThan(0.3);
         expect(picking.wide).toBeLessThanOrEqual(0);
-        expect(picking.places.filter((p, k) => p !== plain.places[k])).toEqual([]);
+        const moved = await run<string[][]>(`
+          const before = places();
+          const out = [];
+          for (let k = 0; k < 2; k++) {
+            document.querySelector('#clock button[name=play]').click();
+            await settle();
+            out.push(moved(before).filter((p) => !/^(TYCHO-SLIDER scrub|SPAN time|path|rect|circle|line|polyline) /.test(p)));
+          }
+          return out;`);
+        expect(moved).toEqual([[], []]);
         expect(await errors()).toEqual([]);
       }, 60_000);
     }

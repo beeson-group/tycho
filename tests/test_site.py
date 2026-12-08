@@ -886,7 +886,7 @@ def test_each_color_and_font_of_the_site_is_defined_once_in_its_stylesheet_of_to
     names = set(re.findall(r"^\s*(--[\w-]+):", tokens.read_text(encoding="utf-8"), re.MULTILINE))
     assert {"--tycho-background", "--tycho-foreground", "--tycho-interaction", "--bg", "--fg", "--surface", "--line", "--dim"} <= names
     for css in sorted((ROOT / "site").rglob("*.css")):
-        if css == tokens or "_build" in css.parts or "catalog" in css.parts:
+        if css == tokens or "_build" in css.parts:
             continue
         defined = set(re.findall(r"(--[\w-]+)\s*:", css.read_text(encoding="utf-8"))) & names
         assert not defined, f"{css.relative_to(ROOT)} defines {sorted(defined)} again, which site/tokens.css defines"

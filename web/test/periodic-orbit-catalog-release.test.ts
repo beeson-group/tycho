@@ -203,8 +203,8 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           expect(seen.halo![0]!.tip).toMatch(/\.$/);
           expect(seen.halo![1]!.value).toBe('returned to the family');
           expect(seen.axial).toEqual([
-            { value: '–', tip: 'How the branch ends at its first member, when it is known.' },
-            { value: '–', tip: 'How the branch ends at its last member, when it is known.' },
+            { value: '', tip: 'How the branch ends at its first member, when it is known.' },
+            { value: '', tip: 'How the branch ends at its last member, when it is known.' },
           ]);
           expect(await errors()).toEqual([]);
         });

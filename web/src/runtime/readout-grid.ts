@@ -91,7 +91,7 @@ export class TychoReadoutsElement extends Base {
   private cells = new Map<string, { item: ReadoutItem; cell: GridCell }>();
   private shown: readonly ReadoutItem[] = [];
 
-  /** The items of the grid, in the order of its cells. Setting them builds the cells anew, each with a placeholder for its value. */
+  /** The items of the grid, in the order of its cells. Setting them builds the cells anew, each with an empty value that keeps its width. */
   get items(): readonly ReadoutItem[] {
     return this.shown;
   }

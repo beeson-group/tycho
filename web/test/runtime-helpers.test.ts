@@ -266,11 +266,11 @@ describe('readouts (section 2.9)', () => {
     const text = readoutText({ scene: c.scene, geometry: c.geometry, state: st, panel: 'p1', frameIndex: 8 }, c.parts);
     expect(text).toBe(`e=${formatNumber(e, 3)} d=2 t=${formatNumber(tv, 4)} i=2/6 shift ${formatNumber(0.2, 6)}`);
   });
-  it('gives a dash for a part that a reference trajectory without a matching trajectory set cannot give', () => {
+  it('gives nothing for a part that a reference trajectory without a matching trajectory set cannot give', () => {
     const c = corpus();
     const st = withInput(c.scene, c.scene.initial, 'group', 'absent');
     const text = readoutText({ scene: c.scene, geometry: c.geometry, state: st, panel: 'p2', frameIndex: 0 }, c.parts);
-    expect(text).toBe('e=— d=— t=— i=0/6 tilt 0.200000');
+    expect(text).toBe('e= d= t= i=0/6 tilt 0.200000');
   });
   it('shows a choice by its label and a toggle as on or off', () => {
     const s = baseScene({

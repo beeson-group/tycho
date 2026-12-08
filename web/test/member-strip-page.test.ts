@@ -138,6 +138,8 @@ describe.skipIf(chromePath === null)('the member strip', () => {
         await chrome.evaluate(`document.querySelector('tycho-member-strip').shadowRoot.querySelectorAll('button[name="first"], button[name="last"]').length`),
       ).toBe(0);
       expect(await chrome.evaluate(`${button('next')}.getBoundingClientRect().height`)).toBeGreaterThanOrEqual(24);
+      expect(await moved(`strip.count = 0;`)).toEqual([]);
+      expect(await chrome.evaluate(`document.querySelector('tycho-member-strip').shadowRoot.querySelector('.count').textContent.trim()`)).toBe('');
     }, 120000);
   }
 });

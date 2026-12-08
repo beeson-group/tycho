@@ -1186,7 +1186,7 @@ const ABOUT = (() => {
   const lkm = digitsOf(systems.flatMap((s) => s.L.flat().map((v) => v * s.lunit)));
   const range = (parameter, scale) =>
     digitsOf(records.flatMap((r) => (r.limits?.[parameter] ?? []).flatMap((v) => scale(catalog.system(r.system)).map((f) => v * f))));
-  const ends = records.flatMap((r) => r.ends.map((e) => (e === null ? '–' : endText(e))));
+  const ends = records.flatMap((r) => r.ends.map((e) => (e === null ? '' : endText(e))));
   const mirrors = records.map((r) => catalog.records.get(r.mirror_of)).filter(Boolean).map((m) => nameOf(m));
   return {
     du: sized(digitsOf(systems.map((s) => s.lunit)), 10),
@@ -1204,7 +1204,7 @@ const ABOUT = (() => {
 })();
 
 function endText(given) {
-  return String(given.reason ?? '').replace(/^natural: /, '') || '–';
+  return String(given.reason ?? '').replace(/^natural: /, '');
 }
 
 function syncAbout() {
@@ -1259,10 +1259,10 @@ function syncAbout() {
   ui.aboutFamily.set('members', slot.branch.count);
   ui.aboutFamily.set('jpl', r.jpl ?? NaN);
   ui.aboutFamily.set('added', r.added ?? 0);
-  ui.aboutFamily.set('mirror', mirrored ? nameOf(mirrored) : '–');
+  ui.aboutFamily.set('mirror', mirrored ? nameOf(mirrored) : '');
   ui.aboutFamily.set('pieces', r.pieces.length + 1);
   for (const parameter of ['period', 'jacobi', 'stability']) ui.aboutFamily.set(parameter, range(parameter));
-  r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '–' : endText(given)));
+  r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '' : endText(given)));
 }
 
 function applyTheme() {

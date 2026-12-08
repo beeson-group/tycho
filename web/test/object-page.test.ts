@@ -175,7 +175,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   it('shows how an object is opened without a fragment', async () => {
     const at = await open('');
     expect(at.viewer).toBe(false);
-    expect(at.identifier).toBe('–');
+    expect(at.identifier).toBe('');
     expect(at.download).toBe(false);
     expect(
       await chrome.evaluate<boolean>(
@@ -220,7 +220,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       return { kind: 'periodic-orbit', recipe: { ...o.recipe, state: Array.from(states.slice(-6)) }, source: { name: 'test' } };
     })()`;
     const at = await go(await linkOf(shifted));
-    expect(at.release).toBe('–');
+    expect(at.release).toBe('');
     expect(at.candidate).toBe(false);
     expect(at.contribute).toBe(true);
     expect(at.errors).toEqual([]);

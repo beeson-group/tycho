@@ -177,6 +177,18 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
     }, 60_000);
   }
 
+  it('shows nothing in a cell without a value, before its first value and for a value that is not finite, and keeps its place and width', async () => {
+    await open('grid.html', 1200, 800, false);
+    const values = `[...document.querySelectorAll('tycho-readouts')].flatMap((g) => [...g.shadowRoot.querySelectorAll('dd b')].map((b) => b.textContent))`;
+    const first = await chrome.evaluate<string[]>('boxes()');
+    const empty = await chrome.evaluate<string[]>(values);
+    await chrome.evaluate(`fill({ closure: NaN, stability: Infinity, jacobi: NaN, period: NaN, mu: NaN, impact: '' })`);
+    const unknown = await chrome.evaluate<string[]>(values);
+    expect(empty.length).toBeGreaterThan(5);
+    for (const text of [...empty, ...unknown]) expect(text.trim()).toBe('');
+    expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
+  }, 60_000);
+
   const INFO = 'Distance between the state at the start and the state after one period.';
   const pause = () => new Promise((r) => setTimeout(r, 100));
   const hover = async (at: { x: number; y: number }) => {

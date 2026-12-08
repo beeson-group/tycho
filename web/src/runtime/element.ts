@@ -3122,7 +3122,7 @@ export class TychoViewerElement extends Base {
             const shown = next;
             slider.max = Math.max(1, shown.length - 1);
             slider.format = (i) => {
-              if (shown.length === 0) return '–';
+              if (shown.length === 0) return '';
               const k = Math.min(shown.length - 1, Math.round(i));
               return formatNumber(k === exactAt ? exact : shown[k]!);
             };

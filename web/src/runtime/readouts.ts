@@ -197,7 +197,7 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
     } else {
       const d = getReference();
       if (d === null) {
-        out.push('—');
+        out.push(''.padStart(p.width ?? 0, ' '));
         continue;
       }
       const set = geometry.sets.get(d.setId);

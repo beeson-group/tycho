@@ -66,6 +66,7 @@ export class TychoMemberStripElement extends Base {
   private readonly slider: TychoSliderElement;
   private readonly buttons: Record<'previous' | 'next', HTMLButtonElement>;
   private readonly countEl: HTMLSpanElement;
+  private readonly word = document.createElement('span');
   private readonly numbers = document.createTextNode('');
 
   constructor() {
@@ -102,10 +103,8 @@ export class TychoMemberStripElement extends Base {
     this.countEl = document.createElement('span');
     this.countEl.className = 'count';
     this.countEl.setAttribute('aria-live', 'off');
-    const word = document.createElement('span');
-    word.className = 'word';
-    word.textContent = 'member ';
-    this.countEl.append(word, this.numbers);
+    this.word.className = 'word';
+    this.countEl.append(this.word, this.numbers);
     const slot = (name: string) => {
       const s = document.createElement('slot');
       s.name = name;
@@ -170,7 +169,9 @@ export class TychoMemberStripElement extends Base {
     this.buttons.next.disabled = off || this._value >= n - 1;
     const digits = Math.max(RESERVED_DIGITS, String(n).length);
     if (this.countEl.style.getPropertyValue('--digits') !== String(digits)) this.countEl.style.setProperty('--digits', String(digits));
-    const text = n === 0 ? '– of –' : `${this.ordinal(this._value)} of ${n}`;
+    const text = n === 0 ? '' : `${this.ordinal(this._value)} of ${n}`;
     if (this.numbers.data !== text) this.numbers.data = text;
+    const word = n === 0 ? '' : 'member ';
+    if (this.word.textContent !== word) this.word.textContent = word;
   }
 }

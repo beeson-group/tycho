@@ -5,6 +5,8 @@ const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
 const PREVIEWS = [10, 20, 30, 50, 100];
 const PHONE = '(max-width: 760px)';
+const CLOCK_INSET = 14;
+const PLAY_AND_SCRUBBER = 174;
 const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 };
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
 
@@ -843,6 +845,8 @@ function syncClock() {
 }
 
 function placeClock() {
+  const stage = ui.clock.parentElement;
+  stage.classList.remove('narrow');
   const box = viewer.getBoundingClientRect();
   const middle = box.left + box.width / 2;
   const top = ui.clock.getBoundingClientRect().top;
@@ -850,10 +854,13 @@ function placeClock() {
     .filter((e) => e && e.getClientRects().length > 0)
     .map((e) => e.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.bottom > top);
-  const before = parts.filter((r) => r.right < middle).map((r) => r.right - box.left + 10);
-  const after = parts.filter((r) => r.left >= middle).map((r) => box.right - r.left + 12);
-  ui.clock.style.left = before.length > 0 ? `${Math.round(Math.max(...before))}px` : '';
-  ui.clock.style.right = after.length > 0 ? `${Math.round(Math.max(...after))}px` : '';
+  const before = parts.filter((r) => (r.left + r.right) / 2 < middle).map((r) => r.right - box.left + 10);
+  const after = parts.filter((r) => (r.left + r.right) / 2 >= middle).map((r) => box.right - r.left + 12);
+  const left = Math.round(Math.max(CLOCK_INSET, ...before));
+  const right = Math.round(Math.max(CLOCK_INSET, ...after));
+  ui.clock.style.left = before.length > 0 ? `${left}px` : '';
+  ui.clock.style.right = after.length > 0 ? `${right}px` : '';
+  stage.classList.toggle('narrow', phone.matches || box.width - left - right < PLAY_AND_SCRUBBER + ui.time.offsetWidth);
 }
 
 function buildMember() {
@@ -1321,7 +1328,7 @@ document.body.append(
     'main',
     { id: 'first' },
     el('div', { id: 'choose' }, buildSettings(), buildMenus(), buildFilters()),
-    el('div', { id: 'stage' }, makeViewer(), buildClock()),
+    el('div', { id: 'stage', class: phone.matches ? 'narrow' : '' }, makeViewer(), buildClock()),
     el('div', { id: 'look' }, buildMember(), buildChart()),
     buildDivider(),
   ),
@@ -1332,6 +1339,7 @@ syncTable(true);
 syncAbout();
 applyTheme();
 darkScheme.addEventListener('change', applyTheme);
+new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
 phone.addEventListener('change', () => {
   makeViewer();
   mark(FIT);

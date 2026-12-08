@@ -559,30 +559,30 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       }, 60_000);
     }
 
-    it('keeps the room of the scrubber and the level of the clock bar in the pick mode, when the stage is narrowed to its least width with the divider or by the window', async () => {
+    it('places the clock bar in the footer while the scrubber has room there and in a row of its own otherwise, when the stage is narrowed with the divider or by the window in the pick mode', async () => {
       const look = `
         await settle();
         const clock = document.querySelector('#clock');
-        const input = clock.querySelector('tycho-clock').shadowRoot.querySelector('input').getBoundingClientRect();
-        const footer = [...document.querySelector('tycho-viewer').shadowRoot.querySelector('footer').children]
-          .filter((e) => e.getClientRects().length > 0).map((e) => e.getBoundingClientRect());
+        const viewer = document.querySelector('tycho-viewer');
+        const footer = [...viewer.shadowRoot.querySelector('footer').children].filter((e) => e.getClientRects().length > 0).map((e) => e.getBoundingClientRect());
         const c = clock.getBoundingClientRect();
         const middle = (r) => (r.top + r.bottom) / 2;
+        const row = c.top >= viewer.getBoundingClientRect().bottom - 1;
         return {
           stage: Math.round(document.querySelector('#stage').getBoundingClientRect().width),
-          scrubber: Math.round(input.width),
+          scrubber: Math.round(clock.querySelector('tycho-clock').shadowRoot.querySelector('input').getBoundingClientRect().width),
           clear: footer.every((r) => r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom),
-          level: Math.max(...footer.map((r) => Math.abs(middle(r) - middle(c)))) <= 1,
-          place: [clock.style.left, clock.style.right],
+          level: row || Math.max(...footer.map((r) => Math.abs(middle(r) - middle(c)))) <= 1,
+          row,
         };`;
-      type Look = { stage: number; scrubber: number; clear: boolean; level: boolean; place: string[] };
+      type Look = { stage: number; scrubber: number; clear: boolean; level: boolean; row: boolean };
       const url = `${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`;
       const press = (key: string) =>
-        run(`for (let k = 0; k < 12; k++) document.querySelector('#divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`);
+        run(`for (let k = 0; k < 22; k++) document.querySelector('#divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`);
       await at(url, { ...SIZES[0]!, width: 1001 });
       await chrome.evaluate(READY);
       const fresh = await run<Look>(look);
-      await at(url);
+      await at(url, { ...SIZES[0]!, width: 1600 });
       await chrome.evaluate(READY);
       const wide = await run<Look>(look);
       await press('ArrowLeft');
@@ -591,12 +591,14 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       const back = await run<Look>(look);
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1001, height: 800, deviceScaleFactor: 1, mobile: false });
       const resized = await run<Look>(look);
-      expect(wide).toMatchObject({ stage: 1280 - 448, clear: true, level: true });
-      expect(narrowed).toMatchObject({ stage: 640, clear: true, level: true, place: wide.place });
-      expect(narrowed.scrubber).toBeGreaterThanOrEqual(96);
+      expect(wide).toMatchObject({ stage: 1600 - 448, clear: true, level: true, row: false });
+      expect(narrowed).toMatchObject({ stage: 1600 - 448 - 352, clear: true, level: true });
       expect(back).toEqual(wide);
       expect(resized).toEqual(fresh);
-      expect(fresh).toMatchObject({ stage: 640, clear: true, level: true, place: wide.place });
+      expect(fresh).toMatchObject({ stage: 1001 - 448, clear: true, row: true });
+      for (const seen of [fresh, wide, narrowed]) expect(seen.scrubber).toBeGreaterThanOrEqual(120);
+      await press('ArrowLeft');
+      expect(await run<Look>(look)).toMatchObject({ stage: 480, clear: true, row: true });
       expect(await errors()).toEqual([]);
     }, 60_000);
 

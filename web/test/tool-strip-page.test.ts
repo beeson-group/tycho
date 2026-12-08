@@ -16,11 +16,12 @@ const SIZES = [
 ] as const;
 type Size = (typeof SIZES)[number];
 
-function page(attributes: string, extra = ''): string {
+function page(attributes: string, extra = '', grid = false): string {
   const corpus = join(root, 'spec/conformance/broucke-mini');
   const scene = JSON.parse(readFileSync(join(corpus, 'scene.tys'), 'utf-8')) as Scene;
   scene.title = 'Broucke families';
   if (!(scene.controls ?? []).some((c) => c.kind === 'playback')) scene.controls = [...(scene.controls ?? []), { kind: 'playback' }];
+  if (grid) scene.panels.main!.layers.push({ kind: 'grid' });
   scene.initial = {
     ...scene.initial,
     panels: { p1: { panel: 'main', inputs: { frame: 'rotating-pulsating' } }, p2: { panel: 'main', inputs: { frame: 'barycentric-inertial' } } },
@@ -44,6 +45,7 @@ const PAGES: Record<string, string> = {
   minimal: page(' board="main" minimal'),
   slotted: page('', '<span slot="status">Converged</span><button slot="action">Optimize</button>'),
   few: page(' tools="reset zoom play"'),
+  grid: page(' board="main"', '', true),
   early: page(' board="main"').replace(
     '</body>',
     `<script>const early = document.querySelector('tycho-viewer'); window.before = early.state == null;
@@ -199,6 +201,34 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
       ['pencil', 'select', 'undo', 'redo', 'clear', 'reset', 'zoom', 'play', 'grid'],
     ]);
   }, 30000);
+
+  for (const s of SIZES) {
+    it(`covers the tick labels behind the legend of the page, on a ${s.name}`, async () => {
+      await open('grid', s);
+      await call(`v.setLegend('p1', [
+        { id: 'sketch', label: 'Sketch', line: { color: 'rgb(0, 128, 255)', width: 2 } },
+        { id: 'orbit', label: 'Orbit', line: { color: 'var(--fg)', width: 2 } },
+        { id: 'family', label: 'Catalog family, Distant retrograde, #765', line: { color: '#808080', dash: [4, 3] } },
+      ]); await frames(4);`);
+      const behind = await call<{ x: number; y: number; width: number; height: number }[]>(`
+        const box = v.shadowRoot.querySelector('.panel[data-id="p1"] .preadout > tycho-legend').getBoundingClientRect();
+        window.behind = [...v.shadowRoot.querySelectorAll('.panel[data-id="p1"] .labels > span')].filter((e) => {
+          const r = e.getBoundingClientRect();
+          return r.width > 0 && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
+        });
+        return behind.map((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; });`);
+      expect(behind.length).toBeGreaterThan(0);
+      const shot = async (clip: (typeof behind)[number]) =>
+        ((await chrome.send('Page.captureScreenshot', { format: 'png', clip: { ...clip, scale: 1 } })) as { data: string }).data;
+      for (const [i, clip] of behind.entries()) {
+        const shown = await shot(clip);
+        await call(`behind[${i}].style.visibility = 'hidden'; await frames(1);`);
+        const hidden = await shot(clip);
+        await call(`behind[${i}].style.visibility = ''; await frames(1);`);
+        expect(shown === hidden, `the tick label ${i} is seen through the legend`).toBe(true);
+      }
+    }, 60000);
+  }
 
   it('plays and pauses the clock with one button of two states, the one Play of the page', async () => {
     await open('plain');

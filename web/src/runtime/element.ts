@@ -332,7 +332,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .cbar-g i::before { content: ""; position: absolute; left: 0; top: -4px; border: 4px solid transparent; border-left: 6px solid var(--highlight); border-right: 0; }
 .cbar-g.live i::after { content: ""; position: absolute; left: 9px; right: 0; top: -1px; height: 2px; background: var(--highlight); box-shadow: 0 0 0 1px var(--bg); }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
-.preadout { position: absolute; left: 8px; bottom: 6px; z-index: 1; display: flex; flex-direction: column; gap: 6px;
+.preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .preadout > tycho-legend, .panel-area > tycho-legend { pointer-events: auto; text-shadow: none; }
 .preadout > tycho-legend { align-self: flex-start; }

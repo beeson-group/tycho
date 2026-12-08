@@ -134,6 +134,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The tool strip is as tall as its tools, and it no longer covers the legend at the bottom left of its panel (#343).
 - A built-in tool of the strip that a page disables with `setDisabled`, e.g. Undo, stays disabled until the page enables it (#343). The viewer enabled it again at the next change of the board.
 - A tool that a page adds to the strip is placed after the built-in tools also when it is added before the scene is loaded (#343). It was placed above the pencil.
+- The legend of a panel covers the tick labels of the axes behind it (#343). The tick labels were drawn over the legend.
 - The member strip fits a phone 320 px wide, since its count is shortened to `n of N` on a phone narrower than 361 px (#343). It needed 332 px.
 - Two labels of a panel never overlap, since the width of each label is measured in the font of the page. It was estimated from the count of its letters, and the labels "Moon" and "L2" overlapped on phones (#343).
 - The readout of a panel keeps its width when the clock is stepped, since the width of a channel in a readout is read from the values of the channel (#255).

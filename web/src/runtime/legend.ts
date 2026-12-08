@@ -39,7 +39,7 @@ const H = 10;
 const CSS = `
 :host { display: block; width: max-content; max-width: 100%; font-size: 12px; line-height: 1; }
 :host([hidden]) { display: none; }
-.lg { box-sizing: border-box; padding: 2px 4px 4px; border: 1px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--bg) 82%, transparent); }
+.lg { box-sizing: border-box; padding: 2px 4px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .lg.closed { padding: 0 2px; }
 button { display: flex; align-items: center; box-sizing: border-box; min-height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit;
   font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }

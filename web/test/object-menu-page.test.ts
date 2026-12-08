@@ -173,6 +173,32 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
   });
 
+  it('fits the window of a phone in landscape and scrolls its own entries, with the last one in reach of a tap', async () => {
+    const landscape = { name: 'a phone in landscape', width: 844, height: 390, mobile: true };
+    await open(landscape);
+    await chrome.evaluate(`m.targets = ['Propagator', 'Corrector', 'Transfer optimizer as departure', 'Transfer optimizer as arrival', 'Object tool']
+      .map((label) => ({ id: label, label }))`);
+    await tap(await center(`q('button.open')`));
+    const menu = await chrome.evaluate<{ top: number; bottom: number; scrolls: boolean }>(`(() => {
+      const r = q('.menu').getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, scrolls: q('.menu').scrollHeight > q('.menu').clientHeight };
+    })()`);
+    expect(menu.top).toBeGreaterThanOrEqual(0);
+    expect(menu.bottom).toBeLessThanOrEqual(landscape.height);
+    expect(menu.scrolls).toBe(true);
+    const [x, y] = await center(`q('.menu')`);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 600 });
+    await chrome.evaluate('new Promise((r) => setTimeout(r, 300))');
+    await frames();
+    const last = await chrome.evaluate<{ open: boolean; inside: boolean }>(`(() => {
+      const r = ${item('Contribute')}.getBoundingClientRect(), box = q('.menu').getBoundingClientRect();
+      return { open: m.isOpen, inside: r.top >= box.top && r.bottom <= box.bottom };
+    })()`);
+    expect(last).toEqual({ open: true, inside: true });
+    await tap(await center(item('Contribute')));
+    expect(await chrome.evaluate(`events.map((e) => e.type)`)).toEqual(['tycho-object-contribute']);
+  });
+
   it('groups the entries under Save, Load, and Send to, each with its icon at the left', async () => {
     await open();
     await click(await center(`q('button.open')`));

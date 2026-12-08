@@ -40,7 +40,7 @@ const CSS = `
 .open[aria-expanded="true"] { color: var(--interaction); border-color: var(--interaction); }
 .open:focus-visible, .menu button:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
 svg.i { width: 16px; height: 16px; flex: none; }
-.menu { position: fixed; z-index: 1000; box-sizing: border-box; display: grid; min-width: 196px; padding: 4px; border: 1px solid var(--line); border-radius: 6px;
+.menu { position: fixed; z-index: 1000; box-sizing: border-box; display: grid; min-width: 196px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--bg); box-shadow: 0 4px 14px light-dark(#0002, #0008); font-size: 13px; line-height: 1.4; }
 .menu[hidden] { display: none; }
 .menu button { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px 0 8px; border: 0; border-radius: 4px; background: none; color: var(--fg);
@@ -214,14 +214,19 @@ export class TychoObjectMenuElement extends Base {
   }
 
   private place(): void {
+    this.menu.style.maxHeight = '';
     const b = this.button.getBoundingClientRect();
     const m = this.menu.getBoundingClientRect();
     const right = b.left + b.width / 2 > innerWidth / 2;
     const left = Math.max(EDGE, Math.min(innerWidth - EDGE - m.width, right ? b.right - m.width : b.left));
     const below = b.bottom + 4;
-    const top = below + m.height > innerHeight - EDGE && b.top - 4 - m.height >= EDGE ? b.top - 4 - m.height : below;
+    const roomBelow = innerHeight - EDGE - below;
+    const roomAbove = b.top - 4 - EDGE;
+    const up = m.height > roomBelow && roomAbove > roomBelow;
+    const height = Math.min(m.height, up ? roomAbove : roomBelow);
+    this.menu.style.maxHeight = `${Math.floor(height)}px`;
     this.menu.style.left = `${Math.round(left)}px`;
-    this.menu.style.top = `${Math.round(top)}px`;
+    this.menu.style.top = `${Math.round(up ? b.top - 4 - height : below)}px`;
   }
 
   private render(): void {

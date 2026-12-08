@@ -73,6 +73,7 @@ import {
   readoutPieces,
   readsArrays,
   readoutTiles,
+  sliderDecimals,
   sliderStops,
   barEnds,
   barValue,
@@ -82,6 +83,7 @@ import {
   type FrameReport,
   type ReadoutTile,
 } from './readouts.js';
+export { sliderDecimals } from './readouts.js';
 import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
@@ -510,12 +512,6 @@ function showInRange(w: Widget, t: number): void {
   if (w.showRange === undefined) return;
   const out = t < w.showRange[0] - 1e-6 || t > w.showRange[1] + 1e-6;
   if (w.el.classList.contains('out') !== out) w.el.classList.toggle('out', out);
-}
-
-export function sliderDecimals(min: number, max: number, step?: number): number {
-  if (step === undefined) return Math.min(6, Math.max(0, -Math.floor(Math.log10((max - min) / 100) + 1e-9)));
-  for (let d = 0; d < 6; d++) if (Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) < 1e-9 * 10 ** d) return d;
-  return 6;
 }
 
 export interface ReadoutDom {

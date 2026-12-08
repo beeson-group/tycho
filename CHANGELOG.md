@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- `formatFixed` of the runtime writes a number with a fixed count of characters, i.e. with trailing zeros kept, a place for the sign, and a placeholder of the same width for a value that is not finite, and `fixedChars` gives this count (#343).
 - The icons `bin`, `table`, `zoomIn`, `object`, `library`, `externalLink`, `contribute`, `eraser`, `lasso`, `arrowLeftRight`, `toFirst`, and `toLast` are returned by `tycho.icon` (#343).
 - A page sets the accent of the viewer with `--tycho-accent` and its color of interaction, blue by default, with `--tycho-interaction` (#343).
 - `site/build.py` saves a tool of the site as HTML, i.e. as one file with its stylesheets, its scripts, the runtime, and the files of the release that it reads, whose links go to tycho.observer (#271). The catalog tool is saved as `catalog/periodic-orbit-catalog.html`, whose size is written into its link, and the object tool can be saved by the same step.
@@ -66,6 +67,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- A readout of the viewer keeps the trailing zeros of a number without `digits` or `decimals`, i.e. it shows six significant digits, and it shows a number input to the decimals of its slider (#343).
 - The clock of a kiosk viewer keeps running while the viewer is out of the viewport or the page is hidden, so that it is where it would be when the viewer is shown again (#320). No frames are drawn meanwhile.
 - In a kiosk viewer, the Timeline view button of a panel is shown as the house icon alone and is named Reset view. The hero of the landing page of the site therefore no longer spells out Timeline view.
 - The DyLAN-licensed tools of the site are named Astrodynamics propagator and Differential corrector, at `propagator/` and `corrector/`, and the tools are listed in the header in the order Solar system, Catalog, Propagator, Corrector, and Object (#319). The tools were named Astrodynamics slingshot and Periodic orbit sketch, at `slingshot/` and `orbit/`, and an address with an old folder is not redirected.
@@ -82,6 +84,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A released pencil leaves its board in the mode `show`, in which the sketches stay shown without their control points (#323). It left the board in the mode `off`, in which the sketches are hidden. The mode of a board with a pencil is stored in local storage in place of the pressed pencil, and a board stored by an earlier version is still read.
 - `viewer.undoSketch` goes back one state of the sketch history, with the active sketch of this state in its event (#323). It removed the active sketch. The event `tycho-sketch` has the new change `redo`.
 - On the landing page of the site, the line of the solar system is "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062", and the line beside `pip install pytycho` is "to use TyCHO offline with your favorite trajectory optimization engine", which continues the command. The line of a tile or of a preview is wrapped into lines of about equal length.
+
+### Deprecated
+
+- `formatNumber` of the runtime is deprecated for readouts, value boxes, and cells of tables, since the width of its text changes with the value. `formatFixed` is used in its place (#343).
 
 ### Removed
 

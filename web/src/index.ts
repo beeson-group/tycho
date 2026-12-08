@@ -50,6 +50,8 @@ export type { InputDetail } from './runtime/state.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
 export type { ExportLimits, ExportOptions, ExportSize, ImageOptions, SizePreset } from './runtime/export.js';
 export { formatNumber } from './runtime/readouts.js';
+export { fixedChars, formatFixed } from './runtime/fixed.js';
+export type { FixedFormat } from './runtime/fixed.js';
 export type { FrameReport } from './runtime/readouts.js';
 export { colormap, colormapCss } from './runtime/colormaps.js';
 export type { ColormapId } from './runtime/colormaps.js';

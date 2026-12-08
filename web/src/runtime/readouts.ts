@@ -10,10 +10,15 @@ import { colorbarLabel } from './overlay.js';
 
 const MINUS = '−';
 
+type Part = TextPart;
+
 /**
  * A number for a readout. With `digits`, it is written to `digits` significant digits with trailing
  * zeros kept. Otherwise an integer is written as it is, and any other number to six significant
  * digits with trailing zeros dropped. An exponent is written as `e` and the exponent, and a minus sign as U+2212.
+ *
+ * @deprecated The width of its text changes with the value. A readout, a value box, or a cell of a table is written with
+ * {@link formatFixed} instead.
  */
 export function formatNumber(x: number, digits?: number, decimals?: number, grouping = false): string {
   if (!Number.isFinite(x)) return Number.isNaN(x) ? 'NaN' : x > 0 ? '∞' : `${MINUS}∞`;
@@ -46,7 +51,21 @@ interface NumberFormat {
 
 function formatPart(x: number, p: NumberFormat): string {
   if (p.date !== undefined) return formatDate((p.factor ?? 1) * x + (p.offset ?? 0), p.date);
-  return formatNumber((p.factor ?? 1) * x + (p.offset ?? 0), p.digits, p.decimals, p.grouping ?? false).padStart(p.width ?? 0, ' ');
+  const v = (p.factor ?? 1) * x + (p.offset ?? 0);
+  const digits = p.digits ?? (p.decimals === undefined && !Number.isInteger(v) ? 6 : undefined);
+  return formatNumber(v, digits, p.decimals, p.grouping ?? false).padStart(p.width ?? 0, ' ');
+}
+
+export function sliderDecimals(min: number, max: number, step?: number): number {
+  if (step === undefined) return Math.min(6, Math.max(0, -Math.floor(Math.log10((max - min) / 100) + 1e-9)));
+  for (let d = 0; d < 6; d++) if (Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) < 1e-9 * 10 ** d) return d;
+  return 6;
+}
+
+function inputFormat(scene: Scene, p: Extract<Part, { input: string }>): Extract<Part, { input: string }> {
+  const def = inputDef(scene, p.input);
+  if (def?.kind !== 'number' || p.digits !== undefined || p.decimals !== undefined || p.date !== undefined) return p;
+  return { ...p, decimals: sliderDecimals(def.min, def.max, def.step) };
 }
 
 function dateChars(date: CalendarDate): number {
@@ -116,8 +135,6 @@ export interface ReadoutContext {
   progress?: number;
 }
 
-type Part = TextPart;
-
 export function readoutText(ctx: ReadoutContext, parts: readonly Part[]): string {
   return readoutPieces(ctx, parts).join('');
 }
@@ -170,7 +187,7 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
     } else if ('input' in p) {
       const v = inputValue(scope, p.input);
       const def = inputDef(scene, p.input);
-      if (typeof v === 'number') out.push(formatPart(v, p));
+      if (typeof v === 'number') out.push(formatPart(v, inputFormat(scene, p)));
       else if (typeof v === 'boolean') out.push(v ? 'on' : 'off');
       else if (Array.isArray(v)) out.push(v.map(([x, y]) => `(${formatNumber(x, 3)}, ${formatNumber(y, 3)})`).join(', '));
       else if (def?.kind === 'choice' && def.labels !== undefined) out.push(def.labels[def.values.indexOf(v)] ?? v);
@@ -258,7 +275,7 @@ export function partChars(scene: Scene, sets: SetCache, p: Part): number | null 
     );
   }
   const def = inputDef(scene, p.input);
-  if (def?.kind === 'number') return widestText(numberValues(def.min, def.max, def.step), write);
+  if (def?.kind === 'number') return widestText(numberValues(def.min, def.max, def.step), (x) => formatPart(x, inputFormat(scene, p)));
   if (def?.kind === 'parameter' && def.parameter !== undefined) return widestText(parameterValues(scene, sets, def.parameter), write);
   if (def?.kind === 'choice') return Math.max(...(def.labels ?? def.values).map((v) => v.length));
   if (def?.kind === 'toggle') return 3;

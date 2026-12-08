@@ -357,6 +357,7 @@ function sceneOf(arrays) {
           {
             kind: 'legend',
             at: [1, 1],
+            columns: 1,
             align: 'end',
             baseline: 'bottom',
             entries: [

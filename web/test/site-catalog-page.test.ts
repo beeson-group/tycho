@@ -171,7 +171,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       });
 
       it('lists Member, Family, and the libration points in the legend at the bottom right of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
-        const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[] }>(`
+        const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[]; stacked: boolean }>(`
           const v = document.querySelector('tycho-viewer');
           const legend = () => v.shadowRoot.querySelector('tycho-legend');
           const rows = () => [...legend().shadowRoot.querySelectorAll('.row')];
@@ -192,13 +192,19 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           await settle();
           await set(control('color'), 'jacobi');
           steps.push(['back', { ...catalogPage.view.shown }, layers() === all]);
+          const moves = moved(before);
+          legend().collapsed = false;
+          await settle();
+          const boxes = rows().map((r) => r.getBoundingClientRect());
           return {
+            stacked: boxes.every((b, i) => i === 0 || (b.top >= boxes[i - 1].bottom - 0.5 && Math.abs(b.left - boxes[0].left) < 0.5)),
             labels: rows().map((r) => r.textContent),
             corner: area.right - box.right < 40 && area.bottom - box.bottom < 80 && box.bottom <= area.bottom,
             steps,
-            moved: moved(before),
+            moved: moves,
           };`);
         expect(seen.labels).toEqual(['Member', 'Family', 'Libration points']);
+        expect(seen.stacked, 'one entry per line').toBe(true);
         expect(seen.corner).toBe(true);
         expect(seen.steps).toEqual([
           ['false', false, { member: false, family: true, points: true }],

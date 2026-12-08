@@ -62,9 +62,9 @@ const READY = `(async () => {
       });
   window.moved = (before) => places().filter((place, k) => place !== before[k]);
   window.readout = (term) => {
-    const pair = [...document.querySelectorAll('#details .pair')].find((p) => p.querySelector('dt span').textContent === term);
-    const info = pair.querySelector('.info');
-    return { value: pair.querySelector('dd').textContent, tip: info && info.style.visibility !== 'hidden' ? info.dataset.tip : null };
+    const cells = [...document.querySelectorAll('#details tycho-readouts')].flatMap((g) => [...g.shadowRoot.querySelectorAll('div')]);
+    const cell = cells.find((c) => c.querySelector('dt span')?.textContent === term);
+    return { value: cell.querySelector('dd').textContent.trim(), tip: cell.querySelector('tycho-info')?.getAttribute('text') ?? null };
   };
   await settle();
 })()`;
@@ -203,8 +203,8 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           expect(seen.halo![0]!.tip).toMatch(/\.$/);
           expect(seen.halo![1]!.value).toBe('returned to the family');
           expect(seen.axial).toEqual([
-            { value: '–', tip: null },
-            { value: '–', tip: null },
+            { value: '–', tip: 'How the branch ends at its first member, when it is known.' },
+            { value: '–', tip: 'How the branch ends at its last member, when it is known.' },
           ]);
           expect(await errors()).toEqual([]);
         });

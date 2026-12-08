@@ -461,6 +461,34 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       });
     }
   });
+
+  it('draws the member and its legend sample in the foreground of the site, which pins the dark scheme', async () => {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+    await chrome.evaluate(READY);
+    const seen = await run<{ theme: string; site: string; layers: string[]; legend: string }>(`
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      const rgb = (color) => ((probe.style.color = color), getComputedStyle(probe).color);
+      const site = rgb('var(--tycho-foreground)');
+      const v = document.querySelector('tycho-viewer');
+      const fg = rgb(v.style.getPropertyValue('--fg'));
+      const orbit = Object.values(v.scene.panels).flatMap((p) => p.layers ?? []).filter((l) => l.sets?.set === 'orbit');
+      const member = v.scene.overlays.find((o) => o.kind === 'legend').entries.find((e) => e.label === 'Member');
+      const out = {
+        theme: catalogPage.view.theme,
+        site,
+        layers: orbit.flatMap((l) => [l.color, l.head?.edge].filter((c) => c !== undefined).map(rgb).concat(l.color === undefined ? [fg] : [])),
+        legend: member.line.color === undefined ? fg : rgb(member.line.color),
+      };
+      probe.remove();
+      return out;`);
+    expect(seen.theme).toBe('dark');
+    expect(seen.layers.length).toBeGreaterThan(0);
+    expect([...new Set(seen.layers)]).toEqual([seen.site]);
+    expect(seen.legend).toBe(seen.site);
+  }, 60_000);
+
   describe('the pick mode, in which a tool opens the catalog to pick a member in a role', () => {
     const at = async (url: string, { width, height, phone } = SIZES[0]!) => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
@@ -501,6 +529,28 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           return out;`);
         expect(moved).toEqual([[], []]);
         expect(await errors()).toEqual([]);
+      }, 60_000);
+    }
+
+    for (const size of SIZES) {
+      it(`shows the status in the status slot of the viewer, beside Use as at the right end of its footer, and keeps every part in place when it is said, on ${size.name}`, async () => {
+        await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
+        await chrome.evaluate(READY);
+        const seen = await run<{ slot: string | undefined; said: boolean; beside: boolean; moved: string[] }>(`
+          const status = document.querySelector('#status');
+          const before = places();
+          document.querySelector('#object-menu').dispatchEvent(new CustomEvent('tycho-object-copy-image'));
+          for (const t0 = Date.now(); status.textContent === '' && Date.now() - t0 < 10000; ) await new Promise((r) => setTimeout(r, 50));
+          const s = status.getBoundingClientRect();
+          const u = document.querySelector('button[name=use]').getBoundingClientRect();
+          const v = document.querySelector('tycho-viewer').getBoundingClientRect();
+          return {
+            slot: status.assignedSlot?.name,
+            said: status.textContent !== '',
+            beside: s.right <= u.left + 1 && Math.abs(s.top + s.height / 2 - (u.top + u.height / 2)) < 2 && s.left > v.left && s.bottom <= v.bottom,
+            moved: moved(before),
+          };`);
+        expect(seen).toEqual({ slot: 'status', said: true, beside: true, moved: [] });
       }, 60_000);
     }
 

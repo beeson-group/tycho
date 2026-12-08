@@ -1342,6 +1342,13 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }, 60_000);
   }
 
+  it('forwards the role of the Object to the transfer optimizer, after DyLAN access is verified', async () => {
+    await emulate(1440, 900, false);
+    const { report, forwarded } = await verify('public/access/?for=optimizer&role=arrival#tyo=sent');
+    expect(report.said).toBe(`${SAID.verified} Transfer optimizer is being opened…`);
+    expect(forwarded).toEqual([`${tailnet}optimizer/?role=arrival#tyo=sent`]);
+  }, 60_000);
+
   for (const query of ['', '?for=catalog', '?for=https://example.com/', '?for=..%2F..%2Fexample', '?for=__proto__']) {
     it(`forwards a member to the root of the DyLAN-licensed build, without naming a tool, from access/${query}`, async () => {
       await emulate(1440, 900, false);

@@ -142,7 +142,7 @@ TOOLS = (
         "Propagator",
         "Astrodynamics propagator",
         "5 models, 5 integrators",
-        "Pull a launch velocity from a point, and release it. "
+        "Pull an initial velocity from a point, and release it. "
         "Its trajectory is propagated with DyLAN in the S2BP, the CR3BP, the ER3BP, the BCR4BP, or the HR4BP of a planet and its moon.",
         True,
         True,
@@ -355,9 +355,7 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
     body_color = literal("BODY_COLOR")
     ground = "#05070a"
 
-    scene = ty.Scene(
-        title="Earth-Moon L1 halo family", theme={"background": ground, "foreground": palette["ink"], "grid": "#1a1d22", "gutter": ground}
-    )
+    scene = ty.Scene(title="Earth-Moon L1 halo family", theme={"background": ground, "grid": "#1a1d22", "gutter": ground})
     rotating = scene.frame("rotating", label="rotating", axes=("x", "y", "z"), unit="DU")
     moon_fixed = scene.frame(
         "secondary-fixed", label=f"{system['secondary']}-fixed", parent=rotating, origin=(1 - mu, 0, 0), rotation=ty.rotation("z", np.pi)
@@ -400,19 +398,18 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
         "range": [float(jacobi.min()), float(jacobi.max())],
         "truncate": palette["truncate"],
     }
-    ink = palette["ink"]
     layers = {
         "rotating": [
             ty.trajectories(family, color=color, opacity=0.4, width=1),
-            ty.trajectories(orbit, color=ink, width=2, head={"size": 6}),
+            ty.trajectories(orbit, width=2, head={"size": 6}),
             ty.body("primary", size=8, true_size=True),
             ty.body("secondary", size=6, true_size=True),
             ty.body("L1", size=3),
             ty.body("L2", size=3),
         ],
         "inertial": [
-            ty.trajectories(orbit, trail=1.0, color=ink, opacity=0.35, width=1),
-            ty.trajectories(orbit, trail=0.12, taper=(0.3, 0.0), color=ink, width=2, head={"size": 6}),
+            ty.trajectories(orbit, trail=1.0, opacity=0.35, width=1),
+            ty.trajectories(orbit, trail=0.12, taper=(0.3, 0.0), width=2, head={"size": 6}),
             ty.body("primary", size=8, true_size=True),
             ty.body("secondary", size=6, true_size=True, trail=1.0),
         ],

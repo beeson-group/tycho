@@ -45,7 +45,9 @@
     const said = page.querySelector('.access-said');
     const verified = said.querySelector('[data-said="verified"]').textContent;
     const tools = new Map([...page.querySelectorAll('.recordings [data-tool]')].map((tool) => [tool.dataset.tool, tool.querySelector('h2').textContent]));
-    const asked = new URLSearchParams(location.search).get('for');
+    const query = new URLSearchParams(location.search);
+    const asked = query.get('for');
+    query.delete('for');
     const name = tools.get(asked);
     const opened = (tool) => `${verified} ${tool} is being opened…`;
     for (const tool of tools.values()) {
@@ -54,7 +56,7 @@
       sizer.textContent = opened(tool);
       said.append(sizer);
     }
-    const target = new URL(name === undefined ? '' : `${asked}/`, page.dataset.address).href + location.hash;
+    const target = Object.assign(new URL(name === undefined ? '' : `${asked}/`, page.dataset.address), { search: query, hash: location.hash }).href;
     page.querySelector('.access-open').href = target;
     const say = (state, text) => {
       page.dataset.state = state;

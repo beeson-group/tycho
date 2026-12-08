@@ -1491,7 +1491,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         for (const c of colors) {
           expect(c.color.parameter).toBe('value');
           expect(c.color.colormap).toEqual(['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403']);
-          expect(c.bold).toBe('#f2f2ef');
+          expect(c.bold).toBeUndefined();
           expect(c.boldLabel).toBe(c.label);
           expect(c.boldValue).toBe(c.value);
           expect(c.bars).toBe(1);
@@ -1709,6 +1709,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           inSight: boolean;
           docked: boolean;
           rows: number;
+          number: (string | undefined)[];
           moved: string[][];
         }>(`
           const { slot, ui } = catalogPage;
@@ -1733,6 +1734,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const scroller = ui.table.shadowRoot.querySelector('.sc').getBoundingClientRect();
           out.inSight = row !== undefined && row.top >= scroller.top - 1 && row.bottom <= scroller.bottom + 1;
           out.rows = ui.table.shadowRoot.querySelectorAll('tbody tr[data-id]').length;
+          out.number = [ui.table.shadowRoot.querySelector('tr.sel > :first-child')?.textContent, control('member').shadowRoot.querySelector('.count').textContent.split(' ')[1]];
           toggle.click();
           await settle();
           out.shown.push(v.tableShown());
@@ -1742,12 +1744,69 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(seen.shown).toEqual([false, true, false]);
         expect(seen.pressed).toEqual(['false', 'true', 'false']);
-        expect(seen.labels).toEqual(['x₀ [DU]', 'y₀ [DU]', 'z₀ [DU]', 'ẋ₀ [DU/TU]', 'ẏ₀ [DU/TU]', 'ż₀ [DU/TU]', 'C', 'T [TU]', 'stability', 'source']);
+        expect(seen.number[0]).toBe(seen.number[1]);
+        expect(seen.number[0]).toMatch(/^\d+$/);
+        expect(seen.labels).toEqual([
+          'member',
+          'x₀ [DU]',
+          'y₀ [DU]',
+          'z₀ [DU]',
+          'ẋ₀ [DU/TU]',
+          'ẏ₀ [DU/TU]',
+          'ż₀ [DU/TU]',
+          'C',
+          'T [TU]',
+          'stability',
+          'source',
+        ]);
         expect(seen.selected).toBe(String(seen.member));
         expect(seen.inSight).toBe(true);
         expect(seen.docked).toBe(true);
         expect(seen.rows).toBeGreaterThan(0);
         expect(seen.moved).toEqual([[], []]);
+      });
+
+      it('writes the detailed information with tycho-readouts in fixed formats, with each unit in square brackets after its label, and keeps every part in place when the units change', async () => {
+        const seen = await run<{ grids: number; terms: string[][]; values: string[][]; moved: string[]; dashes: string[] }>(`
+          const about = document.querySelector('button[name=about]');
+          if (about.getAttribute('aria-expanded') !== 'true') about.click();
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await settle();
+          const grids = [...document.querySelectorAll('#details tycho-readouts')];
+          const cells = () => grids.flatMap((g) => [...g.shadowRoot.querySelectorAll('div, dt, dd, b')]);
+          const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' '); };
+          const parts = () =>
+            [...document.querySelectorAll('#about *:not(tycho-readouts *)'), ...cells()].map((e, k) => k + ' ' + e.tagName + (e.tagName === 'DT' ? ' ' + e.textContent : '') + ': ' + box(e));
+          const labelChanged = (p, k) => p.startsWith(k + ' DT ') && p.split(': ')[0] !== before[k].split(': ')[0];
+          const terms = () => grids.flatMap((g) => [...g.shadowRoot.querySelectorAll('dt')].map((e) => e.textContent.trim()));
+          const values = () => grids.flatMap((g) => [...g.shadowRoot.querySelectorAll('dd')].map((e) => e.textContent));
+          const units = async (id) => {
+            document.querySelector('#units input[value=' + id + ']').click();
+            await settle();
+          };
+          const before = parts();
+          const out = { grids: grids.length, terms: [terms()], values: [values()], moved: [] };
+          await units('km');
+          out.terms.push(terms());
+          out.values.push(values());
+          out.moved.push(...parts().filter((p, k) => p !== before[k] && !labelChanged(p, k)).map((p) => 'km ' + p));
+          await units('du');
+          out.moved.push(...parts().filter((p, k) => p !== before[k]).map((p) => 'du ' + p));
+          out.dashes = [...document.querySelectorAll('#details dd')].map((e) => e.textContent);
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.grids).toBe(2);
+        expect(seen.dashes).toEqual([]);
+        const [du, km] = seen.terms as [string[], string[]];
+        expect(du).toContain('L1 (x, y) [DU]');
+        expect(km).toContain('L1 (x, y) [km]');
+        expect(du).toContain('Period, T [TU]');
+        expect(km).toContain('Period, T [d]');
+        expect(du).toContain('DU [km]');
+        for (const values of seen.values) for (const value of values) expect(value).not.toMatch(/ (km|s|d|TU|DU)$/);
+        expect(seen.values[0]!.map((v) => v.length)).toEqual(seen.values[1]!.map((v) => v.length));
+        expect(seen.moved).toEqual([]);
       });
 
       it('closes the detailed information at first, and points the chevron of a title right while its part is closed and down while it is open', async () => {
@@ -1816,7 +1875,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             mu: catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=mu] dd').textContent,
             c: catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=jacobi] dd').textContent,
             ratio: slot.branch.system.mass_ratio,
-            about: document.querySelector('#about').textContent,
+            about: [document.querySelector('#about'), ...[...document.querySelectorAll('#about tycho-readouts')].map((g) => g.shadowRoot)].map((e) => e.textContent).join(' '),
             points: [...control('libr').options].map((o) => o.textContent),
             x: [...control('chart-x').options].find((o) => o.value === 'x').textContent,
             head: catalogPage.ui.table.columns.map((c) => c.label).join(' '),
@@ -1894,7 +1953,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const below = await run<number[]>(`
             const toggle = document.querySelector('button[name=about]');
             if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
-            const i = document.querySelector('#about .info');
+            const i = document.querySelector('#about [aria-label=Family] tycho-readouts').shadowRoot.querySelector('tycho-info');
             i.scrollIntoView({ block: 'center' });
             await settle();
             const r = i.getBoundingClientRect();
@@ -2166,6 +2225,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           over: number;
           ends: number[][];
           gap: number | null;
+          status: number | boolean;
           widths: number[];
           blue: boolean;
           touch: (boolean | string)[];
@@ -2217,7 +2277,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const ends = (r) => [Math.round(r.left - s.left), Math.round(s.right - r.right)];
           const group = [...v.shadowRoot.querySelectorAll('.cap.view')].filter(visible);
           out.ends = [ends(b), ...group.map((e) => ends(e.getBoundingClientRect()))];
-          out.gap = group.length > 0 ? group[0].getBoundingClientRect().left - b.right : null;
+          out.gap = group.length > 0 ? b.left - group[0].getBoundingClientRect().right : null;
+          const said = document.querySelector('#status').getBoundingClientRect();
+          out.status = ${phone} ? said.bottom <= b.top && said.right <= b.right : said.left - b.right;
           out.widths = [scrub.getBoundingClientRect().width];
           out.blue = getComputedStyle(scrub).accentColor === getComputedStyle(control('member')).accentColor;
           const place = getComputedStyle(v.shadowRoot.querySelector('.drop'));
@@ -2249,12 +2311,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.widths[0]).toBeGreaterThan(120);
         expect(seen.blue).toBe(true);
         const [bar, group] = seen.ends as [number[], number[] | undefined];
-        expect(bar[0]).toBeLessThan(20);
         if (phone) {
+          expect(seen.status).toBe(true);
           expect(group).toBeUndefined();
-          expect(bar[1]).toBeLessThan(20);
+          expect(bar[0]).toBeLessThan(20);
         } else {
-          expect(group![1]).toBeLessThan(20);
+          expect(group![0]).toBeLessThan(20);
+          expect(seen.status).toBeGreaterThanOrEqual(8);
+          expect(seen.status).toBeLessThanOrEqual(24);
           expect(seen.gap).toBeGreaterThanOrEqual(8);
           expect(seen.gap).toBeLessThanOrEqual(24);
         }

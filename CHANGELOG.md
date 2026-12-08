@@ -83,6 +83,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The Detailed information of the catalog tool is drawn with `<tycho-readouts>`, i.e. in fixed formats with each unit in square brackets after its label, and its parts stay in place when the units change (#343). A `<tycho-readouts>` with `stack` is as wide as the element, and no longer as wide as its widest cell.
+- The status of the catalog tool, e.g. `Loading the branch…` or an error, is shown in the slot `status` at the right end of the footer of the viewer, beside Use as, in a place that it keeps while it is empty (#343).
 - On a phone, a legend given by the scene starts collapsed under its title, so that it does not cover the plot, e.g. the legend of the Sun and the planets on the Solar system page (#343).
 - The Solar system page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend at the bottom right with a hide/show button for the Sun and for each planet, which sets the toggle of the body without moving the camera (#343). The frame handle of each panel names the frame and its origin, e.g. "inertial, Sun" and "inertial, Jupiter".
 - The Single object page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend with a hide/show button per object drawn (#343). The main object is drawn in the foreground color and a second orbit in dashed grey, and the frame handle reads "rotating, barycenter".
@@ -131,6 +133,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The member of the catalog tool, its legend sample, and the orbit of the landing page are drawn in the foreground of the site, which they missed in the dark scheme, and a test fails when the blue of interaction of the site differs from that of the runtime (#343).
+- The Table of the catalog tool starts with the column member, the number of the member that the member strip shows, padded with zeros (#343).
+- The landing page and the DyLAN access page of the site describe the propagator with "Pull an initial velocity", and the texts of the tools never say "launch" (#343).
+- The DyLAN access page of the site keeps the query of its address when it opens a tool, hence an Object sent to the transfer optimizer as the arrival arrives as the arrival (#343).
 - The tool strip is as tall as its tools, and it no longer covers the legend at the bottom left of its panel (#343).
 - A built-in tool of the strip that a page disables with `setDisabled`, e.g. Undo, stays disabled until the page enables it (#343). The viewer enabled it again at the next change of the board.
 - A tool that a page adds to the strip is placed after the built-in tools also when it is added before the scene is loaded (#343). It was placed above the pencil.

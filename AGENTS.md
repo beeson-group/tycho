@@ -47,6 +47,7 @@ uvx nox -s docs                                     # the site, into docs/_build
 uvx nox -s build                                    # the sdist and the wheel, into dist/
 python3 .github/check_versions.py                   # the four version fields agree
 node web/scripts/frame-profile.mjs <page.html>      # the cost of playback, in headless Chrome
+node web/scripts/record.mjs check                   # the Solar system page against site/record.json, after the site is built
 npm --prefix web run build:dev                      # web/dist/tycho.dev.js, for web/dev/index.html served from the root of the checkout
 npm --prefix web run fuzz -- 60s                    # Bombadil on web/dev/index.html, at a desktop and a phone size, for 60 s each
 ```

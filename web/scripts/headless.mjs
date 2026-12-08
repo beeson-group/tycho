@@ -18,7 +18,7 @@ const TYPES = {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function serve(folder) {
+export async function serve(folder, host = '127.0.0.1') {
   const root = resolve(folder);
   const served = [];
   const server = createServer((req, res) => {
@@ -41,7 +41,7 @@ export async function serve(folder) {
       .end(body);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const origin = `http://127.0.0.1:${server.address().port}`;
+  const origin = `http://${host}:${server.address().port}`;
   const url = (file) =>
     `${origin}/${resolve(root, file)
       .slice(root.length + 1)

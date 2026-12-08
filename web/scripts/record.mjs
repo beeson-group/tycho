@@ -36,6 +36,7 @@ const FRAMES = 60;
 const WARM_FRAMES = 10;
 const WARM_ROUNDS = 1;
 const SLOWER = 0.05;
+const SITES = ['127.0.0.1', 'localhost'];
 
 const viewer = `document.querySelector('tycho-viewer')`;
 
@@ -178,7 +179,7 @@ async function framePage(chrome, server, panel) {
 }
 
 async function frameTimes(chrome, sites) {
-  const servers = await Promise.all(sites.map((s) => serve(s)));
+  const servers = await Promise.all(sites.map((s, i) => serve(s, SITES[i])));
   const times = Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, sites.map(() => [])]));
   try {
     for (const panel of TIMED_VIEWS) {

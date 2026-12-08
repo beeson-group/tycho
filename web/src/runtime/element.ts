@@ -108,6 +108,7 @@ import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 import { defineSlider, type TychoSliderElement } from './slider.js';
 import { TychoTableElement } from './table.js';
+import { TychoMemberStripElement } from './member-strip.js';
 
 const MAX_PANELS = 8;
 const COPY_NOTE_MS = 4000;
@@ -3954,4 +3955,5 @@ export function define(tag = 'tycho-viewer'): void {
   if (!customElements.get('tycho-tip')) customElements.define('tycho-tip', TychoTipElement);
   if (!customElements.get('tycho-info')) customElements.define('tycho-info', TychoInfoElement);
   if (!customElements.get('tycho-table')) customElements.define('tycho-table', TychoTableElement);
+  if (!customElements.get('tycho-member-strip')) customElements.define('tycho-member-strip', TychoMemberStripElement);
 }

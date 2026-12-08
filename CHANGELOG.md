@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- The member strip `<tycho-member-strip>` of the runtime chooses a member of a family with the buttons First, Previous, Next, and Last, a slider over the members, and the count `member n of N`, which keeps its width, and fires `input` and `change` with the index of the member (#343).
 - The Table `<tycho-table>` of the runtime lists rows under the columns of a page, written in the fixed format, with a chooser of the shown columns, a bar in the color of each row, a row selected by a click, a tap, or the arrow keys, and an action per row such as a bin (#343). Only the rows in sight are drawn. The viewer places a Table in a panel with `setTable`, beside the plot or docked to the bottom, and shows and hides it with `showTable`, which fires `tycho-table`.
 - `<tycho-info>` of the runtime is an info icon whose tooltip is opened by a hover, by the focus of the keyboard, and by a tap, and closed by Escape, a second tap, or a tap elsewhere. `attachTip` attaches the same tooltip to another element, e.g. to the mark of a chart, and an item of `<tycho-readouts>` with `info` shows the icon beside its label (#343).
 - `<tycho-readouts>` of the runtime is a grid of readouts, with a label and its unit in square brackets and a value in each cell. A page gives its items once and then sets only their values, and the cells keep their places and widths (#343).

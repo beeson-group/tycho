@@ -298,7 +298,7 @@ The icons of the Beeson group are not written into the Page.
 
 With `?preview` in the address, e.g. `periodic-orbit-catalog.html?preview`, the catalog tool is shown as the preview that a website shows in a 16:9 iframe.
 A script of `index.html` then sets `data-preview` on `<html>`.
-In the preview, the header of the site, the title, the settings, the filters, the playback bar, the table, the detailed information, and the line between the columns are hidden, and the viewer plays on load as a kiosk viewer that keeps its panel headers.
+In the preview, the header of the site, the title, the settings, the filters, the playback bar, the Table, the detailed information, and the line between the columns are hidden, and the viewer plays on load as a kiosk viewer that keeps its panel headers.
 Below 1000 px, the four menus are shown in one row without their labels, above the viewer.
 
 With a branch in the query, e.g. `?preview=saturn-titan/resonant/41`, the catalog tool is shown as the tile of the landing page instead.

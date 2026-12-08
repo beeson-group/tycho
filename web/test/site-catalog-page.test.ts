@@ -50,6 +50,7 @@ const READY = `(async () => {
     for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
   };
   window.set = async (control, value) => {
+    if (control.tagName === 'TYCHO-MEMBER-STRIP') control = control.shadowRoot.querySelector('tycho-slider');
     control.value = String(value);
     for (const type of control.tagName === 'SELECT' ? ['change'] : control.type === 'range' ? ['input'] : ['input', 'change']) {
       control.dispatchEvent(new Event(type, { bubbles: true }));
@@ -262,11 +263,11 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
           await set(control('branch'), 'N');
-          for (const at of [0, Number(control('member').max)]) {
+          for (const at of [0, control('member').count - 1]) {
             await set(control('member'), at);
             check('member ' + at);
           }
-          control('previous').click();
+          control('member').shadowRoot.querySelector('[name=previous]').click();
           await settle();
           check('the previous member');
           await set(control('jacobi-lowest'), catalogPage.slot.branch.jacobi[2]);
@@ -441,13 +442,13 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             check('the menu open');
             m.close(false);
             check('the menu closed');
-            for (const at of [0, Number(control('member').max)]) {
+            for (const at of [0, control('member').count - 1]) {
               await set(control('member'), at);
               check('spatial member ' + at);
             }
             await set(control('family'), 'lyapunov');
             check('a planar family');
-            for (const at of [0, Number(control('member').max)]) {
+            for (const at of [0, control('member').count - 1]) {
               await set(control('member'), at);
               check('planar member ' + at);
             }

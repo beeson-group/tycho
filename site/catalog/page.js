@@ -114,7 +114,6 @@ const view = {
   count: 30,
   chart: { x: 'jacobi', y: 'x' },
   window: { x: [0, 1], y: [0, 1] },
-  sort: { key: 'member', down: false },
   tripling: false,
   bodies: true,
   shown: { member: true, family: true, points: true },
@@ -131,7 +130,7 @@ const first = (tiled && catalog.records.get(document.documentElement.dataset.pre
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
 
-const drawn = { selected: new Set(), faint: new Map(), bold: null, extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
+const drawn = { faint: new Map(), bold: null, extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
 
 const system = () => catalog.system(slot.record.system);
 const unit = () => units(system(), view.dimensional);
@@ -203,7 +202,6 @@ function familyArrays(length) {
   drawn.positions = members.length > 0 ? spread(members.length, view.count) : Int32Array.of(0);
   const indices = members.length > 0 ? Array.from(drawn.positions, (p) => members[p]) : [slot.member];
   const arrays = { ...packSet('family', indices.map(faintOrbit), length), 'family/value': Float64Array.from(indices, coloring().value), ...offsetArrays() };
-  if (drawn.selected.size > 0) Object.assign(arrays, packSet('selected', [...drawn.selected].map(faintOrbit), length));
   return arrays;
 }
 
@@ -229,7 +227,7 @@ function camerasAbove(arrays, length) {
   const { mass_ratio: mu, L } = system();
   const xy = [(1 - mu) * length, 0];
   if (slot.record.libr !== null) xy.push(L[slot.record.libr - 1][0] * length, L[slot.record.libr - 1][1] * length);
-  for (const name of ['family', 'selected', 'orbit']) {
+  for (const name of ['family', 'orbit']) {
     const p = arrays[`${name}/positions`]?.data ?? [];
     for (let k = 0; k < p.length; k += 3) xy.push(p[k], p[k + 1]);
   }
@@ -274,7 +272,6 @@ function sceneOf(arrays) {
   const familyColor = { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
-    ...(drawn.selected.size > 0 ? { selected: set('selected', drawn.selected.size) } : {}),
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
   };
   const visible = (part) => ({ visible: { input: `show-${part}` } });
@@ -289,7 +286,6 @@ function sceneOf(arrays) {
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
-    ...(drawn.selected.size > 0 ? [{ kind: 'trajectories', sets: { set: 'selected' }, members: 'all', color: palette.ink, opacity: 0.85, width: 1.5 }] : []),
     {
       kind: 'trajectories',
       ...visible('member'),
@@ -535,6 +531,7 @@ function buildMenus() {
 function buildSettings() {
   const color = select('color', 'Color by', (id) => {
     view.colorBy = id;
+    syncTable(true);
     mark(SCENE);
   });
   fill(
@@ -821,7 +818,15 @@ function buildClock() {
           text: `Use as ${request.role}`,
           onclick: () => tycho.returnPick(catalog.object(slot.record.key, slot.member), request).catch((error) => say(error.message)),
         });
-  ui.clock = el('div', { id: 'clock' }, ui.play, ui.scrub, ui.time, ui.use);
+  ui.tableToggle = el('button', {
+    type: 'button',
+    name: 'table',
+    'aria-label': 'Table',
+    'aria-pressed': 'false',
+    onclick: () => viewer.showTable(!viewer.tableShown()),
+  });
+  ui.tableToggle.append(tycho.icon('table'));
+  ui.clock = el('div', { id: 'clock' }, ui.play, ui.scrub, ui.time, ui.tableToggle, ui.use);
   syncPlay();
   return ui.clock;
 }
@@ -863,22 +868,10 @@ function placeClock() {
 }
 
 function buildMember() {
-  const step = (by) => () => picked(slot.members[Math.min(Math.max(slot.position + by, 0), slot.members.length - 1)]);
-  ui.member = Object.assign(el('tycho-slider', { name: 'member', compact: '' }), { label: 'Member of the family', step: 1 });
-  ui.member.addEventListener('input', () => picked(slot.members[ui.member.value]));
+  ui.member = el('tycho-member-strip', { name: 'member' });
+  ui.member.addEventListener('input', (event) => picked(slot.members[event.detail.index]));
   ui.readouts = document.createElement('tycho-readouts');
-  return el(
-    'section',
-    { id: 'member', 'aria-label': 'Member' },
-    el(
-      'div',
-      { class: 'slider' },
-      el('button', { type: 'button', name: 'previous', 'aria-label': 'Previous member', text: '‹', onclick: step(-1) }),
-      ui.member,
-      el('button', { type: 'button', name: 'next', 'aria-label': 'Next member', text: '›', onclick: step(1) }),
-    ),
-    ui.readouts,
-  );
+  return el('section', { id: 'member', 'aria-label': 'Member' }, ui.member, ui.readouts);
 }
 
 function readoutItems(u) {
@@ -912,7 +905,6 @@ async function moved(wish) {
   const before = slot.record;
   slot.choose(wish);
   if (slot.record !== before) {
-    drawn.selected.clear();
     drawn.faint.clear();
     drawn.bold = null;
     drawn.extents = {};
@@ -962,7 +954,6 @@ function stepped(parameter, side, by) {
 function filtered(ranges) {
   slot.filter(ranges);
   syncFilters();
-  for (const i of [...drawn.selected]) if (!slot.members.includes(i)) drawn.selected.delete(i);
   syncMember();
   syncTable(true);
   mark(SCENE);
@@ -1048,7 +1039,7 @@ function syncMember() {
   const u = unit();
   const m = slot.branch.member(slot.member);
   const n = slot.members.length;
-  ui.member.max = Math.max(n - 1, 1);
+  ui.member.count = n;
   ui.member.value = slot.position;
   ui.member.disabled = n < 2;
   ui.count.textContent = `${n}/${slot.branch.count} in range`;
@@ -1098,7 +1089,6 @@ function drawChart() {
     extents: Object.fromEntries(Object.keys(PARAMETER).map((id) => [id, extentOf(id)])),
     shown: slot.members,
     pieces: branch.pieces,
-    selected: drawn.selected,
     ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),
     color: { parameter: view.colorBy, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
@@ -1106,133 +1096,57 @@ function drawChart() {
   });
 }
 
-const COLUMNS = [
-  { id: 'member', title: () => 'member', text: (m) => String(m.index + 1), width: 72 },
-  ...STATE.map((id, j) => ({
-    id,
-    title: (u) => titled(id, u),
-    text: (m, u) => fixed(m.state[j] * PARAMETER[id].factor(u), 9),
-    width: 140,
-  })),
-  ...['jacobi', 'period', 'stability'].map((p) => ({
-    id: p,
-    title: (u) => titled(p, u),
-    text: (m, u) => fixed(m[p] * (PARAMETER[p].factor?.(u) ?? 1), 8),
-    width: 120,
-  })),
-  { id: 'source', title: () => 'source', text: (m) => m.source, tip: TIP.source, width: 96 },
-];
-const CHECK_WIDTH = 56;
+function integersOf(id, u) {
+  const factor = PARAMETER[id].factor?.(u) ?? 1;
+  let most = 0;
+  for (const i of slot.members) most = Math.max(most, Math.abs(slot.branch.value(id, i) * factor));
+  return Math.max(1, String(Math.floor(most)).length);
+}
+
+function tableColumns(u) {
+  const numbers = (id, decimals) => ({ key: id, label: titled(id, u), format: { decimals, integers: integersOf(id, u), signed: true } });
+  return [
+    ...STATE.map((id) => numbers(id, 9)),
+    numbers('jacobi', 8),
+    numbers('period', 7),
+    { key: 'stability', label: titled('stability', u), format: { digits: 5 } },
+    { key: 'source', label: 'source', chars: 5 },
+  ];
+}
 
 function buildTable() {
-  ui.tableCount = el('span', { class: 'count', style: 'visibility: hidden' });
-  ui.head = el('tr');
-  ui.rows = el('tbody');
-  const widths = [CHECK_WIDTH, ...COLUMNS.map((c) => c.width)];
-  const table = el(
-    'table',
-    { style: `min-width: ${widths.reduce((sum, w) => sum + w, 0)}px` },
-    el(
-      'colgroup',
-      {},
-      widths.map((w) => el('col', { style: `width: ${w}px` })),
-    ),
-    el('thead', {}, ui.head),
-    ui.rows,
-  );
-  ui.scroller = el('div', { id: 'members', class: 'scroller', onscroll: () => renderRows() }, table);
-  new ResizeObserver(() => renderRows()).observe(ui.scroller);
-  const title = el(
-    'h2',
-    {},
-    disclosure('table', 'Table', ui.scroller, (open) => {
-      ui.tableCount.style.visibility = open ? '' : 'hidden';
-      syncTable(false);
-    }),
-  );
-  return el('section', { id: 'table', 'aria-label': 'Table' }, el('header', {}, title, ui.tableCount), ui.scroller);
+  ui.table = el('tycho-table', { dock: 'bottom' });
+  ui.table.addEventListener('tycho-select', (event) => picked(Number(event.detail.id)));
+  return ui.table;
 }
 
-function syncTable(reorder) {
-  if (reorder || ui.order === undefined) {
+function syncTable(rebuild) {
+  if (rebuild) {
     const u = unit();
     const branch = slot.branch;
-    const { key, down } = view.sort;
-    const value = key === 'source' ? (i) => branch.source[i] : (i) => branch.value(key, i);
-    ui.order = Array.from(slot.members).sort((a, b) => (down ? -1 : 1) * (value(a) - value(b) || a - b));
-    ui.head.replaceChildren(
-      el('th', { scope: 'col', text: 'show' }),
-      ...COLUMNS.map(({ id, title, tip }) => {
-        const cell = el(
-          'th',
-          { scope: 'col', 'aria-sort': key === id ? (down ? 'descending' : 'ascending') : 'none' },
-          el('button', {
-            type: 'button',
-            text: title(u),
-            onclick: () => {
-              view.sort = { key: id, down: key === id && !down };
-              syncTable(true);
-            },
-          }),
-        );
-        if (tip) cell.append(info(tip, title(u)));
-        return cell;
-      }),
-    );
-  }
-  ui.tableCount.textContent = `${drawn.selected.size}/${ui.order.length} selected`;
-  renderRows();
-  const at = ui.order.indexOf(slot.member);
-  const height = rowHeight();
-  const [top, tall] = [ui.scroller.scrollTop, ui.scroller.clientHeight];
-  if (at < 0 || tall === 0 || (at * height >= top && (at + 3) * height <= top + tall)) return;
-  ui.scroller.scrollTop = Math.max(0, (at + 1.5) * height - tall / 2);
-  renderRows();
-}
-
-const rowHeight = () => parseFloat(getComputedStyle(ui.scroller).getPropertyValue('--row')) || 28;
-
-function renderRows() {
-  if (ui.scroller.hidden) return ui.rows.replaceChildren();
-  const order = ui.order ?? [];
-  const branch = slot.branch;
-  const u = unit();
-  const height = rowHeight();
-  const first = Math.max(0, Math.floor(ui.scroller.scrollTop / height) - 6);
-  const last = Math.min(order.length, first + Math.ceil((ui.scroller.clientHeight || 400) / height) + 12);
-  const spacer = (rows) => el('tr', { class: 'spacer', 'aria-hidden': 'true', style: `height: ${rows * height}px` });
-  const rows = [];
-  for (let k = first; k < last; k++) {
-    const i = order[k];
-    const m = branch.member(i);
-    const check = el('input', {
-      type: 'checkbox',
-      checked: drawn.selected.has(i),
-      'aria-label': `Show member ${i + 1} in the viewer`,
-      onchange: () => {
-        if (check.checked) drawn.selected.add(i);
-        else drawn.selected.delete(i);
-        syncTable(false);
-        mark(SCENE);
-      },
-    });
-    rows.push(
-      el(
-        'tr',
-        {
-          class: i === slot.member ? 'current' : '',
-          'aria-current': String(i === slot.member),
-          'data-member': String(i),
-          onclick: (event) => event.target !== check && picked(i),
+    const { value, range } = coloring();
+    const { truncate } = PALETTE[view.theme];
+    const span = range[1] - range[0] || 1;
+    const columns = tableColumns(u);
+    if (JSON.stringify(columns) !== JSON.stringify(ui.table.columns)) ui.table.columns = columns;
+    ui.table.caption = `${slot.members.length} members`;
+    ui.table.rows = Array.from(slot.members, (i) => {
+      const m = branch.member(i);
+      const t = Math.min(Math.max((value(i) - range[0]) / span, 0), 1);
+      return {
+        id: String(i),
+        color: tycho.colormapCss(COLORMAP, truncate[0] + t * (truncate[1] - truncate[0])),
+        values: {
+          ...Object.fromEntries(STATE.map((id, j) => [id, m.state[j] * PARAMETER[id].factor(u)])),
+          jacobi: m.jacobi,
+          period: m.period * u.time,
+          stability: m.stability,
+          source: m.source,
         },
-        el('td', {}, check),
-        COLUMNS.map(({ id, text }) =>
-          el('td', {}, id === 'member' ? el('button', { type: 'button', text: text(m, u), 'aria-label': `Select member ${i + 1}` }) : text(m, u)),
-        ),
-      ),
-    );
+      };
+    });
   }
-  ui.rows.replaceChildren(spacer(first), ...rows, spacer(order.length - last));
+  ui.table.selected = String(slot.member);
 }
 
 function readouts(rows) {
@@ -1351,6 +1265,7 @@ function applyTheme() {
   view.theme = themeNow();
   document.documentElement.dataset.theme = view.theme;
   viewer?.setAttribute('theme', view.theme);
+  syncTable(true);
   mark(SCENE);
 }
 
@@ -1358,6 +1273,14 @@ function makeViewer() {
   const kept = tiled ? { kiosk: '' } : preview ? { kiosk: 'panels' } : { noexport: '', ...(phone.matches ? { minimal: 'panels' } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
+  made.addEventListener('tycho-table', (event) => {
+    ui.tableToggle?.setAttribute('aria-pressed', String(event.detail.shown));
+    if (event.detail.shown)
+      requestAnimationFrame(() => {
+        ui.table.selected = null;
+        ui.table.selected = String(slot.member);
+      });
+  });
   const seek = made.seek.bind(made);
   made.seek = (t) => {
     seek(t);
@@ -1368,6 +1291,11 @@ function makeViewer() {
   viewer = made;
   loaded = false;
   if (ui.play) syncPlay();
+  if (ui.table && !tiled) {
+    made.setTable(ui.table);
+    made.showTable(false);
+    ui.tableToggle?.setAttribute('aria-pressed', 'false');
+  }
   placeView();
   return made;
 }
@@ -1376,6 +1304,7 @@ function placeView() {
   viewer.shadowRoot?.querySelector('footer')?.style.setProperty('justify-content', 'flex-end');
 }
 
+buildTable();
 ui.status = el('p', { id: 'status', role: 'status', hidden: true });
 document.body.append(
   el(
@@ -1386,7 +1315,6 @@ document.body.append(
     el('div', { id: 'look' }, buildMember(), buildChart()),
     buildDivider(),
   ),
-  buildTable(),
   buildAbout(),
   ui.status,
 );

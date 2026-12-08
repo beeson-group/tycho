@@ -1099,6 +1099,7 @@ function integersOf(id, u) {
 function tableColumns(u) {
   const numbers = (id, decimals) => ({ key: id, label: titled(id, u), format: { decimals, integers: integersOf(id, u), signed: true } });
   return [
+    { key: 'member', label: 'member', chars: String(Math.max(1, slot.members.length)).length },
     ...STATE.map((id) => numbers(id, 9)),
     numbers('jacobi', 8),
     numbers('period', 7),
@@ -1123,13 +1124,15 @@ function syncTable(rebuild) {
     const columns = tableColumns(u);
     if (JSON.stringify(columns) !== JSON.stringify(ui.table.columns)) ui.table.columns = columns;
     ui.table.caption = `${slot.members.length} members`;
-    ui.table.rows = Array.from(slot.members, (i) => {
+    const digits = String(Math.max(1, slot.members.length)).length;
+    ui.table.rows = Array.from(slot.members, (i, k) => {
       const m = branch.member(i);
       const t = Math.min(Math.max((value(i) - range[0]) / span, 0), 1);
       return {
         id: String(i),
         color: tycho.colormapCss(COLORMAP, truncate[0] + t * (truncate[1] - truncate[0])),
         values: {
+          member: String(k + 1).padStart(digits, '0'),
           ...Object.fromEntries(STATE.map((id, j) => [id, m.state[j] * PARAMETER[id].factor(u)])),
           jacobi: m.jacobi,
           period: m.period * u.time,

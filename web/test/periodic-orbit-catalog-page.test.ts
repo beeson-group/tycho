@@ -1709,6 +1709,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           inSight: boolean;
           docked: boolean;
           rows: number;
+          number: (string | undefined)[];
           moved: string[][];
         }>(`
           const { slot, ui } = catalogPage;
@@ -1733,6 +1734,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const scroller = ui.table.shadowRoot.querySelector('.sc').getBoundingClientRect();
           out.inSight = row !== undefined && row.top >= scroller.top - 1 && row.bottom <= scroller.bottom + 1;
           out.rows = ui.table.shadowRoot.querySelectorAll('tbody tr[data-id]').length;
+          out.number = [ui.table.shadowRoot.querySelector('tr.sel > :first-child')?.textContent, control('member').shadowRoot.querySelector('.count').textContent.split(' ')[1]];
           toggle.click();
           await settle();
           out.shown.push(v.tableShown());
@@ -1742,7 +1744,21 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(seen.shown).toEqual([false, true, false]);
         expect(seen.pressed).toEqual(['false', 'true', 'false']);
-        expect(seen.labels).toEqual(['x₀ [DU]', 'y₀ [DU]', 'z₀ [DU]', 'ẋ₀ [DU/TU]', 'ẏ₀ [DU/TU]', 'ż₀ [DU/TU]', 'C', 'T [TU]', 'stability', 'source']);
+        expect(seen.number[0]).toBe(seen.number[1]);
+        expect(seen.number[0]).toMatch(/^\d+$/);
+        expect(seen.labels).toEqual([
+          'member',
+          'x₀ [DU]',
+          'y₀ [DU]',
+          'z₀ [DU]',
+          'ẋ₀ [DU/TU]',
+          'ẏ₀ [DU/TU]',
+          'ż₀ [DU/TU]',
+          'C',
+          'T [TU]',
+          'stability',
+          'source',
+        ]);
         expect(seen.selected).toBe(String(seen.member));
         expect(seen.inSight).toBe(true);
         expect(seen.docked).toBe(true);

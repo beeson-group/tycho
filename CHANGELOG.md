@@ -131,6 +131,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The Table of the catalog tool starts with the column member, the number of the member that the member strip shows, padded with zeros (#343).
 - The landing page and the DyLAN access page of the site describe the propagator with "Pull an initial velocity", and the texts of the tools never say "launch" (#343).
 - The DyLAN access page of the site keeps the query of its address when it opens a tool, hence an Object sent to the transfer optimizer as the arrival arrives as the arrival (#343).
 - The tool strip is as tall as its tools, and it no longer covers the legend at the bottom left of its panel (#343).

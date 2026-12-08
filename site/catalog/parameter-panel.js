@@ -1,3 +1,5 @@
+export const PHONE = '(max-width: 760px)';
+
 export const BIFURCATION = {
   tangent: { label: 'Tangent', name: 'Tangent bifurcation' },
   fold: { label: 'Fold', name: 'Simple fold bifurcation' },
@@ -374,6 +376,7 @@ export class ParameterPanel {
     this.legend = tag('tycho-legend');
     this.legend.columns = 4;
     this.legend.columnSpacing = 0;
+    this.legend.collapsed = matchMedia(PHONE).matches;
     this.legend.addEventListener('tycho-legend-toggle', ({ detail }) => {
       if (detail.hidden) this.hidden.add(detail.id);
       else this.hidden.delete(detail.id);

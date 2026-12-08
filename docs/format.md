@@ -382,8 +382,8 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
   The date is shown to the day as `YYYY-MM-DD`, or with `"to": "minute"` to the minute as `YYYY-MM-DD HH:MM`.
   A date without a `to`, e.g. `{"epoch": "2000-01-01"}`, is shown to the day.
   The time is rounded to the millisecond and then floored to the day or the minute, so that an exact minute computed in floating point is not shown as the minute before, and a date is not shown more than half a millisecond before it begins.
-  A time before 0001-01-01 00:00 is shown as that date, a time after 9999-12-31 23:59 is shown as that date, and NaN is shown as dashes in place of the digits.
-  The text thus has 10 or 16 characters at every value.
+  A time before 0001-01-01 00:00 is shown as that date, a time after 9999-12-31 23:59 is shown as that date, and NaN is shown as nothing.
+  The date keeps the width of 10 or 16 characters at every value, NaN included.
   A part with a `date` has no `digits`, `decimals`, `grouping`, or `width`, and a date is not given to an input whose value is not a number.
 - `points`. In a `points` layer, the stored samples of the members are drawn, all of them with `reveal` `none`, and those up to the fraction along with `reveal` `grow`.
 - `panel-speed`. The clock advances at the speed chosen in the playback control times the `speed` of the declared panel of the first shown panel in layout order, which is a number above 0 and 1 by default.

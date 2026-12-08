@@ -41,16 +41,18 @@ export interface TableColumnsDetail {
   shown: string[];
 }
 
-/** The region of a panel taken by its tool strip, measured in pixels from the top left corner of the panel, for a docked {@link TychoTableElement}. */
+/** The regions of a panel taken by its tool strip and by its legend, measured in pixels from the top left corner of the panel, for a docked {@link TychoTableElement}. `legend` is the room from the left edge of the panel to the right edge of the legend at the bottom left, with the gap, and 0 while no legend is shown. */
 export interface TableClearance {
   top: number;
   left: number;
+  legend: number;
 }
 
 const HEAD_PX = 30;
 const THEAD_PX = 24;
 const MOST_ROWS = 7;
 const FEWEST_ROWS = 3;
+const FEWEST_PX_BESIDE_LEGEND = 320;
 const PAD_PX = 10;
 const ACTION_PX = 30;
 const OVERSCAN = 6;
@@ -169,7 +171,7 @@ export class TychoTableElement extends Base {
   private _action: TableAction | null = null;
   private _caption = '';
   private _maxWidth = Infinity;
-  private _clearance: TableClearance = { top: 0, left: 0 };
+  private _clearance: TableClearance = { top: 0, left: 0, legend: 0 };
   private hiddenKeys = new Set<string>();
   private index = new Map<string, number>();
   private drawn: [number, number] = [-1, -1];
@@ -322,8 +324,8 @@ export class TychoTableElement extends Base {
     return this._clearance;
   }
   set clearance(c: TableClearance) {
-    if (c.top === this._clearance.top && c.left === this._clearance.left) return;
-    this._clearance = { top: c.top, left: c.left };
+    if (c.top === this._clearance.top && c.left === this._clearance.left && c.legend === this._clearance.legend) return;
+    this._clearance = { top: c.top, left: c.left, legend: c.legend };
     this.layout();
   }
 
@@ -422,6 +424,8 @@ export class TychoTableElement extends Base {
         }
       }
       height = `${chrome + rows * this.rowPx}px`;
+      const beside = parent.clientWidth - this._clearance.legend;
+      if (gutter === 0 && this._clearance.legend > 0 && beside >= FEWEST_PX_BESIDE_LEGEND) width = `min(${most}, ${beside}px, ${wide})`;
     }
     this.style.setProperty('--gutter', `${gutter}px`);
     this.toggleAttribute('gutter', gutter > 0);

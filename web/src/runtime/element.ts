@@ -1387,6 +1387,7 @@ export class TychoViewerElement extends Base {
     this.resizeObserver.observe(this.root);
     this.overlayObserver = new ResizeObserver((entries) => {
       const pids = new Set(entries.map((e) => (e.target.closest('.panel') as HTMLElement | null)?.dataset.id));
+      if (pids.has(undefined) && this.tables.size > 0) this.placeTables();
       for (const pid of pids) {
         const dom = pid === undefined ? undefined : this.panelDom.get(pid);
         if (dom !== undefined) this.measureOverlay(pid!, dom);
@@ -1394,6 +1395,7 @@ export class TychoViewerElement extends Base {
       this.invalidate();
     });
     for (const dom of this.panelDom.values()) this.observeOverlay(dom);
+    for (const { legend } of this.sceneLegends) this.overlayObserver.observe(legend);
     if (this.strip !== null) this.overlayObserver.observe(this.strip);
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -1619,7 +1621,9 @@ export class TychoViewerElement extends Base {
   /**
    * Places the Table `table` in the panel `panel`, a key of `state.panels`, or in the first panel of the layout when `panel` is left out.
    * The Table is kept in this panel when the scene is loaded again, and it is shown at first. Its attribute `dock` is set to `right`
-   * unless the page set it, e.g. to `bottom` for the wide table of the catalog. With `null`, the Table of the panel is taken out.
+   * unless the page set it, e.g. to `bottom` for the wide table of the catalog. A Table docked to the bottom keeps to the right of a legend at the
+   * bottom left of the panel while at least 320 px are left beside the legend, and scrolls the columns that do not fit. With `null`, the Table of
+   * the panel is taken out.
    */
   setTable(table: TychoTableElement | null, panel?: string): void {
     const key = panel ?? '';
@@ -3950,7 +3954,14 @@ export class TychoViewerElement extends Base {
       const strip = dom.host.querySelector<HTMLElement>('[data-tool-strip]');
       const box = dom.host.getBoundingClientRect();
       const at = strip?.getBoundingClientRect();
-      entry.table.clearance = at === undefined || at.width === 0 ? { top: 0, left: 0 } : { top: at.bottom - box.top + 6, left: at.right - box.left + 6 };
+      let room = 0;
+      for (const legend of [this.panelLegends.get(dom.preadout), ...this.sceneLegends.map((s) => s.legend)]) {
+        const r = legend?.getBoundingClientRect();
+        const lowerLeft = r !== undefined && r.width > 0 && r.right > box.left && r.left < box.left + box.width / 2 && r.bottom > box.top + box.height / 2;
+        if (lowerLeft && r.top < box.bottom) room = Math.max(room, r.right - box.left + 6);
+      }
+      entry.table.clearance =
+        at === undefined || at.width === 0 ? { top: 0, left: 0, legend: room } : { top: at.bottom - box.top + 6, left: at.right - box.left + 6, legend: room };
     }
   }
 
@@ -4032,6 +4043,7 @@ export class TychoViewerElement extends Base {
         });
       });
       this.panelArea.appendChild(legend);
+      this.overlayObserver?.observe(legend);
       this.sceneLegends.push({ legend, overlay });
     });
     this.syncSceneLegends();

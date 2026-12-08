@@ -233,6 +233,65 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(await errors()).toEqual([]);
       });
 
+      it.skipIf(phone)(
+        'opens the Table with every column to the right of the legend at 1440x900 and 1280x800, scrolls the columns that do not fit, and moves neither the legend nor the other parts when a column is hidden or shown',
+        async () => {
+          type Seen = { gap: number; scrolls: boolean; inside: boolean; kept: boolean; legend: boolean; moved: string[] };
+          const seen: Record<string, Seen> = {};
+          for (const [w, h] of [
+            [1440, 900],
+            [1280, 800],
+          ]) {
+            await chrome.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+            seen[`${w}x${h}`] = await run<Seen>(`
+              await settle();
+              const v = document.querySelector('tycho-viewer');
+              const table = catalogPage.ui.table;
+              v.showTable(true);
+              await settle();
+              const legendOf = () => v.shadowRoot.querySelector('tycho-legend');
+              const box = (e) => JSON.stringify(e.getBoundingClientRect());
+              const legend = legendOf().getBoundingClientRect();
+              const at = table.getBoundingClientRect();
+              const panel = table.parentElement.getBoundingClientRect();
+              const sc = table.shadowRoot.querySelector('.sc');
+              const scrolls = sc.scrollWidth > sc.clientWidth;
+              const before = places();
+              const legendBefore = box(legendOf());
+              let kept = true;
+              let legendKept = true;
+              const chip = (key) => table.shadowRoot.querySelector('.chip[data-key="' + key + '"]');
+              table.shadowRoot.querySelector('.cols').click();
+              for (const key of ['stability', 'period', 'vz']) {
+                chip(key).click();
+                await settle();
+                kept &&= moved(before).length === 0;
+                legendKept &&= box(legendOf()) === legendBefore;
+              }
+              for (const key of ['vz', 'period', 'stability']) {
+                chip(key).click();
+                await settle();
+                kept &&= moved(before).length === 0;
+                legendKept &&= box(legendOf()) === legendBefore;
+              }
+              table.shadowRoot.querySelector('.cols').click();
+              const moves = moved(before);
+              v.showTable(false);
+              await settle();
+              return { gap: at.left - legend.right, scrolls, inside: at.right <= panel.right + 0.5 && at.left >= panel.left - 0.5,
+                kept, legend: legendKept, moved: moves };`);
+          }
+          await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+          await run('await settle();');
+          for (const size of Object.keys(seen)) {
+            expect(seen[size]!.gap, size).toBeGreaterThanOrEqual(5.5);
+            expect(seen[size], size).toMatchObject({ inside: true, kept: true, legend: true, moved: [] });
+          }
+          expect(seen['1280x800']!.scrolls).toBe(true);
+          expect(await errors()).toEqual([]);
+        },
+      );
+
       it('lays the readouts C, T, source, and μ out in two rows of two, each value inside its cell', async () => {
         const seen = await run<{ rows: number[][]; inside: boolean }>(`
           const cells = [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('.rgrid > div')];

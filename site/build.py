@@ -142,7 +142,7 @@ TOOLS = (
         "Propagator",
         "Astrodynamics propagator",
         "5 models, 5 integrators",
-        "Pull a launch velocity from a point, and release it. "
+        "Pull an initial velocity from a point, and release it. "
         "Its trajectory is propagated with DyLAN in the S2BP, the CR3BP, the ER3BP, the BCR4BP, or the HR4BP of a planet and its moon.",
         True,
         True,

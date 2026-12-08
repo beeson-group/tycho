@@ -489,6 +489,11 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(si
     assert not [t.folder for t in site.TOOLS if t.more and (t.preview or t.licensed)]
 
 
+def test_the_texts_of_the_tools_say_initial_velocity_and_never_launch(site):
+    assert [t.folder for t in site.TOOLS if "launch" in f"{t.short} {t.name} {t.line} {t.tip}".lower()] == []
+    assert "initial velocity" in next(t.tip for t in site.TOOLS if t.folder == "propagator").lower()
+
+
 @needs_the_brand_files
 def test_the_line_of_the_catalog_tile_counts_the_orbits_and_the_systems_of_the_latest_release(sampled, site):
     out, _skipped = sampled

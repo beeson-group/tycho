@@ -405,11 +405,16 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         return {
           tools: [...strip.shadowRoot.querySelectorAll('button:not([hidden])')].map((b) => b.dataset.tool),
           labels: rows.slice(1).map((b) => b.textContent),
+          apart: (() => {
+            const [t, l] = [strip.getBoundingClientRect(), legend.getBoundingClientRect()];
+            return t.bottom <= l.top || t.right <= l.left;
+          })(),
           places: all.map((p) => { const r = p.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); }),
         };
       })()`;
-      const before = await chrome.evaluate<{ tools: string[]; labels: string[]; places: string[] }>(parts);
+      const before = await chrome.evaluate<{ tools: string[]; apart: boolean; labels: string[]; places: string[] }>(parts);
       expect(before.tools).toEqual(['reset', 'zoom', 'play']);
+      expect(before.apart, 'the tool strip and the legend do not overlap').toBe(true);
       expect(before.labels).toEqual([`Periodic orbit ${ORBIT.slice(0, 8)}`, expect.stringMatching(/^Periodic orbit /)]);
       const scene = await chrome.evaluate<{ frame: string; main: unknown; second: unknown }>(`(() => {
         const s = globalThis.objectPage.scene;

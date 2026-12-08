@@ -81,6 +81,7 @@ export class TychoToolStripElement extends Base {
   private readonly root: ShadowRoot;
   private readonly tools = new Map<string, Tool>();
   private groups: string[] = [];
+  private fitHeight: number | null = null;
 
   constructor() {
     super();
@@ -176,7 +177,9 @@ export class TychoToolStripElement extends Base {
 
   /** Lays the tools out in as many columns as needed for the strip, borders included, to be at most `height` pixels tall. */
   fit(height: number): void {
-    const rows = Math.max(1, Math.floor((height - 8 + GAP) / (BUTTON + GAP)));
+    this.fitHeight = height;
+    const shown = [...this.tools.values()].filter((t) => !t.button.hidden).length;
+    const rows = Math.max(1, Math.min(shown, Math.floor((height - 8 + GAP) / (BUTTON + GAP))));
     const value = `repeat(${rows}, ${BUTTON}px)`;
     if (this.style.gridTemplateRows !== value) this.style.gridTemplateRows = value;
   }
@@ -212,6 +215,7 @@ export class TychoToolStripElement extends Base {
     }
     const empty = order.every((t) => t.button.hidden);
     if (this.hidden !== empty) this.hidden = empty;
+    if (this.fitHeight !== null) this.fit(this.fitHeight);
   }
 
   private key(event: KeyboardEvent): void {

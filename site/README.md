@@ -517,13 +517,16 @@ In the step `maps`, each file is copied into `maps/`, and one card is written fo
 An entry gives the body, the source and its website, the dates of the images, the kind, and a note.
 The size of a map is read from the header of its file, and its scale is the circumference of the body divided by the width of the map.
 The credit of a map is taken from its row in `THIRD_PARTY_NOTICES.md`.
+The resolution, the scale, and the dates of the images are shown in a `<tycho-readouts>` of the runtime, which `maps/page.js` fills from the attributes `data-items` of the list and `data-values` of each card.
+Each fact is given the width of its longest value over all maps, hence the facts of every card are aligned.
+The source and the credit are written below them, as text that may be wrapped.
 The step fails when a shipped map is missing from the list, when the list has a map that is not shipped, when a kind is not one of `KINDS` of `build.py`, or when a map does not have a row in the notices.
 
 The kind of a map tells how close its colors are to the colors that an eye would see.
 Real color is a mosaic in natural color, and Enhanced color is a mosaic whose colors were stretched or taken from filters beyond the visible.
 Tinted is a gray mosaic given one color.
 Simulated is drawn from data other than images, such as radar, and Artistic is painted by hand.
-The note of each map is shown in the tooltip of its info icon, and tells what its kind means for this map.
+The note of each map is shown in the tooltip of its info icon, a `<tycho-info>` of the runtime, and tells what its kind means for this map.
 
 ## Single object
 
@@ -531,14 +534,23 @@ On the page `o/`, the objects of the fragment of its link are drawn and describe
 A fragment `#tyo=...` holds the objects themselves, and any other fragment is an address or a name of [the catalog](../docs/catalog.md), which is read from `../catalog/`.
 A `.tyo` file is opened from the file input or by a drop, and an identifier, an address, or a link from the field.
 Whether a periodic orbit is a candidate is computed on the page, and its stability index too when the object does not give it.
+The facts of the object are shown in a `<tycho-readouts>` of the runtime, each number in a fixed format.
+The objects are saved and loaded as a `.tyo` file, their image is copied, and their contribution is prepared from the Object menu, `<tycho-object-menu>`, at the right of the title.
+Only systems, periodic orbits, and families of the model `cr3bp/1` are drawn.
+Objects of other models and of the kinds `trajectory` and `transfer` are listed with their identifier, and their model is named in a message.
 In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phone with the fixture catalog of `spec/catalog/fixture/` served as `catalog/`, hence the test does not need the full catalog.
 
 ## The header
 
 The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, whether the tool is DyLAN-licensed, whether it takes an Object from a link, the roles in which it takes it, and whether it is listed under More.
 The pages with `more` set, i.e. Surface maps and Single object, are not tools, and are listed in the More menu at the right of the tools rather than among them.
+The entry of a page with `icon` set shows this icon of the runtime before its name, e.g. the `object` icon of the Object tool before Single object.
 The More menu is opened with its button, and closed with a second press, with Escape, or with a press outside it.
 Each page source holds `<header class="site">...</header>`, whose content is moved into the right part of the generated header, and `header.css` and `header.js` are linked from its `<head>`.
+In the same step, `tokens.css` is linked before the first stylesheet of each page and each tool.
+In `tokens.css`, the colors and fonts of the site and of the tools are defined once, for both color schemes with `light-dark()`, and a page or a tool picks its scheme with `color-scheme`.
+The colors `--tycho-background`, `--tycho-foreground`, and `--tycho-interaction` are read by the parts of the runtime, and `--bg`, `--fg`, `--surface`, `--line`, `--dim`, and `--interaction` by the stylesheets of the pages.
+The header is drawn in the dark scheme on every page.
 A tool that is not DyLAN-licensed is shown only when `<folder>/index.html` was built, so that a dead link is never deployed.
 A DyLAN-licensed tool is always shown.
 While its folder is missing, its entry and its tile are locked and lead to `access/?for=<folder>`, [the DyLAN access verification page](#the-dylan-access-verification-page).

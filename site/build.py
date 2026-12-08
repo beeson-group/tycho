@@ -76,6 +76,7 @@ RECORDINGS = '<ul class="recordings"></ul>'
 ACCESS_PAGE = '<main class="access">'
 ICON_LINK = re.compile(r'[ \t]*<link rel="(?:icon|apple-touch-icon)"[^>]*>\n')
 STYLESHEET = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
+FIRST_STYLE = re.compile(r'<link rel="stylesheet"|<style|</head>')
 SCRIPT = re.compile(r'<script(?=[^>]*\ssrc="([^"]+)")([^>]*)></script>')
 EXPORT = re.compile(r"^export[ \t]+(?=(?:(?:async[ \t]+)?function|class|const|let|var)\b)", re.MULTILINE)
 IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*(['\"])(\.\.?/[\w./-]+\.js)\2[ \t]*;?[ \t]*$", re.MULTILINE)
@@ -111,6 +112,7 @@ class Tool(NamedTuple):
     preview: str = ""
     roles: tuple[str, ...] = ()
     more: bool = False
+    icon: str = ""
 
 
 TOOLS = (
@@ -187,6 +189,7 @@ TOOLS = (
         "The identifier is 32 characters long and is computed from the recipe of the object.",
         False,
         more=True,
+        icon="object",
     ),
 )
 
@@ -619,26 +622,44 @@ def significant(value: float) -> str:
     return f"{rounded:,.{digits}f}"
 
 
-def map_card(entry: dict, size: tuple[int, int], credit: str, span_km: float) -> str:
+MAP_FACTS = (("resolution", "Resolution", "px"), ("scale", "Scale", "km/px"), ("captured", "Captured", ""))
+
+
+def map_values(entry: dict, size: tuple[int, int], span_km: float) -> dict[str, str]:
+    width, height = size
+    return {
+        "resolution": f"{width:,} \N{MULTIPLICATION SIGN} {height:,}",
+        "scale": significant(span_km / width),
+        "captured": entry["captured"] or "\N{EN DASH}",
+    }
+
+
+def map_items(values: list[dict[str, str]]) -> str:
+    items = [
+        {"key": key, "label": label, **({"unit": unit} if unit else {}), "chars": max(len(v[key]) for v in values)}
+        for key, label, unit in MAP_FACTS
+    ]
+    return escape(json.dumps(items, ensure_ascii=False))
+
+
+def map_card(entry: dict, size: tuple[int, int], credit: str, values: dict[str, str]) -> str:
     name, body = entry["map"], entry.get("title", entry["body"])
     width, height = size
     note = escape(entry["note"])
     kind = (
         f'<span class="kind" data-kind="{KINDS[entry["kind"]]}">{entry["kind"]}</span>'
-        f'<button type="button" class="site-info" data-tip="{note}" aria-label="About the {escape(body)} map">{icon("info")}</button>'
+        f'<tycho-info text="{note}" label="About the {escape(body)} map"></tycho-info>'
     )
-    captured = escape(entry["captured"]) if entry["captured"] else "&ndash;"
-    facts = (
-        f"<div><dt>Resolution</dt><dd>{width:,} &times; {height:,} px, {significant(span_km / width)} km/px</dd></div>\n"
+    facts = f'<tycho-readouts class="facts" stack data-values="{escape(json.dumps(values, ensure_ascii=False))}"></tycho-readouts>'
+    source = (
         f'<div><dt>Source</dt><dd><a href="{escape(entry["website"])}">{escape(entry["source"])}</a></dd></div>\n'
-        f"<div><dt>Captured</dt><dd>{captured}</dd></div>\n"
         f"<div><dt>Credit</dt><dd>{escape(credit)}</dd></div>"
     )
     return (
         f'<li class="map" id="{name}">\n<h2>{escape(body)}</h2>\n<p class="facticity">{kind}</p>\n'
         f'<a class="picture{" strip" if height * 2 != width else ""}" href="{name}.webp">'
         f'<img src="{name}.webp" width="{width}" height="{height}" alt="{escape(body)} map" loading="lazy" decoding="async"></a>\n'
-        f'<dl class="facts">\n{facts}\n</dl>\n</li>\n'
+        f'{facts}\n<dl class="source">\n{source}\n</dl>\n</li>\n'
     )
 
 
@@ -658,15 +679,18 @@ def maps(out: Path) -> None:
         raise SystemExit(f"THIRD_PARTY_NOTICES.md has no row for the maps {missing}")
     if missing := [name for name in listed if name not in scales]:
         raise SystemExit(f"the solar system example does not give the radius of the bodies of the maps {missing}")
-    cards = []
+    shown = []
     for entry in entries:
         data = (SHIPPED_MAPS / f"{entry['map']}.webp").read_bytes()
         (folder / f"{entry['map']}.webp").write_bytes(data)
-        cards.append(map_card(entry, webp_size(data), credits[entry["map"]], scales[entry["map"]]))
+        size = webp_size(data)
+        shown.append((entry, size, map_values(entry, size, scales[entry["map"]])))
+    cards = [map_card(entry, size, credits[entry["map"]], values) for entry, size, values in shown]
     page = folder / "index.html"
     count = f"{len(entries)} maps of {len({entry['body'] for entry in entries})} bodies"
     text = page.read_text(encoding="utf-8").replace(MAP_COUNT, count)
-    page.write_text(text.replace(MAP_CARDS, f'<ul class="maps">\n{"".join(cards)}</ul>'), encoding="utf-8")
+    listed = f'<ul class="maps" data-items="{map_items([values for _entry, _size, values in shown])}">\n{"".join(cards)}</ul>'
+    page.write_text(text.replace(MAP_CARDS, listed), encoding="utf-8")
 
 
 def catalog_data(folder: Path, branches: tuple[str, ...] = ("",), names: tuple[str, ...] | None = None) -> list[str]:
@@ -841,7 +865,7 @@ def shown(present: set[str]) -> list[Tool]:
 
 def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
     here = ' aria-current="page"' if tool.folder == current else ""
-    link = f'<a href="{root}{address(tool, present)}"{here}>{tool.short}</a>'
+    link = f'<a href="{root}{address(tool, present)}"{here}>{icon(tool.icon) if tool.icon else ""}{tool.short}</a>'
     roles = f' data-roles="{" ".join(tool.roles)}"' if tool.roles else ""
     send = f' data-send="{tool.name}"{roles}' if tool.takes_object else ""
     if tool.folder not in present:
@@ -953,6 +977,8 @@ def header(out: Path) -> None:
             f'<script src="{root}header.js" defer></script>\n</head>'
         )
         text = text.replace("</head>", links, 1)
+        first = next(FIRST_STYLE.finditer(text)).start()
+        text = f'{text[:first]}<link rel="stylesheet" href="{root}tokens.css">\n{text[first:]}'
         text = PREVIEW.sub(lambda m: "".join(preview(t) for t in TOOLS if t.folder == m[1] and t.folder in present), text)
         if TILES in text:
             text = text.replace(TILES, tiles(out, present))

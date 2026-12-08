@@ -77,6 +77,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The colors and fonts of the pages of the site and of its tools are defined once, in `tokens.css`, with `light-dark()` for both color schemes and with `--tycho-background`, `--tycho-foreground`, and `--tycho-interaction` for the parts of the runtime (#343). A page color written with `light-dark()` is read by the viewer in the color scheme of the page.
+- On the Single object tool, the facts are shown in `<tycho-readouts>`, with each number in a fixed format, and Save .tyo, Load .tyo, Copy image, and Contribute are entries of the Object menu at the right of the title, in place of their buttons (#343). The buttons Copy of the identifier and Copy image are gone. Objects of a model other than `cr3bp/1`, and trajectories and transfers, are listed with their identifier and are not drawn, and their model is named in a message.
+- The sun icon of a panel is drawn in the color of interaction, blue, while it is switched on (#343).
+- On the Surface maps page, the resolution, the scale, and the dates of the images of each map are shown in `<tycho-readouts>`, and the info icons are `<tycho-info>` (#343). In the header of the site, the entry Single object shows the icon of the Object tool.
 - Sketches and pulls are drawn in the color of interaction, blue, when the page does not set `--tycho-sketch` (#343).
 - The tooltips of the site, i.e. of the header and the landing page, the catalog tool, and the object tool, are the tooltip of `attachTip` of the runtime, which is placed centered below its icon or above it (#343).
 - The readouts of the viewer that are split into tiles are drawn by the grid of `<tycho-readouts>`, with the label at the left, its unit in square brackets, and the value at the right of each cell (#343).

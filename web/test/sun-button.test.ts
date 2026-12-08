@@ -169,6 +169,20 @@ describe.skipIf(chromePath === null)('the Sun button of a panel header', () => {
     expect(after.parts).toEqual(before.parts);
   });
 
+  it('is drawn in the color of interaction while it is switched on, and in the color of the text while it is off', async () => {
+    const colors = `(() => {
+      const b = button('near');
+      const v = viewer();
+      return [getComputedStyle(b).color, getComputedStyle(b).boxShadow, v.style.getPropertyValue('--tycho-ui-interaction')];
+    })()`;
+    const off = await run<[string, string, string]>(`await show(true); return ${colors};`);
+    const on = await run<[string, string, string]>(`await press('near'); return ${colors};`);
+    const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+    expect(on[0]).toBe(rgb(on[2]));
+    expect(on[1]).toContain(rgb(on[2]));
+    expect(off[0]).not.toBe(rgb(off[2]));
+  });
+
   it('keeps the light in its place on the screen while the clock runs a quarter of the orbit', async () => {
     const pressed = await run<Measure>(`await show(true); await press('near'); return measure('near');`);
     const later = await run<Measure>(`viewer().seek(1e9); await settle(); return measure('near');`);

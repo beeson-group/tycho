@@ -63,10 +63,10 @@
   flex: none;
   align-self: center;
   padding: 9px 14px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--raised);
-  color: var(--ink);
+  background: var(--surface);
+  color: var(--fg);
   font: 0.9375rem/1.2 var(--sans);
   text-decoration: none;
   visibility: hidden;
@@ -94,9 +94,9 @@
   width: 100%;
   height: auto;
   aspect-ratio: 16 / 10;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--raised);
+  background: var(--surface);
 }
 
 .recordings h2 {

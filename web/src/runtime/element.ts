@@ -105,6 +105,7 @@ import {
 } from './state.js';
 import { ratioAt, tile, withRatio, type Gutter } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
+import { defineSlider } from './slider.js';
 
 const MAX_PANELS = 8;
 const COPY_NOTE_MS = 4000;
@@ -3941,5 +3942,6 @@ export class TychoViewerElement extends Base {
  * default name. It does not do anything when `tag` is taken or without custom elements.
  */
 export function define(tag = 'tycho-viewer'): void {
+  defineSlider();
   if (typeof customElements !== 'undefined' && !customElements.get(tag)) customElements.define(tag, TychoViewerElement);
 }

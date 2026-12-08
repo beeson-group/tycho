@@ -54,7 +54,7 @@ const GRID_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="
 <div class="card" style="width: 358px"><tycho-readouts id="narrow"></tycho-readouts><div class="after"></div></div>
 <script>
 const ITEMS = [
-  { key: 'closure', label: 'Closure', format: { digits: 2 } },
+  { key: 'closure', label: 'Closure', format: { digits: 2 }, info: 'Distance between the state at the start and the state after one period.' },
   { key: 'stability', label: 'Stability index', format: { digits: 4, exponent: 3 } },
   { key: 'jacobi', label: 'Jacobi constant', format: { decimals: 5, signed: true } },
   { key: 'period', label: 'Period', unit: 'TU', format: { decimals: 4, integers: 3 } },
@@ -68,9 +68,14 @@ window.fill = (values) => {
 window.boxes = () => {
   const out = [];
   for (const e of document.querySelectorAll('.card, .after, tycho-readouts')) out.push(e);
+  for (const r of document.querySelectorAll('tycho-readouts')) for (const i of r.shadowRoot.querySelectorAll('tycho-info')) out.push(i);
   for (const r of document.querySelectorAll('tycho-readouts')) out.push(...r.shadowRoot.querySelectorAll('dl, dl > div, dt, dd, b'));
   return out.map((e) => { const b = e.getBoundingClientRect(); return [e.tagName, b.left, b.top, b.width, b.height].join(' '); });
 };
+window.center = (sel) => { const b = sel.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; };
+window.icon = (id) => document.getElementById(id).shadowRoot.querySelector('tycho-info');
+window.shown = () => { const t = document.getElementById('tycho-tip'); return t && !t.hidden ? t.textContent : null; };
+window.tipBox = () => { const b = document.getElementById('tycho-tip').getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: innerWidth, height: innerHeight }; };
 window.lines = () => [...document.querySelectorAll('tycho-readouts')].flatMap((r) => [...r.shadowRoot.querySelectorAll('dl > div')].map((cell) => {
   const dt = cell.querySelector('dt').getBoundingClientRect(), b = cell.querySelector('b').getBoundingClientRect();
   return { lines: cell.querySelector('b').getClientRects().length, tall: b.height, overlap: dt.right > b.left + 0.5 && b.right > dt.left };
@@ -171,4 +176,84 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
       }
     }, 60_000);
   }
+
+  const INFO = 'Distance between the state at the start and the state after one period.';
+  const pause = () => new Promise((r) => setTimeout(r, 100));
+  const hover = async (at: { x: number; y: number }) => {
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+    await pause();
+  };
+  const tap = async (at: { x: number; y: number }) => {
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await pause();
+  };
+  const key = async (name: string, code: number) => {
+    for (const type of ['keyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code });
+    await pause();
+  };
+  const inside = async () => {
+    const b = await chrome.evaluate<{ left: number; top: number; right: number; bottom: number; width: number; height: number }>('tipBox()');
+    expect([b.left >= 8, b.top >= 8, b.right <= b.width - 8, b.bottom <= b.height - 8]).toEqual([true, true, true, true]);
+  };
+
+  it('opens the tooltip of an info icon by a hover over the icon and by the focus of the keyboard, but not by a hover over its label, and moves nothing', async () => {
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await open('grid.html', 1200, 800, false);
+    await chrome.evaluate(`fill({ closure: 1.6e-14, stability: 1, jacobi: 3.14205, period: 6.2832, mu: 0.012155, impact: 'none' })`);
+    const before = await chrome.evaluate<string[]>('boxes()');
+    await hover({ x: 1000, y: 700 });
+    await hover(await chrome.evaluate(`center(document.getElementById('wide').shadowRoot.querySelector('dt span'))`));
+    expect(await chrome.evaluate('shown()')).toBeNull();
+    await hover(await chrome.evaluate(`center(icon('wide'))`));
+    expect(await chrome.evaluate('shown()')).toBe(INFO);
+    await inside();
+    expect(await chrome.evaluate<string[]>('boxes()')).toEqual(before);
+    await hover({ x: 1000, y: 700 });
+    expect(await chrome.evaluate('shown()')).toBeNull();
+    let focused = '';
+    for (let k = 0; k < 10 && focused !== 'About Closure'; k++) {
+      await key('Tab', 9);
+      focused = await chrome.evaluate<string>(`document.activeElement?.shadowRoot?.activeElement?.shadowRoot?.activeElement?.getAttribute('aria-label') ?? ''`);
+    }
+    expect(focused).toBe('About Closure');
+    expect(await chrome.evaluate('shown()')).toBe(INFO);
+    await key('Escape', 27);
+    expect(await chrome.evaluate('shown()')).toBeNull();
+  }, 60_000);
+
+  it('opens the tooltip of an info icon by a tap, closes it by a second tap and by a tap elsewhere, keeps it inside the window, and moves nothing, on a phone', async () => {
+    await open('grid.html', 390, 844, true);
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await chrome.evaluate(`fill({ closure: 1.6e-14, stability: 1, jacobi: 3.14205, period: 6.2832, mu: 0.012155, impact: 'none' })`);
+    const before = await chrome.evaluate<string[]>('boxes()');
+    for (const id of ['wide', 'narrow']) {
+      const at = await chrome.evaluate<{ x: number; y: number }>(`center(icon('${id}'))`);
+      await tap(at);
+      expect(await chrome.evaluate('shown()')).toBe(INFO);
+      await inside();
+      expect(await chrome.evaluate<string[]>('boxes()')).toEqual(before);
+      await tap(at);
+      expect(await chrome.evaluate('shown()')).toBeNull();
+      await tap(at);
+      expect(await chrome.evaluate('shown()')).toBe(INFO);
+      await tap({ x: 200, y: 800 });
+      expect(await chrome.evaluate('shown()')).toBeNull();
+    }
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  }, 60_000);
+
+  it('places the tooltip of an info icon above the icon when the space below it is too small', async () => {
+    await open('grid.html', 390, 160, true);
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await chrome.evaluate(`scrollBy(0, icon('narrow').getBoundingClientRect().top - 130)`);
+    await chrome.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    const at = await chrome.evaluate<{ x: number; y: number }>(`center(icon('narrow'))`);
+    expect(at.y).toBeGreaterThan(120);
+    await tap(at);
+    expect(await chrome.evaluate('shown()')).toBe(INFO);
+    const b = await chrome.evaluate<{ top: number; bottom: number }>('tipBox()');
+    expect(b.bottom).toBeLessThan(at.y);
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  }, 60_000);
 });

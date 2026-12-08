@@ -32,6 +32,7 @@ export type * from './evaluate/types.js';
 export { TychoViewerElement, define } from './runtime/element.js';
 export { TychoReadoutsElement } from './runtime/readout-grid.js';
 export type { ReadoutItem } from './runtime/readout-grid.js';
+export { attachTip, TychoInfoElement } from './runtime/info.js';
 export type {
   BoardDetail,
   BoardMode,

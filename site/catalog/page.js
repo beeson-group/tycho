@@ -1,5 +1,5 @@
 import { Catalog, Slot, STATE, units, branchName, spread, statesCsv } from './catalog.js';
-import { ParameterPanel, tooltip, scaleOf, BIFURCATION } from './parameter-panel.js';
+import { ParameterPanel, scaleOf, BIFURCATION } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -414,9 +414,6 @@ async function idle() {
 }
 
 const ui = {};
-const tooltips = tooltip();
-ui.tip = tooltips.node;
-ui.tip.id = 'tip';
 
 function info(text, name) {
   const node = el(
@@ -426,11 +423,10 @@ function info(text, name) {
       class: 'info',
       'data-tip': text,
       'aria-label': `About ${name}`,
-      'aria-describedby': 'tip',
-      onclick: (event) => tooltips.toggle(node, event.pointerType !== 'mouse'),
     },
     tycho.icon('info'),
   );
+  tycho.attachTip(node);
   return node;
 }
 
@@ -1391,7 +1387,6 @@ document.body.append(
   buildTable(),
   buildAbout(),
   ui.status,
-  ui.tip,
 );
 placeView();
 syncChoice();

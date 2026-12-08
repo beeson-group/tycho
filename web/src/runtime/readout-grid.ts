@@ -9,6 +9,7 @@ export const GRID_CSS = `
 .rgrid.stack > div { min-height: 20px; }
 .rgrid dt { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; color: var(--dim); font-size: 12px; white-space: nowrap; }
 .rgrid dt > span { overflow: hidden; text-overflow: ellipsis; }
+.rgrid dt > tycho-info { margin: -4px 0; }
 .rgrid dd { display: flex; flex: none; margin: 0; white-space: nowrap; }
 .rgrid b { display: block; height: 1.25em; overflow: visible; font-size: 13px; font-weight: 500; line-height: 1.25; text-align: right; white-space: pre;
   font-variant-numeric: lining-nums tabular-nums; }
@@ -47,7 +48,7 @@ export function reserveChars(value: HTMLElement, chars: number): void {
 /**
  * An item of a {@link TychoReadoutsElement}, i.e. one cell of the grid with a label and a value.
  *
- * The label is written with its `unit` in square brackets, as in `Period [TU]`. A number is written in the format `format`, and the cell
+ * The label is written with its `unit` in square brackets, as in `Period [TU]`, and followed by an info icon when the item has `info`. A number is written in the format `format`, and the cell
  * of the value is given the width of {@link fixedChars} of the format. A value that is text, e.g. `none`, is given a width of `chars`
  * characters, which is the length of the longest text of the item.
  */
@@ -58,6 +59,8 @@ export interface ReadoutItem {
   unit?: string;
   format?: FixedFormat;
   chars?: number;
+  /** The explanation of the label, shown in the tooltip of an info icon beside the label. */
+  info?: string;
 }
 
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
@@ -102,6 +105,12 @@ export class TychoReadoutsElement extends Base {
       reserveChars(cell.value, item.format !== undefined ? fixedChars(item.format) : (item.chars ?? 1));
       cell.value.textContent = item.format !== undefined ? formatFixed(NaN, item.format) : '';
       cell.root.dataset.key = item.key;
+      if (item.info !== undefined) {
+        const info = document.createElement('tycho-info');
+        info.setAttribute('text', item.info);
+        info.setAttribute('label', `About ${item.label}`);
+        cell.label.appendChild(info);
+      }
       this.cells.set(item.key, { item, cell });
       list.appendChild(cell.root);
     }
@@ -117,11 +126,6 @@ export class TychoReadoutsElement extends Base {
     const text = typeof value === 'number' && entry.item.format !== undefined ? formatFixed(value, entry.item.format) : String(value);
     if (entry.cell.value.textContent !== text) entry.cell.value.textContent = text;
     entry.cell.value.classList.toggle('warn', warn);
-  }
-
-  /** Returns the element of the label of the item `key`, beside which a page may put an info icon. */
-  label(key: string): HTMLElement | null {
-    return this.cells.get(key)?.cell.label ?? null;
   }
 
   connectedCallback(): void {

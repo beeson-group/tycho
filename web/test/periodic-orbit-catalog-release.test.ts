@@ -153,7 +153,7 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           const before = await run<string[]>('return places();');
           await press(seen.x, seen.y, phone);
           const tip = await run<{ hidden: boolean; text: string; moved: string[] }>(
-            `const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.textContent, moved: moved(${JSON.stringify(before)}) };`,
+            `const t = document.querySelector('#tycho-tip'); return { hidden: t.hidden, text: t.textContent, moved: moved(${JSON.stringify(before)}) };`,
           );
           expect(tip).toEqual({ hidden: false, text: seen.tip, moved: [] });
           await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); scrollTo(0, 0); await settle();`);

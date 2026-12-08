@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- `<tycho-info>` of the runtime is an info icon whose tooltip is opened by a hover, by the focus of the keyboard, and by a tap, and closed by Escape, a second tap, or a tap elsewhere. `attachTip` attaches the same tooltip to another element, e.g. to the mark of a chart, and an item of `<tycho-readouts>` with `info` shows the icon beside its label (#343).
 - `<tycho-readouts>` of the runtime is a grid of readouts, with a label and its unit in square brackets and a value in each cell. A page gives its items once and then sets only their values, and the cells keep their places and widths (#343).
 - `formatFixed` of the runtime writes a number with a fixed count of characters, i.e. with trailing zeros kept, a place for the sign, and a placeholder of the same width for a value that is not finite, and `fixedChars` gives this count (#343).
 - The icons `bin`, `table`, `zoomIn`, `object`, `library`, `externalLink`, `contribute`, `eraser`, `lasso`, `arrowLeftRight`, `toFirst`, and `toLast` are returned by `tycho.icon` (#343).
@@ -68,6 +69,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The tooltips of the site, i.e. of the header and the landing page, the catalog tool, and the object tool, are the tooltip of `attachTip` of the runtime, which is placed centered below its icon or above it (#343).
 - The readouts of the viewer that are split into tiles are drawn by the grid of `<tycho-readouts>`, with the label at the left, its unit in square brackets, and the value at the right of each cell (#343).
 - A readout of the viewer keeps the trailing zeros of a number without `digits` or `decimals`, i.e. it shows six significant digits, and it shows a number input to the decimals of its slider (#343).
 - The clock of a kiosk viewer keeps running while the viewer is out of the viewport or the page is hidden, so that it is where it would be when the viewer is shown again (#320). No frames are drawn meanwhile.

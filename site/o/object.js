@@ -74,7 +74,6 @@ const ui = {
   open: $("open"),
   address: $("address"),
   status: $("status"),
-  tip: $("tip"),
 };
 
 const page = { shown: [], selected: 0, loads: 0, drawn: false };
@@ -769,53 +768,10 @@ document.addEventListener("drop", (event) => {
 addEventListener("hashchange", openFragment);
 addEventListener("popstate", openFragment);
 
-let explained = null;
-function showTip(anchor) {
-  explained = anchor;
-  ui.tip.textContent = anchor.dataset.tip;
-  ui.tip.hidden = false;
-  const box = anchor.getBoundingClientRect();
-  const { width, height } = ui.tip.getBoundingClientRect();
-  const below = box.bottom + 6 + height <= innerHeight;
-  ui.tip.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
-  ui.tip.style.top = `${below ? box.bottom + 6 : Math.max(8, box.top - height - 6)}px`;
-}
-function hideTip() {
-  explained = null;
-  ui.tip.hidden = true;
-}
 for (const info of document.querySelectorAll(".info")) {
   info.append(tycho.icon("info"));
-  info.setAttribute("aria-describedby", "tip");
-  info.addEventListener("click", (event) =>
-    explained === info && event.pointerType !== "mouse"
-      ? hideTip()
-      : showTip(info),
-  );
-  info.addEventListener(
-    "pointerenter",
-    (event) => event.pointerType === "mouse" && showTip(info),
-  );
-  info.addEventListener(
-    "pointerleave",
-    (event) => event.pointerType === "mouse" && hideTip(),
-  );
-  info.addEventListener(
-    "focus",
-    () => info.matches(":focus-visible") && showTip(info),
-  );
-  info.addEventListener("blur", hideTip);
+  tycho.attachTip(info);
 }
-document.addEventListener(
-  "pointerdown",
-  (event) => event.target.closest?.(".info") || hideTip(),
-  true,
-);
-document.addEventListener(
-  "keydown",
-  (event) => event.key === "Escape" && hideTip(),
-);
-document.addEventListener("scroll", hideTip, { capture: true, passive: true });
 
 globalThis.objectPage = page;
 syncControls();

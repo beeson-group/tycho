@@ -351,7 +351,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
             };
           });
           const r = nodes[2].getBoundingClientRect();
-          return { marks, spot: [r.left + r.width / 2, r.top + r.height / 2], tip: document.querySelector('.tooltip')?.hidden ?? true };`);
+          return { marks, spot: [r.left + r.width / 2, r.top + r.height / 2], tip: document.querySelector('#tycho-tip')?.hidden ?? true };`);
         expect(seen.marks.map((m) => m.classes)).toEqual(['mark', 'mark hollow', 'mark collision']);
         expect(seen.marks.map((m) => m.tip)).toEqual([
           'Period-doubling bifurcation: a family with twice this period starts here.',
@@ -369,19 +369,19 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         else await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: seen.spot[0]!, y: seen.spot[1]! });
         const shown = await run<{ hidden: boolean; text: string; role: string | null; inside: boolean; moved: string[] }>(`
           await frames();
-          const t = document.querySelector('.tooltip');
+          const t = document.querySelector('#tycho-tip');
           const r = t.getBoundingClientRect();
           return { hidden: t.hidden, text: t.textContent, role: t.getAttribute('role'), inside: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight, moved: moved(${JSON.stringify(before)}) };`);
         expect(shown).toEqual({ hidden: false, text: seen.marks[2]!.tip, role: 'tooltip', inside: true, moved: [] });
         const redrawn = await run<boolean>(`
           panel.draw(given(61, { marks: ${MARKS} }));
           await frames();
-          return document.querySelector('.tooltip').hidden;`);
+          return document.querySelector('#tycho-tip').hidden;`);
         expect(redrawn).toBe(false);
         const gone = await run<{ hidden: boolean; picked: number }>(`
           panel.draw(given(62));
           await frames();
-          return { hidden: document.querySelector('.tooltip').hidden, picked: picked.splice(0).length };`);
+          return { hidden: document.querySelector('#tycho-tip').hidden, picked: picked.splice(0).length };`);
         expect(gone).toEqual({ hidden: true, picked: 0 });
       });
 

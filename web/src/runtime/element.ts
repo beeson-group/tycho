@@ -51,6 +51,7 @@ import {
   type SizePreset,
 } from './export.js';
 import { GeometryCache } from './geometry.js';
+import { TychoInfoElement, TychoTipElement } from './info.js';
 import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
@@ -3926,4 +3927,6 @@ export function define(tag = 'tycho-viewer'): void {
   if (typeof customElements === 'undefined') return;
   if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
   if (!customElements.get('tycho-readouts')) customElements.define('tycho-readouts', TychoReadoutsElement);
+  if (!customElements.get('tycho-tip')) customElements.define('tycho-tip', TychoTipElement);
+  if (!customElements.get('tycho-info')) customElements.define('tycho-info', TychoInfoElement);
 }

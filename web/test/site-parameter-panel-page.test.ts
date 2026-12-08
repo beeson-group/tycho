@@ -81,12 +81,13 @@ const places = () =>
       return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
     });
 const moved = (before) => places().filter((place, k) => place !== before[k]);
+const entry = (id) => panel.legend.shadowRoot.querySelector('button.row[data-id="' + id + '"]');
 const set = async (control, value) => {
   control.value = value;
   control.dispatchEvent(new Event('change', { bubbles: true }));
   await frames();
 };
-Object.assign(globalThis, { COLORMAP, PARAMETERS, ParameterPanel, family, given, picked, panel, frames, places, moved, set, bifurcations, scaleOf });
+Object.assign(globalThis, { COLORMAP, PARAMETERS, ParameterPanel, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf });
 </script>
 </body>
 </html>
@@ -155,6 +156,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           box: number[];
           chart: number[];
           wide: number;
+          legend: number;
           labels: string[];
         }>(`
           const r = (e) => { const b = e.getBoundingClientRect(); return [b.width, b.height]; };
@@ -164,6 +166,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
             box: r(panel.box),
             chart: r(document.querySelector('#chart')),
             wide: document.documentElement.scrollWidth - innerWidth,
+            legend: panel.legend.getBoundingClientRect().height + parseFloat(getComputedStyle(panel.legend).marginTop),
             labels: [...document.querySelectorAll('#chart label')].map((l) => l.textContent + ' for ' + document.getElementById(l.htmlFor).name),
           };`);
         expect(seen.menus).toEqual([
@@ -174,7 +177,8 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         expect(seen.labels).toEqual(['Abscissa for chart-x', 'Ordinate for chart-y']);
         expect(seen.chart).toEqual([phone ? 390 : 420, 400]);
         expect(seen.box[0]).toBe(seen.chart[0]);
-        expect(seen.box[1]).toBe(400 - 12 - (phone ? 42 : 30));
+        expect(seen.legend).toBeGreaterThan(48);
+        expect(seen.box[1]).toBeCloseTo(400 - 12 - (phone ? 42 : 36) - seen.legend, 1);
         expect(seen.wide).toBe(0);
       });
 
@@ -330,6 +334,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
 
       it('draws a diamond, a hollow circle, and a cross at their fractional places among the members, and opens the tooltip of a mark from the mark', async () => {
         const seen = await run<{ marks: { classes: string; tip: string; label: string; off: number; size: number }[]; spot: number[]; tip: boolean }>(`
+          entry('quadrupling').click();
           panel.draw(given(60, { marks: [...${MARKS}, { type: 'unknown', at: 3 }] }));
           await frames();
           panel.canvas.scrollIntoView({ block: 'center' });
@@ -379,32 +384,160 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           return document.querySelector('#tycho-tip').hidden;`);
         expect(redrawn).toBe(false);
         const gone = await run<{ hidden: boolean; picked: number }>(`
+          entry('quadrupling').click();
           panel.draw(given(62));
           await frames();
           return { hidden: document.querySelector('#tycho-tip').hidden, picked: picked.splice(0).length };`);
         expect(gone).toEqual({ hidden: true, picked: 0 });
       });
 
-      it('writes the title of the ordinate above the plot, so that no member and no ring of the current member is drawn over it', async () => {
-        const seen = await run<{ bottom: number; top: number; left: number; right: number; plot: number[] }>(`
+      it('writes the title of the ordinate turned upward and centered on the axis, left of the numbers of its ticks', async () => {
+        const seen = await run<{ title: { x: number; y: number; turn: number[]; align: string }; ticks: number; plot: number[] }>(`
           let title;
+          let ticks = Infinity;
           const proto = CanvasRenderingContext2D.prototype;
           const { fillText } = proto;
-          proto.fillText = function (text, x, y, ...rest) {
+          proto.fillText = function (text, x, y, most, ...rest) {
+            const t = this.getTransform();
+            const ratio = devicePixelRatio;
             if (text === 'Period, T [TU]') {
+              const at = new DOMPoint(x, y).matrixTransform(t);
               const m = this.measureText(text);
-              const dy = this.textBaseline === 'top' ? 0 : -m.actualBoundingBoxAscent;
-              title = { top: y + dy, bottom: y + dy + m.actualBoundingBoxAscent + m.actualBoundingBoxDescent, left: x, right: x + m.width };
-            }
-            return fillText.call(this, text, x, y, ...rest);
+              title = { x: at.x / ratio, y: at.y / ratio, turn: [t.a, t.b].map((v) => Math.round(v / ratio)), align: this.textAlign, half: (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) / 2 };
+            } else if (this.textAlign === 'right') ticks = Math.min(ticks, x - Math.min(this.measureText(text).width, most ?? Infinity));
+            return fillText.call(this, text, x, y, most, ...rest);
           };
           panel.draw(given(60));
           proto.fillText = fillText;
           const p = panel.plot;
-          return { ...title, plot: [p.left, p.top, p.right, p.bottom] };`);
-        expect(seen.bottom).toBeLessThanOrEqual(seen.plot[1]!);
-        expect(seen.top).toBeGreaterThanOrEqual(0);
-        expect(seen.left).toBeGreaterThanOrEqual(seen.plot[0]!);
+          return { title, ticks, plot: [p.left, p.top, p.right, p.bottom] };`);
+        const [left, top, , bottom] = seen.plot as [number, number, number, number];
+        expect(seen.title.turn).toEqual([0, -1]);
+        expect(seen.title.align).toBe('center');
+        expect(Math.abs(seen.title.y - (top + bottom) / 2)).toBeLessThan(1);
+        expect(seen.title.x).toBeGreaterThan(0);
+        expect(seen.title.x + 8).toBeLessThanOrEqual(seen.ticks);
+        expect(seen.ticks).toBeLessThan(left);
+      });
+
+      it('has the home tool and the zoom tool of the runtime in a strip of tools, and zooms to a box dragged with the zoom tool', async () => {
+        const start = await run<{ strip: string; tools: string[]; labels: string[]; home: boolean; zoom: number[]; corner: number[] }>(`
+          panel.draw(given(500));
+          await frames();
+          panel.canvas.scrollIntoView({ block: 'center' });
+          await frames();
+          const tool = (id) => panel.strip.button(id);
+          const r = tool('zoom').getBoundingClientRect();
+          const box = panel.canvas.getBoundingClientRect();
+          const p = panel.plot;
+          return {
+            strip: panel.strip.tagName,
+            tools: panel.strip.toolIds,
+            labels: panel.strip.toolIds.map((id) => tool(id).getAttribute('aria-label')),
+            home: tool('reset') === panel.home && panel.home.disabled,
+            zoom: [r.left + r.width / 2, r.top + r.height / 2],
+            corner: [0.1, 0.6, 0.4, 0.9].map((f, k) => (k % 2 === 0 ? box.left + p.left + f * (p.right - p.left) : box.top + p.top + f * (p.bottom - p.top))),
+          };`);
+        expect(start.strip).toBe('TYCHO-TOOL-STRIP');
+        expect(start.tools).toEqual(['reset', 'zoom']);
+        expect(start.labels).toEqual(['Reset view', 'Zoom to a box']);
+        expect(start.home).toBe(true);
+        const before = await run<string[]>(`return places();`);
+        await press(start.zoom[0]!, start.zoom[1]!);
+        expect(await run<boolean>(`return panel.strip.pressed('zoom');`)).toBe(true);
+        const [x0, y0, x1, y1] = start.corner as [number, number, number, number];
+        if (phone) {
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x1, y: y1 }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0, y: y0, button: 'left', clickCount: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: (x0 + x1) / 2, y: (y0 + y1) / 2, button: 'left', buttons: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1, button: 'left', buttons: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y1, button: 'left', clickCount: 1 });
+        }
+        const zoomed = await run<{ window: number[][]; pressed: boolean; home: boolean; picked: number; box: boolean; moved: string[] }>(`
+          await frames();
+          const out = {
+            window: [panel.window.x, panel.window.y],
+            pressed: panel.strip.pressed('zoom'),
+            home: panel.home.disabled,
+            picked: picked.splice(0).length,
+            box: panel.box.querySelector('.zoombox')?.hidden ?? true,
+            moved: moved(${JSON.stringify(before)}),
+          };
+          panel.home.click();
+          await frames();
+          out.reset = [panel.window.x, panel.window.y, panel.home.disabled];
+          return out;`);
+        expect(zoomed.window[0]![0]).toBeCloseTo(0.1, 2);
+        expect(zoomed.window[0]![1]).toBeCloseTo(0.4, 2);
+        expect(zoomed.window[1]![0]).toBeCloseTo(0.1, 2);
+        expect(zoomed.window[1]![1]).toBeCloseTo(0.4, 2);
+        expect(zoomed).toMatchObject({ pressed: false, home: false, picked: 0, box: true, moved: [], reset: [[0, 1], [0, 1], true] });
+      });
+
+      it('has a legend below the plot with the family and each kind of bifurcation, whose entries hide and show them, with the tripling and the quadrupling hidden at first', async () => {
+        const seen = await run<{
+          legend: string;
+          entries: [string, string, boolean][];
+          marks: string[][];
+          members: number[];
+          inside: boolean;
+          moved: string[];
+        }>(`
+          const kinds = ['tangent', 'fold', 'doubling', 'tripling', 'quadrupling', 'krein', 'hyperbolic'];
+          panel.draw(given(500, { marks: kinds.map((type, k) => ({ type, at: 30 + 70 * k })) }));
+          await frames();
+          const before = places();
+          const shown = () => [...document.querySelectorAll('#chart .mark')].map((m) => m.dataset.tip?.split(' ')[0] ?? '');
+          const out = {
+            legend: panel.legend.tagName,
+            entries: panel.legend.entries.map((e) => [e.id, e.label, e.hidden === true]),
+            marks: [shown()],
+            members: [panel.hits.members.length],
+          };
+          for (const id of ['tripling', 'quadrupling', 'doubling', 'family']) {
+            entry(id).click();
+            await frames();
+            out.marks.push(shown());
+            out.members.push(panel.hits.members.length);
+          }
+          for (const id of ['doubling', 'family', 'tripling', 'quadrupling']) entry(id).click();
+          await frames();
+          out.marks.push(shown());
+          out.members.push(panel.hits.members.length);
+          const l = panel.legend.getBoundingClientRect();
+          const b = panel.box.getBoundingClientRect();
+          const c = document.querySelector('#chart').getBoundingClientRect();
+          out.inside = l.left >= c.left && l.right <= c.right && l.top >= b.bottom && l.bottom <= c.bottom;
+          out.moved = moved(before);
+          return out;`);
+        expect(seen.legend).toBe('TYCHO-LEGEND');
+        expect(seen.entries).toEqual([
+          ['family', 'Family', false],
+          ['tangent', 'Tangent', false],
+          ['fold', 'Fold', false],
+          ['doubling', 'Doubling', false],
+          ['tripling', 'Tripling', true],
+          ['quadrupling', 'Quadrupling', true],
+          ['krein', 'Krein', false],
+          ['hyperbolic', 'Hyperbolic', false],
+        ]);
+        const all = ['Tangent', 'Simple', 'Period-doubling', 'Period-tripling', 'Period-quadrupling', 'Krein', 'Collision'];
+        const without = (...gone: string[]) => all.filter((k) => !gone.includes(k));
+        expect(seen.marks).toEqual([
+          without('Period-tripling', 'Period-quadrupling'),
+          without('Period-quadrupling'),
+          all,
+          without('Period-doubling'),
+          without('Period-doubling'),
+          without('Period-tripling', 'Period-quadrupling'),
+        ]);
+        expect(seen.members).toEqual([500, 500, 500, 500, 0, 500]);
+        expect(seen.inside).toBe(true);
+        expect(seen.moved).toEqual([]);
       });
 
       it('places a parameter of one value at the middle of its axis, with its ticks spread along the axis', async () => {
@@ -437,7 +570,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         expect(seen.found.map((b) => b.type)).toEqual(['tangent', 'quadrupling', 'tripling', 'doubling']);
         expect(seen.found.every((b) => !b.outOfPlane)).toBe(true);
         expect(seen.found[0]!.at).toBeCloseTo(0.1875 * 79, 2);
-        expect(seen.marks).toHaveLength(4);
+        expect(seen.marks).toHaveLength(2);
       });
 
       it(`redraws 500 members with their marks in less than ${REDRAW_BUDGET_MS} ms`, async () => {

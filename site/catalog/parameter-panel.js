@@ -1,26 +1,31 @@
 export const BIFURCATION = {
-  tangent: { name: 'Tangent bifurcation' },
-  fold: { name: 'Simple fold bifurcation' },
+  tangent: { label: 'Tangent', name: 'Tangent bifurcation' },
+  fold: { label: 'Fold', name: 'Simple fold bifurcation' },
   doubling: {
+    label: 'Doubling',
     name: 'Period-doubling bifurcation',
     detail: 'a family with twice this period starts here',
   },
   tripling: {
+    label: 'Tripling',
     name: 'Period-tripling bifurcation',
     detail: 'a family with three times this period starts here',
     hollow: true,
   },
   quadrupling: {
+    label: 'Quadrupling',
     name: 'Period-quadrupling bifurcation',
     detail: 'a family with four times this period starts here',
     hollow: true,
   },
   krein: {
+    label: 'Krein',
     name: 'Krein collision',
     detail: 'two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side',
     collision: true,
   },
   hyperbolic: {
+    label: 'Hyperbolic',
     name: 'Collision of two hyperbolic pairs',
     detail: 'two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side',
     collision: true,
@@ -46,6 +51,8 @@ const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
 const ZOOM_DRAG = Math.LN2 / 100;
 const SHADES = 128;
+const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
+const HIDDEN_AT_FIRST = ['tripling', 'quadrupling'];
 
 const STYLE = `
 .parameter-panel {
@@ -70,20 +77,14 @@ const STYLE = `
 }
 
 .parameter-panel .name,
-.parameter-panel [name='home'] {
+.parameter-panel tycho-tool-strip {
   flex: none;
 }
 
-.parameter-panel [name='home'] {
-  display: grid;
-  place-items: center;
-  width: var(--control);
-  padding: 0;
-}
-
-.parameter-panel [name='home'] .i {
-  width: 16px;
-  height: 16px;
+.parameter-panel > tycho-legend {
+  flex: none;
+  align-self: center;
+  margin-top: 2px;
 }
 
 .chart-box {
@@ -99,6 +100,15 @@ const STYLE = `
   height: 100%;
   touch-action: none;
   cursor: crosshair;
+}
+
+.chart-box .zoombox {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 1px solid var(--interaction, var(--fg));
+  background: color-mix(in srgb, var(--interaction, var(--fg)) 12%, transparent);
+  pointer-events: none;
 }
 
 .marks {
@@ -314,6 +324,7 @@ export class ParameterPanel {
   #listed = '';
   #everyMember = new Int32Array(0);
   #frame = 0;
+  #legendListed = '';
   #onpick;
   #onaxes;
 
@@ -340,8 +351,7 @@ export class ParameterPanel {
         onchange: () => {
           this.axes[key] = control.value;
           this.window[key] = [0, 1];
-          if (this.#onaxes) this.#onaxes();
-          else this.draw();
+          this.#changed();
         },
       });
       this.menus[key] = control;
@@ -358,28 +368,39 @@ export class ParameterPanel {
       'aria-label': `Parameter panel. ${CHART}`,
     });
     this.marks = tag('div', { class: 'marks' });
-    this.box = tag('div', { class: 'chart-box' }, this.canvas, this.marks);
-    this.home = tag(
-      'button',
-      {
-        type: 'button',
-        name: 'home',
-        title: 'Reset view',
-        'aria-label': 'Reset view',
-        disabled: true,
-        onclick: () => {
-          this.window.x = [0, 1];
-          this.window.y = [0, 1];
-          this.draw();
-        },
-      },
-      tycho.icon('house'),
-    );
+    this.zoombox = tag('div', { class: 'zoombox', hidden: true });
+    this.box = tag('div', { class: 'chart-box' }, this.canvas, this.marks, this.zoombox);
+    this.hidden = new Set(HIDDEN_AT_FIRST);
+    this.legend = tag('tycho-legend');
+    this.legend.columns = 4;
+    this.legend.columnSpacing = 0;
+    this.legend.addEventListener('tycho-legend-toggle', ({ detail }) => {
+      if (detail.hidden) this.hidden.add(detail.id);
+      else this.hidden.delete(detail.id);
+      this.#changed();
+    });
+    this.strip = tag('tycho-tool-strip');
+    this.strip.addTool({ id: 'reset', icon: 'house', label: 'Reset view', disabled: true });
+    this.strip.addTool({ id: 'zoom', icon: 'zoomIn', label: 'Zoom to a box', kind: 'toggle' });
+    this.strip.fit(0);
+    this.strip.addEventListener('tycho-tool', ({ detail }) => {
+      if (detail.id !== 'reset') return;
+      this.window.x = [0, 1];
+      this.window.y = [0, 1];
+      this.draw();
+    });
+    this.home = this.strip.button('reset');
     this.#listen();
     new ResizeObserver(() => this.draw()).observe(this.box);
     container.classList.add('parameter-panel');
-    container.append(tag('header', {}, axis('x', 'Abscissa'), axis('y', 'Ordinate'), this.home), this.box);
+    container.append(tag('header', {}, axis('x', 'Abscissa'), axis('y', 'Ordinate'), this.strip), this.box, this.legend);
     this.#list([]);
+    this.#legend({});
+  }
+
+  #changed() {
+    if (this.#onaxes) this.#onaxes();
+    else this.draw();
   }
 
   #listen() {
@@ -405,11 +426,44 @@ export class ParameterPanel {
     const held = new Map();
     let selecting = false;
     let zooming = null;
+    let boxing = null;
+    const inPlot = ([x, y]) => [Math.min(Math.max(x, plot.left), plot.right), Math.min(Math.max(y, plot.top), plot.bottom)];
+    const drawBox = () => {
+      const [[x0, y0], [x1, y1]] = [boxing.from, boxing.to];
+      Object.assign(this.zoombox.style, {
+        left: `${Math.min(x0, x1)}px`,
+        top: `${Math.min(y0, y1)}px`,
+        width: `${Math.abs(x1 - x0)}px`,
+        height: `${Math.abs(y1 - y0)}px`,
+      });
+      this.zoombox.hidden = false;
+    };
+    const endBox = (apply) => {
+      const done = boxing;
+      boxing = null;
+      this.zoombox.hidden = true;
+      this.strip.setPressed('zoom', false);
+      if (!apply || Math.abs(done.to[0] - done.from[0]) < 4 || Math.abs(done.to[1] - done.from[1]) < 4) return;
+      const [a, b] = [fractions(done.from), fractions(done.to)];
+      ['x', 'y'].forEach((key, k) => {
+        const [from, to] = this.window[key];
+        const [lo, hi] = [Math.min(a[k], b[k]), Math.max(a[k], b[k])];
+        const span = Math.max((hi - lo) * (to - from), DEEPEST);
+        const start = Math.min(Math.max(from + lo * (to - from), 0), 1 - span);
+        this.window[key] = [start, start + span];
+      });
+      this.draw();
+    };
     const middle = (points) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
     const apart = (points) => (points.length < 2 ? 1 : Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) || 1);
     canvas.addEventListener('pointerdown', (event) => {
       if (event.button > 2) return;
       canvas.setPointerCapture(event.pointerId);
+      if (boxing === null && held.size === 0 && event.button === 0 && this.strip.pressed('zoom')) {
+        boxing = { pointer: event.pointerId, from: inPlot(place(event)), to: inPlot(place(event)) };
+        return void drawBox();
+      }
+      if (boxing !== null) return;
       held.set(event.pointerId, place(event));
       zooming = event.button === 2 ? fractions(place(event)) : null;
       selecting = held.size === 1 && event.button === 0 && pick(event);
@@ -417,6 +471,10 @@ export class ParameterPanel {
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     canvas.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
     canvas.addEventListener('pointermove', (event) => {
+      if (boxing?.pointer === event.pointerId) {
+        boxing.to = inPlot(place(event));
+        return void drawBox();
+      }
       if (!held.has(event.pointerId)) return;
       if (selecting) return void pick(event);
       const before = [...held.values()];
@@ -427,6 +485,10 @@ export class ParameterPanel {
       this.#zoom(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
     });
     const lifted = (event) => {
+      if (boxing?.pointer === event.pointerId) {
+        if (event.type === 'pointerup') boxing.to = inPlot(place(event));
+        endBox(event.type === 'pointerup');
+      }
       held.delete(event.pointerId);
       selecting = false;
       zooming = null;
@@ -452,7 +514,10 @@ export class ParameterPanel {
       if (by !== undefined) this.#step(by);
       else if (factor !== undefined) this.#zoom(factor, [0.5, 0.5]);
       else if (event.key === '0') this.home.click();
-      else return;
+      else if (event.key === 'Escape' && this.strip.pressed('zoom')) {
+        if (boxing !== null) endBox(false);
+        else this.strip.setPressed('zoom', false);
+      } else return;
       event.preventDefault();
     });
   }
@@ -548,12 +613,13 @@ export class ParameterPanel {
       };
     };
     const [ax, ay] = [axis('x'), axis('y')];
-    this.home.disabled = [...shownPart.x, ...shownPart.y].join() === '0,1,0,1';
+    this.strip.setDisabled('reset', [...shownPart.x, ...shownPart.y].join() === '0,1,0,1');
+    this.#legend(data);
     Object.assign(plot, {
-      left: 64,
-      top: 28,
-      right: box.width - 16,
-      bottom: box.height - 40,
+      left: INSET.left,
+      top: INSET.top,
+      right: box.width - INSET.right,
+      bottom: box.height - INSET.bottom,
     });
     const px = (v) => plot.left + ax.place(v) * (plot.right - plot.left);
     const py = (v) => plot.bottom - ay.place(v) * (plot.bottom - plot.top);
@@ -579,7 +645,7 @@ export class ParameterPanel {
       g.moveTo(plot.left, y);
       g.lineTo(plot.right, y);
       g.stroke();
-      g.fillText(yTicks.text(v), plot.left - 8, y, plot.left - 12);
+      g.fillText(yTicks.text(v), plot.left - 8, y, plot.left - 34);
     }
     g.textBaseline = 'top';
     g.textAlign = 'center';
@@ -593,8 +659,12 @@ export class ParameterPanel {
     });
     g.fillStyle = ink;
     g.fillText(ax.title, (plot.left + plot.right) / 2, plot.bottom + 22);
-    g.textAlign = 'left';
-    g.fillText(ay.title, plot.left, plot.top - 20);
+    g.save();
+    g.translate(10, (plot.top + plot.bottom) / 2);
+    g.rotate(-Math.PI / 2);
+    g.textBaseline = 'middle';
+    g.fillText(ay.title, 0, 0, plot.bottom - plot.top);
+    g.restore();
 
     g.save();
     g.beginPath();
@@ -620,12 +690,13 @@ export class ParameterPanel {
       g.setLineDash([]);
     }
     if (this.#everyMember.length !== count) this.#everyMember = Int32Array.from({ length: count }, (_, i) => i);
-    const members = data.shown ?? this.#everyMember;
+    const family = !this.hidden.has('family');
+    const members = family ? (data.shown ?? this.#everyMember) : new Int32Array(0);
     const n = members.length;
     const breaks = new Set(data.pieces);
     g.lineWidth = 1.5;
     g.lineJoin = 'round';
-    if (n < count) {
+    if (family && n < count) {
       g.strokeStyle = g.fillStyle = dim;
       g.globalAlpha = 0.35;
       g.beginPath();
@@ -681,7 +752,7 @@ export class ParameterPanel {
       const [x, y] = at(i);
       g.strokeRect(x - 4.5, y - 4.5, 9, 9);
     }
-    if (data.current >= 0 && data.current < count) {
+    if (family && data.current >= 0 && data.current < count) {
       const [x, y] = at(data.current);
       g.globalAlpha = 0.45;
       g.lineWidth = 1;
@@ -704,7 +775,7 @@ export class ParameterPanel {
     g.restore();
     this.#place(
       (data.marks ?? [])
-        .filter((mark) => mark.type in BIFURCATION)
+        .filter((mark) => mark.type in BIFURCATION && !this.hidden.has(mark.type))
         .map((mark) => {
           const i = Math.floor(mark.at);
           const f = mark.at - i;
@@ -719,6 +790,27 @@ export class ParameterPanel {
           return { x, y, tip, hollow, collision, shown };
         }),
     );
+  }
+
+  #legend(data) {
+    const colormap = data.color ? { name: data.color.colormap, range: data.color.truncate ?? [0, 1] } : undefined;
+    const sample = {
+      diamond: { marker: { shape: 'diamond', size: 10, color: 'var(--bg)', edge: 'var(--fg)', edgeWidth: 1.5 } },
+      hollow: { marker: { shape: 'ring', size: 9, color: 'var(--fg)' } },
+      collision: { marker: { shape: 'plus', size: 10, color: 'var(--fg)' } },
+    };
+    const entries = [
+      { id: 'family', label: 'Family', ...(colormap ? { colormap } : { line: {} }) },
+      ...Object.entries(BIFURCATION).map(([id, { label, hollow, collision }]) => ({
+        id,
+        label,
+        ...sample[collision ? 'collision' : hollow ? 'hollow' : 'diamond'],
+      })),
+    ].map((entry) => ({ ...entry, hidden: this.hidden.has(entry.id) }));
+    const listed = JSON.stringify(entries);
+    if (listed === this.#legendListed) return;
+    this.#legendListed = listed;
+    this.legend.entries = entries;
   }
 
   #place(marks) {

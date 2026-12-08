@@ -61,6 +61,9 @@ const READY = `(async () => {
     await settle();
   };
   window.control = (name) => document.querySelector('#first [name=' + name + ']');
+  window.toggleHollow = () => {
+    for (const id of ['tripling', 'quadrupling']) catalogPage.ui.panel.legend.shadowRoot.querySelector('button.row[data-id=' + id + ']').click();
+  };
   window.openTable = async () => {
     const toggle = document.querySelector('tycho-viewer').toolStrip.button('table');
     if (toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
@@ -647,7 +650,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
       });
 
-      it('marks the period-doublings with the diamond, and the period-triplings and -quadruplings with hollow circles while their switch is on', async () => {
+      it('marks the period-doublings with the diamond, and the period-triplings and -quadruplings with hollow circles while their entries of the legend are shown', async () => {
         interface Marker {
           tip: string | null;
           hollow: boolean;
@@ -680,14 +683,13 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           slot.branch.bifurcations = [...stored, { at: 2.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
           out.ghosts.push([...ui.ghosts]);
-          const tripling = control('tripling');
           __calls.length = 0;
-          tripling.click();
+          toggleHollow();
           await settle();
           out.calls = __calls.length;
           out.on = read();
           out.ghosts.push([...ui.ghosts]);
-          tripling.click();
+          toggleHollow();
           await settle();
           slot.branch.bifurcations = [...stored, { at: 2.5, type: 'doubling', into: ['earth-moon/vertical/L4'] }];
           await set(control('chart-x'), 'jacobi');
@@ -735,7 +737,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(diamond.size).toBe(phone ? 42 : 18);
       });
 
-      it('marks the Krein collisions and the collisions of two hyperbolic pairs with a cross, whichever the switch', async () => {
+      it('marks the Krein collisions and the collisions of two hyperbolic pairs with a cross, whichever the legend shows', async () => {
         const seen = await run<{ off: string[][]; on: string[][]; diamond: number; cross: { size: number; border: string; turned: boolean; image: string } }>(`
           const { slot } = catalogPage;
           const axes = [control('chart-x').value, control('chart-y').value];
@@ -749,11 +751,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const read = () =>
             [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden && m.classList.contains('collision')).map((m) => [m.dataset.tip, m.getAttribute('aria-label')]);
           const out = { off: read() };
-          const tripling = control('tripling');
-          tripling.click();
+          toggleHollow();
           await settle();
           out.on = read();
-          tripling.click();
+          toggleHollow();
           await settle();
           const marks = [...document.querySelectorAll('#chart .mark')];
           const cross = marks.find((m) => m.classList.contains('collision'));
@@ -888,10 +889,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('libr'), '1');
           await set(control('chart-y'), 'stability');
           await set(control('chart-x'), 'jacobi');
-          control('tripling').click();
+          toggleHollow();
           await settle();
           out.push(look());
-          control('tripling').click();
+          toggleHollow();
           await settle();
           scrollTo(0, 0);
           await set(control('family'), 'halo');
@@ -1501,7 +1502,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(new Set(colors.map((c) => JSON.stringify(c.color.range))).size).toBe(3);
       });
 
-      it('opens the units, the coloring, the number of orbits, and the marked bifurcations over the page from the cog, without moving the page', async () => {
+      it('opens the units, the coloring, the number of orbits, and the bodies over the page from the cog, without moving the page', async () => {
         const seen = await run<{
           closed: boolean;
           open: boolean;
@@ -1548,7 +1549,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           escaped: true,
           expanded: ['false', 'true'],
           cog: [1, '', 'Settings'],
-          labels: ['Units', 'Color by', 'Number of orbits', 'Bifurcations', 'Bodies'],
+          labels: ['Units', 'Color by', 'Number of orbits', 'Bodies'],
         });
       });
 
@@ -1621,39 +1622,13 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.radii[1]).toBeCloseTo(1, 12);
       });
 
-      it('marks the period-triplings and -quadruplings from a switch in the settings, which fits beside its label and moves nothing', async () => {
-        const seen = await run<{ checked: boolean[]; moved: string[][]; inside: boolean; wraps: boolean; height: number; label: string }>(`
-          scrollTo(0, 0);
-          const toggle = control('settings');
-          toggle.click();
-          await settle();
-          const panel = document.querySelector('#settings');
-          const tripling = control('tripling');
-          const row = tripling.closest('label');
-          const before = places();
-          const out = { checked: [tripling.checked], moved: [] };
-          for (let k = 0; k < 2; k++) {
-            row.click();
-            await settle();
-            out.checked.push(tripling.checked);
-            out.moved.push(moved(before));
-          }
-          const [r, p] = [row.getBoundingClientRect(), panel.getBoundingClientRect()];
-          out.inside = r.left >= p.left && r.right <= p.right && r.bottom <= p.bottom && p.left >= 0 && p.right <= innerWidth;
-          const text = row.querySelector('span');
-          out.wraps = row.scrollWidth > row.clientWidth || text.getBoundingClientRect().height > 1.5 * parseFloat(getComputedStyle(text).lineHeight);
-          out.height = r.height;
-          out.label = row.textContent;
-          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-          await settle();
-          return out;`);
-        expect(await errors()).toEqual([]);
-        expect(seen.checked).toEqual([false, true, false]);
-        expect(seen.moved).toEqual([[], []]);
-        expect(seen.inside).toBe(true);
-        expect(seen.wraps).toBe(false);
-        expect(seen.height).toBeGreaterThanOrEqual(phone ? 42 : 30);
-        expect(seen.label).toBe('Period-tripling and -quadrupling');
+      it('has no setting for the bifurcations under the cog, and hides the period-triplings and -quadruplings in the legend of the chart at first', async () => {
+        const seen = await run<{ setting: boolean; hidden: string[] }>(`
+          return {
+            setting: control('tripling') !== null || document.querySelector('#settings [data-field=tripling]') !== null,
+            hidden: catalogPage.ui.panel.legend.entries.filter((e) => e.hidden).map((e) => e.id),
+          };`);
+        expect(seen).toEqual({ setting: false, hidden: ['tripling', 'quadrupling'] });
       });
 
       it('closes the filters at first, and opens them from their title, with the count beside it only while they are open', async () => {

@@ -87,6 +87,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - On the catalog tool, the Family entry of the legend is drawn as the colormap bar of the runtime, as on the Corrector and the Single object page (#366).
 - On the catalog tool, the readouts C, T, source, and μ form a grid of two rows of two, on a desktop and on a phone (#366).
+- On the catalog tool, the parameter panel has the tool strip of the runtime with Reset view and the zoom tool, which zooms to a dragged box (#366). A legend below the plot has one entry for the family and one for each kind of bifurcation, and each entry hides and shows what it names. The period-tripling and period-quadrupling bifurcations are hidden at first, and their switch in the settings is removed. The title of the ordinate is turned upward and centered on its axis.
 - The Detailed information of the catalog tool is drawn with `<tycho-readouts>`, i.e. in fixed formats with each unit in square brackets after its label, and its parts stay in place when the units change (#343). A `<tycho-readouts>` with `stack` is as wide as the element, and no longer as wide as its widest cell.
 - The status of the catalog tool, e.g. `Loading the branch…` or an error, is shown in the slot `status` at the right end of the footer of the viewer, beside Use as, in a place that it keeps while it is empty (#343).
 - On a phone, a legend given by the scene starts collapsed under its title, so that it does not cover the plot, e.g. the legend of the Sun and the planets on the Solar system page (#343).

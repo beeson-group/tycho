@@ -117,7 +117,6 @@ const view = {
   count: 30,
   chart: { x: 'jacobi', y: 'x' },
   window: { x: [0, 1], y: [0, 1] },
-  tripling: false,
   bodies: true,
   shown: { member: true, family: true, points: true },
   theme: themeNow(),
@@ -543,16 +542,6 @@ function buildSettings() {
     PREVIEWS.map((n) => [n, String(n)]),
     view.count,
   );
-  const tripling = el('input', {
-    type: 'checkbox',
-    name: 'tripling',
-    checked: view.tripling,
-    disabled: ![...catalog.records.values()].some((r) => r.bifurcations.length > 0),
-    onchange: () => {
-      view.tripling = tripling.checked;
-      drawChart();
-    },
-  });
   const bodies = el('input', {
     type: 'checkbox',
     name: 'bodies',
@@ -579,12 +568,6 @@ function buildSettings() {
     segmented('units', 'Units', units, 'du', switched),
     color.field,
     count.field,
-    el(
-      'div',
-      { class: 'field switch', 'data-field': 'tripling' },
-      el('span', { class: 'name' }, el('span', { text: 'Bifurcations' })),
-      el('label', { class: 'check' }, tripling, el('span', { text: 'Period-tripling and -quadrupling' })),
-    ),
     el(
       'div',
       { class: 'field switch', 'data-field': 'bodies' },
@@ -1072,7 +1055,7 @@ function columnsOf(branch) {
 function drawChart() {
   const u = unit();
   const branch = slot.branch;
-  const bifurcations = branch.bifurcations.filter((b) => b.type in BIFURCATION && (view.tripling || !BIFURCATION[b.type].hollow));
+  const bifurcations = branch.bifurcations.filter((b) => b.type in BIFURCATION && !ui.panel.hidden.has(b.type));
   const into = new Set(bifurcations.flatMap((b) => b.into));
   const same = ({ mirror_of, negated }) => into.has(mirror_of) && !negated.includes(view.chart.x) && !negated.includes(view.chart.y);
   ui.ghosts = [...into].filter((key) => !same(catalog.records.get(key)));

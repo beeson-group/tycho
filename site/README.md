@@ -249,8 +249,10 @@ In the Saturn-Enceladus family, the xy curves of all members agree within about 
 In the parameter panel of the catalog tool, each tangent bifurcation and each simple fold bifurcation of the family is marked by a small diamond, and its type is shown in its tooltip.
 The families born at a marked bifurcation are drawn dashed in the same axes, and the axes are fitted to the shown family alone.
 Each period-doubling bifurcation is marked by a diamond as well.
-Each period-tripling and period-quadrupling bifurcation is marked by a hollow circle, which is shown only while "Period-tripling and -quadrupling" is ticked in the settings.
-Each collision, described below, is marked by a cross, whichever the switch.
+Each period-tripling and period-quadrupling bifurcation is marked by a hollow circle.
+Each collision, described below, is marked by a cross.
+The legend below the panel has one entry for the family and one for each kind of marker, and each entry hides and shows what it names.
+The period-tripling and period-quadrupling bifurcations are hidden at first.
 Every marker is drawn at its place.
 A marker whose center lies under the button of another marker has no button of its own, and the tooltip of this button lists both.
 A family with two, three, or four times the period starts at such a bifurcation, and the marked family keeps its period.

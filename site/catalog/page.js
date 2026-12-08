@@ -117,8 +117,10 @@ const view = {
   sort: { key: 'member', down: false },
   tripling: false,
   bodies: true,
+  shown: { member: true, family: true, points: true },
   theme: themeNow(),
 };
+const LEGEND = { member: 'Member', family: 'Family', points: 'Libration points' };
 
 const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) || {
   system: catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id,
@@ -275,9 +277,11 @@ function sceneOf(arrays) {
     ...(drawn.selected.size > 0 ? { selected: set('selected', drawn.selected.size) } : {}),
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
   };
+  const visible = (part) => ({ visible: { input: `show-${part}` } });
   const layers = (inertial) => [
     {
       kind: 'trajectories',
+      ...visible('family'),
       sets: { set: 'family' },
       members: 'all',
       color: familyColor,
@@ -288,16 +292,26 @@ function sceneOf(arrays) {
     ...(drawn.selected.size > 0 ? [{ kind: 'trajectories', sets: { set: 'selected' }, members: 'all', color: palette.ink, opacity: 0.85, width: 1.5 }] : []),
     {
       kind: 'trajectories',
+      ...visible('member'),
       sets: { set: 'orbit' },
       members: { index: 0 },
       color: familyColor,
       width: 2.5,
       head: { size: 7, edge: palette.ink, edge_width: 1 },
     },
-    { kind: 'trajectories', sets: { set: 'orbit' }, members: { index: 0 }, reveal: 'trail', trail: { fraction: 0.06 }, color: palette.ink, width: 2 },
+    {
+      kind: 'trajectories',
+      ...visible('member'),
+      sets: { set: 'orbit' },
+      members: { index: 0 },
+      reveal: 'trail',
+      trail: { fraction: 0.06 },
+      color: palette.ink,
+      width: 2,
+    },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8, true_size: view.bodies },
     { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6, true_size: view.bodies },
-    ...L.map((_, k) => ({ kind: 'body', body: `L${k + 1}`, size: 4 })),
+    ...L.map((_, k) => ({ kind: 'body', ...visible('points'), body: `L${k + 1}`, size: 4 })),
     { kind: 'axes' },
     { kind: 'grid' },
   ];
@@ -340,7 +354,23 @@ function sceneOf(arrays) {
     inputs: {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
+      ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] }])),
     },
+    overlays: tiled
+      ? []
+      : [
+          {
+            kind: 'legend',
+            at: [0, 1],
+            align: 'start',
+            baseline: 'bottom',
+            entries: [
+              { label: LEGEND.member, line: { color: palette.ink, width: 2.5 }, toggle: 'show-member' },
+              { label: LEGEND.family, colors: COLORMAP.slice(1, -1), toggle: 'show-family' },
+              { label: LEGEND.points, marker: { shape: 'disc', color: palette.dim }, toggle: 'show-points' },
+            ],
+          },
+        ],
     clock: CLOCK,
     panels: {
       rotating: panel('rotating', 'rotating', false),
@@ -928,6 +958,8 @@ function filtered(ranges) {
 }
 
 function pickedOnBar(event) {
+  const part = event.detail.id.startsWith('show-') ? event.detail.id.slice(5) : null;
+  if (part !== null && part in view.shown) view.shown[part] = event.detail.value === true;
   if (event.detail.id !== 'member') return;
   const { value } = coloring();
   const distance = (i) => Math.abs(value(i) - event.detail.value);

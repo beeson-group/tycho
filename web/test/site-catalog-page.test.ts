@@ -161,6 +161,47 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.status).toBe(200);
       });
 
+      it('lists Member, Family, and the libration points in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
+        const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[] }>(`
+          const v = document.querySelector('tycho-viewer');
+          const legend = () => v.shadowRoot.querySelector('tycho-legend');
+          const rows = () => [...legend().shadowRoot.querySelectorAll('.row')];
+          const area = v.shadowRoot.querySelector('.panel-area').getBoundingClientRect();
+          const box = legend().getBoundingClientRect();
+          const before = places();
+          const layers = () => v.scene.panels.rotating.layers.length;
+          const all = layers();
+          const steps = [];
+          for (const k of [0, 1, 2]) {
+            rows()[k].click();
+            await settle();
+            steps.push([rows()[k].getAttribute('aria-pressed'), v.state.inputs['show-' + ['member', 'family', 'points'][k]], { ...catalogPage.view.shown }]);
+          }
+          await set(control('color'), 'period');
+          steps.push(['kept', v.state.inputs['show-member'], v.state.inputs['show-points'], rows().map((r) => r.classList.contains('off'))]);
+          for (const k of [0, 1, 2]) rows()[k].click();
+          await settle();
+          await set(control('color'), 'jacobi');
+          steps.push(['back', { ...catalogPage.view.shown }, layers() === all]);
+          return {
+            labels: rows().map((r) => r.textContent),
+            corner: box.left - area.left < 40 && area.bottom - box.bottom < 80 && box.bottom <= area.bottom,
+            steps,
+            moved: moved(before),
+          };`);
+        expect(seen.labels).toEqual(['Member', 'Family', 'Libration points']);
+        expect(seen.corner).toBe(true);
+        expect(seen.steps).toEqual([
+          ['false', false, { member: false, family: true, points: true }],
+          ['false', false, { member: false, family: false, points: true }],
+          ['false', false, { member: false, family: false, points: false }],
+          ['kept', false, false, [true, true, true]],
+          ['back', { member: true, family: true, points: true }, true],
+        ]);
+        expect(seen.moved).toEqual([]);
+        expect(await errors()).toEqual([]);
+      });
+
       it('fetches the blobs of the drawn members of a branch and of the branches that it bifurcates into when the branch is first shown, and not again', async () => {
         const seen = await run<{
           after: number;

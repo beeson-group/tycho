@@ -5,6 +5,9 @@ on:
 
 permissions: {}
 
+env:
+  NPY_DISABLE_CPU_FEATURES: AVX512F AVX512CD AVX512_SKX AVX512_CLX AVX512_CNL AVX512_ICL AVX512_SPR
+
 jobs:
   scene:
     name: Build the scene ${{ matrix.n }}

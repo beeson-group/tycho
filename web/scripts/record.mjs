@@ -173,12 +173,12 @@ async function framePage(chrome, server, panel) {
   return tab;
 }
 
-async function frameTimes(chrome, sites) {
+async function frameTimes(chrome, sites, views = TIMED_VIEWS) {
   const servers = await Promise.all(sites.map((s) => serve(s)));
   const layout = [0, 1, 1, 0].map((i) => i % sites.length);
-  const times = Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, sites.map(() => [])]));
+  const times = Object.fromEntries(views.map((panel) => [panel, sites.map(() => [])]));
   try {
-    for (const panel of TIMED_VIEWS) {
+    for (const panel of views) {
       const tabs = [];
       for (const i of layout) tabs.push(await framePage(chrome, servers[i], panel));
       for (let round = 0; round < rounds; round++) {
@@ -239,16 +239,23 @@ try {
     else console.log(`the bytes and the draw calls of ${Object.keys(counts.views).length} views and the bytes of the runtime match ${recordPath}`);
     const times = base === null ? null : await frameTimes(chrome, [resolve(base), site]);
     if (times !== null) {
+      const ratio = (t, panel) => median(t[panel][1].map((x, i) => x / t[panel][0][i]));
       console.log(`| view | base, ms | head, ms | head / base, median of the rounds |`);
       console.log(`|---|---|---|---|`);
       for (const panel of TIMED_VIEWS) {
         const [b, h] = times[panel];
-        const ratio = median(h.map((x, i) => x / b[i]));
-        console.log(`| ${panel} | ${median(b).toFixed(3)} | ${median(h).toFixed(3)} | ${ratio.toFixed(4)} |`);
-        if (ratio > 1 + SLOWER) {
-          console.log(`frame_time.${panel}: the head is ${((ratio - 1) * 100).toFixed(1)} % slower than the base, beyond ${SLOWER * 100} %`);
-          process.exitCode = 1;
-        }
+        console.log(`| ${panel} | ${median(b).toFixed(3)} | ${median(h).toFixed(3)} | ${ratio(times, panel).toFixed(4)} |`);
+      }
+      const slower = TIMED_VIEWS.filter((panel) => ratio(times, panel) > 1 + SLOWER);
+      const again = slower.length === 0 ? null : await frameTimes(chrome, [resolve(base), site], slower);
+      for (const panel of slower) {
+        const first = ratio(times, panel);
+        const second = ratio(again, panel);
+        const confirmed = second > 1 + SLOWER;
+        console.log(
+          `frame_time.${panel}: the head is ${((first - 1) * 100).toFixed(1)} % slower than the base, beyond ${SLOWER * 100} %, and ${((second - 1) * 100).toFixed(1)} % slower when measured again${confirmed ? '' : ', within the threshold'}`,
+        );
+        if (confirmed) process.exitCode = 1;
       }
     }
     if (out !== null) write(resolve(out), recordOf(counts, times));

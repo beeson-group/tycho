@@ -847,9 +847,10 @@ function syncClock() {
 function placeClock() {
   const stage = ui.clock.parentElement;
   stage.classList.remove('narrow');
+  ui.clock.style.bottom = '';
   const box = viewer.getBoundingClientRect();
   const middle = box.left + box.width / 2;
-  const top = ui.clock.getBoundingClientRect().top;
+  const { top, height } = ui.clock.getBoundingClientRect();
   const parts = [...(viewer.shadowRoot?.querySelector('footer')?.children ?? []), ui.use]
     .filter((e) => e && e.getClientRects().length > 0)
     .map((e) => e.getBoundingClientRect())
@@ -860,7 +861,9 @@ function placeClock() {
   const right = Math.round(Math.max(CLOCK_INSET, ...after));
   ui.clock.style.left = before.length > 0 ? `${left}px` : '';
   ui.clock.style.right = after.length > 0 ? `${right}px` : '';
-  stage.classList.toggle('narrow', phone.matches || box.width - left - right < PLAY_AND_SCRUBBER + ui.time.offsetWidth);
+  const tallest = parts.reduce((a, r) => (a === null || r.height > a.height ? r : a), null);
+  if (tallest !== null) ui.clock.style.bottom = `${stage.getBoundingClientRect().bottom - (tallest.top + tallest.bottom) / 2 - height / 2}px`;
+  stage.classList.toggle('narrow', phone.matches || parts.length === 0 || box.width - left - right < PLAY_AND_SCRUBBER + ui.time.offsetWidth);
 }
 
 function buildMember() {

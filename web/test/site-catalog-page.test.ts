@@ -602,6 +602,45 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       expect(await errors()).toEqual([]);
     }, 60_000);
 
+    for (const query of ['', '?pick=departure&tool=optimizer']) {
+      it(`places the clock bar in a row of its own, clear of the legend, and keeps the footer of the viewer inside the page on a phone held sideways, at catalog/${query}`, async () => {
+        await at(`${origin}${PREFIX}catalog/${query}`, { name: 'a phone held sideways', width: 844, height: 390, phone: true });
+        await chrome.evaluate(READY);
+        const seen = await run<{ row: boolean; clear: boolean; inside: boolean; wide: number }>(`
+          await settle();
+          const viewer = document.querySelector('tycho-viewer');
+          const c = document.querySelector('#clock').getBoundingClientRect();
+          const apart = (r) => r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom;
+          const footer = [...viewer.shadowRoot.querySelector('footer').children, document.querySelector('button[name=use]')]
+            .filter((e) => e && e.getClientRects().length > 0).map((e) => e.getBoundingClientRect());
+          return {
+            row: c.top >= viewer.getBoundingClientRect().bottom - 1,
+            clear: [viewer.shadowRoot.querySelector('tycho-legend').getBoundingClientRect(), ...footer].every(apart),
+            inside: footer.every((r) => r.left >= 0 && r.right <= innerWidth),
+            wide: document.documentElement.scrollWidth - innerWidth,
+          };`);
+        expect(seen).toEqual({ row: true, clear: true, inside: true, wide: 0 });
+        expect(await errors()).toEqual([]);
+      }, 60_000);
+    }
+
+    it('keeps the clock bar level with the footer of the viewer on a tablet, where the controls of the pick mode are taller', async () => {
+      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, { name: 'a tablet', width: 1366, height: 1024, phone: true });
+      await chrome.evaluate(READY);
+      const seen = await run<{ row: boolean; off: number[] }>(`
+        await settle();
+        const viewer = document.querySelector('tycho-viewer');
+        const middle = (e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+        const clock = document.querySelector('#clock');
+        return {
+          row: clock.getBoundingClientRect().top >= viewer.getBoundingClientRect().bottom - 1,
+          off: [viewer.shadowRoot.querySelector('footer .cap.view'), document.querySelector('button[name=use]')].map((e) => Math.abs(middle(e) - middle(clock))),
+        };`);
+      expect(seen.row).toBe(false);
+      expect(Math.max(...seen.off)).toBeLessThanOrEqual(0.5);
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
     for (const size of SIZES) {
       it(`shows the status in the status slot of the viewer, beside Use as at the right end of its footer, and keeps every part in place when it is said, on ${size.name}`, async () => {
         await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);

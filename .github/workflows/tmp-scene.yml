@@ -1,0 +1,49 @@
+name: Scene builds (temporary)
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  scene:
+    name: Build the scene ${{ matrix.n }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          enable-cache: false
+      - name: Build the scene
+        env:
+          N: ${{ matrix.n }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out/solar-system"
+          curl -sSfL -o examples/solar-system/ephemeris.tyd https://github.com/beeson-group/tycho/releases/download/v0.5.0/ephemeris.tyd
+          uv run python -c "
+          import sys, pathlib
+          sys.path.insert(0, 'site')
+          import build
+          build.solar_system(pathlib.Path('$RUNNER_TEMP/out'))
+          import numpy; numpy.show_runtime()
+          "
+          nproc > "$RUNNER_TEMP/out/cpu.txt"
+          grep -m1 "model name" /proc/cpuinfo >> "$RUNNER_TEMP/out/cpu.txt"
+          grep -m1 flags /proc/cpuinfo >> "$RUNNER_TEMP/out/cpu.txt"
+          uv run python -c "import numpy, sys; print(numpy.__version__, sys.version)" >> "$RUNNER_TEMP/out/cpu.txt"
+          wc -c "$RUNNER_TEMP/out/solar-system/scene.tys"
+          cp "$RUNNER_TEMP/out/solar-system/scene.tys" "$RUNNER_TEMP/out/scene-$N.tys"
+          mv "$RUNNER_TEMP/out/cpu.txt" "$RUNNER_TEMP/out/cpu-$N.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: scene-${{ matrix.n }}
+          path: |
+            ${{ runner.temp }}/out/scene-${{ matrix.n }}.tys
+            ${{ runner.temp }}/out/cpu-${{ matrix.n }}.txt

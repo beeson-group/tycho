@@ -52,6 +52,8 @@ import {
 } from './export.js';
 import { GeometryCache } from './geometry.js';
 import { TychoObjectMenuElement } from './object-menu.js';
+import { TychoInfoElement, TychoTipElement } from './info.js';
+import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
 import {
@@ -74,6 +76,7 @@ import {
   readoutPieces,
   readsArrays,
   readoutTiles,
+  sliderDecimals,
   sliderStops,
   barEnds,
   barValue,
@@ -83,6 +86,7 @@ import {
   type FrameReport,
   type ReadoutTile,
 } from './readouts.js';
+export { sliderDecimals } from './readouts.js';
 import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
@@ -355,17 +359,9 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 
 .stats { display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 0; }
 .stats:empty { display: none; }
-.readout dl { display: flex; flex-wrap: wrap; margin: 0; }
-.wide dl > div { padding: 0 16px; border-left: 1px solid var(--line); }
-.wide dl > div:first-child { border-left: 0; padding-left: 0; }
-.stack dl { flex-direction: column; gap: 2px; }
-.readout dt { font-size: 11px; color: var(--dim); }
-.readout dd { margin: 0; white-space: nowrap; }
-.readout b { display: inline-block; font-size: 15px; font-weight: 500; line-height: 1.25; font-variant-numeric: lining-nums tabular-nums; }
-.stack b { font-size: 13px; }
-.readout .u { color: var(--dim); font-size: 12px; margin-left: 0.35em; }
+${GRID_CSS}
 .readout .line { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
-.readout.warn .line, .readout b.warn { color: var(--accent); }
+.readout.warn .line { color: var(--accent); }
 
 .picker { position: absolute; right: 10px; bottom: 10px; z-index: 6; display: flex; flex-direction: column; width: 244px;
   max-width: calc(100% - 20px); max-height: calc(100% - 20px);
@@ -447,8 +443,6 @@ footer { position: relative; }
   .field { white-space: normal; }
   input[type=range] { width: 105px; }
   .stats { padding: 6px 10px 0; }
-  .wide dl > div { padding: 0 8px; }
-  .readout dd { white-space: normal; }
   footer { padding: 6px 10px 8px; gap: 6px 8px; }
   .cap.steps { max-width: 100%; }
   .cap.steps select { max-width: 155px; }
@@ -511,12 +505,6 @@ function showInRange(w: Widget, t: number): void {
   if (w.showRange === undefined) return;
   const out = t < w.showRange[0] - 1e-6 || t > w.showRange[1] + 1e-6;
   if (w.el.classList.contains('out') !== out) w.el.classList.toggle('out', out);
-}
-
-export function sliderDecimals(min: number, max: number, step?: number): number {
-  if (step === undefined) return Math.min(6, Math.max(0, -Math.floor(Math.log10((max - min) / 100) + 1e-9)));
-  for (let d = 0; d < 6; d++) if (Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) < 1e-9 * 10 ** d) return d;
-  return 6;
 }
 
 export interface ReadoutDom {
@@ -721,18 +709,13 @@ export function buildReadout(parts: Readout['parts'], cls: 'wide' | 'stack'): Re
   const values: HTMLElement[] = [];
   const widths: number[] = [];
   if (tiles !== null) {
-    list = el('dl');
+    list = gridList(cls === 'stack');
     for (const t of tiles) {
-      const item = el('div');
-      const dd = el('dd');
-      const b = el('b');
-      if (t.width !== null) b.style.minWidth = `${t.width}ch`;
+      const cell = gridCell(t.label, t.unit);
+      if (t.width !== null) reserveChars(cell.value, t.width);
       widths.push(t.width ?? 0);
-      dd.appendChild(b);
-      if (t.unit !== '') dd.appendChild(el('span', 'u', t.unit));
-      item.append(el('dt', undefined, t.label), dd);
-      list.appendChild(item);
-      values.push(b);
+      list.appendChild(cell.root);
+      values.push(cell.value);
     }
     root.appendChild(list);
     line.hidden = true;
@@ -746,7 +729,7 @@ export function reserveTiles(r: ReadoutDom, chars: (part: Readout['parts'][numbe
     const n = chars(r.parts[t.part]!) ?? 0;
     if (n <= r.widths[i]!) return;
     r.widths[i] = n;
-    r.values[i]!.style.minWidth = `${n}ch`;
+    reserveChars(r.values[i]!, n);
   });
 }
 
@@ -3946,4 +3929,7 @@ export function define(tag = 'tycho-viewer'): void {
   if (typeof customElements === 'undefined') return;
   if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
   if (!customElements.get('tycho-object-menu')) customElements.define('tycho-object-menu', TychoObjectMenuElement);
+  if (!customElements.get('tycho-readouts')) customElements.define('tycho-readouts', TychoReadoutsElement);
+  if (!customElements.get('tycho-tip')) customElements.define('tycho-tip', TychoTipElement);
+  if (!customElements.get('tycho-info')) customElements.define('tycho-info', TychoInfoElement);
 }

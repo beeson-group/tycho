@@ -8,6 +8,9 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- `<tycho-info>` of the runtime is an info icon whose tooltip is opened by a hover, by the focus of the keyboard, and by a tap, and closed by Escape, a second tap, or a tap elsewhere. `attachTip` attaches the same tooltip to another element, e.g. to the mark of a chart, and an item of `<tycho-readouts>` with `info` shows the icon beside its label (#343).
+- `<tycho-readouts>` of the runtime is a grid of readouts, with a label and its unit in square brackets and a value in each cell. A page gives its items once and then sets only their values, and the cells keep their places and widths (#343).
+- `formatFixed` of the runtime writes a number with a fixed count of characters, i.e. with trailing zeros kept, a place for the sign, and a placeholder of the same width for a value that is not finite, and `fixedChars` gives this count (#343).
 - The icons `bin`, `table`, `zoomIn`, `object`, `library`, `externalLink`, `contribute`, `eraser`, `lasso`, `arrowLeftRight`, `toFirst`, and `toLast` are returned by `tycho.icon` (#343).
 - Objects of the kinds `trajectory` and `transfer`, and objects of the models `cr3bp/2` (the CR3BP with the secondary parameter σ), `s2bp/1`, `er3bp/1`, `bcr4bp/1`, and `hr4bp/1`, are read and written by pytycho and the runtime (#343). A transfer holds its departure and its arrival orbit in its recipe, and every identifier of an object of `cr3bp/1` stays the same.
 - The Object menu `<tycho-object-menu>` is defined by the runtime, i.e. one button with the icon of the Object tool that opens the entries Save, Load, Send to, Copy image, and Contribute, of which Save writes and Load reads `.tyo` files (#343).
@@ -70,6 +73,9 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Changed
 
 - Sketches and pulls are drawn in the color of interaction, blue, when the page does not set `--tycho-sketch` (#343).
+- The tooltips of the site, i.e. of the header and the landing page, the catalog tool, and the object tool, are the tooltip of `attachTip` of the runtime, which is placed centered below its icon or above it (#343).
+- The readouts of the viewer that are split into tiles are drawn by the grid of `<tycho-readouts>`, with the label at the left, its unit in square brackets, and the value at the right of each cell (#343).
+- A readout of the viewer keeps the trailing zeros of a number without `digits` or `decimals`, i.e. it shows six significant digits, and it shows a number input to the decimals of its slider (#343).
 - The clock of a kiosk viewer keeps running while the viewer is out of the viewport or the page is hidden, so that it is where it would be when the viewer is shown again (#320). No frames are drawn meanwhile.
 - In a kiosk viewer, the Timeline view button of a panel is shown as the house icon alone and is named Reset view. The hero of the landing page of the site therefore no longer spells out Timeline view.
 - The DyLAN-licensed tools of the site are named Astrodynamics propagator and Differential corrector, at `propagator/` and `corrector/`, and the tools are listed in the header in the order Solar system, Catalog, Propagator, Corrector, and Object (#319). The tools were named Astrodynamics slingshot and Periodic orbit sketch, at `slingshot/` and `orbit/`, and an address with an old folder is not redirected.
@@ -87,12 +93,17 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `viewer.undoSketch` goes back one state of the sketch history, with the active sketch of this state in its event (#323). It removed the active sketch. The event `tycho-sketch` has the new change `redo`.
 - On the landing page of the site, the line of the solar system is "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062", and the line beside `pip install pytycho` is "to use TyCHO offline with your favorite trajectory optimization engine", which continues the command. The line of a tile or of a preview is wrapped into lines of about equal length.
 
+### Deprecated
+
+- `formatNumber` of the runtime is deprecated for readouts, value boxes, and cells of tables, since the width of its text changes with the value. `formatFixed` is used in its place (#343).
+
 ### Removed
 
 - The periodic orbit catalog example, `examples/periodic-orbit-catalog/`, is removed, together with its slide `periodic-orbit-catalog-slide.html` and its preview `periodic-orbit-catalog-preview.html` (#271). The periodic orbit catalog page is the catalog tool of the site saved as HTML, and its scripts are in `site/catalog/`.
 
 ### Fixed
 
+- The readout of a panel keeps its width when the clock is stepped, since the width of a channel in a readout is read from the values of the channel (#255).
 - An address with a malformed percent escape, e.g. `#%E0%A4%A`, is said as not found on the object page of the site. It threw an uncaught `URIError`, and nothing was said.
 - When a viewer is removed from its page or is given a scene with `load`, its frame rate is reset at once, and the event `tycho-fps` is fired with `null`. The timer that reset the rate was left running after the viewer was stopped.
 - While a body with `true_size` changes from its dot to its sphere, the dot is drawn as large as the sphere, hence a second, smaller disc is no longer seen inside the sphere (#263).

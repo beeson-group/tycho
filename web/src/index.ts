@@ -34,6 +34,9 @@ export { TychoObjectMenuElement } from './runtime/object-menu.js';
 export type { ObjectLoadDetail, ObjectMenuEntry, ObjectMenuTarget } from './runtime/object-menu.js';
 export { pickFromCatalog, pickRequest, returnPick } from './runtime/pick.js';
 export type { PickOptions, PickRequest } from './runtime/pick.js';
+export { TychoReadoutsElement } from './runtime/readout-grid.js';
+export type { ReadoutItem } from './runtime/readout-grid.js';
+export { attachTip, TychoInfoElement } from './runtime/info.js';
 export type {
   BoardDetail,
   BoardMode,
@@ -54,6 +57,8 @@ export type { InputDetail } from './runtime/state.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
 export type { ExportLimits, ExportOptions, ExportSize, ImageOptions, SizePreset } from './runtime/export.js';
 export { formatNumber } from './runtime/readouts.js';
+export { fixedChars, formatFixed } from './runtime/fixed.js';
+export type { FixedFormat } from './runtime/fixed.js';
 export type { FrameReport } from './runtime/readouts.js';
 export { colormap, colormapCss } from './runtime/colormaps.js';
 export type { ColormapId } from './runtime/colormaps.js';

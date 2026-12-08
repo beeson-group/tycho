@@ -10,10 +10,15 @@ import { colorbarLabel } from './overlay.js';
 
 const MINUS = '−';
 
+type Part = TextPart;
+
 /**
  * A number for a readout. With `digits`, it is written to `digits` significant digits with trailing
  * zeros kept. Otherwise an integer is written as it is, and any other number to six significant
  * digits with trailing zeros dropped. An exponent is written as `e` and the exponent, and a minus sign as U+2212.
+ *
+ * @deprecated The width of its text changes with the value. A readout, a value box, or a cell of a table is written with
+ * {@link formatFixed} instead.
  */
 export function formatNumber(x: number, digits?: number, decimals?: number, grouping = false): string {
   if (!Number.isFinite(x)) return Number.isNaN(x) ? 'NaN' : x > 0 ? '∞' : `${MINUS}∞`;
@@ -46,7 +51,21 @@ interface NumberFormat {
 
 function formatPart(x: number, p: NumberFormat): string {
   if (p.date !== undefined) return formatDate((p.factor ?? 1) * x + (p.offset ?? 0), p.date);
-  return formatNumber((p.factor ?? 1) * x + (p.offset ?? 0), p.digits, p.decimals, p.grouping ?? false).padStart(p.width ?? 0, ' ');
+  const v = (p.factor ?? 1) * x + (p.offset ?? 0);
+  const digits = p.digits ?? (p.decimals === undefined && !Number.isInteger(v) ? 6 : undefined);
+  return formatNumber(v, digits, p.decimals, p.grouping ?? false).padStart(p.width ?? 0, ' ');
+}
+
+export function sliderDecimals(min: number, max: number, step?: number): number {
+  if (step === undefined) return Math.min(6, Math.max(0, -Math.floor(Math.log10((max - min) / 100) + 1e-9)));
+  for (let d = 0; d < 6; d++) if (Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) < 1e-9 * 10 ** d) return d;
+  return 6;
+}
+
+function inputFormat(scene: Scene, p: Extract<Part, { input: string }>): Extract<Part, { input: string }> {
+  const def = inputDef(scene, p.input);
+  if (def?.kind !== 'number' || p.digits !== undefined || p.decimals !== undefined || p.date !== undefined) return p;
+  return { ...p, decimals: sliderDecimals(def.min, def.max, def.step) };
 }
 
 function dateChars(date: CalendarDate): number {
@@ -116,8 +135,6 @@ export interface ReadoutContext {
   progress?: number;
 }
 
-type Part = TextPart;
-
 export function readoutText(ctx: ReadoutContext, parts: readonly Part[]): string {
   return readoutPieces(ctx, parts).join('');
 }
@@ -170,7 +187,7 @@ export function readoutPieces(ctx: ReadoutContext, parts: readonly Part[]): stri
     } else if ('input' in p) {
       const v = inputValue(scope, p.input);
       const def = inputDef(scene, p.input);
-      if (typeof v === 'number') out.push(formatPart(v, p));
+      if (typeof v === 'number') out.push(formatPart(v, inputFormat(scene, p)));
       else if (typeof v === 'boolean') out.push(v ? 'on' : 'off');
       else if (Array.isArray(v)) out.push(v.map(([x, y]) => `(${formatNumber(x, 3)}, ${formatNumber(y, 3)})`).join(', '));
       else if (def?.kind === 'choice' && def.labels !== undefined) out.push(def.labels[def.values.indexOf(v)] ?? v);
@@ -226,7 +243,7 @@ export function* parameterValues(scene: Scene, sets: SetCache, name: string): Ge
 
 export function readsArrays(scene: Scene, p: Part): boolean {
   if (typeof p !== 'object') return false;
-  if ('parameter' in p || 'attr' in p) return true;
+  if ('parameter' in p || 'attr' in p || 'channel' in p) return true;
   return 'input' in p && inputDef(scene, p.input)?.kind === 'parameter';
 }
 
@@ -237,9 +254,56 @@ export function* numberValues(min: number, max: number, step?: number): Generato
   yield max;
 }
 
+function rangeChars(lo: number, hi: number, p: NumberFormat): number {
+  if (!(lo <= hi)) return 0;
+  const ends = [lo, hi].map((x) => (p.factor ?? 1) * x + (p.offset ?? 0));
+  const bare = { ...p, factor: undefined, offset: undefined };
+  const write = (v: number) => formatPart(v, bare).length;
+  const a = Math.min(ends[0]!, ends[1]!);
+  const b = Math.max(ends[0]!, ends[1]!);
+  let n = Math.max(write(a), write(b));
+  if (p.date !== undefined || p.decimals !== undefined) return n;
+  const largest = Math.max(Math.abs(a), Math.abs(b));
+  if (!(largest > 0) || !Number.isFinite(largest)) return n;
+  const smallest = a <= 0 && b >= 0 ? 0 : Math.min(Math.abs(a), Math.abs(b));
+  const top = Math.floor(Math.log10(largest));
+  const bottom = Math.max(top - SIGNIFICANT_RANGE, smallest > 0 ? Math.floor(Math.log10(smallest)) : -Infinity);
+  if (smallest === 0) n = Math.max(n, write(0));
+  for (let e = bottom; e <= top; e++)
+    for (const m of [1, 1.5, 9.99999999]) {
+      const v = m * 10 ** e;
+      n = Math.max(n, write(v));
+      if (a < 0) n = Math.max(n, write(-v));
+    }
+  return n;
+}
+
+const SIGNIFICANT_RANGE = 17;
+
+function channelRange(scene: Scene, sets: SetCache, name: string): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const id of Object.keys(scene.trajectory_sets)) {
+    const set = sets.get(id);
+    if (!set.hasChannel(name)) continue;
+    const values = set.channel(name, 'control');
+    for (let i = 0; i < values.length; i++) {
+      const x = values[i]!;
+      if (x < lo) lo = x;
+      if (x > hi) hi = x;
+    }
+  }
+  return [lo, hi];
+}
+
 export function partChars(scene: Scene, sets: SetCache, p: Part): number | null {
   if (typeof p === 'object' && 'date' in p && p.date !== undefined) return dateChars(p.date);
-  if (typeof p === 'string' || 'sub' in p || 'sup' in p || 'keyframes' in p || 'roc_status' in p || 'channel' in p) return null;
+  if (typeof p === 'object' && 'channel' in p) return rangeChars(...channelRange(scene, sets, p.channel), p) || null;
+  if (typeof p === 'object' && 'keyframes' in p) {
+    const values = (p.keyframes as Keyframe[]).map((k) => k[1]).filter((v): v is number => typeof v === 'number');
+    return rangeChars(Math.min(...values), Math.max(...values), p) || null;
+  }
+  if (typeof p === 'string' || 'sub' in p || 'sup' in p || 'roc_status' in p) return null;
   if ('timed_text' in p) return Math.max(0, ...p.timed_text.map(([, v]) => String(v).length));
   const write = (x: number) => formatPart(x, p);
   if ('clock' in p) {
@@ -258,7 +322,7 @@ export function partChars(scene: Scene, sets: SetCache, p: Part): number | null 
     );
   }
   const def = inputDef(scene, p.input);
-  if (def?.kind === 'number') return widestText(numberValues(def.min, def.max, def.step), write);
+  if (def?.kind === 'number') return widestText(numberValues(def.min, def.max, def.step), (x) => formatPart(x, inputFormat(scene, p)));
   if (def?.kind === 'parameter' && def.parameter !== undefined) return widestText(parameterValues(scene, sets, def.parameter), write);
   if (def?.kind === 'choice') return Math.max(...(def.labels ?? def.values).map((v) => v.length));
   if (def?.kind === 'toggle') return 3;
@@ -293,7 +357,7 @@ export function readoutTiles(parts: readonly Part[]): ReadoutTile[] | null {
     const label = before[before.length - 1]!.replace(/\s*[=:]\s*$/, '').trim();
     if (label === '') return null;
     const p = parts[values[k]!] as Exclude<Part, string>;
-    const width = 'clock' in p || 'keyframes' in p ? 5 : 'channel' in p ? (p.digits ?? 6) + 5 : null;
+    const width = 'clock' in p ? 5 : null;
     tiles.push({ label, part: values[k]!, unit: after[0]!.trim(), width });
   }
   const constant = (t: ReadoutTile) => 'attr' in (parts[t.part] as object);

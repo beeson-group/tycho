@@ -224,18 +224,6 @@
   height: 15px;
 }
 
-.tip {
-  position: fixed;
-  z-index: 10;
-  max-width: min(22rem, calc(100vw - 16px));
-  padding: 10px 12px;
-  background: var(--raised);
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  font-size: 0.875rem;
-  line-height: 1.45;
-}
-
 .actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

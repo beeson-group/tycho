@@ -49,11 +49,11 @@ describe('readout tiles', () => {
       { label: 'mu', part: 7, unit: '', width: null },
     ]);
   });
-  it('put scene constants last, take ":" as well as "=", and give a width to what changes during playback, i.e. a clock or a channel', () => {
+  it('put scene constants last, take ":" as well as "=", and give a width to a clock, while the width of a channel is read from its values', () => {
     const parts: Readout['parts'] = ['mu: ', { attr: 'mu' }, ', frame ', { clock: 'frame_index' }, ', t = ', { channel: 't' }, ' TU'];
     expect(readoutTiles(parts)).toEqual([
       { label: 'frame', part: 3, unit: '', width: 5 },
-      { label: 't', part: 5, unit: 'TU', width: 11 },
+      { label: 't', part: 5, unit: 'TU', width: null },
       { label: 'mu', part: 1, unit: '', width: null },
     ]);
   });
@@ -413,11 +413,10 @@ describe('the chrome under a DOM stand-in', () => {
 
     const tiles = buildReadout(BROUCKE_CAPTION, 'wide');
     const dts = byTag(tiles.root as unknown as FakeElement, 'dt').map((d) => d.textContent);
-    expect(dts).toEqual(['e', 'period', 'closure error', 'mu']);
+    expect(dts).toEqual(['e', 'period [rad]', 'closure error [DU]', 'mu']);
     fillReadout(tiles, ['e = ', '0.3000', ', period ', '6.2832', ' rad, closure error ', '9.4e−13', ' DU, mu = ', '0.0121550']);
     expect(tiles.values.map((b) => b.textContent)).toEqual(['0.3000', '6.2832', '9.4e−13', '0.0121550']);
-    expect(byClass(tiles.root as unknown as FakeElement, 'u').map((u) => u.textContent)).toEqual(['rad', 'DU']);
-    expect(tiles.values[0]!.style.minWidth).toBeUndefined();
+    expect(tiles.values[0]!.style.width).toBeUndefined();
     fillReadout(tiles, { error: 'no set matches' });
     expect([tiles.list!.hidden, tiles.line.hidden, tiles.line.textContent]).toEqual([true, false, 'no set matches']);
 
@@ -491,9 +490,8 @@ describe('the chrome under a DOM stand-in', () => {
       select.dispatchEvent({ type: 'change' });
       expect(v.state.panels.pulsating.inputs.frame).toBe('inertial-m1');
       expect(shown!.textContent).toBe('inertial-m1');
-      const preadout = one('stack', panels[0]);
-      expect(byTag(preadout, 'dt').map((d) => d.textContent)).toEqual(['true anomaly']);
-      expect(one('u', preadout).textContent).toBe('rad');
+      const preadout = one('preadout', panels[0]);
+      expect(byTag(preadout, 'dt').map((d) => d.textContent)).toEqual(['true anomaly [rad]']);
 
       const stats = one('stats');
       expect(byTag(stats, 'dt').map((d) => d.textContent)).toEqual(['e', 'mu']);

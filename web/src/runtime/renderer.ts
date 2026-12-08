@@ -631,13 +631,17 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
   return { declaredId: panel.panel, declared, camera: shownCameraSpec(declared, panel), display, scope, reference, layers };
 }
 
+const layerSetId = (l: LayerPlan): string => (l.kind === 'trajectories' || l.kind === 'points' ? (l.set?.id ?? '') : '');
+
 export function contentKey(plan: PanelPlan): string {
-  return [
-    plan.declaredId,
-    plan.display,
-    plan.reference?.set.id ?? '',
-    ...plan.layers.map((l) => (l.kind === 'trajectories' || l.kind === 'points' ? (l.set?.id ?? '') : '')),
-  ].join('\0');
+  return [plan.declaredId, plan.display, plan.reference?.set.id ?? '', ...plan.layers.map(layerSetId)].join('\0');
+}
+
+export function onlyShownChanged(prev: PanelPlan, plan: PanelPlan): boolean {
+  if (prev.layers.length === 0 || prev.declaredId !== plan.declaredId || prev.display !== plan.display) return false;
+  if ((prev.reference?.set.id ?? '') !== (plan.reference?.set.id ?? '')) return false;
+  const ids = new Map(prev.layers.map((l) => [l.index, layerSetId(l)]));
+  return plan.layers.every((l) => !ids.has(l.index) || ids.get(l.index) === layerSetId(l));
 }
 
 type Box6 = [number, number, number, number, number, number];
@@ -3936,7 +3940,7 @@ export class PanelAreaRenderer implements ContextHolder {
     const content = contentKey(plan);
     if (content !== p.content) {
       p.content = content;
-      if (!p.keepView && !(same && p.userMoved)) this.refit(p.id);
+      if (!p.keepView && !(same && (p.userMoved || (prev !== null && onlyShownChanged(prev, plan))))) this.refit(p.id);
     }
     p.keepView = false;
     p.plan = plan;

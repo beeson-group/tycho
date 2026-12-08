@@ -40,6 +40,10 @@ export { TychoReadoutsElement } from './runtime/readout-grid.js';
 export type { ReadoutItem } from './runtime/readout-grid.js';
 export { attachTip, TychoInfoElement } from './runtime/info.js';
 export { TychoSliderElement } from './runtime/slider.js';
+export { TychoTableElement } from './runtime/table.js';
+export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail } from './runtime/table.js';
+export { TychoMemberStripElement } from './runtime/member-strip.js';
+export type { MemberDetail } from './runtime/member-strip.js';
 export type { SliderDetail, SliderScale, SliderStop } from './runtime/slider.js';
 export type {
   BoardDetail,

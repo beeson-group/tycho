@@ -9,6 +9,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Added
 
 - `saves` of `<tycho-object-menu>` lists more than one entry under Save, e.g. the member and its family on the catalog tool, each sending its `id` with `tycho-object-save` (#343).
+- The member strip `<tycho-member-strip>` of the runtime chooses a member of a family with the buttons First, Previous, Next, and Last, a slider over the members, and the count `member n of N`, which keeps its width, and fires `input` and `change` with the index of the member (#343).
+- The Table `<tycho-table>` of the runtime lists rows under the columns of a page, written in the fixed format, with a chooser of the shown columns, a bar in the color of each row, a row selected by a click, a tap, or the arrow keys, and an action per row such as a bin (#343). Only the rows in sight are drawn. The viewer places a Table in a panel with `setTable`, beside the plot or docked to the bottom, and shows and hides it with `showTable`, which fires `tycho-table`.
 - `<tycho-info>` of the runtime is an info icon whose tooltip is opened by a hover, by the focus of the keyboard, and by a tap, and closed by Escape, a second tap, or a tap elsewhere. `attachTip` attaches the same tooltip to another element, e.g. to the mark of a chart, and an item of `<tycho-readouts>` with `info` shows the icon beside its label (#343).
 - `<tycho-readouts>` of the runtime is a grid of readouts, with a label and its unit in square brackets and a value in each cell. A page gives its items once and then sets only their values, and the cells keep their places and widths (#343).
 - `formatFixed` of the runtime writes a number with a fixed count of characters, i.e. with trailing zeros kept, a place for the sign, and a placeholder of the same width for a value that is not finite, and `fixedChars` gives this count (#343).
@@ -117,6 +119,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- Two labels of a panel never overlap, since the width of each label is measured in the font of the page. It was estimated from the count of its letters, and the labels "Moon" and "L2" overlapped on phones (#343).
 - The readout of a panel keeps its width when the clock is stepped, since the width of a channel in a readout is read from the values of the channel (#255).
 - An address with a malformed percent escape, e.g. `#%E0%A4%A`, is said as not found on the object page of the site. It threw an uncaught `URIError`, and nothing was said.
 - When a viewer is removed from its page or is given a scene with `load`, its frame rate is reset at once, and the event `tycho-fps` is fired with `null`. The timer that reset the rate was left running after the viewer was stopped.

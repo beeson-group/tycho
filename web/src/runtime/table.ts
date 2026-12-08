@@ -334,8 +334,10 @@ export class TychoTableElement extends Base {
     if (this.hiddenKeys.has(key)) this.hiddenKeys.delete(key);
     else this.hiddenKeys.add(key);
     const left = this.sc.scrollLeft;
+    const focused = (this.root.activeElement as HTMLElement | null)?.dataset.key === key;
     this.build();
     this.sc.scrollLeft = left;
+    if (focused) ([...this.menu.children] as HTMLElement[]).find((c) => c.dataset.key === key)?.focus();
     this.dispatchEvent(new CustomEvent<TableColumnsDetail>('tycho-columns', { detail: { shown: this.shown }, bubbles: true, composed: true }));
   }
 

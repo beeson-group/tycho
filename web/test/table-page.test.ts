@@ -151,6 +151,24 @@ describe.skipIf(chromePath === null)('the table', () => {
         expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-columns").length')).toBe(2);
       }, 60000);
 
+      it('keeps the focus on a chip of Columns that is pressed with Enter and Space', async () => {
+        await open('viewer.html#right', s);
+        await chrome.evaluate(click(inTable('.cols')));
+        await chrome.evaluate(`${inTable('.chip[data-key="tof"]')}.focus()`);
+        for (const [key, code, keyCode, text, pressed] of [
+          ['Enter', 'Enter', 13, '\r', 'false'],
+          [' ', 'Space', 32, ' ', 'true'],
+        ] as const) {
+          await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, text });
+          await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
+          expect(
+            await chrome.evaluate(
+              `(() => { const a = table.shadowRoot.activeElement; return [a?.dataset.key, a?.getAttribute('aria-pressed'), a?.isConnected]; })()`,
+            ),
+          ).toEqual(['tof', pressed, true]);
+        }
+      }, 60000);
+
       it('selects a row on a click without moving a part, gray with the bar in its color', async () => {
         await open('viewer.html#right', s);
         const row = `${inTable('tr[data-id="t2"]')}`;

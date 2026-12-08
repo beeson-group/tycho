@@ -815,9 +815,45 @@ function tickText(v: number, step: number): string {
 
 const tickWidth = (s: string): number => 7 * s.length - 3.5 * (s.split('.').length - 1);
 
+type LabelMeasure = (font: string, text: string) => number;
+
+let labelMeasure: LabelMeasure | null = null;
+let labelFamily: string | null = null;
+const labelWidths = new Map<string, number>();
+const LABEL_WIDTHS_KEPT = 4096;
+
+export function measureLabelsWith(measure: LabelMeasure | null, family: string | null): void {
+  if (measure === labelMeasure && family === labelFamily) return;
+  labelMeasure = measure;
+  labelFamily = family;
+  labelWidths.clear();
+}
+
+let measureContext: CanvasRenderingContext2D | null | undefined;
+
+export const canvasLabelMeasure: LabelMeasure = (font, text) => {
+  measureContext ??= document.createElement('canvas').getContext('2d');
+  if (measureContext === null) return (tickWidth(text) * parseFloat(font)) / 12;
+  measureContext.font = font;
+  return measureContext.measureText(text).width;
+};
+
+function labelWidth(text: string, size: number): number {
+  if (labelMeasure === null || labelFamily === null) return (tickWidth(text) * size) / 12;
+  const font = `${size}px ${labelFamily}`;
+  const key = `${font}\u0000${text}`;
+  let w = labelWidths.get(key);
+  if (w === undefined) {
+    if (labelWidths.size >= LABEL_WIDTHS_KEPT) labelWidths.clear();
+    w = labelMeasure(font, text);
+    labelWidths.set(key, w);
+  }
+  return w;
+}
+
 export function labelBox(l: PanelLabel): [number, number, number, number] {
   const size = l.kind === 'title' ? 13 : 12;
-  const along = (tickWidth(plainText(l.text)) * size) / 12;
+  const along = labelWidth(plainText(l.text), size);
   const from = l.align === 'center' ? -along / 2 : l.align === 'end' ? -along : 0;
   return l.rotate ? [l.x - size / 2, l.y - from - along, l.x + size / 2, l.y - from] : [l.x + from, l.y - size / 2, l.x + from + along, l.y + size / 2];
 }
@@ -2912,6 +2948,7 @@ class PanelRender {
   controls: OrbitControls | null = null;
   element: HTMLElement | null = null;
   labels: HTMLElement | null = null;
+  labelFamily: string | null = null;
   clearance: Clearance = { header: 0, bars: null };
   plan: PanelPlan | null = null;
   planBeforeError: PanelPlan | null = null;
@@ -3415,6 +3452,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.dropControls(p);
     p.labels?.remove();
     p.labels = null;
+    p.labelFamily = null;
     p.element = element;
     if (element !== null) {
       p.labels = document.createElement('div');
@@ -4436,6 +4474,8 @@ export class PanelAreaRenderer implements ContextHolder {
   private placeLabels(p: PanelRender): void {
     const el = p.labels;
     if (el === null) return;
+    p.labelFamily ??= getComputedStyle(el).fontFamily || null;
+    measureLabelsWith(canvasLabelMeasure, p.labelFamily);
     const items = this.labelItems(p);
     while (el.children.length < items.length) el.appendChild(document.createElement('span'));
     while (el.children.length > items.length) el.lastChild!.remove();

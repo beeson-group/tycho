@@ -121,6 +121,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- Two labels of a panel never overlap, since the width of each label is measured in the font of the page. It was estimated from the count of its letters, and the labels "Moon" and "L2" overlapped on phones (#343).
 - The readout of a panel keeps its width when the clock is stepped, since the width of a channel in a readout is read from the values of the channel (#255).
 - An address with a malformed percent escape, e.g. `#%E0%A4%A`, is said as not found on the object page of the site. It threw an uncaught `URIError`, and nothing was said.
 - When a viewer is removed from its page or is given a scene with `load`, its frame rate is reset at once, and the event `tycho-fps` is fired with `null`. The timer that reset the rate was left running after the viewer was stopped.

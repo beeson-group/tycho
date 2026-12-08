@@ -200,10 +200,23 @@ function checkMarker(id: string, m: Marker & { glow?: unknown }, rule: string): 
   checkKeyframed(m.edge_width, `panel ${id}: a marker's edge_width`, (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0, rule);
 }
 
-function checkLayerClock(id: string, c: LayerClock | undefined): void {
+function checkLayerClock(scene: Scene, id: string, c: LayerClock | undefined): void {
   if (c === undefined) return;
   if (c === null || typeof c !== 'object' || typeof c.channel !== 'string')
     fail('layer-clock', `panel ${id}: a layer's clock is ${JSON.stringify(c)}, not {channel, range} or {channel, keyframes}`);
+  if (c.since !== undefined && c.frame === undefined)
+    fail('layer-clock', `panel ${id}: a layer's clock on ${c.channel} has since but does not read a pair frame`);
+  if (c.frame !== undefined) {
+    if (c.range !== undefined || c.keyframes !== undefined)
+      fail('layer-clock', `panel ${id}: a layer's clock on ${c.channel} reads pair frame ${c.frame} and also has a range or keyframes`);
+    const pair = Object.hasOwn(scene.frames, c.frame) ? scene.frames[c.frame]!.pair : undefined;
+    if (pair === undefined)
+      fail('layer-clock', `panel ${id}: a layer's clock on ${c.channel} reads frame ${JSON.stringify(c.frame)}, which is not a pair frame`);
+    if (pair.at !== undefined) fail('layer-clock', `panel ${id}: a layer's clock on ${c.channel} reads pair frame ${c.frame}, which is frozen`);
+    if (c.since !== undefined && !finite(c.since))
+      fail('pair-angle', `panel ${id}: a layer's clock on ${c.channel} has since ${JSON.stringify(c.since)}, not a finite number`);
+    return;
+  }
   if ((c.range === undefined) === (c.keyframes === undefined))
     fail(
       'layer-clock',
@@ -307,7 +320,7 @@ function checkTextStyle(
 function checkLabelLayer(scene: Scene, id: string, layer: LabelLayer): void {
   checkParts(scene, layer.text, `panel ${id}: a label`);
   checkTextStyle(`panel ${id}`, layer);
-  checkLayerClock(id, layer.clock);
+  checkLayerClock(scene, id, layer.clock);
   const at = layer.at as Record<string, unknown>;
   if (at === null || typeof at !== 'object') fail('label', `panel ${id}: a label's anchor is ${JSON.stringify(at)}`);
   if ('point' in at) {
@@ -347,7 +360,7 @@ function checkPointsLayer(scene: Scene, id: string, layer: PointsLayer): void {
     checkColor(scene, id, color);
   }
   checkKeyframed(layer.opacity, `panel ${id}: a points layer's opacity`, isOpacity);
-  checkLayerClock(id, layer.clock);
+  checkLayerClock(scene, id, layer.clock);
 }
 
 function checkMembers(scene: Scene, id: string, layer: TrajectoriesLayer | ArrowLayer | PointsLayer): void {
@@ -371,7 +384,7 @@ function checkArrowLayer(scene: Scene, id: string, layer: ArrowLayer): void {
   if (layer.head?.size !== undefined && !(layer.head.size > 0)) fail('arrow', `panel ${id}: an arrowhead size is ${layer.head.size}, not positive`);
   checkKeyframed(layer.opacity, `panel ${id}: an arrow layer's opacity`, isOpacity);
   if (layer.width !== undefined && !(layer.width > 0)) fail('panel', `panel ${id}: an arrow layer's width is ${layer.width}, not positive`);
-  checkLayerClock(id, layer.clock);
+  checkLayerClock(scene, id, layer.clock);
 }
 
 function checkInsetBoxLayer(scene: Scene, id: string, layer: InsetBoxLayer): void {
@@ -433,7 +446,7 @@ function checkTrajectoryLayer(scene: Scene, id: string, layer: TrajectoriesLayer
     if (layer.fill.color !== undefined && !COLOR.test(layer.fill.color)) fail('panel', `panel ${id}: a fill's color is not #rrggbb`);
     if (layer.fill.opacity !== undefined && !unit(layer.fill.opacity)) fail('panel', `panel ${id}: a fill's opacity is not in [0, 1]`);
   }
-  checkLayerClock(id, layer.clock);
+  checkLayerClock(scene, id, layer.clock);
   for (const key of ['before', 'after'] as const) {
     if (layer[key] !== undefined && layer[key] !== 'clamp' && layer[key] !== 'hidden')
       fail('before-after', `panel ${id}: a trajectories layer's ${key} is ${JSON.stringify(layer[key])}, not clamp or hidden`);

@@ -77,6 +77,7 @@ export const SUPPORTED_FEATURES: ReadonlySet<string> = new Set([
   'parts.date',
   'trajectory_sets.interpolation',
   'channels.uniform',
+  'frames.pair',
 ]);
 
 export const ID_PATTERN = /^[A-Za-z0-9_.-]+$/;

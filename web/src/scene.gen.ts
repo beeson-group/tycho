@@ -2224,6 +2224,29 @@ export interface Frame {
    * One parent unit is this many units of the frame. The scale is 1 by default, and it is never zero. (rule `origin`)
    */
   scale?: Scalar;
+  /**
+   * The frame is the pulsating frame of two bodies, with its x axis from the primary to the secondary, its z axis along r x v, and the distance of the two as its unit. It has no origin, rotation, or scale. (rules `pair-frame` and `pair-frozen`)
+   */
+  pair?: {
+    [k: string]: unknown | undefined;
+  } & {
+    /**
+     * The primary is the body with this id, and it has a trajectory.
+     */
+    primary: Id;
+    /**
+     * The secondary is the body with this id, and it has a trajectory.
+     */
+    secondary: Id;
+    /**
+     * The mass ratio of the pair places the origin at the barycenter, primary + mu r. It is required without at. (rule `pair-frame`)
+     */
+    mu?: number;
+    /**
+     * A value of the first clock channel in the span of the pair, at which the axes and the unit are frozen, with the origin at the primary. (rule `pair-frozen`)
+     */
+    at?: number;
+  };
 }
 /**
  * An attribute scalar has the value factor * attrs[attr] + offset, where attrs[attr] is the attribute of the trajectory set in context. (rule `context-number`)
@@ -3044,7 +3067,7 @@ export interface State {
   layout: Layout;
 }
 /**
- * With a layer clock, a layer computes its fractions along in mode epoch by a channel of its own, through a range or keyframes. (rule `layer-clock`)
+ * With a layer clock, a layer computes its fractions along in mode epoch by a channel of its own, through a range, keyframes, or the angle of a pair frame. (rule `layer-clock`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "layerClock".
@@ -3065,6 +3088,14 @@ export interface LayerClock {
    * The shared value of the channel is given by keyframes over the timeline. (rule `clock-keyframes`)
    */
   keyframes?: Keyframes;
+  /**
+   * The shared value of the channel is the angle of the pair frame with this id, which is not frozen, at the shared value of the clock. (rule `pair-angle`)
+   */
+  frame?: Id;
+  /**
+   * With frame, the angle is counted from this value of the first clock channel, in the span of the pair, and from the start of the span by default. (rule `pair-angle`)
+   */
+  since?: number;
 }
 /**
  * A marker is a shape drawn at a point, as matplotlib draws a marker.
@@ -3182,7 +3213,7 @@ export interface CalendarDate {
 export const PART_KEYS = {
   scene: ['format', 'version', 'requires', 'generator', 'title', 'theme', 'frames', 'bodies', 'light', 'trajectory_sets', 'inputs', 'clock', 'panels', 'controls', 'readouts', 'initial', 'steps', 'overlays'],
   theme: ['background', 'foreground', 'grid', 'font', 'gutter'],
-  frame: ['label', 'axes', 'unit', 'parent', 'origin', 'rotation', 'scale'],
+  frame: ['label', 'axes', 'unit', 'parent', 'origin', 'rotation', 'scale', 'pair'],
   body: ['label', 'frame', 'position', 'trajectory', 'before', 'after', 'color', 'image', 'radius', 'texture', 'rings', 'portrait'],
   rings: ['inner', 'outer', 'texture'],
   portrait: ['longitude', 'latitude'],

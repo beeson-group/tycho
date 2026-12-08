@@ -1,0 +1,423 @@
+[
+ {
+  "name": "pair-frame: a pair frame with an origin",
+  "rule": "pair-frame",
+  "scene": {
+   "frames": {
+    "c": {
+     "origin": [
+      0.0,
+      0.0,
+      0.0
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "pair-frame: a mu of 1",
+  "rule": "pair-frame",
+  "scene": {
+   "frames": {
+    "c": {
+     "pair": {
+      "mu": 1.0
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "pair-frame: both mu and at",
+  "rule": "pair-frame",
+  "scene": {
+   "frames": {
+    "cf": {
+     "pair": {
+      "mu": 0.5
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "pair-frame: the primary is the secondary",
+  "rule": "pair-frame",
+  "scene": {
+   "frames": {
+    "c": {
+     "pair": {
+      "primary": "s0"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "pair-frame: a secondary without a trajectory",
+  "rule": "pair-frame",
+  "scene": {
+   "frames": {
+    "k": {
+     "pair": {
+      "secondary": "m0"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "pair-frozen: a frozen frame at a date outside the span",
+  "rule": "pair-frozen",
+  "scene": {
+   "frames": {
+    "cf": {
+     "pair": {
+      "at": 9.0
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "layer-clock: a layer clock that reads a frame without a pair",
+  "rule": "layer-clock",
+  "scene": {
+   "panels": {
+    "ecl": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "m0"
+      },
+      {
+       "kind": "body",
+       "body": "y0"
+      },
+      {
+       "kind": "body",
+       "body": "f0"
+      },
+      {
+       "kind": "body",
+       "body": "m1"
+      },
+      {
+       "kind": "body",
+       "body": "y1"
+      },
+      {
+       "kind": "body",
+       "body": "f1"
+      },
+      {
+       "kind": "body",
+       "body": "m2"
+      },
+      {
+       "kind": "body",
+       "body": "y2"
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_c"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "ecl"
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_c"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "c",
+        "since": 11.3
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_k"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "k"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "layer-clock: a layer clock that reads a frozen pair frame",
+  "rule": "layer-clock",
+  "scene": {
+   "panels": {
+    "ecl": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "m0"
+      },
+      {
+       "kind": "body",
+       "body": "y0"
+      },
+      {
+       "kind": "body",
+       "body": "f0"
+      },
+      {
+       "kind": "body",
+       "body": "m1"
+      },
+      {
+       "kind": "body",
+       "body": "y1"
+      },
+      {
+       "kind": "body",
+       "body": "f1"
+      },
+      {
+       "kind": "body",
+       "body": "m2"
+      },
+      {
+       "kind": "body",
+       "body": "y2"
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_c"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "cf"
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_c"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "c",
+        "since": 11.3
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_k"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "k"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "layer-clock: a layer clock with both a pair frame and a range",
+  "rule": "layer-clock",
+  "scene": {
+   "panels": {
+    "ecl": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "m0"
+      },
+      {
+       "kind": "body",
+       "body": "y0"
+      },
+      {
+       "kind": "body",
+       "body": "f0"
+      },
+      {
+       "kind": "body",
+       "body": "m1"
+      },
+      {
+       "kind": "body",
+       "body": "y1"
+      },
+      {
+       "kind": "body",
+       "body": "f1"
+      },
+      {
+       "kind": "body",
+       "body": "m2"
+      },
+      {
+       "kind": "body",
+       "body": "y2"
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_c"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "c",
+        "range": [
+         0.0,
+         1.0
+        ]
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_c"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "c",
+        "since": 11.3
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_k"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "k"
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "pair-angle: an angle counted from a date outside the span",
+  "rule": "pair-angle",
+  "scene": {
+   "panels": {
+    "ecl": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "m0"
+      },
+      {
+       "kind": "body",
+       "body": "y0"
+      },
+      {
+       "kind": "body",
+       "body": "f0"
+      },
+      {
+       "kind": "body",
+       "body": "m1"
+      },
+      {
+       "kind": "body",
+       "body": "y1"
+      },
+      {
+       "kind": "body",
+       "body": "f1"
+      },
+      {
+       "kind": "body",
+       "body": "m2"
+      },
+      {
+       "kind": "body",
+       "body": "y2"
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_c"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "c",
+        "since": 42.41592653589793
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_c"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "c",
+        "since": 11.3
+       }
+      },
+      {
+       "kind": "trajectories",
+       "sets": {
+        "set": "loop_k"
+       },
+       "members": "all",
+       "read_from": "reference",
+       "head": true,
+       "clock": {
+        "channel": "tau",
+        "frame": "k"
+       }
+      }
+     ]
+    }
+   }
+  }
+ }
+]

@@ -2567,9 +2567,9 @@ export class TychoViewerElement extends Base {
     }
     if (!this.hasPlayback() && !this.kiosk) return false;
     ev.preventDefault();
-    if (action.kind === 'toggle') {
-      if (this.playback?.clock.disabled !== true) this.pressPlay();
-    } else if (action.kind === 'step') this.step(action.by);
+    if (this.playback?.clock.disabled === true) return true;
+    if (action.kind === 'toggle') this.pressPlay();
+    else if (action.kind === 'step') this.step(action.by);
     else this.seekFrame(action.frame);
     return true;
   }
@@ -3384,8 +3384,9 @@ export class TychoViewerElement extends Base {
 
   /**
    * The Play button and the scrubber of the Playback group of the footer, a `<tycho-clock>`, or null without a playback control. A page
-   * disables both while there is nothing to play with `viewer.clock.disabled = true`, which also turns off the keys Space and `k`. A press
-   * of Play or of these keys fires the event `tycho-play` on the viewer, with the state of the clock after the press.
+   * disables both while there is nothing to play with `viewer.clock.disabled = true`, which also turns off the keys of the clock, i.e. Space
+   * and `k`, the left and right arrows, Home, and the digits. A press of Play, of Space, or of `k` fires the event `tycho-play` on the
+   * viewer, with the state of the clock after the press.
    */
   get clock(): TychoClockElement | null {
     return this.playback?.clock ?? null;

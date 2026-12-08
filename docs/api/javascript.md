@@ -147,7 +147,7 @@ The Playback group of the footer starts with the clock, the element `<tycho-cloc
 The clock is played and paused with this one button, and with the keys Space and `k`.
 The viewer returns the clock as `clock`, or null without a `playback` control.
 Each press of Play, Space, or `k` fires the event `tycho-play` with the state of the clock after the press.
-A page disables the clock while there is nothing to play, and Space and `k` are then ignored too.
+A page disables the clock while there is nothing to play, and the keys of the clock, i.e. Space, `k`, the left and right arrows, Home, and the digits, are then ignored too.
 
 ```js
 const showTransfer = (transfer) => {

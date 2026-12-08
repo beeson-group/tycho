@@ -321,6 +321,17 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(await call(`return [v.playing, plays.length, v.clock.shadowRoot.querySelector('button').disabled];`)).toEqual([false, 4, true]);
   }, 30000);
 
+  it('steps and seeks with the keys of the clock, and with none of them while the clock of the viewer is disabled', async () => {
+    await open('plain');
+    const press = `const key = (k, code = k) => v.dispatchEvent(new KeyboardEvent('keydown', { key: k, code, bubbles: true, composed: true }));
+      const seen = []; v.seekFrame(0);
+      for (const [k, code] of [['ArrowRight'], ['5', 'Digit5'], ['ArrowLeft'], ['Home']]) { key(k, code); await frames(1); seen.push(v.clock.value); }
+      return seen;`;
+    const count = await call<number>(`return v.clock.max + 1;`);
+    expect(await call(press)).toEqual([1, Math.round(count / 2), Math.round(count / 2) - 1, 0]);
+    expect(await call(`v.clock.disabled = true; ${press}`)).toEqual([0, 0, 0, 0]);
+  }, 30000);
+
   it('shows the time of a frame after a scrub back to the frame in which the clock was paused between two frames', async () => {
     await open('plain');
     const [t0, t1, held, back, frame] = await call<number[]>(`const scrub = v.clock.shadowRoot.querySelector('input');

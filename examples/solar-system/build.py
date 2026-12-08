@@ -30,7 +30,6 @@ SECONDS_PER_TURN_WITHOUT_MOONS = 12.0
 DAYS_PER_CENTURY = 36525.0
 J2000 = datetime(2000, 1, 1, 12)
 SUN_TOLERANCE_AU = 1e-4
-ANGLE_STEP = 2.0**-14
 ORBIT_POINTS = 721
 REVOLUTION_POINTS = 181
 TRAIL_REVOLUTIONS = 0.3
@@ -161,6 +160,11 @@ SUN_POLE_DEG = (286.13, 63.87)
 SUN_MERIDIAN_DEG = (84.176, 14.1844000)
 OBLIQUITY = inspect.signature(ty.Scene.body_fixed_frame).parameters["obliquity"].default
 L_POINTS = ("L1", "L2", "L3", "L4", "L5")
+WINDOW = np.arange(-3, 5)
+
+
+class OlderInput(SystemExit):
+    pass
 
 
 def read_input(path: Path) -> ty.Container:
@@ -171,7 +175,10 @@ def read_input(path: Path) -> ty.Container:
     data = path.read_bytes()
     if INPUT_SHA256 is not None and (digest := hashlib.sha256(data).hexdigest()) != INPUT_SHA256:
         raise SystemExit(f"{path} has SHA-256 {digest}, not the {INPUT_SHA256} of the released input")
-    return ty.Container(data)
+    source = ty.Container(data)
+    if "kernels" not in source.meta:
+        raise OlderInput(f"{path} was written by a fetch.py without SPICE kernels. Download it again, or write it with fetch.py")
+    return source
 
 
 def collinear_points(mu: float) -> tuple[float, float, float]:
@@ -204,51 +211,47 @@ def rotation_matrix(axis: str, angle: np.ndarray) -> np.ndarray:
     return np.moveaxis(np.array(rows, dtype=np.float64), (0, 1), (-2, -1))
 
 
-def running_mean(values: np.ndarray, window: int) -> np.ndarray:
-    if window <= 1:
-        return values.copy()
-    padded = np.concatenate([np.repeat(values[:1], window // 2, axis=0), values, np.repeat(values[-1:], window - 1 - window // 2, axis=0)])
-    sums = np.cumsum(np.concatenate([np.zeros_like(values[:1]), padded]), axis=0)
-    return (sums[window:] - sums[:-window]) / window
+def lagrange_weights(s: np.ndarray) -> np.ndarray:
+    w = np.ones((*np.shape(s), len(WINDOW)))
+    for j, node in enumerate(WINDOW):
+        for other in WINDOW:
+            if other != node:
+                w[..., j] *= (s - other) / (node - other)
+    return w
 
 
-def mean_frame(t: np.ndarray, positions: np.ndarray, per_revolution: int) -> dict[str, np.ndarray]:
-    momentum = np.cross(positions[:-1], positions[1:])
-    momentum = np.vstack([momentum, momentum[-1:]])
-    normal = running_mean(momentum / np.linalg.norm(momentum, axis=1)[:, None], 2 * per_revolution)
-    normal = running_mean(normal / np.linalg.norm(normal, axis=1)[:, None], 2 * per_revolution)
-    normal /= np.linalg.norm(normal, axis=1)[:, None]
-    node = np.unwrap(-np.pi / 2 - np.arctan2(normal[:, 1], normal[:, 0]))
-    tilt = -np.arccos(np.clip(normal[:, 2], -1.0, 1.0))
-    plane = np.einsum("nij,njk,nk->ni", rotation_matrix("x", tilt), rotation_matrix("z", node), positions)
-    angle = np.unwrap(np.arctan2(plane[:, 1], plane[:, 0]))
-    rate, start = np.polyfit(t - t[0], angle, 1)
-    phase = np.pi - (start + rate * (t - t[0]))
-    stored = np.einsum("nij,nj->ni", rotation_matrix("z", phase), plane)
-    radius = float(np.median(np.linalg.norm(stored, axis=1)))
-    return {
-        "node": quantized(node, ANGLE_STEP),
-        "tilt": quantized(tilt, ANGLE_STEP),
-        "phase": phase,
-        "positions": quantized(stored, 2.0 ** np.floor(np.log2(radius * ANGLE_STEP))),
-    }
-
-
-def quantized(values: np.ndarray, step: float) -> np.ndarray:
-    return np.round(values / step) * step
-
-
-def from_mean_frame(frame: dict[str, np.ndarray], t: np.ndarray, at: np.ndarray) -> np.ndarray:
-    k = np.clip(np.searchsorted(t, at, side="right") - 1, 0, len(t) - 2)
-    w = ((at - t[k]) / (t[k + 1] - t[k]))[:, None]
-    positions = (1 - w) * frame["positions"][k] + w * frame["positions"][k + 1]
-    angles = {name: (1 - w[:, 0]) * frame[name][k] + w[:, 0] * frame[name][k + 1] for name in ("node", "tilt", "phase")}
-    back = (
-        np.swapaxes(rotation_matrix("z", angles["node"]), 1, 2)
-        @ np.swapaxes(rotation_matrix("x", angles["tilt"]), 1, 2)
-        @ np.swapaxes(rotation_matrix("z", angles["phase"]), 1, 2)
+def out_of_frame(frame: dict[str, float] | None, t: np.ndarray, y: np.ndarray) -> np.ndarray:
+    if frame is None:
+        return y
+    turn = (
+        rotation_matrix("z", -(frame["phase"] + frame["phase_rate"] * t))
+        @ rotation_matrix("x", np.full(np.shape(t), -frame["tilt"]))
+        @ rotation_matrix("z", -(frame["node"] + frame["node_rate"] * t))
+        @ rotation_matrix("x", np.array(-frame["pole_tilt"]))
+        @ rotation_matrix("z", np.array(-frame["pole_node"]))
     )
-    return np.einsum("nij,nj->ni", back, positions)
+    return np.einsum("...ji,...j->...i", turn, y)
+
+
+def positions_at(source: ty.Container, name: str, at: np.ndarray) -> np.ndarray:
+    meta = source.meta["bodies"][name]
+    at = np.asarray(at, dtype=np.float64)
+    y = source.array(f"{name}/positions").astype(np.float64)
+    if "step" not in meta:
+        t = source.array(f"{name}/time")
+        return np.column_stack([np.interp(at, t, y[:, k]) for k in range(3)])
+    x = (at - meta["start"]) / meta["step"]
+    k = np.clip(np.floor(x).astype(np.int64), 3, len(y) - 5)
+    read = np.einsum("nj,njc->nc", lagrange_weights(x - k), y[k[:, None] + WINDOW[None, :]])
+    return out_of_frame(meta.get("frame"), at, read)
+
+
+def sidereal_period(frame: dict[str, float]) -> float:
+    return float(2 * np.pi / abs(frame["phase_rate"] + frame["node_rate"]))
+
+
+def stored_dtype(y: np.ndarray) -> str:
+    return "float32" if np.array_equal(y.astype(np.float32), y) else "float64"
 
 
 def osculating_orbit(position: np.ndarray, velocity: np.ndarray, gm: float, points: int = ORBIT_POINTS) -> np.ndarray:
@@ -269,9 +272,9 @@ def period_days(positions_au: np.ndarray, velocity: np.ndarray) -> float:
     return float(2 * np.pi * np.sqrt(a**3 / GM_SUN_AU3_PER_DAY2))
 
 
-def state_at_j2000(t: np.ndarray, positions_au: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    k = int(np.clip(np.searchsorted(t, 0.0), 1, len(t) - 2))
-    return positions_au[k], (positions_au[k + 1] - positions_au[k - 1]) / (t[k + 1] - t[k - 1])
+def state_at_j2000(source: ty.Container, name: str) -> tuple[np.ndarray, np.ndarray]:
+    before, at, after = positions_at(source, name, np.array([-0.5, 0.0, 0.5]))
+    return at, after - before
 
 
 def pole(pole_deg: tuple[float, float]) -> np.ndarray:
@@ -290,9 +293,7 @@ def view_rotation(normal: np.ndarray) -> np.ndarray:
 
 
 def sun_in_view(source: ty.Container, planet: Planet, normal: np.ndarray, day: np.ndarray) -> np.ndarray:
-    t = source.array(f"{planet.name}/time")
-    positions = source.array(f"{planet.name}/positions")
-    sun = -np.column_stack([np.interp(day, t, positions[:, k]) for k in range(3)])
+    sun = -positions_at(source, planet.name, day)
     return sun @ view_rotation(normal).T / np.linalg.norm(sun, axis=1, keepdims=True)
 
 
@@ -388,27 +389,41 @@ def trail_fraction(revolutions: float, period: float, span: float) -> float:
 
 def declare_sun_bodies(scene: ty.Scene, source: ty.Container) -> tuple[dict[str, float], np.ndarray]:
     ecliptic = scene.frame("ecliptic", label="inertial, Sun", unit="AU")
+    in_km = scene.frame("ecliptic-km", parent=ecliptic, scale=AU_KM, unit="km")
     scene.array(STARS, ty.bright_stars("ecliptic"))
     spin = spin_frame(scene, "sun-fixed", ecliptic, SUN_POLE_DEG, SUN_MERIDIAN_DEG)
     scene.body(
         "sun", trajectory=spin, frame="sun-fixed", label="Sun", color=SUN_COLOR, radius=SUN_RADIUS_KM / AU_KM, texture="sun", image="sun"
     )
-    bodies = scene.trajectory_set("bodies", frame=ecliptic, label="planets, Ceres, and Halley")
-    craft = scene.trajectory_set("spacecraft", frame=ecliptic, label="spacecraft")
+    bodies = scene.trajectory_set("bodies", frame=ecliptic, label="Ceres and Halley", channel_dtypes={"t": "float64"})
+    craft = scene.trajectory_set("spacecraft", frame=ecliptic, label="spacecraft", channel_dtypes={"t": "float64"})
     orbits = scene.trajectory_set("orbits", frame=ecliptic, label="orbits")
     periods: dict[str, float] = {}
     planet_orbits = []
-    for name, label, radius, color in [(p.name, p.label, p.radius_km, p.color) for p in PLANETS] + list(SMALL_BODIES):
-        t = source.array(f"{name}/time")
-        positions = source.array(f"{name}/positions") / AU_KM
-        member = bodies.add(positions, channels={"t": t})
-        position, velocity = state_at_j2000(t, positions)
+    for planet in PLANETS:
+        meta = source.meta["bodies"][planet.name]
+        y = source.array(f"{planet.name}/positions")
+        path = scene.trajectory_set(
+            planet.name,
+            frame=in_km,
+            label=planet.label,
+            dtype=stored_dtype(y),
+            interpolation="lagrange-8",
+            uniform_channels={"t": (meta["start"], meta["step"])},
+        )
+        path.add(y)
+        sphere = {"radius": planet.radius_km, "texture": planet.name, "image": planet.name}
+        scene.body(planet.name, trajectory=(path, 0), label=planet.label, color=planet.color, **sphere)
+    for name, label, radius, color in SMALL_BODIES:
+        sphere = {} if radius is None else {"radius": radius / AU_KM, "texture": name, "image": name}
+        member = bodies.add(source.array(f"{name}/positions") / AU_KM, channels={"t": source.array(f"{name}/time")})
+        scene.body(name, trajectory=(bodies, member), label=label, color=color, **sphere)
+    for name in [*(p.name for p in PLANETS), *(name for name, _, _, _ in SMALL_BODIES)]:
+        position, velocity = (x / AU_KM for x in state_at_j2000(source, name))
         orbit = osculating_orbit(position, velocity, GM_SUN_AU3_PER_DAY2)
         orbits.add(orbit)
         if name in {p.name for p in PLANETS}:
             planet_orbits.append(orbit)
-        sphere = {} if radius is None else {"radius": radius / AU_KM, "texture": name, "image": name}
-        scene.body(name, trajectory=(bodies, member), label=label, color=color, **sphere)
         periods[name] = period_days(position, velocity)
     bodies.thin(tolerance=SUN_TOLERANCE_AU / extent(bodies.positions))
     for name, label, color in SPACECRAFT:
@@ -454,13 +469,16 @@ def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.nda
             )
         ],
     }
-    reference = ty.reference({"set": "bodies"}, {"index": [p.name for p in PLANETS].index("earth")})
+    reference = ty.reference({"set": "earth"}, {"index": 0})
     return scene.panel("full", frame="ecliptic", label="Solar system", reference=reference, layers=layers, camera=camera)
 
 
-def moon_frames(scene: ty.Scene, moon: str, parent: Any, mu: float) -> str:
-    node = scene.frame(f"{moon}-node", parent=parent, rotation=ty.rotation("z", ty.channel("node")))
-    plane = scene.frame(f"{moon}-plane", parent=node, rotation=ty.rotation("x", ty.channel("tilt")))
+def moon_frames(scene: ty.Scene, moon: str, parent: Any, mu: float, frame: dict[str, float]) -> str:
+    pole_node = scene.frame(f"{moon}-pole-node", parent=parent, rotation=ty.rotation("z", -frame["pole_node"]))
+    pole = scene.frame(f"{moon}-pole", parent=pole_node, rotation=ty.rotation("x", -frame["pole_tilt"]))
+    turning = ty.channel("node") if frame["node_rate"] != 0 else -frame["node"]
+    node = scene.frame(f"{moon}-node", parent=pole, rotation=ty.rotation("z", turning))
+    plane = scene.frame(f"{moon}-plane", parent=node, rotation=ty.rotation("x", -frame["tilt"]))
     mean = scene.frame(f"{moon}-mean", parent=plane, rotation=ty.rotation("z", ty.channel("phase")))
     r1, r2, r3 = collinear_points(mu)
     edges = ((1 / r1, None), (1 / r2, None), (1 / r3, None), (None, -np.pi / 3), (None, np.pi / 3))
@@ -470,13 +488,20 @@ def moon_frames(scene: ty.Scene, moon: str, parent: Any, mu: float) -> str:
 
 
 def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet, parent: Any) -> dict[str, Any]:
-    t = source.array(f"{moon.name}/time")
     meta = source.meta["bodies"][moon.name]
-    frame = mean_frame(t, source.array(f"{moon.name}/positions"), int(meta["samples_per_revolution"]))
+    frame = meta["frame"]
+    y = source.array(f"{moon.name}/positions")
     mu = moon.gm / (planet.gm + moon.gm)
-    mean = moon_frames(scene, moon.name, parent, mu)
-    orbit = scene.trajectory_set(moon.name, frame=mean, label=moon.label, channel_dtypes={"phase": "float64"})
-    orbit.add(frame["positions"], channels={"t": t, "node": frame["node"], "tilt": frame["tilt"], "phase": frame["phase"]})
+    mean = moon_frames(scene, moon.name, parent, mu, frame)
+    start, step = meta["start"], meta["step"]
+    uniform = {
+        "t": (start, step),
+        "phase": (-(frame["phase"] + frame["phase_rate"] * start), -frame["phase_rate"] * step),
+    } | ({"node": (-(frame["node"] + frame["node_rate"] * start), -frame["node_rate"] * step)} if frame["node_rate"] != 0 else {})
+    orbit = scene.trajectory_set(
+        moon.name, frame=mean, label=moon.label, dtype=stored_dtype(y), interpolation="lagrange-8", uniform_channels=uniform
+    )
+    orbit.add(y)
     scene.body(moon.name, trajectory=(orbit, 0), color=moon.color)
     center = scene.frame(f"{moon.name}-center", parent=parent, origin={"body": moon.name})
     spin = spin_frame(scene, f"{moon.name}-fixed", center, *held_rotation(moon))
@@ -491,11 +516,11 @@ def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Plan
         image=moon.name,
     )
     r1, r2, r3 = collinear_points(mu)
-    period = 2 * np.pi / abs(float(meta["mean_motion"]))
-    orbit = from_mean_frame(frame, t, np.linspace(START_DAY, START_DAY + period, REVOLUTION_POINTS))
+    period = sidereal_period(frame)
+    orbit = positions_at(source, moon.name, np.linspace(START_DAY, START_DAY + period, REVOLUTION_POINTS))
     return {
         "period": period,
-        "distance": float(np.median(np.linalg.norm(frame["positions"], axis=1))),
+        "distance": float(np.median(np.linalg.norm(y, axis=1))),
         "gap": r2 - r1,
         "reach": np.vstack([orbit * r for r in (1.0, r1, r2, r3)]),
     }
@@ -503,8 +528,7 @@ def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Plan
 
 def path_about_the_sun(planet: Planet, periods: dict[str, float]) -> dict[str, Any]:
     trail = trail_fraction(TRAIL_REVOLUTIONS, periods[planet.name], STOP_DAY - START_DAY)
-    index = PLANETS.index(planet)
-    return ty.trajectories("bodies", index, trail=trail, read_from="reference", color=planet.color, width=1.0, opacity=0.6, fit=False)
+    return ty.trajectories(planet.name, 0, trail=trail, read_from="reference", color=planet.color, width=1.0, opacity=0.6, fit=False)
 
 
 def far_planets(near: str, periods: dict[str, float], shown: dict[str, Any]) -> list[dict[str, Any]]:
@@ -544,7 +568,7 @@ def planet_panel(
         ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),
     ]
     moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
-    r, v = state_at_j2000(source.array(f"{planet.name}/time"), source.array(f"{planet.name}/positions"))
+    r, v = state_at_j2000(source, planet.name)
     normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
     plane = pole(held_rotation(planet)[0]) if planet.rings or not moons else np.array(source.meta["bodies"][moons[-1][0].name]["normal"])
     azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0], view_rotation(normal) @ plane)
@@ -594,14 +618,14 @@ def planet_panel(
         "kind": "3d",
         "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
     }
-    reference = ty.reference({"set": "bodies"}, {"index": PLANETS.index(planet)})
+    reference = ty.reference({"set": planet.name}, {"index": 0})
     speed = view_speed(planet, moons[0][1]["period"] if moons else None)
     scene.panel(planet.name, frame=view, label=planet.label, reference=reference, layers=layers, camera=camera, speed=speed)
     return planet.name, [moon_panel(scene, source, moon, planet, periods, shown) for moon, _ in moons]
 
 
 def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet, periods: dict[str, float], shown: dict[str, Any]) -> str:
-    r, v = state_at_j2000(source.array(f"{moon.name}/time"), source.array(f"{moon.name}/positions"))
+    r, v = state_at_j2000(source, moon.name)
     normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
     azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0], np.array([0.0, 0.0, 1.0]))
     view = plane_frame(scene, f"{moon.name}-view", f"{moon.name}-center", normal, f"inertial, {moon.label}")
@@ -629,7 +653,7 @@ def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet
         "kind": "3d",
         "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
     }
-    reference = ty.reference({"set": "bodies"}, {"index": PLANETS.index(planet)})
+    reference = ty.reference({"set": planet.name}, {"index": 0})
     speed = view_speed(moon, None)
     return scene.panel(moon.name, frame=view, label=moon.label, reference=reference, layers=layers, camera=camera, speed=speed)
 
@@ -662,8 +686,7 @@ def steps(scene: ty.Scene, source: ty.Container) -> None:
     labels = {name: label for name, label, _ in SPACECRAFT} | {p.name: p.label for p in PLANETS}
     for name, label, _ in SPACECRAFT:
         meta = source.meta["bodies"][name]
-        stored = max(float(meta["first"]), float(np.float32(meta["first"])))
-        found.append((stored, f"{name}-launch", f"{label} launched, {date(float(meta['first']))}"))
+        found.append((float(meta["first"]), f"{name}-launch", f"{label} launched, {date(float(meta['first']))}"))
         for flyby in meta["flybys"]:
             day = float(flyby["time"])
             found.append((day, f"{name}-{flyby['planet']}", f"{label} at {labels[flyby['planet']]}, {date(day)}"))

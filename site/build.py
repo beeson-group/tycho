@@ -522,7 +522,7 @@ def sample_solar_system() -> ty.Scene:
     scene = ty.Scene(
         title="A sample of the solar system", theme={"background": "#000000", "foreground": "#d0d0d0", "grid": "#404040"}, light="sun"
     )
-    ecliptic = scene.frame("ecliptic", label="ecliptic J2000", unit="AU")
+    ecliptic = scene.frame("ecliptic", label="inertial, Sun", unit="AU")
     scene.body("sun", frame=ecliptic, position=(0.0, 0.0, 0.0), label="Sun", color="#ffcc33", radius=0.05, texture="sun", image="sun")
     bodies = scene.trajectory_set("bodies", frame=ecliptic, label="planets")
     planets = (("uranus", "Uranus", "#9fd3d6", 1.0, 360.0), ("neptune", "Neptune", "#4f6fd8", 1.5, 720.0))
@@ -535,7 +535,7 @@ def sample_solar_system() -> ty.Scene:
     around += [ty.body(name, size=10.0, true_size=True, visible=shown[name]) for name in ("uranus", "neptune")]
     reference = ty.reference({"set": "bodies"}, {"index": 0})
     scene.panel("full", frame=ecliptic, label="Solar system", reference=reference, layers=around, camera=camera(4.0))
-    centered = scene.frame("uranus-centered", label="Uranus, ecliptic", parent=ecliptic, origin={"body": "uranus"})
+    centered = scene.frame("uranus-centered", label="inertial, Uranus", parent=ecliptic, origin={"body": "uranus"})
     orbit = scene.trajectory_set("oberon", frame=centered, label="Oberon")
     orbit.add(circle(0.2, 30.0), channels={"t": days})
     scene.body("oberon", trajectory=(orbit, 0), label="Oberon", color="#a09890", radius=0.01, texture="oberon", image="oberon")
@@ -543,13 +543,13 @@ def sample_solar_system() -> ty.Scene:
     scene.panel("uranus", frame=centered, label="Uranus", reference=reference, layers=around + moon, camera=camera(0.6))
     scene.panel(
         "oberon",
-        frame=scene.frame("oberon-centered", parent=centered, origin={"body": "oberon"}),
+        frame=scene.frame("oberon-centered", label="inertial, Oberon", parent=centered, origin={"body": "oberon"}),
         label="Oberon",
         reference=reference,
         layers=around + moon,
         camera=camera(0.1),
     )
-    centered = scene.frame("neptune-centered", label="Neptune, ecliptic", parent=ecliptic, origin={"body": "neptune"})
+    centered = scene.frame("neptune-centered", label="inertial, Neptune", parent=ecliptic, origin={"body": "neptune"})
     scene.panel("neptune", frame=centered, label="Neptune", reference=reference, layers=around, camera=camera(0.3))
     scene.show("view", panel="full")
     inner = [{"panel": "oberon", "body": "oberon", "toggle": shown["oberon"]}]
@@ -559,6 +559,14 @@ def sample_solar_system() -> ty.Scene:
             {"panel": "uranus", "body": "uranus", "toggle": shown["uranus"], "views": inner},
             {"panel": "neptune", "body": "neptune", "toggle": shown["neptune"]},
         ]
+    )
+    entries = [("Sun", "#ffcc33", "sun"), *((label, color, name) for name, label, color, _, _ in planets)]
+    scene.legend(
+        [ty.entry(label, marker=ty.marker("disc", color=color), toggle=shown[name]) for label, color, name in entries],
+        (0.99, 0.99),
+        columns=1,
+        align="end",
+        baseline="bottom",
     )
     scene.playback()
     scene.readout("panel", "Date [TDB] ", ty.clock_value(date={"epoch": "2000-01-01T12:00", "to": "minute"}))

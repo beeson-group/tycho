@@ -82,6 +82,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The Solar system page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend at the bottom right with a hide/show button for the Sun and for each planet, which sets the toggle of the body without moving the camera (#343). The frame handle of each panel names the frame and its origin, e.g. "inertial, Sun" and "inertial, Jupiter".
 - The Single object page shows Reset views, the zoom tool, and Play in the tool strip of its viewer, and a legend with a hide/show button per object drawn (#343). The main object is drawn in the foreground color and a second orbit in dashed grey, and the frame handle reads "rotating, barycenter".
 - Play and Pause, Reset views, the pencil, and Select of the viewer are tools of the strip, and the footer and the panel headers no longer show them (#343). Undo, Redo, and Clear are disabled in place while there is nothing to undo, redo, or clear.
 - The Add panel button of the viewer is an icon at the right end of the header of the top right panel, and the top bar no longer has a row for it (#343).
@@ -122,6 +123,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The tool strip is as tall as its tools, and it no longer covers the legend at the bottom left of its panel (#343).
 - Two labels of a panel never overlap, since the width of each label is measured in the font of the page. It was estimated from the count of its letters, and the labels "Moon" and "L2" overlapped on phones (#343).
 - The readout of a panel keeps its width when the clock is stepped, since the width of a channel in a readout is read from the values of the channel (#255).
 - An address with a malformed percent escape, e.g. `#%E0%A4%A`, is said as not found on the object page of the site. It threw an uncaught `URIError`, and nothing was said.

@@ -819,6 +819,52 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }, 60_000);
   }
 
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`shows Reset views, the zoom tool, and Play on the solar system page on ${name}, a legend entry per toggle of a body, and keeps the camera and the other parts in place when they are used`, async () => {
+      await emulate(width, height, phone);
+      await open('public/solar-system/');
+      await solarSystemReady();
+      const parts = `
+        const root = solar.shadowRoot;
+        const strip = solar.toolStrip;
+        const legend = root.querySelector('tycho-legend');
+        const rows = [...legend.shadowRoot.querySelectorAll('button')];
+        const all = [...strip.shadowRoot.querySelectorAll('button:not([hidden])'), ...rows, ...root.querySelectorAll('.readout, .pheader, .pheader .tools > *, header, footer')];
+        const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); };
+        const stripBox = strip.getBoundingClientRect();
+        const legendBox = legend.getBoundingClientRect();
+        return {
+          tools: [...strip.shadowRoot.querySelectorAll('button:not([hidden])')].map((b) => b.dataset.tool),
+          labels: rows.slice(1).map((b) => b.textContent),
+          frame: root.querySelector('.pheader .handle').textContent,
+          apart: stripBox.bottom <= legendBox.top || stripBox.right <= legendBox.left,
+          places: all.map(box),
+          camera: JSON.stringify(solar.state.panels),
+        };`;
+      type Parts = { tools: string[]; labels: string[]; frame: string; apart: boolean; places: string[]; camera: string };
+      await run('solar.pause();');
+      const before = await run<Parts>(parts);
+      expect(before.tools).toEqual(['reset', 'zoom', 'play']);
+      expect(before.labels).toEqual(['Sun', 'Uranus', 'Neptune']);
+      expect(before.frame).toContain('inertial, Sun');
+      expect(before.apart, 'the tool strip and the legend do not overlap').toBe(true);
+      const press = (expression: string) => run(`${expression}.click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));`);
+      const row = `solar.shadowRoot.querySelector('tycho-legend').shadowRoot.querySelectorAll('button')[1]`;
+      await press(row);
+      expect(await run<boolean>(`return solar.state.inputs['show-sun'];`)).toBe(false);
+      const hidden = await run<Parts>(parts);
+      expect(hidden.places).toEqual(before.places);
+      expect(hidden.camera, 'hiding an entry does not move the camera').toBe(before.camera);
+      await press(row);
+      expect(await run<boolean>(`return solar.state.inputs['show-sun'];`)).toBe(true);
+      for (const tool of ['zoom', 'zoom', 'play', 'play', 'reset']) {
+        await press(`solar.toolStrip.shadowRoot.querySelector('[data-tool="${tool}"]')`);
+        expect((await run<Parts>(parts)).places, tool).toEqual(before.places);
+      }
+      expect(await run<string[]>('return window.__errors;')).toEqual([]);
+    }, 60_000);
+  }
+
   it('asks again for the first files of the solar system when one is answered with 404, says in the viewer that they did not load, and then shows the scene', async () => {
     await emulate(1440, 900, false);
     refused.set('home.tyd', 1);

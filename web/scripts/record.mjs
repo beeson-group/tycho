@@ -117,8 +117,9 @@ async function openPage(chrome, server) {
   return tab;
 }
 
-async function quiet(server, ms = 250) {
-  for (let seen = -1; seen !== server.served.length;) {
+async function quiet(server, ms = 250, tries = 240) {
+  for (let seen = -1, left = tries; seen !== server.served.length; left -= 1) {
+    if (left === 0) throw new Error(`the page kept fetching files for ${(tries * ms) / 1000} s`);
     seen = server.served.length;
     await sleep(ms);
   }

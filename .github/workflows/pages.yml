@@ -48,7 +48,7 @@ jobs:
           cp site/catalog/periodic-orbit-catalog-input.tyd "$RUNNER_TEMP/base/site/catalog/"
           npm --prefix "$RUNNER_TEMP/base/web" ci
           npm --prefix "$RUNNER_TEMP/base/web" run build
-          cd "$RUNNER_TEMP/base" && uv run python site/build.py --out "$RUNNER_TEMP/base-site"
+          cd "$RUNNER_TEMP/base" && uv run python site/build.py --fetch --out "$RUNNER_TEMP/base-site"
       - name: The Solar system page matches its record of bytes and draw calls, and its frame time is not slower than on the base
         env:
           BASE_SITE: ${{ github.event_name == 'pull_request' && format('{0}/base-site', runner.temp) || '' }}

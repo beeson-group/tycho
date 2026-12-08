@@ -43,7 +43,53 @@ const KINDS = {
   "periodic-orbit": "periodic orbit",
   family: "family",
   system: "system",
+  trajectory: "trajectory",
+  transfer: "transfer",
 };
+const MODEL = "cr3bp/1";
+const DRAWN_KINDS = ["system", "periodic-orbit", "family"];
+const CANDIDATE =
+  "A periodic orbit whose closure, i.e. the norm of its state after one period minus its initial state, exceeds 1e−10 times the Frobenius norm of its monodromy matrix, or a hundredth of its extent, i.e. of the largest distance of its positions from the initial one. An orbit that cannot be propagated over its period is a candidate as well. Whether an orbit is a candidate is computed on this page, and never read from the file.";
+const FORMATS = {
+  massRatio: { digits: 7 },
+  period: { decimals: 6, integers: 3 },
+  jacobi: { decimals: 6, integers: 2, signed: true },
+  stability: { digits: 4 },
+};
+const RANGE = " – ";
+const rangeChars = (format) => 2 * tycho.fixedChars(format) + RANGE.length;
+const FACTS = [
+  { key: "identifier", label: "Identifier", chars: 33 },
+  { key: "kind", label: "Kind", chars: 14 },
+  { key: "model", label: "Model", chars: 8 },
+  { key: "candidate", label: "Candidate", chars: 3, info: CANDIDATE },
+  { key: "system", label: "System", chars: 16 },
+  {
+    key: "mass-ratio",
+    label: "Mass ratio, μ",
+    chars: tycho.fixedChars(FORMATS.massRatio),
+  },
+  { key: "members", label: "Members", chars: 5 },
+  {
+    key: "period",
+    label: "Period, T",
+    unit: "TU",
+    chars: rangeChars(FORMATS.period),
+  },
+  {
+    key: "jacobi",
+    label: "Jacobi constant, C",
+    chars: rangeChars(FORMATS.jacobi),
+  },
+  {
+    key: "stability",
+    label: "Stability index",
+    chars: rangeChars(FORMATS.stability),
+  },
+  { key: "source", label: "Source", chars: 16 },
+  { key: "release", label: "Release", chars: 7 },
+  { key: "path", label: "Path", chars: 24 },
+];
 const NEARBY = 0.5;
 
 const $ = (id) => document.getElementById(id);
@@ -53,24 +99,10 @@ const ui = {
   drop: $("drop"),
   file: $("file"),
   pick: $("pick"),
-  identifier: $("identifier"),
-  copyIdentifier: $("copy-identifier"),
-  kind: $("kind"),
-  candidate: $("candidate"),
-  system: $("system"),
-  massRatio: $("mass-ratio"),
-  members: $("members"),
-  period: $("period"),
-  jacobi: $("jacobi"),
-  stability: $("stability"),
-  source: $("source"),
-  release: $("release"),
-  path: $("path"),
-  download: $("download"),
+  menu: $("menu"),
+  facts: $("facts"),
   copyLink: $("copy-link"),
   figure: $("figure"),
-  copyFigure: $("copy-figure"),
-  contribute: $("contribute"),
   open: $("open"),
   address: $("address"),
   status: $("status"),
@@ -78,13 +110,18 @@ const ui = {
 
 const page = { shown: [], selected: 0, loads: 0, drawn: false };
 
-const number = (x) => tycho.formatNumber(x);
-const range = (lo, hi) =>
-  lo === hi ? number(lo) : `${number(lo)} – ${number(hi)}`;
+const fixed = (x, format) => tycho.formatFixed(x, format);
+const range = (values, format) =>
+  `${fixed(Math.min(...values), format)}${RANGE}${fixed(Math.max(...values), format)}`;
 const isReference = (v) =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 const massRatioOf = (object) => object.recipe.mass_ratio;
+const capitalized = (text) => text[0].toUpperCase() + text.slice(1);
 const say = (text) => (ui.status.textContent = text);
+const drawable = (object) =>
+  object.recipe?.model === MODEL && DRAWN_KINDS.includes(object.kind);
+const refusal = (shown) =>
+  `The ${KINDS[shown.object.kind] ?? shown.object.kind} ${shown.identifier} of the model ${shown.object.recipe?.model} is not drawn, since this page draws only systems, periodic orbits, and families of the model ${MODEL}.`;
 
 function save(blob, name) {
   const a = document.createElement("a");
@@ -401,48 +438,60 @@ function sourceText(source) {
 function facts(shown) {
   const { object } = shown;
   const parameters = object.parameters ?? {};
-  ui.identifier.textContent = shown.identifier;
-  ui.kind.textContent = KINDS[object.kind] ?? object.kind;
-  ui.system.textContent = systemName(object.system);
-  ui.massRatio.textContent = number(massRatioOf(object));
-  ui.release.textContent = shown.release ?? "–";
-  ui.path.textContent = shown.path ?? "–";
-  ui.source.textContent = sourceText(object.source);
-  ui.candidate.hidden = shown.candidate !== true;
-  ui.members.textContent = "–";
-  ui.period.textContent = "–";
-  ui.jacobi.textContent = "–";
-  ui.stability.textContent = "–";
+  const set = (key, value, warn = false) => ui.facts.set(key, value, warn);
+  for (const { key } of FACTS) set(key, "–");
+  set("identifier", shown.identifier);
+  set("kind", KINDS[object.kind] ?? object.kind);
+  set("model", object.recipe?.model ?? "–");
+  set("system", systemName(object.system));
+  if (typeof massRatioOf(object) === "number")
+    set("mass-ratio", fixed(massRatioOf(object), FORMATS.massRatio));
+  set("release", shown.release ?? "–");
+  set("path", shown.path ?? "–");
+  set("source", sourceText(object.source));
+  if (shown.refused) return;
   if (object.kind === "periodic-orbit") {
     const { state, period } = object.recipe;
-    ui.period.textContent = number(period);
-    ui.jacobi.textContent = number(
-      typeof parameters.jacobi === "number"
-        ? parameters.jacobi
-        : tycho.jacobi(state, massRatioOf(object)),
+    set(
+      "candidate",
+      shown.candidate === undefined ? "…" : shown.candidate ? "yes" : "no",
+      shown.candidate === true,
     );
-    ui.stability.textContent =
+    set("period", fixed(period, FORMATS.period));
+    set(
+      "jacobi",
+      fixed(
+        typeof parameters.jacobi === "number"
+          ? parameters.jacobi
+          : tycho.jacobi(state, massRatioOf(object)),
+        FORMATS.jacobi,
+      ),
+    );
+    set(
+      "stability",
       typeof parameters.stability === "number"
-        ? number(parameters.stability)
+        ? fixed(parameters.stability, FORMATS.stability)
         : shown.stability === undefined
           ? "…"
           : shown.stability === null
             ? "–"
-            : number(shown.stability);
+            : fixed(shown.stability, FORMATS.stability),
+    );
   } else if (object.kind === "family" && shown.members) {
     const m = shown.members;
-    const extent = (a) => range(Math.min(...a), Math.max(...a));
-    ui.members.textContent = number(m.count);
-    ui.period.textContent = extent(m.period);
-    ui.jacobi.textContent = extent(m.jacobi);
-    ui.stability.textContent = extent(m.stability);
+    set("members", String(m.count));
+    set("period", range(m.period, FORMATS.period));
+    set("jacobi", range(m.jacobi, FORMATS.jacobi));
+    set("stability", range(m.stability, FORMATS.stability));
   } else if (object.kind === "family" && isReference(object.recipe.period)) {
-    ui.members.textContent = number(object.recipe.period.shape[0]);
+    set("members", String(object.recipe.period.shape[0]));
   }
 }
 
 function contributable() {
-  const fresh = page.shown.filter((s) => !s.release).map((s) => s.object);
+  const fresh = page.shown
+    .filter((s) => !s.release && !s.refused)
+    .map((s) => s.object);
   const refers = fresh.some((o) =>
     [o.recipe, o.parameters, o.samples].some((b) =>
       Object.values(b ?? {}).some(isReference),
@@ -454,31 +503,18 @@ function contributable() {
 function syncControls() {
   const any = page.shown.length > 0;
   const clipboard = typeof navigator.clipboard?.writeText === "function";
-  ui.copyIdentifier.disabled = !any || !clipboard;
-  ui.download.disabled = !any;
+  ui.menu.object = any ? page.shown[page.selected].object : null;
+  ui.menu.disabled = [
+    ...(page.drawn ? [] : ["copy-image"]),
+    ...(page.drawn && contributable() !== null ? [] : ["contribute"]),
+  ];
   ui.copyLink.disabled = !any || !clipboard;
   ui.figure.disabled = !any || !page.drawn;
-  ui.copyFigure.disabled = !any || !page.drawn;
-  ui.contribute.disabled = !any || !page.drawn || contributable() === null;
   ui.pick.disabled = page.shown.length < 2;
 }
 
 function clear() {
-  for (const node of [
-    ui.identifier,
-    ui.kind,
-    ui.system,
-    ui.massRatio,
-    ui.members,
-    ui.period,
-    ui.jacobi,
-    ui.stability,
-    ui.source,
-    ui.release,
-    ui.path,
-  ])
-    node.textContent = "–";
-  ui.candidate.hidden = true;
+  for (const { key } of FACTS) ui.facts.set(key, "–");
   ui.pick.replaceChildren(new Option("–"));
   ui.viewer.hidden = true;
   ui.drop.hidden = false;
@@ -487,10 +523,20 @@ function clear() {
   syncControls();
 }
 
-async function draw(load) {
+function anchorOf() {
   const selected = page.shown[page.selected];
+  return selected.refused ? page.shown.find((s) => !s.refused) : selected;
+}
+
+async function draw(load) {
+  const selected = anchorOf();
+  if (selected === undefined) {
+    ui.viewer.hidden = true;
+    ui.drop.hidden = false;
+    return;
+  }
   const group = page.shown.filter(
-    (s) => massRatioOf(s.object) === massRatioOf(selected.object),
+    (s) => !s.refused && massRatioOf(s.object) === massRatioOf(selected.object),
   );
   ui.drop.hidden = true;
   ui.viewer.hidden = false;
@@ -506,7 +552,7 @@ async function draw(load) {
 
 async function compute(load) {
   for (const shown of page.shown) {
-    if (shown.object.kind !== "periodic-orbit") continue;
+    if (shown.object.kind !== "periodic-orbit" || shown.refused) continue;
     await new Promise((resolve) => setTimeout(resolve, 0));
     if (load !== page.loads) return;
     shown.candidate = tycho.isCandidate(shown.object.recipe);
@@ -554,9 +600,13 @@ async function show(found, what, load = ++page.loads) {
   }
   page.shown = found.map((f) => ({
     identifier: tycho.identifier(f.object),
+    refused: !drawable(f.object),
     ...f,
   }));
-  page.selected = 0;
+  page.selected = Math.max(
+    0,
+    page.shown.findIndex((s) => !s.refused),
+  );
   page.drawn = false;
   ui.pick.replaceChildren(
     ...page.shown.map(
@@ -567,22 +617,28 @@ async function show(found, what, load = ++page.loads) {
         ),
     ),
   );
-  facts(page.shown[0]);
+  ui.pick.value = String(page.selected);
+  facts(page.shown[page.selected]);
   syncControls();
   await Promise.all(page.shown.map(placeInCatalog));
   if (load !== page.loads) return;
   for (const shown of page.shown)
     if (shown.object.kind === "family" && shown.release && !shown.members)
       shown.members = await membersOf(shown);
-  facts(page.shown[0]);
+  facts(page.shown[page.selected]);
   syncControls();
   const lacking = page.shown.find(
-    (s) => s.object.kind === "family" && !s.members,
+    (s) => s.object.kind === "family" && !s.refused && !s.members,
   );
   say(
-    lacking
-      ? `The members of the family ${lacking.identifier} are not in ${what}, hence they are not drawn.`
-      : "",
+    [
+      ...page.shown.filter((s) => s.refused).map(refusal),
+      ...(lacking
+        ? [
+            `The members of the family ${lacking.identifier} are not in ${what}, hence they are not drawn.`,
+          ]
+        : []),
+    ].join(" "),
   );
   await draw(load);
   if (load !== page.loads) return;
@@ -637,16 +693,20 @@ async function openFragment() {
 }
 
 async function openFile(file) {
+  await openObjects(tycho.read(file), `the file ${file.name}`);
+}
+
+async function openObjects(reading, what) {
   const load = ++page.loads;
   say("");
   try {
-    const objects = await tycho.read(file);
+    const objects = await reading;
     const link = await tycho.encodeLink(objects);
     if (load !== page.loads) return;
     history.pushState(null, "", link.length <= 1800 ? link : location.pathname);
     await show(
       objects.map((object) => ({ object })),
-      `the file ${file.name}`,
+      what,
       load,
     );
   } catch (error) {
@@ -655,8 +715,8 @@ async function openFile(file) {
     clear();
     say(
       error?.rule?.startsWith("object-")
-        ? `The file ${file.name} is not a .tyo file of valid objects.`
-        : `The file ${file.name} could not be read.`,
+        ? `${capitalized(what)} is not a .tyo file of valid objects.`
+        : `${capitalized(what)} could not be read.`,
     );
   }
 }
@@ -687,33 +747,44 @@ async function copied(button, write) {
   setTimeout(() => (button.textContent = label), 1500);
 }
 
-ui.copyIdentifier.addEventListener("click", () =>
-  copied(ui.copyIdentifier, () =>
-    navigator.clipboard.writeText(page.shown[page.selected].identifier),
-  ),
-);
 ui.copyLink.addEventListener("click", async () => {
   const link = await linkOf();
   if (link === null)
-    say("The objects are too long for a link. Download the .tyo file instead.");
+    say("The objects are too long for a link. Save the .tyo file instead.");
   else await copied(ui.copyLink, () => navigator.clipboard.writeText(link));
 });
-ui.download.addEventListener("click", () =>
-  save(
-    tycho.write(page.shown.map((s) => s.object)),
-    `${page.shown[0].identifier}.tyo`,
-  ),
-);
 ui.figure.addEventListener("click", async () =>
   save(
     await ui.viewer.exportImage(),
     `${page.shown[page.selected].identifier}.png`,
   ),
 );
-ui.copyFigure.addEventListener("click", () =>
-  copied(ui.copyFigure, () => ui.viewer.copyImage({ trim: true })),
+ui.menu.addEventListener("tycho-object-save", (event) => {
+  event.preventDefault();
+  save(
+    tycho.write(page.shown.map((s) => s.object)),
+    `${page.shown[0].identifier}.tyo`,
+  );
+});
+ui.menu.addEventListener("tycho-object-load", (event) =>
+  openObjects(Promise.resolve(event.detail.objects), "the loaded file"),
 );
-ui.contribute.addEventListener("click", async () => {
+ui.menu.addEventListener("tycho-object-error", () =>
+  say("The file is not a .tyo file of valid objects."),
+);
+ui.menu.addEventListener("tycho-object-copy-image", async () => {
+  try {
+    await ui.viewer.copyImage({ trim: true });
+    say("The image is copied.");
+  } catch (error) {
+    say(
+      error?.rule === "clipboard"
+        ? `${error.message.replace(/^\[clipboard\] /, "")}.`
+        : "The image could not be copied.",
+    );
+  }
+});
+ui.menu.addEventListener("tycho-object-contribute", async () => {
   const objects = contributable();
   if (objects === null) return;
   const tab = window.open("about:blank", "_blank");
@@ -768,11 +839,8 @@ document.addEventListener("drop", (event) => {
 addEventListener("hashchange", openFragment);
 addEventListener("popstate", openFragment);
 
-for (const info of document.querySelectorAll(".info")) {
-  info.append(tycho.icon("info"));
-  tycho.attachTip(info);
-}
-
+ui.facts.items = FACTS;
+ui.menu.offers = ["save", "load", "copy-image", "contribute"];
 globalThis.objectPage = page;
 syncControls();
 openFragment();

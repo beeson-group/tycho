@@ -531,6 +531,10 @@ On the page `o/`, the objects of the fragment of its link are drawn and describe
 A fragment `#tyo=...` holds the objects themselves, and any other fragment is an address or a name of [the catalog](../docs/catalog.md), which is read from `../catalog/`.
 A `.tyo` file is opened from the file input or by a drop, and an identifier, an address, or a link from the field.
 Whether a periodic orbit is a candidate is computed on the page, and its stability index too when the object does not give it.
+The facts of the object are shown in a `<tycho-readouts>` of the runtime, each number in a fixed format.
+The objects are saved and loaded as a `.tyo` file, their image is copied, and their contribution is prepared from the Object menu, `<tycho-object-menu>`, at the right of the title.
+Only systems, periodic orbits, and families of the model `cr3bp/1` are drawn.
+Objects of other models and of the kinds `trajectory` and `transfer` are listed with their identifier, and their model is named in a message.
 In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phone with the fixture catalog of `spec/catalog/fixture/` served as `catalog/`, hence the test does not need the full catalog.
 
 ## The header

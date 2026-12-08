@@ -63,6 +63,13 @@
   outline-offset: 3px;
 }
 
+.title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
 .side h1 {
   font-size: 1.75rem;
   max-width: none;
@@ -133,94 +140,9 @@
 }
 
 .facts {
-  margin: 0;
+  padding: 8px 0;
   border-top: 1px solid var(--line);
-  font-size: 0.9375rem;
-}
-
-.facts > div {
-  display: grid;
-  grid-template-columns: minmax(0, 8.5rem) minmax(0, 1fr);
-  column-gap: 12px;
-  align-items: center;
-  min-height: 2.5rem;
   border-bottom: 1px solid var(--line);
-}
-
-.facts dt {
-  color: var(--dim);
-}
-
-.facts dd {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.facts code {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font: 0.8125rem/1.4 var(--mono);
-}
-
-.facts .small {
-  flex: none;
-  width: 5.5em;
-  margin-left: auto;
-  padding: 4px 8px;
-  font-size: 0.8125rem;
-  text-align: center;
-}
-
-#kind {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.candidate {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
-  padding: 1px 2px 1px 6px;
-  border: 1px solid #c9a227;
-  border-radius: 999px;
-  color: #e8c547;
-  font-size: 0.8125rem;
-}
-
-.candidate[hidden] {
-  display: inline-flex;
-  visibility: hidden;
-}
-
-.object .info {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-}
-
-.candidate .info {
-  width: 20px;
-}
-
-.info svg {
-  width: 15px;
-  height: 15px;
 }
 
 .actions {
@@ -228,10 +150,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin: 18px 0 0;
-}
-
-.actions button:last-child {
-  grid-column: 1 / -1;
 }
 
 .open {
@@ -280,14 +198,4 @@
   .object .stage {
     aspect-ratio: 1;
   }
-}
-
-.facts > .wide {
-  grid-template-columns: minmax(0, 1fr) auto;
-  row-gap: 2px;
-  padding: 8px 0;
-}
-
-.facts > .wide dd {
-  grid-column: 1 / -1;
 }

@@ -62,8 +62,9 @@ const READY = `(async () => {
   };
   window.control = (name) => document.querySelector('#first [name=' + name + ']');
   window.openTable = async () => {
-    const toggle = document.querySelector('#clock button[name=table]');
+    const toggle = document.querySelector('tycho-viewer').toolStrip.button('table');
     if (toggle.getAttribute('aria-pressed') !== 'true') toggle.click();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await settle();
   };
   window.places = () =>
@@ -227,9 +228,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(at.title).toEqual(['Periodic orbit catalog', 'Periodic orbit catalog']);
         expect(at.sets).toEqual(['family', 'orbit']);
         expect(at.shown).toEqual(['rotating']);
-        expect(at.declared).toEqual({ rotating: 'rotating', 'inertial-primary': 'inertial, Earth', 'inertial-secondary': 'inertial, Moon' });
+        expect(at.declared).toEqual({ rotating: 'rotating, barycenter', 'inertial-primary': 'inertial, Earth', 'inertial-secondary': 'inertial, Moon' });
         expect(at.cameras).toEqual(['3d']);
-        expect(at.frames).toEqual(['rotating', 'inertial', 'inertial, Earth', 'inertial, Moon', 'Moon-fixed']);
+        expect(at.frames).toEqual(['rotating, barycenter', 'inertial', 'inertial, Earth', 'inertial, Moon', 'Moon-fixed']);
         expect(at.overflow).toBeLessThanOrEqual(0);
       });
 
@@ -631,7 +632,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           run<{ hidden: boolean; text: string }>(
             `const t = document.querySelector('#tycho-tip'); return { hidden: t.hidden, text: t.hidden ? '' : t.textContent };`,
           );
-        expect((await tip()).hidden).toBe(true);
+        expect(await tip()).toEqual({ hidden: true, text: '' });
         if (phone) {
           await press(seen.x, seen.y, true);
           expect(await tip()).toEqual({ hidden: false, text: seen.tip });
@@ -1490,7 +1491,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         for (const c of colors) {
           expect(c.color.parameter).toBe('value');
           expect(c.color.colormap).toEqual(['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403']);
-          expect(c.bold).toEqual(c.color);
+          expect(c.bold).toBe('#f2f2ef');
           expect(c.boldLabel).toBe(c.label);
           expect(c.boldValue).toBe(c.value);
           expect(c.bars).toBe(1);
@@ -1713,7 +1714,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const { slot, ui } = catalogPage;
           const v = document.querySelector('tycho-viewer');
           await set(control('member'), Math.floor(slot.members.length * 0.7));
-          const toggle = document.querySelector('#clock button[name=table]');
+          const toggle = document.querySelector('tycho-viewer').toolStrip.button('table');
           const before = places();
           const out = { shown: [v.tableShown()], pressed: [toggle.getAttribute('aria-pressed')], moved: [] };
           toggle.click();
@@ -2171,14 +2172,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         }>(`
           const v = document.querySelector('tycho-viewer');
           const bar = document.querySelector('#stage #clock');
-          const button = bar.querySelector('button[name=play]');
+          const button = v.toolStrip.button('clock');
           const scrub = bar.querySelector('[name=scrub]');
           const read = () => {
             const time = catalogPage.drawn.bold.orbit.time;
             return {
               playing: v.playing,
               label: button.getAttribute('aria-label'),
-              title: button.title,
+              title: button.getAttribute('aria-label'),
               icons: ['play', 'pause'].map((n) => button.querySelectorAll('svg.i-' + n).length),
               time: v.time,
               scrub: Number(scrub.value),

@@ -266,7 +266,7 @@ tycho-member-strip {
   min-width: 0;
 }
 
-#clock .main {
+button[name='use'] {
   flex: none;
   padding: 0 12px;
   border-color: var(--interaction);
@@ -738,10 +738,6 @@ dd {
     position: static;
     flex-wrap: wrap;
     padding: 0 12px 10px;
-  }
-
-  #clock .main {
-    flex: 1 0 100%;
   }
 
   body {

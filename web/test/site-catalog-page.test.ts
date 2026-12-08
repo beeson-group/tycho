@@ -170,7 +170,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.status).toBe(200);
       });
 
-      it('lists Member, Family, and the libration points in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
+      it('lists Member, Family, and the libration points in the legend at the bottom right of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
         const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[] }>(`
           const v = document.querySelector('tycho-viewer');
           const legend = () => v.shadowRoot.querySelector('tycho-legend');
@@ -194,7 +194,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           steps.push(['back', { ...catalogPage.view.shown }, layers() === all]);
           return {
             labels: rows().map((r) => r.textContent),
-            corner: box.left - area.left < 40 && area.bottom - box.bottom < 80 && box.bottom <= area.bottom,
+            corner: area.right - box.right < 40 && area.bottom - box.bottom < 80 && box.bottom <= area.bottom,
             steps,
             moved: moved(before),
           };`);
@@ -469,13 +469,14 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
     };
 
     for (const size of SIZES) {
-      it(`shows Use as <role> in the clock only in the pick mode, leaves room for the scrubber, and keeps every part in place when the clock is played and paused, on ${size.name}`, async () => {
+      it(`shows Use as <role> at the right end of the footer of the viewer only in the pick mode, leaves room for the scrubber, and keeps every part in place when the clock is played and paused, on ${size.name}`, async () => {
         const look = `
           const use = document.querySelector('button[name=use]');
           const clock = document.querySelector('#clock').getBoundingClientRect();
+          const v = document.querySelector('tycho-viewer').getBoundingClientRect();
           const r = use?.getBoundingClientRect();
           return {
-            use: use ? [use.textContent, r.left >= clock.left && r.right <= clock.right, r.height >= 24, r.top >= clock.top && r.bottom <= clock.bottom] : null,
+            use: use ? [use.textContent, use.assignedSlot?.name === 'action' && r.right <= v.right && r.left > v.left + v.width / 2, r.height >= 24, r.bottom <= v.bottom && (r.right <= clock.left || r.left >= clock.right || r.bottom <= clock.top || r.top >= clock.bottom)] : null,
             scrubber: document.querySelector('#clock tycho-slider').getBoundingClientRect().width / clock.width,
             wide: document.documentElement.scrollWidth - innerWidth,
           };`;
@@ -493,7 +494,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           const before = places();
           const out = [];
           for (let k = 0; k < 2; k++) {
-            document.querySelector('#clock button[name=play]').click();
+            document.querySelector('tycho-viewer').toolStrip.button('clock').click();
             await settle();
             out.push(moved(before).filter((p) => !/^(TYCHO-SLIDER scrub|SPAN time|path|rect|circle|line|polyline) /.test(p)));
           }

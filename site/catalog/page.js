@@ -291,7 +291,7 @@ function sceneOf(arrays) {
       ...visible('member'),
       sets: { set: 'orbit' },
       members: { index: 0 },
-      color: familyColor,
+      color: palette.ink,
       width: 2.5,
       head: { size: 7, edge: palette.ink, edge_width: 1 },
     },
@@ -321,7 +321,7 @@ function sceneOf(arrays) {
     version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
     requires: above ? ['layers.read_from', 'bodies.radius', 'camera.keyframes_3d'] : ['layers.read_from', 'bodies.radius'],
     frames: {
-      rotating: frame('rotating'),
+      rotating: frame('rotating, barycenter'),
       inertial: frame('inertial', { parent: 'rotating', rotation: { axis: 'z', angle: { channel: 'time' } } }),
       'inertial-primary': frame(`inertial, ${primary}`, { parent: 'inertial', origin: { body: 'primary' } }),
       'inertial-secondary': frame(`inertial, ${secondary}`, { parent: 'inertial', origin: { body: 'secondary' } }),
@@ -357,8 +357,8 @@ function sceneOf(arrays) {
       : [
           {
             kind: 'legend',
-            at: [0, 1],
-            align: 'start',
+            at: [1, 1],
+            align: 'end',
             baseline: 'bottom',
             entries: [
               { label: LEGEND.member, line: { color: palette.ink, width: 2.5 }, toggle: 'show-member' },
@@ -369,7 +369,7 @@ function sceneOf(arrays) {
         ],
     clock: CLOCK,
     panels: {
-      rotating: panel('rotating', 'rotating', false),
+      rotating: panel('rotating, barycenter', 'rotating', false),
       'inertial-primary': panel(`inertial, ${primary}`, 'inertial-primary', true),
       'inertial-secondary': panel(`inertial, ${secondary}`, 'inertial-secondary', true),
     },
@@ -795,15 +795,6 @@ function buildDivider() {
 }
 
 function buildClock() {
-  ui.play = el('button', {
-    type: 'button',
-    name: 'play',
-    onclick: () => {
-      if (viewer.playing) viewer.pause();
-      else viewer.play();
-      syncPlay();
-    },
-  });
   ui.scrub = Object.assign(el('tycho-slider', { name: 'scrub', compact: '' }), { label: 'Time', min: 0, max: CLOCK.frame_count - 1, step: 1 });
   ui.scrub.addEventListener('input', () => viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds));
   ui.time = el('span', { class: 'time' });
@@ -815,29 +806,23 @@ function buildClock() {
           type: 'button',
           name: 'use',
           class: 'main',
+          slot: 'action',
           text: `Use as ${request.role}`,
           onclick: () => tycho.returnPick(catalog.object(slot.record.key, slot.member), request).catch((error) => say(error.message)),
         });
-  ui.tableToggle = el('button', {
-    type: 'button',
-    name: 'table',
-    'aria-label': 'Table',
-    'aria-pressed': 'false',
-    onclick: () => viewer.showTable(!viewer.tableShown()),
-  });
-  ui.tableToggle.append(tycho.icon('table'));
-  ui.clock = el('div', { id: 'clock' }, ui.play, ui.scrub, ui.time, ui.tableToggle, ui.use);
-  syncPlay();
+  ui.clock = el('div', { id: 'clock' }, ui.scrub, ui.time);
+  if (ui.use) viewer.append(ui.use);
   return ui.clock;
 }
 
 function syncPlay() {
-  const word = viewer?.playing ? 'Pause' : 'Play';
+  const strip = viewer?.toolStrip;
+  if (strip) {
+    if (strip.button('clock') === null) strip.addTool({ id: 'clock', icon: 'play', label: 'Play', kind: 'toggle', group: 'clock' });
+    strip.setPressed('clock', viewer.playing);
+    strip.setIcon('clock', viewer.playing ? 'pause' : 'play', viewer.playing ? 'Pause' : 'Play');
+  }
   if (viewer?.playing) follow();
-  if (ui.play.title === word) return;
-  ui.play.title = word;
-  ui.play.setAttribute('aria-label', word);
-  ui.play.replaceChildren(tycho.icon(viewer?.playing ? 'pause' : 'play'));
 }
 
 function follow() {
@@ -862,9 +847,17 @@ function syncClock() {
 }
 
 function placeClock() {
-  const group = viewer.shadowRoot?.querySelector('.cap.view');
-  const room = group?.getClientRects().length ? viewer.getBoundingClientRect().right - group.getBoundingClientRect().left + 12 : null;
-  ui.clock.style.right = room === null ? '' : `${Math.round(room)}px`;
+  const box = viewer.getBoundingClientRect();
+  const middle = box.left + box.width / 2;
+  const top = ui.clock.getBoundingClientRect().top;
+  const parts = [...(viewer.shadowRoot?.querySelector('footer')?.children ?? []), ui.use]
+    .filter((e) => e && e.getClientRects().length > 0)
+    .map((e) => e.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.bottom > top);
+  const before = parts.filter((r) => r.right < middle).map((r) => r.right - box.left + 10);
+  const after = parts.filter((r) => r.left >= middle).map((r) => box.right - r.left + 12);
+  ui.clock.style.left = before.length > 0 ? `${Math.round(Math.max(...before))}px` : '';
+  ui.clock.style.right = after.length > 0 ? `${Math.round(Math.max(...after))}px` : '';
 }
 
 function buildMember() {
@@ -1270,11 +1263,20 @@ function applyTheme() {
 }
 
 function makeViewer() {
-  const kept = tiled ? { kiosk: '' } : preview ? { kiosk: 'panels' } : { noexport: '', ...(phone.matches ? { minimal: 'panels' } : {}) };
+  const kept = tiled
+    ? { kiosk: '' }
+    : preview
+      ? { kiosk: 'panels' }
+      : { noexport: '', tools: 'zoom reset play table', ...(phone.matches ? { minimal: 'panels' } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
+  made.addEventListener('tycho-tool', (event) => {
+    if (event.detail.id !== 'clock') return;
+    if (event.detail.pressed) made.play();
+    else made.pause();
+    syncPlay();
+  });
   made.addEventListener('tycho-table', (event) => {
-    ui.tableToggle?.setAttribute('aria-pressed', String(event.detail.shown));
     if (event.detail.shown)
       requestAnimationFrame(() => {
         ui.table.selected = null;
@@ -1290,11 +1292,11 @@ function makeViewer() {
   viewer?.replaceWith(made);
   viewer = made;
   loaded = false;
-  if (ui.play) syncPlay();
+  syncPlay();
+  if (ui.use) made.append(ui.use);
   if (ui.table && !tiled) {
     made.setTable(ui.table);
     made.showTable(false);
-    ui.tableToggle?.setAttribute('aria-pressed', 'false');
   }
   placeView();
   return made;

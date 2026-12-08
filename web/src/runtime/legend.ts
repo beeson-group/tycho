@@ -203,7 +203,7 @@ export class TychoLegendElement extends Base {
     this.render();
   }
 
-  /** Draws the samples again, e.g. after a change of the colors of the page or of {@link columns}, {@link handleLength}, or {@link handlePad}. */
+  /** Draws the samples again, e.g. after a change of the colors of the page or of `columns`, `handleLength`, or `handlePad`. */
   repaint(): void {
     if (!this.isConnected) return;
     const em = parseFloat(getComputedStyle(this).fontSize) || 12;

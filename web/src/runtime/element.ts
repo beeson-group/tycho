@@ -234,7 +234,7 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
   border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 .btn:hover { background: var(--raised); }
 .btn svg { width: 14px; height: 14px; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #000; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn.primary:active { background: var(--accent-press); border-color: var(--accent-press); }
 .btn:disabled { opacity: 0.45; cursor: default; }

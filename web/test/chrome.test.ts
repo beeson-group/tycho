@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, INTERACTION, PALETTES, themed } from '../src/runtime/colors';
 import { buildHandle, buildReadout, dropText, fillReadout, oncePerFrame, TychoViewerElement } from '../src/runtime/element';
 import { sliderDecimals } from '../src/runtime/readouts';
+import { PART_CSS } from '../src/runtime/tokens';
 import { GeometryCache } from '../src/runtime/geometry';
 import { PanelAreaRenderer } from '../src/runtime/renderer';
 import { GLYPHS, icon } from '../src/runtime/icons';
@@ -210,8 +211,6 @@ describe('chrome tokens', () => {
       '--fg': '#d8d8d8',
       '--dim': '#9a9a9a',
       '--accent': '#f0a050',
-      '--accent-hover': '#ffb366',
-      '--accent-press': '#d98a3a',
       '--accent-tint': '#302316',
       '--accent-2': '#c050f0',
       '--accent-2-text': '#d98cff',
@@ -221,6 +220,20 @@ describe('chrome tokens', () => {
       '--highlight': '#ffffff',
     });
   });
+  it('take the accent of the main button and its text from --tycho-accent and --tycho-accent-text of the host, in the dark and the light scheme', () => {
+    const host = (props: Record<string, string>) => (p: string) => props[p] ?? '';
+    const scene = { background: '#000000', foreground: '#ffffff', grid: '#333333' };
+    const light = controlsTokens(hostTheme(scene, 'light', host({ '--tycho-accent': '#236060' })));
+    expect(light).toMatchObject({ '--accent': '#236060', '--tycho-ui-accent': '#236060', '--accent-text': '#ffffff', '--tycho-ui-accent-text': '#ffffff' });
+    expect([light['--accent-hover'], light['--accent-press']]).not.toContain('#ffb366');
+    const dark = controlsTokens(hostTheme(scene, 'dark', host({ '--tycho-accent': '#ca923e' })));
+    expect(dark).toMatchObject({ '--accent': '#ca923e', '--accent-text': '#000000' });
+    const own = controlsTokens(hostTheme(scene, 'dark', host({ '--tycho-accent': '#a11d99', '--tycho-accent-text': '#FFF8F0' })));
+    expect(own).toMatchObject({ '--accent': '#a11d99', '--accent-text': '#fff8f0' });
+    expect(controlsTokens(DEFAULT_THEME)['--accent-text']).toBe('#000000');
+    expect(PART_CSS).toContain('--accent-text: var(--tycho-ui-accent-text, var(--tycho-accent-text,');
+  });
+
   it('follow a light theme, and pass only colors', () => {
     const t = controlsTokens({ background: '#ffffff', foreground: '#000000', grid: '#cccccc' });
     expect(t['--highlight']).toBe('#000000');

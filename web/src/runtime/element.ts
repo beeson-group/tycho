@@ -51,6 +51,7 @@ import {
   type SizePreset,
 } from './export.js';
 import { GeometryCache } from './geometry.js';
+import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
 import {
@@ -356,17 +357,9 @@ input[type=range]:disabled { opacity: 0.4; cursor: default; }
 
 .stats { display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 0; }
 .stats:empty { display: none; }
-.readout dl { display: flex; flex-wrap: wrap; margin: 0; }
-.wide dl > div { padding: 0 16px; border-left: 1px solid var(--line); }
-.wide dl > div:first-child { border-left: 0; padding-left: 0; }
-.stack dl { flex-direction: column; gap: 2px; }
-.readout dt { font-size: 11px; color: var(--dim); }
-.readout dd { margin: 0; white-space: nowrap; }
-.readout b { display: inline-block; font-size: 15px; font-weight: 500; line-height: 1.25; font-variant-numeric: lining-nums tabular-nums; }
-.stack b { font-size: 13px; }
-.readout .u { color: var(--dim); font-size: 12px; margin-left: 0.35em; }
+${GRID_CSS}
 .readout .line { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
-.readout.warn .line, .readout b.warn { color: var(--accent); }
+.readout.warn .line { color: var(--accent); }
 
 .picker { position: absolute; right: 10px; bottom: 10px; z-index: 6; display: flex; flex-direction: column; width: 244px;
   max-width: calc(100% - 20px); max-height: calc(100% - 20px);
@@ -448,8 +441,6 @@ footer { position: relative; }
   .field { white-space: normal; }
   input[type=range] { width: 105px; }
   .stats { padding: 6px 10px 0; }
-  .wide dl > div { padding: 0 8px; }
-  .readout dd { white-space: normal; }
   footer { padding: 6px 10px 8px; gap: 6px 8px; }
   .cap.steps { max-width: 100%; }
   .cap.steps select { max-width: 155px; }
@@ -716,18 +707,13 @@ export function buildReadout(parts: Readout['parts'], cls: 'wide' | 'stack'): Re
   const values: HTMLElement[] = [];
   const widths: number[] = [];
   if (tiles !== null) {
-    list = el('dl');
+    list = gridList(cls === 'stack');
     for (const t of tiles) {
-      const item = el('div');
-      const dd = el('dd');
-      const b = el('b');
-      if (t.width !== null) b.style.minWidth = `${t.width}ch`;
+      const cell = gridCell(t.label, t.unit);
+      if (t.width !== null) reserveChars(cell.value, t.width);
       widths.push(t.width ?? 0);
-      dd.appendChild(b);
-      if (t.unit !== '') dd.appendChild(el('span', 'u', t.unit));
-      item.append(el('dt', undefined, t.label), dd);
-      list.appendChild(item);
-      values.push(b);
+      list.appendChild(cell.root);
+      values.push(cell.value);
     }
     root.appendChild(list);
     line.hidden = true;
@@ -741,7 +727,7 @@ export function reserveTiles(r: ReadoutDom, chars: (part: Readout['parts'][numbe
     const n = chars(r.parts[t.part]!) ?? 0;
     if (n <= r.widths[i]!) return;
     r.widths[i] = n;
-    r.values[i]!.style.minWidth = `${n}ch`;
+    reserveChars(r.values[i]!, n);
   });
 }
 
@@ -3937,5 +3923,7 @@ export class TychoViewerElement extends Base {
  * default name. It does not do anything when `tag` is taken or without custom elements.
  */
 export function define(tag = 'tycho-viewer'): void {
-  if (typeof customElements !== 'undefined' && !customElements.get(tag)) customElements.define(tag, TychoViewerElement);
+  if (typeof customElements === 'undefined') return;
+  if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
+  if (!customElements.get('tycho-readouts')) customElements.define('tycho-readouts', TychoReadoutsElement);
 }

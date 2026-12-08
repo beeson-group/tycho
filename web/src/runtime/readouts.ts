@@ -243,7 +243,7 @@ export function* parameterValues(scene: Scene, sets: SetCache, name: string): Ge
 
 export function readsArrays(scene: Scene, p: Part): boolean {
   if (typeof p !== 'object') return false;
-  if ('parameter' in p || 'attr' in p) return true;
+  if ('parameter' in p || 'attr' in p || 'channel' in p) return true;
   return 'input' in p && inputDef(scene, p.input)?.kind === 'parameter';
 }
 
@@ -254,9 +254,56 @@ export function* numberValues(min: number, max: number, step?: number): Generato
   yield max;
 }
 
+function rangeChars(lo: number, hi: number, p: NumberFormat): number {
+  if (!(lo <= hi)) return 0;
+  const ends = [lo, hi].map((x) => (p.factor ?? 1) * x + (p.offset ?? 0));
+  const bare = { ...p, factor: undefined, offset: undefined };
+  const write = (v: number) => formatPart(v, bare).length;
+  const a = Math.min(ends[0]!, ends[1]!);
+  const b = Math.max(ends[0]!, ends[1]!);
+  let n = Math.max(write(a), write(b));
+  if (p.date !== undefined || p.decimals !== undefined) return n;
+  const largest = Math.max(Math.abs(a), Math.abs(b));
+  if (!(largest > 0) || !Number.isFinite(largest)) return n;
+  const smallest = a <= 0 && b >= 0 ? 0 : Math.min(Math.abs(a), Math.abs(b));
+  const top = Math.floor(Math.log10(largest));
+  const bottom = Math.max(top - SIGNIFICANT_RANGE, smallest > 0 ? Math.floor(Math.log10(smallest)) : -Infinity);
+  if (smallest === 0) n = Math.max(n, write(0));
+  for (let e = bottom; e <= top; e++)
+    for (const m of [1, 1.5, 9.99999999]) {
+      const v = m * 10 ** e;
+      n = Math.max(n, write(v));
+      if (a < 0) n = Math.max(n, write(-v));
+    }
+  return n;
+}
+
+const SIGNIFICANT_RANGE = 17;
+
+function channelRange(scene: Scene, sets: SetCache, name: string): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const id of Object.keys(scene.trajectory_sets)) {
+    const set = sets.get(id);
+    if (!set.hasChannel(name)) continue;
+    const values = set.channel(name, 'control');
+    for (let i = 0; i < values.length; i++) {
+      const x = values[i]!;
+      if (x < lo) lo = x;
+      if (x > hi) hi = x;
+    }
+  }
+  return [lo, hi];
+}
+
 export function partChars(scene: Scene, sets: SetCache, p: Part): number | null {
   if (typeof p === 'object' && 'date' in p && p.date !== undefined) return dateChars(p.date);
-  if (typeof p === 'string' || 'sub' in p || 'sup' in p || 'keyframes' in p || 'roc_status' in p || 'channel' in p) return null;
+  if (typeof p === 'object' && 'channel' in p) return rangeChars(...channelRange(scene, sets, p.channel), p) || null;
+  if (typeof p === 'object' && 'keyframes' in p) {
+    const values = (p.keyframes as Keyframe[]).map((k) => k[1]).filter((v): v is number => typeof v === 'number');
+    return rangeChars(Math.min(...values), Math.max(...values), p) || null;
+  }
+  if (typeof p === 'string' || 'sub' in p || 'sup' in p || 'roc_status' in p) return null;
   if ('timed_text' in p) return Math.max(0, ...p.timed_text.map(([, v]) => String(v).length));
   const write = (x: number) => formatPart(x, p);
   if ('clock' in p) {
@@ -310,7 +357,7 @@ export function readoutTiles(parts: readonly Part[]): ReadoutTile[] | null {
     const label = before[before.length - 1]!.replace(/\s*[=:]\s*$/, '').trim();
     if (label === '') return null;
     const p = parts[values[k]!] as Exclude<Part, string>;
-    const width = 'clock' in p || 'keyframes' in p ? 5 : 'channel' in p ? (p.digits ?? 6) + 5 : null;
+    const width = 'clock' in p ? 5 : null;
     tiles.push({ label, part: values[k]!, unit: after[0]!.trim(), width });
   }
   const constant = (t: ReadoutTile) => 'attr' in (parts[t.part] as object);

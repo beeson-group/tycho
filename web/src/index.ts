@@ -30,6 +30,8 @@ export { CATALOG, get, lookup, manifest, members, query } from './catalog.js';
 export type { CatalogBranch, CatalogEnd, CatalogOptions, CatalogSystem, Found, Manifest, Members, Query } from './catalog.js';
 export type * from './evaluate/types.js';
 export { TychoViewerElement, define } from './runtime/element.js';
+export { TychoReadoutsElement } from './runtime/readout-grid.js';
+export type { ReadoutItem } from './runtime/readout-grid.js';
 export type {
   BoardDetail,
   BoardMode,

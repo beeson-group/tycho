@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- `<tycho-readouts>` of the runtime is a grid of readouts, with a label and its unit in square brackets and a value in each cell. A page gives its items once and then sets only their values, and the cells keep their places and widths (#343).
 - `formatFixed` of the runtime writes a number with a fixed count of characters, i.e. with trailing zeros kept, a place for the sign, and a placeholder of the same width for a value that is not finite, and `fixedChars` gives this count (#343).
 - The icons `bin`, `table`, `zoomIn`, `object`, `library`, `externalLink`, `contribute`, `eraser`, `lasso`, `arrowLeftRight`, `toFirst`, and `toLast` are returned by `tycho.icon` (#343).
 - A page sets the accent of the viewer with `--tycho-accent` and its color of interaction, blue by default, with `--tycho-interaction` (#343).
@@ -67,6 +68,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The readouts of the viewer that are split into tiles are drawn by the grid of `<tycho-readouts>`, with the label at the left, its unit in square brackets, and the value at the right of each cell (#343).
 - A readout of the viewer keeps the trailing zeros of a number without `digits` or `decimals`, i.e. it shows six significant digits, and it shows a number input to the decimals of its slider (#343).
 - The clock of a kiosk viewer keeps running while the viewer is out of the viewport or the page is hidden, so that it is where it would be when the viewer is shown again (#320). No frames are drawn meanwhile.
 - In a kiosk viewer, the Timeline view button of a panel is shown as the house icon alone and is named Reset view. The hero of the landing page of the site therefore no longer spells out Timeline view.
@@ -95,6 +97,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The readout of a panel keeps its width when the clock is stepped, since the width of a channel in a readout is read from the values of the channel (#255).
 - An address with a malformed percent escape, e.g. `#%E0%A4%A`, is said as not found on the object page of the site. It threw an uncaught `URIError`, and nothing was said.
 - When a viewer is removed from its page or is given a scene with `load`, its frame rate is reset at once, and the event `tycho-fps` is fired with `null`. The timer that reset the rate was left running after the viewer was stopped.
 - While a body with `true_size` changes from its dot to its sphere, the dot is drawn as large as the sphere, hence a second, smaller disc is no longer seen inside the sphere (#263).

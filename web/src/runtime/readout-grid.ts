@@ -1,0 +1,146 @@
+import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
+import { partStyle } from './tokens.js';
+
+export const GRID_CSS = `
+.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 200px)); gap: 2px 24px; margin: 0; }
+.rgrid.stack { grid-template-columns: max-content; gap: 0; }
+.rgrid[hidden] { display: none; }
+.rgrid > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 24px; }
+.rgrid.stack > div { min-height: 20px; }
+.rgrid dt { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; color: var(--dim); font-size: 12px; white-space: nowrap; }
+.rgrid dt > span { overflow: hidden; text-overflow: ellipsis; }
+.rgrid dd { display: flex; flex: none; margin: 0; white-space: nowrap; }
+.rgrid b { display: block; height: 1.25em; overflow: visible; font-size: 13px; font-weight: 500; line-height: 1.25; text-align: right; white-space: pre;
+  font-variant-numeric: lining-nums tabular-nums; }
+.rgrid b.warn { color: var(--accent); }
+`;
+
+export interface GridCell {
+  root: HTMLDivElement;
+  label: HTMLElement;
+  value: HTMLElement;
+}
+
+export function gridList(stack: boolean): HTMLElement {
+  const list = document.createElement('dl');
+  list.className = stack ? 'rgrid stack' : 'rgrid';
+  return list;
+}
+
+export function gridCell(label: string, unit: string): GridCell {
+  const root = document.createElement('div');
+  const dt = document.createElement('dt');
+  const name = document.createElement('span');
+  name.textContent = unit === '' ? label : `${label} [${unit}]`;
+  dt.appendChild(name);
+  const dd = document.createElement('dd');
+  const value = document.createElement('b');
+  dd.appendChild(value);
+  root.append(dt, dd);
+  return { root, label: dt, value };
+}
+
+export function reserveChars(value: HTMLElement, chars: number): void {
+  value.style.width = `${chars}ch`;
+}
+
+/**
+ * An item of a {@link TychoReadoutsElement}, i.e. one cell of the grid with a label and a value.
+ *
+ * The label is written with its `unit` in square brackets, as in `Period [TU]`. A number is written in the format `format`, and the cell
+ * of the value is given the width of {@link fixedChars} of the format. A value that is text, e.g. `none`, is given a width of `chars`
+ * characters, which is the length of the longest text of the item.
+ */
+export interface ReadoutItem {
+  /** The name by which the value of the item is set with {@link TychoReadoutsElement.set}. */
+  key: string;
+  label: string;
+  unit?: string;
+  format?: FixedFormat;
+  chars?: number;
+}
+
+const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
+
+/**
+ * The class of the `<tycho-readouts>` element, a grid of readouts with a label and a value in each cell. A page gives the items once,
+ * with {@link TychoReadoutsElement.items}, and then sets only their values, with {@link TychoReadoutsElement.set}. The cells keep their
+ * places and their widths when the values change, and a value is never wrapped onto a second line. The cells are placed in columns of
+ * about 200 px, as many as the width of the element holds, or in one column with the attribute `stack`.
+ *
+ * @example
+ * ```js
+ * const readouts = document.createElement('tycho-readouts');
+ * readouts.items = [
+ *   { key: 'jacobi', label: 'Jacobi constant', format: { decimals: 5 } },
+ *   { key: 'period', label: 'Period', unit: 'TU', format: { decimals: 4, integers: 2 } },
+ *   { key: 'closure', label: 'Closure', format: { digits: 2 } },
+ *   { key: 'impact', label: 'Impact', chars: 4 },
+ * ];
+ * card.append(readouts);
+ * readouts.set('jacobi', 3.14205);
+ * readouts.set('impact', 'none');
+ * ```
+ */
+export class TychoReadoutsElement extends Base {
+  private list: HTMLElement | null = null;
+  private cells = new Map<string, { item: ReadoutItem; cell: GridCell }>();
+  private shown: readonly ReadoutItem[] = [];
+
+  /** The items of the grid, in the order of its cells. Setting them builds the cells anew, each with a placeholder for its value. */
+  get items(): readonly ReadoutItem[] {
+    return this.shown;
+  }
+
+  set items(items: readonly ReadoutItem[]) {
+    this.shown = [...items];
+    const list = this.ensureList();
+    this.cells.clear();
+    list.replaceChildren();
+    for (const item of this.shown) {
+      const cell = gridCell(item.label, item.unit ?? '');
+      reserveChars(cell.value, item.format !== undefined ? fixedChars(item.format) : (item.chars ?? 1));
+      cell.value.textContent = item.format !== undefined ? formatFixed(NaN, item.format) : '';
+      cell.root.dataset.key = item.key;
+      this.cells.set(item.key, { item, cell });
+      list.appendChild(cell.root);
+    }
+  }
+
+  /**
+   * Sets the value of the item `key`. A number is written in the format of the item, and text is written as it is. With `warn`, the
+   * value is shown in the accent color, e.g. for a value out of its range.
+   */
+  set(key: string, value: number | string, warn = false): void {
+    const entry = this.cells.get(key);
+    if (entry === undefined) throw new Error(`tycho-readouts does not have an item ${JSON.stringify(key)}`);
+    const text = typeof value === 'number' && entry.item.format !== undefined ? formatFixed(value, entry.item.format) : String(value);
+    if (entry.cell.value.textContent !== text) entry.cell.value.textContent = text;
+    entry.cell.value.classList.toggle('warn', warn);
+  }
+
+  /** Returns the element of the label of the item `key`, beside which a page may put an info icon. */
+  label(key: string): HTMLElement | null {
+    return this.cells.get(key)?.cell.label ?? null;
+  }
+
+  connectedCallback(): void {
+    this.ensureList();
+  }
+
+  static get observedAttributes(): string[] {
+    return ['stack'];
+  }
+
+  attributeChangedCallback(): void {
+    this.list?.classList.toggle('stack', this.hasAttribute('stack'));
+  }
+
+  private ensureList(): HTMLElement {
+    if (this.list !== null) return this.list;
+    const root = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
+    this.list = gridList(this.hasAttribute('stack'));
+    root.append(partStyle(`:host { display: block; font-size: 13px; line-height: 1.4; }\n${GRID_CSS}`), this.list);
+    return this.list;
+  }
+}

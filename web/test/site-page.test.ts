@@ -1009,18 +1009,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         return { moved, menu: opened, hidden, expanded };`);
       expect(seen.hidden).toBe(true);
       const saved = path === '' ? [] : [expect.stringMatching(/^Save as HTML, [0-9.]+ MB$/)];
-      expect(seen.menu).toEqual([
-        'Solar system',
-        'Catalog',
-        'Propagator',
-        'Corrector',
-        'Optimizer',
-        ...saved,
-        'Surface maps',
-        'Single object',
-        'Docs',
-        'GitHub',
-      ]);
+      expect(seen.menu).toEqual(['Solar system', 'Catalog', 'Propagator', 'Corrector', 'Optimizer', ...saved, 'Surface maps', 'Docs', 'GitHub']);
       expect(seen.expanded).toEqual(['true', 'false', 'false']);
       expect(seen.moved).toEqual([]);
     }, 60_000);
@@ -1066,7 +1055,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         'Corrector',
         'Optimizer',
         'Save as HTML, 27.0 MB',
-        ...(width < 1100 ? ['Surface maps', 'Single object'] : ['More']),
+        ...(width < 1100 ? ['Surface maps'] : ['More']),
         'Docs',
         'GitHub',
       ]);
@@ -1106,7 +1095,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         const current = [...document.querySelectorAll('.site-more [aria-current="page"], .site-more-button[data-current]')].map((e) => e.textContent);
         return { moved, closed, opened, expanded, focused, current };`);
       expect(seen.closed).toEqual([]);
-      expect(seen.opened).toEqual(['Surface maps', 'Single object']);
+      expect(seen.opened).toEqual(['Surface maps']);
       expect(seen.expanded).toEqual(['true', 'false', 'false', 'false', 'true', 'false']);
       expect(seen.focused).toBe(true);
       expect(seen.moved).toEqual([]);

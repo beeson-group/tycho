@@ -217,10 +217,6 @@
   height: 15px;
 }
 
-.site-links a > .site-icon {
-  margin-right: 8px;
-}
-
 .site-icon svg {
   display: block;
   width: 100%;

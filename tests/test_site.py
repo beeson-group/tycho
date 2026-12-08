@@ -264,9 +264,9 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
             (f"{root}access/?for=corrector", "Corrector", True),
             (f"{root}access/?for=optimizer", "Optimizer", True),
         ]
-        assert entries(header, "site-more") == [(f"{root}maps/", "Surface maps", False), (f"{root}o/", "Single object", False)]
+        assert entries(header, "site-more") == [(f"{root}maps/", "Surface maps", False)]
         assert ('class="site-more-button" aria-expanded="false" aria-controls="site-more-list" data-current>' in header) == (
-            page in ("o/index.html", "maps/index.html")
+            page == "maps/index.html"
         )
         assert header.count('data-tip="For holders of a DyLAN license."') == 3
         assert re.findall(r'<nav class="site-elsewhere".*?href="([^"]+)">Docs<.*?href="([^"]+)">GitHub<', header, re.DOTALL) == [
@@ -291,7 +291,7 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
         assert stylesheets[0] == f"{root}tokens.css", f"{page} links {stylesheets[0]} before the tokens of the site"
         assert f'<script src="{root}header.js" defer></script>' in text
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "catalog" / "index.html")) == ["../catalog/"]
-    assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "o" / "index.html")) == ["../o/"]
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "o" / "index.html")) == []
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "maps" / "index.html")) == ["../maps/"]
     assert '<a class="site-mark" href="./" aria-current="page">' in header_of(out / "index.html")
     assert 'class="single" href="periodic-orbit-catalog.html" download' in header_of(out / "catalog" / "index.html")
@@ -331,7 +331,7 @@ def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(s
         assert [href for href, _name, locked in entries(header) if not locked] == [
             f"{root}{f}/" for f in ("solar-system", "catalog", "propagator", "corrector", "optimizer")
         ]
-        assert [href for href, _name, _locked in entries(header, "site-more")] == [f"{root}maps/", f"{root}o/"]
+        assert [href for href, _name, _locked in entries(header, "site-more")] == [f"{root}maps/"]
         assert "For holders of a DyLAN license." not in header
         assert "site-lock" not in header
         assert re.findall(r'<li data-send="([^"]+)"(?: data-roles="[^"]+")?><a', header) == [
@@ -367,8 +367,8 @@ def test_a_tool_saved_as_html_shows_the_header_of_the_public_build_without_the_l
         ("../access/?for=corrector", "Corrector", True),
         ("../access/?for=optimizer", "Optimizer", True),
     ]
-    assert entries(header, "site-more") == [("../maps/", "Surface maps", False), ("../o/", "Single object", False)]
-    assert '<a href="../o/"><span class="site-icon" data-site-icon="object"></span>Single object</a>' in header
+    assert entries(header, "site-more") == [("../maps/", "Surface maps", False)]
+    assert "../o/" not in header
     assert "<img" not in header
     assert "brand/logo.png" not in saved.read_text(encoding="utf-8")
     assert 'class="single" href="periodic-orbit-catalog.html" download' in header
@@ -440,7 +440,7 @@ def test_a_tool_is_shown_only_when_its_folder_is_built_and_a_dylan_licensed_tool
         ("optimizer", ' data-video="tiles/optimizer.mp4"'),
     ]
     assert [name for _href, name, _locked in entries(header_of(out / "index.html"))] == ["Propagator", "Corrector", "Optimizer"]
-    assert [name for _href, name, _locked in entries(header_of(out / "index.html"), "site-more")] == ["Surface maps", "Single object"]
+    assert [name for _href, name, _locked in entries(header_of(out / "index.html"), "site-more")] == ["Surface maps"]
     assert landing.count('class="tile locked"') == 3
 
 
@@ -469,14 +469,14 @@ def test_the_dylan_access_verification_page_shows_a_recording_of_each_dylan_lice
 
 
 def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(site):
-    assert [(t.folder, t.short, t.name, t.licensed, t.takes_object, t.more) for t in site.TOOLS] == [
-        ("solar-system", "Solar system", "Solar system ephemeris", False, False, False),
-        ("catalog", "Catalog", "Periodic orbit catalog", False, False, False),
-        ("propagator", "Propagator", "Astrodynamics propagator", True, True, False),
-        ("corrector", "Corrector", "Differential corrector", True, True, False),
-        ("optimizer", "Optimizer", "Transfer optimizer", True, True, False),
-        ("maps", "Surface maps", "Surface maps", False, False, True),
-        ("o", "Single object", "Single object", False, False, True),
+    assert [(t.folder, t.short, t.name, t.licensed, t.takes_object, t.header) for t in site.TOOLS] == [
+        ("solar-system", "Solar system", "Solar system ephemeris", False, False, "tools"),
+        ("catalog", "Catalog", "Periodic orbit catalog", False, False, "tools"),
+        ("propagator", "Propagator", "Astrodynamics propagator", True, True, "tools"),
+        ("corrector", "Corrector", "Differential corrector", True, True, "tools"),
+        ("optimizer", "Optimizer", "Transfer optimizer", True, True, "tools"),
+        ("maps", "Surface maps", "Surface maps", False, False, "more"),
+        ("o", "Single object", "Single object", False, False, ""),
     ]
     assert [t.line for t in site.TOOLS if t.folder != "catalog"] == [
         "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
@@ -486,7 +486,7 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(si
         "Every map that pytycho draws on a body",
         "1 object, from a link or a .tyo file",
     ]
-    assert not [t.folder for t in site.TOOLS if t.more and (t.preview or t.licensed)]
+    assert not [t.folder for t in site.TOOLS if t.header != "tools" and (t.preview or t.licensed)]
 
 
 def test_the_texts_of_the_tools_say_initial_velocity_and_never_launch(site):
@@ -608,7 +608,6 @@ def test_the_object_page_is_built_with_an_example_that_the_fixture_catalog_resol
     out = tmp_path / "out"
     assert site.build(out) == ["solar-system"]
     assert (out / "o" / "index.html").is_file()
-    assert 'href="o/"' in (out / "index.html").read_text(encoding="utf-8")
     page = (out / "o" / "index.html").read_text(encoding="utf-8")
     broken = page.replace('href="#p15hh', 'href="#zzzzz')
     (out / "o" / "index.html").write_text(broken, encoding="utf-8")

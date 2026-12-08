@@ -61,11 +61,10 @@ jobs:
           SKIP_COUNTS: '1'
           RECORD_ROUNDS: '1'
         run: |
-          for cfg in "4 120 0" "1 120 0" "4 120 1" "1 120 1"; do
-            set -- $cfg
-            echo "CONFIG rate=$1 frames=$2 sync=$3"
+          for run in 1 2 3; do
+            echo "CONFIG final run=$run"
             start=$(date +%s)
-            RATE=$1 FRAMES=$2 SYNC=$3 node web/scripts/record.mjs check --base "$RUNNER_TEMP/base-site" --rounds 10 || true
+            node web/scripts/record.mjs check --base "$RUNNER_TEMP/base-site" || true
             echo "SECONDS $(( $(date +%s) - start ))"
           done
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9

@@ -24,17 +24,17 @@ const site = resolve(option('--site', 'site/_build'));
 const recordPath = resolve(option('--record', 'site/record.json'));
 const base = option('--base', null);
 const out = option('--out', null);
-const rounds = Number(option('--rounds', '12'));
+const rounds = Number(option('--rounds', '10'));
 
 const PAGE = 'solar-system/index.html';
 const RUNTIME = 'tycho.js';
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, mobile: true };
 const DATE = { label: '2026-01-01 00:00 TDB', days: 9496.5 };
-const CPU_THROTTLING = Number(process.env.RATE ?? 4);
+const CPU_THROTTLING = 4;
 const TIMED_VIEWS = ['full', 'earth'];
-const FRAMES = Number(process.env.FRAMES ?? 60);
-const WARM_FRAMES = 20;
-const WARM_ROUNDS = 3;
+const FRAMES = 60;
+const WARM_FRAMES = 10;
+const WARM_ROUNDS = 1;
 const SLOWER = 0.05;
 
 const viewer = `document.querySelector('tycho-viewer')`;
@@ -82,7 +82,6 @@ const FRAME_TIME = `(() => {
   const start = ((${DATE.days} - from) / (to - from)) * clock.frame_count;
   const glc = v.renderer.gl.getContext();
   const pixel = new Uint8Array(4);
-  const sync = ${process.env.SYNC !== '0'};
   v.store.setPlaying(true);
   v.anchor = { index: start, time: 0 };
   const times = [];
@@ -94,7 +93,7 @@ const FRAME_TIME = `(() => {
     v.raf = 0;
     v.getBoundingClientRect();
     const t1 = performance.now();
-    if (sync) glc.readPixels(0, 0, 1, 1, glc.RGBA, glc.UNSIGNED_BYTE, pixel);
+    glc.readPixels(0, 0, 1, 1, glc.RGBA, glc.UNSIGNED_BYTE, pixel);
     if (i >= ${WARM_FRAMES}) times.push(t1 - t0);
   }
   const wall = performance.now() - w0;
@@ -191,7 +190,7 @@ async function frameTimes(chrome, sites) {
           await tabs[i].send('Page.bringToFront');
           const stats = await tabs[i].evaluate(FRAME_TIME);
           if (process.env.RECORD_ROUNDS) console.log(`ROUND ${JSON.stringify({ panel, round, tab: i, ...stats })}`);
-          times[panel][i].push(stats[process.env.STAT ?? 'mean']);
+          times[panel][i].push(stats.median);
         }
       }
       for (const tab of tabs) await tab.close();
@@ -213,7 +212,7 @@ const recordOf = (counts, times) => ({
   frame_time: {
     cpu_throttling: CPU_THROTTLING,
     machine: cpus()[0]?.model ?? 'unknown',
-    mean_ms: Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, times === null ? null : Number(median(times[panel].at(-1)).toFixed(3))])),
+    median_ms: Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, times === null ? null : Number(median(times[panel].at(-1)).toFixed(3))])),
   },
 });
 

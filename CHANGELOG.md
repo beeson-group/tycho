@@ -85,6 +85,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- On a phone, the legend of the parameter panel of the catalog tool is collapsed at first, so that the plot keeps its height, and it stays open on wider windows (#366).
 - A Table docked to the bottom of a panel keeps to the right of a legend at the bottom left of the panel, with the gap of the tool strip, and its columns that do not fit are reached by its horizontal scroll (#366). A panel with less than 320 px beside the legend, e.g. on a phone, keeps the Table across its whole width.
 - On the catalog tool, the Family entry of the legend is drawn as the colormap bar of the runtime, as on the Corrector and the Single object page (#366).
 - On the catalog tool, the readouts C, T, source, and μ form a grid of two rows of two, on a desktop and on a phone (#366).

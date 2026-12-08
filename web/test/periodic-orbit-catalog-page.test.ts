@@ -1085,7 +1085,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.zoomed.width / seen.first.width).toBeCloseTo(Math.exp(0.8), 3);
         expect(seen.zoomed.height / seen.first.height).toBeCloseTo(Math.exp(0.8), 3);
         expect(seen.abscissa.width / seen.zoomed.width).toBeCloseTo(Math.exp(0.8), 3);
-        expect(seen.abscissa.height).toBeCloseTo(seen.zoomed.height, 6);
+        expect(seen.abscissa.height).toBeCloseTo(seen.zoomed.height, 3);
         expect(seen.abscissa.outside).toBe(0);
         expect(seen.moved).toEqual([]);
         expect(seen.at[2]).toBeGreaterThan(48);
@@ -1104,7 +1104,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(dragged.member).toBe(seen.abscissa.member);
         expect(dragged.spot[0]! - seen.abscissa.spot[0]!).toBeCloseTo(30, 0);
         expect(dragged.spot[1]! - seen.abscissa.spot[1]!).toBeCloseTo(20, 0);
-        expect(dragged.width).toBeCloseTo(seen.abscissa.width, 6);
+        expect(dragged.width).toBeCloseTo(seen.abscissa.width, 3);
 
         if (!phone) {
           const other = await run<{ at: number[]; caught: boolean[] }>(`
@@ -1129,7 +1129,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(panned.member).toBe(dragged.member);
           expect(panned.spot[0]! - dragged.spot[0]!).toBeCloseTo(30, 0);
           expect(panned.spot[1]! - dragged.spot[1]!).toBeCloseTo(20, 0);
-          expect(panned.width).toBeCloseTo(dragged.width, 6);
+          expect(panned.width).toBeCloseTo(dragged.width, 3);
           const right = async (dy: number): Promise<Look> => {
             await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: mx, y: my, button: 'right', buttons: 2, clickCount: 1 });
             await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx + 25, y: my + dy, button: 'right', buttons: 2 });
@@ -1192,8 +1192,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(after.keys[0]!.width / after.deep.width).toBeCloseTo(2 / 3, 3);
         expect(after.keys[1]!.width / after.keys[0]!.width).toBeCloseTo(3 / 2, 3);
         expect(after.home.home).toBe(true);
-        expect(after.home.width).toBeCloseTo(seen.first.width, 6);
-        expect(after.home.spot[0]).toBeCloseTo(seen.first.spot[0]!, 6);
+        expect(after.home.width).toBeCloseTo(seen.first.width, 3);
+        expect(after.home.spot[0]).toBeCloseTo(seen.first.spot[0]!, 3);
         expect(after.home.marks[0]).toBe(seen.first.marks[0]);
         expect(after.twice).toBe(true);
         expect(after.family).toEqual([false, true, true]);

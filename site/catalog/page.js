@@ -1,10 +1,9 @@
 import { Catalog, Slot, STATE, units, branchName, spread } from './catalog.js';
-import { ParameterPanel, scaleOf, BIFURCATION } from './parameter-panel.js';
+import { ParameterPanel, scaleOf, BIFURCATION, PHONE } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
 const PREVIEWS = [10, 20, 30, 50, 100];
-const PHONE = '(max-width: 760px)';
 const CLOCK_INSET = 14;
 const PLAY_AND_SCRUBBER = 174;
 const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 };

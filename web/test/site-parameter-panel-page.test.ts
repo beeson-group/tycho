@@ -177,7 +177,8 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         expect(seen.labels).toEqual(['Abscissa for chart-x', 'Ordinate for chart-y']);
         expect(seen.chart).toEqual([phone ? 390 : 420, 400]);
         expect(seen.box[0]).toBe(seen.chart[0]);
-        expect(seen.legend).toBeGreaterThan(48);
+        if (phone) expect(seen.legend).toBeLessThan(36);
+        else expect(seen.legend).toBeGreaterThan(48);
         expect(seen.box[1]).toBeCloseTo(400 - 12 - (phone ? 42 : 36) - seen.legend, 1);
         expect(seen.wide).toBe(0);
       });
@@ -478,6 +479,23 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         expect(zoomed).toMatchObject({ pressed: false, home: false, picked: 0, box: true, moved: [], reset: [[0, 1], [0, 1], true] });
       });
 
+      it('keeps the legend collapsed at first on a phone and open on a wider window, and gives the plot less height only when the legend is opened on a phone', async () => {
+        const seen = await run<{ collapsed: boolean; plot: number; toggled: number; back: number }>(`
+          const collapsed = panel.legend.collapsed;
+          const plot = panel.box.getBoundingClientRect().height;
+          const head = () => panel.legend.shadowRoot.querySelector('[aria-expanded]');
+          head().click();
+          await frames();
+          const toggled = panel.box.getBoundingClientRect().height;
+          head().click();
+          await frames();
+          return { collapsed, plot, toggled, back: panel.box.getBoundingClientRect().height };`);
+        expect(seen.collapsed).toBe(phone);
+        expect(seen.back).toBe(seen.plot);
+        if (phone) expect(seen.toggled).toBeLessThan(seen.plot);
+        else expect(seen.toggled).toBeGreaterThan(seen.plot);
+      });
+
       it('has a legend below the plot with the family and each kind of bifurcation, whose entries hide and show them, with the tripling and the quadrupling hidden at first', async () => {
         const seen = await run<{
           legend: string;
@@ -488,6 +506,8 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           moved: string[];
         }>(`
           const kinds = ['tangent', 'fold', 'doubling', 'tripling', 'quadrupling', 'krein', 'hyperbolic'];
+          const wasCollapsed = panel.legend.collapsed;
+          panel.legend.collapsed = false;
           panel.draw(given(500, { marks: kinds.map((type, k) => ({ type, at: 30 + 70 * k })) }));
           await frames();
           const before = places();
@@ -513,6 +533,8 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           const c = document.querySelector('#chart').getBoundingClientRect();
           out.inside = l.left >= c.left && l.right <= c.right && l.top >= b.bottom && l.bottom <= c.bottom;
           out.moved = moved(before);
+          panel.legend.collapsed = wasCollapsed;
+          await frames();
           return out;`);
         expect(seen.legend).toBe('TYCHO-LEGEND');
         expect(seen.entries).toEqual([

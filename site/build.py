@@ -98,7 +98,7 @@ class Input(NamedTuple):
 
 INPUTS = (
     Input(CATALOG_INPUT, "v0.5.0", "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3"),
-    Input(SOLAR_SYSTEM_INPUT, "v0.5.0", "b1c5f311437a9aaecf0c47f9effe0afd53c668563aee86a50454c05e1a98fd24"),
+    Input(SOLAR_SYSTEM_INPUT, "ephemeris-2026-12", "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b"),
 )
 
 

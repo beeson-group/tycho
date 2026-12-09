@@ -1462,8 +1462,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(km.calls.at(-1)).toBe('loadArrays');
         expect(km.unit).toBe('km');
         expect(km.ratio).toBeCloseTo(km.length, 6);
-        expect(km.period).toMatch(/^T \[d\]\s*[\d.]+$/);
-        expect(km.filter).toBe('Period, T [d]');
+        expect(km.period).toMatch(/^T \[days\]\s*[\d.]+$/);
+        expect(km.filter).toBe('Period, T [days]');
         expect(km.head).toContain('x₀ [km]');
         for (const title of ['Initial x, x₀ [km]', 'Initial x-velocity, ẋ₀ [km/s]', 'Initial z, z₀ [km]', 'Initial z-velocity, ż₀ [km/s]'])
           expect(km.titles).toContain(title);
@@ -1830,9 +1830,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(du).toContain('L1 (x, y) [DU]');
         expect(km).toContain('L1 (x, y) [km]');
         expect(du).toContain('Period, T [TU]');
-        expect(km).toContain('Period, T [d]');
+        expect(km).toContain('Period, T [days]');
         expect(du).toContain('DU [km]');
-        for (const values of seen.values) for (const value of values) expect(value).not.toMatch(/ (km|s|d|TU|DU)$/);
+        for (const values of seen.values) for (const value of values) expect(value).not.toMatch(/ (km|s|d|days|TU|DU)$/);
         expect(seen.values[0]!.map((v) => v.length)).toEqual(seen.values[1]!.map((v) => v.length));
         expect(seen.moved).toEqual([]);
       });

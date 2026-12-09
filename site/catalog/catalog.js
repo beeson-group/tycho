@@ -20,7 +20,7 @@ export function units(system, dimensional) {
     time: system.tunit / 86400,
     lengthUnit: 'km',
     velocityUnit: 'km/s',
-    timeUnit: 'd',
+    timeUnit: 'days',
   };
 }
 

@@ -201,11 +201,11 @@ def read_input(path: Path) -> ty.Container:
             f"{path} does not exist. Download ephemeris.tyd from the GitHub Release or write it with fetch.py, as README.md says"
         )
     data = path.read_bytes()
-    if INPUT_SHA256 is not None and (digest := hashlib.sha256(data).hexdigest()) != INPUT_SHA256:
-        raise SystemExit(f"{path} has SHA-256 {digest}, not the {INPUT_SHA256} of the released input")
     source = ty.Container(data)
     if "kernels" not in source.meta:
         raise OlderInput(f"{path} was written by a fetch.py without SPICE kernels. Download it again, or write it with fetch.py")
+    if INPUT_SHA256 is not None and (digest := hashlib.sha256(data).hexdigest()) != INPUT_SHA256:
+        raise SystemExit(f"{path} has SHA-256 {digest}, not the {INPUT_SHA256} of the released input")
     return source
 
 

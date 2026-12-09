@@ -309,6 +309,21 @@ describe.skipIf(chromePath === null)('the table', () => {
         expect(await chrome.evaluate(`table.shadowRoot.activeElement?.closest('tr')?.dataset.id`)).toBe('t5');
       }, 60000);
 
+      it('shows the page the eye as it was before the press in tycho-visibility, and keeps it so when the page prevents the event', async () => {
+        await open('viewer.html#multi', s);
+        const eye = inTable('tr[data-id="t1"] .ey button');
+        const seen = await chrome.evaluate<string[]>(`(() => {
+          const seen = [];
+          const prevent = (e) => { seen.push(${eye}.getAttribute('aria-label')); e.preventDefault(); e.stopImmediatePropagation(); };
+          table.addEventListener('tycho-visibility', prevent, { capture: true });
+          ${eye}.click();
+          table.removeEventListener('tycho-visibility', prevent, { capture: true });
+          seen.push(${eye}.getAttribute('aria-label'), ${eye}.getAttribute('aria-pressed'));
+          return seen;
+        })()`);
+        expect(seen).toEqual(['Hide Transfer 02', 'Hide Transfer 02', 'true']);
+      }, 60000);
+
       it('deletes a row from its action without moving a part', async () => {
         await open('viewer.html#right', s);
         const shifts = (await moved(click(inTable('tr[data-id="t4"] .act')))) as { element: string }[];

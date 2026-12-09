@@ -712,15 +712,12 @@ export class TychoTableElement extends Base {
   private flip(id: string): void {
     const ids = this.chosen.has(id) ? this.selection : [id];
     const hidden = !this.hiddenRows.has(id);
-    const before = new Set(this.hiddenRows);
+    const detail: TableVisibilityDetail = { ids, hidden };
+    if (!this.dispatchEvent(new CustomEvent('tycho-visibility', { detail, bubbles: true, composed: true, cancelable: true }))) return;
     for (const r of ids) {
       if (hidden) this.hiddenRows.add(r);
       else this.hiddenRows.delete(r);
     }
-    this.renderRows(true);
-    const detail: TableVisibilityDetail = { ids, hidden };
-    if (this.dispatchEvent(new CustomEvent('tycho-visibility', { detail, bubbles: true, composed: true, cancelable: true }))) return;
-    this.hiddenRows = before;
     this.renderRows(true);
   }
 

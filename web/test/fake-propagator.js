@@ -47,6 +47,7 @@ async function propagate(request) {
   if (options.has('fail')) return self.postMessage({ type: 'error', id: request.id, message: options.get('fail') });
   const made = await trajectory(request);
   self.postMessage({ type: 'trajectory', id: request.id, object: made.text, arrays: made.arrays }, Object.values(made.arrays));
+  if (options.has('late')) self.postMessage({ type: 'progress', id: request.id, stage: 'propagation', done: Number(options.get('late')) });
 }
 
 self.addEventListener('message', ({ data }) => {

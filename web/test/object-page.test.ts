@@ -100,6 +100,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   let delay = 0;
   let answered = 0;
   let propagator: string | null = null;
+  let pairsRefused = 0;
 
   const open = async (fragment: string, size = SIZES[0]!): Promise<Shown> => {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
@@ -136,6 +137,10 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       if (!path.startsWith(PREFIX)) return void res.writeHead(404).end();
       const licensed = path.startsWith(`${PREFIX}licensed/`);
       const inner = path.slice(PREFIX.length).replace(/^licensed\//, '');
+      if (inner === 'solar-system/pairs.json' && pairsRefused > 0) {
+        pairsRefused--;
+        return void res.writeHead(503).end();
+      }
       if (inner === 'ephemeris/worker.js') return void res.writeHead(200, { 'content-type': 'text/javascript' }).end(readFileSync(FAKE_PROPAGATOR));
       if (inner === 'o/' || inner === 'o/index.html') {
         const worker = licensed ? fake({ hold: '0.42' }) : propagator;
@@ -666,6 +671,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
 
     beforeEach(() => {
       propagator = null;
+      pairsRefused = 0;
     });
 
     for (const size of SIZES)
@@ -760,8 +766,8 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         await until(`window.__sent.length === 2 && document.getElementById('send').dataset.run === 'error'`);
       }, 60_000);
 
-    it('keeps the ephemeris trajectory in IndexedDB, fetches the view of the primary, and moves to the Solar system page with #tyk=', async () => {
-      propagator = fake({ step: '5' });
+    it('keeps the ephemeris trajectory in IndexedDB, fetches the view of the primary, ignores a later message of the worker, and moves to the Solar system page with #tyk=', async () => {
+      propagator = fake({ step: '5', late: '0.5' });
       await open(`#${ADDRESS}`);
       await enabled();
       await chrome.evaluate(`addEventListener('pagehide', () => sessionStorage.setItem('said', JSON.stringify({
@@ -820,6 +826,32 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         expect(await chrome.evaluate<string>('location.hash')).toBe(`#${ADDRESS}&epoch=2030-01-01&duration=12`);
         expect(await row()).toMatchObject({ icon: 'send', launch: '2030-01-01', span: '12' });
       }, 60_000);
+
+    it('opens only the picked object on the licensed site from the public site, when the page shows several', async () => {
+      await open('');
+      await go(await linkOf(`${SYSTEM}, ${member}`));
+      await chrome.evaluate(`(() => {
+        const pick = document.getElementById('pick');
+        pick.value = '1';
+        pick.dispatchEvent(new Event('change'));
+      })()`);
+      await enabled();
+      await press();
+      await landed('/tycho/licensed/o/');
+      await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
+      expect(await chrome.evaluate<number>(`document.getElementById('pick').options.length`)).toBe(1);
+      expect(await chrome.evaluate<string>(`tycho.identifier(JSON.parse(window.__sent[0].object).objects[0])`)).toBe(ORBIT);
+    }, 60_000);
+
+    it('fetches the pairs again for the next object after a failed fetch', async () => {
+      propagator = fake();
+      pairsRefused = 1;
+      await open(`#${ADDRESS}`);
+      await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.pair)}`);
+      await go(`#${ADDRESS}&epoch=2030-01-01`);
+      await enabled();
+      expect(await row()).toMatchObject({ info: TEXT.about, launch: '2030-01-01' });
+    }, 60_000);
 
     it('disables the button in its place, and gives the reason in its info icon, for each object that is not sent and for a worker that cannot be used', async () => {
       propagator = fake();

@@ -187,6 +187,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     if (shown !== null && !shown.refused) {
       pairs ??= pairsOf();
       const found = await pairs;
+      if (found === null) pairs = null;
       if (ask !== state.asks) return;
       const flown =
         FLOWN.kinds.includes(shown.object.kind) &&
@@ -228,7 +229,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
 
   async function press() {
     if (!main.dataset.propagator) {
-      const link = await linkOf();
+      const link = await linkOf([state.shown]);
       if (link === null) return say(TEXT.long);
       const fragment = link.slice(link.indexOf("#"));
       const duration = Number(ui.span.value);
@@ -258,6 +259,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   }
 
   async function carry(message) {
+    state.id = null;
     state.run = "done";
     render();
     say(TEXT.ready);

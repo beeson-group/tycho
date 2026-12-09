@@ -520,10 +520,10 @@ async function openObjects(reading, what, unreadable) {
   }
 }
 
-function linkOf() {
-  const objects = page.shown.map((s) => s.object);
-  if (page.shown.length === 1 && page.shown[0].release) {
-    const s = page.shown[0];
+function linkOf(shown = page.shown) {
+  const objects = shown.map((s) => s.object);
+  if (shown.length === 1 && shown[0].release) {
+    const s = shown[0];
     return Promise.resolve(
       new URL(`o/#${s.identifier}@${s.release}/${s.path}`, SITE).href,
     );

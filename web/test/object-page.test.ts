@@ -31,6 +31,7 @@ interface Shown {
   release: string;
   path: string;
   status: string;
+  refusal: string | null;
   candidate: boolean;
   viewer: boolean;
   contribute: boolean;
@@ -62,6 +63,7 @@ const SETTLED = `(async () => {
     release: fact('release'),
     path: fact('path'),
     status: text('status'),
+    refusal: menu.refusal,
     candidate: fact('candidate') === 'yes',
     viewer: !document.getElementById('viewer').hidden,
     contribute: menu.object !== null && !menu.disabled.includes('contribute'),
@@ -349,7 +351,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       'This page supports systems, equilibrium points, periodic orbits, and periodic orbit families, but not trajectory arcs.',
     ],
   ])(
-    'lists %s with its identifier and refuses to draw it, with a message that says why',
+    'lists %s with its identifier and refuses to draw it, with a note below the Object menu that says why',
     async (_, object, kind, model, message) => {
       await open('');
       const refused = `await ${object}`;
@@ -357,7 +359,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       const at = await go(await linkOf(`${refused}, ${SYSTEM}`));
       expect([at.kind, at.model]).toEqual(['system', 'cr3bp/1']);
       expect(at.viewer).toBe(true);
-      expect(at.status).toBe(message);
+      expect([at.status, at.refusal]).toEqual(['', message]);
       expect(await chrome.evaluate<string[]>(`[...document.getElementById('pick').options].map((o) => o.textContent)`)).toEqual([
         `1. ${kind} ${id.slice(0, 8)}`,
         expect.stringMatching(/^2\. system /),
@@ -365,7 +367,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(at.errors).toEqual([]);
       const alone = await go(await linkOf(refused));
       expect([alone.identifier, alone.model, alone.viewer]).toEqual([id, model, false]);
-      expect(alone.status).toBe(message);
+      expect([alone.status, alone.refusal]).toEqual(['', message]);
       expect(alone.errors).toEqual([]);
     },
     60_000,
@@ -377,30 +379,8 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       const empty = await places();
       const refused = `await (async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`;
       const at = await go(await linkOf(`${refused}, ${SYSTEM}`));
-      expect(at.status).toContain('computed in the CR3BP with the secondary parameter σ');
+      expect(at.refusal).toContain('computed in the CR3BP with the secondary parameter σ');
       expect(await places()).toEqual(empty);
-    }, 60_000);
-
-  for (const size of SIZES)
-    it(`fits the refusal of every kind of every model of docs/objects.md into the status on ${size.name}, without a scroll`, async () => {
-      await open('', size);
-      const kinds = ['system', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
-      const models = ['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1'];
-      const overflow = await chrome.evaluate<string[]>(`(() => {
-        const status = document.getElementById('status');
-        const before = status.getBoundingClientRect().height;
-        const out = [];
-        for (const kind of ${JSON.stringify(kinds)})
-          for (const model of ${JSON.stringify(models)}) {
-            const refusal = tycho.objectRefusal({ kind, recipe: { model } });
-            if (refusal === null) continue;
-            status.textContent = refusal;
-            if (status.scrollHeight > status.clientHeight || status.getBoundingClientRect().height !== before) out.push(refusal);
-          }
-        status.textContent = '';
-        return out;
-      })()`);
-      expect(overflow).toEqual([]);
     }, 60_000);
 
   it('saves every object shown as one .tyo file from the Object menu, and draws the objects that the menu loads', async () => {

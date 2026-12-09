@@ -258,7 +258,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   }, 60_000);
 
   it.each([
-    ['#tyo=not-a-link', 'The link could not be read'],
+    ['#tyo=not-a-link', 'The link could not be read, since the text after #tyo= is not a link of objects.'],
     ['#tyo=eNqrVkrLL8pNLFGyUiqpTM7I181PykpNLilW0lEqSy0qzszPA8oY6hkA-TAZq-jYWgAP5BJR', 'No object is in the link.'],
     ['#zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz', 'is not in the catalog'],
     ['#earth-moon/halo/L9/N', 'is neither a system nor a family of the catalog'],
@@ -383,31 +383,48 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(await places()).toEqual(empty);
     }, 60_000);
 
+  const SOLAR_REFUSALS = [
+    'This periodic orbit was computed for Saturn and Mimas, a pair of bodies not shown on this page.',
+    'This system was computed for a pair of bodies not shown on this page.',
+    'This periodic orbit was computed with a mass ratio more than 5% away from the one of Earth and Moon on this page.',
+    'This periodic orbit was computed with a mass ratio more than 5% away from the one of every pair of bodies on this page.',
+  ];
   for (const size of SIZES)
-    it(`fits the refusal of every kind of every model of docs/objects.md into the note below the Object menu on ${size.name}, inside the window and without moving a part`, async () => {
+    it(`fits every refusal of the Object pages into the note below the Object menu and into the status on ${size.name}, inside the window and without moving a part`, async () => {
       await open('', size);
       const empty = await places();
       const kinds = ['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
       const models = ['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1'];
-      const { outside, moved } = await chrome.evaluate<{ outside: string[]; moved: string[] }>(`(async () => {
+      const { outside, overflow, moved } = await chrome.evaluate<{ outside: string[]; overflow: string[]; moved: string[] }>(`(async () => {
         const menu = document.getElementById('menu');
+        const status = document.getElementById('status');
+        const height = status.getBoundingClientRect().height;
+        const texts = [...${JSON.stringify(SOLAR_REFUSALS)}, tycho.LINK_REFUSAL, tycho.fileRefusal('periodic-orbit-catalog-export.tyo')];
+        for (const drawn of [undefined, ['system', 'equilibrium-point', 'periodic-orbit']])
+          for (const kind of ${JSON.stringify(kinds)})
+            for (const model of ${JSON.stringify(models)}) {
+              const refusal = tycho.objectRefusal({ kind, recipe: { model } }, drawn);
+              if (refusal !== null) texts.push(refusal);
+            }
         const outside = [];
+        const overflow = [];
         const moved = [];
-        for (const kind of ${JSON.stringify(kinds)})
-          for (const model of ${JSON.stringify(models)}) {
-            const refusal = tycho.objectRefusal({ kind, recipe: { model } });
-            if (refusal === null) continue;
-            menu.refuse(refusal);
-            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-            const note = menu.shadowRoot.querySelector('.note');
-            const r = note.getBoundingClientRect();
-            if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || note.scrollHeight > note.clientHeight || note.scrollWidth > note.clientWidth) outside.push(refusal);
-            if (JSON.stringify(${PLACES}) !== ${JSON.stringify(JSON.stringify(empty))}) moved.push(refusal);
-          }
+        for (const text of texts) {
+          menu.refuse(text);
+          status.textContent = text;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const note = menu.shadowRoot.querySelector('.note');
+          const r = note.getBoundingClientRect();
+          if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || note.scrollHeight > note.clientHeight || note.scrollWidth > note.clientWidth) outside.push(text);
+          if (status.scrollHeight > status.clientHeight || status.getBoundingClientRect().height !== height) overflow.push(text);
+          status.textContent = '';
+          if (JSON.stringify(${PLACES}) !== ${JSON.stringify(JSON.stringify(empty))}) moved.push(text);
+        }
         menu.refuse(null);
-        return { outside, moved };
+        return { outside, overflow, moved };
       })()`);
-      expect(outside).toEqual([]);
+      expect(outside, 'the note').toEqual([]);
+      expect(overflow, 'the status').toEqual([]);
       expect(moved).toEqual([]);
     }, 60_000);
 

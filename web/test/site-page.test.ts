@@ -916,7 +916,9 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       const others = places();
       const before = await run<string[]>(everything);
       await run(`${load(orbit('family'))} ${settle}`);
-      expect(await run<string | null>(`return document.querySelector('tycho-object-menu').refusal;`)).toMatch(/famil/);
+      expect(await run<string | null>(`return document.querySelector('tycho-object-menu').refusal;`)).toBe(
+        'This page supports systems, equilibrium points, and periodic orbits, but not periodic orbit families.',
+      );
       expect(await run<string[]>(everything), 'the refusal below the Object menu moves no part').toEqual(before);
       const kept = await run<string[]>(others);
       await run(`${legend}.shadowRoot.querySelector('.rm').click();

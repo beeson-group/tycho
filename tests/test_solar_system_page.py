@@ -887,6 +887,9 @@ def test_the_pairs_of_the_page_are_the_sun_with_each_planet_and_each_planet_with
     _, _, source = solar
     pairs = {(p["primary"], p["secondary"]): p for p in build.pairs(source)}
     assert len(pairs) == len(build.PLANETS) + len(build.MOONS)
+    document = solar[0].to_document()
+    views = {w["panel"] for c in document["controls"] if c["kind"] == "views" for v in c["views"] for w in [v, *v.get("views", [])]}
+    assert {view for p in pairs.values() for view in p["views"]} <= views
     earth, moon = pairs["sun", "earth"], pairs["earth", "moon"]
     assert earth["naif"] == [10, 399]
     assert earth["parent"] == "ecliptic"

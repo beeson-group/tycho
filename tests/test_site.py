@@ -659,6 +659,8 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_as_one_file_for_the_ho
     ]
     assert [p["distance"] for p in pairs] == [{"full": 1.0, "uranus": 1.0}, {"full": 1.5, "neptune": 1.5}, {"uranus": 0.2}]
     assert all(list(p["distance"]) == p["views"] for p in pairs)
+    views = {w["panel"] for c in document["controls"] if c["kind"] == "views" for v in c["views"] for w in [v, *v.get("views", [])]}
+    assert {view for p in pairs for view in p["views"]} <= views
     assert {name for p in pairs for name in (p["primary"], p["secondary"])} <= set(document["bodies"])
     assert all(document["bodies"][name].get("trajectory") is not None for p in pairs for name in (p["primary"], p["secondary"]))
     home, late = arrays_of(folder / "home.tyd"), arrays_of(folder / "uranus.tyd")

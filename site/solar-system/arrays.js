@@ -87,7 +87,6 @@ const showObjects = (viewer, menu, loaded) => {
     }));
   menu.offers = ['load', 'catalog'];
   menu.addEventListener('tycho-object-load', (event) => objects().then((glued) => glued.open(event.detail.objects)), { once: true });
-  menu.addEventListener('tycho-object-error', () => menu.refuse('The file is not a .tyo file of valid Objects.'));
   for (const type of ['dragenter', 'dragover']) document.addEventListener(type, (event) => event.preventDefault());
   document.addEventListener('drop', (event) => {
     event.preventDefault();

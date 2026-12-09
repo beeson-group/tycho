@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { compose, pairOf, Shelf } from '../../site/solar-system/objects.js';
+import { attach, COLORS, compose, pairOf, Shelf } from '../../site/solar-system/objects.js';
 import { lookup } from '../src/catalog';
-import { objectRefusal, objectScene } from '../src/object-scene';
+import { kindNoun, objectRefusal, objectScene } from '../src/object-scene';
 import { identifier, type TychoObject } from '../src/objects';
 import type { Scene } from '../src/scene';
 
-const tycho = { objectRefusal, objectScene, identifier };
+const tycho = { kindNoun, objectRefusal, objectScene, identifier };
 const KEY = 'tycho.solar-system.objects';
 const fixture = fileURLToPath(new URL('../../spec/catalog/fixture/', import.meta.url));
 const CATALOG = 'https://fixture.test/catalog/';
@@ -91,16 +91,25 @@ describe('the pair of an Object on the Solar system page', () => {
     expect(pairOf(orbit(4.7044e-5), PAIRS, tycho).pair?.secondary).toBe('io');
   });
 
-  it('is refused, with the reason, beyond 5%, for codes of no pair, and for kinds and models that the page does not draw', () => {
-    expect(pairOf(orbit(1.06 * EARTH_MOON), PAIRS, tycho).refusal).toMatch(/is not within 5% of that of a pair of this page\.$/);
-    expect(pairOf(orbit(1.06 * EARTH_MOON, { primary_naif: 399, secondary_naif: 301 }), PAIRS, tycho).refusal).toMatch(/by more than 5%\.$/);
-    expect(pairOf(orbit(EARTH_MOON, { primary_naif: 499, secondary_naif: 401 }), PAIRS, tycho).refusal).toMatch(/NAIF codes 499 and 401, which are not a pair/);
+  it('is refused in words, without an identifier or a code, beyond 5%, for a pair not on the page, and for kinds and models that the page does not draw', () => {
+    const names = (body: string) => ({ earth: 'Earth', moon: 'Moon' })[body] ?? body;
+    expect(pairOf(orbit(1.06 * EARTH_MOON), PAIRS, tycho).refusal).toBe(
+      'This periodic orbit was computed with a mass ratio more than 5% away from the one of every pair of bodies on this page.',
+    );
+    expect(pairOf(orbit(1.06 * EARTH_MOON, { primary_naif: 399, secondary_naif: 301 }), PAIRS, tycho, names).refusal).toBe(
+      'This periodic orbit was computed with a mass ratio more than 5% away from the one of Earth and Moon on this page.',
+    );
+    expect(pairOf(orbit(EARTH_MOON, { primary: 'Saturn', secondary: 'Mimas', primary_naif: 699, secondary_naif: 601 }), PAIRS, tycho).refusal).toBe(
+      'This periodic orbit was computed for Saturn and Mimas, a pair of bodies not shown on this page.',
+    );
+    const system = { kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: EARTH_MOON, primary: 699, secondary: 601 } };
+    expect(pairOf(system, PAIRS, tycho).refusal).toBe('This system was computed for a pair of bodies not shown on this page.');
     const family = { ...orbit(EARTH_MOON), kind: 'family' };
-    expect(pairOf(family, PAIRS, tycho).refusal).toMatch(/is a family, which this page does not draw yet\.$/);
+    expect(pairOf(family, PAIRS, tycho).refusal).toBe('This page supports systems, equilibrium points, and periodic orbits, but not periodic orbit families.');
     const trajectory = { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: EARTH_MOON, state: [0.8, 0, 0, 0, 0.2, 0], duration: 1 } };
-    expect(pairOf(trajectory, PAIRS, tycho).refusal).toBe(objectRefusal(trajectory));
+    expect(pairOf(trajectory, PAIRS, tycho).refusal).toBe('This page supports systems, equilibrium points, and periodic orbits, but not trajectory arcs.');
     const other = { ...orbit(EARTH_MOON), recipe: { ...orbit(EARTH_MOON).recipe, model: 'er3bp/1', eccentricity: 0.05 } };
-    expect(pairOf(other, PAIRS, tycho).refusal).toBe(objectRefusal(other));
+    expect(pairOf(other, PAIRS, tycho).refusal).toBe('This periodic orbit was computed in the ER3BP, but this page only supports the CR3BP.');
   });
 });
 
@@ -115,15 +124,15 @@ describe('the shelf of the Objects of the Solar system page', () => {
     };
   };
 
-  it('keeps each Object once, under one key, as {object, hidden}, and shows a hidden Object again when it is added again', () => {
+  it('keeps each Object once, under one key, as {object, hidden, color}, and shows a hidden Object again when it is added again', () => {
     const store = storage();
     const shelf = new Shelf(store, KEY, identifier);
     const id = shelf.add(orbit(EARTH_MOON));
     shelf.hide(id, true);
-    expect(JSON.parse(store.kept.get(KEY)!)).toEqual([{ object: orbit(EARTH_MOON), hidden: true }]);
+    expect(JSON.parse(store.kept.get(KEY)!)).toEqual([{ object: orbit(EARTH_MOON), hidden: true, color: COLORS[0] }]);
     expect(shelf.add(orbit(EARTH_MOON))).toBe(id);
-    expect(JSON.parse(store.kept.get(KEY)!)).toEqual([{ object: orbit(EARTH_MOON), hidden: false }]);
-    expect(new Shelf(store, KEY, identifier).items).toEqual([{ object: orbit(EARTH_MOON), hidden: false }]);
+    expect(JSON.parse(store.kept.get(KEY)!)).toEqual([{ object: orbit(EARTH_MOON), hidden: false, color: COLORS[0] }]);
+    expect(new Shelf(store, KEY, identifier).items).toEqual([{ object: orbit(EARTH_MOON), hidden: false, color: COLORS[0] }]);
     shelf.remove(id);
     expect(store.kept.has(KEY)).toBe(false);
   });
@@ -142,8 +151,65 @@ describe('the shelf of the Objects of the Solar system page', () => {
     expect(shelf.items).toEqual([]);
     const id = shelf.add(orbit(EARTH_MOON));
     shelf.hide(id, true);
-    expect(shelf.items).toEqual([{ object: orbit(EARTH_MOON), hidden: true }]);
+    expect(shelf.items).toEqual([{ object: orbit(EARTH_MOON), hidden: true, color: COLORS[0] }]);
     expect(new Shelf(null, KEY, identifier).items).toEqual([]);
+  });
+
+  it('gives an added Object the first color that no kept Object holds, and a kept Object without a color one when it is read', () => {
+    const store = storage();
+    const states = [0.8, 0.81, 0.82].map((x) => ({ ...orbit(EARTH_MOON), recipe: { ...orbit(EARTH_MOON).recipe, state: [x, 0, 0, 0, 0.2, 0] } }));
+    store.setItem(KEY, JSON.stringify([{ object: states[0], hidden: false }]));
+    const shelf = new Shelf(store, KEY, identifier);
+    expect(shelf.items[0]!.color).toBe(COLORS[0]);
+    const second = shelf.add(states[1]!);
+    shelf.add(states[2]!);
+    shelf.remove(identifier(states[0]!));
+    expect(shelf.find(second)!.color).toBe(COLORS[1]);
+    expect(shelf.add(states[0]!) && shelf.items.map((item: { color: string }) => item.color)).toEqual([COLORS[1], COLORS[2], COLORS[0]]);
+  });
+});
+
+describe('the Objects of the Solar system page, opened on a viewer', () => {
+  it('keeps the colors of the other Objects in the legend and in the scene when the first Object is removed', async () => {
+    const shown: { scene?: Scene; entries?: { id: string; line: { color: string } }[] } = {};
+    const viewer = Object.assign(new EventTarget(), {
+      loadArrays: async (scene: Scene) => void (shown.scene = scene),
+      setLegendGroup: (_: string, entries: { id: string; line: { color: string } }[]) => void (shown.entries = entries),
+      showView: () => {},
+    });
+    const menu = Object.assign(new EventTarget(), { dataset: { key: KEY }, refuse: () => {} });
+    const base = {
+      format: 'tycho-scene',
+      version: '0.6',
+      frames: { ecliptic: { unit: 'AU' }, earth: { parent: 'ecliptic', origin: { body: 'earth' }, scale: 1.495978707e8, unit: 'km' } },
+      bodies: {},
+      trajectory_sets: {},
+      clock: { mode: 'epoch', channels: ['t'], frame_count: 1000, range: [0, 365.25], seconds: 10 },
+      panels: { earth: { frame: 'earth', camera: { kind: '3d', keyframes: [{ at: 0, width: 100 }] }, layers: [] } },
+    } as unknown as Scene;
+    const glued = attach({ viewer, menu, scene: base, pairs: PAIRS, tycho, viewsShown: () => {}, storage: null });
+    const objects = [0.8, 0.81, 0.82].map((x) => ({ ...orbit(EARTH_MOON), recipe: { ...orbit(EARTH_MOON).recipe, state: [x, 0, 0, 0, 0.2, 0] } }));
+    await glued.open(objects);
+    const ids = objects.map((o) => identifier(o));
+    const colors = () => ({
+      legend: Object.fromEntries(shown.entries!.map((e) => [e.id, e.line.color])),
+      scene: Object.fromEntries(
+        ids.map((id) => [
+          id,
+          [...new Set(JSON.stringify(shown.scene!.panels.earth!.layers.filter((l) => JSON.stringify(l).includes(`object-${id}-`))).match(/#[0-9a-f]{6}/g))],
+        ]),
+      ),
+    });
+    const before = colors();
+    expect(before.legend).toEqual({ [ids[0]!]: COLORS[0], [ids[1]!]: COLORS[1], [ids[2]!]: COLORS[2] });
+    expect(before.scene[ids[1]!]).toContain(COLORS[1]);
+    viewer.dispatchEvent(new CustomEvent('tycho-legend-remove', { detail: { panel: '', id: ids[0] } }));
+    await glued.settled();
+    const after = colors();
+    expect(after.legend).toEqual({ [ids[1]!]: COLORS[1], [ids[2]!]: COLORS[2] });
+    expect(after.scene[ids[1]!]).toEqual(before.scene[ids[1]!]);
+    expect(after.scene[ids[2]!]).toEqual(before.scene[ids[2]!]);
+    expect(after.scene[ids[0]!]).toEqual([]);
   });
 });
 

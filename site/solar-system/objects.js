@@ -1,7 +1,7 @@
 export const MASS_RATIO_SHARE = 0.05;
 export const SECONDS_PER_REVOLUTION = 4;
 export const COLORS = ['#ff8a3d', '#4fc3f7', '#c792ea', '#9ccc65', '#ffd54f', '#f06292'];
-const NOT_ON_THIS_PAGE = ['family', 'trajectory', 'transfer'];
+export const DRAWN = ['system', 'equilibrium-point', 'periodic-orbit'];
 const MARGIN = 1.2;
 
 const planetOf = (code) => (Number.isInteger(code) && code >= 1 && code <= 9 ? 100 * code + 99 : code);
@@ -15,34 +15,28 @@ export function codesOf(object) {
   return primary === undefined || secondary === undefined ? null : [planetOf(primary), planetOf(secondary)];
 }
 
-export function pairOf(object, pairs, tycho) {
-  const refusal = tycho.objectRefusal(object);
+export function pairOf(object, pairs, tycho, nameOf = (body) => body) {
+  const refusal = tycho.objectRefusal(object, DRAWN);
   if (refusal !== null) return { refusal };
-  const id = tycho.identifier(object);
-  if (NOT_ON_THIS_PAGE.includes(object.kind))
-    return {
-      refusal: `The Object ${id} is a ${object.kind}, which this page does not draw yet.`,
-    };
+  const noun = `This ${tycho.kindNoun(object.kind)}`;
   const mu = object.recipe.mass_ratio;
   const codes = codesOf(object);
   if (codes !== null) {
     const pair = pairs.find((p) => p.naif[0] === codes[0] && p.naif[1] === codes[1]);
-    if (pair === undefined)
-      return {
-        refusal: `The Object ${id} is of the NAIF codes ${codes[0]} and ${codes[1]}, which are not a pair of this page.`,
-      };
+    if (pair === undefined) {
+      const { primary, secondary } = object.system ?? {};
+      const bodies = primary !== undefined && secondary !== undefined ? ` ${primary} and ${secondary},` : '';
+      return { refusal: `${noun} was computed for${bodies} a pair of bodies not shown on this page.` };
+    }
     if (share(mu, pair) > MASS_RATIO_SHARE)
       return {
-        refusal: `The mass ratio of the Object ${id} differs from that of the pair of the NAIF codes ${codes[0]} and ${codes[1]} by more than 5%.`,
+        refusal: `${noun} was computed with a mass ratio more than 5% away from the one of ${nameOf(pair.primary)} and ${nameOf(pair.secondary)} on this page.`,
       };
     return { pair };
   }
   let best = null;
   for (const pair of pairs) if (share(mu, pair) <= MASS_RATIO_SHARE && (best === null || share(mu, pair) < share(mu, best))) best = pair;
-  if (best === null)
-    return {
-      refusal: `The mass ratio of the Object ${id} is not within 5% of that of a pair of this page.`,
-    };
+  if (best === null) return { refusal: `${noun} was computed with a mass ratio more than 5% away from the one of every pair of bodies on this page.` };
   return { pair: best };
 }
 
@@ -58,6 +52,12 @@ export class Shelf {
     } catch {
       this.items = [];
     }
+    for (const item of this.items) if (typeof item.color !== 'string') item.color = this.freeColor();
+  }
+
+  freeColor() {
+    const held = new Set(this.items.map((item) => item.color));
+    return COLORS.find((color) => !held.has(color)) ?? COLORS[this.items.length % COLORS.length];
   }
 
   find(id) {
@@ -67,7 +67,7 @@ export class Shelf {
   add(object) {
     const id = this.identify(object);
     const kept = this.find(id);
-    if (kept === undefined) this.items.push({ object, hidden: false });
+    if (kept === undefined) this.items.push({ object, hidden: false, color: this.freeColor() });
     else kept.hidden = false;
     this.save();
     return id;
@@ -167,15 +167,16 @@ function localStore() {
 }
 
 export function attach({ viewer, menu, scene: base, pairs, tycho, viewsShown, storage = localStore() }) {
+  const nameOf = (body) => base.bodies[body]?.label ?? body;
   const shelf = new Shelf(storage, menu.dataset.key, tycho.identifier);
   const pairs_ = new Map();
   for (const item of [...shelf.items]) {
-    const { pair } = pairOf(item.object, pairs, tycho);
+    const { pair } = pairOf(item.object, pairs, tycho, nameOf);
     if (pair === undefined) shelf.remove(tycho.identifier(item.object));
     else pairs_.set(tycho.identifier(item.object), pair);
   }
   const labels = new Map();
-  const colorOf = (id) => COLORS[shelf.items.findIndex((item) => tycho.identifier(item.object) === id) % COLORS.length];
+  const colorOf = (id) => shelf.find(id).color;
   const entry = (id, object, hidden) => {
     const color = colorOf(id);
     const key = `${id} ${color}`;
@@ -210,7 +211,7 @@ export function attach({ viewer, menu, scene: base, pairs, tycho, viewsShown, st
     const refusals = [];
     let last;
     for (const object of objects) {
-      const found = pairOf(object, pairs, tycho);
+      const found = pairOf(object, pairs, tycho, nameOf);
       if (found.refusal !== undefined) refusals.push(found.refusal);
       else pairs_.set(shelf.add(object), (last = found.pair));
     }
@@ -227,18 +228,17 @@ export function attach({ viewer, menu, scene: base, pairs, tycho, viewsShown, st
       history.replaceState(null, '', location.pathname + location.search);
       await open(objects);
     } catch {
-      menu.refuse('The link could not be read, since the text after #tyo= is not a link of Objects.');
+      menu.refuse(tycho.LINK_REFUSAL);
     }
   };
   const openFile = async (file) => {
     try {
       await open(await tycho.read(file));
     } catch {
-      menu.refuse(`The file ${file.name} is not a .tyo file of valid Objects.`);
+      menu.refuse(tycho.fileRefusal(file.name));
     }
   };
   menu.addEventListener('tycho-object-load', (event) => open(event.detail.objects));
-  menu.addEventListener('tycho-object-error', () => menu.refuse('The file is not a .tyo file of valid Objects.'));
   viewer.addEventListener('tycho-legend-toggle', (event) => {
     if (shelf.find(event.detail.id) === undefined) return;
     shelf.hide(event.detail.id, event.detail.hidden);

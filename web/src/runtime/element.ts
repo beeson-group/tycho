@@ -984,6 +984,7 @@ export class TychoViewerElement extends Base {
   private stripPanel: string | null = null;
   private endPanel: string | null = null;
   private endAlone = false;
+  private endSlotted = new Set<Element>();
   private menu: { anchor: HTMLElement; close(focus: boolean): void } | null = null;
   private endDrag: (() => void) | null = null;
   private closeExport: (() => boolean) | null = null;
@@ -1118,7 +1119,10 @@ export class TychoViewerElement extends Base {
     this.footerEnd.hidden = true;
     const slotted = () => {
       this.footerEnd.hidden = status.assignedNodes().length + action.assignedNodes().length === 0;
-      for (const shown of [...status.assignedElements(), ...action.assignedElements()]) this.overlayObserver?.observe(shown);
+      const shown = new Set([...status.assignedElements(), ...action.assignedElements()]);
+      for (const left of this.endSlotted) if (!shown.has(left)) this.overlayObserver?.unobserve(left);
+      for (const e of shown) this.overlayObserver?.observe(e);
+      this.endSlotted = shown;
       this.placeEnd();
     };
     status.addEventListener('slotchange', slotted);
@@ -1435,8 +1439,7 @@ export class TychoViewerElement extends Base {
     for (const { legend } of this.sceneLegends) this.overlayObserver.observe(legend);
     if (this.strip !== null) this.overlayObserver.observe(this.strip);
     this.overlayObserver.observe(this.footerEnd);
-    if (!this.footerEnd.hidden)
-      for (const slot of this.footerEnd.children) for (const shown of (slot as HTMLSlotElement).assignedElements()) this.overlayObserver.observe(shown);
+    for (const e of this.endSlotted) this.overlayObserver.observe(e);
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibility);
     if (typeof IntersectionObserver !== 'undefined') {

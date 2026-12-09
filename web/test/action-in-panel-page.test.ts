@@ -220,6 +220,22 @@ describe.skipIf(chromePath === null)('the status and the action of a viewer with
       expect(again.action).toEqual(clockless.action);
     }, 60000);
 
+  it('stops observing the size of a status that left its slot', async () => {
+    await open('side by side', SIZES[0]);
+    const left = await call<boolean>(`
+      const status = document.querySelector('[slot=status]');
+      const dropped = [];
+      const unobserve = ResizeObserver.prototype.unobserve;
+      ResizeObserver.prototype.unobserve = function (e) { dropped.push(e); return unobserve.call(this, e); };
+      status.removeAttribute('slot');
+      await frames(4);
+      ResizeObserver.prototype.unobserve = unobserve;
+      status.setAttribute('slot', 'status');
+      await frames(4);
+      return dropped.includes(status);`);
+    expect(left).toBe(true);
+  }, 60000);
+
   it('hides the box in kiosk mode, keeps role="status" of the status, and focuses the action after the panels', async () => {
     await open('side by side', SIZES[0]);
     const seen = await call<{ role: string | null; live: boolean; order: string[] }>(`

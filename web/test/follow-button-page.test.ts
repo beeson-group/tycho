@@ -120,8 +120,13 @@ describe.skipIf(chromePath === null)('the Timeline view button of a panel', () =
           v.pause();
           v.setLegend('p1', [{ id: 'a', label: 'Member', line: {} }, { id: 'b', label: 'Family', line: {} }]);
           for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
-          for (const body of v.shadowRoot.querySelectorAll('.panel .pbody')) body.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, bubbles: true }));
-          await new Promise((r) => setTimeout(r, 300));
+          const bodies = [...v.shadowRoot.querySelectorAll('.panel .pbody')];
+          const shown = () => [...v.shadowRoot.querySelectorAll('.pbody .follow')].filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden');
+          const t1 = Date.now();
+          while (shown().length < bodies.length && Date.now() - t1 < 10000) {
+            for (const body of bodies) body.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, bubbles: true }));
+            await new Promise((r) => setTimeout(r, 300));
+          }
         })()`);
         const panels = name === 'split' ? 2 : 1;
         expect(await chrome.evaluate(CLEAR)).toEqual([

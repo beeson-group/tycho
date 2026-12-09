@@ -581,7 +581,7 @@ In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phon
 
 ### Send to ephemeris
 
-Below the stage of `o/`, a row holds the Launch date, the Span [d], and the button Send to ephemeris.
+Below the stage of `o/`, a row holds the Launch date, the Duration [days], and the button Send to ephemeris.
 On a desktop the row runs across the width of the stage, and on a phone it sits between the stage and the facts.
 `site/build.py` writes `data-kernels`, the SHA-256 of `examples/solar-system/kernels.json`, and `data-licensed`, the address of `o/` on the licensed site, on the one `<main>` of `o/index.html`.
 A licensed build writes `data-propagator`, the URL of a worker relative to the page, into the same `<main>` after `site/build.py`.
@@ -598,7 +598,7 @@ The ephemeris trajectory and its arrays are kept in IndexedDB by `site/carry.js`
 Without a worker, as on the public site, the button carries a lock.
 It opens the same object on `o/` of the licensed site with the keys `epoch=`, `duration=`, and `send` of [a link](../docs/objects.md#links), hence the licensed page starts at once.
 The launch date is the `epoch=` of the link, or else today.
-The span is the `duration=` of the link, or else four periods of a periodic orbit or the duration of a trajectory, in days of the matched pair.
+The duration is the `duration=` of the link, or else four periods of a periodic orbit or the time of flight of a trajectory, in days of the matched pair.
 The button is disabled for an object that the page refuses, for an object that is not a periodic orbit or a trajectory of the CR3BP, and for an object whose pair is not on the Solar system page.
 Its info icon gives the reason.
 In `web/test/object-page.test.ts`, a fake worker that is written from contract 3, `web/test/fake-propagator.js`, is served in place of the worker.

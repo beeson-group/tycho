@@ -24,6 +24,8 @@ export { validate } from './validate.js';
 export { evaluate } from './evaluate/index.js';
 export { arrayReference, canonicalBytes, decodeLink, encodeLink, identifier, LINK_TEXT_LIMIT, read, resolveArray, validateObject, write } from './objects.js';
 export type { ArrayReference, ObjectSystem, TychoObject } from './objects.js';
+export { objectRefusal, objectScene } from './object-scene.js';
+export type { ObjectScene, ObjectSceneOptions, SceneObject } from './object-scene.js';
 export { contribute, show } from './links.js';
 export type { Contribution, ShowOptions } from './links.js';
 export { CATALOG, get, lookup, manifest, members, query } from './catalog.js';

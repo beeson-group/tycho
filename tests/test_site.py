@@ -650,6 +650,18 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_as_one_file_for_the_ho
     whole = ty.Container(scene.to_container())
     assert json.loads((folder / "views.json").read_text(encoding="utf-8")) == {"uranus": "uranus.tyd", "oberon": "uranus.tyd"}
     assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "uranus.tyd"]
+    pairs = json.loads((folder / "pairs.json").read_text(encoding="utf-8"))
+    assert [(p["primary"], p["secondary"], p["naif"], p["parent"], p["views"]) for p in pairs] == [
+        ("sun", "uranus", [10, 799], "ecliptic", ["full", "uranus"]),
+        ("sun", "neptune", [10, 899], "ecliptic", ["full", "neptune"]),
+        ("uranus", "oberon", [799, 704], "uranus-centered", ["uranus"]),
+    ]
+    assert [p["distance"] for p in pairs] == [{"full": 1.0, "uranus": 1.0}, {"full": 1.5, "neptune": 1.5}, {"uranus": 0.2}]
+    assert all(list(p["distance"]) == p["views"] for p in pairs)
+    views = {w["panel"] for c in document["controls"] if c["kind"] == "views" for v in c["views"] for w in [v, *v.get("views", [])]}
+    assert {view for p in pairs for view in p["views"]} <= views
+    assert {name for p in pairs for name in (p["primary"], p["secondary"])} <= set(document["bodies"])
+    assert all(document["bodies"][name].get("trajectory") is not None for p in pairs for name in (p["primary"], p["secondary"]))
     home, late = arrays_of(folder / "home.tyd"), arrays_of(folder / "uranus.tyd")
     assert sorted(home) == sorted(whole.names)
     orbit = document["trajectory_sets"]["oberon"]
@@ -695,7 +707,7 @@ def test_the_landing_page_shows_the_solar_system_as_a_preview_with_the_views_and
     assert landing.index('<section class="tools"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
     assert ("solar-system/", "Solar system", False) in entries(header_of(out / "index.html"))
     page = (out / "solar-system" / "index.html").read_text(encoding="utf-8")
-    assert '<tycho-viewer data-arrays="" theme="dark" tools="reset zoom"></tycho-viewer>' in page
+    assert '<tycho-viewer data-arrays="" theme="dark" tools="reset zoom"><tycho-object-menu slot="title"' in page
     assert "kiosk" not in page
 
 

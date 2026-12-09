@@ -392,6 +392,7 @@ Escape, or a second press of the tool, cancels it, and Reset views undoes the zo
 
 The footer of the viewer keeps a place at its right end for the status and the main action of a page.
 A page puts them there as children of the viewer with the attributes `slot="status"` and `slot="action"`.
+The header keeps a place beside the title for a menu of the page, e.g. a `<tycho-object-menu>`, which the page puts there as a child of the viewer with the attribute `slot="title"`.
 
 ### The sketch history
 

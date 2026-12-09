@@ -506,6 +506,24 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await imageErrors(type)).toEqual([null, null]);
   }, 120000);
 
+  it('shows a scene that adds a set with only its arrays when keepArrays keeps the arrays shown, and the frame of the clock stays', async () => {
+    const got = await chrome.evaluate<{ refused: string; frame: number; sets: string[] }>(`(async () => {
+      await viewer.loadArrays(scene('first'), whole(), { keepView: true });
+      viewer.seek(0.5);
+      const frame = viewer.store.frame;
+      const more = scene('first');
+      more.trajectory_sets.t = { ...more.trajectory_sets.s, offsets: 't/off', positions: 't/pos', channels: { time: { array: 't/time' } } };
+      more.panels.main.layers = [...more.panels.main.layers, { kind: 'trajectories', sets: { set: 't' }, members: 'all' }];
+      const { off, pos, time } = half();
+      const added = { 't/off': off, 't/pos': pos, 't/time': time };
+      const refused = await viewer.loadArrays(more, added, { keepView: true }).then(() => 'shown', (e) => e.rule);
+      await viewer.loadArrays(more, added, { keepView: true, keepArrays: true });
+      return { refused, frame: viewer.store.frame - frame, sets: Object.keys(viewer.scene.trajectory_sets) };
+    })()`);
+    expect(got).toEqual({ refused: expect.not.stringMatching(/^shown$/), frame: 0, sets: ['s', 't'] });
+    await chrome.evaluate(`viewer.loadArrays(scene('first'), half())`);
+  });
+
   it('keeps the scene shown when a call is rejected', async () => {
     const before = await after(`await viewer.loadArrays(scene('first'), half())`);
     const rules = await chrome.evaluate<string[]>(`(async () => {

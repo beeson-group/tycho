@@ -103,8 +103,7 @@ function save(blob, name) {
 
 function failure(error, what) {
   const rule = error?.rule ?? "";
-  if (rule === "object-link")
-    return "The link could not be read, since the text after #tyo= is not a link of objects.";
+  if (rule === "object-link") return tycho.LINK_REFUSAL;
   if (rule.startsWith("object-"))
     return `The objects of ${what} could not be read, since one of them is not a valid object.`;
   if (rule === "catalog-identifier")
@@ -419,18 +418,17 @@ async function show(found, what, load = ++page.loads) {
   const lacking = page.shown.find(
     (s) => s.object.kind === "family" && !s.refused && !s.members,
   );
-  say(
-    [
-      ...page.shown
-        .filter((s) => s.refused)
-        .map((s) => tycho.objectRefusal(s.object)),
-      ...(lacking
-        ? [
-            `The members of the family ${lacking.identifier} are not in ${what}, hence they are not drawn.`,
-          ]
-        : []),
-    ].join(" "),
-  );
+  const refusals = [
+    ...page.shown
+      .filter((s) => s.refused)
+      .map((s) => tycho.objectRefusal(s.object)),
+    ...(lacking
+      ? [
+          `The members of the family ${lacking.identifier} are not in ${what}, hence they are not drawn.`,
+        ]
+      : []),
+  ];
+  ui.menu.refuse(refusals.length === 0 ? null : refusals.join(" "));
   await draw(load);
   if (load !== page.loads) return;
   compute(load);
@@ -448,6 +446,7 @@ async function openFragment() {
   const fragment = location.hash.slice(1);
   const load = ++page.loads;
   say("");
+  ui.menu.refuse(null);
   if (fragment === "") {
     clear();
     return;
@@ -484,12 +483,17 @@ async function openFragment() {
 }
 
 async function openFile(file) {
-  await openObjects(tycho.read(file), `the file ${file.name}`);
+  await openObjects(
+    tycho.read(file),
+    `the file ${file.name}`,
+    tycho.fileRefusal(file.name),
+  );
 }
 
-async function openObjects(reading, what) {
+async function openObjects(reading, what, unreadable) {
   const load = ++page.loads;
   say("");
+  ui.menu.refuse(null);
   try {
     const objects = await reading;
     const link = await tycho.encodeLink(objects);
@@ -506,7 +510,7 @@ async function openObjects(reading, what) {
     clear();
     say(
       error?.rule?.startsWith("object-")
-        ? `${capitalized(what)} is not a .tyo file of valid objects.`
+        ? unreadable
         : `${capitalized(what)} could not be read.`,
     );
   }
@@ -559,9 +563,6 @@ ui.menu.addEventListener("tycho-object-save", (event) => {
 });
 ui.menu.addEventListener("tycho-object-load", (event) =>
   openObjects(Promise.resolve(event.detail.objects), "the loaded file"),
-);
-ui.menu.addEventListener("tycho-object-error", () =>
-  say("The file is not a .tyo file of valid objects."),
 );
 ui.menu.addEventListener("tycho-object-copy-image", async () => {
   try {

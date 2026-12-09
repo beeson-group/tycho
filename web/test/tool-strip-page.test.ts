@@ -45,6 +45,7 @@ const PAGES: Record<string, string> = {
   none: page(' board="main" tools=""'),
   minimal: page(' board="main" minimal'),
   slotted: page('', '<span slot="status">Converged</span><button slot="action">Optimize</button>'),
+  titled: page('', '<button slot="title" style="width: 28px; height: 28px">M</button>'),
   few: page(' tools="reset zoom play"'),
   grid: page(' board="main"', '', true),
   orthographic: page(' board="main"', '', false, { kind: '3d', projection: 'orthographic' }),
@@ -436,6 +437,31 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(got.shown).toBe(true);
     expect(got.footer - got.right).toBeLessThan(24);
   }, 30000);
+
+  it.each(SIZES)(
+    'puts the menu of a page beside the title, centered on it, without moving the panels, on $name',
+    async (size) => {
+      const measure = () =>
+        call<{
+          title: number[];
+          menu: number[] | null;
+          panels: number[];
+        }>(`const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); };
+      const menu = document.querySelector('[slot=title]');
+      return { title: box(v.shadowRoot.querySelector('header h1')), menu: menu && box(menu), panels: box(v.shadowRoot.querySelector('.panels')) };`);
+      await open('plain', size);
+      const plain = await measure();
+      await open('titled', size);
+      const got = await measure();
+      const [left, top, , bottom] = got.menu!;
+      expect(left - got.title[2]!).toBeGreaterThanOrEqual(4);
+      expect(left - got.title[2]!).toBeLessThanOrEqual(12);
+      expect(Math.abs(top + bottom - got.title[1]! - got.title[3]!)).toBeLessThanOrEqual(2);
+      expect(got.title).toEqual(plain.title);
+      expect(got.panels).toEqual(plain.panels);
+    },
+    30000,
+  );
 
   it('centers an orthographic 3d panel on the center of an off-center box', async () => {
     await open('orthographic');

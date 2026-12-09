@@ -1,6 +1,6 @@
 # Objects
 
-An object is one astrodynamics result, e.g. a system, a periodic orbit, a family of periodic orbits, a trajectory, or a transfer.
+An object is one astrodynamics result, e.g. a system, an equilibrium point, a periodic orbit, a family of periodic orbits, a trajectory, or a transfer.
 It is made of a kind and a recipe, i.e. what is needed to compute it again.
 Its identifier is computed from the kind and the recipe alone, hence two people who compute the same orbit get the same identifier.
 Objects are exchanged between scripts and pages as `.tyo` files and as links, and their arrays are kept in a [data container](format.md#the-data-container), `.tyd`.
@@ -44,13 +44,14 @@ The unit of length is given in km, and the unit of time in s.
 
 ## Frozen recipes
 
-The recipes of the kinds `system`, `periodic-orbit`, `family`, `trajectory`, and `transfer` are frozen for the models below.
+The recipes of the kinds `system`, `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, and `transfer` are frozen for the models below.
 An object of any other kind is refused until the recipe of its kind is frozen.
 Every recipe holds its model and the parameters of its model inline.
 
 | Kind | Recipe |
 |---|---|
 | `system` | `model`, `mass_ratio`, and optionally `primary` and `secondary` |
+| `equilibrium-point` | `model`, `mass_ratio`, and `point` |
 | `periodic-orbit` | `model`, the parameters of the model, `state`, `period`, and `epoch` in a forced model |
 | `family` | `model`, the parameters of the model, `state`, `period`, and `epoch` in a forced model, with the values of every member in array references |
 | `trajectory` | `model`, the parameters of the model, `state`, `duration`, and `epoch` in a forced model |
@@ -105,6 +106,24 @@ The `primary` and the `secondary` of a system are the NAIF ID codes of its bodie
 Hence two systems of the same mass ratio but of other bodies have two identifiers.
 Both keys are given, or neither is.
 A system without them is given by its mass ratio alone, e.g. `496d4szddkmqk17aabv0krv3k9yb7wms` is the identifier of the system of the Earth–Moon mass ratio without its bodies.
+
+### Equilibrium points
+
+An equilibrium point is given with the model `cr3bp/1` alone.
+Its `point` is the number of a libration point, an integer from 1 to 5 for L1 to L5.
+L1 lies between the primary and the secondary, L2 beyond the secondary, and L3 beyond the primary, all on the x axis.
+L4 lies at a positive y and L5 at a negative y, each at the third vertex of an equilateral triangle with the primary and the secondary.
+The position of the point is computed again from the mass ratio, hence the recipe does not hold it.
+
+```json
+{
+  "kind": "equilibrium-point",
+  "recipe": { "model": "cr3bp/1", "mass_ratio": 0.01215058560962404, "point": 1 },
+  "system": { "primary": "Earth", "secondary": "Moon", "primary_naif": 399, "secondary_naif": 301 }
+}
+```
+
+Its identifier is `a3bp22x1k6mxgbea80czwhwcv4r8td6k`.
 
 ### Periodic orbits and families
 
@@ -254,7 +273,7 @@ Each is read as a binary64, rounded to nearest with ties to even.
   A system is also refused when `primary_naif` or `secondary_naif` of its block `system` differs from `primary` or `secondary` of its recipe, or is given while its recipe lacks them.
   It is also refused when its arrays and objects would nest deeper than the limit of rule `object-json` in a file, or when a key or a string of it holds a lone surrogate, i.e. a code point from U+D800 to U+DFFF, which UTF-8 does not encode.
   In pytycho, an integer that is beyond the range of binary64 is refused there as the runtime refuses an infinity.
-- `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `periodic-orbit`, `family`, `trajectory`, and `transfer`.
+- `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, and `transfer`.
 - `object-recipe`. An object is refused when its model is not one of [the frozen models](#models), when its recipe does not have the keys of its kind and of its model, or when a value of the recipe is not as [the frozen recipes](#frozen-recipes) give it.
   A transfer is also refused when its departure or its arrival is not a periodic orbit of its model with the same values of the parameters, or when its burns are not in the order of their times.
 - `object-array`. An array of a floating dtype is refused as the array of a reference when it holds NaN or an infinity.

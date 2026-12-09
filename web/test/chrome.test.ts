@@ -484,7 +484,8 @@ describe('the chrome under a DOM stand-in', () => {
       expect(hostEvents.style['--accent']).toBe('#f0a050');
 
       const header = byTag(root, 'header')[0]!;
-      expect(header.childNodes.map((c) => (c.tagName === 'H1' ? 'h1' : c.className))).toEqual(['h1', 'vars']);
+      expect(header.childNodes.map((c) => c.className)).toEqual(['ttl', 'vars']);
+      expect(header.childNodes[0]!.childNodes.map((c) => c.tagName)).toEqual(['H1', 'SLOT']);
       expect(byTag(header, 'h1')[0]!.textContent).toBe('Broucke families, mini');
       const vars = one('vars');
       expect(vars.getAttribute('aria-label')).toBe('Scene');

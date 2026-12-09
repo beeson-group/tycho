@@ -41,6 +41,7 @@ function point(p: unknown, what: string, channels = false): Scalar[] {
 function checkPair(id: string, f: Frame): void {
   const pair = f.pair;
   if (pair === undefined) return;
+  if (f.parent === undefined) fail('pair-frame', `pair frame ${id} does not have a parent`);
   if (f.origin !== undefined || f.rotation !== undefined || f.scale !== undefined) fail('pair-frame', `pair frame ${id} has an origin, a rotation, or a scale`);
   if (pair === null || typeof pair !== 'object' || typeof pair.primary !== 'string' || typeof pair.secondary !== 'string')
     fail('pair-frame', `the pair of frame ${id} is ${JSON.stringify(pair)}, not {primary, secondary, mu} or {primary, secondary, at}`);

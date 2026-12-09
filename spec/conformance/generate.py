@@ -5061,6 +5061,11 @@ def pair_frame():
         )
     rejections = [
         {"name": "pair-frame: a pair frame with an origin", "rule": "pair-frame", "scene": {"frames": {"c": {"origin": [0.0, 0.0, 0.0]}}}},
+        {
+            "name": "pair-frame: a pair on the root frame",
+            "rule": "pair-frame",
+            "scene": {"frames": {"ecl": {"pair": {"primary": "p0", "secondary": "s0", "mu": 0.5}}}},
+        },
         {"name": "pair-frame: a mu of 1", "rule": "pair-frame", "scene": {"frames": {"c": {"pair": {"mu": 1.0}}}}},
         {"name": "pair-frame: both mu and at", "rule": "pair-frame", "scene": {"frames": {"cf": {"pair": {"mu": 0.5}}}}},
         {"name": "pair-frame: the primary is the secondary", "rule": "pair-frame", "scene": {"frames": {"c": {"pair": {"primary": "s0"}}}}},

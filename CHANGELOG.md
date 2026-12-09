@@ -21,6 +21,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - On the Single object page, the box "Identifier, address, or link" has no placeholder, and the example link below it is removed (#388).
 
+### Fixed
+
+- On a phone, a legend that a page gives with `setLegend` starts collapsed under its title, as a legend given by the scene does, so that it does not cover the plot or reach under the tool strip (#387).
+
 ## [0.6.0] - 2026-12-09
 
 Scene format 0.6 and data container version 2 are written at this version, as at 0.5.0.

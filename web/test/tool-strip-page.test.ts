@@ -241,7 +241,10 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
         { id: 'sketch', label: 'Sketch', line: { color: 'rgb(0, 128, 255)', width: 2 } },
         { id: 'orbit', label: 'Orbit', line: { color: 'var(--fg)', width: 2 } },
         { id: 'family', label: 'Catalog family, Distant retrograde, #765', line: { color: '#808080', dash: [4, 3] } },
-      ]); await frames(4);`);
+      ]);
+      const legend = v.shadowRoot.querySelector('.panel[data-id="p1"] .preadout > tycho-legend');
+      if (legend.collapsed) legend.shadowRoot.querySelector('.head').click();
+      await frames(4);`);
       const behind = await call<{ x: number; y: number; width: number; height: number }[]>(`
         const box = v.shadowRoot.querySelector('.panel[data-id="p1"] .preadout > tycho-legend').getBoundingClientRect();
         window.behind = [...v.shadowRoot.querySelectorAll('.panel[data-id="p1"] .labels > span')].filter((e) => {
@@ -261,6 +264,22 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
       }
     }, 60000);
   }
+
+  it('keeps the legend of the page below the strip when a viewer 380 px high is loaded on a phone, where the open legend reaches under it', async () => {
+    await open('grid', SIZES[1]);
+    const seen = await call<{ strip: number; collapsed: number; open: number }>(`v.style.height = '380px';
+      await frames(4);
+      v.setLegend('p1', ['Sketch', 'Orbit', 'Catalog family', 'Bifurcation'].map((label, i) => ({ id: 'e' + i, label, line: { color: 'var(--fg)', width: 2 } })));
+      await frames(4);
+      const legend = v.shadowRoot.querySelector('.panel[data-id="p1"] .preadout > tycho-legend');
+      const top = () => Math.round(legend.getBoundingClientRect().top);
+      const collapsed = top();
+      legend.shadowRoot.querySelector('.head').click();
+      await frames(4);
+      return { strip: Math.round(v.toolStrip.getBoundingClientRect().bottom), collapsed, open: top() };`);
+    expect(seen.collapsed).toBeGreaterThanOrEqual(seen.strip);
+    expect(seen.open).toBeLessThan(seen.strip);
+  }, 30000);
 
   it('leaves Play out of the strip, and takes a page that still names play in tools or calls the strip with it without an error', async () => {
     await open('few');

@@ -1,0 +1,194 @@
+{
+  "page": "solar-system/index.html",
+  "screen": {
+    "width": 390,
+    "height": 844,
+    "device_pixel_ratio": 3
+  },
+  "date": "2026-01-01 00:00 TDB",
+  "runtime": {
+    "file": "tycho.js",
+    "bytes": 1414573
+  },
+  "views": {
+    "full": {
+      "bytes": 3513727,
+      "files": {
+        "brand/favicon-32x32.png": 2740,
+        "header.css": 5868,
+        "header.js": 1802,
+        "solar-system/arrays.js": 3113,
+        "solar-system/home.tyd": 1911360,
+        "solar-system/index.html": 3257,
+        "solar-system/page.css": 231,
+        "solar-system/scene.tys": 169551,
+        "solar-system/views.json": 524,
+        "tokens.css": 708,
+        "tycho.js": 1414573
+      },
+      "draw_calls": 32
+    },
+    "mercury": {
+      "bytes": 500616,
+      "files": {
+        "solar-system/mercury.tyd": 500616
+      },
+      "draw_calls": 6
+    },
+    "venus": {
+      "bytes": 268816,
+      "files": {
+        "solar-system/venus.tyd": 268816
+      },
+      "draw_calls": 7
+    },
+    "earth": {
+      "bytes": 469600,
+      "files": {
+        "solar-system/earth.tyd": 469600
+      },
+      "draw_calls": 14
+    },
+    "moon": {
+      "bytes": 469600,
+      "files": {
+        "solar-system/earth.tyd": 469600
+      },
+      "draw_calls": 9
+    },
+    "mars": {
+      "bytes": 7648648,
+      "files": {
+        "solar-system/mars.tyd": 7648648
+      },
+      "draw_calls": 22
+    },
+    "phobos": {
+      "bytes": 7648648,
+      "files": {
+        "solar-system/mars.tyd": 7648648
+      },
+      "draw_calls": 10
+    },
+    "deimos": {
+      "bytes": 7648648,
+      "files": {
+        "solar-system/mars.tyd": 7648648
+      },
+      "draw_calls": 9
+    },
+    "jupiter": {
+      "bytes": 1369272,
+      "files": {
+        "solar-system/jupiter.tyd": 1369272
+      },
+      "draw_calls": 38
+    },
+    "io": {
+      "bytes": 1369272,
+      "files": {
+        "solar-system/jupiter.tyd": 1369272
+      },
+      "draw_calls": 9
+    },
+    "europa": {
+      "bytes": 1369272,
+      "files": {
+        "solar-system/jupiter.tyd": 1369272
+      },
+      "draw_calls": 9
+    },
+    "ganymede": {
+      "bytes": 1369272,
+      "files": {
+        "solar-system/jupiter.tyd": 1369272
+      },
+      "draw_calls": 9
+    },
+    "callisto": {
+      "bytes": 1369272,
+      "files": {
+        "solar-system/jupiter.tyd": 1369272
+      },
+      "draw_calls": 9
+    },
+    "saturn": {
+      "bytes": 1144120,
+      "files": {
+        "solar-system/saturn.tyd": 1144120
+      },
+      "draw_calls": 22
+    },
+    "enceladus": {
+      "bytes": 1144120,
+      "files": {
+        "solar-system/saturn.tyd": 1144120
+      },
+      "draw_calls": 9
+    },
+    "titan": {
+      "bytes": 1144120,
+      "files": {
+        "solar-system/saturn.tyd": 1144120
+      },
+      "draw_calls": 9
+    },
+    "uranus": {
+      "bytes": 135896,
+      "files": {
+        "solar-system/uranus.tyd": 135896
+      },
+      "draw_calls": 22
+    },
+    "titania": {
+      "bytes": 135896,
+      "files": {
+        "solar-system/uranus.tyd": 135896
+      },
+      "draw_calls": 9
+    },
+    "oberon": {
+      "bytes": 135896,
+      "files": {
+        "solar-system/uranus.tyd": 135896
+      },
+      "draw_calls": 9
+    },
+    "neptune": {
+      "bytes": 112776,
+      "files": {
+        "solar-system/neptune.tyd": 112776
+      },
+      "draw_calls": 14
+    },
+    "triton": {
+      "bytes": 112776,
+      "files": {
+        "solar-system/neptune.tyd": 112776
+      },
+      "draw_calls": 9
+    },
+    "pluto": {
+      "bytes": 105128,
+      "files": {
+        "solar-system/pluto.tyd": 105128
+      },
+      "draw_calls": 14
+    },
+    "charon": {
+      "bytes": 105128,
+      "files": {
+        "solar-system/pluto.tyd": 105128
+      },
+      "draw_calls": 10
+    }
+  },
+  "frame_time": {
+    "cpu_throttling": 4,
+    "machine": "AMD EPYC 9V74 80-Core Processor",
+    "median_ms": {
+      "full": 7.852,
+      "earth": 7.18
+    }
+  }
+}

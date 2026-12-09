@@ -105,3 +105,15 @@ def test_the_rule_in_javascript_finds_the_marks_of_the_python_rule_on_a_planar_f
     given, marks = _case(nu, data.array(f"{key}/jacobi"), [int(i) for i in branch["pieces"]], data.array(f"{key}/stability"))
     assert _marks_in_javascript([given]) == [marks]
     assert len(marks) > 2
+
+
+def test_each_kind_of_bifurcation_has_a_marker_shape_of_its_own_that_the_legend_of_the_runtime_draws():
+    script = f"{MODULE.read_text(encoding='utf-8')}\nprocess.stdout.write(JSON.stringify(BIFURCATION));\n"
+    result = subprocess.run(["node", "--input-type=module"], input=script, text=True, capture_output=True, check=False)
+    assert result.returncode == 0, result.stderr
+    kinds = json.loads(result.stdout)
+    shapes = [kind.get("marker") for kind in kinds.values()]
+    assert len(set(shapes)) == len(kinds), shapes
+    legend = (ROOT / "web" / "src" / "runtime" / "legend.ts").read_text(encoding="utf-8")
+    assert all(f"'{shape}'" in legend.split("LegendMarkerShape =")[1].split(";")[0] for shape in shapes), shapes
+    assert all({"label", "name"} <= set(kind) for kind in kinds.values())

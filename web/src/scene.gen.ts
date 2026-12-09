@@ -1422,6 +1422,10 @@ export type Overlay =
          */
         colors?: [Color, ...Color[]];
         /**
+         * The entry is drawn as a bar of this colormap, e.g. for a family whose members are colored by a parameter.
+         */
+        colormap?: Colormap;
+        /**
          * The entry is the hide/show button of this shared input of kind toggle, and it is shown as hidden while the toggle is false. (rule `legend`)
          */
         toggle?: Id;
@@ -1488,7 +1492,7 @@ export type Point = [ConstantScalar, ConstantScalar, ConstantScalar];
  */
 export type ChannelInterp = 'linear' | 'hold';
 /**
- * The unit of the channel is plain text, e.g. "TU". It is written by pytycho and not drawn by the runtime.
+ * The unit of the channel is plain text, e.g. "TU". It is appended to the title of a colorbar over the channel.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "channelUnit".

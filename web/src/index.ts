@@ -44,7 +44,7 @@ export type { Contribution, ShowOptions } from './links.js';
 export { CATALOG, get, lookup, manifest, members, query } from './catalog.js';
 export type { CatalogBranch, CatalogEnd, CatalogOptions, CatalogSystem, Found, Manifest, Members, Query } from './catalog.js';
 export type * from './evaluate/types.js';
-export { TychoViewerElement, define } from './runtime/element.js';
+export { PHONE_SIDEWAYS, TychoViewerElement, define } from './runtime/element.js';
 export { TychoObjectMenuElement } from './runtime/object-menu.js';
 export type { ObjectLoadDetail, ObjectMenuEntry, ObjectMenuTarget } from './runtime/object-menu.js';
 export { TychoLegendElement } from './runtime/legend.js';
@@ -56,14 +56,15 @@ export type { ReadoutItem } from './runtime/readout-grid.js';
 export { attachTip, TychoInfoElement } from './runtime/info.js';
 export { TychoToolStripElement } from './runtime/tool-strip.js';
 export type { ToolDef, ToolDetail } from './runtime/tool-strip.js';
-export { TychoSliderElement } from './runtime/slider.js';
+export { TychoSliderElement, TychoSliderGroupElement } from './runtime/slider.js';
 export { TychoClockElement } from './runtime/clock.js';
+export { TychoDividerElement } from './runtime/divider.js';
 export type { PlayDetail } from './runtime/clock.js';
 export { TychoTableElement } from './runtime/table.js';
-export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail } from './runtime/table.js';
+export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail, TableVisibilityDetail } from './runtime/table.js';
 export { TychoMemberStripElement } from './runtime/member-strip.js';
 export type { MemberDetail } from './runtime/member-strip.js';
-export type { SliderDetail, SliderScale, SliderStop } from './runtime/slider.js';
+export type { SliderColormap, SliderDetail, SliderScale, SliderStop } from './runtime/slider.js';
 export type {
   BoardDetail,
   BoardMode,

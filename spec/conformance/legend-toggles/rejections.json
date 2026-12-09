@@ -35,6 +35,10 @@
        "line": {
         "color": "#808080"
        }
+      },
+      {
+       "label": "Family",
+       "colormap": "viridis"
       }
      ],
      "align": "start",
@@ -87,6 +91,10 @@
        "line": {
         "color": "#808080"
        }
+      },
+      {
+       "label": "Family",
+       "colormap": "viridis"
       }
      ],
      "align": "start",
@@ -104,6 +112,56 @@
      "scope": "per_panel"
     }
    }
+  }
+ },
+ {
+  "name": "legend: an entry has a colormap of one color",
+  "rule": "timeline",
+  "scene": {
+   "overlays": [
+    {
+     "kind": "legend",
+     "at": [
+      0.02,
+      0.98
+     ],
+     "entries": [
+      {
+       "label": "A",
+       "marker": {
+        "shape": "disc",
+        "color": "#ffffff"
+       },
+       "toggle": "show_a"
+      },
+      {
+       "label": "B",
+       "line": {
+        "color": "#808080",
+        "dash": [
+         4.0,
+         2.0
+        ]
+       },
+       "toggle": "show_b"
+      },
+      {
+       "label": "Reference",
+       "line": {
+        "color": "#808080"
+       }
+      },
+      {
+       "label": "Family",
+       "colormap": [
+        "#ffffff"
+       ]
+      }
+     ],
+     "align": "start",
+     "baseline": "bottom"
+    }
+   ]
   }
  }
 ]

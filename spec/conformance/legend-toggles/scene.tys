@@ -137,6 +137,10 @@
      "line": {
       "color": "#808080"
      }
+    },
+    {
+     "label": "Family",
+     "colormap": "viridis"
     }
    ],
    "align": "start",

@@ -38,21 +38,21 @@ function written(x: number, f: FixedFormat): string {
  * same width in tabular figures, so that only its digits change with its value. Trailing zeros are kept, e.g. 0.5 is written as
  * `0.5000` with 4 decimals.
  *
- * A number that is not finite, e.g. a value that is not known yet, is written as the placeholder of the format, with a figure dash in
- * the place of each digit. A number with more integer digits than the format has places, or with a larger exponent, is written in full
- * and is wider.
+ * A number that is not finite, e.g. a value that is not known yet, is written as an empty string, so that nothing is shown. A part that
+ * shows it keeps its width with {@link fixedChars}. A number with more integer digits than the format has places, or with a larger
+ * exponent, is written in full and is wider.
  *
  * @example
  * ```js
  * tycho.formatFixed(0.5, { decimals: 4 }); // '0.5000'
  * tycho.formatFixed(-12.3, { decimals: 2, integers: 3, signed: true }); // ' ‒12.30'
  * tycho.formatFixed(1.6e-14, { digits: 2 }); // '1.6e−14'
- * tycho.formatFixed(NaN, { decimals: 4 }); // '‒.‒‒‒‒'
+ * tycho.formatFixed(NaN, { decimals: 4 }); // ''
  * ```
  */
 export function formatFixed(x: number, format: FixedFormat): string {
   if (Number.isFinite(x)) return written(x, format);
-  return written(0, format).replace(/[0-9]/g, FIGURE_DASH);
+  return '';
 }
 
 /** Returns the count of characters of every number that {@link formatFixed} writes in the format `format`, for a part that reserves its width. */

@@ -1,6 +1,7 @@
 import type { SetData } from '../evaluate/sets.js';
-import type { Colormap, ColormapByChoice, ColorSpec, Scene } from '../scene.js';
+import type { Colormap, ColormapByChoice, ColorSpec, Scene, TrajectorySet } from '../scene.js';
 import { colormap, type ColormapId } from './colormaps.js';
+import { colorbarLabel } from './overlay.js';
 
 export type Rgb = [number, number, number];
 
@@ -15,6 +16,7 @@ export interface Theme {
   sketch?: string;
   accent2?: string;
   accent?: string;
+  accentText?: string;
   interaction?: string;
 }
 
@@ -82,6 +84,8 @@ export function hostTheme(base: Theme, name: string | null, read: (property: str
   if (accent2 !== null) out.accent2 = accent2;
   const accent = cssColorHex(read('--tycho-accent'));
   if (accent !== null) out.accent = accent;
+  const accentText = cssColorHex(read('--tycho-accent-text'));
+  if (accentText !== null) out.accentText = accentText;
   const interaction = cssColorHex(read('--tycho-interaction'));
   if (interaction !== null) out.interaction = interaction;
   out.sceneForeground = base.foreground;
@@ -93,7 +97,7 @@ export function hostTheme(base: Theme, name: string | null, read: (property: str
   return out;
 }
 
-export const ACCENT = { accent: '#f0a050', hover: '#ffb366', press: '#d98a3a', violet: '#c050f0', violetText: '#d98cff', error: '#ff7a7a' } as const;
+export const ACCENT = { accent: '#f0a050', violet: '#c050f0', violetText: '#d98cff', error: '#ff7a7a' } as const;
 
 export const INTERACTION = { dark: '#5aa9ff', light: '#1560bd' } as const;
 
@@ -109,11 +113,13 @@ export function controlsTokens(theme: Theme): Record<string, string> {
   const surface = mixHex(fg, bg, TOWARD_BACKGROUND.surface);
   const dark = isDark(bg);
   const accent = theme.accent ?? ACCENT.accent;
+  const accentText = theme.accentText ?? textOn(accent);
   const interaction = theme.interaction ?? INTERACTION[dark ? 'dark' : 'light'];
   return {
     '--tycho-ui-background': bg,
     '--tycho-ui-foreground': fg,
     '--tycho-ui-accent': accent,
+    '--tycho-ui-accent-text': accentText,
     '--tycho-ui-interaction': interaction,
     '--tycho-ui-highlight': dark ? '#ffffff' : '#000000',
     '--bg': bg,
@@ -127,8 +133,9 @@ export function controlsTokens(theme: Theme): Record<string, string> {
     '--header': `${surface}cc`,
     '--interaction': interaction,
     '--accent': accent,
-    '--accent-hover': ACCENT.hover,
-    '--accent-press': ACCENT.press,
+    '--accent-text': accentText,
+    '--accent-hover': mixHex(accent, '#ffffff', 0.2),
+    '--accent-press': mixHex(accent, '#000000', 0.12),
     '--accent-tint': mixHex(accent, surface, 0.84),
     '--accent-2': theme.accent2 ?? ACCENT.violet,
     '--accent-2-text': theme.accent2 ?? ACCENT.violetText,
@@ -136,6 +143,17 @@ export function controlsTokens(theme: Theme): Record<string, string> {
     '--error': ACCENT.error,
     '--highlight': dark ? '#ffffff' : '#000000',
   };
+}
+
+function luminance(hex: string): number {
+  const linear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = hexRgb(hex).map(linear) as Rgb;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function textOn(hex: string): string {
+  const l = luminance(hex);
+  return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? '#000000' : '#ffffff';
 }
 
 export function hexRgb(hex: string): Rgb {
@@ -206,6 +224,17 @@ export function colorScale(spec: Exclude<ColorSpec, string | ThresholdColor>, se
   const name = 'parameter' in spec ? spec.parameter : spec.channel;
   const values = 'parameter' in spec ? set.parameter(spec.parameter, 'panel') : set.channel(spec.channel, 'panel');
   return { id: chosenColormap(spec.colormap, value), name, perTrajectory, values, range: spec.range ?? extent(values), truncate: spec.truncate ?? [0, 1] };
+}
+
+export function colorScaleTitle(set: TrajectorySet, scale: Pick<ColorScale, 'name' | 'perTrajectory'>): string {
+  const { name } = scale;
+  if (scale.perTrajectory) {
+    const params = set.parameters ?? {};
+    const def = Object.hasOwn(params, name) ? params[name] : undefined;
+    return colorbarLabel(def?.label ?? name, def?.unit);
+  }
+  const channels = set.channels ?? {};
+  return colorbarLabel(name, Object.hasOwn(channels, name) ? channels[name]?.unit : undefined);
 }
 
 export type Coloring = { kind: 'constant'; rgb: Rgb } | { kind: 'sample'; rgb: Float32Array };

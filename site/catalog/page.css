@@ -295,10 +295,6 @@ button[name='use'] {
   grid-area: look;
 }
 
-#divider {
-  display: none;
-}
-
 tycho-viewer {
   --tycho-accent-2: var(--touch);
   display: block;
@@ -599,25 +595,14 @@ button[name='table'][aria-pressed='true'] {
     grid-template:
       'stage choose' auto
       'stage look' minmax(0, 1fr)
-      / minmax(0, 1fr) clamp(360px, var(--side, 448px), max(360px, 100% - 480px));
+      / minmax(0, 1fr) var(--side);
     height: 100dvh;
     min-height: 640px;
   }
 
-  #divider {
-    display: block;
+  #first > tycho-divider {
     grid-area: stage;
     justify-self: end;
-    z-index: 2;
-    width: 12px;
-    margin-right: -6px;
-    outline: none;
-    cursor: col-resize;
-    touch-action: none;
-  }
-
-  #divider:is(:hover, :focus-visible, :active) {
-    background: linear-gradient(var(--interaction), var(--interaction)) center / 2px 100% no-repeat;
   }
 
   :is(#choose, #look) {
@@ -643,6 +628,10 @@ button[name='table'][aria-pressed='true'] {
   #first {
     display: flex;
     flex-direction: column;
+  }
+
+  #first > tycho-divider {
+    display: none;
   }
 
   #choose,
@@ -706,7 +695,7 @@ button[name='table'][aria-pressed='true'] {
   }
 }
 
-:root[data-preview] :is(#title, #filters, #clock, #about, #divider) {
+:root[data-preview] :is(#title, #filters, #clock, #about, tycho-divider) {
   display: none;
 }
 

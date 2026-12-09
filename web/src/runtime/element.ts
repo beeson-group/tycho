@@ -106,13 +106,15 @@ import {
   withInput,
   type DropPayload,
 } from './state.js';
-import { ratioAt, tile, withRatio, type Gutter, type Rect } from './tiles.js';
+import { SMALLEST_SHARE, tile, withRatio, type Rect } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 import { defineSlider } from './slider.js';
+import { defineDivider, type TychoDividerElement } from './divider.js';
 import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js';
 import { TychoTableElement } from './table.js';
 import { TychoMemberStripElement } from './member-strip.js';
 
+const PARAMETER_BOX_CHARS = '−1.23457e−10'.length;
 const MAX_PANELS = 8;
 const COPY_NOTE_MS = 4000;
 const MIN_COLORBAR_ROOM = 56;
@@ -125,8 +127,9 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
   { keys: ['F'], does: 'reset' },
 ];
 
-const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
-const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
+/** The media query of a phone held sideways, i.e. a touch screen in landscape at most 500 px high, read by the viewer and by the pages of the site. */
+export const PHONE_SIDEWAYS = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
+const PHONE = `(max-width: 720px), ${PHONE_SIDEWAYS}`;
 
 const BUILT_IN_TOOLS: readonly [string, IconName, string, 'toggle' | 'action', string, boolean | 'board' | 'table'][] = [
   ['pencil', 'pencil', 'Sketch (E)', 'toggle', 'draw', 'board'],
@@ -236,7 +239,7 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
   border-radius: 6px; padding: 4px 10px; cursor: pointer; }
 .btn:hover { background: var(--raised); }
 .btn svg { width: 14px; height: 14px; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #000; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn.primary:active { background: var(--accent-press); border-color: var(--accent-press); }
 .btn:disabled { opacity: 0.45; cursor: default; }
@@ -343,7 +346,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .perror { position: absolute; inset: max(34px, calc(var(--header-height, 30px) + 4px)) 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
 .perror.said { color: var(--dim); }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
-.pbody .follow { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
+.pbody .follow { position: absolute; left: 50%; top: calc(var(--header-height, 30px) + 6px); transform: translateX(-50%); z-index: 2; white-space: nowrap; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .pbody .follow[hidden] { display: none; }
 .root.kiosk .pbody .follow { padding: 6px; }
 .pbody .hint { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; width: fit-content; margin: 0 auto; display: flex; flex-wrap: wrap;
@@ -359,10 +362,10 @@ input[type=checkbox] { accent-color: var(--accent); }
 @media (hover: hover) { .pbody:hover .hint { opacity: 1; } }
 .root.kiosk .hint, .root.minimal .hint, .root.picture .hint { display: none; }
 .drop span { font-size: 11px; color: var(--fg); background: var(--raised); border-radius: 4px; padding: 1px 6px; }
-.gutter { position: absolute; z-index: 2; touch-action: none; background: var(--gutter); }
-.gutter.row { cursor: col-resize; }
-.gutter.col { cursor: row-resize; }
-.gutter:hover, .gutter.active { background: var(--accent-tint); }
+.gutter { position: absolute; z-index: 2; background: var(--gutter); }
+.gutter tycho-divider { position: absolute; }
+.gutter.row tycho-divider { top: 0; bottom: 0; left: 50%; }
+.gutter.col tycho-divider { left: 0; right: 0; top: 50%; }
 
 .stats { display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 0; }
 .stats:empty { display: none; }
@@ -397,7 +400,7 @@ ${GRID_CSS}
   .pheader .icon { position: relative; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
-@media ${PHONE_LANDSCAPE} {
+@media ${PHONE_SIDEWAYS} {
   .picker:not(.collapsed) { width: auto; }
   .picker-body { display: grid; grid-template-columns: auto 224px; grid-template-rows: repeat(3, max-content) 68px; gap: 6px 8px;
     justify-content: center; }
@@ -417,8 +420,8 @@ footer > .end { order: 1; display: flex; align-items: center; gap: 8px; margin-l
 .cap.steps select { max-width: 220px; font-size: 12px; }
 .cap tycho-clock { flex: 1 1 192px; min-width: 132px; }
 tycho-slider { font-family: inherit; }
-tycho-slider.slider { width: 240px; max-width: 100%; }
-.pheader tycho-slider.slider { width: 220px; }
+tycho-slider.slider { width: 320px; max-width: 100%; }
+.pheader tycho-slider.slider { width: 300px; }
 .cap select { background: none; border-color: transparent; }
 .cap select:hover { background: var(--raised); }
 .frame, .fps { color: var(--dim); font-size: 12px; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; text-align: right; }
@@ -952,8 +955,7 @@ export class TychoViewerElement extends Base {
   private readonly panelDom = new Map<string, PanelDom>();
   private readonly tables = new Map<string, { table: TychoTableElement; shown: boolean }>();
   private readonly plotViews = new Map<string, { panel: string; view: PlotView }>();
-  private readonly gutterDom = new Map<string, HTMLDivElement>();
-  private gutters: Gutter[] = [];
+  private readonly gutterDom = new Map<string, { band: HTMLDivElement; divider: TychoDividerElement }>();
   private sceneWidgets: Widget[] = [];
   private pickers: PoleZeroPicker[] = [];
   private captions: ReadoutDom[] = [];
@@ -1399,6 +1401,7 @@ export class TychoViewerElement extends Base {
     this.resizeObserver.observe(this.root);
     this.overlayObserver = new ResizeObserver((entries) => {
       const pids = new Set(entries.map((e) => (e.target.closest('.panel') as HTMLElement | null)?.dataset.id));
+      if (pids.has(undefined) && this.tables.size > 0) this.placeTables();
       for (const pid of pids) {
         const dom = pid === undefined ? undefined : this.panelDom.get(pid);
         if (dom !== undefined) this.measureOverlay(pid!, dom);
@@ -1406,6 +1409,7 @@ export class TychoViewerElement extends Base {
       this.invalidate();
     });
     for (const dom of this.panelDom.values()) this.observeOverlay(dom);
+    for (const { legend } of this.sceneLegends) this.overlayObserver.observe(legend);
     if (this.strip !== null) this.overlayObserver.observe(this.strip);
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -1631,7 +1635,9 @@ export class TychoViewerElement extends Base {
   /**
    * Places the Table `table` in the panel `panel`, a key of `state.panels`, or in the first panel of the layout when `panel` is left out.
    * The Table is kept in this panel when the scene is loaded again, and it is shown at first. Its attribute `dock` is set to `right`
-   * unless the page set it, e.g. to `bottom` for the wide table of the catalog. With `null`, the Table of the panel is taken out.
+   * unless the page set it, e.g. to `bottom` for the wide table of the catalog. A Table docked to the bottom keeps to the right of a legend at the
+   * bottom left of the panel while at least 320 px are left beside the legend, and scrolls the columns that do not fit. With `null`, the Table of
+   * the panel is taken out.
    */
   setTable(table: TychoTableElement | null, panel?: string): void {
     const key = panel ?? '';
@@ -3142,7 +3148,6 @@ export class TychoViewerElement extends Base {
     if (control.kind === 'slider' && (v.kind === 'parameter' || v.kind === 'number')) {
       const slider = el('tycho-slider', 'slider');
       slider.label = control.label;
-      slider.inline = panel !== undefined;
       slider.addEventListener('pointerdown', stop);
       if (v.kind === 'number') {
         slider.min = v.min;
@@ -3153,6 +3158,7 @@ export class TychoViewerElement extends Base {
         return { el: slider, showRange, sync: (scope) => void (slider.value = Number(current(scope))) };
       }
       let stops: number[] = [];
+      slider.chars = PARAMETER_BOX_CHARS;
       let exact = NaN;
       let exactAt = -1;
       slider.step = 1;
@@ -3175,7 +3181,7 @@ export class TychoViewerElement extends Base {
             const shown = next;
             slider.max = Math.max(1, shown.length - 1);
             slider.format = (i) => {
-              if (shown.length === 0) return '–';
+              if (shown.length === 0) return '';
               const k = Math.min(shown.length - 1, Math.round(i));
               return formatNumber(k === exactAt ? exact : shown[k]!);
             };
@@ -4002,7 +4008,14 @@ export class TychoViewerElement extends Base {
       const strip = dom.host.querySelector<HTMLElement>('[data-tool-strip]');
       const box = dom.host.getBoundingClientRect();
       const at = strip?.getBoundingClientRect();
-      entry.table.clearance = at === undefined || at.width === 0 ? { top: 0, left: 0 } : { top: at.bottom - box.top + 6, left: at.right - box.left + 6 };
+      let room = 0;
+      for (const legend of [this.panelLegends.get(dom.preadout), ...this.sceneLegends.map((s) => s.legend)]) {
+        const r = legend?.getBoundingClientRect();
+        const lowerLeft = r !== undefined && r.width > 0 && r.right > box.left && r.left < box.left + box.width / 2 && r.bottom > box.top + box.height / 2;
+        if (lowerLeft && r.top < box.bottom) room = Math.max(room, r.right - box.left + 6);
+      }
+      entry.table.clearance =
+        at === undefined || at.width === 0 ? { top: 0, left: 0, legend: room } : { top: at.bottom - box.top + 6, left: at.right - box.left + 6, legend: room };
     }
   }
 
@@ -4100,6 +4113,7 @@ export class TychoViewerElement extends Base {
         });
       });
       this.panelArea.appendChild(legend);
+      this.overlayObserver?.observe(legend);
       this.sceneLegends.push({ legend, overlay });
     });
     this.syncSceneLegends();
@@ -4145,6 +4159,7 @@ export class TychoViewerElement extends Base {
             opacity: opacityAt(m.opacity, s),
           };
         if (e.colors !== undefined) out.colors = e.colors.map((c) => themed(c, theme));
+        if (e.colormap !== undefined) out.colormap = { name: e.colormap };
         if (e.toggle === undefined) out.fixed = true;
         else out.hidden = inputValue(scope, e.toggle) === false;
         return out;
@@ -4189,40 +4204,47 @@ export class TychoViewerElement extends Base {
       Object.assign(dom.host.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
     }
     this.placeCorners(tiles.panels);
-    this.gutters = tiles.gutters;
+    const seconds = at * timelineSeconds(this.scene!.clock);
+    const written = new Map(tile(layoutAt(this.scene!.initial.layout, seconds), { x: 0, y: 0, w, h }, GUTTER).gutters.map((g) => [g.path, g]));
     const seen = new Set<string>();
     for (const g of tiles.gutters) {
       seen.add(g.path);
-      let d = this.gutterDom.get(g.path);
-      if (!d) {
-        d = el('div', 'gutter');
+      let gutter = this.gutterDom.get(g.path);
+      if (!gutter) {
         const path = g.path;
-        d.addEventListener('pointerdown', (ev) => this.startResize(ev, path, d!));
-        this.gutterDom.set(g.path, d);
-        this.panelsEl.appendChild(d);
+        const divider = document.createElement('tycho-divider');
+        divider.setAttribute('aria-label', 'Size of the panels');
+        divider.addEventListener('input', () => {
+          const extent = Number(divider.dataset.extent);
+          if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));
+        });
+        gutter = { band: el('div', 'gutter'), divider };
+        gutter.band.appendChild(divider);
+        this.gutterDom.set(g.path, gutter);
+        this.panelsEl.appendChild(gutter.band);
       }
-      d.className = `gutter ${g.dir}`;
-      Object.assign(d.style, { left: `${g.rect.x}px`, top: `${g.rect.y}px`, width: `${g.rect.w}px`, height: `${g.rect.h}px` });
+      const { band, divider } = gutter;
+      band.className = `gutter ${g.dir}`;
+      Object.assign(band.style, { left: `${g.rect.x}px`, top: `${g.rect.y}px`, width: `${g.rect.w}px`, height: `${g.rect.h}px` });
+      const row = g.dir === 'row';
+      const extent = Math.max(1, (row ? g.outer.w : g.outer.h) - GUTTER);
+      divider.dataset.extent = String(extent);
+      divider.setAttribute('orientation', row ? 'vertical' : 'horizontal');
+      if (divider.tabIndex !== (this.kiosk ? -1 : 0)) divider.tabIndex = this.kiosk ? -1 : 0;
+      const start = written.get(g.path);
+      const before = (r: Rect, o: Rect) => (row ? r.x - o.x : r.y - o.y);
+      Object.assign(divider, {
+        min: Math.round(SMALLEST_SHARE * extent),
+        max: Math.round((1 - SMALLEST_SHARE) * extent),
+        default: start?.dir === g.dir ? before(start.rect, start.outer) : Math.round(extent / 2),
+      });
+      divider.value = before(g.rect, g.outer);
     }
-    for (const [path, d] of [...this.gutterDom]) {
+    for (const [path, { band }] of [...this.gutterDom]) {
       if (seen.has(path)) continue;
-      d.remove();
+      band.remove();
       this.gutterDom.delete(path);
     }
-  }
-
-  private startResize(ev: PointerEvent, path: string, gutter: HTMLDivElement): void {
-    const g = this.gutters.find((x) => x.path === path);
-    if (!g || ev.button !== 0) return;
-    ev.preventDefault();
-    gutter.classList.add('active');
-    gutter.setPointerCapture(ev.pointerId);
-    const move = (e: PointerEvent) => {
-      const r = this.panelArea.getBoundingClientRect();
-      const ratio = ratioAt(g, e.clientX - r.left, e.clientY - r.top, GUTTER);
-      this.store!.update((s) => withLayout(s, withRatio(s.layout, path, ratio)));
-    };
-    follow(gutter, move, () => gutter.classList.remove('active'));
   }
 
   private syncBars(pid: string, dom: PanelDom): void {
@@ -4408,6 +4430,7 @@ export class TychoViewerElement extends Base {
 export function define(tag = 'tycho-viewer'): void {
   defineSlider();
   defineClock();
+  defineDivider();
   if (typeof customElements === 'undefined') return;
   if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
   if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);

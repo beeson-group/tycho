@@ -116,6 +116,12 @@ A number part shown as a calendar date, `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`, whos
 
 The frame in which a panel draws.
 
+## Divider
+
+A bar between two parts of a page, or between two panels of a viewer, that is dragged or moved with the arrow keys to set the width or the height of one of them. It is the element `<tycho-divider>` of the runtime.
+
+Avoid "splitter" and "resizer".
+
 ## Domain
 
 The trajectory sets over which a slider ranges, whose values of the slider's parameter are the values at which the slider stops.
@@ -346,6 +352,10 @@ The form of a body with a true size under a 2d camera, i.e. its sphere seen from
 
 Avoid "face" and "disc".
 
+## Primary row
+
+The selected row of a Table that was clicked last. With several rows selected, it is drawn with a thin line above and below it. On the catalog page, it is the row of the current member.
+
 ## Pull
 
 A vector that the person at the page draws on a board by a drag, from an origin to the pointer, as the band of a slingshot is pulled. The viewer sends the pull to the page while it is drawn, and keeps nothing of it.
@@ -412,7 +422,7 @@ Avoid "lasso" and "selection mode".
 
 ## Selected member
 
-A member that the person at the catalog page has ticked in the table. The selected members are drawn together with the current member, and their initial conditions are written to one CSV file.
+A member that the person at the catalog page has added to the drawn members with Command or Control, e.g. by a click on its row of the Table or on its point in the chart. The selected members are drawn together with the current member, each in its color under Color by, and they are marked in the chart and the Table. At most nine members are selected at once.
 
 ## Selection box
 

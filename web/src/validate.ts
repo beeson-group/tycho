@@ -820,6 +820,8 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         if (e.marker !== undefined) checkMarker(where, e.marker, 'timeline');
         if (e.line?.color !== undefined && !COLOR.test(e.line.color)) fail('timeline', `${where} has a line color that is not #rrggbb`);
         for (const c of e.colors ?? []) if (!COLOR.test(c)) fail('timeline', `${where} has a color ${JSON.stringify(c)} that is not #rrggbb`);
+        if (e.colormap !== undefined && !isColormap(e.colormap))
+          fail('timeline', `${where} has an entry whose colormap ${JSON.stringify(e.colormap)} is ${NOT_A_COLORMAP}`);
         if (e.toggle !== undefined) {
           const input = inputDef(scene, e.toggle);
           if (input?.kind !== 'toggle')

@@ -136,6 +136,15 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(await call(`return ['pencil', 'select', 'zoom'].map((id) => tool(id).getAttribute('aria-pressed'));`)).toEqual(['true', 'true', 'true']);
   }, 30000);
 
+  it('marks a pressed tool by its icon only, without a background', async () => {
+    await open('board');
+    await call(`tool('pencil').click(); tool('zoom').click();`);
+    expect(await call(`await frames(); return ['pencil', 'zoom'].map((id) => getComputedStyle(tool(id)).backgroundColor);`)).toEqual([
+      'rgba(0, 0, 0, 0)',
+      'rgba(0, 0, 0, 0)',
+    ]);
+  }, 30000);
+
   it('closes the tooltip of a tool when the tool is clicked or tapped, and never opens it by the click or the tap', async () => {
     for (const s of SIZES) {
       await open('board', s);
@@ -284,7 +293,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     }, 30000);
   }
 
-  it('draws the scrubber of the clock as a filled dot in the accent on a thin track', async () => {
+  it('draws the scrubber of the clock as a filled dot in the foreground color, not in the accent, on a thin track', async () => {
     await open('plain');
     await call(`v.seekFrame(0); await frames();`);
     const at = await call<{
@@ -300,7 +309,24 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     const center = await call<number[]>(`const img = new Image(); img.src = 'data:image/png;base64,${data}'; await img.decode();
       const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0);
       return [...g.getImageData(2, 2, 1, 1).data].slice(0, 3);`);
-    expect(center).toEqual([255, 128, 0]);
+    const fg = await call<string>(`return v.style.getPropertyValue('--tycho-ui-foreground');`);
+    expect(center).toEqual([1, 3, 5].map((i) => parseInt(fg.slice(i, i + 2), 16)));
+    expect(center).not.toEqual([255, 128, 0]);
+  }, 30000);
+
+  it('draws Play and Pause in the foreground color, not in the accent, on dark and light themes', async () => {
+    await open('plain');
+    for (const theme of ['dark', 'light']) {
+      const looks = await call<{ fg: string; paused: string; playing: string; label: string }>(`v.setAttribute('theme', '${theme}'); v.pause(); await frames(2);
+        const clock = v.shadowRoot.querySelector('footer tycho-clock'), button = clock.shadowRoot.querySelector('button');
+        const probe = document.createElement('i'); probe.style.color = v.style.getPropertyValue('--tycho-ui-foreground'); document.body.append(probe);
+        const fg = getComputedStyle(probe).color; probe.remove();
+        const paused = getComputedStyle(button).color; v.play(); await frames(2);
+        const out = { fg, paused, playing: getComputedStyle(button).color, label: button.getAttribute('aria-label') }; v.pause(); return out;`);
+      expect(looks.paused, theme).toBe(looks.fg);
+      expect(looks.playing, theme).toBe(looks.fg);
+      expect(looks.label, theme).toBe('Pause (k)');
+    }
   }, 30000);
 
   it('fires tycho-play for a press of Play and for the key k, disables Play with the clock of the viewer, and keeps Space and k', async () => {
@@ -356,6 +382,18 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
       return [...v.clock.shadowRoot.querySelectorAll('style')].flatMap((s) => rules(s.sheet.cssRules))
         .filter((r) => r.selectorText?.includes(':hover')).map((r) => r.parentRule?.conditionText ?? null);`),
     ).toEqual(['(hover: hover)']);
+  }, 30000);
+
+  it('shows a tapped tool by its color alone, with no background left by the hover of the tap', async () => {
+    await open('few', SIZES[1]);
+    const at = await call<{ x: number; y: number }>(`const b = tool('zoom').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 };`);
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await call(`for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));`);
+    expect(await call(`return [tool('zoom').getAttribute('aria-pressed'), getComputedStyle(tool('zoom')).backgroundColor];`)).toEqual([
+      'true',
+      'rgba(0, 0, 0, 0)',
+    ]);
   }, 30000);
 
   it('adds a tool of the page, sends tycho-tool for each use, and switches a toggle back when the event is cancelled', async () => {

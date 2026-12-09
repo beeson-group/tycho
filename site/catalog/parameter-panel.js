@@ -1,30 +1,94 @@
+export const PHONE = '(max-width: 760px)';
+
+export const PARAMETER = {
+  jacobi: { name: 'C', long: 'Jacobi constant, C', log: false, unit: () => '' },
+  period: { name: 'T', long: 'Period, T', log: false, unit: (u) => u.timeUnit, factor: (u) => u.time },
+  stability: {
+    name: 'stability',
+    long: 'Stability index',
+    log: true,
+    unit: () => '',
+    axis: 'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
+    bar: 'Stability index',
+    logarithm: 'log₁₀ stability index',
+  },
+  x: { name: 'x₀', long: 'Initial x, x₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+  y: { name: 'y₀', long: 'Initial y, y₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+  z: { name: 'z₀', long: 'Initial z, z₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+  vx: { name: 'ẋ₀', long: 'Initial x-velocity, ẋ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
+  vy: { name: 'ẏ₀', long: 'Initial y-velocity, ẏ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
+  vz: { name: 'ż₀', long: 'Initial z-velocity, ż₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
+};
+
+export function titled(parameter, u, of = 'name') {
+  const name = PARAMETER[parameter].unit(u);
+  return `${PARAMETER[parameter][of]}${name ? ` [${name}]` : ''}`;
+}
+
+export function axisParameters(u, ids = Object.keys(PARAMETER)) {
+  return ids.map((id) => ({
+    id,
+    name: PARAMETER[id].name,
+    title: PARAMETER[id].axis ?? titled(id, u, 'long'),
+    log: PARAMETER[id].log,
+    factor: PARAMETER[id].factor?.(u) ?? 1,
+  }));
+}
+
 export const BIFURCATION = {
-  tangent: { name: 'Tangent bifurcation' },
-  fold: { name: 'Simple fold bifurcation' },
+  tangent: { label: 'Tangent', name: 'Tangent bifurcation', marker: 'square' },
+  fold: { label: 'Fold', name: 'Simple fold bifurcation', marker: 'triangle' },
   doubling: {
+    label: 'Doubling',
+    marker: 'diamond',
     name: 'Period-doubling bifurcation',
     detail: 'a family with twice this period starts here',
   },
   tripling: {
+    label: 'Tripling',
+    marker: 'ring',
     name: 'Period-tripling bifurcation',
     detail: 'a family with three times this period starts here',
     hollow: true,
   },
   quadrupling: {
+    label: 'Quadrupling',
+    marker: 'star',
     name: 'Period-quadrupling bifurcation',
     detail: 'a family with four times this period starts here',
     hollow: true,
   },
   krein: {
+    label: 'Krein',
+    marker: 'plus',
     name: 'Krein collision',
     detail: 'two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side',
     collision: true,
   },
   hyperbolic: {
+    label: 'Hyperbolic',
+    marker: 'cross',
     name: 'Collision of two hyperbolic pairs',
     detail: 'two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side',
     collision: true,
   },
+};
+
+const GLYPH = {
+  square: 'M2.75 2.75h6.5v6.5h-6.5z',
+  triangle: 'M6 1.25 10.75 9.5h-9.5z',
+  diamond: 'M6 1.5 10.5 6 6 10.5 1.5 6z',
+  ring: 'M6 2.25a3.75 3.75 0 1 1 0 7.5a3.75 3.75 0 1 1 0-7.5z',
+  star: 'M6.00 0.20 7.47 3.98 11.52 4.21 8.38 6.77 9.41 10.69 6.00 8.50 2.59 10.69 3.62 6.77 0.48 4.21 4.53 3.98z',
+  plus: 'M6 1v10M1 6h10',
+  cross: 'M2.25 2.25l7.5 7.5M2.25 9.75l7.5-7.5',
+};
+
+const SAMPLE = {
+  ring: { size: 9, color: 'var(--fg)' },
+  plus: { size: 10, color: 'var(--fg)' },
+  cross: { size: 9, color: 'var(--fg)' },
+  star: { size: 12, color: 'var(--bg)', edge: 'var(--fg)', edgeWidth: 1.25 },
 };
 
 const CROSSING = {
@@ -39,13 +103,15 @@ const CROSSING = {
 };
 
 const CHART =
-  'One parameter of the members against another. A click makes the nearest member current, and the arrow keys step through the members. ' +
+  'One parameter of the members against another. A click makes the nearest member current, a click with Command or Control adds it to the shown members or takes it out, and the arrow keys step through the members. ' +
   'The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, ' +
   'moves the view. A double click or the key 0 resets it.';
 const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
 const ZOOM_DRAG = Math.LN2 / 100;
 const SHADES = 128;
+const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
+const HIDDEN_AT_FIRST = ['tripling', 'quadrupling'];
 
 const STYLE = `
 .parameter-panel {
@@ -70,20 +136,14 @@ const STYLE = `
 }
 
 .parameter-panel .name,
-.parameter-panel [name='home'] {
+.parameter-panel tycho-tool-strip {
   flex: none;
 }
 
-.parameter-panel [name='home'] {
-  display: grid;
-  place-items: center;
-  width: var(--control);
-  padding: 0;
-}
-
-.parameter-panel [name='home'] .i {
-  width: 16px;
-  height: 16px;
+.parameter-panel > tycho-legend {
+  flex: none;
+  align-self: center;
+  margin-top: 2px;
 }
 
 .chart-box {
@@ -99,6 +159,15 @@ const STYLE = `
   height: 100%;
   touch-action: none;
   cursor: crosshair;
+}
+
+.chart-box .zoombox {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 1px solid var(--interaction, var(--fg));
+  background: color-mix(in srgb, var(--interaction, var(--fg)) 12%, transparent);
+  pointer-events: none;
 }
 
 .marks {
@@ -123,27 +192,20 @@ const STYLE = `
   cursor: help;
 }
 
-.mark::before {
-  content: '';
+.mark svg {
   position: absolute;
-  inset: calc(50% - 4px);
-  border: 1.5px solid var(--fg);
-  background: var(--bg);
-  transform: rotate(45deg);
+  inset: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  overflow: visible;
+  fill: var(--bg);
+  stroke: var(--fg);
+  stroke-width: 1.5;
+  pointer-events: none;
 }
 
-.mark.hollow::before {
-  inset: calc(50% - 3.5px);
-  border-radius: 50%;
-  transform: none;
-}
-
-.mark.collision::before {
-  inset: calc(50% - 5px);
-  border: 0;
-  background:
-    linear-gradient(var(--fg), var(--fg)) center / 100% 1.5px no-repeat,
-    linear-gradient(var(--fg), var(--fg)) center / 1.5px 100% no-repeat;
+.mark:is([data-shape='plus'], [data-shape='cross']) svg {
+  fill: none;
 }
 
 .mark.hollow {
@@ -307,13 +369,173 @@ function tag(name, props = {}, ...children) {
   return node;
 }
 
+export class ChartGestures {
+  #limits;
+  #onchange;
+  #strip;
+  #frame = 0;
+
+  constructor({ surface, box = surface, zoombox = null, strip = null, limits, plot, pick = () => false, step = null, onchange }) {
+    this.#limits = { x: [...limits.x], y: [...limits.y] };
+    this.#onchange = onchange;
+    this.#strip = strip;
+    this.window = { x: [...limits.x], y: [...limits.y] };
+    strip?.addEventListener('tycho-tool', ({ detail }) => {
+      if (detail.id === 'reset') this.reset();
+    });
+    const home = () => (strip ? strip.button('reset').click() : this.reset());
+    const pressed = () => strip?.pressed('zoom') === true;
+    const place = (event) => {
+      const rect = surface.getBoundingClientRect();
+      return [event.clientX - rect.left, event.clientY - rect.top];
+    };
+    const fractions = ([x, y]) => {
+      const p = plot();
+      return [(x - p.left) / (p.right - p.left), (p.bottom - y) / (p.bottom - p.top)];
+    };
+    const held = new Map();
+    let selecting = false;
+    let zooming = null;
+    let boxing = null;
+    const inPlot = ([x, y]) => {
+      const p = plot();
+      return [Math.min(Math.max(x, p.left), p.right), Math.min(Math.max(y, p.top), p.bottom)];
+    };
+    const drawBox = () => {
+      if (zoombox === null) return;
+      const [[x0, y0], [x1, y1]] = [boxing.from, boxing.to];
+      Object.assign(zoombox.style, {
+        left: `${Math.min(x0, x1)}px`,
+        top: `${Math.min(y0, y1)}px`,
+        width: `${Math.abs(x1 - x0)}px`,
+        height: `${Math.abs(y1 - y0)}px`,
+      });
+      zoombox.hidden = false;
+    };
+    const endBox = (apply) => {
+      const done = boxing;
+      boxing = null;
+      if (zoombox !== null) zoombox.hidden = true;
+      strip?.setPressed('zoom', false);
+      if (!apply || Math.abs(done.to[0] - done.from[0]) < 4 || Math.abs(done.to[1] - done.from[1]) < 4) return;
+      const [a, b] = [fractions(done.from), fractions(done.to)];
+      ['x', 'y'].forEach((key, k) => {
+        const [from, to] = this.window[key];
+        const [lowest, highest] = this.#limits[key];
+        const [lo, hi] = [Math.min(a[k], b[k]), Math.max(a[k], b[k])];
+        const span = Math.max((hi - lo) * (to - from), DEEPEST * (highest - lowest));
+        const start = Math.min(Math.max(from + lo * (to - from), lowest), highest - span);
+        this.window[key] = [start, start + span];
+      });
+      this.#changed();
+    };
+    const middle = (points) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
+    const apart = (points) => (points.length < 2 ? 1 : Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) || 1);
+    surface.addEventListener('pointerdown', (event) => {
+      if (event.button > 2) return;
+      surface.setPointerCapture(event.pointerId);
+      if (boxing === null && held.size === 0 && event.button === 0 && pressed()) {
+        boxing = { pointer: event.pointerId, from: inPlot(place(event)), to: inPlot(place(event)) };
+        return void drawBox();
+      }
+      if (boxing !== null) return;
+      held.set(event.pointerId, place(event));
+      zooming = event.button === 2 ? fractions(place(event)) : null;
+      selecting = held.size === 1 && event.button === 0 && pick(place(event), event) && !(event.metaKey || event.ctrlKey);
+    });
+    surface.addEventListener('contextmenu', (event) => event.preventDefault());
+    surface.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
+    surface.addEventListener('pointermove', (event) => {
+      if (boxing?.pointer === event.pointerId) {
+        boxing.to = inPlot(place(event));
+        return void drawBox();
+      }
+      if (!held.has(event.pointerId)) return;
+      if (selecting) return void pick(place(event), event);
+      const before = [...held.values()];
+      held.set(event.pointerId, place(event));
+      const after = [...held.values()];
+      if (zooming) return void this.#zoom(Math.exp((after[0][1] - before[0][1]) * ZOOM_DRAG), zooming);
+      const [from, to] = [fractions(middle(before)), fractions(middle(after))];
+      this.#zoom(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
+    });
+    const lifted = (event) => {
+      if (boxing?.pointer === event.pointerId) {
+        if (event.type === 'pointerup') boxing.to = inPlot(place(event));
+        endBox(event.type === 'pointerup');
+      }
+      held.delete(event.pointerId);
+      selecting = false;
+      zooming = null;
+    };
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) surface.addEventListener(type, lifted);
+    surface.addEventListener('dblclick', home);
+    box.addEventListener(
+      'wheel',
+      (event) => {
+        const factor = Math.exp(event.deltaY * (event.deltaMode === 1 ? 16 : 1) * (event.ctrlKey ? 0.01 : 0.002));
+        if (factor >= 1 && (strip ? strip.button('reset').disabled : this.atHome)) return;
+        event.preventDefault();
+        const at = place(event);
+        const [x, y] = fractions(at);
+        const p = plot();
+        this.#zoom(factor, [at[0] < p.left ? null : x, at[1] > p.bottom ? null : y]);
+      },
+      { passive: false },
+    );
+    surface.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+      const factor = { '+': 2 / 3, '=': 2 / 3, '-': 3 / 2 }[event.key];
+      if (by !== undefined && step !== null) step(by);
+      else if (factor !== undefined) this.#zoom(factor, [0.5, 0.5]);
+      else if (event.key === '0') home();
+      else if (event.key === 'Escape' && pressed()) {
+        if (boxing !== null) endBox(false);
+        else strip.setPressed('zoom', false);
+      } else return;
+      event.preventDefault();
+    });
+  }
+
+  get atHome() {
+    return ['x', 'y'].every((key) => this.window[key][0] === this.#limits[key][0] && this.window[key][1] === this.#limits[key][1]);
+  }
+
+  reset() {
+    this.window.x = [...this.#limits.x];
+    this.window.y = [...this.#limits.y];
+    this.#changed();
+  }
+
+  #changed() {
+    this.#strip?.setDisabled('reset', this.atHome);
+    this.#onchange();
+  }
+
+  #zoom(factor, at, by = [0, 0]) {
+    ['x', 'y'].forEach((key, k) => {
+      if (at[k] === null) return;
+      const [a, b] = this.window[key];
+      const [lowest, highest] = this.#limits[key];
+      const span = Math.min(Math.max((b - a) * factor, DEEPEST * (highest - lowest)), highest - lowest);
+      const from = Math.min(Math.max(a + at[k] * (b - a) - (at[k] + by[k]) * span, lowest), highest - span);
+      this.window[key] = [from, from + span];
+    });
+    this.#frame ||= requestAnimationFrame(() => {
+      this.#frame = 0;
+      this.#changed();
+    });
+  }
+}
+
 let styled = false;
 
 export class ParameterPanel {
   #data = null;
   #listed = '';
   #everyMember = new Int32Array(0);
-  #frame = 0;
+  #legendListed = '';
   #onpick;
   #onaxes;
 
@@ -323,7 +545,6 @@ export class ParameterPanel {
     this.#onpick = onpick;
     this.#onaxes = onaxes;
     this.axes = { x, y };
-    this.window = { x: [0, 1], y: [0, 1] };
     this.plot = { left: 0, top: 0, right: 0, bottom: 0 };
     this.hits = {
       members: this.#everyMember,
@@ -340,8 +561,7 @@ export class ParameterPanel {
         onchange: () => {
           this.axes[key] = control.value;
           this.window[key] = [0, 1];
-          if (this.#onaxes) this.#onaxes();
-          else this.draw();
+          this.#changed();
         },
       });
       this.menus[key] = control;
@@ -358,103 +578,59 @@ export class ParameterPanel {
       'aria-label': `Parameter panel. ${CHART}`,
     });
     this.marks = tag('div', { class: 'marks' });
-    this.box = tag('div', { class: 'chart-box' }, this.canvas, this.marks);
-    this.home = tag(
-      'button',
-      {
-        type: 'button',
-        name: 'home',
-        title: 'Reset view',
-        'aria-label': 'Reset view',
-        disabled: true,
-        onclick: () => {
-          this.window.x = [0, 1];
-          this.window.y = [0, 1];
-          this.draw();
-        },
-      },
-      tycho.icon('house'),
-    );
-    this.#listen();
+    this.zoombox = tag('div', { class: 'zoombox', hidden: true });
+    this.box = tag('div', { class: 'chart-box' }, this.canvas, this.marks, this.zoombox);
+    this.hidden = new Set(HIDDEN_AT_FIRST);
+    this.legend = tag('tycho-legend');
+    this.legend.columns = 4;
+    this.legend.columnSpacing = 0;
+    this.legend.collapsed = matchMedia(`${PHONE}, ${tycho.PHONE_SIDEWAYS}`).matches;
+    this.legend.addEventListener('tycho-legend-toggle', ({ detail }) => {
+      if (detail.hidden) this.hidden.add(detail.id);
+      else this.hidden.delete(detail.id);
+      this.#changed();
+    });
+    this.strip = tag('tycho-tool-strip');
+    this.strip.addTool({ id: 'reset', icon: 'house', label: 'Reset view', disabled: true });
+    this.strip.addTool({ id: 'zoom', icon: 'zoomIn', label: 'Zoom to a box', kind: 'toggle' });
+    this.strip.fit(0);
+    this.home = this.strip.button('reset');
+    this.gestures = new ChartGestures({
+      surface: this.canvas,
+      box: this.box,
+      zoombox: this.zoombox,
+      strip: this.strip,
+      limits: { x: [0, 1], y: [0, 1] },
+      plot: () => this.plot,
+      pick: (at, event) => this.#pick(at, event),
+      step: (by) => this.#step(by),
+      onchange: () => this.draw(),
+    });
+    this.window = this.gestures.window;
     new ResizeObserver(() => this.draw()).observe(this.box);
     container.classList.add('parameter-panel');
-    container.append(tag('header', {}, axis('x', 'Abscissa'), axis('y', 'Ordinate'), this.home), this.box);
+    container.append(tag('header', {}, axis('x', 'Abscissa'), axis('y', 'Ordinate'), this.strip), this.box, this.legend);
     this.#list([]);
+    this.#legend({});
   }
 
-  #listen() {
-    const { canvas, plot } = this;
-    const place = (event) => {
-      const box = canvas.getBoundingClientRect();
-      return [event.clientX - box.left, event.clientY - box.top];
-    };
-    const fractions = ([x, y]) => [(x - plot.left) / (plot.right - plot.left), (plot.bottom - y) / (plot.bottom - plot.top)];
-    const pick = (event) => {
-      const [x, y] = place(event);
-      const { members, px, py } = this.hits;
-      let best = null;
-      for (let k = 0; k < members.length; k++) {
-        if (px[k] < plot.left || px[k] > plot.right || py[k] < plot.top || py[k] > plot.bottom) continue;
-        const d = (px[k] - x) ** 2 + (py[k] - y) ** 2;
-        if (best === null || d < best.d) best = { d, i: members[k] };
-      }
-      if (best === null || best.d >= 48 ** 2) return false;
-      this.#onpick?.(best.i);
-      return true;
-    };
-    const held = new Map();
-    let selecting = false;
-    let zooming = null;
-    const middle = (points) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
-    const apart = (points) => (points.length < 2 ? 1 : Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) || 1);
-    canvas.addEventListener('pointerdown', (event) => {
-      if (event.button > 2) return;
-      canvas.setPointerCapture(event.pointerId);
-      held.set(event.pointerId, place(event));
-      zooming = event.button === 2 ? fractions(place(event)) : null;
-      selecting = held.size === 1 && event.button === 0 && pick(event);
-    });
-    canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-    canvas.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
-    canvas.addEventListener('pointermove', (event) => {
-      if (!held.has(event.pointerId)) return;
-      if (selecting) return void pick(event);
-      const before = [...held.values()];
-      held.set(event.pointerId, place(event));
-      const after = [...held.values()];
-      if (zooming) return void this.#zoom(Math.exp((after[0][1] - before[0][1]) * ZOOM_DRAG), zooming);
-      const [from, to] = [fractions(middle(before)), fractions(middle(after))];
-      this.#zoom(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
-    });
-    const lifted = (event) => {
-      held.delete(event.pointerId);
-      selecting = false;
-      zooming = null;
-    };
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, lifted);
-    canvas.addEventListener('dblclick', () => this.home.click());
-    this.box.addEventListener(
-      'wheel',
-      (event) => {
-        const factor = Math.exp(event.deltaY * (event.deltaMode === 1 ? 16 : 1) * (event.ctrlKey ? 0.01 : 0.002));
-        if (factor >= 1 && this.home.disabled) return;
-        event.preventDefault();
-        const at = place(event);
-        const [x, y] = fractions(at);
-        this.#zoom(factor, [at[0] < plot.left ? null : x, at[1] > plot.bottom ? null : y]);
-      },
-      { passive: false },
-    );
-    canvas.addEventListener('keydown', (event) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
-      const factor = { '+': 2 / 3, '=': 2 / 3, '-': 3 / 2 }[event.key];
-      if (by !== undefined) this.#step(by);
-      else if (factor !== undefined) this.#zoom(factor, [0.5, 0.5]);
-      else if (event.key === '0') this.home.click();
-      else return;
-      event.preventDefault();
-    });
+  #changed() {
+    if (this.#onaxes) this.#onaxes();
+    else this.draw();
+  }
+
+  #pick([x, y], event) {
+    const { plot } = this;
+    const { members, px, py } = this.hits;
+    let best = null;
+    for (let k = 0; k < members.length; k++) {
+      if (px[k] < plot.left || px[k] > plot.right || py[k] < plot.top || py[k] > plot.bottom) continue;
+      const d = (px[k] - x) ** 2 + (py[k] - y) ** 2;
+      if (best === null || d < best.d) best = { d, i: members[k] };
+    }
+    if (best === null || best.d >= 48 ** 2) return false;
+    this.#onpick?.(best.i, { toggle: event.type === 'pointerdown' && (event.metaKey || event.ctrlKey) });
+    return true;
   }
 
   #step(by) {
@@ -462,20 +638,6 @@ export class ParameterPanel {
     if (members.length === 0) return;
     const position = Math.max(0, members.indexOf(this.#data?.current));
     this.#onpick?.(members[Math.min(Math.max(position + by, 0), members.length - 1)]);
-  }
-
-  #zoom(factor, at, by = [0, 0]) {
-    ['x', 'y'].forEach((key, k) => {
-      if (at[k] === null) return;
-      const [a, b] = this.window[key];
-      const span = Math.min(Math.max((b - a) * factor, DEEPEST), 1);
-      const from = Math.min(Math.max(a + at[k] * (b - a) - (at[k] + by[k]) * span, 0), 1 - span);
-      this.window[key] = [from, from + span];
-    });
-    this.#frame ||= requestAnimationFrame(() => {
-      this.#frame = 0;
-      this.draw();
-    });
   }
 
   #list(parameters) {
@@ -548,12 +710,13 @@ export class ParameterPanel {
       };
     };
     const [ax, ay] = [axis('x'), axis('y')];
-    this.home.disabled = [...shownPart.x, ...shownPart.y].join() === '0,1,0,1';
+    this.strip.setDisabled('reset', [...shownPart.x, ...shownPart.y].join() === '0,1,0,1');
+    this.#legend(data);
     Object.assign(plot, {
-      left: 64,
-      top: 28,
-      right: box.width - 16,
-      bottom: box.height - 40,
+      left: INSET.left,
+      top: INSET.top,
+      right: box.width - INSET.right,
+      bottom: box.height - INSET.bottom,
     });
     const px = (v) => plot.left + ax.place(v) * (plot.right - plot.left);
     const py = (v) => plot.bottom - ay.place(v) * (plot.bottom - plot.top);
@@ -579,7 +742,7 @@ export class ParameterPanel {
       g.moveTo(plot.left, y);
       g.lineTo(plot.right, y);
       g.stroke();
-      g.fillText(yTicks.text(v), plot.left - 8, y, plot.left - 12);
+      g.fillText(yTicks.text(v), plot.left - 8, y, plot.left - 34);
     }
     g.textBaseline = 'top';
     g.textAlign = 'center';
@@ -593,8 +756,12 @@ export class ParameterPanel {
     });
     g.fillStyle = ink;
     g.fillText(ax.title, (plot.left + plot.right) / 2, plot.bottom + 22);
-    g.textAlign = 'left';
-    g.fillText(ay.title, plot.left, plot.top - 20);
+    g.save();
+    g.translate(10, (plot.top + plot.bottom) / 2);
+    g.rotate(-Math.PI / 2);
+    g.textBaseline = 'middle';
+    g.fillText(ay.title, 0, 0, plot.bottom - plot.top);
+    g.restore();
 
     g.save();
     g.beginPath();
@@ -620,12 +787,13 @@ export class ParameterPanel {
       g.setLineDash([]);
     }
     if (this.#everyMember.length !== count) this.#everyMember = Int32Array.from({ length: count }, (_, i) => i);
-    const members = data.shown ?? this.#everyMember;
+    const family = !this.hidden.has('family');
+    const members = family ? (data.shown ?? this.#everyMember) : new Int32Array(0);
     const n = members.length;
     const breaks = new Set(data.pieces);
     g.lineWidth = 1.5;
     g.lineJoin = 'round';
-    if (n < count) {
+    if (family && n < count) {
       g.strokeStyle = g.fillStyle = dim;
       g.globalAlpha = 0.35;
       g.beginPath();
@@ -681,7 +849,7 @@ export class ParameterPanel {
       const [x, y] = at(i);
       g.strokeRect(x - 4.5, y - 4.5, 9, 9);
     }
-    if (data.current >= 0 && data.current < count) {
+    if (family && data.current >= 0 && data.current < count) {
       const [x, y] = at(data.current);
       g.globalAlpha = 0.45;
       g.lineWidth = 1;
@@ -704,7 +872,7 @@ export class ParameterPanel {
     g.restore();
     this.#place(
       (data.marks ?? [])
-        .filter((mark) => mark.type in BIFURCATION)
+        .filter((mark) => mark.type in BIFURCATION && !this.hidden.has(mark.type))
         .map((mark) => {
           const i = Math.floor(mark.at);
           const f = mark.at - i;
@@ -712,19 +880,35 @@ export class ParameterPanel {
           const [x1, y1] = at(Math.min(i + 1, count - 1));
           const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
           const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
-          const { name, detail, hollow = false, collision = false } = BIFURCATION[mark.type];
+          const { name, detail, marker, hollow = false, collision = false } = BIFURCATION[mark.type];
           const into = mark.into ?? [];
           const list = into.length < 3 ? into.join(' and ') : `${into.slice(0, -1).join(', ')}, and ${into.at(-1)}`;
           const tip = `${name}${into.length ? ` into ${list}, drawn dashed` : ''}${detail ? `: ${detail}` : ''}.`;
-          return { x, y, tip, hollow, collision, shown };
+          return { x, y, tip, marker, hollow, collision, shown };
         }),
     );
+  }
+
+  #legend(data) {
+    const colormap = data.color ? { name: data.color.colormap, range: data.color.truncate ?? [0, 1] } : undefined;
+    const entries = [
+      { id: 'family', label: 'Family', ...(colormap ? { colormap } : { line: {} }) },
+      ...Object.entries(BIFURCATION).map(([id, { label, marker }]) => ({
+        id,
+        label,
+        marker: { shape: marker, ...(SAMPLE[marker] ?? { size: 10, color: 'var(--bg)', edge: 'var(--fg)', edgeWidth: 1.5 }) },
+      })),
+    ].map((entry) => ({ ...entry, hidden: this.hidden.has(entry.id) }));
+    const listed = JSON.stringify(entries);
+    if (listed === this.#legendListed) return;
+    this.#legendListed = listed;
+    this.legend.entries = entries;
   }
 
   #place(marks) {
     marks = marks.filter((mark) => mark.shown);
     const half = parseFloat(getComputedStyle(this.marks).getPropertyValue('--mark')) / 2;
-    const under = (button, mark) => Math.max(Math.abs(mark.x - button.x), Math.abs(mark.y - button.y)) < half;
+    const under = (button, mark) => Math.max(Math.abs(mark.x - button.x), Math.abs(mark.y - button.y)) < half + 1;
     const rank = (mark) => (mark.collision ? 2 : mark.hollow ? 1 : 0);
     const ranked = [...marks].sort((a, b) => rank(a) - rank(b));
     const buttons = [];
@@ -742,6 +926,16 @@ export class ParameterPanel {
       const own = buttons.includes(mark);
       node.classList.toggle('hollow', mark.hollow);
       node.classList.toggle('collision', mark.collision);
+      if (node.dataset.shape !== mark.marker) {
+        node.dataset.shape = mark.marker;
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 12 12');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', GLYPH[mark.marker]);
+        svg.append(path);
+        node.replaceChildren(svg);
+      }
       node.classList.toggle('covered', !own);
       node.style.left = `${mark.x}px`;
       node.style.top = `${mark.y}px`;

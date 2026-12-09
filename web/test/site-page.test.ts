@@ -1061,18 +1061,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         return { moved, menu: opened, hidden, expanded };`);
       expect(seen.hidden).toBe(true);
       const saved = path === '' ? [] : [expect.stringMatching(/^Save as HTML, [0-9.]+ MB$/)];
-      expect(seen.menu).toEqual([
-        'Solar system',
-        'Catalog',
-        'Propagator',
-        'Corrector',
-        'Optimizer',
-        ...saved,
-        'Surface maps',
-        'Single object',
-        'Docs',
-        'GitHub',
-      ]);
+      expect(seen.menu).toEqual(['Solar system', 'Catalog', 'Propagator', 'Corrector', 'Optimizer', ...saved, 'Surface maps', 'Docs', 'GitHub']);
       expect(seen.expanded).toEqual(['true', 'false', 'false']);
       expect(seen.moved).toEqual([]);
     }, 60_000);
@@ -1118,7 +1107,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         'Corrector',
         'Optimizer',
         'Save as HTML, 27.0 MB',
-        ...(width < 1100 ? ['Surface maps', 'Single object'] : ['More']),
+        ...(width < 1100 ? ['Surface maps'] : ['More']),
         'Docs',
         'GitHub',
       ]);
@@ -1158,7 +1147,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         const current = [...document.querySelectorAll('.site-more [aria-current="page"], .site-more-button[data-current]')].map((e) => e.textContent);
         return { moved, closed, opened, expanded, focused, current };`);
       expect(seen.closed).toEqual([]);
-      expect(seen.opened).toEqual(['Surface maps', 'Single object']);
+      expect(seen.opened).toEqual(['Surface maps']);
       expect(seen.expanded).toEqual(['true', 'false', 'false', 'false', 'true', 'false']);
       expect(seen.focused).toBe(true);
       expect(seen.moved).toEqual([]);
@@ -1363,6 +1352,18 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     expect(seen.public!.inside).toEqual([true, true, true]);
     expect(seen.licensed!.inside).toEqual([]);
   }, 60_000);
+
+  for (const width of [1600, 1440, 1100, 880, 800, 390]) {
+    it(`puts the Play button of every shown preview of a tool in its bottom left corner, at one inset, at ${width} px`, async () => {
+      await emulate(width, 900, width < 760);
+      await open('public/');
+      const insets = await run<number[][]>(`return [...document.querySelectorAll('.pv')].map((pv) => [pv, pv.querySelector('.pv-pill')])
+        .filter(([pv, pill]) => pv.getClientRects().length > 0 && getComputedStyle(pill).clipPath === 'none')
+        .map(([pv, pill]) => { const [a, b] = [pv.getBoundingClientRect(), pill.getBoundingClientRect()]; return [Math.round(b.left - a.left), Math.round(a.bottom - b.bottom)]; });`);
+      expect(insets.length).toBeGreaterThan(0);
+      for (const inset of insets) expect(inset).toEqual([11, 11]);
+    }, 30_000);
+  }
 
   for (const width of [320, 360, 390, 414, 760]) {
     it(`keeps each info icon of the landing page on the line of the last word before it at ${width} px`, async () => {

@@ -99,13 +99,24 @@ The keys used by the viewer do not reach the page, so that a deck does not also 
 | Custom property of the host | Effect |
 |---|---|
 | `--tycho-background`, `--tycho-foreground`, `--tycho-grid` | Override the theme |
-| `--tycho-accent` | The color of the page, e.g. of a switched-on toggle of the legend, by default orange |
+| `--tycho-accent` | The color of the page, e.g. of the main button, of the filled track of a slider, and of a switched-on toggle of the legend, by default orange |
+| `--tycho-accent-text` | The color of the text on the accent, e.g. on the main button, by default black or white, whichever contrasts more with the accent |
 | `--tycho-interaction` | The color of interaction, i.e. of a switched-on control, the active tool, and the sketches, by default blue |
 | `--tycho-sketch` | The color of the sketches and pulls of [a board](#the-board), by default the color of interaction |
 | `--tycho-accent-2` | The color of what the pointer or the keyboard touches, e.g. a dragged frame handle, by default violet |
 | `--tycho-font` | The font of the text drawn on a canvas, by default the font of the host |
 
 The properties are read again when `theme` changes, hence a page may set them per theme, e.g. under `tycho-viewer[theme="light"]`.
+A value written with `light-dark()` is read in the color scheme of the page.
+A page that sets `--tycho-accent` and `--tycho-accent-text` on its root gives its accent to the viewer and to the parts of the runtime outside the viewer, e.g. a `<tycho-slider>`.
+Outside the viewer, the text on the accent is black unless the page sets `--tycho-accent-text`.
+
+```css
+:root {
+  --tycho-accent: light-dark(#236060, #ca923e);
+  --tycho-accent-text: light-dark(#ffffff, #000000);
+}
+```
 
 The colorbars of each panel are the CSS parts `colorbars` and `colorbars-<id>`, where `<id>` is the id of the declared panel.
 A page thus hides them with `tycho-viewer::part(colorbars) { display: none; }`, or shows those of one declared panel only.
@@ -163,6 +174,105 @@ viewer.addEventListener('tycho-play', (event) => {
 ```
 
 A page with a clock bar of its own, such as the catalog tool, places a `<tycho-clock>` in it and plays, pauses, and seeks the viewer from its events, as described under [TychoClockElement](javascript-reference.md#tychoclockelement).
+
+## The slider
+
+The slider of the runtime is the element `<tycho-slider>`, i.e. a label, a track, and a box with the typed value, in one row.
+The sliders of a scene and of the pages of the site are drawn with it.
+Its attributes are `label`, `unit`, `min`, `max`, `value`, `step`, `scale`, `decimals`, `snap`, `disabled`, `compact`, `stacked`, and `colormap`, as described under [TychoSliderElement](javascript-reference.md#tychosliderelement).
+
+The stops of a slider are values on which the thumb snaps, each with a docking dot on the track and a name in a second row under the track.
+The name of the stop on which the thumb is docked is bright.
+The ends of a slider have neither a docking dot nor a name, unless a stop is given at `min` or at `max`.
+The name of such an end may be a word, e.g. the model that the slider reaches there.
+A stop without a `label` is named by its value.
+
+The box is as wide as the widest value that the slider can show, hence no part moves while the thumb runs.
+The label is never cut or covered.
+When the label on one line, a track of 96 px, and the box do not fit in the width of the slider, the label and the box are drawn above the track, and the slider gets the attribute `narrow`.
+The label then takes the width that the box leaves, and a long label wraps onto further lines.
+The attribute `stacked` asks for this form at any width, e.g. for a slider with many stops whose names need the full width under the track.
+An element with the attribute `slot="info"`, e.g. a `<tycho-info>`, is drawn after the label.
+
+The sliders in a `<tycho-slider-group>` share the column of their labels, so that their tracks start at one place.
+The group decides the form of all its sliders together, from its width only.
+
+A slider with a `colormap` draws the filled part of its track in that colormap along its range, and its thumb in the color of its value.
+Only the thumb takes the color of the value, and a docking dot looks the same on the filled and on the empty part of the track.
+The colormap is a name of a colormap of the runtime, e.g. `plasma`, or a list of at least two `#rrggbb` colors at equal steps, with a `range` of the colormap that is `[0, 1]` by default.
+The track of a list takes a color of the list every 2 px, and every color when the list is shorter.
+A slider without a colormap draws its track in `--tone`, or else in the accent of the page.
+
+```html
+<tycho-slider-group>
+  <tycho-slider label="Semi-major axis, a" unit="DU" min="0.02" max="5" step="0.0001" value="0.3"></tycho-slider>
+  <tycho-slider label="Eccentricity, e" min="0" max="0.95" step="0.01" value="0.2"></tycho-slider>
+  <tycho-slider label="Tolerance" min="1e-14" max="1e-6" scale="log" value="1e-12">
+    <tycho-info slot="info" text="The relative tolerance of the integrator."></tycho-info>
+  </tycho-slider>
+</tycho-slider-group>
+```
+
+```js
+const sigma = document.createElement('tycho-slider');
+Object.assign(sigma, { label: 'Secondary parameter, σ', min: 0, max: 1, step: 0.001, value: 1 });
+sigma.stops = [
+  { value: 0, label: 'S2BP' },
+  { value: 1, label: 'Earth–Moon' },
+];
+const mu = document.createElement('tycho-slider');
+Object.assign(mu, { label: 'Mass ratio, μ', min: 1e-9, max: 0.5, scale: 'log', value: 0.01215, stacked: true });
+mu.stops = [
+  { value: 2.366e-4, label: 'Saturn–Titan' },
+  { value: 0.01215, label: 'Earth–Moon' },
+  { value: 0.10878, label: 'Pluto–Charon' },
+];
+const member = document.createElement('tycho-slider');
+Object.assign(member, { label: 'Member', min: 0, max: 99, step: 1, value: 0 });
+member.colormap = { name: 'plasma', range: [0.1, 0.9] };
+document.body.append(sigma, mu, member);
+```
+
+## The divider
+
+The divider of the runtime is the element `<tycho-divider>`, a bar that is dragged, or moved with the arrow keys, to set a length of a page.
+A `vertical` bar stands between two parts side by side and sets the width of one of them.
+A `horizontal` bar stands below or between parts and sets the height of one of them.
+The border between two panels of a viewer is a divider too.
+
+The neighbors of a divider are laid out by the page.
+The length, in pixels, is written as the custom property named by `property` on the parent of the bar, or on another element set as its `target`.
+The page reads this property in its own layout, e.g. in `grid-template-columns`.
+The length is the one of the part before the bar, i.e. to its left or above it, or with `side="after"` the one of the part after it.
+
+The attributes `min`, `max`, and `default` are lengths in pixels.
+The length is clamped to `[min, max]`, also when the page changes either bound, e.g. after a resize of the window.
+The arrow keys of the orientation of the bar move it by 16 px, and Home and a double click set the length back to `default`.
+During a drag, the property is written at most once per frame, and each write fires an `input` event.
+The end of a drag, a key, and a double click fire a `change` event.
+The detail of both events is the length.
+
+A divider is laid out with a width of zero, or a height of zero when horizontal, on the edge between the two parts.
+A pointer is caught within 12 px around this edge, and within 28 px on a touch screen.
+The line of the bar is drawn in the color of interaction while the bar is hovered, focused, or dragged.
+A page hides a divider with `hidden` or with `display: none` where it stacks the two parts, e.g. on a phone.
+The attributes are described under [TychoDividerElement](javascript-reference.md#tychodividerelement).
+
+```html
+<div class="row">
+  <tycho-viewer scene="scene.tys" data="data.tyd"></tycho-viewer>
+  <tycho-divider side="after" property="--chart" min="320" max="900" default="520" aria-label="Width of the chart"></tycho-divider>
+  <section class="chart"></section>
+</div>
+<style>
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) 0 var(--chart); }
+</style>
+```
+
+Between two panels of a viewer, the length is the width or the height of the first panel, and each panel keeps at least a tenth of the two.
+Home and a double click set the split back to the one written in the scene.
+The camera and the clock of the panels are kept while they are resized.
+In a viewer with `kiosk`, the bar can be dragged but is left out of the order of the Tab key.
 
 ## A scene over the network
 
@@ -413,6 +523,28 @@ const data = await Container.parse(dataBytes);
 validate(scene, data, scene.initial);
 const result = evaluate(scene, data, scene.initial, 4);
 console.log(result.panels.p1.layers[1].members[0].head);
+```
+
+## The table
+
+The Table, the element `<tycho-table>`, lists one row per entry of a page, e.g. per member of a family or per transfer.
+A page places it in a panel with `setTable`, and its columns, rows, and events are described in the reference of `TychoTableElement`.
+With the attribute `multiple`, several rows are selected with Command or Control and with Shift, and with a press of half a second on a touch screen.
+The detail of `tycho-select` then lists the selected rows in `ids`, with the primary row, the one clicked last, at the end.
+With the attribute `hideable`, each row has an eye at its left end.
+A click on the eye hides or shows its row, or every selected row when its row is selected, and sends `tycho-visibility` with the `ids` and their new state `hidden`.
+The page keeps the state in the `hidden` of its rows.
+
+```js
+const table = document.createElement('tycho-table');
+table.multiple = true;
+table.hideable = true;
+table.addEventListener('tycho-select', (event) => draw(event.detail.ids));
+table.addEventListener('tycho-visibility', (event) => {
+  for (const id of event.detail.ids) transfers.get(id).hidden = event.detail.hidden;
+  table.rows = [...transfers.values()].map((t) => ({ id: t.id, color: t.color, hidden: t.hidden, values: { name: t.name } }));
+});
+viewer.setTable(table);
 ```
 
 ## Icons

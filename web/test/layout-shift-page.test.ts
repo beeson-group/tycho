@@ -214,6 +214,18 @@ const CHANGES: Change[] = [
     setup: `${frame(5)} ${q('.panel .pbody')}.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, bubbles: true }));`,
     act: `${tool('reset')}.click(); ${wait(300)}`,
   },
+  {
+    name: 'show the Timeline view button by a zoom off the keyframes of the camera',
+    when: `Object.values(v.scene.panels).some((p) => p.camera === undefined || p.camera.kind === '2d')`,
+    setup: `${frame(5)} {
+      const s = structuredClone(v.scene);
+      for (const p of Object.values(s.panels)) if (p.camera === undefined || p.camera.kind === '2d') p.camera = { kind: '2d', keyframes: [{ at: 0, center: [0, 0], width: 4 }] };
+      await v.loadArrays(s, ${memory});
+      ${wait(300)}
+    }`,
+    act: `${q('.panel .pbody')}.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, bubbles: true })); ${wait(300)}
+      if (${q('.panel .pbody .follow')}.hidden) throw new Error('the Timeline view button was not shown');`,
+  },
   { name: 'arm the zoom tool', when: usable('zoom'), setup: frame(5), act: `${tool('zoom')}.click();` },
   { name: 'cancel the zoom tool with Escape', when: usable('zoom'), setup: `${frame(5)} ${tool('zoom')}.click();`, act: key('Escape') },
   { name: 'cancel the zoom tool with its button', when: usable('zoom'), setup: `${frame(5)} ${tool('zoom')}.click();`, act: `${tool('zoom')}.click();` },
@@ -275,6 +287,18 @@ const CHANGES: Change[] = [
   },
   { name: 'move a slider to its upper end with End', when: has('.vars tycho-slider'), setup: frame(5), act: sliderKey(1, 'End') },
   { name: 'move a slider to its lower end with Home', when: has('.vars tycho-slider'), setup: `${frame(5)} ${sliderKey(1, 'End')}`, act: sliderKey(1, 'Home') },
+  {
+    name: 'move the first slider from its lower to its upper end, past its widest value, with End',
+    when: has('.vars tycho-slider'),
+    setup: `${frame(5)} ${sliderKey(0, 'Home')}`,
+    act: sliderKey(0, 'End'),
+  },
+  {
+    name: 'move the slider of a panel from its lower to its upper end with End',
+    when: has('.pheader tycho-slider'),
+    setup: `${frame(5)} ${q('.pheader tycho-slider')}.shadowRoot.querySelector('.thumb').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, composed: true, cancelable: true }));`,
+    act: `${q('.pheader tycho-slider')}.shadowRoot.querySelector('.thumb').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, composed: true, cancelable: true }));`,
+  },
   {
     name: 'move the slider of a panel',
     when: has('.pheader tycho-slider'),

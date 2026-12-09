@@ -343,7 +343,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .perror { position: absolute; inset: max(34px, calc(var(--header-height, 30px) + 4px)) 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
 .perror.said { color: var(--dim); }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
-.pbody .follow { position: absolute; right: 8px; bottom: 8px; z-index: 2; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
+.pbody .follow { position: absolute; left: 50%; top: calc(var(--header-height, 30px) + 6px); transform: translateX(-50%); z-index: 2; white-space: nowrap; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .pbody .follow[hidden] { display: none; }
 .root.kiosk .pbody .follow { padding: 6px; }
 .pbody .hint { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; width: fit-content; margin: 0 auto; display: flex; flex-wrap: wrap;

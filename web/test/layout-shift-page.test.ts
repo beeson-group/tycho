@@ -214,6 +214,18 @@ const CHANGES: Change[] = [
     setup: `${frame(5)} ${q('.panel .pbody')}.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, bubbles: true }));`,
     act: `${tool('reset')}.click(); ${wait(300)}`,
   },
+  {
+    name: 'show the Timeline view button by a zoom off the keyframes of the camera',
+    when: `Object.values(v.scene.panels).some((p) => p.camera === undefined || p.camera.kind === '2d')`,
+    setup: `${frame(5)} {
+      const s = structuredClone(v.scene);
+      for (const p of Object.values(s.panels)) if (p.camera === undefined || p.camera.kind === '2d') p.camera = { kind: '2d', keyframes: [{ at: 0, center: [0, 0], width: 4 }] };
+      await v.loadArrays(s, ${memory});
+      ${wait(300)}
+    }`,
+    act: `${q('.panel .pbody')}.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, bubbles: true })); ${wait(300)}
+      if (${q('.panel .pbody .follow')}.hidden) throw new Error('the Timeline view button was not shown');`,
+  },
   { name: 'arm the zoom tool', when: usable('zoom'), setup: frame(5), act: `${tool('zoom')}.click();` },
   { name: 'cancel the zoom tool with Escape', when: usable('zoom'), setup: `${frame(5)} ${tool('zoom')}.click();`, act: key('Escape') },
   { name: 'cancel the zoom tool with its button', when: usable('zoom'), setup: `${frame(5)} ${tool('zoom')}.click();`, act: `${tool('zoom')}.click();` },

@@ -90,7 +90,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Changed
 
 - The sliders of a scene are drawn in one row, without the values of their ends, and the attribute `inline` of `<tycho-slider>` is gone (#366).
-- The scrubber of `<tycho-clock>` is drawn in the foreground color on every page, in place of the accent (#366).
+- The scrubber of `<tycho-clock>` is drawn in the foreground color on every page, in place of the accent, and its Play button keeps the foreground color while the clock plays (#366).
+- On the catalog tool, each kind of bifurcation is marked with a shape of its own on the chart and in its legend, i.e. a square for a tangent, a triangle for a fold, a diamond for a period-doubling, a circle for a period-tripling, a star for a period-quadrupling, a plus for a Krein collision, and a cross for a collision of two hyperbolic pairs (#366). `BIFURCATION` of `parameter-panel.js` gives the shape of each kind as `marker`.
 - The border between two panels of a viewer is a `<tycho-divider>`, which is also moved by the arrow keys, set back to the split of the scene by Home and a double click, and caught within 28 px on a touch screen (#366).
 - The line between the viewer and the parameter panel of the catalog tool is a `<tycho-divider>` (#366).
 - The parameter panel of the catalog tool takes 520 px of the width of a desktop window at first, in place of 448 px (#366).
@@ -153,6 +154,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The Timeline view button of a panel is shown at the top center of the panel, below its header, clear of a legend in a bottom corner, of the readouts, of the colorbars, and of the tool strip (#373). It was shown at the bottom right corner, under the legend of the Solar system page.
+- A switch of the camera of a panel between 3d, xy, xz, and yz keeps the zoom and the point at the center of the view, after the user moved the camera (#366). The scale of a perspective 3d camera is matched at its target. A switch back to the first camera restores its orientation, and Reset view still shows the fitted view.
 - The Play button of a tool on the landing page sits in the bottom left corner of its preview, 10 px from both edges at every width (#366).
 - A drag of the scrubber of the viewer shows the time of its frame (#363). After a pause between two frames, a drag back to the frame of the pause showed the time of the pause, and Home or a digit that seeks to this frame did not draw it again.
 - The clock bar of the catalog tool is drawn in a row of its own below the viewer while its scrubber does not have room in the footer, e.g. in the pick mode at a narrow stage (#364). The scrubber collapsed after a drag of the divider, and the clock bar was drawn over the status.

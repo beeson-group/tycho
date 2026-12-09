@@ -157,6 +157,45 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     expect(await places()).toEqual(before);
   });
 
+  it.each(SIZES)(
+    'shows a refusal in a note below its button, in the window, without moving the other parts, and closes it with a press, on $name',
+    async (size) => {
+      await open(size);
+      const before = await places();
+      const reason =
+        'The periodic orbit 4k7z2m0q has the mass ratio 0.0400000, and it is not of a pair of this page, e.g. the Earth and the Moon with 0.0121506.';
+      await chrome.evaluate(`m.refuse(${JSON.stringify(reason)})`);
+      await frames();
+      const note = await chrome.evaluate<{
+        refusal: string;
+        text: string;
+        role: string | null;
+        left: number;
+        right: number;
+        top: number;
+        below: number;
+      }>(`(() => {
+      const n = q('.note'), r = n.getBoundingClientRect(), b = q('button.open').getBoundingClientRect();
+      return { refusal: m.refusal, text: n.textContent, role: n.getAttribute('role'), left: r.left, right: r.right, top: r.top, below: b.bottom };
+    })()`);
+      expect(note).toMatchObject({ refusal: reason, text: reason, role: 'status' });
+      expect(note.top).toBeGreaterThanOrEqual(note.below);
+      expect(note.left).toBeGreaterThanOrEqual(0);
+      expect(note.right).toBeLessThanOrEqual(size.width);
+      expect(await places()).toEqual(before);
+      await (size.mobile ? tap : click)(await center(`document.getElementById('text')`));
+      expect(await chrome.evaluate('[m.refusal, q(".note").hidden]')).toEqual([null, true]);
+      expect(await places()).toEqual(before);
+      await chrome.evaluate(`m.refuse('Another reason.')`);
+      await press('Escape');
+      expect(await chrome.evaluate('m.refusal')).toBeNull();
+      await chrome.evaluate(`m.refuse('A third reason.')`);
+      await (size.mobile ? tap : click)(await center(`q('button.open')`));
+      expect(await chrome.evaluate('[m.refusal, m.isOpen]')).toEqual([null, true]);
+      await press('Escape');
+    },
+  );
+
   it.each(SIZES)('keeps every entry in its place when an entry is disabled and enabled while the menu is open, on $name', async (size) => {
     await open(size);
     await click(await center(`q('button.open')`));

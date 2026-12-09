@@ -52,6 +52,9 @@ svg.i { width: 16px; height: 16px; flex: none; }
 .menu h3:first-child { margin-top: 2px; }
 .menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 input { display: none; }
+.note { position: fixed; z-index: 1000; box-sizing: border-box; width: max-content; max-width: min(420px, calc(100vw - 16px)); margin: 0; padding: 6px 10px;
+  border: 1px solid var(--error); border-radius: 6px; background: var(--bg); color: var(--fg); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.note[hidden] { display: none; }
 `;
 
 /**
@@ -64,6 +67,8 @@ input { display: none; }
  * {@link ObjectLoadDetail}. A tool under Send to sends `tycho-object-send` with `{ id, object }`, and Copy image and Contribute send
  * `tycho-object-copy-image` and `tycho-object-contribute` with `{ object }`. A file that cannot be read sends `tycho-object-error` with `{ error }`. Every event
  * bubbles out of the shadow root.
+ *
+ * When a page does not draw a loaded Object, it passes the reason to {@link refuse}, and the reason is shown in a note below the button.
  */
 export class TychoObjectMenuElement extends Base {
   /** The name of the `.tyo` file that Save writes, by default `<identifier>.tyo`. */
@@ -77,6 +82,7 @@ export class TychoObjectMenuElement extends Base {
   private readonly button: HTMLButtonElement;
   private readonly menu: HTMLDivElement;
   private readonly file: HTMLInputElement;
+  private readonly note: HTMLParagraphElement;
   private offered: ObjectMenuEntry[] = ['save', 'load', 'catalog'];
   private tools: ObjectMenuTarget[] = [];
   private kept: ObjectMenuTarget[] = [];
@@ -86,6 +92,10 @@ export class TychoObjectMenuElement extends Base {
     if (!event.composedPath().includes(this)) this.close(false);
   };
   private readonly moved = () => this.close(false);
+  private readonly closeNote = (event: Event) => {
+    if (!(event instanceof KeyboardEvent) || event.key === 'Escape') this.refuse(null);
+  };
+  private readonly moveNote = () => this.placeNote();
 
   constructor() {
     super();
@@ -106,7 +116,11 @@ export class TychoObjectMenuElement extends Base {
     this.file = document.createElement('input');
     this.file.type = 'file';
     this.file.accept = '.tyo,application/json';
-    this.root.append(partStyle(CSS), this.button, this.menu, this.file);
+    this.note = document.createElement('p');
+    this.note.className = 'note';
+    this.note.setAttribute('role', 'status');
+    this.note.hidden = true;
+    this.root.append(partStyle(CSS), this.button, this.menu, this.file, this.note);
     this.button.addEventListener('click', () => (this.isOpen ? this.close(true) : this.open(false)));
     this.button.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') this.close(true);
@@ -177,6 +191,37 @@ export class TychoObjectMenuElement extends Base {
     this.render();
   }
 
+  /** The reason shown in the note below the button, or null while the note is closed. */
+  get refusal(): string | null {
+    return this.note.hidden ? null : this.note.textContent;
+  }
+
+  /**
+   * Shows `reason` in a note below the button, e.g. why a loaded Object is not drawn, or closes the note with null. The note is closed by the next press
+   * anywhere, by Escape, and when the menu is opened.
+   */
+  refuse(reason: string | null): void {
+    const shown = !this.note.hidden;
+    if (reason === null || reason === '') {
+      if (!shown) return;
+      this.note.hidden = true;
+      this.note.textContent = '';
+      document.removeEventListener('pointerdown', this.closeNote, true);
+      document.removeEventListener('keydown', this.closeNote, true);
+      window.removeEventListener('resize', this.moveNote);
+      window.removeEventListener('scroll', this.moveNote, true);
+      return;
+    }
+    this.note.textContent = reason;
+    this.note.hidden = false;
+    this.placeNote();
+    if (shown) return;
+    document.addEventListener('pointerdown', this.closeNote, true);
+    document.addEventListener('keydown', this.closeNote, true);
+    window.addEventListener('resize', this.moveNote);
+    window.addEventListener('scroll', this.moveNote, true);
+  }
+
   /** Whether the menu is open. */
   get isOpen(): boolean {
     return !this.menu.hidden;
@@ -184,6 +229,7 @@ export class TychoObjectMenuElement extends Base {
 
   /** Opens the menu below the button, aligned to its right edge when the button is in the right half of the window and to its left edge otherwise. */
   open(focus = true, at = 0): void {
+    this.refuse(null);
     this.render();
     this.menu.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');
@@ -207,6 +253,16 @@ export class TychoObjectMenuElement extends Base {
 
   disconnectedCallback(): void {
     this.close(false);
+    this.refuse(null);
+  }
+
+  private placeNote(): void {
+    if (this.note.hidden) return;
+    const b = this.button.getBoundingClientRect();
+    const n = this.note.getBoundingClientRect();
+    const right = b.left + b.width / 2 > innerWidth / 2;
+    this.note.style.left = `${Math.round(Math.max(EDGE, Math.min(innerWidth - EDGE - n.width, right ? b.right - n.width : b.left)))}px`;
+    this.note.style.top = `${Math.round(b.bottom + 4)}px`;
   }
 
   private items(): HTMLButtonElement[] {

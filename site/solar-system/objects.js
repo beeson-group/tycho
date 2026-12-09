@@ -210,7 +210,7 @@ export function attach({ viewer, menu, scene: base, pairs: { kernels, pairs }, t
       const id = tycho.identifier(item.object);
       const model = shelf.find(fromOf(item.object))?.object;
       const kept = model === undefined ? undefined : await carry.take(id).catch(() => undefined);
-      const found = kept === undefined ? { refusal: null } : ephemerisOf(item.object, model, kept.arrays);
+      const found = model === undefined ? { refusal: null } : kept === undefined ? { refusal: TEXT.missing } : ephemerisOf(item.object, model, kept.arrays);
       if (found.refusal === undefined) {
         samples.set(id, kept.arrays);
         pairs_.set(id, found.pair);

@@ -397,6 +397,18 @@ describe('an ephemeris trajectory on the Solar system page', () => {
     expect(records.size).toBe(0);
   });
 
+  it('tells after a reload that the trajectory is not kept when its record is gone, and keeps its object', async () => {
+    const { object, arrays } = trajectory();
+    const records = await kept(object, arrays);
+    const first = await page(records);
+    link(object);
+    await first.glued.openLink();
+    records.clear();
+    const again = await page(records, first.storage);
+    expect(again.shown.refusals.at(-1)).toBe(TEXT.missing);
+    expect(again.shown.entries!.map((e) => e.id)).toEqual([identifier(model)]);
+  });
+
   it.each([
     ['kernels', { kernels: '0'.repeat(64) }, undefined, TEXT.kernels],
     ['from', {}, 'another', TEXT.from],

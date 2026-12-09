@@ -149,6 +149,33 @@ The frames are arranged in a tree, and every frame but the root is defined again
   This rule is checked for every value of the inputs, since the display frame and the set may depend on an input.
 - `body-origin-cycle`. An origin at a body does not depend on itself, directly or through other origins at bodies.
 
+A frame with a `pair` is the pulsating frame of two bodies, a `primary` and a `secondary`.
+It is turned and stretched with the line between the two bodies, as the rotating frame of the three-body problem is.
+An orbit of the restricted three-body problem is thus drawn in it as its model computed it.
+
+- `pair-frame`. A frame with a `pair` has a parent but no `origin`, `rotation`, or `scale`, and its primary and its secondary are two distinct bodies, each with a trajectory.
+  The position `r` and the velocity `v` are those of the secondary relative to the primary, in the parent.
+  Both are taken at the value `t` of the first clock channel in the current context, as for an origin at a body (rule `body-context`).
+  The axes of the frame are `x = r / |r|`, `z = (r × v) / |r × v|`, and `y = z × x`, its origin is `o = p + mu * r`, where `p` is the position of the primary, and its scale is `s = 1 / |r|`.
+  The frame is then `p_child = s * R * (p_parent - o)`, where the rows of `R` are `x`, `y`, and `z`, and a point at `(1 - mu, 0, 0)` in the frame is thus the secondary.
+  The `mu` is a number in `[0, 1)`, e.g. the mass ratio of the pair, with which the origin is at the barycenter of the pair.
+  The velocity of a body is the derivative of its position in the parent with respect to `t`, through every transform on the path from its frame to the parent.
+  In a set read through 8 samples, this derivative is taken of the polynomial of rule `lagrange-8`.
+  In another set, it is the change of the position over the segment of rule `segment`, divided by the change of the clock channel.
+  The span of the pair is the range of `t` in which both trajectories have samples, and outside the span, the frame is the frame at the nearer end of the span.
+  When the clock of the context is on another channel than the first, the bodies are placed at the shared value of this channel.
+  The value `t` is then the value of the first clock channel of the secondary at the same point.
+  A frame whose `r` or `r × v` is zero is rejected where it is evaluated.
+  The paths from the frames of the two bodies to the parent do not pass through a frame with a `pair`.
+  Every channel and every attribute on these paths is stored in the set of the trajectory of the body, as for an origin at a body, and neither body can be hidden.
+- `pair-frozen`. A `pair` with `at`, in place of `mu`, is frozen, e.g. for an orbit of the two-body problem.
+  The `at` is a value of the first clock channel in the span of the pair, and the axes and the scale of the frame are those of the frame at `at`.
+  The origin is the position of the primary at `t`, hence the frame is carried along with the primary and is not turned.
+- `pair-angle`. The angle of a pair frame without `at` is `theta(t)`, the integral of `|r × v| / |r|^2` over the first clock channel from the start of the span to `t`.
+  It is the angle swept by the line of the pair, and it is not wrapped, hence it grows by about `2 pi` with every revolution of the pair.
+  It is held at its value at the nearer end of the span outside the span.
+  On a circular orbit of the pair at the angular rate `n`, `theta(t) = n * (t - t_0)`, and it is thus the time of the restricted three-body problem in its own units.
+
 ## Bodies
 
 A body is a point with a `frame` and a `position` in this frame, three scalars that are each a number or an attribute.
@@ -380,6 +407,12 @@ A keyframed value is `{"keyframes": [keyframe, ...]}`.
   With keyframes, the shared value of the clock channel is the value of the keyframes at `s`, hence pauses, changes of speed, and eases in and out of the clock are possible.
 - `layer-clock`. A `trajectories`, `arrow`, `points`, or `label` layer may have a layer clock, `{"channel": name, "range": [a, b]}` or `{"channel": name, "keyframes": [...]}`, with which its fractions along are computed in `epoch` mode and in one revolution, whatever the clock of the scene.
   Layers can thus run on different channels, e.g. a cloud that grows backward in time while the transfer it came from stays whole.
+  A layer clock may also be `{"channel": name, "frame": id, "since": t_s}`, with neither a range nor keyframes, where `id` is a pair frame without `at`.
+  The shared value of its channel is then `theta(t) - theta(t_s)` of the frame (rule `pair-angle`), where `t` is the shared value of the clock of the scene.
+  When the clock is on another channel than the first, `t` is taken as in rule `pair-frame`.
+  The optional `since` is a value of the first clock channel in the span of the pair, and it is the start of the span by default.
+  In a periodic set, the fraction along `u` is then wrapped into `[0, 1)` as `u - floor(u)`, so that the moving point of an orbit of the model goes around it once per revolution of the pair.
+  The phase of the moving point is set by the values of the channel, e.g. by the `start` of a uniform channel.
 - `camera-keyframes`. The keyframes of a `2d` camera are `{"at": t, "width": w, "height": h, "center": [a, b], "follow": [target, ...], "offset": [da, db], "ease": name}`, each with the window of the panel at the time `at`.
   The `width` is the extent of the window along the first axis of the plane, and a `height` is given only under `"aspect": "free"`, by every keyframe or by none.
   A target `{"layer": i, "member": k}` is the point at the fraction along of member `k` of the `trajectories` layer `i` of the same panel, and the center of the keyframe is the mean of its targets plus `offset`.
@@ -425,5 +458,5 @@ An exported image or video shows the legend as the viewer shows it, without its 
 
 The features in use are listed in the `requires` of a scene, and a scene with a feature that is not implemented in the runtime is rejected rather than drawn wrongly.
 You do not have to write `requires` with pytycho.
-The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `layers.stars`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, `parts.date`, `trajectory_sets.interpolation`, and `channels.uniform`.
+The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `layers.stars`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, `parts.date`, `trajectory_sets.interpolation`, `channels.uniform`, and `frames.pair`.
 A key of the scale, the side, the pace, or the opacity of the picture alone, e.g. the `aspect` of a camera or the `seconds` of the clock, is not a feature.

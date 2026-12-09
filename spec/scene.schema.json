@@ -356,6 +356,47 @@
         "scale": {
           "description": "One parent unit is this many units of the frame. The scale is 1 by default, and it is never zero. (rule `origin`)",
           "$ref": "#/$defs/scalar"
+        },
+        "pair": {
+          "description": "The frame is the pulsating frame of two bodies, with its x axis from the primary to the secondary, its z axis along r x v, and the distance of the two as its unit. It has no origin, rotation, or scale. (rules `pair-frame` and `pair-frozen`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "primary",
+            "secondary"
+          ],
+          "properties": {
+            "primary": {
+              "description": "The primary is the body with this id, and it has a trajectory.",
+              "$ref": "#/$defs/id"
+            },
+            "secondary": {
+              "description": "The secondary is the body with this id, and it has a trajectory.",
+              "$ref": "#/$defs/id"
+            },
+            "mu": {
+              "description": "The mass ratio of the pair places the origin at the barycenter, primary + mu r. It is required without at. (rule `pair-frame`)",
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 1
+            },
+            "at": {
+              "description": "A value of the first clock channel in the span of the pair, at which the axes and the unit are frozen, with the origin at the primary. (rule `pair-frozen`)",
+              "type": "number"
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "mu"
+              ]
+            },
+            {
+              "required": [
+                "at"
+              ]
+            }
+          ]
         }
       },
       "dependentRequired": {
@@ -366,6 +407,9 @@
           "parent"
         ],
         "scale": [
+          "parent"
+        ],
+        "pair": [
           "parent"
         ]
       }
@@ -3753,7 +3797,7 @@
       ]
     },
     "layerClock": {
-      "description": "With a layer clock, a layer computes its fractions along in mode epoch by a channel of its own, through a range or keyframes. (rule `layer-clock`)",
+      "description": "With a layer clock, a layer computes its fractions along in mode epoch by a channel of its own, through a range, keyframes, or the angle of a pair frame. (rule `layer-clock`)",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3776,7 +3820,20 @@
         "keyframes": {
           "description": "The shared value of the channel is given by keyframes over the timeline. (rule `clock-keyframes`)",
           "$ref": "#/$defs/keyframes"
+        },
+        "frame": {
+          "description": "The shared value of the channel is the angle of the pair frame with this id, which is not frozen, at the shared value of the clock. (rule `pair-angle`)",
+          "$ref": "#/$defs/id"
+        },
+        "since": {
+          "description": "With frame, the angle is counted from this value of the first clock channel, in the span of the pair, and from the start of the span by default. (rule `pair-angle`)",
+          "type": "number"
         }
+      },
+      "dependentRequired": {
+        "since": [
+          "frame"
+        ]
       }
     },
     "marker": {

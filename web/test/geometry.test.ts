@@ -203,7 +203,7 @@ describe('reveal, pieces, and the GPU comparison give the evaluator line (before
                   }
                   const model = own === null ? null : referenceMatrix(env, own, plan.reference!);
                   const g = geo.geometry(r.set, own ?? res.frame);
-                  const lclock = def.clock === undefined ? scene.clock : layerClock(scene.clock, def.clock);
+                  const lclock = def.clock === undefined ? scene.clock : layerClock(scene.clock, def.clock, geo.frames, state.clock.channel);
                   const lchannel = def.clock === undefined ? state.clock.channel : lclock.channels[0]!;
                   const reads = needsReading(def, lclock) ? geo.readings(r.set, lchannel) : null;
                   const u = reads ?? geo.readings(r.set, '@index');

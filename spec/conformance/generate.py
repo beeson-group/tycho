@@ -4798,6 +4798,345 @@ def lagrange():
     print(f"lagrange: {len(rejections)} rejections")
 
 
+def pair_frame():
+    t0, n, a, tilt, mu = 10.0, 0.5, 2.0, np.pi / 6, 0.1
+    span = 2.5 * 2 * np.pi / n
+    m = 641
+    h = span / (m - 1)
+    frames = 100
+    times = t0 + h * np.arange(m)
+    kmu, e, inc, node, peri, kphase0, kphase_step = 0.2, 0.3, np.pi / 6, 0.4, 0.7, 0.2, 0.03
+    t_frozen = t0 + 7.3
+    since = t0 + 1.3
+    tau_count = 9
+    tau_start = 0.3
+    period = 2 * np.pi
+    loop_tau = np.linspace(0.0, period, tau_count)
+    loop = np.stack([1 - mu + 0.1 * np.cos(loop_tau), 0.15 * np.sin(loop_tau), 0.05 * np.sin(2 * loop_tau)], axis=-1)
+    loop[-1] = loop[0]
+    poly_t = t0 + span * np.array([0.0, 0.2, 0.45, 0.7, 1.0])
+    poly_angle = np.array([0.0, 1.0, 2.5, 3.5, 5.0])
+    poly_radius = np.array([1.0, 1.5, 0.8, 1.2, 1.0])
+    poly = np.stack([poly_radius * np.cos(poly_angle), poly_radius * np.sin(poly_angle), np.zeros(5)], axis=-1)
+
+    def circ(t):
+        f = n * (np.asarray(t) - t0)
+        return np.stack([a * np.cos(f), a * np.sin(f) * np.cos(tilt), a * np.sin(f) * np.sin(tilt)], axis=-1)
+
+    orbit_turn = rz(node) @ rx(inc) @ rz(peri)
+
+    def anomaly(t):
+        mean = n * (np.asarray(t, dtype=np.float64) - t0)
+        big = mean.copy()
+        for _ in range(60):
+            big = big - (big - e * np.sin(big) - mean) / (1 - e * np.cos(big))
+        return 2 * np.arctan2(np.sqrt(1 + e) * np.sin(big / 2), np.sqrt(1 - e) * np.cos(big / 2)), big
+
+    def kepler(t):
+        f, big = anomaly(t)
+        r = 1 - e * np.cos(big)
+        return (orbit_turn @ np.stack([r * np.cos(f), r * np.sin(f), np.zeros_like(f)], axis=0)).T
+
+    def unwrapped(t):
+        mean = n * (np.asarray(t, dtype=np.float64) - t0)
+        f, _ = anomaly(t)
+        return f + 2 * np.pi * np.round((mean - f) / (2 * np.pi))
+
+    kphase = kphase0 + kphase_step * np.arange(m)
+    rel = kepler(times)
+    stored = np.stack([rz(p) @ (r) for p, r in zip(kphase, rel, strict=True)])
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    for name, positions in (
+        ("still", np.zeros((m, 3))),
+        ("circ", circ(times)),
+        ("kprimary", -kmu * rel),
+        ("ksecondary", stored),
+    ):
+        w.add_array(f"{name}/offsets", np.array([0, m]), dtype="uint32")
+        w.add_array(f"{name}/positions", np.round(positions, 12) + 0.0, dtype="float64")
+    w.add_array("loop/offsets", np.array([0, tau_count]), dtype="uint32")
+    w.add_array("loop/positions", loop, dtype="float64")
+    w.add_array("poly/offsets", np.array([0, 5]), dtype="uint32")
+    w.add_array("poly/positions", poly, dtype="float64")
+    w.add_array("poly/t", poly_t, dtype="float64")
+    w.add_array("fixed/offsets", np.array([0, 2]), dtype="uint32")
+    w.add_array("fixed/positions", np.zeros((2, 3)), dtype="float64")
+    w.add_array("fixed/t", np.array([t0, t0 + span]), dtype="float64")
+    uniform_t = {"start": t0, "step": h}
+
+    def lagrange_set(name, frame, channels=None):
+        return {
+            "frame": frame,
+            "trajectories": 1,
+            "offsets": f"{name}/offsets",
+            "positions": f"{name}/positions",
+            "channels": {"t": uniform_t, **(channels or {})},
+            "interpolation": "lagrange-8",
+        }
+
+    def linear_set(name):
+        return {
+            "frame": "ecl",
+            "trajectories": 1,
+            "offsets": f"{name}/offsets",
+            "positions": f"{name}/positions",
+            "channels": {"t": {"array": f"{name}/t", "interp": "linear"}},
+        }
+
+    def loop_set(frame):
+        return {
+            "frame": frame,
+            "trajectories": 1,
+            "offsets": "loop/offsets",
+            "positions": "loop/positions",
+            "channels": {"tau": {"start": tau_start, "step": period / (tau_count - 1)}},
+            "periodic": True,
+        }
+
+    def angled(frame, set=None, **extra):
+        return {
+            "kind": "trajectories",
+            "sets": {"set": set or f"loop_{frame}"},
+            "members": "all",
+            "read_from": "reference",
+            "head": True,
+            "clock": {"channel": "tau", "frame": frame, **extra},
+        }
+
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": [
+            "bodies.trajectory",
+            "trajectory_sets.interpolation",
+            "channels.uniform",
+            "layers.read_from",
+            "layers.clock",
+            "frames.pair",
+        ],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "c": {"parent": "ecl", "pair": {"primary": "p0", "secondary": "s0", "mu": mu}},
+            "cf": {"parent": "ecl", "pair": {"primary": "p0", "secondary": "s0", "at": t_frozen}},
+            "kspin": {"parent": "ecl", "origin": {"body": "p1"}, "rotation": {"axis": "z", "angle": {"channel": "phase"}}},
+            "k": {"parent": "ecl", "pair": {"primary": "p1", "secondary": "s1", "mu": kmu}},
+            "kf": {"parent": "ecl", "pair": {"primary": "p1", "secondary": "s1", "at": t_frozen}},
+            "l": {"parent": "ecl", "pair": {"primary": "p2", "secondary": "s2", "mu": 0.0}},
+        },
+        "bodies": {
+            "p0": {"trajectory": {"set": "still", "member": 0}},
+            "s0": {"trajectory": {"set": "circ", "member": 0}},
+            "p1": {"trajectory": {"set": "kprimary", "member": 0}},
+            "s1": {"trajectory": {"set": "ksecondary", "member": 0}},
+            "p2": {"trajectory": {"set": "fixed", "member": 0}},
+            "s2": {"trajectory": {"set": "poly", "member": 0}},
+            "m0": {"frame": "c", "position": [1 - mu, 0.0, 0.0]},
+            "y0": {"frame": "c", "position": [0.0, 1.0, 0.0]},
+            "f0": {"frame": "cf", "position": [0.5, 0.2, 0.1]},
+            "m1": {"frame": "k", "position": [1 - kmu, 0.0, 0.0]},
+            "y1": {"frame": "k", "position": [0.0, 1.0, 0.0]},
+            "f1": {"frame": "kf", "position": [0.5, 0.2, 0.1]},
+            "m2": {"frame": "l", "position": [1.0, 0.0, 0.0]},
+            "y2": {"frame": "l", "position": [0.0, 1.0, 0.0]},
+        },
+        "trajectory_sets": {
+            "still": lagrange_set("still", "ecl"),
+            "circ": lagrange_set("circ", "ecl"),
+            "kprimary": lagrange_set("kprimary", "ecl"),
+            "ksecondary": lagrange_set("ksecondary", "kspin", {"phase": {"start": kphase0, "step": kphase_step}}),
+            "fixed": linear_set("fixed"),
+            "poly": linear_set("poly"),
+            "loop_c": loop_set("c"),
+            "loop_k": loop_set("k"),
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": frames, "range": [t0, t0 + span]},
+        "panels": {
+            "ecl": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "circ"}, "member": {"index": 0}},
+                "layers": [
+                    *({"kind": "body", "body": b} for b in ("m0", "y0", "f0", "m1", "y1", "f1", "m2", "y2")),
+                    angled("c"),
+                    angled("c", since=since),
+                    angled("k"),
+                ],
+            },
+        },
+        "initial": {"inputs": {}, "clock": {"channel": "t"}, "panels": {"p": {"panel": "ecl"}}, "layout": {"kind": "panel", "id": "p"}},
+    }
+
+    def V(p):
+        return [float(c) for c in p]
+
+    def axes(r, v):
+        x = r / np.linalg.norm(r)
+        z = np.cross(r, v)
+        z = z / np.linalg.norm(z)
+        return np.stack([x, np.cross(z, x), z]), np.linalg.norm(r)
+
+    def place(o, rows, d, q):
+        return o + d * rows.T @ np.asarray(q, dtype=np.float64)
+
+    def circ_frame(t):
+        r = circ(t)
+        f = n * (t - t0)
+        v = a * n * np.array([-np.sin(f), np.cos(f) * np.cos(tilt), np.cos(f) * np.sin(tilt)])
+        rows, d = axes(r, v)
+        return mu * r, rows, d
+
+    knormal = orbit_turn @ np.array([0.0, 0.0, 1.0])
+
+    def kepler_frame(t):
+        r = kepler(t)
+        x = r / np.linalg.norm(r)
+        rows = np.stack([x, np.cross(knormal, x), knormal])
+        return np.zeros(3), rows, np.linalg.norm(r)
+
+    def poly_at(t):
+        j = min(int(np.searchsorted(poly_t, t, side="right")) - 1, 3)
+        u = (t - poly_t[j]) / (poly_t[j + 1] - poly_t[j])
+        return j, (1 - u) * poly[j] + u * poly[j + 1]
+
+    def head(theta):
+        u = (theta - tau_start) / period
+        u -= np.floor(u)
+        x = u * (tau_count - 1)
+        k = min(int(np.floor(x)), tau_count - 2)
+        return (1 - (x - k)) * loop[k] + (x - k) * loop[k + 1]
+
+    cases = []
+    for i in (0, 13, 50, 87):
+        t = t0 + i / frames * span
+        o, rows, d = circ_frame(t)
+        _, frows, fd = circ_frame(t_frozen)
+        ko, krows, kd = kepler_frame(t)
+        _, kfrows, kfd = kepler_frame(t_frozen)
+        j, r2 = poly_at(t)
+        v2 = poly[j + 1] - poly[j]
+        lrows, ld = axes(r2, v2)
+        theta_c = n * (t - t0)
+        theta_k = float(unwrapped(t) - unwrapped(t0))
+        loop_c = [V(place(o, rows, d, q)) for q in loop]
+        loop_k = [V(place(ko, krows, kd, q)) for q in loop]
+        cases.append(
+            {
+                "name": (
+                    f"pair-frame, pair-frozen, and pair-angle, frame {i}: a body at (1 - mu, 0, 0) is the secondary,"
+                    " the axes follow r and r x v, the frozen frame keeps its axes and moves with the primary,"
+                    " and the head of a loop is moved by the angle of the pair"
+                ),
+                "source": "analytic",
+                "state": doc["initial"],
+                "frame_index": i,
+                "tolerance": 1e-8,
+                "expected": {
+                    "panels": {
+                        "p": {
+                            "frame": "ecl",
+                            "layers": [
+                                {"kind": "body", "body": "m0", "position": V(circ(t))},
+                                {"kind": "body", "body": "y0", "position": V(place(o, rows, d, [0.0, 1.0, 0.0]))},
+                                {"kind": "body", "body": "f0", "position": V(place(np.zeros(3), frows, fd, [0.5, 0.2, 0.1]))},
+                                {"kind": "body", "body": "m1", "position": V((1 - kmu) * kepler(t))},
+                                {"kind": "body", "body": "y1", "position": V(place(ko, krows, kd, [0.0, 1.0, 0.0]))},
+                                {"kind": "body", "body": "f1", "position": V(place(-kmu * kepler(t), kfrows, kfd, [0.5, 0.2, 0.1]))},
+                                {"kind": "body", "body": "m2", "position": V(r2)},
+                                {"kind": "body", "body": "y2", "position": V(place(np.zeros(3), lrows, ld, [0.0, 1.0, 0.0]))},
+                                {
+                                    "kind": "trajectories",
+                                    "set": "loop_c",
+                                    "members": [{"index": 0, "line": loop_c, "head": V(place(o, rows, d, head(theta_c)))}],
+                                },
+                                {
+                                    "kind": "trajectories",
+                                    "set": "loop_c",
+                                    "members": [
+                                        {"index": 0, "line": loop_c, "head": V(place(o, rows, d, head(theta_c - n * (since - t0))))}
+                                    ],
+                                },
+                                {
+                                    "kind": "trajectories",
+                                    "set": "loop_k",
+                                    "members": [{"index": 0, "line": loop_k, "head": V(place(ko, krows, kd, head(theta_k)))}],
+                                },
+                            ],
+                        }
+                    }
+                },
+            }
+        )
+    rejections = [
+        {"name": "pair-frame: a pair frame with an origin", "rule": "pair-frame", "scene": {"frames": {"c": {"origin": [0.0, 0.0, 0.0]}}}},
+        {
+            "name": "pair-frame: a pair on the root frame",
+            "rule": "pair-frame",
+            "scene": {"frames": {"ecl": {"pair": {"primary": "p0", "secondary": "s0", "mu": 0.5}}}},
+        },
+        {"name": "pair-frame: a mu of 1", "rule": "pair-frame", "scene": {"frames": {"c": {"pair": {"mu": 1.0}}}}},
+        {"name": "pair-frame: both mu and at", "rule": "pair-frame", "scene": {"frames": {"cf": {"pair": {"mu": 0.5}}}}},
+        {"name": "pair-frame: the primary is the secondary", "rule": "pair-frame", "scene": {"frames": {"c": {"pair": {"primary": "s0"}}}}},
+        {
+            "name": "pair-frame: a secondary without a trajectory",
+            "rule": "pair-frame",
+            "scene": {"frames": {"k": {"pair": {"secondary": "m0"}}}},
+        },
+        {
+            "name": "pair-frozen: a frozen frame at a date outside the span",
+            "rule": "pair-frozen",
+            "scene": {"frames": {"cf": {"pair": {"at": t0 - 1.0}}}},
+        },
+        {
+            "name": "layer-clock: a layer clock that reads a frame without a pair",
+            "rule": "layer-clock",
+            "scene": {
+                "panels": {
+                    "ecl": {"layers": [*doc["panels"]["ecl"]["layers"][:8], angled("ecl", "loop_c"), *doc["panels"]["ecl"]["layers"][9:]]}
+                }
+            },
+        },
+        {
+            "name": "layer-clock: a layer clock that reads a frozen pair frame",
+            "rule": "layer-clock",
+            "scene": {
+                "panels": {
+                    "ecl": {"layers": [*doc["panels"]["ecl"]["layers"][:8], angled("cf", "loop_c"), *doc["panels"]["ecl"]["layers"][9:]]}
+                }
+            },
+        },
+        {
+            "name": "layer-clock: a layer clock with both a pair frame and a range",
+            "rule": "layer-clock",
+            "scene": {
+                "panels": {
+                    "ecl": {
+                        "layers": [*doc["panels"]["ecl"]["layers"][:8], angled("c", range=[0.0, 1.0]), *doc["panels"]["ecl"]["layers"][9:]]
+                    }
+                }
+            },
+        },
+        {
+            "name": "pair-angle: an angle counted from a date outside the span",
+            "rule": "pair-angle",
+            "scene": {
+                "panels": {
+                    "ecl": {
+                        "layers": [
+                            *doc["panels"]["ecl"]["layers"][:8],
+                            angled("c", since=t0 + span + 1.0),
+                            *doc["panels"]["ecl"]["layers"][9:],
+                        ]
+                    }
+                }
+            },
+        },
+    ]
+    write("pair-frame", doc, w, cases)
+    (OUT / "pair-frame" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"pair-frame: {len(rejections)} rejections")
+
+
 def trail_start():
     t = np.linspace(0.0, 1.0, 11)
     first, frames, fraction = 0.4, 10, 0.5
@@ -4899,6 +5238,7 @@ def main():
     date()
     legend_toggles()
     lagrange()
+    pair_frame()
     trail_start()
 
 

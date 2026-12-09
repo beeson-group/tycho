@@ -1,0 +1,394 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "bodies.trajectory",
+  "trajectory_sets.interpolation",
+  "channels.uniform",
+  "layers.read_from",
+  "layers.clock",
+  "frames.pair"
+ ],
+ "generator": "pytycho 0.5.0, spec/conformance/generate.py",
+ "frames": {
+  "ecl": {},
+  "c": {
+   "parent": "ecl",
+   "pair": {
+    "primary": "p0",
+    "secondary": "s0",
+    "mu": 0.1
+   }
+  },
+  "cf": {
+   "parent": "ecl",
+   "pair": {
+    "primary": "p0",
+    "secondary": "s0",
+    "at": 17.3
+   }
+  },
+  "kspin": {
+   "parent": "ecl",
+   "origin": {
+    "body": "p1"
+   },
+   "rotation": {
+    "axis": "z",
+    "angle": {
+     "channel": "phase"
+    }
+   }
+  },
+  "k": {
+   "parent": "ecl",
+   "pair": {
+    "primary": "p1",
+    "secondary": "s1",
+    "mu": 0.2
+   }
+  },
+  "kf": {
+   "parent": "ecl",
+   "pair": {
+    "primary": "p1",
+    "secondary": "s1",
+    "at": 17.3
+   }
+  },
+  "l": {
+   "parent": "ecl",
+   "pair": {
+    "primary": "p2",
+    "secondary": "s2",
+    "mu": 0.0
+   }
+  }
+ },
+ "bodies": {
+  "p0": {
+   "trajectory": {
+    "set": "still",
+    "member": 0
+   }
+  },
+  "s0": {
+   "trajectory": {
+    "set": "circ",
+    "member": 0
+   }
+  },
+  "p1": {
+   "trajectory": {
+    "set": "kprimary",
+    "member": 0
+   }
+  },
+  "s1": {
+   "trajectory": {
+    "set": "ksecondary",
+    "member": 0
+   }
+  },
+  "p2": {
+   "trajectory": {
+    "set": "fixed",
+    "member": 0
+   }
+  },
+  "s2": {
+   "trajectory": {
+    "set": "poly",
+    "member": 0
+   }
+  },
+  "m0": {
+   "frame": "c",
+   "position": [
+    0.9,
+    0.0,
+    0.0
+   ]
+  },
+  "y0": {
+   "frame": "c",
+   "position": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  "f0": {
+   "frame": "cf",
+   "position": [
+    0.5,
+    0.2,
+    0.1
+   ]
+  },
+  "m1": {
+   "frame": "k",
+   "position": [
+    0.8,
+    0.0,
+    0.0
+   ]
+  },
+  "y1": {
+   "frame": "k",
+   "position": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  },
+  "f1": {
+   "frame": "kf",
+   "position": [
+    0.5,
+    0.2,
+    0.1
+   ]
+  },
+  "m2": {
+   "frame": "l",
+   "position": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  "y2": {
+   "frame": "l",
+   "position": [
+    0.0,
+    1.0,
+    0.0
+   ]
+  }
+ },
+ "trajectory_sets": {
+  "still": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "still/offsets",
+   "positions": "still/positions",
+   "channels": {
+    "t": {
+     "start": 10.0,
+     "step": 0.04908738521234052
+    }
+   },
+   "interpolation": "lagrange-8"
+  },
+  "circ": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "circ/offsets",
+   "positions": "circ/positions",
+   "channels": {
+    "t": {
+     "start": 10.0,
+     "step": 0.04908738521234052
+    }
+   },
+   "interpolation": "lagrange-8"
+  },
+  "kprimary": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "kprimary/offsets",
+   "positions": "kprimary/positions",
+   "channels": {
+    "t": {
+     "start": 10.0,
+     "step": 0.04908738521234052
+    }
+   },
+   "interpolation": "lagrange-8"
+  },
+  "ksecondary": {
+   "frame": "kspin",
+   "trajectories": 1,
+   "offsets": "ksecondary/offsets",
+   "positions": "ksecondary/positions",
+   "channels": {
+    "t": {
+     "start": 10.0,
+     "step": 0.04908738521234052
+    },
+    "phase": {
+     "start": 0.2,
+     "step": 0.03
+    }
+   },
+   "interpolation": "lagrange-8"
+  },
+  "fixed": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "fixed/offsets",
+   "positions": "fixed/positions",
+   "channels": {
+    "t": {
+     "array": "fixed/t",
+     "interp": "linear"
+    }
+   }
+  },
+  "poly": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "poly/offsets",
+   "positions": "poly/positions",
+   "channels": {
+    "t": {
+     "array": "poly/t",
+     "interp": "linear"
+    }
+   }
+  },
+  "loop_c": {
+   "frame": "c",
+   "trajectories": 1,
+   "offsets": "loop/offsets",
+   "positions": "loop/positions",
+   "channels": {
+    "tau": {
+     "start": 0.3,
+     "step": 0.7853981633974483
+    }
+   },
+   "periodic": true
+  },
+  "loop_k": {
+   "frame": "k",
+   "trajectories": 1,
+   "offsets": "loop/offsets",
+   "positions": "loop/positions",
+   "channels": {
+    "tau": {
+     "start": 0.3,
+     "step": 0.7853981633974483
+    }
+   },
+   "periodic": true
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 100,
+  "range": [
+   10.0,
+   41.41592653589793
+  ]
+ },
+ "panels": {
+  "ecl": {
+   "frame": "ecl",
+   "camera": {
+    "kind": "3d"
+   },
+   "reference": {
+    "sets": {
+     "set": "circ"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "m0"
+    },
+    {
+     "kind": "body",
+     "body": "y0"
+    },
+    {
+     "kind": "body",
+     "body": "f0"
+    },
+    {
+     "kind": "body",
+     "body": "m1"
+    },
+    {
+     "kind": "body",
+     "body": "y1"
+    },
+    {
+     "kind": "body",
+     "body": "f1"
+    },
+    {
+     "kind": "body",
+     "body": "m2"
+    },
+    {
+     "kind": "body",
+     "body": "y2"
+    },
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "loop_c"
+     },
+     "members": "all",
+     "read_from": "reference",
+     "head": true,
+     "clock": {
+      "channel": "tau",
+      "frame": "c"
+     }
+    },
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "loop_c"
+     },
+     "members": "all",
+     "read_from": "reference",
+     "head": true,
+     "clock": {
+      "channel": "tau",
+      "frame": "c",
+      "since": 11.3
+     }
+    },
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "loop_k"
+     },
+     "members": "all",
+     "read_from": "reference",
+     "head": true,
+     "clock": {
+      "channel": "tau",
+      "frame": "k"
+     }
+    }
+   ]
+  }
+ },
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p": {
+    "panel": "ecl"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p"
+  }
+ }
+}

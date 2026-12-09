@@ -591,7 +591,7 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
       const id = oneSet(scope, layer.sets);
       const set = id === null ? null : geometry.sets.get(id);
       const members = set === null ? [] : resolveMembers(scope, layer.members, set);
-      const clock = layer.clock === undefined ? scene.clock : layerClock(scene.clock, layer.clock);
+      const clock = layer.clock === undefined ? scene.clock : layerClock(scene.clock, layer.clock, geometry.frames, state.clock.channel);
       const channel = needsReading(layer, clock) ? (layer.clock === undefined ? state.clock.channel : clock.channels[0]!) : null;
       const readFrom = layer.read_from ?? 'own';
       if (readFrom !== 'own' && readFrom !== 'reference')
@@ -608,7 +608,7 @@ export function planPanel(scene: Scene, geometry: GeometryCache, state: State, p
       layers.push({ kind: 'trajectories', index, layer, set, members, highlight, selected, channel, color: resolveColor(scope, layer.color), readFrom, clock });
     } else if (layer.kind === 'arrow') {
       const id = oneSet(scope, layer.sets);
-      const clock = layer.clock === undefined ? scene.clock : layerClock(scene.clock, layer.clock);
+      const clock = layer.clock === undefined ? scene.clock : layerClock(scene.clock, layer.clock, geometry.frames, state.clock.channel);
       const channel = layer.clock === undefined ? state.clock.channel : clock.channels[0]!;
       layers.push({ kind: 'arrow', index, layer, set: id === null ? null : geometry.sets.get(id), channel, clock });
     } else if (layer.kind === 'inset_box') layers.push({ kind: 'inset_box', index, layer });

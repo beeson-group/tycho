@@ -90,6 +90,9 @@ class FrameTree:
                 isinstance(scale, Mapping) and "attr" in scale and scale.get("factor", 1) == 0 and scale.get("offset", 0) == 0
             ):
                 raise FrameError(f"origin: the scale of frame {fid!r} is zero")
+        for fid, frame in frames.items():
+            if "pair" in frame:
+                _check_pair(fid, frame)
         for fid in frames:
             self.requirements(fid, self.root)
 
@@ -119,16 +122,66 @@ class FrameTree:
         for fid in up:
             o, axis, angle, s = self._edge(fid, ctx, _stack)
             p = p / s
-            if axis is not None and angle is not None:
+            if axis is None and angle is not None:
+                p = np.einsum("nji,nj->ni", angle, p)
+            elif axis is not None and angle is not None:
                 p = _rotate(p, axis, angle, inverse=True)
             p = o + p
         for fid in down:
             o, axis, angle, s = self._edge(fid, ctx, _stack)
             p = p - o
-            if axis is not None and angle is not None:
+            if axis is None and angle is not None:
+                p = np.einsum("nij,nj->ni", angle, p)
+            elif axis is not None and angle is not None:
                 p = _rotate(p, axis, angle, inverse=False)
             p = s * p
         return p
+
+    def pair_span(self, fid: str) -> tuple[float, float]:
+        pair = self._frame(fid)["pair"]
+        spans = [self._track_span(pair[role]) for role in ("primary", "secondary")]
+        start, stop = max(s[0] for s in spans), min(s[1] for s in spans)
+        if not start < stop:
+            raise FrameError(f"pair-frame: the trajectories of the bodies of frame {fid!r} do not overlap in the first clock channel")
+        return start, stop
+
+    def _track_span(self, body: str) -> tuple[float, float]:
+        if "trajectory" not in self._body(body):
+            raise FrameError(f"pair-frame: body {body!r} of a pair frame does not have a trajectory")
+        ts = self._track_set(body)
+        member = self._body(body)["trajectory"]["member"]
+        c = np.asarray(ts._stored()[1][member][self.time], dtype=np.float64)
+        return float(min(c[0], c[-1])), float(max(c[0], c[-1]))
+
+    def _pair_edge(self, fid: str, ctx: Context, stack: tuple[str, ...]):
+        frame = self._frame(fid)
+        pair = frame["pair"]
+        start, stop = self.pair_span(fid)
+        t = np.clip(np.broadcast_to(np.asarray(ctx.channel(str(self.time)), dtype=np.float64), (ctx.n,)), start, stop)
+
+        def relative(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            at = Context(ctx.attrs, lambda name: values if name == self.time else ctx._channel(name), len(values))
+            primary = self.body_position(pair["primary"], frame["parent"], at, (*stack, fid))
+            return primary, self.body_position(pair["secondary"], frame["parent"], at, (*stack, fid)) - primary
+
+        h = 1e-6 * max(stop - start, 1e-300)
+        frozen = "at" in pair
+        if frozen and not start <= pair["at"] <= stop:
+            raise FrameError(f"pair-frozen: the date {pair['at']} of frame {fid!r} is outside the span [{start}, {stop}] of its pair")
+        anchor = np.full(ctx.n, float(pair["at"])) if frozen else t
+        _, r = relative(anchor)
+        v = (relative(np.minimum(anchor + h, stop))[1] - relative(np.maximum(anchor - h, start))[1]) / 2
+        distance = np.linalg.norm(r, axis=1)
+        normal = np.cross(r, v)
+        size = np.linalg.norm(normal, axis=1)
+        if np.any(distance == 0.0) or np.any(size == 0.0):
+            raise FrameError(f"pair-frame: the bodies of frame {fid!r} meet, or move along the line between them")
+        x = r / distance[:, None]
+        z = normal / size[:, None]
+        rows = np.stack([x, np.cross(z, x), z], axis=1)
+        primary, now = relative(t)
+        o = primary if frozen else primary + float(pair["mu"]) * now
+        return o, None, rows, (1.0 / distance)[:, None]
 
     def _body(self, body: str) -> Mapping[str, Any]:
         try:
@@ -197,6 +250,8 @@ class FrameTree:
 
     def _edge(self, fid: str, ctx: Context, stack: tuple[str, ...]):
         frame = self._frame(fid)
+        if "pair" in frame:
+            return self._pair_edge(fid, ctx, stack)
         origin = frame.get("origin")
         if origin is None:
             o: Any = 0.0
@@ -223,6 +278,11 @@ class FrameTree:
         up, down = self.path(src, dst)
         for fid in up + down:
             frame = self._frame(fid)
+            if "pair" in frame:
+                c, a = self._pair_requirements(fid, _stack)
+                channels |= c
+                attrs |= a
+                continue
             for spec in (frame.get("rotation", {}).get("angle"), frame.get("scale")):
                 _collect(spec, channels, attrs)
             origin = frame.get("origin")
@@ -245,7 +305,39 @@ class FrameTree:
         attrs: set[str] = set()
         up, down = self.path(src, dst)
         for fid in up + down:
-            _collect(self._frame(fid).get("rotation", {}).get("angle"), channels, attrs)
+            frame = self._frame(fid)
+            if "pair" in frame:
+                c, a = self._pair_requirements(fid, ())
+                channels |= c
+                attrs |= a
+            _collect(frame.get("rotation", {}).get("angle"), channels, attrs)
+        return channels, attrs
+
+    def _pair_requirements(self, fid: str, stack: tuple[str, ...]) -> tuple[set[str], set[str]]:
+        frame = self._frame(fid)
+        if fid in stack:
+            raise FrameError(f"body-origin-cycle: the pair of frame {fid!r} depends on itself")
+        channels: set[str] = {str(self.time)} if self.time is not None else set()
+        attrs: set[str] = set()
+        for role in ("primary", "secondary"):
+            body = frame["pair"][role]
+            spec = self._body(body)
+            if "trajectory" not in spec:
+                raise FrameError(f"pair-frame: the {role} {body!r} of frame {fid!r} does not have a trajectory")
+            if "hidden" in (spec.get("before"), spec.get("after")):
+                raise FrameError(f"body-context: the {role} {body!r} of frame {fid!r} can be hidden")
+            up, down = self.path(self.body_frame(body), frame["parent"])
+            if crossed := [f for f in up + down if "pair" in self._frame(f)]:
+                raise FrameError(f"pair-frame: the {role} {body!r} of frame {fid!r} is read through the pair frame {crossed[0]!r}")
+            c, a = self.body_requirements(body, frame["parent"], (*stack, fid))
+            channels |= c
+            attrs |= a
+        if "at" in frame["pair"]:
+            start, stop = self.pair_span(fid)
+            if not start <= frame["pair"]["at"] <= stop:
+                raise FrameError(
+                    f"pair-frozen: the date {frame['pair']['at']} of frame {fid!r} is outside the span [{start}, {stop}] of its pair"
+                )
         return channels, attrs
 
     def body_requirements(self, body: str, frame: str, _stack: tuple[str, ...] = ()) -> tuple[set[str], set[str]]:
@@ -263,6 +355,27 @@ class FrameTree:
         for value in position:
             _collect(value, channels, attrs)
         return channels, attrs
+
+
+def _check_pair(fid: str, frame: Mapping[str, Any]) -> None:
+    pair = frame["pair"]
+    if any(k in frame for k in ("origin", "rotation", "scale")):
+        raise FrameError(f"pair-frame: frame {fid!r} is built from a pair, and has an origin, a rotation, or a scale")
+    if "parent" not in frame:
+        raise FrameError(f"pair-frame: frame {fid!r} is built from a pair, and does not have a parent")
+    if not isinstance(pair, Mapping) or set(pair) - {"primary", "secondary", "mu", "at"} or not {"primary", "secondary"} <= set(pair):
+        raise FrameError(f"pair-frame: the pair of frame {fid!r} is a dict of a primary, a secondary, and mu or at, not {pair!r}")
+    if pair["primary"] == pair["secondary"]:
+        raise FrameError(f"pair-frame: the primary and the secondary of frame {fid!r} are both {pair['primary']!r}")
+    if ("mu" in pair) == ("at" in pair):
+        raise FrameError(f"pair-frame: frame {fid!r} gives {'both' if 'mu' in pair else 'neither'} of mu and at, not one")
+    if "mu" in pair and not 0.0 <= _number(pair["mu"], "mu") < 1.0:
+        raise FrameError(f"pair-frame: the mu of frame {fid!r} is {pair['mu']!r}, outside [0, 1)")
+    if "at" in pair:
+        try:
+            _number(pair["at"], "at")
+        except FrameError as exc:
+            raise FrameError(f"pair-frozen: the date of frame {fid!r} is {pair['at']!r}, not a finite number") from exc
 
 
 def _collect(spec: Any, channels: set[str], attrs: set[str]) -> None:

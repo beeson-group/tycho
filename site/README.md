@@ -24,6 +24,7 @@ The steps in `STEPS` of `build.py` are run in order.
 | `catalog` | `catalog/`, the releases of the catalog of periodic orbits, written by `catalog/build.py` as [the catalog](../docs/catalog.md) describes, and [the catalog tool](#the-catalog-tool) |
 | `solar-system` | `solar-system/scene.tys`, `solar-system/views.json`, and one `.tyd` file for each view, the scene and the arrays of [the solar system](#the-solar-system) |
 | `maps` | `maps/`, the maps that pytycho ships with their facts, as [the surface maps](#surface-maps) describes |
+| `o` | The hash of `examples/solar-system/kernels.json` and the address of the licensed site, written on the `<main>` of `o/index.html`, which `sources` copies |
 | `tools` | The folders of the DyLAN-licensed tools given with `--tools`, as [the header](#the-header) describes |
 | `header` | The header of every page, and the tiles and the preview of the landing page, as [the header](#the-header) describes |
 | `save` | `catalog/periodic-orbit-catalog.html`, the catalog tool [saved as HTML](#saving-as-html) |
@@ -577,6 +578,30 @@ The objects are saved and loaded as a `.tyo` file, their image is copied, and th
 Only systems, periodic orbits, and families of the model `cr3bp/1` are drawn.
 Objects of other models and of the kinds `trajectory` and `transfer` are listed with their identifier, and their model is named in a message.
 In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phone with the fixture catalog of `spec/catalog/fixture/` served as `catalog/`, hence the test does not need the full catalog.
+
+### Send to ephemeris
+
+Below the stage of `o/`, a row holds the Start date, the Duration [days], and the button Send to ephemeris.
+On a desktop the row runs across the width of the stage, and on a phone it sits between the stage and the facts.
+`site/build.py` writes `data-kernels`, the SHA-256 of `examples/solar-system/kernels.json`, and `data-licensed`, the address of `o/` on the licensed site, on the one `<main>` of `o/index.html`.
+A licensed build writes `data-propagator`, the URL of a worker relative to the page, into the same `<main>` after `site/build.py`.
+The worker follows contract 3 of [#360](https://github.com/beeson-group/tycho/issues/360), and it is not part of this repository.
+
+With a worker, the page starts it at load and waits for its message `ready`.
+When the kernels of `ready` differ from `data-kernels`, the button is disabled, and the reason is given.
+The start date and the duration are kept inside the span of `ready`, so that both the epoch and its end lie in it.
+The pair of the object is matched with `pairOf` of `site/pairs.js` and with `solar-system/pairs.json`, as on the Solar system page.
+The button fills as a bar with the progress of the worker, as "SPICE kernels 042 %" and then as "Propagation 042 %".
+While the worker runs, the scene of the Solar system page and the files of the views of the pair are fetched into the HTTP cache.
+The ephemeris trajectory and its arrays are kept in IndexedDB by `site/carry.js`, in the database `tycho`, under its identifier, and the Solar system page is then opened at `#tyk=<identifier>`.
+
+Without a worker, as on the public site, the button carries a lock.
+It opens the same object on `o/` of the licensed site with the keys `epoch=`, `duration=`, and `send` of [a link](../docs/objects.md#links), hence the licensed page starts at once.
+The start date is the `epoch=` of the link, or else today.
+The duration is the `duration=` of the link, or else four periods of a periodic orbit or the time of flight of a trajectory, in days of the matched pair.
+The button is disabled for an object that the page refuses, for an object that is not a periodic orbit or a trajectory of the CR3BP, and for an object whose pair is not on the Solar system page.
+Its info icon gives the reason.
+In `web/test/object-page.test.ts`, a fake worker that is written from contract 3, `web/test/fake-propagator.js`, is served in place of the worker.
 
 ## The header
 

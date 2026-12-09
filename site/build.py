@@ -40,6 +40,7 @@ CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "parameter-pa
 SOLAR_SYSTEM = "solar-system"
 SOLAR_SYSTEM_EXAMPLE = ROOT / "examples" / SOLAR_SYSTEM
 SOLAR_SYSTEM_INPUT = SOLAR_SYSTEM_EXAMPLE / "ephemeris.tyd"
+KERNELS = SOLAR_SYSTEM_EXAMPLE / "kernels.json"
 HOME_MAP_BYTES = 150_000
 STUB_SAMPLES = 8
 MAPS = "maps"
@@ -87,6 +88,7 @@ DECLARED_NAME = re.compile(
     r"^(?:(?:async[ \t]+)?function(?:[ \t]*\*[ \t]*|[ \t]+)|(?:class|const|let|var)[ \t]+)((?:[^\W\d]|\$)[\w$]*)",
     re.MULTILINE,
 )
+OBJECT_MAIN = re.compile(r'<main class="object"[^>]*>')
 
 
 class Input(NamedTuple):
@@ -869,6 +871,17 @@ def save(out: Path) -> None:
         tool.write_text(tool.read_text(encoding="utf-8").replace(BYTES, size), encoding="utf-8")
 
 
+def object_page(out: Path) -> None:
+    page = (out / "o" / "index.html").read_text(encoding="utf-8")
+    if page.count("<main") != 1 or OBJECT_MAIN.search(page) is None:
+        raise SystemExit(
+            'o/index.html does not have exactly one <main>, the <main class="object"> into which the worker of a licensed build is written'
+        )
+    kernels = hashlib.sha256(KERNELS.read_bytes()).hexdigest()
+    main = f'<main class="object" data-kernels="{kernels}" data-licensed="{LICENSED_ADDRESS}o/">'
+    (out / "o" / "index.html").write_text(OBJECT_MAIN.sub(main, page, count=1), encoding="utf-8")
+
+
 def tools(out: Path, given: Path | None = None) -> None:
     if given is None:
         return
@@ -1042,6 +1055,7 @@ STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("catalog", catalog),
     ("solar-system", solar_system),
     (MAPS, maps),
+    ("o", object_page),
     ("tools", tools),
     ("header", header),
     ("save", save),

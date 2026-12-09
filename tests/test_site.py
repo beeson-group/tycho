@@ -600,6 +600,21 @@ def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch)
     assert 'href="catalog/"' in (out / "index.html").read_text(encoding="utf-8")
 
 
+@needs_the_brand_files
+def test_the_object_page_is_built_with_the_kernels_and_the_licensed_address_on_its_main(site, tmp_path, monkeypatch):
+    without_hero(site, monkeypatch)
+    out = tmp_path / "out"
+    assert site.build(out) == ["solar-system"]
+    assert (out / "o" / "index.html").is_file()
+    page = (out / "o" / "index.html").read_text(encoding="utf-8")
+    kernels = hashlib.sha256((ROOT / "examples" / "solar-system" / "kernels.json").read_bytes()).hexdigest()
+    assert page.count("<main") == 1
+    assert f'<main class="object" data-kernels="{kernels}" data-licensed="{site.LICENSED_ADDRESS}o/">' in page
+    (out / "o" / "index.html").write_text(page.replace("</main>", "</main><main></main>"), encoding="utf-8")
+    with pytest.raises(SystemExit, match="exactly one <main>"):
+        site.object_page(out)
+
+
 def test_a_step_without_its_input_is_skipped_with_a_message(site, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(site, "RUNTIME", tmp_path / "missing.js")
     without_hero(site, monkeypatch)

@@ -921,6 +921,35 @@
           }
         }
       ]
+    },
+    {
+      "name": "a periodic orbit with the keys epoch, duration, and send",
+      "link": "https://tycho.observer/o/#tyo=eJw1kM1OwzAQhN_FZ8fsev2bR0AcuFcVclIjDE1dOQapqvLubCrwzfpmZ3b2Lt5rW1IXo-i3-aMOdfrMc1-FFD-5raVemKAC_v-T8XAXX-VyYnDNrdRTmYfaptJZ0_JcrlmMd7HUUz6zZG40XZ-Q2ZLW9a2lXqoYQQFqtGCDdRCdNmCkWHvqPHsYQBk01mEwAQgNIEqtvNcuRAsuhAgW86BJgorgLaEGQ6R3KAdUaPkF9nfaOQLKA2qJyoB3bGscIDkXrSQVo4-RHGpjwPnAQjrKv1ZiJIWaOJ-i1jxq48YstbTkzqfZS36muU5lr4PRcpwnCJxs7aPMVM6l38SoDXG43fdHIm_ZZq3fbX7c6cJ2fKbn1xexbcftF6ODbBg&epoch=2026-12-09&duration=53.57&send",
+      "objects": [
+        {
+          "kind": "periodic-orbit",
+          "recipe": {
+            "model": "cr3bp/1",
+            "mass_ratio": 0.01215058560962404,
+            "state": [
+              -0.4145618480314011,
+              2.772689506889051e-23,
+              0.9075312043329506,
+              -1.1555581216266303e-12,
+              1.4076145460136695,
+              3.997993612440678e-13
+            ],
+            "period": 3.123314392276159
+          },
+          "parameters": {
+            "jacobi": 0.195162730858155,
+            "stability": 243.405726813375
+          },
+          "source": {
+            "name": "JPL"
+          }
+        }
+      ]
     }
   ],
   "refused_links": [
@@ -963,6 +992,68 @@
       "name": "arrays nested 100,000 levels deep",
       "link": "#tyo=eNrtzMFKAzEUhtF3ybrWDu7mVaTINI046jQliWIZ5t0Ngu_QxTm7y_dz1_CayzK1MIZ2i2_5IZ_eU2w17MJ3KnXOl16G_aHf_2V8XsPHfDn3UG-1paW3kuJ8TWFcw5LP6bOnWJ5O18eht2Wq9aVMbc5hPOyHbRdq_irxb_3TvwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB36wgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADcrW07br9IDv95",
       "rule": "object-json"
+    },
+    {
+      "name": "a key that is not epoch, duration, or send",
+      "link": "https://tycho.observer/o/#tyo=eJw1kM1OwzAQhN_FZ8fsev2bR0AcuFcVclIjDE1dOQapqvLubCrwzfpmZ3b2Lt5rW1IXo-i3-aMOdfrMc1-FFD-5raVemKAC_v-T8XAXX-VyYnDNrdRTmYfaptJZ0_JcrlmMd7HUUz6zZG40XZ-Q2ZLW9a2lXqoYQQFqtGCDdRCdNmCkWHvqPHsYQBk01mEwAQgNIEqtvNcuRAsuhAgW86BJgorgLaEGQ6R3KAdUaPkF9nfaOQLKA2qJyoB3bGscIDkXrSQVo4-RHGpjwPnAQjrKv1ZiJIWaOJ-i1jxq48YstbTkzqfZS36muU5lr4PRcpwnCJxs7aPMVM6l38SoDXG43fdHIm_ZZq3fbX7c6cJ2fKbn1xexbcftF6ODbBg&when=2026-12-09",
+      "rule": "object-link"
+    },
+    {
+      "name": "a key given twice",
+      "link": "https://tycho.observer/o/#tyo=eJw1kM1OwzAQhN_FZ8fsev2bR0AcuFcVclIjDE1dOQapqvLubCrwzfpmZ3b2Lt5rW1IXo-i3-aMOdfrMc1-FFD-5raVemKAC_v-T8XAXX-VyYnDNrdRTmYfaptJZ0_JcrlmMd7HUUz6zZG40XZ-Q2ZLW9a2lXqoYQQFqtGCDdRCdNmCkWHvqPHsYQBk01mEwAQgNIEqtvNcuRAsuhAgW86BJgorgLaEGQ6R3KAdUaPkF9nfaOQLKA2qJyoB3bGscIDkXrSQVo4-RHGpjwPnAQjrKv1ZiJIWaOJ-i1jxq48YstbTkzqfZS36muU5lr4PRcpwnCJxs7aPMVM6l38SoDXG43fdHIm_ZZq3fbX7c6cJ2fKbn1xexbcftF6ODbBg&send&send",
+      "rule": "object-link"
+    },
+    {
+      "name": "an epoch that is not a date",
+      "link": "https://tycho.observer/o/#tyo=eJw1kM1OwzAQhN_FZ8fsev2bR0AcuFcVclIjDE1dOQapqvLubCrwzfpmZ3b2Lt5rW1IXo-i3-aMOdfrMc1-FFD-5raVemKAC_v-T8XAXX-VyYnDNrdRTmYfaptJZ0_JcrlmMd7HUUz6zZG40XZ-Q2ZLW9a2lXqoYQQFqtGCDdRCdNmCkWHvqPHsYQBk01mEwAQgNIEqtvNcuRAsuhAgW86BJgorgLaEGQ6R3KAdUaPkF9nfaOQLKA2qJyoB3bGscIDkXrSQVo4-RHGpjwPnAQjrKv1ZiJIWaOJ-i1jxq48YstbTkzqfZS36muU5lr4PRcpwnCJxs7aPMVM6l38SoDXG43fdHIm_ZZq3fbX7c6cJ2fKbn1xexbcftF6ODbBg&epoch=2026-02-30",
+      "rule": "object-link"
+    },
+    {
+      "name": "a duration of zero",
+      "link": "https://tycho.observer/o/#tyo=eJw1kM1OwzAQhN_FZ8fsev2bR0AcuFcVclIjDE1dOQapqvLubCrwzfpmZ3b2Lt5rW1IXo-i3-aMOdfrMc1-FFD-5raVemKAC_v-T8XAXX-VyYnDNrdRTmYfaptJZ0_JcrlmMd7HUUz6zZG40XZ-Q2ZLW9a2lXqoYQQFqtGCDdRCdNmCkWHvqPHsYQBk01mEwAQgNIEqtvNcuRAsuhAgW86BJgorgLaEGQ6R3KAdUaPkF9nfaOQLKA2qJyoB3bGscIDkXrSQVo4-RHGpjwPnAQjrKv1ZiJIWaOJ-i1jxq48YstbTkzqfZS36muU5lr4PRcpwnCJxs7aPMVM6l38SoDXG43fdHIm_ZZq3fbX7c6cJ2fKbn1xexbcftF6ODbBg&duration=0",
+      "rule": "object-link"
+    },
+    {
+      "name": "a duration in digits other than ASCII",
+      "link": "#tyo=eNoDAAAAAAE&duration=\u0661\u0662",
+      "rule": "object-link"
+    },
+    {
+      "name": "an epoch in digits other than ASCII",
+      "link": "#tyo=eNoDAAAAAAE&epoch=\u0662\u0660\u0663\u0660-01-01",
+      "rule": "object-link"
+    },
+    {
+      "name": "send with a value",
+      "link": "https://tycho.observer/o/#tyo=eJw1kM1OwzAQhN_FZ8fsev2bR0AcuFcVclIjDE1dOQapqvLubCrwzfpmZ3b2Lt5rW1IXo-i3-aMOdfrMc1-FFD-5raVemKAC_v-T8XAXX-VyYnDNrdRTmYfaptJZ0_JcrlmMd7HUUz6zZG40XZ-Q2ZLW9a2lXqoYQQFqtGCDdRCdNmCkWHvqPHsYQBk01mEwAQgNIEqtvNcuRAsuhAgW86BJgorgLaEGQ6R3KAdUaPkF9nfaOQLKA2qJyoB3bGscIDkXrSQVo4-RHGpjwPnAQjrKv1ZiJIWaOJ-i1jxq48YstbTkzqfZS36muU5lr4PRcpwnCJxs7aPMVM6l38SoDXG43fdHIm_ZZq3fbX7c6cJ2fKbn1xexbcftF6ODbBg&send=1",
+      "rule": "object-link"
+    }
+  ],
+  "link_keys": [
+    {
+      "name": "no key",
+      "link": "#tyo=eNoDAAAAAAE",
+      "keys": {
+        "send": false
+      }
+    },
+    {
+      "name": "every key, after an address of the catalog",
+      "link": "https://tycho.observer/o/#p15hh57n9yv9yfjb9k1y17bx05b9ab22@2026.12/earth-moon/halo/L1/N&epoch=2026-12-09&duration=53.57&send",
+      "keys": {
+        "send": true,
+        "epoch": "2026-12-09",
+        "duration": 53.57
+      }
+    },
+    {
+      "name": "a backward span on a leap day",
+      "link": "#tyo=eNoDAAAAAAE&duration=-12&epoch=2028-02-29",
+      "keys": {
+        "send": false,
+        "epoch": "2028-02-29",
+        "duration": -12
+      }
     }
   ]
 }

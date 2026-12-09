@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -13,6 +14,12 @@ const chromePath = findChrome();
 if (!built) console.warn('the test of the object tool is skipped, since site/_build/o is missing. Build it with `uv run python site/build.py`');
 
 const PREFIX = '/tycho/';
+const FAKE_PROPAGATOR = join(root, 'web/test/fake-propagator.js');
+const KERNELS = createHash('sha256')
+  .update(readFileSync(join(root, 'examples/solar-system/kernels.json')))
+  .digest('hex');
+const pairsFile = join(site, 'solar-system/pairs.json');
+const EARTH_MOON = existsSync(pairsFile) && (JSON.parse(readFileSync(pairsFile, 'utf-8')) as { naif: number[] }[]).some((p) => p.naif.join() === '399,301');
 const ORBIT = 'p15hh57n9yv9yfjb9k1y17bx05b9ab22';
 const ADDRESS = `${ORBIT}@2026.12/earth-moon/halo/L1/N`;
 const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
@@ -81,9 +88,12 @@ const valueOf = (text: string) => Number(text.replace('−', '-'));
 
 const PLACES = `(() => {
   const cells = [...document.getElementById('facts').shadowRoot.querySelectorAll('dt, dd')];
-  const parts = [...document.querySelectorAll('.site, .stage, .side h1, tycho-object-menu, .pick, .facts, .actions button, .open, .open input, .status, .foot'), ...cells];
+  const parts = [...document.querySelectorAll('.site, .stage, .side h1, tycho-object-menu, .pick, .facts, .actions button, .open, .open input, .status, .foot, .send label, .send input, .send button, .send tycho-info'), ...cells];
   return parts.map((p) => { const r = p.getBoundingClientRect(); return [p.className || p.tagName, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); });
 })()`;
+
+const fake = (query: Record<string, string> = {}) =>
+  `../ephemeris/worker.js?${new URLSearchParams({ kernels: KERNELS, ...query }).toString().replace(/&/g, '&amp;')}`;
 
 describe.skipIf(chromePath === null || !built)('the object tool of the site, served under a path prefix with the fixture catalog', () => {
   let chrome: Chrome;
@@ -91,10 +101,13 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   let origin: string;
   let delay = 0;
   let answered = 0;
+  let propagator: string | null = null;
+  let pairsRefused = 0;
 
   const open = async (fragment: string, size = SIZES[0]!): Promise<Shown> => {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: size.phone, maxTouchPoints: 5 });
+    await chrome.send('Page.navigate', { url: 'about:blank' });
     await chrome.send('Page.navigate', { url: `${origin}${PREFIX}o/${fragment}` });
     await chrome.evaluate(`new Promise((r) => document.readyState === 'complete' ? r() : addEventListener('load', r))`);
     return chrome.evaluate<Shown>(SETTLED);
@@ -124,7 +137,20 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     server = createServer((req, res) => {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       if (!path.startsWith(PREFIX)) return void res.writeHead(404).end();
-      const inner = path.slice(PREFIX.length);
+      const licensed = path.startsWith(`${PREFIX}licensed/`);
+      const inner = path.slice(PREFIX.length).replace(/^licensed\//, '');
+      if (inner === 'solar-system/pairs.json' && pairsRefused > 0) {
+        pairsRefused--;
+        return void res.writeHead(503).end();
+      }
+      if (inner === 'ephemeris/worker.js') return void res.writeHead(200, { 'content-type': 'text/javascript' }).end(readFileSync(FAKE_PROPAGATOR));
+      if (inner === 'o/' || inner === 'o/index.html') {
+        const worker = licensed ? fake({ hold: '0.42' }) : propagator;
+        const page = readFileSync(join(site, 'o/index.html'), 'utf-8')
+          .replace(/data-licensed="[^"]*"/, `data-licensed="${origin}${PREFIX}licensed/o/"`)
+          .replace('<main class="object"', worker === null ? '<main class="object"' : `<main class="object" data-propagator="${worker}"`);
+        return void res.writeHead(200, { 'content-type': 'text/html' }).end(page);
+      }
       const base = inner.startsWith('catalog/') ? fixture : site;
       let file = join(base, inner.startsWith('catalog/') ? inner.slice('catalog/'.length) : inner);
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
@@ -147,6 +173,9 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         addEventListener('tycho-drawn', () => __drawn++);
         addEventListener('error', (e) => __errors.push(String(e.message ?? e.target?.src ?? e.target?.href)), true);
         addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason)));
+        window.__sent = [];
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message, ...rest) { __sent.push(message); return post.call(this, message, ...rest); };
         const error = console.error.bind(console);
         console.error = (...args) => { __errors.push(args.map(String).join(' ')); error(...args); };`,
     });
@@ -558,4 +587,314 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(await places()).toEqual(empty);
     }, 90_000);
   }
+  describe.skipIf(!EARTH_MOON)('Send to ephemeris', () => {
+    const DAY = 86400;
+    const secondsOf = (date: string) => (Date.parse(`${date}T00:00:00Z`) - Date.UTC(2000, 0, 1, 12)) / 1000;
+    const TEXT = {
+      duration:
+        'The duration is the time in days over which the object is propagated in the ephemeris model from the start date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, or the time of flight of a trajectory.',
+      about:
+        'The object is propagated from the start date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system page. The Solar system page is then opened with the ephemeris trajectory.',
+      locked: 'The object is opened on the Single object page of the licensed site, for holders of a DyLAN license, and propagated there.',
+      none: 'An object has not been opened.',
+      kind: 'Only periodic orbits and trajectories of the CR3BP are sent to the ephemeris model.',
+      pair: 'The pair of bodies of this object is not one of the pairs of the Solar system page.',
+      kernels: 'The propagator of this site was built with other SPICE kernels than the Solar system page.',
+      start: 'The propagator could not be started in this browser.',
+      ready: 'The ephemeris trajectory is ready. The Solar system page is being opened.',
+    };
+    interface Row {
+      run: string;
+      label: string;
+      disabled: boolean;
+      start: string;
+      startMin: string;
+      startMax: string;
+      duration: string;
+      durationMin: string;
+      durationMax: string;
+      durationLabel: string;
+      startLabel: string;
+      durationInfo: string;
+      fields: boolean;
+      info: string;
+      icon: string;
+      done: string;
+      width: number;
+      status: string;
+      sent: { type: string; object: string; arrays: object; pair: object; epoch: number; duration: number }[];
+    }
+    const ROW = `(() => {
+      const $ = (id) => document.getElementById(id);
+      const button = $('send-button');
+      const icon = button.querySelector('.send-icon').innerHTML;
+      return {
+        run: $('send').dataset.run,
+        label: $('send-label').textContent,
+        disabled: button.disabled,
+        start: $('start').value,
+        startMin: $('start').min,
+        startMax: $('start').max,
+        duration: $('duration').value,
+        durationMin: $('duration').min,
+        durationMax: $('duration').max,
+        durationLabel: document.querySelector('label[for=duration]').textContent,
+        startLabel: document.querySelector('label[for=start]').textContent,
+        durationInfo: $('duration-info').getAttribute('text'),
+        fields: $('start').disabled || $('duration').disabled,
+        info: $('send-info').getAttribute('text'),
+        icon: icon === tycho.icon('lock').outerHTML ? 'lock' : icon === tycho.icon('send').outerHTML ? 'send' : icon,
+        done: $('send').style.getPropertyValue('--done'),
+        width: Math.round(button.getBoundingClientRect().width),
+        status: $('status').textContent,
+        sent: window.__sent,
+      };
+    })()`;
+    const row = () => chrome.evaluate<Row>(ROW);
+    const until = (condition: string) =>
+      chrome.evaluate(`(async () => {
+        const t0 = Date.now();
+        while (!(${condition})) {
+          if (Date.now() - t0 > 20000) throw new Error(${JSON.stringify(`timed out on ${condition}`)});
+          await new Promise((r) => setTimeout(r, 20));
+        }
+      })()`);
+    const enabled = () => until(`!document.getElementById('send-button').disabled`);
+    const today = () => chrome.evaluate<string>(`new Date().toISOString().slice(0, 10)`);
+    const fourPeriods = () =>
+      chrome.evaluate<string>(`(async () => {
+        const o = await tycho.get(${JSON.stringify(ORBIT)}, { catalog: '../catalog/' });
+        const pair = (await (await fetch('../solar-system/pairs.json')).json()).find((p) => p.naif.join() === '399,301');
+        return String(Math.round(((4 * o.recipe.period * pair.period) / (2 * Math.PI)) * 100) / 100);
+      })()`);
+    const press = () => chrome.evaluate(`document.getElementById('send-button').click()`);
+    const enter = (id: string, value: string) =>
+      chrome.evaluate(`(async () => {
+        const input = document.getElementById(${JSON.stringify(id)});
+        input.value = ${JSON.stringify(value)};
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      })()`);
+    const landed = async (path: string): Promise<void> => {
+      const t0 = Date.now();
+      for (;;) {
+        const at = await chrome.evaluate<string>(`document.readyState === 'complete' ? location.pathname : ''`).catch(() => '');
+        if (at.endsWith(path)) return;
+        if (Date.now() - t0 > 20000) throw new Error(`the page did not move to ${path}`);
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    };
+
+    beforeEach(() => {
+      propagator = null;
+      pairsRefused = 0;
+    });
+
+    for (const size of SIZES)
+      it(`offers an orbit of the catalog with today and four periods in days, and starts with the start date and the duration of the link on ${size.name}`, async () => {
+        propagator = fake();
+        await open(`#${ADDRESS}`, size);
+        await enabled();
+        const arrived = await row();
+        expect(arrived).toMatchObject({ run: 'idle', label: 'Send to ephemeris', icon: 'send', fields: false, info: TEXT.about, status: '' });
+        expect(arrived).toMatchObject({ startLabel: 'Start date', durationLabel: 'Duration [days]', durationInfo: TEXT.duration });
+        expect([arrived.start, arrived.duration]).toEqual([await today(), await fourPeriods()]);
+        const keyed = await open(`#${ADDRESS}&epoch=2030-01-01&duration=-10.5`, size);
+        expect(keyed.identifier).toBe(ORBIT);
+        await enabled();
+        expect(await row()).toMatchObject({ start: '2030-01-01', duration: '-10.5' });
+        expect(keyed.errors).toEqual([]);
+      }, 60_000);
+
+    it('keeps the start date and the duration inside the span of the worker, so that the epoch and its end both lie in it', async () => {
+      propagator = fake({ span: JSON.stringify([secondsOf('2026-01-01'), secondsOf('2027-01-01')]) });
+      await open(`#${ADDRESS}&epoch=2026-06-01&duration=30`);
+      await enabled();
+      expect(await row()).toMatchObject({
+        start: '2026-06-01',
+        duration: '30',
+        startMin: '2026-01-01',
+        startMax: '2026-12-02',
+        durationMin: '-151',
+        durationMax: '214',
+      });
+      await enter('start', '2031-01-01');
+      expect(await row()).toMatchObject({ start: '2026-12-02', durationMax: '30' });
+      await enter('duration', '1000');
+      expect((await row()).duration).toBe('30');
+      await enter('start', '2025-01-01');
+      expect((await row()).start).toBe('2026-01-01');
+      await open(`#${ADDRESS}&epoch=2050-01-01&duration=-9000`);
+      await enabled();
+      const late = await row();
+      expect(secondsOf(late.start) + Number(late.duration) * DAY).toBeGreaterThanOrEqual(secondsOf('2026-01-01'));
+      expect(secondsOf(late.start)).toBeLessThanOrEqual(secondsOf('2027-01-01'));
+    }, 60_000);
+
+    for (const size of SIZES)
+      it(`fills the button as a bar while the worker runs, without moving a part or changing the width of the button, on ${size.name}`, async () => {
+        propagator = fake({ hold: '0.42' });
+        await open(`#${ADDRESS}`, size);
+        await enabled();
+        const empty = await places();
+        const { width } = await row();
+        await enter('start', '2031-03-04');
+        expect(await places(), 'a change of the date').toEqual(empty);
+        await enter('duration', '1234.56');
+        expect(await places(), 'a change of the duration').toEqual(empty);
+        await chrome.evaluate(`(() => {
+          window.__labels = [];
+          new MutationObserver(() => __labels.push(document.getElementById('send-label').textContent)).observe(document.getElementById('send-label'), { childList: true, characterData: true, subtree: true });
+        })()`);
+        await press();
+        await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
+        const running = await row();
+        expect(running).toMatchObject({ run: 'propagation', done: '0.42', disabled: true, fields: true, width });
+        expect(await chrome.evaluate<string[]>('window.__labels')).toEqual([
+          'SPICE kernels 000 %',
+          'SPICE kernels 025 %',
+          'SPICE kernels 050 %',
+          'SPICE kernels 075 %',
+          'SPICE kernels 100 %',
+          'Propagation 000 %',
+          'Propagation 025 %',
+          'Propagation 042 %',
+        ]);
+        const [request] = running.sent;
+        expect(request).toMatchObject({ type: 'propagate', arrays: {}, pair: { primary: 399, secondary: 301 }, epoch: secondsOf('2031-03-04') });
+        expect(request!.duration).toBeCloseTo(1234.56 * DAY, 6);
+        expect(JSON.parse(request!.object).objects[0].recipe.period).toBeGreaterThan(0);
+        expect(await chrome.evaluate<string>(`getComputedStyle(document.getElementById('send-label')).fontVariantNumeric`)).toBe('tabular-nums');
+        expect(await places(), 'the running bar').toEqual(empty);
+      }, 60_000);
+
+    for (const size of SIZES)
+      it(`shows the message of an error of the worker as it is, and can be pressed again, without moving a part, on ${size.name}`, async () => {
+        const message = 'The trajectory met the surface of the Moon before the end of the duration.';
+        propagator = fake({ fail: message, step: '5' });
+        await open(`#${ADDRESS}`, size);
+        await enabled();
+        const empty = await places();
+        await press();
+        await until(`document.getElementById('send').dataset.run === 'error'`);
+        expect(await row()).toMatchObject({ run: 'error', label: 'Send to ephemeris', status: message, disabled: false, fields: false });
+        expect(await places()).toEqual(empty);
+        await press();
+        await until(`window.__sent.length === 2 && document.getElementById('send').dataset.run === 'error'`);
+      }, 60_000);
+
+    it('keeps the ephemeris trajectory in IndexedDB, fetches the view of the primary, ignores a later message of the worker, and moves to the Solar system page with #tyk=', async () => {
+      propagator = fake({ step: '5', late: '0.5' });
+      await open(`#${ADDRESS}`);
+      await enabled();
+      await chrome.evaluate(`addEventListener('pagehide', () => sessionStorage.setItem('said', JSON.stringify({
+        status: document.getElementById('status').textContent,
+        label: document.getElementById('send-label').textContent,
+        fetched: performance.getEntriesByType('resource').map((e) => e.name.slice(location.origin.length)),
+      })))`);
+      await press();
+      await landed('/tycho/solar-system/');
+      const moved = await chrome.evaluate<{
+        hash: string;
+        said: { status: string; label: string; fetched: string[] };
+        kept: { object: string; arrays: Record<string, number> };
+        identifier: string;
+        view: string;
+      }>(`(async () => {
+        const said = JSON.parse(sessionStorage.getItem('said'));
+        const identifier = location.hash.slice('#tyk='.length);
+        const { take } = await import('../carry.js');
+        const carried = await take(identifier);
+        const views = await (await fetch('views.json')).json();
+        await new Promise((r) => setTimeout(r, 500));
+        return {
+          hash: location.hash,
+          said,
+          identifier: tycho.identifier(JSON.parse(carried.object).objects[0]),
+          kept: { object: carried.object, arrays: Object.fromEntries(Object.entries(carried.arrays).map(([k, v]) => [k, v.byteLength])) },
+          view: views.earth,
+        };
+      })()`);
+      expect(moved.hash).toBe(`#tyk=${moved.identifier}`);
+      expect(moved.said).toMatchObject({ status: TEXT.ready, label: 'Propagation 100 %' });
+      expect(moved.said.fetched).toEqual(expect.arrayContaining([`${PREFIX}solar-system/${moved.view}`, `${PREFIX}solar-system/home.tyd`]));
+      const object = JSON.parse(moved.kept.object).objects[0];
+      expect(object.recipe).toMatchObject({ model: 'ephemeris/1', kernels: KERNELS, center: 399 });
+      expect(Object.values(moved.kept.arrays).sort()).toEqual([16, 96]);
+      expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
+    }, 60_000);
+
+    it('starts at once on a link with send, and drops send from the address', async () => {
+      propagator = fake({ hold: '0.42' });
+      await open(`#${ADDRESS}&epoch=2030-01-01&send`);
+      await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
+      expect(await chrome.evaluate<string>('location.hash')).toBe(`#${ADDRESS}&epoch=2030-01-01`);
+      expect((await row()).sent[0]).toMatchObject({ type: 'propagate', epoch: secondsOf('2030-01-01') });
+    }, 60_000);
+
+    for (const size of SIZES)
+      it(`opens the object, its start date, and its duration on the licensed site from the public site, where it starts at once, on ${size.name}`, async () => {
+        await open(`#${ADDRESS}&epoch=2030-01-01&duration=12`, size);
+        await enabled();
+        expect(await row()).toMatchObject({ icon: 'lock', info: TEXT.locked, label: 'Send to ephemeris' });
+        await press();
+        await landed('/tycho/licensed/o/');
+        await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
+        expect(await chrome.evaluate<string>('location.hash')).toBe(`#${ADDRESS}&epoch=2030-01-01&duration=12`);
+        expect(await row()).toMatchObject({ icon: 'send', start: '2030-01-01', duration: '12' });
+      }, 60_000);
+
+    it('opens only the picked object on the licensed site from the public site, when the page shows several', async () => {
+      await open('');
+      await go(await linkOf(`${SYSTEM}, ${member}`));
+      await chrome.evaluate(`(() => {
+        const pick = document.getElementById('pick');
+        pick.value = '1';
+        pick.dispatchEvent(new Event('change'));
+      })()`);
+      await enabled();
+      await press();
+      await landed('/tycho/licensed/o/');
+      await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
+      expect(await chrome.evaluate<number>(`document.getElementById('pick').options.length`)).toBe(1);
+      expect(await chrome.evaluate<string>(`tycho.identifier(JSON.parse(window.__sent[0].object).objects[0])`)).toBe(ORBIT);
+    }, 60_000);
+
+    it('fetches the pairs again for the next object after a failed fetch', async () => {
+      propagator = fake();
+      pairsRefused = 1;
+      await open(`#${ADDRESS}`);
+      await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.pair)}`);
+      await go(`#${ADDRESS}&epoch=2030-01-01`);
+      await enabled();
+      expect(await row()).toMatchObject({ info: TEXT.about, start: '2030-01-01' });
+    }, 60_000);
+
+    it('disables the button in its place, and gives the reason in its info icon, for each object that is not sent and for a worker that cannot be used', async () => {
+      propagator = fake();
+      await open('');
+      expect(await row()).toMatchObject({ disabled: true, fields: true, info: TEXT.none, start: '', duration: '' });
+      const empty = await places();
+      const refused = `await (async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`;
+      const mimas = `await (async () => { const o = ${member}; return { ...o, system: { primary: 'Saturn', secondary: 'Mimas', primary_naif: 699, secondary_naif: 601 } }; })()`;
+      for (const [object, reason] of [
+        [refused, await chrome.evaluate<string>(`(async () => tycho.objectRefusal(${refused}))()`)],
+        [SYSTEM, TEXT.kind],
+        [mimas, TEXT.pair],
+      ] as const) {
+        await go(await linkOf(object));
+        await new Promise((r) => setTimeout(r, 300));
+        expect(await row(), reason).toMatchObject({ disabled: true, fields: true, info: reason });
+        expect(await places()).toEqual(empty);
+      }
+      propagator = fake({ kernels: '0'.repeat(64) });
+      await open(`#${ADDRESS}`);
+      await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.kernels)}`);
+      expect(await row()).toMatchObject({ disabled: true, status: TEXT.kernels });
+      propagator = '../ephemeris/missing.js';
+      await open(`#${ADDRESS}`);
+      await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.start)}`);
+      expect(await row()).toMatchObject({ disabled: true, status: TEXT.start });
+    }, 60_000);
+  });
 });

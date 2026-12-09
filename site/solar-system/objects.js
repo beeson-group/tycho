@@ -1,14 +1,7 @@
-import { pairOf } from "../pairs.js";
+import { pairOf } from '../pairs.js';
 
 export const SECONDS_PER_REVOLUTION = 4;
-export const COLORS = [
-  "#ff8a3d",
-  "#4fc3f7",
-  "#c792ea",
-  "#9ccc65",
-  "#ffd54f",
-  "#f06292",
-];
+export const COLORS = ['#ff8a3d', '#4fc3f7', '#c792ea', '#9ccc65', '#ffd54f', '#f06292'];
 const MARGIN = 1.2;
 
 export class Shelf {
@@ -19,23 +12,16 @@ export class Shelf {
     this.items = [];
     try {
       const text = storage?.getItem(key);
-      if (text)
-        this.items = JSON.parse(text).filter(
-          (item) => item?.object !== undefined,
-        );
+      if (text) this.items = JSON.parse(text).filter((item) => item?.object !== undefined);
     } catch {
       this.items = [];
     }
-    for (const item of this.items)
-      if (typeof item.color !== "string") item.color = this.freeColor();
+    for (const item of this.items) if (typeof item.color !== 'string') item.color = this.freeColor();
   }
 
   freeColor() {
     const held = new Set(this.items.map((item) => item.color));
-    return (
-      COLORS.find((color) => !held.has(color)) ??
-      COLORS[this.items.length % COLORS.length]
-    );
+    return COLORS.find((color) => !held.has(color)) ?? COLORS[this.items.length % COLORS.length];
   }
 
   find(id) {
@@ -45,8 +31,7 @@ export class Shelf {
   add(object) {
     const id = this.identify(object);
     const kept = this.find(id);
-    if (kept === undefined)
-      this.items.push({ object, hidden: false, color: this.freeColor() });
+    if (kept === undefined) this.items.push({ object, hidden: false, color: this.freeColor() });
     else kept.hidden = false;
     this.save();
     return id;
@@ -82,17 +67,8 @@ export function reach(drawn, from) {
   let most = 0;
   for (const value of Object.values(drawn.arrays)) {
     const array = value?.data;
-    if (
-      !(array instanceof Float64Array) ||
-      value.shape?.length !== 2 ||
-      value.shape[1] !== 3
-    )
-      continue;
-    for (let i = 0; i < array.length; i += 3)
-      most = Math.max(
-        most,
-        Math.hypot(array[i] - from, array[i + 1], array[i + 2]),
-      );
+    if (!(array instanceof Float64Array) || value.shape?.length !== 2 || value.shape[1] !== 3) continue;
+    for (let i = 0; i < array.length; i += 3) most = Math.max(most, Math.hypot(array[i] - from, array[i + 1], array[i + 2]));
   }
   return most;
 }
@@ -121,21 +97,10 @@ export function compose(base, shown, tycho) {
     for (const view of pair.views) {
       const panel = scene.panels[view];
       panel.layers = [...panel.layers, ...drawn.layers];
-      if (typeof period === "number")
-        panel.speed = Math.min(
-          panel.speed ?? 1,
-          (period * pair.period) /
-            (2 * Math.PI) /
-            SECONDS_PER_REVOLUTION /
-            rate,
-        );
-      const center =
-        pair.primary === view || (view === "full" && pair.primary === "sun")
-          ? -pair.mu
-          : 1 - pair.mu;
+      if (typeof period === 'number') panel.speed = Math.min(panel.speed ?? 1, (period * pair.period) / (2 * Math.PI) / SECONDS_PER_REVOLUTION / rate);
+      const center = pair.primary === view || (view === 'full' && pair.primary === 'sun') ? -pair.mu : 1 - pair.mu;
       const width = 2 * MARGIN * reach(drawn, center) * pair.distance[view];
-      for (const keyframe of panel.camera?.keyframes ?? [])
-        keyframe.width = Math.max(keyframe.width ?? 0, width);
+      for (const keyframe of panel.camera?.keyframes ?? []) keyframe.width = Math.max(keyframe.width ?? 0, width);
     }
   }
   return { scene, arrays };
@@ -143,7 +108,7 @@ export function compose(base, shown, tycho) {
 
 export function entryOf(id, object, color, hidden, tycho) {
   const [drawn] = tycho.objectScene([{ object, color }], {
-    frame: "f",
+    frame: 'f',
     prefix: `entry-${id}-`,
     pair: true,
     selected: 0,
@@ -165,15 +130,7 @@ function localStore() {
   }
 }
 
-export function attach({
-  viewer,
-  menu,
-  scene: base,
-  pairs,
-  tycho,
-  viewsShown,
-  storage = localStore(),
-}) {
+export function attach({ viewer, menu, scene: base, pairs, tycho, viewsShown, storage = localStore() }) {
   const nameOf = (body) => base.bodies[body]?.label ?? body;
   const shelf = new Shelf(storage, menu.dataset.key, tycho.identifier);
   const pairs_ = new Map();
@@ -187,8 +144,7 @@ export function attach({
   const entry = (id, object, hidden) => {
     const color = colorOf(id);
     const key = `${id} ${color}`;
-    if (!labels.has(key))
-      labels.set(key, entryOf(id, object, color, false, tycho));
+    if (!labels.has(key)) labels.set(key, entryOf(id, object, color, false, tycho));
     return { ...labels.get(key), hidden };
   };
   let showing = Promise.resolve();
@@ -211,7 +167,7 @@ export function attach({
         keepArrays: true,
       });
       viewer.setLegendGroup(
-        "Objects",
+        'Objects',
         items.map((item) => entry(item.id, item.object, item.hidden)),
       );
     }));
@@ -223,17 +179,17 @@ export function attach({
       if (found.refusal !== undefined) refusals.push(found.refusal);
       else pairs_.set(shelf.add(object), (last = found.pair));
     }
-    menu.refuse(refusals.length === 0 ? null : refusals.join(" "));
+    menu.refuse(refusals.length === 0 ? null : refusals.join(' '));
     if (last === undefined) return;
     await show();
     viewer.showView(last.views[0]);
     viewsShown();
   };
   const openLink = async () => {
-    if (!location.hash.startsWith("#tyo=")) return;
+    if (!location.hash.startsWith('#tyo=')) return;
     try {
       const objects = await tycho.decodeLink(location.hash);
-      history.replaceState(null, "", location.pathname + location.search);
+      history.replaceState(null, '', location.pathname + location.search);
       await open(objects);
     } catch {
       menu.refuse(tycho.LINK_REFUSAL);
@@ -246,15 +202,13 @@ export function attach({
       menu.refuse(tycho.fileRefusal(file.name));
     }
   };
-  menu.addEventListener("tycho-object-load", (event) =>
-    open(event.detail.objects),
-  );
-  viewer.addEventListener("tycho-legend-toggle", (event) => {
+  menu.addEventListener('tycho-object-load', (event) => open(event.detail.objects));
+  viewer.addEventListener('tycho-legend-toggle', (event) => {
     if (shelf.find(event.detail.id) === undefined) return;
     shelf.hide(event.detail.id, event.detail.hidden);
     show();
   });
-  viewer.addEventListener("tycho-legend-remove", (event) => {
+  viewer.addEventListener('tycho-legend-remove', (event) => {
     if (shelf.find(event.detail.id) === undefined) return;
     shelf.remove(event.detail.id);
     pairs_.delete(event.detail.id);

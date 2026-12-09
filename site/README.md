@@ -590,9 +590,9 @@ The worker follows contract 3 of [#360](https://github.com/beeson-group/tycho/is
 With a worker, the page starts it at load and waits for its message `ready`.
 When the kernels of `ready` differ from `data-kernels`, the button is disabled, and the reason is given.
 The launch date and the span are kept inside the span of `ready`, so that both the epoch and its end lie in it.
-The pair of the object is matched with `pairOf` of `solar-system/objects.js` and with `solar-system/pairs.json`, as on the Solar system page.
+The pair of the object is matched with `pairOf` of `site/pairs.js` and with `solar-system/pairs.json`, as on the Solar system page.
 The button fills as a bar with the progress of the worker, as "SPICE kernels 042 %" and then as "Propagation 042 %".
-While the worker runs, the files of the view of the primary of the pair are fetched into the HTTP cache.
+While the worker runs, the scene of the Solar system page and the files of the views of the pair are fetched into the HTTP cache.
 The ephemeris trajectory and its arrays are kept in IndexedDB by `site/carry.js`, in the database `tycho`, under its identifier, and the Solar system page is then opened at `#tyk=<identifier>`.
 
 Without a worker, as on the public site, the button carries a lock.

@@ -17,7 +17,7 @@ export interface SceneObject {
 /**
  * The id of the frame in which every part is placed, and the number of the object whose periodic orbit is drawn bold with a head. Every id of
  * the parts starts with `prefix`. With `pair`, the frame is a pair frame of the page, whose bodies are drawn by the page: the orbits are read
- * at the reference of the panel, the head follows the clock of the pair, no body is drawn, and each label ends with ` · CR3BP`.
+ * at the reference of the panel and dashed, the head follows the clock of the pair, no body is drawn, and each label ends with ` · CR3BP`.
  */
 export interface ObjectSceneOptions {
   frame: string;
@@ -220,7 +220,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     drawnOrbits.forEach((o, k) => {
       const main = k === head;
       const color = drawn[k]!.color ?? (main ? undefined : DIM);
-      const look = { ...(color === undefined ? {} : { color }), ...(main ? {} : { dash: DASH }) };
+      const look = { ...(color === undefined ? {} : { color }), ...(main && !pair ? {} : { dash: DASH }) };
       const visible = shownBy(drawn[k]!, { line: look });
       layers.push({
         kind: 'trajectories',

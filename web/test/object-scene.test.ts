@@ -109,6 +109,8 @@ describe('objectScene', () => {
     expect(orbit.length).toBeGreaterThan(0);
     for (const layer of orbit) expect(layer).toMatchObject({ read_from: 'reference', fit: false });
     expect(orbit.filter((l) => 'head' in l).map((l) => l.clock)).toEqual([{ channel: 'time', frame: 'pair' }]);
+    expect(orbit.filter((l) => !('head' in l)).map((l) => l.dash)).toEqual([[5, 4]]);
+    expect(drawn.entries[0]!.line).toEqual({ dash: [5, 4] });
     expect(drawn.entries.map((e) => e.label)).toEqual(['Periodic orbit p15hh57n · CR3BP']);
     const uniform = { t: { start: 0, step: 1 } };
     const set = (id: string) => ({ frame: 'ecl', trajectories: 1, offsets: `${id}/offsets`, positions: `${id}/positions`, channels: uniform });

@@ -130,7 +130,7 @@ function nearbyPoints(points: number[][], libration: number[][]): number[] {
 }
 
 /**
- * Returns the bodies, the trajectory sets, the layers, and the legend entries of objects of one mass ratio, all placed in the frame
+ * Returns the bodies, the trajectory sets, the layers, and the legend entries of one or more valid objects of one mass ratio, all placed in the frame
  * `options.frame`. A `TychoError` of the rule `object-drawn`, with the message of {@link objectRefusal}, is thrown for an object that is not drawn.
  */
 export function objectScene(objects: readonly SceneObject[], options: ObjectSceneOptions): ObjectScene {

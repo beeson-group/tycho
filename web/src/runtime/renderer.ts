@@ -932,6 +932,7 @@ export interface Clearance {
   readout?: number;
   strip?: number;
   bars: { right: number; top: number; width: number; height: number } | null;
+  end?: [number, number, number, number] | null;
 }
 
 export function barsBox(c: Clearance, w: number): [number, number, number, number] | null {
@@ -4530,7 +4531,8 @@ export class PanelAreaRenderer implements ContextHolder {
         if (a !== null) labelLayerBoxes.push([a[0] + ox + d.box[0], a[1] + oy + d.box[1], a[0] + ox + d.box[2], a[1] + oy + d.box[3]]);
       }
     }
-    if (bars !== null) for (const l of items) if (labelOver(l, bars)) l.hidden = true;
+    const end = p.clearance.end ?? null;
+    for (const box of [bars, end]) if (box !== null) for (const l of items) if (labelOver(l, box)) l.hidden = true;
     const shown: (readonly number[])[] = [...labelLayerBoxes];
     const above: (readonly number[])[] = [];
     for (const { item, disc, draw } of bodies.sort((a, b) => b.draw.extent - a.draw.extent || a.index - b.index)) {

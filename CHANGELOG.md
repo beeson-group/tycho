@@ -105,6 +105,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- When only the status and the action of a page would be shown in the footer of the viewer, the footer is left out, and the status and the action are shown at the bottom right corner of the last panel, above the legend and the readouts where the panel is too narrow for them side by side (#366). The height of the footer is given to the panels.
 - The sliders of a scene are drawn in one row, without the values of their ends, and the attribute `inline` of `<tycho-slider>` is gone (#366).
 - The scrubber of `<tycho-clock>` is drawn in the foreground color on every page, in place of the accent, and its Play button keeps the foreground color while the clock plays (#366).
 - On the catalog tool, each kind of bifurcation is marked with a shape of its own on the chart and in its legend, i.e. a square for a tangent, a triangle for a fold, a diamond for a period-doubling, a circle for a period-tripling, a star for a period-quadrupling, a plus for a Krein collision, and a cross for a collision of two hyperbolic pairs (#366). `BIFURCATION` of `parameter-panel.js` gives the shape of each kind as `marker`.

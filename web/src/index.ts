@@ -45,7 +45,7 @@ export { TychoSliderElement, TychoSliderGroupElement } from './runtime/slider.js
 export { TychoClockElement } from './runtime/clock.js';
 export type { PlayDetail } from './runtime/clock.js';
 export { TychoTableElement } from './runtime/table.js';
-export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail } from './runtime/table.js';
+export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail, TableVisibilityDetail } from './runtime/table.js';
 export { TychoMemberStripElement } from './runtime/member-strip.js';
 export type { MemberDetail } from './runtime/member-strip.js';
 export type { SliderColormap, SliderDetail, SliderScale, SliderStop } from './runtime/slider.js';

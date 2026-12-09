@@ -633,7 +633,8 @@ def solar_system(out: Path, *, sample: bool = False) -> None:
     files = {v["panel"]: f"{view['panel']}.tyd" for view in views if view["panel"] in later for v in (view, *view.get("views", ()))}
     (folder / "scene.tys").write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     (folder / "views.json").write_text(json.dumps(files), encoding="utf-8")
-    (folder / "pairs.json").write_text(json.dumps(pairs, allow_nan=False), encoding="utf-8")
+    kernels = hashlib.sha256(KERNELS.read_bytes()).hexdigest()
+    (folder / "pairs.json").write_text(json.dumps({"kernels": kernels, "pairs": pairs}, allow_nan=False), encoding="utf-8")
     (folder / "home.tyd").write_bytes(container(home, source))
     for panel, arrays in later.items():
         (folder / f"{panel}.tyd").write_bytes(container(arrays, source))

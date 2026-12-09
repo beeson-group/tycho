@@ -19,7 +19,8 @@ const KERNELS = createHash('sha256')
   .update(readFileSync(join(root, 'examples/solar-system/kernels.json')))
   .digest('hex');
 const pairsFile = join(site, 'solar-system/pairs.json');
-const EARTH_MOON = existsSync(pairsFile) && (JSON.parse(readFileSync(pairsFile, 'utf-8')) as { naif: number[] }[]).some((p) => p.naif.join() === '399,301');
+const EARTH_MOON =
+  existsSync(pairsFile) && (JSON.parse(readFileSync(pairsFile, 'utf-8')) as { pairs: { naif: number[] }[] }).pairs.some((p) => p.naif.join() === '399,301');
 const ORBIT = 'p15hh57n9yv9yfjb9k1y17bx05b9ab22';
 const ADDRESS = `${ORBIT}@2026.12/earth-moon/halo/L1/N`;
 const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
@@ -91,7 +92,7 @@ const PLACES = `(() => {
 })()`;
 
 const fake = (query: Record<string, string> = {}) =>
-  `../ephemeris/worker.js?${new URLSearchParams({ kernels: KERNELS, ...query }).toString().replace(/&/g, '&amp;')}`;
+  `../ephemeris/worker.js?${new URLSearchParams({ kernels: KERNELS, from: ORBIT, ...query }).toString().replace(/&/g, '&amp;')}`;
 
 describe.skipIf(chromePath === null || !built)('the object tool of the site, served under a path prefix with the fixture catalog', () => {
   let chrome: Chrome;
@@ -648,7 +649,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     const fourPeriods = () =>
       chrome.evaluate<string>(`(async () => {
         const o = await tycho.get(${JSON.stringify(ORBIT)}, { catalog: '../catalog/' });
-        const pair = (await (await fetch('../solar-system/pairs.json')).json()).find((p) => p.naif.join() === '399,301');
+        const pair = (await (await fetch('../solar-system/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301');
         return String(Math.round(((4 * o.recipe.period * pair.period) / (2 * Math.PI)) * 100) / 100);
       })()`);
     const press = () => chrome.evaluate(`document.getElementById('send-button').click()`);
@@ -766,7 +767,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         await until(`window.__sent.length === 2 && document.getElementById('send').dataset.run === 'error'`);
       }, 60_000);
 
-    it('keeps the ephemeris trajectory in IndexedDB, fetches the view of the primary, ignores a later message of the worker, and moves to the Solar system page with #tyk=', async () => {
+    it('keeps the object and its ephemeris trajectory in IndexedDB, fetches the view of the primary, ignores a later message of the worker, and moves to the Solar system page, which shelves both and drops #tyk= from the address', async () => {
       propagator = fake({ step: '5', late: '0.5' });
       await open(`#${ADDRESS}`);
       await enabled();
@@ -779,31 +780,37 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       await landed('/tycho/solar-system/');
       const moved = await chrome.evaluate<{
         hash: string;
+        shelf: string[];
         said: { status: string; label: string; fetched: string[] };
         kept: { object: string; arrays: Record<string, number> };
         identifier: string;
         view: string;
       }>(`(async () => {
         const said = JSON.parse(sessionStorage.getItem('said'));
-        const identifier = location.hash.slice('#tyk='.length);
+        await new Promise((r) => setTimeout(r, 500));
+        const shelf = JSON.parse(localStorage.getItem('tycho.solar-system.objects'));
+        const identifier = tycho.identifier(shelf[1].object);
         const { take } = await import('../carry.js');
         const carried = await take(identifier);
         const views = await (await fetch('views.json')).json();
-        await new Promise((r) => setTimeout(r, 500));
         return {
           hash: location.hash,
+          shelf: shelf.map((item) => item.object.recipe.model),
           said,
-          identifier: tycho.identifier(JSON.parse(carried.object).objects[0]),
+          identifier: tycho.identifier(JSON.parse(carried.object).objects[1]),
           kept: { object: carried.object, arrays: Object.fromEntries(Object.entries(carried.arrays).map(([k, v]) => [k, v.byteLength])) },
           view: views.earth,
         };
       })()`);
-      expect(moved.hash).toBe(`#tyk=${moved.identifier}`);
+      expect(moved.hash).toBe('');
+      expect(moved.shelf).toEqual(['cr3bp/1', 'ephemeris/1']);
       expect(moved.said).toMatchObject({ status: TEXT.ready, label: 'Propagation 100 %' });
       expect(moved.said.fetched).toEqual(expect.arrayContaining([`${PREFIX}solar-system/${moved.view}`, `${PREFIX}solar-system/home.tyd`]));
-      const object = JSON.parse(moved.kept.object).objects[0];
+      const [propagated, object] = JSON.parse(moved.kept.object).objects;
+      expect(propagated.recipe.model).toBe('cr3bp/1');
       expect(object.recipe).toMatchObject({ model: 'ephemeris/1', kernels: KERNELS, center: 399 });
-      expect(Object.values(moved.kept.arrays).sort()).toEqual([16, 96]);
+      expect(object.source.from).toBe(ORBIT);
+      expect(Object.values(moved.kept.arrays).sort((a, b) => a - b)).toEqual([241 * 8, 241 * 48]);
       expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
     }, 60_000);
 

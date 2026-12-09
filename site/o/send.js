@@ -23,6 +23,8 @@ const TEXT = {
   ready:
     "The ephemeris trajectory is ready. The Solar system page is being opened.",
   kept: "The browser refused to keep the ephemeris trajectory, hence the Solar system page is not opened.",
+  invalid:
+    "The propagator returned an ephemeris trajectory that is not a valid object, hence the Solar system page is not opened.",
   long: "The object is too long for a link. Save the .tyo file, and open it on the Single object page of the licensed site.",
 };
 
@@ -37,6 +39,7 @@ const days = (value) => Math.round(value * 100) / 100;
 const pairsOf = () =>
   fetch(`${SOLAR_SYSTEM}pairs.json`)
     .then((r) => (r.ok ? r.json() : null))
+    .then((file) => file?.pairs ?? null)
     .catch(() => null);
 
 export function sendRow({ main, say, linkOf, fragmentKeys }) {
@@ -263,13 +266,20 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     state.run = "done";
     render();
     say(TEXT.ready);
-    const [trajectory] = JSON.parse(message.object).objects;
-    const identifier = tycho.identifier(trajectory);
+    let identifier;
+    let text;
     try {
-      await keep(identifier, {
-        object: message.object,
-        arrays: message.arrays,
-      });
+      const [trajectory] = await tycho.read(message.object);
+      identifier = tycho.identifier(trajectory);
+      text = await tycho.write([state.shown.object, trajectory]).text();
+    } catch {
+      state.run = "error";
+      render();
+      say(TEXT.invalid);
+      return;
+    }
+    try {
+      await keep(identifier, { object: text, arrays: message.arrays });
     } catch {
       state.run = "error";
       render();

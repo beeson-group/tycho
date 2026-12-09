@@ -313,6 +313,21 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(center).not.toEqual([255, 128, 0]);
   }, 30000);
 
+  it('draws Play and Pause in the foreground color, not in the accent, on dark and light themes', async () => {
+    await open('plain');
+    for (const theme of ['dark', 'light']) {
+      const looks = await call<{ fg: string; paused: string; playing: string; label: string }>(`v.setAttribute('theme', '${theme}'); v.pause(); await frames(2);
+        const clock = v.shadowRoot.querySelector('footer tycho-clock'), button = clock.shadowRoot.querySelector('button');
+        const probe = document.createElement('i'); probe.style.color = v.style.getPropertyValue('--tycho-ui-foreground'); document.body.append(probe);
+        const fg = getComputedStyle(probe).color; probe.remove();
+        const paused = getComputedStyle(button).color; v.play(); await frames(2);
+        const out = { fg, paused, playing: getComputedStyle(button).color, label: button.getAttribute('aria-label') }; v.pause(); return out;`);
+      expect(looks.paused, theme).toBe(looks.fg);
+      expect(looks.playing, theme).toBe(looks.fg);
+      expect(looks.label, theme).toBe('Pause (k)');
+    }
+  }, 30000);
+
   it('fires tycho-play for a press of Play and for the key k, disables Play with the clock of the viewer, and keeps Space and k', async () => {
     await open('plain');
     await call(`window.plays = []; v.addEventListener('tycho-play', (e) => plays.push([e.detail.playing, v.playing]));

@@ -950,7 +950,7 @@ export class TychoViewerElement extends Base {
   private readonly panelDom = new Map<string, PanelDom>();
   private readonly tables = new Map<string, { table: TychoTableElement; shown: boolean }>();
   private readonly plotViews = new Map<string, { panel: string; view: PlotView }>();
-  private readonly gutterDom = new Map<string, HTMLDivElement>();
+  private readonly gutterDom = new Map<string, { band: HTMLDivElement; divider: TychoDividerElement }>();
   private sceneWidgets: Widget[] = [];
   private pickers: PoleZeroPicker[] = [];
   private captions: ReadoutDom[] = [];
@@ -4137,9 +4137,8 @@ export class TychoViewerElement extends Base {
     const seen = new Set<string>();
     for (const g of tiles.gutters) {
       seen.add(g.path);
-      let d = this.gutterDom.get(g.path);
-      if (!d) {
-        d = el('div', 'gutter');
+      let gutter = this.gutterDom.get(g.path);
+      if (!gutter) {
         const path = g.path;
         const divider = document.createElement('tycho-divider');
         divider.setAttribute('aria-label', 'Size of the panels');
@@ -4147,15 +4146,16 @@ export class TychoViewerElement extends Base {
           const extent = Number(divider.dataset.extent);
           if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));
         });
-        d.appendChild(divider);
-        this.gutterDom.set(g.path, d);
-        this.panelsEl.appendChild(d);
+        gutter = { band: el('div', 'gutter'), divider };
+        gutter.band.appendChild(divider);
+        this.gutterDom.set(g.path, gutter);
+        this.panelsEl.appendChild(gutter.band);
       }
-      d.className = `gutter ${g.dir}`;
-      Object.assign(d.style, { left: `${g.rect.x}px`, top: `${g.rect.y}px`, width: `${g.rect.w}px`, height: `${g.rect.h}px` });
+      const { band, divider } = gutter;
+      band.className = `gutter ${g.dir}`;
+      Object.assign(band.style, { left: `${g.rect.x}px`, top: `${g.rect.y}px`, width: `${g.rect.w}px`, height: `${g.rect.h}px` });
       const row = g.dir === 'row';
       const extent = Math.max(1, (row ? g.outer.w : g.outer.h) - GUTTER);
-      const divider = d.firstElementChild as TychoDividerElement;
       divider.dataset.extent = String(extent);
       divider.setAttribute('orientation', row ? 'vertical' : 'horizontal');
       const start = written.get(g.path);
@@ -4167,9 +4167,9 @@ export class TychoViewerElement extends Base {
       });
       divider.value = before(g.rect, g.outer);
     }
-    for (const [path, d] of [...this.gutterDom]) {
+    for (const [path, { band }] of [...this.gutterDom]) {
       if (seen.has(path)) continue;
-      d.remove();
+      band.remove();
       this.gutterDom.delete(path);
     }
   }

@@ -295,9 +295,9 @@ describe('an ephemeris trajectory on the Solar system page', () => {
       panels: { earth: { frame: 'earth', camera: { kind: '3d', keyframes: [{ at: 0, width: 100 }] }, layers: [] } },
     }) as unknown as Scene;
   const model = orbit(EARTH_MOON, { primary_naif: 399, secondary_naif: 301 });
-  const launch = 9473.5 * DAY;
+  const start = 9473.5 * DAY;
   const trajectory = (overrides: Record<string, unknown> = {}, from = identifier(model)) => {
-    const times = Array.from({ length: 11 }, (_, k) => launch + k * DAY);
+    const times = Array.from({ length: 11 }, (_, k) => start + k * DAY);
     const time = Float64Array.from(times);
     const state = Float64Array.from(times.flatMap((_, k) => [326000 * Math.cos(k / 4), 326000 * Math.sin(k / 4), 0, 0, 0.9, 0]));
     const samples = { time: arrayReference(time), state: arrayReference({ data: state, shape: [times.length, 6] }) };
@@ -309,7 +309,7 @@ describe('an ephemeris trajectory on the Solar system page', () => {
         frame: 'ECLIPJ2000',
         center: 399,
         bodies: [10, 301, 399],
-        epoch: launch,
+        epoch: start,
         state: Array.from(state.subarray(0, 6)),
         duration: 10 * DAY,
         ...overrides,
@@ -377,7 +377,7 @@ describe('an ephemeris trajectory on the Solar system page', () => {
       [identifier(model).slice(0, 8), 'CR3BP'],
       [identifier(model).slice(0, 8), 'ephemeris'],
     ]);
-    expect(shown.seeks).toEqual([((launch / DAY - 9000) / 1000) * 100]);
+    expect(shown.seeks).toEqual([((start / DAY - 9000) / 1000) * 100]);
     expect(shown.scene!.frames.earth).toBeDefined();
     expect(Object.values(shown.scene!.trajectory_sets).some((set) => set?.frame === 'earth' && set.channels?.t !== undefined)).toBe(true);
   });

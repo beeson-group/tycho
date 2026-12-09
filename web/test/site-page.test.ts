@@ -1005,11 +1005,11 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       const identifier = await run<string>(`
         const { kernels } = await (await fetch('pairs.json')).json();
         const model = { kind: 'periodic-orbit', recipe: { model: 'cr3bp/1', mass_ratio: 4.365e-5, state: [0.95, 0, 0, 0, 0.1, 0], period: 3.1 }, system: { primary_naif: 10, secondary_naif: 799 } };
-        const launch = 100.5 * 86400;
-        const time = Float64Array.from({ length: 41 }, (_, k) => launch + k * 86400);
+        const start = 100.5 * 86400;
+        const time = Float64Array.from({ length: 41 }, (_, k) => start + k * 86400);
         const state = Float64Array.from([...time].flatMap((_, k) => [1.4e8 * Math.cos(k / 8), 1.4e8 * Math.sin(k / 8), 0, -200 * Math.sin(k / 8), 200 * Math.cos(k / 8), 0]), (x) => x + 0);
         const samples = { time: tycho.arrayReference(time), state: tycho.arrayReference({ data: state, shape: [41, 6] }) };
-        const trajectory = { kind: 'trajectory', recipe: { model: 'ephemeris/1', kernels, frame: 'ECLIPJ2000', center: 10, bodies: [10, 799], epoch: launch, state: [...state.subarray(0, 6)], duration: 40 * 86400 },
+        const trajectory = { kind: 'trajectory', recipe: { model: 'ephemeris/1', kernels, frame: 'ECLIPJ2000', center: 10, bodies: [10, 799], epoch: start, state: [...state.subarray(0, 6)], duration: 40 * 86400 },
           samples, source: { name: 'test', version: '0', from: tycho.identifier(model) } };
         const identifier = tycho.identifier(trajectory);
         const { keep } = await import('../carry.js');

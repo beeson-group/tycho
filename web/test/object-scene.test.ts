@@ -234,8 +234,8 @@ describe('objectScene', () => {
 });
 
 describe('objectScene of an ephemeris trajectory', () => {
-  const launch = 9473.5 * DAY;
-  const times = Array.from({ length: 41 }, (_, k) => launch + k * DAY);
+  const start = 9473.5 * DAY;
+  const times = Array.from({ length: 41 }, (_, k) => start + k * DAY);
 
   it('draws its path whole and solid in the color of its object, read at the reference of the panel, with a dot timed by the clock of the page in days', () => {
     const { object, arrays } = ephemeris(times);
@@ -293,7 +293,7 @@ describe('objectScene of an ephemeris trajectory', () => {
     const wrong = Object.fromEntries(Object.entries(arrays).map(([sha, buffer]) => [sha, new Float64Array(buffer).map((x) => x + 1).buffer]));
     expect(() => objectScene([{ object, arrays: wrong }], { frame: 'earth', clock })).toThrow(/object-array/);
     expect(() => objectScene([{ object, arrays: {} }], { frame: 'earth', clock })).toThrow(/object-array/);
-    const back = ephemeris([launch, launch + DAY, launch + DAY]);
+    const back = ephemeris([start, start + DAY, start + DAY]);
     expect(() => objectScene([back], { frame: 'earth', clock })).toThrow(/object-drawn/);
   });
 });

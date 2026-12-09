@@ -167,7 +167,7 @@ Its identifier is `g9y7hp1sjf37yh7m396f4t1j5mkkwr4x`.
 ### Ephemeris trajectories
 
 An ephemeris trajectory is a trajectory of the model `ephemeris/1`, propagated from a periodic orbit or a trajectory of the CR3BP.
-Its `epoch` is the launch date, its `state` is the state at the epoch, and its `duration` is the span, in s.
+Its `epoch` is the start date, its `state` is the state at the epoch, and its `duration` is the time of the propagation, in s.
 Its `center` is the primary of the pair of bodies of the object that was propagated.
 Its samples are required.
 They are `time`, of shape `[n]`, and `state`, of shape `[n, 6]`, both `float64`, with n of at least 2.

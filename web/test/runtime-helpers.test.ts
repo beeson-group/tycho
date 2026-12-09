@@ -17,7 +17,7 @@ import {
   sliderStops,
 } from '../src/runtime/readouts';
 import { withInput } from '../src/runtime/state';
-import { ratioAt, tile, withRatio } from '../src/runtime/tiles';
+import { tile, withRatio } from '../src/runtime/tiles';
 import type { Layout, Readout, Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { baseScene, MemoryStore, state } from './helpers';
@@ -168,14 +168,10 @@ describe('tiles', () => {
       ['b', { x: 106, y: 100, w: 300, h: 6 }],
     ]);
   });
-  it('sets a ratio by path, and reads one from a pointer, kept in [0.1, 0.9]', () => {
+  it('sets a ratio by path', () => {
     const next = withRatio(layout, 'b', 0.8);
     expect(next.kind === 'split' && next.b.kind === 'split' && next.b.ratio).toBe(0.8);
     expect(next.kind === 'split' && next.a).toBe((layout as Extract<Layout, { kind: 'split' }>).a);
-    const g = tile(layout, { x: 0, y: 0, w: 406, h: 206 }, 6).gutters[0]!;
-    expect(ratioAt(g, 203, 50, 6)).toBe(0.5);
-    expect(ratioAt(g, 0, 50, 6)).toBe(0.1);
-    expect(ratioAt(g, 999, 50, 6)).toBe(0.9);
   });
 });
 

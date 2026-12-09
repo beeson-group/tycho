@@ -230,6 +230,46 @@ member.colormap = { name: 'plasma', range: [0.1, 0.9] };
 document.body.append(sigma, mu, member);
 ```
 
+## The divider
+
+The divider of the runtime is the element `<tycho-divider>`, a bar that is dragged, or moved with the arrow keys, to set a length of a page.
+A `vertical` bar stands between two parts side by side and sets the width of one of them.
+A `horizontal` bar stands below or between parts and sets the height of one of them.
+The border between two panels of a viewer is a divider too.
+
+The neighbors of a divider are laid out by the page.
+The length, in pixels, is written as the custom property named by `property` on the parent of the bar, or on another element set as its `target`.
+The page reads this property in its own layout, e.g. in `grid-template-columns`.
+The length is the one of the part before the bar, i.e. to its left or above it, or with `side="after"` the one of the part after it.
+
+The attributes `min`, `max`, and `default` are lengths in pixels.
+The length is clamped to `[min, max]`, also when the page changes either bound, e.g. after a resize of the window.
+The arrow keys of the orientation of the bar move it by 16 px, and Home and a double click set the length back to `default`.
+During a drag, the property is written at most once per frame, and each write fires an `input` event.
+The end of a drag, a key, and a double click fire a `change` event.
+The detail of both events is the length.
+
+A divider is laid out with a width of zero, or a height of zero when horizontal, on the edge between the two parts.
+A pointer is caught within 12 px around this edge, and within 28 px on a touch screen.
+The line of the bar is drawn in the color of interaction while the bar is hovered, focused, or dragged.
+A page hides a divider with `hidden` or with `display: none` where it stacks the two parts, e.g. on a phone.
+The attributes are described under [TychoDividerElement](javascript-reference.md#tychodividerelement).
+
+```html
+<div class="row">
+  <tycho-viewer></tycho-viewer>
+  <tycho-divider side="after" property="--chart" min="320" max="900" default="520" aria-label="Width of the chart"></tycho-divider>
+  <section class="chart"></section>
+</div>
+<style>
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) 0 var(--chart); }
+</style>
+```
+
+Between two panels of a viewer, the length is the width or the height of the first panel, and each panel keeps at least a tenth of the two.
+Home and a double click set the split back to the one written in the scene.
+The camera and the clock of the panels are kept while they are resized.
+
 ## A scene over the network
 
 

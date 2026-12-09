@@ -116,6 +116,12 @@ A number part shown as a calendar date, `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`, whos
 
 The frame in which a panel draws.
 
+## Divider
+
+A bar between two parts of a page, or between two panels of a viewer, that is dragged or moved with the arrow keys to set the width or the height of one of them. It is the element `<tycho-divider>` of the runtime.
+
+Avoid "splitter" and "resizer".
+
 ## Domain
 
 The trajectory sets over which a slider ranges, whose values of the slider's parameter are the values at which the slider stops.

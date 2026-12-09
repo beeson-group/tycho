@@ -43,6 +43,7 @@ export { TychoToolStripElement } from './runtime/tool-strip.js';
 export type { ToolDef, ToolDetail } from './runtime/tool-strip.js';
 export { TychoSliderElement, TychoSliderGroupElement } from './runtime/slider.js';
 export { TychoClockElement } from './runtime/clock.js';
+export { TychoDividerElement } from './runtime/divider.js';
 export type { PlayDetail } from './runtime/clock.js';
 export { TychoTableElement } from './runtime/table.js';
 export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail } from './runtime/table.js';

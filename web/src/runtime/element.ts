@@ -106,9 +106,10 @@ import {
   withInput,
   type DropPayload,
 } from './state.js';
-import { ratioAt, tile, withRatio, type Gutter, type Rect } from './tiles.js';
+import { SMALLEST_SHARE, tile, withRatio, type Rect } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 import { defineSlider } from './slider.js';
+import { defineDivider, type TychoDividerElement } from './divider.js';
 import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js';
 import { TychoTableElement } from './table.js';
 import { TychoMemberStripElement } from './member-strip.js';
@@ -357,10 +358,10 @@ input[type=checkbox] { accent-color: var(--accent); }
 @media (hover: hover) { .pbody:hover .hint { opacity: 1; } }
 .root.kiosk .hint, .root.minimal .hint, .root.picture .hint { display: none; }
 .drop span { font-size: 11px; color: var(--fg); background: var(--raised); border-radius: 4px; padding: 1px 6px; }
-.gutter { position: absolute; z-index: 2; touch-action: none; background: var(--gutter); }
-.gutter.row { cursor: col-resize; }
-.gutter.col { cursor: row-resize; }
-.gutter:hover, .gutter.active { background: var(--accent-tint); }
+.gutter { position: absolute; z-index: 2; background: var(--gutter); }
+.gutter tycho-divider { position: absolute; }
+.gutter.row tycho-divider { top: 0; bottom: 0; left: 50%; }
+.gutter.col tycho-divider { left: 0; right: 0; top: 50%; }
 
 .stats { display: flex; flex-direction: column; gap: 4px; padding: 8px 14px 0; }
 .stats:empty { display: none; }
@@ -950,7 +951,6 @@ export class TychoViewerElement extends Base {
   private readonly tables = new Map<string, { table: TychoTableElement; shown: boolean }>();
   private readonly plotViews = new Map<string, { panel: string; view: PlotView }>();
   private readonly gutterDom = new Map<string, HTMLDivElement>();
-  private gutters: Gutter[] = [];
   private sceneWidgets: Widget[] = [];
   private pickers: PoleZeroPicker[] = [];
   private captions: ReadoutDom[] = [];
@@ -4132,7 +4132,8 @@ export class TychoViewerElement extends Base {
       Object.assign(dom.host.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
     }
     this.placeCorners(tiles.panels);
-    this.gutters = tiles.gutters;
+    const seconds = at * timelineSeconds(this.scene!.clock);
+    const written = new Map(tile(layoutAt(this.scene!.initial.layout, seconds), { x: 0, y: 0, w, h }, GUTTER).gutters.map((g) => [g.path, g]));
     const seen = new Set<string>();
     for (const g of tiles.gutters) {
       seen.add(g.path);
@@ -4140,32 +4141,37 @@ export class TychoViewerElement extends Base {
       if (!d) {
         d = el('div', 'gutter');
         const path = g.path;
-        d.addEventListener('pointerdown', (ev) => this.startResize(ev, path, d!));
+        const divider = document.createElement('tycho-divider');
+        divider.setAttribute('aria-label', 'Size of the panels');
+        divider.addEventListener('input', () => {
+          const extent = Number(divider.dataset.extent);
+          if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));
+        });
+        d.appendChild(divider);
         this.gutterDom.set(g.path, d);
         this.panelsEl.appendChild(d);
       }
       d.className = `gutter ${g.dir}`;
       Object.assign(d.style, { left: `${g.rect.x}px`, top: `${g.rect.y}px`, width: `${g.rect.w}px`, height: `${g.rect.h}px` });
+      const row = g.dir === 'row';
+      const extent = Math.max(1, (row ? g.outer.w : g.outer.h) - GUTTER);
+      const divider = d.firstElementChild as TychoDividerElement;
+      divider.dataset.extent = String(extent);
+      divider.setAttribute('orientation', row ? 'vertical' : 'horizontal');
+      const start = written.get(g.path);
+      const before = (r: Rect, o: Rect) => (row ? r.x - o.x : r.y - o.y);
+      Object.assign(divider, {
+        min: Math.round(SMALLEST_SHARE * extent),
+        max: Math.round((1 - SMALLEST_SHARE) * extent),
+        default: start?.dir === g.dir ? before(start.rect, start.outer) : Math.round(extent / 2),
+      });
+      divider.value = before(g.rect, g.outer);
     }
     for (const [path, d] of [...this.gutterDom]) {
       if (seen.has(path)) continue;
       d.remove();
       this.gutterDom.delete(path);
     }
-  }
-
-  private startResize(ev: PointerEvent, path: string, gutter: HTMLDivElement): void {
-    const g = this.gutters.find((x) => x.path === path);
-    if (!g || ev.button !== 0) return;
-    ev.preventDefault();
-    gutter.classList.add('active');
-    gutter.setPointerCapture(ev.pointerId);
-    const move = (e: PointerEvent) => {
-      const r = this.panelArea.getBoundingClientRect();
-      const ratio = ratioAt(g, e.clientX - r.left, e.clientY - r.top, GUTTER);
-      this.store!.update((s) => withLayout(s, withRatio(s.layout, path, ratio)));
-    };
-    follow(gutter, move, () => gutter.classList.remove('active'));
   }
 
   private syncBars(pid: string, dom: PanelDom): void {
@@ -4351,6 +4357,7 @@ export class TychoViewerElement extends Base {
 export function define(tag = 'tycho-viewer'): void {
   defineSlider();
   defineClock();
+  defineDivider();
   if (typeof customElements === 'undefined') return;
   if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
   if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);

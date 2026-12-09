@@ -6,9 +6,18 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ## [Unreleased]
 
+### Added
+
+- `modelName` of the runtime returns the name of a model in capitals, e.g. CR3BP for `cr3bp/1` (#388).
+
 ### Changed
 
 - On the catalog tool, the unit of days is written as the word, as in `Period, T [days]`, in place of `d`.
+- On the Single object page, the Model row names the model in capitals, e.g. CR3BP in place of `cr3bp/1`, and the row Candidate is replaced by the row Closure, the norm of the state of a periodic orbit after one period minus its initial state (#388).
+
+### Removed
+
+- On the Single object page, the box "Identifier, address, or link" has no placeholder, and the example link below it is removed (#388).
 
 ## [0.6.0] - 2026-12-09
 

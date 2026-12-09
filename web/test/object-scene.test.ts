@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { lookup, members } from '../src/catalog';
 import { TychoError } from '../src/errors';
-import { kindNoun, objectRefusal, objectScene } from '../src/object-scene';
+import { kindNoun, modelName, objectRefusal, objectScene } from '../src/object-scene';
 import { identifier, type TychoObject } from '../src/objects';
 import { SCENE_MAJOR, SCENE_MINOR, type Scene } from '../src/scene';
 import { validate } from '../src/validate';
@@ -155,6 +155,18 @@ describe('objectScene', () => {
       ]);
     }
     expect(objectRefusal(object)).toBeNull();
+  });
+
+  it('names every model in capitals, and keeps an unknown id as it is', () => {
+    expect(['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1', 'xyz/1'].map(modelName)).toEqual([
+      'CR3BP',
+      'CR3BP with σ',
+      'S2BP',
+      'ER3BP',
+      'BCR4BP',
+      'HR4BP',
+      'xyz/1',
+    ]);
   });
 
   it('refuses an object of a model it does not draw, with a message that names the model', async () => {

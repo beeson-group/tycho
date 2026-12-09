@@ -87,7 +87,6 @@ DECLARED_NAME = re.compile(
     r"^(?:(?:async[ \t]+)?function(?:[ \t]*\*[ \t]*|[ \t]+)|(?:class|const|let|var)[ \t]+)((?:[^\W\d]|\$)[\w$]*)",
     re.MULTILINE,
 )
-OBJECT_EXAMPLE = re.compile(r'<a id="example" href="#([^"]+)">')
 
 
 class Input(NamedTuple):
@@ -870,15 +869,6 @@ def save(out: Path) -> None:
         tool.write_text(tool.read_text(encoding="utf-8").replace(BYTES, size), encoding="utf-8")
 
 
-def object_page(out: Path) -> None:
-    page = (out / "o" / "index.html").read_text(encoding="utf-8")
-    match = OBJECT_EXAMPLE.search(page)
-    if match is None:
-        raise SystemExit('o/index.html does not have the example link <a id="example" href="#<address>">')
-    if (out / "catalog" / "releases.json").is_file():
-        ty.get(match[1], catalog=out / "catalog")
-
-
 def tools(out: Path, given: Path | None = None) -> None:
     if given is None:
         return
@@ -1052,7 +1042,6 @@ STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("catalog", catalog),
     ("solar-system", solar_system),
     (MAPS, maps),
-    ("o", object_page),
     ("tools", tools),
     ("header", header),
     ("save", save),

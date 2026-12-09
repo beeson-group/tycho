@@ -52,12 +52,14 @@ const NOUNS: Record<string, [string, string]> = {
   transfer: ['transfer', 'transfers'],
 };
 const MODEL_NAMES: Record<string, string> = {
-  'cr3bp/2': 'the CR3BP with the secondary parameter σ',
-  's2bp/1': 'the S2BP',
-  'er3bp/1': 'the ER3BP',
-  'bcr4bp/1': 'the BCR4BP',
-  'hr4bp/1': 'the HR4BP',
+  'cr3bp/1': 'CR3BP',
+  'cr3bp/2': 'CR3BP with σ',
+  's2bp/1': 'S2BP',
+  'er3bp/1': 'ER3BP',
+  'bcr4bp/1': 'BCR4BP',
+  'hr4bp/1': 'HR4BP',
 };
+const IN_WORDS: Record<string, string> = { 'cr3bp/2': 'the CR3BP with the secondary parameter σ' };
 const KINDS: Record<string, string> = {
   'equilibrium-point': 'equilibrium point',
   'periodic-orbit': 'periodic orbit',
@@ -95,6 +97,13 @@ export function kindNoun(kind: string, plural = false): string {
   return NOUNS[kind]?.[plural ? 1 : 0] ?? kind;
 }
 
+/** The name of a model in capitals, as a page shows it to a reader, e.g. CR3BP for `cr3bp/1`. An id that is not a model is returned as it is. */
+export function modelName(model: string): string {
+  return Object.hasOwn(MODEL_NAMES, model) ? MODEL_NAMES[model]! : model;
+}
+
+const inWords = (model: string) => IN_WORDS[model] ?? (Object.hasOwn(MODEL_NAMES, model) ? `the ${modelName(model)}` : 'another model');
+
 const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')}, and ${words.at(-1)}`);
 
 /**
@@ -105,7 +114,7 @@ const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `$
 export function objectRefusal(object: TychoObject, drawn: string[] = DRAWN_KINDS): string | null {
   if (!drawn.includes(object.kind)) return `This page supports ${listed(drawn.map((kind) => kindNoun(kind, true)))}, but not ${kindNoun(object.kind, true)}.`;
   if (object.recipe?.model === MODEL) return null;
-  return `This ${kindNoun(object.kind)} was computed in ${MODEL_NAMES[String(object.recipe?.model)] ?? 'another model'}, but this page only supports the CR3BP.`;
+  return `This ${kindNoun(object.kind)} was computed in ${inWords(String(object.recipe?.model))}, but this page only supports the ${modelName(MODEL)}.`;
 }
 
 function pack(name: string, orbits: Propagation[]): Record<string, ArrayInput> {

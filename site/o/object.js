@@ -17,21 +17,27 @@ const KINDS = {
   trajectory: "trajectory",
   transfer: "transfer",
 };
-const CANDIDATE =
-  "A periodic orbit whose closure, i.e. the norm of its state after one period minus its initial state, exceeds 1e−10 times the Frobenius norm of its monodromy matrix, or a hundredth of its extent, i.e. of the largest distance of its positions from the initial one. An orbit that cannot be propagated over its period is a candidate as well. Whether an orbit is a candidate is computed on this page, and never read from the file.";
+const CLOSURE =
+  "The norm of the state after one period minus the initial state, in nondimensional units. It is computed on this page, and never read from the file.";
 const FORMATS = {
   massRatio: { digits: 7 },
   period: { decimals: 6, integers: 3 },
   jacobi: { decimals: 6, integers: 2, signed: true },
   stability: { digits: 4 },
+  closure: { digits: 4 },
 };
 const RANGE = " – ";
 const rangeChars = (format) => 2 * tycho.fixedChars(format) + RANGE.length;
 const FACTS = [
   { key: "identifier", label: "Identifier", chars: 33 },
   { key: "kind", label: "Kind", chars: 14 },
-  { key: "model", label: "Model", chars: 8 },
-  { key: "candidate", label: "Candidate", chars: 3, info: CANDIDATE },
+  { key: "model", label: "Model", chars: 12 },
+  {
+    key: "closure",
+    label: "Closure",
+    chars: tycho.fixedChars(FORMATS.closure),
+    info: CLOSURE,
+  },
   { key: "system", label: "System", chars: 16 },
   {
     key: "mass-ratio",
@@ -227,7 +233,12 @@ function facts(shown) {
   for (const { key } of FACTS) set(key, "");
   set("identifier", shown.identifier);
   set("kind", KINDS[object.kind] ?? object.kind);
-  set("model", object.recipe?.model ?? "");
+  set(
+    "model",
+    typeof object.recipe?.model === "string"
+      ? tycho.modelName(object.recipe.model)
+      : "",
+  );
   set("system", systemName(object.system));
   if (typeof massRatioOf(object) === "number")
     set("mass-ratio", fixed(massRatioOf(object), FORMATS.massRatio));
@@ -238,9 +249,10 @@ function facts(shown) {
   if (object.kind === "periodic-orbit") {
     const { state, period } = object.recipe;
     set(
-      "candidate",
-      shown.candidate === undefined ? "" : shown.candidate ? "yes" : "no",
-      shown.candidate === true,
+      "closure",
+      typeof shown.closure === "number"
+        ? fixed(shown.closure, FORMATS.closure)
+        : "",
     );
     set("period", fixed(period, FORMATS.period));
     set(
@@ -342,7 +354,11 @@ async function compute(load) {
     if (shown.object.kind !== "periodic-orbit" || shown.refused) continue;
     await new Promise((resolve) => setTimeout(resolve, 0));
     if (load !== page.loads) return;
-    shown.candidate = tycho.isCandidate(shown.object.recipe);
+    try {
+      shown.closure = tycho.closure(shown.object.recipe);
+    } catch {
+      shown.closure = null;
+    }
     if (typeof shown.object.parameters?.stability !== "number") {
       try {
         shown.stability = tycho.stabilityIndex(

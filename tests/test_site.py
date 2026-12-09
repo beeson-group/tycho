@@ -600,22 +600,6 @@ def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch)
     assert 'href="catalog/"' in (out / "index.html").read_text(encoding="utf-8")
 
 
-@needs_the_brand_files
-def test_the_object_page_is_built_with_an_example_that_the_fixture_catalog_resolves(site, tmp_path, monkeypatch):
-    def catalog(out: Path) -> None:
-        shutil.copytree(ROOT / "spec" / "catalog" / "fixture", out / "catalog", dirs_exist_ok=True)
-
-    without_hero(site, monkeypatch, catalog=catalog)
-    out = tmp_path / "out"
-    assert site.build(out) == ["solar-system"]
-    assert (out / "o" / "index.html").is_file()
-    page = (out / "o" / "index.html").read_text(encoding="utf-8")
-    broken = page.replace('href="#p15hh', 'href="#zzzzz')
-    (out / "o" / "index.html").write_text(broken, encoding="utf-8")
-    with pytest.raises(LookupError):
-        site.object_page(out)
-
-
 def test_a_step_without_its_input_is_skipped_with_a_message(site, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(site, "RUNTIME", tmp_path / "missing.js")
     without_hero(site, monkeypatch)

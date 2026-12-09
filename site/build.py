@@ -526,8 +526,9 @@ def sample_solar_system() -> ty.Scene:
         title="A sample of the solar system", theme={"background": "#000000", "foreground": "#d0d0d0", "grid": "#404040"}, light="sun"
     )
     ecliptic = scene.frame("ecliptic", label="inertial, Sun", unit="AU")
-    scene.body("sun", frame=ecliptic, position=(0.0, 0.0, 0.0), label="Sun", color="#ffcc33", radius=0.05, texture="sun", image="sun")
     bodies = scene.trajectory_set("bodies", frame=ecliptic, label="planets")
+    still = bodies.add(np.zeros((len(days), 3)), channels={"t": days})
+    scene.body("sun", trajectory=(bodies, still), label="Sun", color="#ffcc33", radius=0.05, texture="sun", image="sun")
     planets = (("uranus", "Uranus", "#9fd3d6", 1.0, 360.0), ("neptune", "Neptune", "#4f6fd8", 1.5, 720.0))
     for name, label, color, radius, period in planets:
         member = bodies.add(circle(radius, period), channels={"t": days})
@@ -536,7 +537,7 @@ def sample_solar_system() -> ty.Scene:
     shown = {name: scene.toggle(f"show-{name}", default=True) for name in ("sun", "uranus", "neptune", "oberon")}
     around = [ty.body("sun", size=14.0, true_size=True, visible=shown["sun"])]
     around += [ty.body(name, size=10.0, true_size=True, visible=shown[name]) for name in ("uranus", "neptune")]
-    reference = ty.reference({"set": "bodies"}, {"index": 0})
+    reference = ty.reference({"set": "bodies"}, {"index": 1})
     scene.panel("full", frame=ecliptic, label="Solar system", reference=reference, layers=around, camera=camera(4.0))
     centered = scene.frame("uranus-centered", label="inertial, Uranus", parent=ecliptic, origin={"body": "uranus"})
     orbit = scene.trajectory_set("oberon", frame=centered, label="Oberon")
@@ -576,13 +577,44 @@ def sample_solar_system() -> ty.Scene:
     return scene
 
 
+SAMPLE_PAIRS = [
+    {
+        "primary": "sun",
+        "secondary": "uranus",
+        "naif": [10, 799],
+        "mu": 4.365e-5,
+        "period": 360.0,
+        "parent": "ecliptic",
+        "views": ["full", "uranus"],
+    },
+    {
+        "primary": "sun",
+        "secondary": "neptune",
+        "naif": [10, 899],
+        "mu": 5.150e-5,
+        "period": 720.0,
+        "parent": "ecliptic",
+        "views": ["full", "neptune"],
+    },
+    {
+        "primary": "uranus",
+        "secondary": "oberon",
+        "naif": [799, 704],
+        "mu": 3.321e-5,
+        "period": 30.0,
+        "parent": "uranus-centered",
+        "views": ["uranus"],
+    },
+]
+
+
 def solar_system(out: Path, *, sample: bool = False) -> None:
     folder = out / SOLAR_SYSTEM
     if not sample and not SOLAR_SYSTEM_INPUT.is_file():
         shutil.rmtree(folder)
         raise Skipped(f"{SOLAR_SYSTEM_INPUT} does not exist. Download it with --fetch, as site/README.md describes")
     if sample:
-        scene = sample_solar_system()
+        scene, pairs = sample_solar_system(), SAMPLE_PAIRS
     else:
         example = load("solar_system_example", SOLAR_SYSTEM_EXAMPLE / "build.py")
         try:
@@ -590,7 +622,7 @@ def solar_system(out: Path, *, sample: bool = False) -> None:
         except example.OlderInput as error:
             shutil.rmtree(folder)
             raise Skipped(str(error)) from None
-        scene = example.solar_system(source)
+        scene, pairs = example.solar_system(source), example.pairs(source)
     document = {**scene.to_document(), "title": next(t.name for t in TOOLS if t.folder == SOLAR_SYSTEM)}
     source = ty.Container(scene.to_container())
     home, later = arrays_by_view(document, source, HOME_MAP_BYTES)
@@ -598,6 +630,7 @@ def solar_system(out: Path, *, sample: bool = False) -> None:
     files = {v["panel"]: f"{view['panel']}.tyd" for view in views if view["panel"] in later for v in (view, *view.get("views", ()))}
     (folder / "scene.tys").write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     (folder / "views.json").write_text(json.dumps(files), encoding="utf-8")
+    (folder / "pairs.json").write_text(json.dumps(pairs, allow_nan=False), encoding="utf-8")
     (folder / "home.tyd").write_bytes(container(home, source))
     for panel, arrays in later.items():
         (folder / f"{panel}.tyd").write_bytes(container(arrays, source))

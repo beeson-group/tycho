@@ -19,6 +19,7 @@ INPUT_SHA256: str | None = None
 TITLE = "The solar system from 1972 to 2062"
 AU_KM = 1.495978707e8
 GM_SUN_AU3_PER_DAY2 = 2.959122082855911e-4
+SECONDS_PER_DAY = 86400.0
 START_DAY = -10227.5
 STOP_DAY = 22645.5
 SECONDS_PER_YEAR = 10.0
@@ -61,6 +62,33 @@ MOON_SIZE = 7.0
 L_POINT_SIZE = 4.0
 PASSAGE_TOLERANCE_SHARE = 0.0025
 PASSAGE_TOLERANCE_PX = 0.5
+
+
+NAIF_ID = {
+    "sun": 10,
+    "mercury": 199,
+    "venus": 299,
+    "earth": 399,
+    "mars": 499,
+    "jupiter": 599,
+    "saturn": 699,
+    "uranus": 799,
+    "neptune": 899,
+    "pluto": 999,
+    "moon": 301,
+    "phobos": 401,
+    "deimos": 402,
+    "io": 501,
+    "europa": 502,
+    "ganymede": 503,
+    "callisto": 504,
+    "enceladus": 602,
+    "titan": 606,
+    "titania": 703,
+    "oberon": 704,
+    "triton": 801,
+    "charon": 901,
+}
 
 
 class Planet(NamedTuple):
@@ -699,6 +727,31 @@ def steps(scene: ty.Scene, source: ty.Container) -> None:
 def legend(scene: ty.Scene, bodies: Sequence[tuple[str, str, Any]]) -> None:
     entries = [ty.entry(label, marker=ty.marker("disc", color=color), toggle=toggle) for label, color, toggle in bodies]
     scene.legend(entries, LEGEND_AT, columns=1, align="end", baseline="bottom")
+
+
+def pair(primary: str, secondary: str, gm: tuple[float, float], period: float, parent: str, views: list[str]) -> dict[str, Any]:
+    return {
+        "primary": primary,
+        "secondary": secondary,
+        "naif": [NAIF_ID[primary], NAIF_ID[secondary]],
+        "mu": gm[1] / (gm[0] + gm[1]),
+        "period": period,
+        "parent": parent,
+        "views": views,
+    }
+
+
+def pairs(source: ty.Container) -> list[dict[str, Any]]:
+    gm_sun = GM_SUN_AU3_PER_DAY2 * AU_KM**3 / SECONDS_PER_DAY**2
+    found = []
+    for planet in PLANETS:
+        position, velocity = (x / AU_KM for x in state_at_j2000(source, planet.name))
+        found.append(pair("sun", planet.name, (gm_sun, planet.gm), period_days(position, velocity), "ecliptic", ["full", planet.name]))
+    for moon in MOONS:
+        planet = next(p for p in PLANETS if p.name == moon.planet)
+        period = sidereal_period(source.meta["bodies"][moon.name]["frame"])
+        found.append(pair(planet.name, moon.name, (planet.gm, moon.gm), period, planet.name, [planet.name]))
+    return found
 
 
 def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:

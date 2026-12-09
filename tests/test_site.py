@@ -651,6 +651,14 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_as_one_file_for_the_ho
     whole = ty.Container(scene.to_container())
     assert json.loads((folder / "views.json").read_text(encoding="utf-8")) == {"uranus": "uranus.tyd", "oberon": "uranus.tyd"}
     assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "uranus.tyd"]
+    pairs = json.loads((folder / "pairs.json").read_text(encoding="utf-8"))
+    assert [(p["primary"], p["secondary"], p["naif"], p["parent"], p["views"]) for p in pairs] == [
+        ("sun", "uranus", [10, 799], "ecliptic", ["full", "uranus"]),
+        ("sun", "neptune", [10, 899], "ecliptic", ["full", "neptune"]),
+        ("uranus", "oberon", [799, 704], "uranus-centered", ["uranus"]),
+    ]
+    assert {name for p in pairs for name in (p["primary"], p["secondary"])} <= set(document["bodies"])
+    assert all(document["bodies"][name].get("trajectory") is not None for p in pairs for name in (p["primary"], p["secondary"]))
     home, late = arrays_of(folder / "home.tyd"), arrays_of(folder / "uranus.tyd")
     assert sorted(home) == sorted(whole.names)
     orbit = document["trajectory_sets"]["oberon"]

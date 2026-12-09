@@ -880,3 +880,22 @@ def test_the_sun_and_the_planets_have_the_colors_that_the_views_ring_their_butto
     }
     assert {name: bodies[name]["color"].upper() for name in colors} == {name: c.upper() for name, c in colors.items()}
     assert all(bodies[f"{name}-globe"]["color"].upper() == c.upper() for name, c in colors.items() if name != "sun")
+
+
+def test_the_pairs_of_the_page_are_the_sun_with_each_planet_and_each_planet_with_its_moons(solar):
+    _, _, source = solar
+    pairs = {(p["primary"], p["secondary"]): p for p in build.pairs(source)}
+    assert len(pairs) == len(build.PLANETS) + len(build.MOONS)
+    earth, moon = pairs["sun", "earth"], pairs["earth", "moon"]
+    assert earth["naif"] == [10, 399]
+    assert earth["parent"] == "ecliptic"
+    assert earth["views"] == ["full", "earth"]
+    assert earth["mu"] == pytest.approx(3.0035e-6, rel=1e-3)
+    assert earth["period"] == pytest.approx(365.25, abs=1.0)
+    assert moon["naif"] == [399, 301]
+    assert moon["parent"] == "earth"
+    assert moon["views"] == ["earth"]
+    assert moon["mu"] == pytest.approx(0.012150, rel=1e-3)
+    assert moon["period"] == pytest.approx(27.32, abs=0.05)
+    assert pairs["pluto", "charon"]["naif"] == [999, 901]
+    assert len({code for p in pairs.values() for code in p["naif"]}) == 1 + len(build.PLANETS) + len(build.MOONS)

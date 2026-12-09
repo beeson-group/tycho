@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { lookup, members } from '../src/catalog';
 import { TychoError } from '../src/errors';
-import { objectRefusal, objectScene } from '../src/object-scene';
+import { kindNoun, objectRefusal, objectScene } from '../src/object-scene';
 import { identifier, type TychoObject } from '../src/objects';
 import { SCENE_MAJOR, SCENE_MINOR, type Scene } from '../src/scene';
 import { validate } from '../src/validate';
@@ -173,6 +173,18 @@ describe('objectScene', () => {
     );
     expect(() => objectScene([{ object }, { object: other }], { frame: 'rotating' })).toThrow(TychoError);
     expect(() => objectScene([{ object: other }], { frame: 'rotating' })).toThrow(/object-drawn.*the CR3BP with the secondary parameter σ/);
+  });
+
+  it('lists the kinds that a page draws in the refusal of another kind, by default those that objectScene draws', () => {
+    const family: TychoObject = { kind: 'family', recipe: { model: 'cr3bp/1' } };
+    expect(objectRefusal(family)).toBeNull();
+    expect(objectRefusal(family, ['system', 'equilibrium-point', 'periodic-orbit'])).toBe(
+      'This page supports systems, equilibrium points, and periodic orbits, but not periodic orbit families.',
+    );
+    expect(objectRefusal({ kind: 'transfer', recipe: { model: 'cr3bp/1' } }, ['system', 'periodic-orbit'])).toBe(
+      'This page supports systems and periodic orbits, but not transfers.',
+    );
+    expect([kindNoun('family'), kindNoun('equilibrium-point', true), kindNoun('unknown')]).toEqual(['periodic orbit family', 'equilibrium points', 'unknown']);
   });
 
   it('names every model of docs/objects.md by its equations, and never by its id, in the refusal of every kind', () => {

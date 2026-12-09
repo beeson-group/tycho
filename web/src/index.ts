@@ -22,9 +22,22 @@ export { SCENE_MAJOR, SCENE_MINOR } from './scene.js';
 export type * from './scene.js';
 export { validate } from './validate.js';
 export { evaluate } from './evaluate/index.js';
-export { arrayReference, canonicalBytes, decodeLink, encodeLink, identifier, LINK_TEXT_LIMIT, read, resolveArray, validateObject, write } from './objects.js';
+export {
+  arrayReference,
+  canonicalBytes,
+  decodeLink,
+  encodeLink,
+  fileRefusal,
+  identifier,
+  LINK_REFUSAL,
+  LINK_TEXT_LIMIT,
+  read,
+  resolveArray,
+  validateObject,
+  write,
+} from './objects.js';
 export type { ArrayReference, ObjectSystem, TychoObject } from './objects.js';
-export { objectRefusal, objectScene } from './object-scene.js';
+export { kindNoun, objectRefusal, objectScene } from './object-scene.js';
 export type { ObjectScene, ObjectSceneOptions, SceneObject } from './object-scene.js';
 export { contribute, show } from './links.js';
 export type { Contribution, ShowOptions } from './links.js';

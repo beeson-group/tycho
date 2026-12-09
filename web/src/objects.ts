@@ -35,6 +35,10 @@ const FORMAT = 'tycho-objects';
 const VERSION = '1.0';
 const FROZEN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
 const LINK = '#tyo=';
+/** The sentence that a page shows when a link of objects cannot be read. */
+export const LINK_REFUSAL = 'The link could not be read, since the text after #tyo= is not a link of objects.';
+/** The sentence that a page shows when the file `name` is not a `.tyo` file of valid objects. */
+export const fileRefusal = (name: string): string => `The file ${name} is not a .tyo file of valid objects.`;
 /** The largest length in bytes of the inflated text of a link, 16 MiB, above which {@link decodeLink} refuses the link. */
 export const LINK_TEXT_LIMIT = 16 * 2 ** 20;
 const OBJECT_KEYS = ['kind', 'recipe', 'parameters', 'source', 'system', 'samples'];

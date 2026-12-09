@@ -320,7 +320,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     await chrome.evaluate(`m.saves = []`);
   });
 
-  it('reads a loaded .tyo file with read, and sends an error for a file that is not one', async () => {
+  it('reads a loaded .tyo file with read, and sends an error for a file that is not one, which it refuses in its note', async () => {
     await open();
     const good = JSON.stringify({ format: 'tycho-objects', version: '1.0', objects: [ORBIT] });
     for (const text of [good, '{"format": "tycho-objects"}']) {
@@ -339,6 +339,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
       ['tycho-object-load', 'file', 1, ''],
       ['tycho-object-error', '', 0, 'object-envelope'],
     ]);
+    expect(await chrome.evaluate('m.refusal')).toBe('The file orbit.tyo is not a .tyo file of valid objects.');
   });
 
   it('sends one event per tool of Send to, and none for a disabled tool or while the Object is missing', async () => {

@@ -51,7 +51,6 @@ const NOUNS: Record<string, [string, string]> = {
   trajectory: ['trajectory arc', 'trajectory arcs'],
   transfer: ['transfer', 'transfers'],
 };
-const DRAWN_LIST = DRAWN_KINDS.map((kind, i) => `${i === DRAWN_KINDS.length - 1 ? 'and ' : ''}${NOUNS[kind]![1]}`).join(', ');
 const MODEL_NAMES: Record<string, string> = {
   'cr3bp/2': 'the CR3BP with the secondary parameter σ',
   's2bp/1': 'the S2BP',
@@ -91,15 +90,22 @@ const NEARBY = 0.5;
 
 const kindName = (object: TychoObject) => KINDS[object.kind] ?? object.kind;
 
+/** The name of the kind of an object in words, e.g. "periodic orbit" for `periodic-orbit`, or its plural with `plural`. */
+export function kindNoun(kind: string, plural = false): string {
+  return NOUNS[kind]?.[plural ? 1 : 0] ?? kind;
+}
+
+const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')}, and ${words.at(-1)}`);
+
 /**
- * Returns null for an object that {@link objectScene} draws, and otherwise the reason why it is not drawn, as a sentence for the reader of a page.
- * Systems, equilibrium points, periodic orbits, and periodic orbit families of the CR3BP are drawn.
+ * Returns null for an object that a page draws, and otherwise the reason why it is not drawn, as a sentence for the reader of the page.
+ * `drawn` lists the kinds that the page draws, by default the kinds that {@link objectScene} draws: systems, equilibrium points, periodic orbits, and
+ * periodic orbit families. Objects of the CR3BP alone are drawn.
  */
-export function objectRefusal(object: TychoObject): string | null {
-  const [one, many] = NOUNS[object.kind] ?? [object.kind, object.kind];
-  if (!DRAWN_KINDS.includes(object.kind)) return `This page supports ${DRAWN_LIST}, but not ${many}.`;
+export function objectRefusal(object: TychoObject, drawn: string[] = DRAWN_KINDS): string | null {
+  if (!drawn.includes(object.kind)) return `This page supports ${listed(drawn.map((kind) => kindNoun(kind, true)))}, but not ${kindNoun(object.kind, true)}.`;
   if (object.recipe?.model === MODEL) return null;
-  return `This ${one} was computed in ${MODEL_NAMES[String(object.recipe?.model)] ?? 'another model'}, but this page only supports the CR3BP.`;
+  return `This ${kindNoun(object.kind)} was computed in ${MODEL_NAMES[String(object.recipe?.model)] ?? 'another model'}, but this page only supports the CR3BP.`;
 }
 
 function pack(name: string, orbits: Propagation[]): Record<string, ArrayInput> {

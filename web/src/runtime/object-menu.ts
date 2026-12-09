@@ -1,5 +1,5 @@
 import { save } from '../links.js';
-import { identifier, read, write, type TychoObject } from '../objects.js';
+import { fileRefusal, identifier, read, write, type TychoObject } from '../objects.js';
 import { icon, type IconName } from './icons.js';
 import { pickFromCatalog } from './pick.js';
 import { partStyle } from './tokens.js';
@@ -65,8 +65,8 @@ input { display: none; }
  * Save writes {@link object} as a `.tyo` file with `write` and saves it as a download, after the event `tycho-object-save`, which a page may cancel. Load reads
  * a `.tyo` file with `read`, and Catalog picks an Object with {@link pickFromCatalog}. Both send the event `tycho-object-load` with an
  * {@link ObjectLoadDetail}. A tool under Send to sends `tycho-object-send` with `{ id, object }`, and Copy image and Contribute send
- * `tycho-object-copy-image` and `tycho-object-contribute` with `{ object }`. A file that cannot be read sends `tycho-object-error` with `{ error }`. Every event
- * bubbles out of the shadow root.
+ * `tycho-object-copy-image` and `tycho-object-contribute` with `{ object }`. A file that cannot be read is refused in the note below the button with
+ * {@link fileRefusal}, and sends `tycho-object-error` with `{ error }`. Every event bubbles out of the shadow root.
  *
  * When a page does not draw a loaded Object, it passes the reason to {@link refuse}, and the reason is shown in a note below the button.
  */
@@ -379,6 +379,7 @@ export class TychoObjectMenuElement extends Base {
     try {
       this.emit('tycho-object-load', { objects: await read(file), source: 'file' } satisfies ObjectLoadDetail);
     } catch (error) {
+      this.refuse(fileRefusal(file.name));
       this.emit('tycho-object-error', { error });
     }
   }

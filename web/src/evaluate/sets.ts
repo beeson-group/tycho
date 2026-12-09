@@ -1,7 +1,7 @@
 import type { DataStore, TypedArray } from '../container.js';
 import { fail } from '../errors.js';
 import { INDEX_CHANNEL, INDEX_PARAMETER, type Scene, type TrajectorySet } from '../scene.js';
-import { LAGRANGE_POINTS, lagrangeWindow } from './lagrange.js';
+import { LAGRANGE_POINTS, lagrangeRates, lagrangeWindow } from './lagrange.js';
 import type { Vec3 } from './types.js';
 
 export interface Uniform {
@@ -21,6 +21,7 @@ export class SetData {
   private readonly channels = new Map<string, TypedArray>();
   private readonly parameters = new Map<string, TypedArray>();
   private readonly weights = new Float64Array(LAGRANGE_POINTS);
+  private readonly rates = new Float64Array(LAGRANGE_POINTS);
   readonly lagrange: boolean;
 
   constructor(id: string, def: TrajectorySet, data: DataStore) {
@@ -126,6 +127,48 @@ export class SetData {
     return out;
   }
 
+  blendRate(t: number, k: number, w: number, out: Vec3, rate: Vec3): void {
+    const p = this.positions;
+    const dim = this.dim;
+    if (this.lagrange) {
+      const first = lagrangeRates(k, w, this.count(t), this.weights, this.rates);
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      let dx = 0;
+      let dy = 0;
+      let dz = 0;
+      for (let j = 0; j < LAGRANGE_POINTS; j++) {
+        const a = (this.offsets[t]! + first + j) * dim;
+        const l = this.weights[j]!;
+        const d = this.rates[j]!;
+        x += l * p[a]!;
+        y += l * p[a + 1]!;
+        dx += d * p[a]!;
+        dy += d * p[a + 1]!;
+        if (dim === 3) {
+          z += l * p[a + 2]!;
+          dz += d * p[a + 2]!;
+        }
+      }
+      out[0] = x;
+      out[1] = y;
+      out[2] = z;
+      rate[0] = dx;
+      rate[1] = dy;
+      rate[2] = dz;
+      return;
+    }
+    const a = (this.offsets[t]! + k) * dim;
+    const b = a + dim;
+    out[0] = (1 - w) * p[a]! + w * p[b]!;
+    out[1] = (1 - w) * p[a + 1]! + w * p[b + 1]!;
+    out[2] = dim === 3 ? (1 - w) * p[a + 2]! + w * p[b + 2]! : 0;
+    rate[0] = p[b]! - p[a]!;
+    rate[1] = p[b + 1]! - p[a + 1]!;
+    rate[2] = dim === 3 ? p[b + 2]! - p[a + 2]! : 0;
+  }
+
   hasChannel(name: string): boolean {
     return name === INDEX_CHANNEL || Object.hasOwn(this.def.channels ?? {}, name);
   }
@@ -170,6 +213,8 @@ export class SetData {
   }
 
   channelBetween(name: string, t: number, k: number, w: number, shifted: boolean, revolution = 0): number {
+    const u = this.uniform(name);
+    if (u !== null) return u.start + (k + w + (revolution - (shifted ? 1 : 0)) * (this.count(t) - 1)) * u.step;
     if (!this.lagrange) {
       const a = this.channelAt(name, t, k, shifted, revolution);
       return w === 0 ? a : (1 - w) * a + w * this.channelAt(name, t, k + 1, shifted, revolution);
@@ -177,6 +222,16 @@ export class SetData {
     const first = lagrangeWindow(k, w, this.count(t), this.weights);
     let v = 0;
     for (let j = 0; j < LAGRANGE_POINTS; j++) v += this.weights[j]! * this.channelAt(name, t, first + j, shifted, revolution);
+    return v;
+  }
+
+  channelRate(name: string, t: number, k: number, w: number): number {
+    const u = this.uniform(name);
+    if (u !== null) return u.step;
+    if (!this.lagrange) return this.channelAt(name, t, k + 1, false) - this.channelAt(name, t, k, false);
+    const first = lagrangeRates(k, w, this.count(t), this.weights, this.rates);
+    let v = 0;
+    for (let j = 0; j < LAGRANGE_POINTS; j++) v += this.rates[j]! * this.channelAt(name, t, first + j, false);
     return v;
   }
 

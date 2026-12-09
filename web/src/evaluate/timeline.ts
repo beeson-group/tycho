@@ -112,7 +112,20 @@ export const isOpacity = (v: unknown): boolean => typeof v === 'number' && v >= 
 export const isShare = (v: unknown): boolean => typeof v === 'number' && v >= 0 && v <= 1;
 export const isPositive = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
+const angleClocks = new WeakMap<Clock, (q: number) => number>();
+
+export function readAngle(clock: Clock, angle: (q: number) => number): Clock {
+  angleClocks.set(clock, angle);
+  return clock;
+}
+
+export function wraps(clock: Clock): boolean {
+  return angleClocks.has(clock);
+}
+
 export function clockValue(clock: Clock, q: number): number {
+  const angle = angleClocks.get(clock);
+  if (angle !== undefined) return angle(q);
   if (clock.keyframes !== undefined) {
     if (clock.range !== undefined) fail('clock-keyframes', 'the clock has both a range and keyframes');
     return keyframesValue(clock.keyframes as Keyframe[], timeAt(clock, q));

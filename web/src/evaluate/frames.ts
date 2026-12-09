@@ -2,6 +2,7 @@ import { fail } from '../errors.js';
 import { INDEX_CHANNEL, type ConstantScalar, type Frame, type Scalar, type Scene, type TrajectorySet } from '../scene.js';
 import { bound, TrajectoryClock } from './clock.js';
 import type { SetCache, SetData } from './sets.js';
+import { Kinematics, PairFrame, rotate, type MotionHost, type MotionTrack } from './pair.js';
 import type { Vec3 } from './types.js';
 
 export interface Context {
@@ -37,22 +38,20 @@ function point(p: unknown, what: string, channels = false): Scalar[] {
   return p as Scalar[];
 }
 
-function rotate(q: Vec3, axis: 'x' | 'y' | 'z', angle: number, transpose: boolean): void {
-  const c = Math.cos(angle);
-  const s = transpose ? -Math.sin(angle) : Math.sin(angle);
-  const x = q[0];
-  const y = q[1];
-  const z = q[2];
-  if (axis === 'z') {
-    q[0] = c * x - s * y;
-    q[1] = s * x + c * y;
-  } else if (axis === 'x') {
-    q[1] = c * y - s * z;
-    q[2] = s * y + c * z;
-  } else {
-    q[0] = c * x + s * z;
-    q[2] = -s * x + c * z;
-  }
+function checkPair(id: string, f: Frame): void {
+  const pair = f.pair;
+  if (pair === undefined) return;
+  if (f.parent === undefined) fail('pair-frame', `pair frame ${id} does not have a parent`);
+  if (f.origin !== undefined || f.rotation !== undefined || f.scale !== undefined) fail('pair-frame', `pair frame ${id} has an origin, a rotation, or a scale`);
+  if (pair === null || typeof pair !== 'object' || typeof pair.primary !== 'string' || typeof pair.secondary !== 'string')
+    fail('pair-frame', `the pair of frame ${id} is ${JSON.stringify(pair)}, not {primary, secondary, mu} or {primary, secondary, at}`);
+  if (pair.primary === pair.secondary) fail('pair-frame', `the primary and the secondary of pair frame ${id} are both body ${pair.primary}`);
+  if ((pair.mu === undefined) === (pair.at === undefined))
+    fail('pair-frame', `pair frame ${id} has ${pair.mu === undefined ? 'neither' : 'both'} of mu and at`);
+  if (pair.mu !== undefined && !(typeof pair.mu === 'number' && pair.mu >= 0 && pair.mu < 1))
+    fail('pair-frame', `the mu of pair frame ${id} is ${JSON.stringify(pair.mu)}, not a number in [0, 1)`);
+  if (pair.at !== undefined && !(typeof pair.at === 'number' && Number.isFinite(pair.at)))
+    fail('pair-frozen', `the at of pair frame ${id} is ${JSON.stringify(pair.at)}, not a finite number`);
 }
 
 export class FrameTree {
@@ -71,6 +70,7 @@ export class FrameTree {
     if (root.origin !== undefined || root.rotation !== undefined || root.scale !== undefined) {
       fail('frame', `the root frame ${this.root} has an origin, a rotation, or a scale`);
     }
+    for (const id of ids) checkPair(id, frames[id]!);
     for (const id of ids) {
       const s = frames[id]!.scale;
       if (s === 0 || (s !== undefined && typeof s === 'object' && 'attr' in s && (s.factor ?? 1) === 0 && (s.offset ?? 0) === 0)) {
@@ -145,6 +145,7 @@ interface Edge {
   origin: Scalar[] | { body: string } | undefined;
   rotation: Frame['rotation'];
   scale: Scalar | undefined;
+  pair?: PairFrame;
   at?: { known: Known; route: Route };
 }
 
@@ -172,8 +173,9 @@ interface Known {
   tracks: Map<string, Track> | null;
 }
 
-export class Frames {
+export class Frames implements MotionHost {
   readonly tree: FrameTree;
+  private readonly kinematics = new Kinematics(this);
   private readonly scene: Scene;
   private readonly sets: SetCache | undefined;
   private readonly active = new Set<string>();
@@ -191,6 +193,44 @@ export class Frames {
     this.timeChannel = { channel: scene.clock.channels[0]! };
     this.tree = new FrameTree(scene.frames);
     for (const id of Object.keys(scene.frames)) this.requirements(id, this.tree.root);
+  }
+
+  get time(): string {
+    return this.timeChannel.channel;
+  }
+
+  motionTrack(bodyId: string): MotionTrack {
+    const track = this.track(bodyId, this.timeChannel.channel);
+    if (track === null) fail('pair-frame', `body ${bodyId} of a pair frame does not have a trajectory`);
+    return track;
+  }
+
+  motionRoute(bodyId: string, frame: string): Route {
+    return this.route(this.bodyFrame(bodyId), frame);
+  }
+
+  pairFrame(id: string, rule = 'pair-frame'): PairFrame {
+    const f = this.tree.has(id) ? this.tree.frame(id) : undefined;
+    if (f?.pair === undefined) fail(rule, `frame ${JSON.stringify(id)} is not a pair frame`);
+    return this.edgeOf(id).pair!;
+  }
+
+  angleAt(id: string, channel: string, value: number): number {
+    const pair = this.pairFrame(id, 'layer-clock');
+    return pair.angle(this.pairTime(pair, channel, value));
+  }
+
+  private pairTime(pair: PairFrame, channel: string, value: number): number {
+    if (channel === this.timeChannel.channel) return value;
+    const track = this.track(pair.secondary, channel)!;
+    const u = bound(track.clock.fraction(value))!;
+    const k = track.clock.segment(u, 0);
+    return this.motionTrack(pair.secondary).clock.value(k, track.clock.weight(u, k));
+  }
+
+  private contextTime(pair: PairFrame, ctx: Context): number {
+    const at = ctx.clock;
+    return at === undefined ? scalarValue(this.timeChannel, ctx) : this.pairTime(pair, at.channel, at.value);
   }
 
   private known(bodyId: string): Known {
@@ -309,6 +349,7 @@ export class Frames {
       const f = this.tree.frame(child);
       const origin = Array.isArray(f.origin) ? point(f.origin, `the origin of frame ${child}`, true) : f.origin;
       e = { child, parent: f.parent!, origin, rotation: f.rotation, scale: f.scale };
+      if (f.pair !== undefined) e.pair = new PairFrame(this.kinematics, child, f.parent!, f.pair);
       this.edges.set(child, e);
     }
     return e;
@@ -343,14 +384,24 @@ export class Frames {
 
   turnInto(q: Vec3, from: string, to: string, ctx: Context): void {
     const { up, down } = this.route(from, to);
-    for (const f of up) if (f.rotation !== undefined) rotate(q, f.rotation.axis, scalarValue(f.rotation.angle, ctx), true);
-    for (const f of down) if (f.rotation !== undefined) rotate(q, f.rotation.axis, scalarValue(f.rotation.angle, ctx), false);
+    for (const f of up) this.turn(f, q, ctx, true);
+    for (const f of down) this.turn(f, q, ctx, false);
+  }
+
+  private turn(f: Edge, q: Vec3, ctx: Context, inverse: boolean): void {
+    if (f.pair !== undefined) {
+      f.pair.evaluate(this.contextTime(f.pair, ctx));
+      f.pair.turn(q, inverse);
+    } else if (f.rotation !== undefined) rotate(q, f.rotation.axis, scalarValue(f.rotation.angle, ctx), inverse);
   }
 
   turnRequirements(from: string, to: string): Requirements {
     const req: Requirements = { channels: new Set(), attrs: new Set() };
     const { up, down } = this.route(from, to);
-    for (const f of [...up, ...down]) scalarNeeds(f.rotation?.angle, req);
+    for (const f of [...up, ...down]) {
+      scalarNeeds(f.rotation?.angle, req);
+      if (f.pair !== undefined) req.channels.add(this.timeChannel.channel);
+    }
     return req;
   }
 
@@ -384,6 +435,11 @@ export class Frames {
   }
 
   private edge(f: Edge, q: Vec3, ctx: Context, inverse: boolean): void {
+    if (f.pair !== undefined) {
+      f.pair.evaluate(this.contextTime(f.pair, ctx));
+      f.pair.apply(q, inverse);
+      return;
+    }
     let o0 = 0;
     let o1 = 0;
     let o2 = 0;
@@ -438,7 +494,8 @@ export class Frames {
       this.active.add(child);
       try {
         const f = this.tree.frame(child);
-        if (Array.isArray(f.origin)) point(f.origin, `the origin of frame ${child}`, true).forEach((s) => scalarNeeds(s, req));
+        if (f.pair !== undefined) this.pairRequirements(child, f, req);
+        else if (Array.isArray(f.origin)) point(f.origin, `the origin of frame ${child}`, true).forEach((s) => scalarNeeds(s, req));
         else if (f.origin !== undefined) {
           if (this.hidable(f.origin.body)) fail('body-context', `frame ${child} has its origin at body ${f.origin.body}, which can be hidden`);
           this.bodyRequirements(f.origin.body, f.parent!, req);
@@ -450,6 +507,17 @@ export class Frames {
       }
     }
     return req;
+  }
+
+  private pairRequirements(id: string, f: Frame, req: Requirements): void {
+    for (const bodyId of [f.pair!.primary, f.pair!.secondary]) {
+      if (this.body(bodyId).trajectory === undefined) fail('pair-frame', `body ${bodyId} of pair frame ${id} does not have a trajectory`);
+      if (this.hidable(bodyId)) fail('pair-frame', `body ${bodyId} of pair frame ${id} can be hidden`);
+      const { up, down } = this.tree.path(this.bodyFrame(bodyId), f.parent!);
+      const through = [...up, ...down].find((c) => this.tree.frame(c).pair !== undefined);
+      if (through !== undefined) fail('pair-frame', `the path of body ${bodyId} of pair frame ${id} passes through pair frame ${through}`);
+      this.bodyRequirements(bodyId, f.parent!, req);
+    }
   }
 
   bodyRequirements(bodyId: string, frame: string, req: Requirements = { channels: new Set(), attrs: new Set() }): Requirements {

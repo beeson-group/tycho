@@ -17,3 +17,19 @@ export function lagrangeWindow(k: number, w: number, m: number, weights: Float64
   }
   return first;
 }
+
+export function lagrangeRates(k: number, w: number, m: number, weights: Float64Array, rates: Float64Array): number {
+  const first = lagrangeWindow(k, w, m, weights);
+  const x = k - first + w;
+  for (let j = 0; j < LAGRANGE_POINTS; j++) {
+    let p = 1;
+    let dp = 0;
+    for (let i = 0; i < LAGRANGE_POINTS; i++) {
+      if (i === j) continue;
+      dp = dp * (x - i) + p;
+      p *= x - i;
+    }
+    rates[j] = dp / DENOMINATORS[j]!;
+  }
+  return first;
+}

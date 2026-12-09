@@ -147,7 +147,7 @@ export interface LayerEnv {
 export function layerEnv(env: LayerEnv, layer: { clock?: TrajectoriesLayer['clock'] }): LayerEnv {
   if (layer.clock === undefined) return env;
   const base = env.base ?? env;
-  const clock = layerClock(base.clock, layer.clock);
+  const clock = layerClock(base.clock, layer.clock, base.frames, base.channel);
   return { ...base, clock, channel: clock.channels[0]!, base };
 }
 

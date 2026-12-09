@@ -1,0 +1,85 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "bodies.trajectory"
+ ],
+ "generator": "pytycho 0.5.0, spec/conformance/generate.py",
+ "frames": {
+  "ecl": {}
+ },
+ "bodies": {
+  "b": {
+   "trajectory": {
+    "set": "line",
+    "member": 0
+   }
+  }
+ },
+ "trajectory_sets": {
+  "line": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "line/offsets",
+   "positions": "line/positions",
+   "channels": {
+    "t": {
+     "array": "line/t",
+     "interp": "linear"
+    }
+   },
+   "periodic": false
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 10,
+  "range": [
+   0.4,
+   1.0
+  ]
+ },
+ "panels": {
+  "ecl": {
+   "frame": "ecl",
+   "camera": {
+    "kind": "3d"
+   },
+   "reference": {
+    "sets": {
+     "set": "line"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "b",
+     "trail": {
+      "fraction": 0.5
+     }
+    }
+   ]
+  }
+ },
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p": {
+    "panel": "ecl"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p"
+  }
+ }
+}

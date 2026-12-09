@@ -4845,7 +4845,7 @@ def pair_frame():
         ("ksecondary", stored),
     ):
         w.add_array(f"{name}/offsets", np.array([0, m]), dtype="uint32")
-        w.add_array(f"{name}/positions", positions, dtype="float64")
+        w.add_array(f"{name}/positions", np.round(positions, 12) + 0.0, dtype="float64")
     w.add_array("loop/offsets", np.array([0, tau_count]), dtype="uint32")
     w.add_array("loop/positions", loop, dtype="float64")
     w.add_array("poly/offsets", np.array([0, 5]), dtype="uint32")

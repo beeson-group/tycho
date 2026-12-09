@@ -494,7 +494,7 @@ export async function encodeLink(objects: readonly TychoObject[]): Promise<strin
 export interface LinkKeys {
   /** The launch date, `YYYY-MM-DD`, read as 00:00:00 TDB of that day. */
   epoch?: string;
-  /** The span in days, nonzero, negative for a propagation backward in time. */
+  /** The duration in days, nonzero, negative for a propagation backward in time. */
   duration?: number;
   /** Whether the object is sent to the ephemeris model at once. */
   send: boolean;

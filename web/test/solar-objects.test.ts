@@ -323,7 +323,7 @@ describe('an ephemeris trajectory on the Solar system page', () => {
     const shown: {
       view?: string;
       scene?: Scene;
-      entries?: { id: string; label: string; line: { color: string; dash?: number[] } }[];
+      entries?: { id: string; label: string; detail?: string; line: { color: string; dash?: number[] } }[];
       seeks: number[];
       refusals: (string | null)[];
     } = {
@@ -373,8 +373,10 @@ describe('an ephemeris trajectory on the Solar system page', () => {
     expect(shown.entries!.map((e) => e.id)).toEqual([identifier(model), identifier(object)]);
     expect(shown.entries![0]!.line).toEqual({ color: COLORS[0], dash: [5, 4] });
     expect(shown.entries![1]!.line).toEqual({ color: COLORS[0] });
-    expect(shown.entries![0]!.label).toMatch(/ · CR3BP$/);
-    expect(shown.entries![1]!.label).toMatch(/ · ephemeris, from 2025-12-09$/);
+    expect(shown.entries!.map((e) => [e.label, e.detail])).toEqual([
+      [identifier(model).slice(0, 8), 'CR3BP'],
+      [identifier(model).slice(0, 8), 'ephemeris'],
+    ]);
     expect(shown.seeks).toEqual([((launch / DAY - 9000) / 1000) * 100]);
     expect(shown.scene!.frames.earth).toBeDefined();
     expect(Object.values(shown.scene!.trajectory_sets).some((set) => set?.frame === 'earth' && set.channels?.t !== undefined)).toBe(true);

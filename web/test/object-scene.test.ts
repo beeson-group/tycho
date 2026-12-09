@@ -140,7 +140,7 @@ describe('objectScene', () => {
     expect(orbit.filter((l) => 'head' in l).map((l) => l.clock)).toEqual([{ channel: 'time', frame: 'pair' }]);
     expect(orbit.filter((l) => !('head' in l)).map((l) => l.dash)).toEqual([[5, 4]]);
     expect(drawn.entries[0]!.line).toEqual({ dash: [5, 4] });
-    expect(drawn.entries.map((e) => e.label)).toEqual(['p15hh57n · CR3BP']);
+    expect(drawn.entries.map((e) => [e.label, e.detail])).toEqual([['p15hh57n', 'CR3BP']]);
     const uniform = { t: { start: 0, step: 1 } };
     const set = (id: string) => ({ frame: 'ecl', trajectories: 1, offsets: `${id}/offsets`, positions: `${id}/positions`, channels: uniform });
     const scene = {
@@ -173,7 +173,8 @@ describe('objectScene', () => {
       expect(drawn.entries).toEqual([
         {
           id: 'e-show-0',
-          label: pair ? `${identifier(object).slice(0, 8)} · CR3BP` : `Equilibrium point ${identifier(object).slice(0, 8)}`,
+          label: pair ? identifier(object).slice(0, 8) : `Equilibrium point ${identifier(object).slice(0, 8)}`,
+          ...(pair ? { detail: 'CR3BP' } : {}),
           hidden: false,
           marker: { shape: 'disc', color: '#ff8a3d' },
         },
@@ -266,7 +267,7 @@ describe('objectScene of an ephemeris trajectory', () => {
       { kind: 'body', body: 'e-ephemeris-0', size: 7, visible },
     ]);
     expect(drawn.bodies['e-ephemeris-0']).toEqual({ trajectory: { set: 'e-ephemeris-0', member: 0 }, before: 'hidden', after: 'hidden', color: '#ff8a3d' });
-    expect(drawn.entries).toEqual([{ id: 'e-show-0', label: 'p15hh57n · ephemeris, from 2025-12-09', hidden: false, line: { color: '#ff8a3d' } }]);
+    expect(drawn.entries).toEqual([{ id: 'e-show-0', label: 'p15hh57n', detail: 'ephemeris', hidden: false, line: { color: '#ff8a3d' } }]);
     expect(drawn.inputs).toEqual({ 'e-show-0': { kind: 'toggle', default: true, scope: 'shared' } });
   });
 

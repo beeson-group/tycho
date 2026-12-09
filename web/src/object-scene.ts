@@ -22,10 +22,11 @@ export interface SceneObject {
  * The id of the frame in which every part is placed, and the number of the object whose periodic orbit is drawn bold with a head. Every id of
  * the parts starts with `prefix`. With `pair`, the frame is a pair frame of the page, whose bodies are drawn by the page: the orbits are read
  * at the reference of the panel and dashed, the head follows the clock of the pair, no body is drawn, and each label is the first eight characters
- * of the identifier of its object, followed by ` · CR3BP`.
+ * of the identifier of its object, with the detail `CR3BP`.
  *
  * An ephemeris trajectory is drawn only with `clock`, the channel of the epoch clock of the page and the seconds of TDB in one of its units, counted
- * from J2000. Its frame is then the frame of the page in km about its center, with the axes of ECLIPJ2000.
+ * from J2000. Its frame is then the frame of the page in km about its center, with the axes of ECLIPJ2000. Its label is the first eight characters of the
+ * identifier of the object from which it was propagated, with the detail `ephemeris`.
  */
 export interface ObjectSceneOptions {
   frame: string;
@@ -52,7 +53,6 @@ export interface ObjectScene {
 
 const MODEL = 'cr3bp/1';
 const EPHEMERIS = 'ephemeris/1';
-const J2000 = Date.UTC(2000, 0, 1, 12);
 const DRAWN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family'];
 const NOUNS: Record<string, [string, string]> = {
   system: ['system', 'systems'],
@@ -219,10 +219,9 @@ function ephemerisScene(objects: readonly SceneObject[], options: ObjectSceneOpt
     };
     const look = shown.color === undefined ? {} : { color: shown.color };
     const from = String(shown.object.source?.from ?? identifier(shown.object)).slice(0, 8);
-    const date = new Date(J2000 + (shown.object.recipe.epoch as number) * 1000).toISOString().slice(0, 10);
     const input = `show-${n}`;
     inputs[input] = { kind: 'toggle', default: !shown.hidden, scope: 'shared' };
-    entries.push({ id: input, label: `${from} · ephemeris, from ${date}`, hidden: !!shown.hidden, line: look });
+    entries.push({ id: input, label: from, detail: 'ephemeris', hidden: !!shown.hidden, line: look });
     const visible = { input };
     layers.push({ kind: 'trajectories', sets: { set: id }, members: { index: 0 }, ...look, width: 1.25, read_from: 'reference', fit: false, visible });
     bodies[id] = { trajectory: { set: id, member: 0 }, before: 'hidden', after: 'hidden', ...look };
@@ -266,14 +265,13 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   const entries: LegendEntry[] = [];
   const label = (s: SceneObject) => {
     const id = identifier(s.object).slice(0, 8);
-    if (pair) return `${id} · CR3BP`;
     const kind = kindName(s.object);
-    return `${kind[0]!.toUpperCase()}${kind.slice(1)} ${id}`;
+    return pair ? id : `${kind[0]!.toUpperCase()}${kind.slice(1)} ${id}`;
   };
   const shownBy = (shown: SceneObject, sample: Partial<LegendEntry>) => {
     const id = `show-${objects.indexOf(shown)}`;
     inputs[id] = { kind: 'toggle', default: !shown.hidden, scope: 'shared' };
-    entries.push({ id, label: label(shown), hidden: !!shown.hidden, ...sample });
+    entries.push({ id, label: label(shown), ...(pair ? { detail: 'CR3BP' } : {}), hidden: !!shown.hidden, ...sample });
     return { input: id };
   };
   const set = (id: string, count: number, extra: Partial<TrajectorySet> = {}): TrajectorySet => ({

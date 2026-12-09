@@ -934,7 +934,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   }
 
   for (const { name, width, height, phone } of VIEWS) {
-    it(`labels an Object of the legend of the solar system page on ${name} by its identifier and its model, cut on one line to the width of the bodies, and keeps the legend as wide as without it`, async () => {
+    it(`labels an Object of the legend of the solar system page on ${name} by its identifier above its model, both whole, and widens the legend only by as much as the Object is wider than the bodies`, async () => {
       await emulate(width, height, phone);
       await open('public/solar-system/');
       await solarSystemReady();
@@ -946,7 +946,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         const root = ${legend}.shadowRoot;
         const own = (entry) => entry.querySelector('.lb').getBoundingClientRect().right - entry.getBoundingClientRect().left + (entry.querySelector('.rm')?.getBoundingClientRect().width ?? 0);
         return { legend: ${legend}.getBoundingClientRect().width, scene: Math.max(...[...root.querySelectorAll('.rows .row')].map(own)),
-          objects: [...root.querySelectorAll('.item')].map(own), labels: [...root.querySelectorAll('.item .lb')].map((l) => l.textContent),
+          objects: [...root.querySelectorAll('.item')].map(own), labels: [...root.querySelectorAll('.item .row')].map((r) => [...r.querySelectorAll('.lb')].map((l) => l.textContent)),
           cut: [...root.querySelectorAll('.item .lb')].map((l) => [l.scrollWidth > l.clientWidth, l.getClientRects().length]) };`;
       const without = await run<{ legend: number; scene: number }>(widths);
       const object = {
@@ -962,11 +962,16 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         }
         solar.pause();
         ${settle}`);
-      const shown = await run<{ legend: number; scene: number; objects: number[]; labels: string[]; cut: [boolean, number][] }>(widths);
-      expect(shown.labels).toHaveLength(1);
-      expect(shown.labels[0]).toMatch(/^[0-9a-z]{8} · CR3BP$/);
-      expect(Math.abs(shown.legend - without.legend), 'the legend is as wide with the Object as without it').toBeLessThanOrEqual(0.5);
-      expect(shown.cut, 'the label of the Object is cut on one line').toEqual([[true, 1]]);
+      const shown = await run<{ legend: number; scene: number; objects: number[]; labels: string[][]; cut: [boolean, number][] }>(widths);
+      expect(shown.labels).toEqual([[expect.stringMatching(/^[0-9a-z]{8}$/), 'CR3BP']]);
+      expect(shown.legend - without.legend, 'the Object widens the legend only by as much as it is wider than the bodies').toBeCloseTo(
+        Math.max(0, shown.objects[0]! - without.scene),
+        0,
+      );
+      expect(shown.cut, 'no line of the Object is cut').toEqual([
+        [false, 1],
+        [false, 1],
+      ]);
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 90_000);
   }
@@ -1014,13 +1019,17 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       const lines = `
         ${items(2)}
         const root = ${legend}.shadowRoot;
-        return { hash: location.hash, labels: [...root.querySelectorAll('.item .lb')].map((l) => l.textContent), lines: [...root.querySelectorAll('.item .lb')].map((l) => l.getClientRects().length),
+        return { hash: location.hash, labels: [...root.querySelectorAll('.item .row')].map((r) => [...r.querySelectorAll('.lb')].map((l) => l.textContent)), lines: [...root.querySelectorAll('.item .lb')].map((l) => l.getClientRects().length),
           ids: [...root.querySelectorAll('.item .row')].map((r) => r.dataset.id.split('\\n').pop()), date: solar.shadowRoot.querySelector('.readout')?.textContent };`;
-      type Lines = { hash: string; labels: string[]; lines: number[]; ids: string[] };
+      type Lines = { hash: string; labels: string[][]; lines: number[]; ids: string[] };
       const shown = await run<Lines>(lines);
       expect(shown.hash).toBe('');
-      expect(shown.labels).toEqual([expect.stringMatching(/^[0-9a-z]{8} · CR3BP$/), expect.stringMatching(/^[0-9a-z]{8} · ephemeris, from 2000-04-11$/)]);
-      expect(shown.lines).toEqual([1, 1]);
+      expect(shown.labels).toEqual([
+        [expect.stringMatching(/^[0-9a-z]{8}$/), 'CR3BP'],
+        [expect.stringMatching(/^[0-9a-z]{8}$/), 'ephemeris'],
+      ]);
+      expect(shown.labels[1]![0], 'both lines are labeled by the identifier of the model').toBe(shown.labels[0]![0]);
+      expect(shown.lines).toEqual([1, 1, 1, 1]);
       expect(shown.ids[1]).toBe(identifier);
       expect(await run<string[]>(places()), 'the Objects move no part outside the legend, and keep the legend at its corner').toEqual(without);
       const everything = places('.rows button, .grp, .item');

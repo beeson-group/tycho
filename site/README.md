@@ -523,7 +523,7 @@ Otherwise the page gives the reason below the Object menu, and the record is del
 
 The object is added to the legend as any other Object, and the trajectory right after it, in the same color.
 The model orbit is dashed and the ephemeris trajectory is solid.
-Their labels are the first eight characters of the identifier followed by "· CR3BP" and by "· ephemeris, from YYYY-MM-DD", with the date of the epoch.
+Each label is the first eight characters of the identifier, with "CR3BP" or "ephemeris" dimmed on a second line.
 The page shows the view of the primary of the pair, and sets the clock to the epoch.
 The trajectory is drawn by `objectScene` of the runtime, in a frame in km whose origin is the primary.
 Its path is drawn whole, and its dot is drawn on the clock of the page, as the dot of a spacecraft.

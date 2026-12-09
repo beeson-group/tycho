@@ -156,6 +156,7 @@ export function entryOf(id, object, color, hidden, tycho, samples) {
   return {
     id,
     label: drawn?.label ?? id,
+    detail: drawn?.detail,
     line: ephemeris ? { color } : { color, dash: [5, 4] },
     hidden,
     removable: true,

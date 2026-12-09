@@ -10,6 +10,8 @@ const chromePath = findChrome();
 
 const REDRAW_BUDGET_MS = 8;
 
+const STACKED = 760;
+
 const PAGE = `<!doctype html>
 <html lang="en">
 <head>
@@ -28,7 +30,7 @@ p { margin: 0; padding: 4px 14px; }
 #side { width: var(--side); }
 #chart { height: 400px; }
 #chart header { padding: 8px 14px 4px; }
-@media (max-width: 760px) {
+@media (max-width: ${STACKED}px) {
   #page { flex-direction: column; }
   tycho-divider { display: none; }
   #viewer { flex: none; height: 300px; }
@@ -258,11 +260,11 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         ]);
       });
 
-      if (phone)
+      if (width <= STACKED)
         it('has no line to drag between its columns while they are stacked', async () => {
           expect(await run(`return divider.getClientRects().length;`)).toBe(0);
         });
-      else
+      else if (!phone)
         it('sets the width of the column beside the line by a drag of the mouse or a finger and by the arrow keys, and moves no part up or down', async () => {
           interface Seen {
             line: number;

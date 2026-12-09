@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { lookup, members } from '../src/catalog';
 import { TychoError } from '../src/errors';
 import { kindNoun, objectRefusal, objectScene } from '../src/object-scene';
-import { identifier, type TychoObject } from '../src/objects';
+import { arrayReference, identifier, validateObject, type TychoObject } from '../src/objects';
 import { SCENE_MAJOR, SCENE_MINOR, type Scene } from '../src/scene';
 import { validate } from '../src/validate';
 
@@ -40,6 +40,31 @@ function sceneOf(drawn: ReturnType<typeof objectScene>): Scene {
     panels: { rotating: { frame: 'rotating', camera: { kind: '3d' }, reference: drawn.reference, layers: drawn.layers } },
     initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'rotating' } }, layout: { kind: 'panel', id: 'p1' } },
   } as Scene;
+}
+
+const DAY = 86400;
+const KERNELS = '17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2';
+
+function ephemeris(times: number[]): { object: TychoObject; arrays: Record<string, ArrayBuffer> } {
+  const time = Float64Array.from(times);
+  const state = Float64Array.from(times.flatMap((_, k) => [326000 * Math.cos(k / 4), 326000 * Math.sin(k / 4), 1000 * k, 0, 0.9, 0]));
+  const samples = { time: arrayReference(time), state: arrayReference({ data: state, shape: [times.length, 6] }) };
+  const object: TychoObject = {
+    kind: 'trajectory',
+    recipe: {
+      model: 'ephemeris/1',
+      kernels: KERNELS,
+      frame: 'ECLIPJ2000',
+      center: 399,
+      bodies: [10, 301, 399],
+      epoch: times[0]!,
+      state: Array.from(state.subarray(0, 6)),
+      duration: times.at(-1)! - times[0]!,
+    },
+    samples,
+    source: { name: 'fake propagator', version: '0', from: 'p15hh57n9yv9yfjb9k1y17bx05b9ab22' },
+  };
+  return { object, arrays: { [samples.time.sha256]: time.buffer, [samples.state.sha256]: state.buffer } };
 }
 
 describe('objectScene', () => {
@@ -105,7 +130,7 @@ describe('objectScene', () => {
     expect(() => validate(sceneOf(merged))).not.toThrow();
   });
 
-  it('draws an orbit in a pair frame of the page, on the clock of the pair, without bodies, and labeled by its identifier alone', async () => {
+  it('draws an orbit in a pair frame of the page, on the clock of the pair, without bodies, and labeled by its identifier and its model', async () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const drawn = objectScene([{ object }], { frame: 'pair', pair: true });
     expect(drawn.bodies).toEqual({});
@@ -115,7 +140,7 @@ describe('objectScene', () => {
     expect(orbit.filter((l) => 'head' in l).map((l) => l.clock)).toEqual([{ channel: 'time', frame: 'pair' }]);
     expect(orbit.filter((l) => !('head' in l)).map((l) => l.dash)).toEqual([[5, 4]]);
     expect(drawn.entries[0]!.line).toEqual({ dash: [5, 4] });
-    expect(drawn.entries.map((e) => e.label)).toEqual(['p15hh57n']);
+    expect(drawn.entries.map((e) => e.label)).toEqual(['p15hh57n · CR3BP']);
     const uniform = { t: { start: 0, step: 1 } };
     const set = (id: string) => ({ frame: 'ecl', trajectories: 1, offsets: `${id}/offsets`, positions: `${id}/positions`, channels: uniform });
     const scene = {
@@ -148,7 +173,7 @@ describe('objectScene', () => {
       expect(drawn.entries).toEqual([
         {
           id: 'e-show-0',
-          label: `${pair ? '' : 'Equilibrium point '}${identifier(object).slice(0, 8)}`,
+          label: pair ? `${identifier(object).slice(0, 8)} · CR3BP` : `Equilibrium point ${identifier(object).slice(0, 8)}`,
           hidden: false,
           marker: { shape: 'disc', color: '#ff8a3d' },
         },
@@ -196,7 +221,7 @@ describe('objectScene', () => {
       return { id: m[1]!, name: acronym ? `the ${acronym[1]}` : `the ${equations.slice('The '.length)}` };
     });
     expect(kinds).toEqual(['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer']);
-    expect(models.map((m) => m.id)).toEqual(['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1']);
+    expect(models.map((m) => m.id)).toEqual(['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1', 'ephemeris/1']);
     for (const kind of kinds)
       for (const { id, name } of models) {
         const refusal = objectRefusal({ kind, recipe: { model: id } });
@@ -204,5 +229,70 @@ describe('objectScene', () => {
         expect(refusal, `${kind} of ${id}`).not.toMatch(/\b[a-z0-9]+\/\d+\b/);
         if (['system', 'equilibrium-point', 'periodic-orbit', 'family'].includes(kind)) expect(refusal, `${kind} of ${id}`).toContain(`computed in ${name},`);
       }
+  });
+});
+
+describe('objectScene of an ephemeris trajectory', () => {
+  const launch = 9473.5 * DAY;
+  const times = Array.from({ length: 41 }, (_, k) => launch + k * DAY);
+
+  it('draws its path whole and solid in the color of its object, read at the reference of the panel, with a dot timed by the clock of the page in days', () => {
+    const { object, arrays } = ephemeris(times);
+    validateObject(object);
+    const drawn = objectScene([{ object, arrays, color: '#ff8a3d' }], { frame: 'earth', prefix: 'e-', clock: { channel: 't', seconds: DAY } });
+    expect(drawn.trajectory_sets['e-ephemeris-0']).toEqual({
+      frame: 'earth',
+      trajectories: 1,
+      offsets: 'e-ephemeris-0/offsets',
+      positions: 'e-ephemeris-0/positions',
+      channels: { t: { array: 'e-ephemeris-0/time' } },
+    });
+    expect(Array.from(drawn.arrays['e-ephemeris-0/time'] as Float64Array)).toEqual(times.map((t) => t / DAY));
+    const positions = drawn.arrays['e-ephemeris-0/positions'] as { data: Float64Array; shape: number[] };
+    expect(positions.shape).toEqual([41, 3]);
+    expect(Array.from(positions.data.subarray(3, 6))).toEqual([326000 * Math.cos(0.25), 326000 * Math.sin(0.25), 1000]);
+    const visible = { input: 'e-show-0' };
+    expect(drawn.layers).toEqual([
+      {
+        kind: 'trajectories',
+        sets: { set: 'e-ephemeris-0' },
+        members: { index: 0 },
+        color: '#ff8a3d',
+        width: 1.25,
+        read_from: 'reference',
+        fit: false,
+        visible,
+      },
+      { kind: 'body', body: 'e-ephemeris-0', size: 7, visible },
+    ]);
+    expect(drawn.bodies['e-ephemeris-0']).toEqual({ trajectory: { set: 'e-ephemeris-0', member: 0 }, before: 'hidden', after: 'hidden', color: '#ff8a3d' });
+    expect(drawn.entries).toEqual([{ id: 'e-show-0', label: 'p15hh57n · ephemeris, from 2025-12-09', hidden: false, line: { color: '#ff8a3d' } }]);
+    expect(drawn.inputs).toEqual({ 'e-show-0': { kind: 'toggle', default: true, scope: 'shared' } });
+  });
+
+  it('is valid in a scene of an epoch clock in days, outside of which its dot is hidden', () => {
+    const { object, arrays } = ephemeris(times);
+    const drawn = objectScene([{ object, arrays }], { frame: 'earth', clock: { channel: 't', seconds: DAY } });
+    const scene = {
+      ...sceneOf(drawn),
+      frames: { earth: {} },
+      clock: { mode: 'epoch', channels: ['t'], frame_count: 1000, range: [9000, 10000] },
+      initial: { clock: { channel: 't' }, panels: { p1: { panel: 'rotating' } }, layout: { kind: 'panel', id: 'p1' } },
+    } as Scene;
+    scene.panels.rotating = { ...scene.panels.rotating!, frame: 'earth' };
+    expect(() => validate(scene)).not.toThrow();
+  });
+
+  it('is refused without the clock of the page, beside an object of the CR3BP, with arrays of other bytes, and with times that do not increase', async () => {
+    const { object, arrays } = ephemeris(times);
+    const clock = { channel: 't', seconds: DAY };
+    expect(() => objectScene([{ object, arrays }], { frame: 'earth' })).toThrow(/object-drawn/);
+    const { object: orbit } = await lookup(ORBIT, { catalog: CATALOG });
+    expect(() => objectScene([{ object: orbit }, { object, arrays }], { frame: 'earth', clock })).toThrow(/object-drawn/);
+    const wrong = Object.fromEntries(Object.entries(arrays).map(([sha, buffer]) => [sha, new Float64Array(buffer).map((x) => x + 1).buffer]));
+    expect(() => objectScene([{ object, arrays: wrong }], { frame: 'earth', clock })).toThrow(/object-array/);
+    expect(() => objectScene([{ object, arrays: {} }], { frame: 'earth', clock })).toThrow(/object-array/);
+    const back = ephemeris([launch, launch + DAY, launch + DAY]);
+    expect(() => objectScene([back], { frame: 'earth', clock })).toThrow(/object-drawn/);
   });
 });

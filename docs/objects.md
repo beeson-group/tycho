@@ -71,7 +71,7 @@ The models below are frozen, with their parameters.
 | `er3bp/1` | The elliptic restricted three-body problem (ER3BP) | `mass_ratio`, `eccentricity` | Yes |
 | `bcr4bp/1` | The bicircular restricted four-body problem (BCR4BP) | `mass_ratio`, `sun_parameter`, `sun_mass`, `sun_distance`, `initial_sun_angle` | Yes |
 | `hr4bp/1` | The Hill restricted four-body problem (HR4BP) | `mass_ratio`, `hill_parameter` | Yes |
-| `ephemeris/1` | The motion about a body under the gravity of the bodies of the SPICE kernels of the Solar system page | `kernels`, `frame`, `center`, `bodies` | Yes |
+| `ephemeris/1` | The ephemeris model on the SPICE kernels of the Solar system page | `kernels`, `frame`, `center`, `bodies` | Yes |
 
 The model `cr3bp/1` is the circular restricted three-body problem in the rotating frame, with its origin at the barycenter.
 The primary and the secondary are placed on the x axis at `-mass_ratio` and `1 - mass_ratio`, respectively.

@@ -36,6 +36,21 @@ export interface ObjectScene {
 
 const MODEL = 'cr3bp/1';
 const DRAWN_KINDS = ['system', 'periodic-orbit', 'family'];
+const NOUNS: Record<string, [string, string]> = {
+  system: ['system', 'systems'],
+  'periodic-orbit': ['periodic orbit', 'periodic orbits'],
+  family: ['periodic orbit family', 'periodic orbit families'],
+  trajectory: ['trajectory arc', 'trajectory arcs'],
+  transfer: ['transfer', 'transfers'],
+};
+const DRAWN_LIST = DRAWN_KINDS.map((kind, i) => `${i === DRAWN_KINDS.length - 1 ? 'and ' : ''}${NOUNS[kind]![1]}`).join(', ');
+const MODEL_NAMES: Record<string, string> = {
+  'cr3bp/2': 'the CR3BP with the secondary parameter σ',
+  's2bp/1': 'the S2BP',
+  'er3bp/1': 'the ER3BP',
+  'bcr4bp/1': 'the BCR4BP',
+  'hr4bp/1': 'the HR4BP',
+};
 const KINDS: Record<string, string> = {
   'periodic-orbit': 'periodic orbit',
   family: 'family',
@@ -68,12 +83,14 @@ const NEARBY = 0.5;
 const kindName = (object: TychoObject) => KINDS[object.kind] ?? object.kind;
 
 /**
- * Returns null for an object that {@link objectScene} draws, and otherwise a sentence that names the kind and the model of the object.
- * Systems, periodic orbits, and families of the model `cr3bp/1` are drawn.
+ * Returns null for an object that {@link objectScene} draws, and otherwise the reason why it is not drawn, as a sentence for the reader of a page.
+ * Systems, periodic orbits, and periodic orbit families of the CR3BP are drawn.
  */
 export function objectRefusal(object: TychoObject): string | null {
-  if (object.recipe?.model === MODEL && DRAWN_KINDS.includes(object.kind)) return null;
-  return `The ${kindName(object)} ${identifier(object)} of the model ${String(object.recipe?.model)} is not drawn yet.`;
+  const [one, many] = NOUNS[object.kind] ?? [object.kind, object.kind];
+  if (!DRAWN_KINDS.includes(object.kind)) return `This page supports ${DRAWN_LIST}, but not ${many}.`;
+  if (object.recipe?.model === MODEL) return null;
+  return `This ${one} was computed in ${MODEL_NAMES[String(object.recipe?.model)] ?? 'another model'}, but this page only supports the CR3BP.`;
 }
 
 function pack(name: string, orbits: Propagation[]): Record<string, ArrayInput> {

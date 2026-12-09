@@ -8,7 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
-- `objectScene` of the runtime returns the bodies, the trajectory sets, the layers, and the legend entries that draw objects in a frame of a scene (#346). `objectRefusal` returns the reason why an object is not drawn, in which its model is named. Systems, periodic orbits, and families of `cr3bp/1` are drawn, and the Single object page draws its objects with `objectScene`.
+- `objectScene` of the runtime returns the bodies, the trajectory sets, the layers, and the legend entries that draw objects in a frame of a scene (#346). `objectRefusal` returns the reason why an object is not drawn, as a sentence for the reader of a page, e.g. "This periodic orbit was computed in the S2BP, but this page only supports the CR3BP." Systems, periodic orbits, and families of `cr3bp/1` are drawn, and the Single object page draws its objects with `objectScene`.
 - `saves` of `<tycho-object-menu>` lists more than one entry under Save, e.g. the member and its family on the catalog tool, each sending its `id` with `tycho-object-save` (#343).
 - The tool strip `<tycho-tool-strip>` of the runtime is one column of tool buttons in the top left panel of the viewer, with the built-in tools Sketch, Select, Undo, Redo, Clear, Reset views, the zoom tool, and Table (#343). The attribute `tools` of the viewer chooses the built-in tools, a page adds tools of its own with `addTool`, and every use sends the event `tycho-tool`. A switched-on tool is drawn in the color of interaction.
 - The zoom tool of the strip zooms a panel, a parameter panel included, to a box dragged over it with a mouse or a finger, and then gives the panel back to the tool used before (#343). Escape cancels it, and Reset views undoes it.
@@ -135,7 +135,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
-- The footer of the Single object page is kept in place when an object is refused, since the status is given a height of 3 lines and is scrolled when it is longer (#370). The refusal is shorter, and the kind, the identifier, and the model of the object are still named in it.
+- The footer of the Single object page is kept in place when an object is refused, since the status is given the height of the longest refusal, 4 lines, and is scrolled when it is longer (#370). The refusal is written in words, without the identifier and the id of the model.
 - A drag of the scrubber of the viewer shows the time of its frame (#363). After a pause between two frames, a drag back to the frame of the pause showed the time of the pause, and Home or a digit that seeks to this frame did not draw it again.
 - The clock bar of the catalog tool is drawn in a row of its own below the viewer while its scrubber does not have room in the footer, e.g. in the pick mode at a narrow stage (#364). The scrubber collapsed after a drag of the divider, and the clock bar was drawn over the status.
 - On a phone held sideways, the clock bar of the catalog tool is drawn in a row of its own, where it was drawn over the legend, and the status and Use as of the pick mode are wrapped inside the footer of the viewer, where Use as was cut off at the edge of the page.

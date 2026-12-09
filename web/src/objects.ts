@@ -518,7 +518,7 @@ export async function encodeLink(objects: readonly TychoObject[]): Promise<strin
 
 /** The keys of a link after its objects, e.g. `&epoch=2026-12-09&duration=53.57&send`. */
 export interface LinkKeys {
-  /** The launch date, `YYYY-MM-DD`, read as 00:00:00 TDB of that day. */
+  /** The start date, `YYYY-MM-DD`, read as 00:00:00 TDB of that day. */
   epoch?: string;
   /** The duration in days, nonzero, negative for a propagation backward in time. */
   duration?: number;

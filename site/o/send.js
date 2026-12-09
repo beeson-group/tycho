@@ -10,9 +10,9 @@ const STAGES = { kernels: "SPICE kernels", propagation: "Propagation" };
 const LABEL = "Send to ephemeris";
 const TEXT = {
   duration:
-    "The duration is the time in days over which the object is propagated in the ephemeris model from the launch date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, or the time of flight of a trajectory.",
+    "The duration is the time in days over which the object is propagated in the ephemeris model from the start date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, or the time of flight of a trajectory.",
   about:
-    "The object is propagated from the launch date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system page. The Solar system page is then opened with the ephemeris trajectory.",
+    "The object is propagated from the start date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system page. The Solar system page is then opened with the ephemeris trajectory.",
   locked:
     "The object is opened on the Single object page of the licensed site, for holders of a DyLAN license, and propagated there.",
   none: "An object has not been opened.",
@@ -48,7 +48,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   const $ = (id) => document.getElementById(id);
   const ui = {
     row: $("send"),
-    launch: $("launch"),
+    start: $("start"),
     duration: $("duration"),
     button: $("send-button"),
     label: $("send-label"),
@@ -96,13 +96,13 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   function bounds() {
     const [first, last] = state.ready?.span ?? [-Infinity, Infinity];
     const duration = Number(ui.duration.value);
-    const epoch = secondsOf(ui.launch.value);
+    const epoch = secondsOf(ui.start.value);
     const before = Number.isFinite(duration) ? Math.max(0, -duration * DAY) : 0;
     const after = Number.isFinite(duration) ? Math.max(0, duration * DAY) : 0;
-    ui.launch.min = Number.isFinite(first)
+    ui.start.min = Number.isFinite(first)
       ? dateOf(Math.ceil((first + before) / DAY + 0.5) * DAY - DAY / 2)
       : "";
-    ui.launch.max = Number.isFinite(last)
+    ui.start.max = Number.isFinite(last)
       ? dateOf(Math.floor((last - after) / DAY + 0.5) * DAY - DAY / 2)
       : "";
     ui.duration.min =
@@ -143,7 +143,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     const waiting =
       main.dataset.propagator && state.worker !== null && state.ready === null;
     ui.button.disabled = reason !== null || busy || waiting;
-    ui.launch.disabled = ui.duration.disabled = reason !== null || busy;
+    ui.start.disabled = ui.duration.disabled = reason !== null || busy;
     ui.info.setAttribute(
       "text",
       reason ?? (main.dataset.propagator ? TEXT.about : TEXT.locked),
@@ -161,10 +161,10 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
           ? object.recipe.duration
           : PERIODS * object.recipe.period) * unit,
       );
-    ui.launch.value = keys.epoch ?? new Date().toISOString().slice(0, 10);
+    ui.start.value = keys.epoch ?? new Date().toISOString().slice(0, 10);
     ui.duration.value = String(duration);
     bounds();
-    clamp(ui.launch, secondsOf, dateOf);
+    clamp(ui.start, secondsOf, dateOf);
     bounds();
     clamp(ui.duration, Number, String);
     bounds();
@@ -204,7 +204,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
           : null;
     }
     if (state.pair !== null) defaults(keys);
-    else ui.launch.value = ui.duration.value = "";
+    else ui.start.value = ui.duration.value = "";
     render();
     go();
   }
@@ -239,7 +239,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       const fragment = link.slice(link.indexOf("#"));
       const duration = Number(ui.duration.value);
       location.assign(
-        `${main.dataset.licensed}${fragment}&epoch=${ui.launch.value}&duration=${duration}&send`,
+        `${main.dataset.licensed}${fragment}&epoch=${ui.start.value}&duration=${duration}&send`,
       );
       return;
     }
@@ -257,7 +257,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       object: text,
       arrays: {},
       pair: { primary: state.pair.naif[0], secondary: state.pair.naif[1] },
-      epoch: secondsOf(ui.launch.value),
+      epoch: secondsOf(ui.start.value),
       duration: Number(ui.duration.value) * DAY,
     });
     prefetch();
@@ -300,7 +300,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       if (state.blocked !== null) say(state.blocked);
       if (state.pair !== null) {
         bounds();
-        clamp(ui.launch, secondsOf, dateOf);
+        clamp(ui.start, secondsOf, dateOf);
         bounds();
         clamp(ui.duration, Number, String);
         bounds();
@@ -342,13 +342,13 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     }
   }
   ui.button.addEventListener("click", press);
-  ui.launch.addEventListener("change", () => {
-    if (!clamp(ui.launch, secondsOf, dateOf)) defaults({});
+  ui.start.addEventListener("change", () => {
+    if (!clamp(ui.start, secondsOf, dateOf)) defaults({});
     bounds();
   });
   ui.duration.addEventListener("change", () => {
     if (!clamp(ui.duration, Number, String) || Number(ui.duration.value) === 0)
-      defaults({ epoch: ui.launch.value });
+      defaults({ epoch: ui.start.value });
     bounds();
   });
   render();

@@ -604,7 +604,7 @@ In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phon
 
 ### Send to ephemeris
 
-Below the stage of `o/`, a row holds the Launch date, the Duration [days], and the button Send to ephemeris.
+Below the stage of `o/`, a row holds the Start date, the Duration [days], and the button Send to ephemeris.
 On a desktop the row runs across the width of the stage, and on a phone it sits between the stage and the facts.
 `site/build.py` writes `data-kernels`, the SHA-256 of `examples/solar-system/kernels.json`, and `data-licensed`, the address of `o/` on the licensed site, on the one `<main>` of `o/index.html`.
 A licensed build writes `data-propagator`, the URL of a worker relative to the page, into the same `<main>` after `site/build.py`.
@@ -612,7 +612,7 @@ The worker follows contract 3 of [#360](https://github.com/beeson-group/tycho/is
 
 With a worker, the page starts it at load and waits for its message `ready`.
 When the kernels of `ready` differ from `data-kernels`, the button is disabled, and the reason is given.
-The launch date and the span are kept inside the span of `ready`, so that both the epoch and its end lie in it.
+The start date and the duration are kept inside the span of `ready`, so that both the epoch and its end lie in it.
 The pair of the object is matched with `pairOf` of `site/pairs.js` and with `solar-system/pairs.json`, as on the Solar system page.
 The button fills as a bar with the progress of the worker, as "SPICE kernels 042 %" and then as "Propagation 042 %".
 While the worker runs, the scene of the Solar system page and the files of the views of the pair are fetched into the HTTP cache.
@@ -622,7 +622,7 @@ The Solar system page is then opened at `#tyk=<identifier>`, where the trajector
 
 Without a worker, as on the public site, the button carries a lock.
 It opens the same object on `o/` of the licensed site with the keys `epoch=`, `duration=`, and `send` of [a link](../docs/objects.md#links), hence the licensed page starts at once.
-The launch date is the `epoch=` of the link, or else today.
+The start date is the `epoch=` of the link, or else today.
 The duration is the `duration=` of the link, or else four periods of a periodic orbit or the time of flight of a trajectory, in days of the matched pair.
 The button is disabled for an object that the page refuses, for an object that is not a periodic orbit or a trajectory of the CR3BP, and for an object whose pair is not on the Solar system page.
 Its info icon gives the reason.

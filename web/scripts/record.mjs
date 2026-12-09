@@ -49,8 +49,10 @@ const SETTLE = `(() => {
 
 const SHOW = (panel) => `(() => {
   const v = ${viewer};
-  const control = v.scene.controls.find((c) => c.kind === 'views');
-  v.showView(control, ${JSON.stringify(panel)});
+  const label = v.scene.panels[${JSON.stringify(panel)}].label ?? ${JSON.stringify(panel)};
+  const button = [...v.shadowRoot.querySelectorAll('.views button')].find((b) => b.getAttribute('aria-label') === label);
+  if (button.querySelector('.hold') === null) button.click();
+  else button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   return true;
 })()`;
 

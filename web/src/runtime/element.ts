@@ -51,7 +51,7 @@ import {
   type SizePreset,
 } from './export.js';
 import { GeometryCache } from './geometry.js';
-import { TychoLegendElement, type LegendEntry } from './legend.js';
+import { TychoLegendElement, type LegendEntry, type LegendRemoveDetail, type LegendToggleDetail } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
 import { addBuiltInTool, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
@@ -184,6 +184,9 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker, .root.picture tycho-tool-strip { display: none; }
 .root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .t, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
+.ttl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ttl:has(> h1:empty) { display: contents; }
+slot[name="title"]::slotted(*) { margin-block: -4px; }
 header:not(:has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -931,6 +934,7 @@ export class TychoViewerElement extends Base {
   private legends = new Map<string, { entries: LegendEntry[]; collapsed: boolean }>();
   private readonly panelLegends = new WeakMap<HTMLElement, TychoLegendElement>();
   private sceneLegends: { legend: TychoLegendElement; overlay: Extract<NonNullable<Scene['overlays']>[number], { kind: 'legend' }> }[] = [];
+  private readonly legendGroups = new Map<string, LegendEntry[]>();
   private toldViews = new Map<string, string>();
 
   private get heldProgress(): number | null {
@@ -1080,7 +1084,11 @@ export class TychoViewerElement extends Base {
     this.varsEl = el('div', 'vars');
     this.varsEl.setAttribute('role', 'group');
     this.varsEl.setAttribute('aria-label', 'Scene');
-    this.header.append(this.titleEl, this.varsEl);
+    const titled = el('div', 'ttl');
+    const menu = el('slot');
+    menu.name = 'title';
+    titled.append(this.titleEl, menu);
+    this.header.append(titled, this.varsEl);
     const strip = document.createElement('tycho-tool-strip');
     this.strip = strip instanceof TychoToolStripElement ? strip : null;
     if (this.strip !== null) this.strip.defaultAction = (detail) => this.useTool(detail);
@@ -1221,7 +1229,8 @@ export class TychoViewerElement extends Base {
    * text, in which the order of the keys counts, and passing the same text again is cheapest.
    *
    * Without `keepView`, each panel is fitted to what it draws. With `keepView: true`, the cameras, the views of the camera switch, and the
-   * axes of parameter panels stay, unless a panel shows another declared panel, camera, or parameter.
+   * axes of parameter panels stay, unless a panel shows another declared panel, camera, or parameter. With `keepArrays: true`, the arrays
+   * shown by the previous call of `loadArrays` or `updateArrays` are kept, and `arrays` adds to them or replaces those of the same name.
    *
    * The arrays are not copied, hence a typed array must not be written into until a later call has replaced it. A typed array over the
    * fixed-length `ArrayBuffer` of a WebAssembly memory is detached when the memory grows, and must then be given again. The image of a body
@@ -1229,11 +1238,15 @@ export class TychoViewerElement extends Base {
    *
    * The state and the boards of such a scene are not stored.
    */
-  async loadArrays(scene: Scene | string, arrays: Readonly<Record<string, ArrayInput>>, options: { keepView?: boolean } = {}): Promise<void> {
+  async loadArrays(
+    scene: Scene | string,
+    arrays: Readonly<Record<string, ArrayInput>>,
+    options: { keepView?: boolean; keepArrays?: boolean } = {},
+  ): Promise<void> {
     const ticket = this.loads;
     const { text, next, data, keepView } = checked(() => {
       const text = typeof scene === 'string' ? scene : JSON.stringify(scene);
-      const data = new MemoryArrays(arrays);
+      const data = new MemoryArrays(arrays, options.keepArrays === true ? (this.memory ?? undefined) : undefined);
       const next = this.scene !== null && text === this.sceneText ? this.scene : (JSON.parse(text) as Scene);
       for (const w of validate(next, data)) {
         if (this.warned.has(w) || this.warned.size >= WARNINGS) continue;
@@ -1890,6 +1903,35 @@ export class TychoViewerElement extends Base {
   }
 
   /**
+   * Shows the entries of the page under the heading `group`, e.g. "Objects", below the entries of the first legend of the scene, or removes them for null or
+   * an empty list. Each entry is a hide/show button, and a `removable` entry also has a remove button. When an entry is pressed, its `hidden` is flipped and
+   * the event `tycho-legend-toggle` is sent from the viewer with the detail `{ panel: '', id, hidden }`, and the page shows or hides what the entry stands
+   * for. When its remove button is pressed, the event `tycho-legend-remove` is sent from the viewer with the detail `{ panel: '', id }`, and the page
+   * calls this method again without the entry. The groups are kept when `loadArrays` shows another scene.
+   *
+   * @throws A RangeError for entries that are not a list of objects with a string `id` and `label`.
+   */
+  setLegendGroup(group: string, entries: readonly LegendEntry[] | null): void {
+    if (entries !== null && (!Array.isArray(entries) || !entries.every((e) => typeof e?.id === 'string' && typeof e.label === 'string')))
+      throw new RangeError('the entries of a legend are a list of objects with a string id and label');
+    if (entries === null || entries.length === 0) this.legendGroups.delete(group);
+    else
+      this.legendGroups.set(
+        group,
+        entries.map((e) => ({ ...e, group })),
+      );
+    if (this.scene !== null) this.fillSceneLegends((overlay) => overlay === this.sceneLegends[0]?.overlay);
+  }
+
+  private groupEntry(id: string): { group: string; entry: LegendEntry } | null {
+    const cut = id.indexOf('\n');
+    if (cut < 0) return null;
+    const group = id.slice(0, cut);
+    const entry = this.legendGroups.get(group)?.find((e) => e.id === id.slice(cut + 1));
+    return entry === undefined ? null : { group, entry };
+  }
+
+  /**
    * Presses or releases Select of a board in the mode `'sketch'`, as the button Select does, also on a board without a pencil. While Select
    * is pressed, a press acts as a press with Shift held. A stroke or a drag under way on the board is cancelled first. Nothing is done on a
    * board in another mode, and Select is released when the board leaves the mode `'sketch'`.
@@ -2260,7 +2302,18 @@ export class TychoViewerElement extends Base {
     return this.speed * (flight === null ? to : this.panelSpeed(flight.from) ** (1 - flight.s) * to ** flight.s);
   }
 
-  private showView(control: ViewsControl, panel: string): void {
+  /**
+   * Shows the view or the inner view `panel` of a views control of the scene, as a press of its button does, with the flight of the camera.
+   *
+   * @throws A RangeError for a panel that is not a view of a views control of the scene.
+   */
+  showView(panel: string): void {
+    const control = (this.scene?.controls ?? []).find((c): c is ViewsControl => c.kind === 'views' && everyView(c).some((v) => v.panel === panel));
+    if (control === undefined) throw new RangeError(`the panel ${JSON.stringify(panel)} is not a view of a views control`);
+    this.goToView(control, panel);
+  }
+
+  private goToView(control: ViewsControl, panel: string): void {
     const first = this.firstPanel();
     const renderer = this.renderer;
     if (first === null) return;
@@ -2323,7 +2376,7 @@ export class TychoViewerElement extends Base {
       return;
     }
     this.route = null;
-    queueMicrotask(() => this.showView(route.control, route.panel));
+    queueMicrotask(() => this.goToView(route.control, route.panel));
   }
 
   private startClock(): void {
@@ -3155,15 +3208,15 @@ export class TychoViewerElement extends Base {
     b.append(img);
     const toggle = v.toggle;
     if (toggle === undefined) {
-      b.addEventListener('click', () => this.showView(control, v.panel));
+      b.addEventListener('click', () => this.goToView(control, v.panel));
       return b;
     }
     b.style.setProperty('--ring', scene.bodies![v.body]!.color ?? 'var(--fg)');
-    this.holdToFlip(b, toggle, () => this.showView(control, v.panel));
+    this.holdToFlip(b, toggle, () => this.goToView(control, v.panel));
     b.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
       ev.preventDefault();
-      if (ev.key === 'Enter') this.showView(control, v.panel);
+      if (ev.key === 'Enter') this.goToView(control, v.panel);
       else if (!ev.repeat && this.flippable(toggle)) this.flipToggle(toggle);
     });
     b.addEventListener('keyup', (ev) => {
@@ -4023,8 +4076,24 @@ export class TychoViewerElement extends Base {
       if (align === 'center' || base === 'middle') st.transform = `translate(${align === 'center' ? -50 : 0}%, ${base === 'middle' ? -50 : 0}%)`;
       if (overlay.size !== undefined) st.fontSize = `${overlay.size}px`;
       legend.addEventListener('pointerdown', stop);
+      legend.addEventListener('tycho-legend-remove', (ev) => {
+        const found = this.groupEntry((ev as CustomEvent<LegendRemoveDetail>).detail.id);
+        if (found === null) return;
+        ev.stopPropagation();
+        const detail: LegendRemoveDetail = { panel: '', id: found.entry.id };
+        this.dispatchEvent(new CustomEvent('tycho-legend-remove', { detail, bubbles: true, composed: true }));
+      });
       legend.addEventListener('tycho-legend-toggle', (ev) => {
         const { id, hidden } = (ev as CustomEvent<{ id: string; hidden: boolean }>).detail;
+        const found = this.groupEntry(id);
+        if (found !== null) {
+          ev.stopPropagation();
+          const detail: LegendToggleDetail = { panel: '', id: found.entry.id, hidden };
+          if (this.dispatchEvent(new CustomEvent('tycho-legend-toggle', { detail, bubbles: true, composed: true, cancelable: true })))
+            found.entry.hidden = hidden;
+          else ev.preventDefault();
+          return;
+        }
         const toggle = overlay.entries[Number(id)]?.toggle;
         queueMicrotask(() => {
           if (toggle !== undefined && !ev.defaultPrevented) this.byControl(() => this.store!.update((s) => withInput(scene, s, toggle, !hidden)));
@@ -4080,6 +4149,8 @@ export class TychoViewerElement extends Base {
         else out.hidden = inputValue(scope, e.toggle) === false;
         return out;
       });
+      if (overlay === this.sceneLegends[0]!.overlay)
+        for (const [group, entries] of this.legendGroups) legend.entries = [...legend.entries, ...entries.map((e) => ({ ...e, id: `${group}\n${e.id}` }))];
     }
   }
 

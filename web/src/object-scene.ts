@@ -6,17 +6,24 @@ import { identifier, type TychoObject } from './objects.js';
 import type { LegendEntry } from './runtime/legend.js';
 import type { Body, Input, Layer, Reference, TrajectorySet } from './scene.js';
 
-/** An object to draw, with the members of a family when they are known, and whether its legend entry starts hidden. */
+/** An object to draw, with the members of a family when they are known, whether its legend entry starts hidden, and the color of its periodic orbit. */
 export interface SceneObject {
   object: TychoObject;
   members?: Members | null;
   hidden?: boolean;
+  color?: string;
 }
 
-/** The id of the frame in which every part is placed, and the number of the object whose periodic orbit is drawn bold with a head. */
+/**
+ * The id of the frame in which every part is placed, and the number of the object whose periodic orbit is drawn bold with a head. Every id of
+ * the parts starts with `prefix`. With `pair`, the frame is a pair frame of the page, whose bodies are drawn by the page: the orbits are read
+ * at the reference of the panel and dashed, the head follows the clock of the pair, no body is drawn, and each label ends with ` · CR3BP`.
+ */
 export interface ObjectSceneOptions {
   frame: string;
   selected?: number;
+  prefix?: string;
+  pair?: boolean;
 }
 
 /**
@@ -35,15 +42,15 @@ export interface ObjectScene {
 }
 
 const MODEL = 'cr3bp/1';
-const DRAWN_KINDS = ['system', 'periodic-orbit', 'family'];
+const DRAWN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family'];
 const NOUNS: Record<string, [string, string]> = {
   system: ['system', 'systems'],
+  'equilibrium-point': ['equilibrium point', 'equilibrium points'],
   'periodic-orbit': ['periodic orbit', 'periodic orbits'],
   family: ['periodic orbit family', 'periodic orbit families'],
   trajectory: ['trajectory arc', 'trajectory arcs'],
   transfer: ['transfer', 'transfers'],
 };
-const DRAWN_LIST = DRAWN_KINDS.map((kind, i) => `${i === DRAWN_KINDS.length - 1 ? 'and ' : ''}${NOUNS[kind]![1]}`).join(', ');
 const MODEL_NAMES: Record<string, string> = {
   'cr3bp/2': 'the CR3BP with the secondary parameter σ',
   's2bp/1': 'the S2BP',
@@ -52,6 +59,7 @@ const MODEL_NAMES: Record<string, string> = {
   'hr4bp/1': 'the HR4BP',
 };
 const KINDS: Record<string, string> = {
+  'equilibrium-point': 'equilibrium point',
   'periodic-orbit': 'periodic orbit',
   family: 'family',
   system: 'system',
@@ -82,15 +90,22 @@ const NEARBY = 0.5;
 
 const kindName = (object: TychoObject) => KINDS[object.kind] ?? object.kind;
 
+/** The name of the kind of an object in words, e.g. "periodic orbit" for `periodic-orbit`, or its plural with `plural`. */
+export function kindNoun(kind: string, plural = false): string {
+  return NOUNS[kind]?.[plural ? 1 : 0] ?? kind;
+}
+
+const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')}, and ${words.at(-1)}`);
+
 /**
- * Returns null for an object that {@link objectScene} draws, and otherwise the reason why it is not drawn, as a sentence for the reader of a page.
- * Systems, periodic orbits, and periodic orbit families of the CR3BP are drawn.
+ * Returns null for an object that a page draws, and otherwise the reason why it is not drawn, as a sentence for the reader of the page.
+ * `drawn` lists the kinds that the page draws, by default the kinds that {@link objectScene} draws: systems, equilibrium points, periodic orbits, and
+ * periodic orbit families. Objects of the CR3BP alone are drawn.
  */
-export function objectRefusal(object: TychoObject): string | null {
-  const [one, many] = NOUNS[object.kind] ?? [object.kind, object.kind];
-  if (!DRAWN_KINDS.includes(object.kind)) return `This page supports ${DRAWN_LIST}, but not ${many}.`;
+export function objectRefusal(object: TychoObject, drawn: string[] = DRAWN_KINDS): string | null {
+  if (!drawn.includes(object.kind)) return `This page supports ${listed(drawn.map((kind) => kindNoun(kind, true)))}, but not ${kindNoun(object.kind, true)}.`;
   if (object.recipe?.model === MODEL) return null;
-  return `This ${one} was computed in ${MODEL_NAMES[String(object.recipe?.model)] ?? 'another model'}, but this page only supports the CR3BP.`;
+  return `This ${kindNoun(object.kind)} was computed in ${MODEL_NAMES[String(object.recipe?.model)] ?? 'another model'}, but this page only supports the CR3BP.`;
 }
 
 function pack(name: string, orbits: Propagation[]): Record<string, ArrayInput> {
@@ -155,7 +170,8 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     const refusal = objectRefusal(object);
     if (refusal !== null) throw new TychoError('object-drawn', refusal);
   }
-  const { frame } = options;
+  const { frame, pair = false } = options;
+  const onPair: { read_from?: 'reference'; fit?: false } = pair ? { read_from: 'reference', fit: false } : {};
   const selected = objects[options.selected ?? 0]!;
   const mu = selected.object.recipe.mass_ratio as number;
   const system = objects.find((s) => s.object.system)?.object.system ?? {};
@@ -167,7 +183,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   const inputs: Record<string, Input> = {};
   const entries: LegendEntry[] = [];
   const label = (s: SceneObject) => {
-    const text = `${kindName(s.object)} ${identifier(s.object).slice(0, 8)}`;
+    const text = `${kindName(s.object)} ${identifier(s.object).slice(0, 8)}${pair ? ' · CR3BP' : ''}`;
     return text[0]!.toUpperCase() + text.slice(1);
   };
   const shownBy = (shown: SceneObject, sample: Partial<LegendEntry>) => {
@@ -212,6 +228,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       color: { parameter: 'jacobi', colormap: COLORMAP, range: [lo, hi > lo ? hi : lo + 1], truncate: TRUNCATE },
       opacity: 0.55,
       width: 1,
+      ...onPair,
       visible: shownBy(shown, { colormap: { name: COLORMAP, range: TRUNCATE } }),
     });
     for (const o of orbits) sampled(points, o);
@@ -226,13 +243,16 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     const head = drawn.indexOf(selected);
     drawnOrbits.forEach((o, k) => {
       const main = k === head;
-      const visible = shownBy(drawn[k]!, main ? { line: {} } : { line: { color: DIM, dash: DASH } });
+      const color = drawn[k]!.color ?? (main ? undefined : DIM);
+      const look = { ...(color === undefined ? {} : { color }), ...(main && !pair ? {} : { dash: DASH }) };
+      const visible = shownBy(drawn[k]!, { line: look });
       layers.push({
         kind: 'trajectories',
         sets: { set: 'orbit' },
         members: { index: k },
-        ...(main ? {} : { color: DIM, dash: DASH }),
+        ...look,
         width: main ? 2 : 1.25,
+        ...onPair,
         visible,
       });
       if (main)
@@ -240,10 +260,13 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
           kind: 'trajectories',
           sets: { set: 'orbit' },
           members: { index: k },
+          ...(color === undefined ? {} : { color }),
           reveal: 'trail',
           trail: { fraction: 0.06 },
           width: 2,
           head: { size: 7 },
+          ...onPair,
+          ...(pair ? { clock: { channel: 'time', frame } } : {}),
           visible,
         });
       sampled(points, o);
@@ -258,21 +281,32 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       'anchor/time': Float64Array.of(0, 1),
     });
   }
-  const bodies: Record<string, Body> = {
-    primary: { label: system.primary ?? 'primary', frame, position: [-mu, 0, 0], color: BODY_COLOR[system.primary ?? ''] ?? INK },
-    secondary: { label: system.secondary ?? 'secondary', frame, position: [1 - mu, 0, 0], color: BODY_COLOR[system.secondary ?? ''] ?? INK },
-  };
-  const near = nearbyPoints(points, libration);
-  for (const k of near) bodies[`L${k + 1}`] = { label: `L${k + 1}`, frame, position: libration[k] as [number, number, number], color: DIM };
-  const systemShown = objects.find((s) => s.object.kind === 'system');
-  const bodiesVisible =
-    systemShown === undefined ? {} : { visible: shownBy(systemShown, { marker: { shape: 'disc', color: BODY_COLOR[system.secondary ?? ''] ?? INK } }) };
-  layers.push(
-    { kind: 'body', body: 'primary', size: 8, ...bodiesVisible },
-    { kind: 'body', body: 'secondary', size: 6, ...bodiesVisible },
-    ...near.map((k): Layer => ({ kind: 'body', body: `L${k + 1}`, size: 4, ...bodiesVisible })),
-  );
-  return {
+  const bodies: Record<string, Body> = {};
+  const marked = new Set<number>();
+  objects.forEach((shown, n) => {
+    if (shown.object.kind !== 'equilibrium-point') return;
+    const k = (shown.object.recipe.point as number) - 1;
+    const color = shown.color ?? INK;
+    bodies[`point-${n}`] = { label: `L${k + 1}`, frame, position: libration[k] as [number, number, number], color };
+    layers.push({ kind: 'body', body: `point-${n}`, size: 7, visible: shownBy(shown, { marker: { shape: 'disc', color } }) });
+    points.push(libration[k]!);
+    marked.add(k);
+  });
+  const near = pair ? [] : nearbyPoints(points, libration).filter((k) => !marked.has(k));
+  if (!pair) {
+    bodies.primary = { label: system.primary ?? 'primary', frame, position: [-mu, 0, 0], color: BODY_COLOR[system.primary ?? ''] ?? INK };
+    bodies.secondary = { label: system.secondary ?? 'secondary', frame, position: [1 - mu, 0, 0], color: BODY_COLOR[system.secondary ?? ''] ?? INK };
+    for (const k of near) bodies[`L${k + 1}`] = { label: `L${k + 1}`, frame, position: libration[k] as [number, number, number], color: DIM };
+    const systemShown = objects.find((s) => s.object.kind === 'system');
+    const bodiesVisible =
+      systemShown === undefined ? {} : { visible: shownBy(systemShown, { marker: { shape: 'disc', color: BODY_COLOR[system.secondary ?? ''] ?? INK } }) };
+    layers.push(
+      { kind: 'body', body: 'primary', size: 8, ...bodiesVisible },
+      { kind: 'body', body: 'secondary', size: 6, ...bodiesVisible },
+      ...near.map((k): Layer => ({ kind: 'body', body: `L${k + 1}`, size: 4, ...bodiesVisible })),
+    );
+  }
+  return prefixed(options.prefix ?? '', {
     bodies,
     trajectory_sets,
     layers,
@@ -281,5 +315,33 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     entries,
     reference: { sets: { set: followed }, member: { index: 0 } },
     points: points.length > 0 ? [...points, ...near.map((k) => libration[k]!)] : [[-mu, 0, 0], [1 - mu, 0, 0], ...libration],
+  });
+}
+
+function prefixed(prefix: string, drawn: ObjectScene): ObjectScene {
+  if (prefix === '') return drawn;
+  const named = <T>(record: Record<string, T>, each: (value: T) => T = (v) => v) =>
+    Object.fromEntries(Object.entries(record).map(([id, value]) => [prefix + id, each(value)]));
+  const values = <T>(record: Record<string, T> | undefined) =>
+    record &&
+    Object.fromEntries(Object.entries(record).map(([k, v]) => [k, v && typeof v === 'object' && 'array' in v ? { ...v, array: prefix + v.array } : v]));
+  const set = (s: TrajectorySet): TrajectorySet =>
+    ({ ...s, offsets: prefix + s.offsets, positions: prefix + s.positions, channels: values(s.channels), parameters: values(s.parameters) }) as TrajectorySet;
+  const layer = (l: Layer): Layer => {
+    const out = { ...l } as Record<string, unknown>;
+    if ('sets' in l && l.sets !== undefined && 'set' in l.sets) out.sets = { ...l.sets, set: prefix + l.sets.set };
+    if ('body' in l && typeof l.body === 'string') out.body = prefix + l.body;
+    if (l.visible !== undefined && typeof l.visible === 'object' && 'input' in l.visible) out.visible = { input: prefix + l.visible.input };
+    return out as unknown as Layer;
+  };
+  return {
+    ...drawn,
+    bodies: named(drawn.bodies),
+    trajectory_sets: named(drawn.trajectory_sets, set),
+    layers: drawn.layers.map(layer),
+    inputs: named(drawn.inputs),
+    arrays: named(drawn.arrays),
+    entries: drawn.entries.map((e) => ({ ...e, id: prefix + e.id })),
+    reference: { ...drawn.reference, sets: { set: prefix + (drawn.reference.sets as { set: string }).set } },
   };
 }

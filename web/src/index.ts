@@ -22,9 +22,22 @@ export { SCENE_MAJOR, SCENE_MINOR } from './scene.js';
 export type * from './scene.js';
 export { validate } from './validate.js';
 export { evaluate } from './evaluate/index.js';
-export { arrayReference, canonicalBytes, decodeLink, encodeLink, identifier, LINK_TEXT_LIMIT, read, resolveArray, validateObject, write } from './objects.js';
+export {
+  arrayReference,
+  canonicalBytes,
+  decodeLink,
+  encodeLink,
+  fileRefusal,
+  identifier,
+  LINK_REFUSAL,
+  LINK_TEXT_LIMIT,
+  read,
+  resolveArray,
+  validateObject,
+  write,
+} from './objects.js';
 export type { ArrayReference, ObjectSystem, TychoObject } from './objects.js';
-export { objectRefusal, objectScene } from './object-scene.js';
+export { kindNoun, objectRefusal, objectScene } from './object-scene.js';
 export type { ObjectScene, ObjectSceneOptions, SceneObject } from './object-scene.js';
 export { contribute, show } from './links.js';
 export type { Contribution, ShowOptions } from './links.js';
@@ -35,7 +48,7 @@ export { TychoViewerElement, define } from './runtime/element.js';
 export { TychoObjectMenuElement } from './runtime/object-menu.js';
 export type { ObjectLoadDetail, ObjectMenuEntry, ObjectMenuTarget } from './runtime/object-menu.js';
 export { TychoLegendElement } from './runtime/legend.js';
-export type { LegendEntry, LegendMarkerShape, LegendToggleDetail } from './runtime/legend.js';
+export type { LegendEntry, LegendMarkerShape, LegendRemoveDetail, LegendToggleDetail } from './runtime/legend.js';
 export { pickFromCatalog, pickRequest, returnPick } from './runtime/pick.js';
 export type { PickOptions, PickRequest } from './runtime/pick.js';
 export { TychoReadoutsElement } from './runtime/readout-grid.js';

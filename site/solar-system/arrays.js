@@ -76,5 +76,34 @@ const showArraysByView = async (viewer) => {
   viewer.dataset.shown = '';
   for (const type of ['tycho-input', 'click']) viewer.addEventListener(type, showArraysOfViews);
   showArraysOfViews();
+  return { scene, json, showArraysOfViews };
 };
-for (const viewer of document.querySelectorAll('tycho-viewer[data-arrays]')) showArraysByView(viewer);
+const showObjects = (viewer, menu, loaded) => {
+  let glue;
+  const objects = () =>
+    (glue ??= loaded.then(async ({ scene, json, showArraysOfViews }) => {
+      const [module, pairs] = await Promise.all([import('./objects.js'), json('pairs.json', 'default')]);
+      return module.attach({ viewer, menu, scene, pairs, tycho, viewsShown: showArraysOfViews });
+    }));
+  menu.offers = ['load', 'catalog'];
+  menu.addEventListener('tycho-object-load', (event) => objects().then((glued) => glued.open(event.detail.objects)), { once: true });
+  for (const type of ['dragenter', 'dragover']) document.addEventListener(type, (event) => event.preventDefault());
+  document.addEventListener('drop', (event) => {
+    event.preventDefault();
+    const file = event.dataTransfer?.files[0];
+    if (file) objects().then((glued) => glued.openFile(file));
+  });
+  const linked = () => location.hash.startsWith('#tyo=') && objects().then((glued) => glued.openLink());
+  addEventListener('hashchange', linked);
+  linked();
+  try {
+    if (localStorage.getItem(menu.dataset.key) !== null) objects();
+  } catch {
+    return;
+  }
+};
+for (const viewer of document.querySelectorAll('tycho-viewer[data-arrays]')) {
+  const loaded = showArraysByView(viewer);
+  const menu = viewer.querySelector('tycho-object-menu');
+  if (menu !== null) showObjects(viewer, menu, loaded);
+}

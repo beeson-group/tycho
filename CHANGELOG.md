@@ -8,7 +8,16 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- Objects of the kind `equilibrium-point` are read and written by pytycho and the runtime, with the recipe `model`, `mass_ratio`, and `point`, the number of a libration point of `cr3bp/1` from 1 to 5, and `objectScene` draws one as a marker in the color of its object (#345). The [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs describes the kind.
+- `objectScene` of the runtime names every part with the option `prefix`, so that the objects of two calls are placed into one scene, draws objects in a pair frame of a page with the option `pair`, as a dashed orbit with a trail and a dot on the clock of the pair, and with labels that end with " · CR3BP", and draws a periodic orbit in the `color` of its object (#345).
 - `objectScene` of the runtime returns the bodies, the trajectory sets, the layers, and the legend entries that draw objects in a frame of a scene (#346). `objectRefusal` returns the reason why an object is not drawn, as a sentence for the reader of a page, e.g. "This periodic orbit was computed in the S2BP, but this page only supports the CR3BP." Systems, periodic orbits, and families of `cr3bp/1` are drawn, and the Single object page draws its objects with `objectScene`.
+- The Solar system page opens Objects of `cr3bp/1` in the pulsating frame of their pair, from the Object menu beside the title, a dropped `.tyo` file, or a `#tyo=` link. A pair is found by the NAIF codes of the Object, or by its mass ratio within 5%. Each Object is listed under "Objects" in the legend, where it is hidden, shown, or removed, and it is kept with its color in the storage of the browser. Families, trajectories, transfers, and Objects of a pair that the page does not show are refused in words in a note below the menu (#345).
+- `setLegendGroup` of the viewer shows entries of the page under a heading, e.g. "Objects", below the entries of the scene legend. Each entry is a hide/show button with a remove button, which sends the event `tycho-legend-remove` (#345). An entry of `<tycho-legend>` takes a `group` and `removable`.
+- The header of the viewer keeps a place beside the title for a menu of the page, e.g. a `<tycho-object-menu>`, given as a child with `slot="title"` (#345).
+- `loadArrays` of the viewer keeps the arrays it shows with the option `keepArrays`, so that a page adds a part to its scene with the arrays of the part alone (#345).
+- `showView` of the viewer shows a view or an inner view of a views control, as a press of its button does (#345).
+- `refuse` of `<tycho-object-menu>` shows the reason why a loaded Object is not drawn in a note below the button of the menu, over the page, and the note is closed by the next press, by Escape, or when the menu is opened (#345). The menu refuses a file that it cannot read in this note itself.
+- `objectRefusal` of the runtime takes the kinds that a page draws, and `kindNoun` names a kind in words (#345). `LINK_REFUSAL` and `fileRefusal` are the sentences of a link and of a file of objects that cannot be read, shown alike on the Single object page and on the Solar system page.
 - `saves` of `<tycho-object-menu>` lists more than one entry under Save, e.g. the member and its family on the catalog tool, each sending its `id` with `tycho-object-save` (#343).
 - The tool strip `<tycho-tool-strip>` of the runtime is one column of tool buttons in the top left panel of the viewer, with the built-in tools Sketch, Select, Undo, Redo, Clear, Reset views, the zoom tool, and Table (#343). The attribute `tools` of the viewer chooses the built-in tools, a page adds tools of its own with `addTool`, and every use sends the event `tycho-tool`. A switched-on tool is drawn in the color of interaction.
 - The zoom tool of the strip zooms a panel, a parameter panel included, to a box dragged over it with a mouse or a finger, and then gives the panel back to the tool used before (#343). Escape cancels it, and Reset views undoes it.
@@ -89,6 +98,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- A dashed trajectory under a 3d camera places its dashes on the screen again only when the camera, the panel, or its members change, so a still camera costs no work per frame for its dashes while the clock plays (#345).
 - The Detailed information of the catalog tool is drawn with `<tycho-readouts>`, i.e. in fixed formats with each unit in square brackets after its label, and its parts stay in place when the units change (#343). A `<tycho-readouts>` with `stack` is as wide as the element, and no longer as wide as its widest cell.
 - The status of the catalog tool, e.g. `Loading the branch…` or an error, is shown in the slot `status` at the right end of the footer of the viewer, beside Use as, in a place that it keeps while it is empty (#343).
 - On a phone, a legend given by the scene starts collapsed under its title, so that it does not cover the plot, e.g. the legend of the Sun and the planets on the Solar system page (#343).
@@ -141,7 +151,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
-- The footer of the Single object page is kept in place when an object is refused, since the status is given the height of the longest refusal, 4 lines, and is scrolled when it is longer (#370). The refusal is written in words, without the identifier and the id of the model.
+- Dashes of a trajectory under a 3d camera are measured along the screen in CSS pixels, as under a 2d camera, where they were measured in units of the frame and were drawn solid in frames in kilometers (#372).
+- The footer of the Single object page is kept in place when an object is refused, since the refusal is shown in a note below the Object menu, over the page, as on the Solar system page, and the status is given a height of 4 lines and is scrolled when it is longer (#370). The refusal is written in words, without the identifier and the id of the model.
 - A drag of the scrubber of the viewer shows the time of its frame (#363). After a pause between two frames, a drag back to the frame of the pause showed the time of the pause, and Home or a digit that seeks to this frame did not draw it again.
 - The clock bar of the catalog tool is drawn in a row of its own below the viewer while its scrubber does not have room in the footer, e.g. in the pick mode at a narrow stage (#364). The scrubber collapsed after a drag of the divider, and the clock bar was drawn over the status.
 - On a phone held sideways, the clock bar of the catalog tool is drawn in a row of its own, where it was drawn over the legend, and the status and Use as of the pick mode are wrapped inside the footer of the viewer, where Use as was cut off at the edge of the page.

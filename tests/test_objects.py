@@ -91,7 +91,7 @@ def test_objects_are_written_to_and_read_from_a_file(tmp_path):
 
 def test_an_object_of_a_kind_that_is_not_frozen_is_not_written(tmp_path):
     with pytest.raises(ObjectError, match=r"^object-kind: "):
-        ty.write(tmp_path / "objects.tyo", [VECTORS["identifiers"][0]["object"]])
+        ty.write(tmp_path / "objects.tyo", [{"kind": "manifold", "recipe": {"model": "cr3bp/1", "mass_ratio": 0.1}}])
 
 
 @pytest.mark.parametrize("case", VECTORS["links"], ids=lambda c: c["name"])

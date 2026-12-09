@@ -1302,6 +1302,39 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         }
       });
 
+      it('shows no member in the readouts, the chart, the table, and the viewer while no member is in range, without moving a part', async () => {
+        const seen = await run<{ before: unknown; empty: unknown; moved: string[]; after: unknown }>(`
+          const { ui } = catalogPage;
+          await openTable();
+          const v = document.querySelector('tycho-viewer');
+          let current = null;
+          const draw = ui.panel.draw.bind(ui.panel);
+          ui.panel.draw = (data) => { if (data !== undefined) current = data.current; return draw(data); };
+          const shown = (id) => v.state.inputs?.[id] ?? v.scene.inputs[id].default;
+          const look = () => ({
+            readouts: ['jacobi', 'period', 'source'].map((k) => ui.readouts.shadowRoot.querySelector('[data-key=' + k + '] b').textContent !== ''),
+            current: current >= 0,
+            selected: ui.table.selected !== null,
+            viewer: [shown('show-member'), shown('show-family')],
+          });
+          catalogPage.ui.panel.draw();
+          await settle();
+          const before = look();
+          const places0 = places();
+          await set(control('period-lowest'), 999999);
+          const empty = look();
+          const moved = window.moved(places0);
+          control('clear').click();
+          await settle();
+          return { before, empty, moved, after: look() };`);
+        expect(await errors()).toEqual([]);
+        const all = { readouts: [true, true, true], current: true, selected: true, viewer: [true, true] };
+        expect(seen.before).toEqual(all);
+        expect(seen.empty).toEqual({ readouts: [false, false, false], current: false, selected: false, viewer: [false, false] });
+        expect(seen.moved).toEqual([]);
+        expect(seen.after).toEqual(all);
+      });
+
       it('filters the members by a range of the period', async () => {
         const filtered = await run<{ all: number; left: number; max: string; count: string; table: string; inside: boolean; after: number }>(`
           const { slot, ui } = catalogPage;

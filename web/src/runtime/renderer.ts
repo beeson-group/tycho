@@ -71,6 +71,7 @@ import type {
 import { INDEX_CHANNEL, isParameterPanel } from '../scene.js';
 import {
   colorScale,
+  colorScaleTitle,
   coloring,
   gradientCss,
   gradientStops,
@@ -128,7 +129,7 @@ import { BodySphere, dotFade, holdMap, imageBlob, MAP_FADE_MS, PHONE_MAP_WIDTH, 
 import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
 import { StarsDraw, lightBackground } from './stars.js';
 import { LightGlow, lightGlowStrength, lightSeen, sphereOutline, type LightOnScreen } from './light-glow.js';
-import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
+import { mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
 export const GUTTER = 6;
@@ -1900,9 +1901,6 @@ export class TrajectoryDraw implements Draw {
     const spec = this.color;
     if (spec === undefined || typeof spec === 'string' || isThreshold(spec)) return null;
     const scale = colorScale(spec, this.set);
-    const params = this.set.def.parameters ?? {};
-    const def = scale.perTrajectory && Object.hasOwn(params, scale.name) ? params[scale.name] : undefined;
-    const label = def?.label ?? scale.name;
     const [lo, hi] = scale.range;
     const at = (v: number) => (hi === lo ? 0.5 : clamp01((v - lo) / (hi - lo)));
     const member = this.highlight ?? (this.layer.members !== 'all' && this.members.length === 1 ? this.members[0]! : null);
@@ -1914,7 +1912,7 @@ export class TrajectoryDraw implements Draw {
       const half = 1.5 * k.width * k.extent;
       band = [at(v - half), at(v + half)];
     }
-    return { label: colorbarLabel(label, def?.unit), gradient: gradientCss(scale), stops: gradientStops(scale), lo, hi, marker, band };
+    return { label: colorScaleTitle(this.set.def, scale), gradient: gradientCss(scale), stops: gradientStops(scale), lo, hi, marker, band };
   }
 
   dispose(): void {

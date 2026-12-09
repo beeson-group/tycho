@@ -173,6 +173,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The colorbar of a trajectory colored by a channel is titled with the unit of the channel, e.g. "t [TU]", as the colorbar of a parameter is (#366).
 - The scroll of the Table `<tycho-table>` is kept when the viewer moves the Table into a new panel, e.g. when a page shows a changed scene (#366).
 - The Timeline view button of a panel is shown at the top center of the panel, below its header, clear of a legend in a bottom corner, of the readouts, of the colorbars, and of the tool strip (#373). It was shown at the bottom right corner, under the legend of the Solar system page.
 - A switch of the camera of a panel between 3d, xy, xz, and yz keeps the zoom and the point at the center of the view, after the user moved the camera (#366). The scale of a perspective 3d camera is matched at its target. A switch back to the first camera restores its orientation, and Reset view still shows the fitted view.

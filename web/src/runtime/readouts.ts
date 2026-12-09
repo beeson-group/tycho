@@ -6,7 +6,7 @@ import type { SetCache } from '../evaluate/sets.js';
 import { isParameterPanel, type CalendarDate, type Control, type Panel, type Scene, type SetQuery, type State, type TextPart } from '../scene.js';
 import { clockValue, timeAt, keyframesValue, type Keyframe } from '../evaluate/timeline.js';
 import { channelAtReading, type GeometryCache } from './geometry.js';
-import { colorbarLabel } from './overlay.js';
+import { colorScaleTitle } from './colors.js';
 
 const MINUS = '−';
 
@@ -489,10 +489,7 @@ export interface ColorbarLink {
 function parameterLabels(scene: Scene, param: string): Set<string> {
   const out = new Set<string>([param]);
   for (const set of Object.values(scene.trajectory_sets)) {
-    const params = set?.parameters;
-    if (params === undefined || !Object.hasOwn(params, param)) continue;
-    const def = params[param]!;
-    out.add(colorbarLabel(def.label ?? param, def.unit));
+    if (set !== undefined && Object.hasOwn(set.parameters ?? {}, param)) out.add(colorScaleTitle(set, { name: param, perTrajectory: true }));
   }
   return out;
 }

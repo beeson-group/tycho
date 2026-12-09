@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SetCache } from '../src/evaluate/sets';
 import { colormap, colormapCss } from '../src/runtime/colormaps';
-import { colormapPosition, gradientStops, hexRgb, mixHex } from '../src/runtime/colors';
+import { colormapPosition, colorScaleTitle, gradientStops, hexRgb, mixHex } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
 import {
   formatNumber,
@@ -206,6 +206,30 @@ describe('a colormap given as a list of colors', () => {
       [0, 'rgb(204,241,235)'],
       [1, 'rgb(0,161,168)'],
     ]);
+  });
+});
+
+describe('the title of a colorbar', () => {
+  const set = {
+    frame: 'a',
+    trajectories: 1,
+    offsets: 'off',
+    positions: 'pos',
+    channels: { t: { array: 'time', unit: 'TU' }, s: { start: 0, step: 1 } },
+    parameters: { e: { array: 'e', label: 'eccentricity', unit: 'rad' }, C: { array: 'C' } },
+  };
+  it('appends the unit of its channel to the name of a channel', () => {
+    expect(colorScaleTitle(set, { name: 't', perTrajectory: false })).toBe('t [TU]');
+    expect(colorScaleTitle(set, { name: 's', perTrajectory: false })).toBe('s');
+  });
+  it('is the label and the unit of a parameter, or its bare name', () => {
+    expect(colorScaleTitle(set, { name: 'e', perTrajectory: true })).toBe('eccentricity [rad]');
+    expect(colorScaleTitle(set, { name: 'C', perTrajectory: true })).toBe('C');
+  });
+  it('does not read a parameter for a channel of the same name, nor a name inherited from Object', () => {
+    expect(colorScaleTitle({ ...set, channels: { e: { array: 'x' } } }, { name: 'e', perTrajectory: false })).toBe('e');
+    expect(colorScaleTitle(set, { name: 'toString', perTrajectory: false })).toBe('toString');
+    expect(colorScaleTitle(set, { name: 'toString', perTrajectory: true })).toBe('toString');
   });
 });
 

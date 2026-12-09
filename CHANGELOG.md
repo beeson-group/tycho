@@ -90,6 +90,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - The sliders of a scene are drawn in one row, without the values of their ends, and the attribute `inline` of `<tycho-slider>` is gone (#366).
 - The scrubber of `<tycho-clock>` is drawn in the foreground color on every page, in place of the accent (#366).
+- The parameter panel of the catalog tool takes 520 px of the width of a desktop window at first, in place of 448 px (#366).
 - On the catalog tool, the member slider is drawn in the colors of the members, with its thumb in the color of the current member, and without docking dots at its ends (#366).
 - The hover and press colors of the main button of the viewer follow the accent of the page, in place of a fixed orange (#366).
 - On a phone, the legend of the parameter panel of the catalog tool is collapsed at first, so that the plot keeps its height, and it stays open on wider windows (#366).

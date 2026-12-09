@@ -2040,6 +2040,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(first.label).toBeTruthy();
           expect(first.line).toBe(first.look);
           expect(first.stage).toBe(first.look);
+          expect(width - first.look).toBe(520);
           const wider = await drag(first.line, first.line - 200);
           expect(wider.heights).toEqual(first.heights);
           expect(wider.look).toBe(first.look - 200);

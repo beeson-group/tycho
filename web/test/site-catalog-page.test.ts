@@ -713,11 +713,11 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       const back = await run<Look>(look);
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1001, height: 800, deviceScaleFactor: 1, mobile: false });
       const resized = await run<Look>(look);
-      expect(wide).toMatchObject({ stage: 1600 - 448, clear: true, level: true, row: false });
-      expect(narrowed).toMatchObject({ stage: 1600 - 448 - 352, clear: true, level: true });
+      expect(wide).toMatchObject({ stage: 1600 - 520, clear: true, level: true, row: false });
+      expect(narrowed).toMatchObject({ stage: 1600 - 520 - 352, clear: true, level: true });
       expect(back).toEqual(wide);
       expect(resized).toEqual(fresh);
-      expect(fresh).toMatchObject({ stage: 1001 - 448, clear: true, row: true });
+      expect(fresh).toMatchObject({ stage: 1001 - 520, clear: true, row: true });
       for (const seen of [fresh, wide, narrowed]) expect(seen.scrubber).toBeGreaterThanOrEqual(120);
       await press('ArrowLeft');
       expect(await run<Look>(look)).toMatchObject({ stage: 480, clear: true, row: true });

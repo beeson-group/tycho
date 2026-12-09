@@ -595,7 +595,7 @@ button[name='table'][aria-pressed='true'] {
     grid-template:
       'stage choose' auto
       'stage look' minmax(0, 1fr)
-      / minmax(0, 1fr) clamp(360px, var(--side, 448px), max(360px, 100% - 480px));
+      / minmax(0, 1fr) clamp(360px, var(--side, 520px), max(360px, 100% - 480px));
     height: 100dvh;
     min-height: 640px;
   }

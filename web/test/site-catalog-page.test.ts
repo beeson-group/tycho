@@ -33,11 +33,11 @@ for (const kind of ['error', 'warn']) {
 }`;
 
 const OPENER = `<!doctype html><html><head><meta charset="utf-8"></head><body><p id="status">opener</p>
-<script src="../tycho.js"></script>
 <script>
   const open = window.open.bind(window);
   window.open = (...args) => (window.popup = open(...args));
-</script></body></html>`;
+</script>
+<script src="../tycho.js"></script></body></html>`;
 
 const READY = `(async () => {
   const t0 = Date.now();

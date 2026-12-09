@@ -120,9 +120,10 @@ window.overlaps = () => {
     }
   return n;
 };
-window.fly = async (name, steps) => {
+window.fly = async (name, steps, panel) => {
   window.fake = realNow();
-  button(name).click();
+  if (panel === undefined) button(name).click();
+  else v.showView(panel);
   const seen = [];
   for (let k = 0; k <= steps; k++) {
     if (k > 0) window.fake += ${FLIGHT_MS / STEPS};
@@ -336,6 +337,15 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
     const back = await chrome.evaluate<ControlState[]>(`fly('Planet', ${STEPS + 4})`);
     expect(order(back)).toEqual(['planet']);
     expect([...there, ...back].every((x) => x.drawn <= 2)).toBe(true);
+  }, 60000);
+
+  it('flies to a view and to an inner view that the page opens with showView, as a press of their buttons does, and refuses a panel of no views control', async () => {
+    await open('inner.html', SIZES[0], false);
+    const there = await chrome.evaluate<ControlState[]>(
+      `(async () => { await fly('', ${STEPS * 2 + 4}, 'planet'); return fly('', ${2 * STEPS + 8}, 'moon2'); })()`,
+    );
+    expect(there.at(-1)).toMatchObject({ ...expected('moon2'), flight: false });
+    expect(await chrome.evaluate(`(() => { try { v.showView('nowhere'); return 'shown'; } catch (e) { return e.name; } })()`)).toBe('RangeError');
   }, 60000);
 
   it('flies from an inner view to another inner view of its view through this view', async () => {

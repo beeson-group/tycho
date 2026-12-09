@@ -2302,7 +2302,18 @@ export class TychoViewerElement extends Base {
     return this.speed * (flight === null ? to : this.panelSpeed(flight.from) ** (1 - flight.s) * to ** flight.s);
   }
 
-  private showView(control: ViewsControl, panel: string): void {
+  /**
+   * Shows the view or the inner view `panel` of a views control of the scene, as a press of its button does, with the flight of the camera.
+   *
+   * @throws A RangeError for a panel that is not a view of a views control of the scene.
+   */
+  showView(panel: string): void {
+    const control = (this.scene?.controls ?? []).find((c): c is ViewsControl => c.kind === 'views' && everyView(c).some((v) => v.panel === panel));
+    if (control === undefined) throw new RangeError(`the panel ${JSON.stringify(panel)} is not a view of a views control`);
+    this.goToView(control, panel);
+  }
+
+  private goToView(control: ViewsControl, panel: string): void {
     const first = this.firstPanel();
     const renderer = this.renderer;
     if (first === null) return;
@@ -2365,7 +2376,7 @@ export class TychoViewerElement extends Base {
       return;
     }
     this.route = null;
-    queueMicrotask(() => this.showView(route.control, route.panel));
+    queueMicrotask(() => this.goToView(route.control, route.panel));
   }
 
   private startClock(): void {
@@ -3197,15 +3208,15 @@ export class TychoViewerElement extends Base {
     b.append(img);
     const toggle = v.toggle;
     if (toggle === undefined) {
-      b.addEventListener('click', () => this.showView(control, v.panel));
+      b.addEventListener('click', () => this.goToView(control, v.panel));
       return b;
     }
     b.style.setProperty('--ring', scene.bodies![v.body]!.color ?? 'var(--fg)');
-    this.holdToFlip(b, toggle, () => this.showView(control, v.panel));
+    this.holdToFlip(b, toggle, () => this.goToView(control, v.panel));
     b.addEventListener('keydown', (ev) => {
       if (ev.key !== 'Enter' && ev.key !== ' ') return;
       ev.preventDefault();
-      if (ev.key === 'Enter') this.showView(control, v.panel);
+      if (ev.key === 'Enter') this.goToView(control, v.panel);
       else if (!ev.repeat && this.flippable(toggle)) this.flipToggle(toggle);
     });
     b.addEventListener('keyup', (ev) => {

@@ -15,7 +15,7 @@ import numpy as np
 import pytycho as ty
 
 HERE = Path(__file__).resolve().parent
-INPUT_SHA256: str | None = None
+INPUT_SHA256: str | None = "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b"
 TITLE = "The solar system from 1972 to 2062"
 AU_KM = 1.495978707e8
 GM_SUN_AU3_PER_DAY2 = 2.959122082855911e-4

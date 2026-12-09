@@ -33,6 +33,7 @@ Hard invariants are never traded away for other goals. When a change would break
 - The themes and the palettes of the controls are tested in `web/test/chrome.test.ts`, and the camera controls in `web/test/controls.test.ts`.
 - The answers of the evaluator are compared with the conformance corpus in `web/test/conformance.test.ts`.
 - In `web/test/architecture.test.ts`, the modules imported by the evaluator are checked to be outside `web/src/runtime/`, to import no package, and to use neither the DOM nor timers. In the same test, each timer of `web/src/` that is kept is checked to be cleared, and each interval to be kept.
+- The bytes, the draw calls, and the frame time of the Solar system page are compared with `site/record.json` in the workflow of the site, as described in `site/README.md`.
 - The decks and the editor of Tycho Talk are described in `talk/AGENTS.md`.
 
 ## Commands
@@ -47,7 +48,6 @@ uvx nox -s docs                                     # the site, into docs/_build
 uvx nox -s build                                    # the sdist and the wheel, into dist/
 python3 .github/check_versions.py                   # the four version fields agree
 node web/scripts/frame-profile.mjs <page.html>      # the cost of playback, in headless Chrome
-node web/scripts/record.mjs check                   # the Solar system page against site/record.json, after the site is built
 npm --prefix web run build:dev                      # web/dist/tycho.dev.js, for web/dev/index.html served from the root of the checkout
 npm --prefix web run fuzz -- 60s                    # Bombadil on web/dev/index.html, at a desktop and a phone size, for 60 s each
 ```

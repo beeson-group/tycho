@@ -3,20 +3,18 @@ import { cpus } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { serve, sleep, startChrome, waitFor } from './headless.mjs';
 
-const USAGE = `usage: node web/scripts/record.mjs check|write [--site site/_build] [--record site/record.json] [--base <site of the base>] [--rounds N]
+const USAGE = `usage: node web/scripts/record.mjs [--site site/_build] [--record site/record.json] [--base <site of the base>] [--out <file>] [--rounds N]
 
-  check   measures the bytes and the draw calls of the Solar system page again, and fails when one differs from the record.
-          With --base, it also measures the frame time of the page of --site against the page of --base, in interleaved rounds,
-          and fails when the page of --site is slower beyond the threshold.
-  write   measures every number of the record, the frame time included, and writes the record.`;
+  Measures the bytes and the draw calls of the Solar system page, and fails when one differs from the record.
+  With --base, it also measures the frame time of the page of --site against the page of --base, in interleaved rounds,
+  and fails when the page of --site is slower beyond the threshold. With --out, it writes the record that it measured.`;
 
 const args = process.argv.slice(2);
-const mode = args[0];
 const option = (name, fallback) => {
   const i = args.indexOf(name);
   return i === -1 ? fallback : args[i + 1];
 };
-if (mode !== 'check' && mode !== 'write') {
+if (args.includes('--help')) {
   console.error(USAGE);
   process.exit(2);
 }
@@ -176,7 +174,7 @@ async function framePage(chrome, server, panel) {
 
 async function frameTimes(chrome, sites, views = TIMED_VIEWS) {
   const servers = await Promise.all(sites.map((s) => serve(s)));
-  const layout = [0, 1, 1, 0].map((i) => i % sites.length);
+  const layout = [0, 1, 1, 0];
   const times = Object.fromEntries(views.map((panel) => [panel, sites.map(() => [])]));
   try {
     for (const panel of views) {
@@ -211,7 +209,7 @@ const recordOf = (counts, times) => ({
   frame_time: {
     cpu_throttling: CPU_THROTTLING,
     machine: cpus()[0]?.model ?? 'unknown',
-    median_ms: Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, times === null ? null : Number(median(times[panel].at(-1)).toFixed(3))])),
+    median_ms: Object.fromEntries(TIMED_VIEWS.map((panel) => [panel, times === null ? null : Number(median(times[panel][1]).toFixed(3))])),
   },
 });
 
@@ -224,43 +222,42 @@ const write = (path, record) => {
 const chrome = await startChrome(chromeExtra);
 try {
   const counts = await exactCounts(chrome);
-  if (mode === 'write') write(recordPath, recordOf(counts, await frameTimes(chrome, [site])));
-  else {
-    const record = JSON.parse(readFileSync(recordPath, 'utf8'));
-    const was = new Map(flatten({ runtime: record.runtime, views: record.views }));
-    const now = new Map(flatten(counts));
-    const differ = [...new Set([...was.keys(), ...now.keys()])].filter((k) => was.get(k) !== now.get(k));
-    for (const k of differ) {
-      const a = was.get(k);
-      const b = now.get(k);
-      const how = typeof a === 'number' && typeof b === 'number' ? (b > a ? 'worse than' : 'better than') : 'other than';
-      console.log(`${k}: the record is ${a ?? 'missing'}, the page gives ${b ?? 'missing'}, ${how} the record`);
-    }
-    if (differ.length > 0) process.exitCode = 1;
-    else console.log(`the bytes and the draw calls of ${Object.keys(counts.views).length} views and the bytes of the runtime match ${recordPath}`);
-    const times = base === null ? null : await frameTimes(chrome, [resolve(base), site]);
-    if (times !== null) {
-      const ratio = (t, panel) => median(t[panel][1].map((x, i) => x / t[panel][0][i]));
-      console.log(`| view | base, ms | head, ms | head / base, median of the rounds |`);
-      console.log(`|---|---|---|---|`);
-      for (const panel of TIMED_VIEWS) {
-        const [b, h] = times[panel];
-        console.log(`| ${panel} | ${median(b).toFixed(3)} | ${median(h).toFixed(3)} | ${ratio(times, panel).toFixed(4)} |`);
-      }
-      const slower = TIMED_VIEWS.filter((panel) => ratio(times, panel) > 1 + SLOWER);
-      const again = slower.length === 0 ? null : await frameTimes(chrome, [resolve(base), site], slower);
-      for (const panel of slower) {
-        const first = ratio(times, panel);
-        const second = ratio(again, panel);
-        const confirmed = second > 1 + SLOWER;
-        console.log(
-          `frame_time.${panel}: the head is ${((first - 1) * 100).toFixed(1)} % slower than the base, beyond ${SLOWER * 100} %, and ${((second - 1) * 100).toFixed(1)} % slower when measured again${confirmed ? '' : ', within the threshold'}`,
-        );
-        if (confirmed) process.exitCode = 1;
-      }
-    }
-    if (out !== null) write(resolve(out), recordOf(counts, times));
+  const record = JSON.parse(readFileSync(recordPath, 'utf8'));
+  const was = new Map(flatten({ runtime: record.runtime, views: record.views }));
+  const now = new Map(flatten(counts));
+  const differ = [...new Set([...was.keys(), ...now.keys()])].filter((k) => was.get(k) !== now.get(k));
+  for (const k of differ) {
+    const a = was.get(k);
+    const b = now.get(k);
+    const how = typeof a === 'number' && typeof b === 'number' ? (b > a ? 'worse than' : 'better than') : 'other than';
+    console.log(`${k}: the record is ${a ?? 'missing'}, the page gives ${b ?? 'missing'}, ${how} the record`);
   }
+  if (differ.length > 0) {
+    process.exitCode = 1;
+    console.log('The record is measured on the runner of CI. How to replace it is described in site/README.md, under "The record of the page".');
+  } else console.log(`the bytes and the draw calls of ${Object.keys(counts.views).length} views and the bytes of the runtime match ${recordPath}`);
+  const times = base === null ? null : await frameTimes(chrome, [resolve(base), site]);
+  if (times !== null) {
+    const ratio = (t, panel) => median(t[panel][1].map((x, i) => x / t[panel][0][i]));
+    console.log(`| view | base, ms | head, ms | head / base, median of the rounds |`);
+    console.log(`|---|---|---|---|`);
+    for (const panel of TIMED_VIEWS) {
+      const [b, h] = times[panel];
+      console.log(`| ${panel} | ${median(b).toFixed(3)} | ${median(h).toFixed(3)} | ${ratio(times, panel).toFixed(4)} |`);
+    }
+    const slower = TIMED_VIEWS.filter((panel) => ratio(times, panel) > 1 + SLOWER);
+    const again = slower.length === 0 ? null : await frameTimes(chrome, [resolve(base), site], slower);
+    for (const panel of slower) {
+      const first = ratio(times, panel);
+      const second = ratio(again, panel);
+      const confirmed = second > 1 + SLOWER;
+      console.log(
+        `frame_time.${panel}: the head is ${((first - 1) * 100).toFixed(1)} % slower than the base, beyond ${SLOWER * 100} %, and ${((second - 1) * 100).toFixed(1)} % slower when measured again${confirmed ? '' : ', within the threshold'}`,
+      );
+      if (confirmed) process.exitCode = 1;
+    }
+  }
+  if (out !== null) write(resolve(out), recordOf(counts, times));
 } finally {
   await chrome.close();
 }

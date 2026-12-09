@@ -520,7 +520,7 @@ Three kinds of counts are kept in the record.
 - The draw calls of a view are counted over one whole frame in `renderer.info` of three.js, with `autoReset` turned off.
 - The bytes of the runtime are the bytes of `tycho.js`.
 
-`node web/scripts/record.mjs check` fails when a count differs from its record, whether it is worse or better, and it prints the count, its record, and the new value.
+`node web/scripts/record.mjs` fails when a count differs from its record, whether it is worse or better, and it prints the count, its record, and the new value.
 The counts are compared without a tolerance.
 With `--base` and the folder of a site built from the base of a pull request, the check also compares the frame time of the views `full` and `earth` on the two sites.
 It fails when the head is slower than the base by more than 5 %.
@@ -545,8 +545,6 @@ To lower or to raise the record, replace `record.json` with this artifact.
 ```sh
 gh run download <run id> --name solar-system-record --dir site
 ```
-
-`node web/scripts/record.mjs write` measures the page of `site/_build/` and writes `record.json` on the machine where it runs.
 
 ## Surface maps
 

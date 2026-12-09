@@ -54,7 +54,7 @@ jobs:
       - name: The Solar system page matches its record of bytes and draw calls, and its frame time is not slower than on the base
         env:
           BASE_SITE: ${{ github.event_name == 'pull_request' && format('{0}/base-site', runner.temp) || '' }}
-        run: node web/scripts/record.mjs check --out "$RUNNER_TEMP/record/record.json" ${BASE_SITE:+--base "$BASE_SITE"}
+        run: node web/scripts/record.mjs --out "$RUNNER_TEMP/record/record.json" ${BASE_SITE:+--base "$BASE_SITE"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:

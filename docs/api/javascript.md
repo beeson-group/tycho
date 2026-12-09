@@ -524,6 +524,28 @@ const result = evaluate(scene, data, scene.initial, 4);
 console.log(result.panels.p1.layers[1].members[0].head);
 ```
 
+## The table
+
+The Table, the element `<tycho-table>`, lists one row per entry of a page, e.g. per member of a family or per transfer.
+A page places it in a panel with `setTable`, and its columns, rows, and events are described in the reference of `TychoTableElement`.
+With the attribute `multiple`, several rows are selected with Command or Control and with Shift, and with a press of half a second on a touch screen.
+The detail of `tycho-select` then lists the selected rows in `ids`, with the primary row, the one clicked last, at the end.
+With the attribute `hideable`, each row has an eye at its left end.
+A click on the eye hides or shows its row, or every selected row when its row is selected, and sends `tycho-visibility` with the `ids` and their new state `hidden`.
+The page keeps the state in the `hidden` of its rows.
+
+```js
+const table = document.createElement('tycho-table');
+table.multiple = true;
+table.hideable = true;
+table.addEventListener('tycho-select', (event) => draw(event.detail.ids));
+table.addEventListener('tycho-visibility', (event) => {
+  for (const id of event.detail.ids) transfers.get(id).hidden = event.detail.hidden;
+  table.rows = [...transfers.values()].map((t) => ({ id: t.id, color: t.color, hidden: t.hidden, values: { name: t.name } }));
+});
+viewer.setTable(table);
+```
+
 ## Icons
 
 `icon` returns an icon of the viewer for a page around it, here the cog of the settings at the right end of the header.

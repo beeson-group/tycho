@@ -8,6 +8,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- On the catalog tool, a member is added to the drawn members or taken out by a click with Command or Control on its row of the Table or on its point in the chart, and a range of members is added by a click with Shift in the Table (#366). Up to ten members are drawn at once, each in its color under Color by, and the member clicked last stays the current member.
+- With the attribute `multiple`, the Table `<tycho-table>` selects several rows with Command or Control, with Shift, and with a long press on a touch screen, lists them in `selection` and in the `ids` of `tycho-select`, and acts on all of them from the action of one (#366). With the attribute `hideable`, each row has an eye that hides and shows it, or every selected row, and sends `tycho-visibility` (#366).
 - A legend entry of a scene takes a `colormap`, a name or at least two colors, which is drawn as a bar, and `entry` of pytycho takes it as `colormap` (#366).
 - `saves` of `<tycho-object-menu>` lists more than one entry under Save, e.g. the member and its family on the catalog tool, each sending its `id` with `tycho-object-save` (#343).
 - The tool strip `<tycho-tool-strip>` of the runtime is one column of tool buttons in the top left panel of the viewer, with the built-in tools Sketch, Select, Undo, Redo, Clear, Reset views, the zoom tool, and Table (#343). The attribute `tools` of the viewer chooses the built-in tools, a page adds tools of its own with `addTool`, and every use sends the event `tycho-tool`. A switched-on tool is shown by its icon in the color of interaction, without a background (#366). A tool gets a background on hover only where the device hovers, so that a tap on a phone leaves none.
@@ -154,6 +156,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The scroll of the Table `<tycho-table>` is kept when the viewer moves the Table into a new panel, e.g. when a page shows a changed scene (#366).
 - The Timeline view button of a panel is shown at the top center of the panel, below its header, clear of a legend in a bottom corner, of the readouts, of the colorbars, and of the tool strip (#373). It was shown at the bottom right corner, under the legend of the Solar system page.
 - A switch of the camera of a panel between 3d, xy, xz, and yz keeps the zoom and the point at the center of the view, after the user moved the camera (#366). The scale of a perspective 3d camera is matched at its target. A switch back to the first camera restores its orientation, and Reset view still shows the fitted view.
 - The Play button of a tool on the landing page sits in the bottom left corner of its preview, 10 px from both edges at every width (#366).

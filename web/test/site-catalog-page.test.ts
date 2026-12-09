@@ -395,6 +395,90 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.count).toBeGreaterThan(1);
       });
 
+      it('draws several members with Command or Control in the Table and the chart, a range with Shift, and one member on a plain click, and moves no part', async () => {
+        const seen = await run<{
+          steps: { what: string; selected: number[]; current: number; drawn: number; colored: boolean; table: string[]; moved: string[]; top: number }[];
+          capped: string;
+          chart: number[];
+        }>(`
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('branch'), 'N');
+          const v = document.querySelector('tycho-viewer');
+          const table = catalogPage.ui.table;
+          v.showTable(true);
+          await settle();
+          const before = places();
+          const ids = [...table.shadowRoot.querySelectorAll('tbody tr[data-id]')].map((r) => r.dataset.id).slice(0, 5);
+          const press = async (id, keys) => {
+            table.shadowRoot.querySelector('tr[data-id="' + id + '"] td').dispatchEvent(new MouseEvent('click', { bubbles: true, ...keys }));
+            await settle();
+          };
+          const steps = [];
+          const step = (what) => {
+            const set = v.scene.trajectory_sets.selected;
+            const layer = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'selected');
+            steps.push({ what, selected: [...catalogPage.selected], current: catalogPage.slot.member, drawn: set?.trajectories ?? 0,
+              colored: layer?.color?.parameter === 'value', table: table.selection, moved: moved(before), top: table.shadowRoot.querySelector('.sc').scrollTop });
+          };
+          await press(ids[0], {});
+          step('a plain click');
+          await press(ids[2], { metaKey: true });
+          step('Command');
+          await press(ids[3], { ctrlKey: true });
+          step('Control');
+          await press(ids[2], { metaKey: true });
+          step('Command again');
+          await press(ids[1], { shiftKey: true });
+          step('Shift');
+          await press(ids[4], {});
+          step('a plain click again');
+          table.shadowRoot.querySelector('.sc').focus();
+          table.shadowRoot.querySelector('.sc').dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true, cancelable: true }));
+          await settle();
+          const capped = document.querySelector('#status').textContent;
+          step('every row');
+          await press(ids[4], {});
+          catalogPage.ui.chart.scrollIntoView({ block: 'center' });
+          await settle();
+          const { members, px, py } = catalogPage.ui.hits;
+          const { left, top, right, bottom } = catalogPage.ui.plot;
+          const box = catalogPage.ui.chart.getBoundingClientRect();
+          const current = catalogPage.slot.member;
+          let k = 0;
+          while (k < members.length && (Math.abs(members[k] - current) < 5 || px[k] < left + 10 || px[k] > right - 10 || py[k] < top + 10 || py[k] > bottom - 10)) k++;
+          return { steps, capped, chart: [box.left + px[k], box.top + py[k], members[k], current] };`);
+        const n = (k: number) => Number(seen.steps[0]!.table[0]) + k;
+        expect(seen.steps.map((s) => [s.what, s.selected.length, s.drawn, s.table.length])).toEqual([
+          ['a plain click', 0, 0, 1],
+          ['Command', 1, 1, 2],
+          ['Control', 2, 2, 3],
+          ['Command again', 1, 1, 2],
+          ['Shift', 2, 2, 3],
+          ['a plain click again', 0, 0, 1],
+          ['every row', 9, 9, 10],
+        ]);
+        expect(seen.steps[2]!.current).toBe(n(3));
+        expect(seen.steps[2]!.selected).toEqual([n(0), n(2)]);
+        expect(seen.steps[2]!.table).toEqual([n(0), n(2), n(3)].map(String));
+        expect(seen.steps[4]!.selected).toEqual([n(3), n(2)]);
+        expect(seen.steps[4]!.current).toBe(n(1));
+        expect(seen.steps.filter((s) => s.drawn > 0).every((s) => s.colored)).toBe(true);
+        expect(seen.steps.slice(0, 6).every((s) => s.top === seen.steps[0]!.top)).toBe(true);
+        expect(seen.steps.flatMap((s) => s.moved.map((m) => s.what + ': ' + m))).toEqual([]);
+        expect(seen.capped).toBe('10 members are drawn at most');
+        const [x, y, member, current] = seen.chart as [number, number, number, number];
+        for (const type of ['mousePressed', 'mouseReleased'])
+          await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, modifiers: 4 });
+        await run('await settle();');
+        expect(await run('return [catalogPage.slot.member, [...catalogPage.selected], catalogPage.ui.table.selection];')).toEqual([
+          member,
+          [current],
+          [String(current), String(member)],
+        ]);
+        expect(await errors()).toEqual([]);
+      });
+
       it('keeps every part in its place when a branch is loaded, a member is picked, a filter is set, or the units and the coloring change', async () => {
         const moves = await run<string[]>(`
           await set(control('family'), 'halo');

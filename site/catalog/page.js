@@ -4,6 +4,7 @@ import { ParameterPanel, scaleOf, BIFURCATION, PHONE } from './parameter-panel.j
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
 const PREVIEWS = [10, 20, 30, 50, 100];
+const MOST_SHOWN = 10;
 const CLOCK_INSET = 14;
 const PLAY_AND_SCRUBBER = 174;
 const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 };
@@ -131,7 +132,9 @@ const first = (tiled && catalog.records.get(document.documentElement.dataset.pre
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
 
-const drawn = { faint: new Map(), bold: null, extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
+const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
+let selectedMembers = [];
+let notice = '';
 
 const system = () => catalog.system(slot.record.system);
 const unit = () => units(system(), view.dimensional);
@@ -172,8 +175,18 @@ function faintOrbit(i) {
   return orbit;
 }
 
+function selectedOrbit(i) {
+  let orbit = drawn.selected.get(i);
+  if (orbit === undefined) {
+    if (drawn.selected.size > 4 * MOST_SHOWN) drawn.selected.clear();
+    orbit = drawn.bold?.member === i ? drawn.bold.orbit : slot.branch.orbit(i, BOLD);
+    drawn.selected.set(i, orbit);
+  }
+  return orbit;
+}
+
 function boldOrbit() {
-  if (drawn.bold?.member !== slot.member) drawn.bold = { member: slot.member, orbit: slot.branch.orbit(slot.member, BOLD) };
+  if (drawn.bold?.member !== slot.member) drawn.bold = { member: slot.member, orbit: drawn.selected.get(slot.member) ?? slot.branch.orbit(slot.member, BOLD) };
   return drawn.bold.orbit;
 }
 
@@ -210,6 +223,11 @@ function orbitArrays(length) {
   return { ...packSet('orbit', [boldOrbit()], length), 'orbit/value': Float64Array.of(coloring().value(slot.member)) };
 }
 
+function selectedArrays(length) {
+  if (selectedMembers.length === 0) return {};
+  return { ...packSet('selected', selectedMembers.map(selectedOrbit), length), 'selected/value': Float64Array.from(selectedMembers, coloring().value) };
+}
+
 function sphere(name, radius) {
   const { rings, ...rest } = catalog.meta.bodies[name];
   return { ...rest, radius, ...(rings ? { rings: { ...rings, inner: rings.inner * radius, outer: rings.outer * radius } } : {}) };
@@ -221,7 +239,7 @@ function mapArrays() {
 
 function allArrays() {
   const { length } = unit();
-  return Object.assign(orbitArrays(length), mapArrays(), familyArrays(length));
+  return Object.assign(orbitArrays(length), selectedArrays(length), mapArrays(), familyArrays(length));
 }
 
 function camerasAbove(arrays, length) {
@@ -275,6 +293,8 @@ function sceneOf(arrays) {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
   };
+  const selected = (arrays['selected/offsets']?.length ?? 1) - 1;
+  if (selected > 0) sets.selected = { ...set('selected', selected), parameters: { value: { ...value, array: 'selected/value' } } };
   const visible = (part) => ({ visible: { input: `show-${part}` } });
   const layers = (inertial) => [
     {
@@ -287,6 +307,9 @@ function sceneOf(arrays) {
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
+    ...(selected > 0
+      ? [{ kind: 'trajectories', ...visible('member'), sets: { set: 'selected' }, members: 'all', color: familyColor, width: 2, head: { size: 6 } }]
+      : []),
     {
       kind: 'trajectories',
       ...visible('member'),
@@ -405,7 +428,7 @@ async function flush() {
       await viewer.updateArrays(Object.assign(orbitArrays(unit().length), offsetArrays()));
     }
     if (level > 0) viewer.setInput('member', coloring().value(slot.member));
-    say('');
+    say(notice);
   } catch (error) {
     say(error.message);
   }
@@ -888,6 +911,8 @@ async function moved(wish) {
   if (slot.record !== before) {
     drawn.faint.clear();
     drawn.bold = null;
+    drawn.selected.clear();
+    selectedMembers = [];
     drawn.extents = {};
     Object.assign(view.window, { x: [0, 1], y: [0, 1] });
   }
@@ -934,6 +959,7 @@ function stepped(parameter, side, by) {
 
 function filtered(ranges) {
   slot.filter(ranges);
+  selectedMembers = selectedMembers.filter((i) => i !== slot.member && slot.members.includes(i));
   syncFilters();
   syncMember();
   syncTable(true);
@@ -955,12 +981,22 @@ function pickedOnBar(event) {
   picked(best);
 }
 
-function picked(i) {
+function picked(i, others = []) {
   if (i === undefined) return;
+  const before = selectedMembers.join();
   slot.pick(i);
+  const kept = [...new Set(others)].filter((m) => m !== slot.member && slot.members.includes(m));
+  selectedMembers = kept.slice(-(MOST_SHOWN - 1));
+  notice = kept.length > selectedMembers.length ? `${MOST_SHOWN} members are drawn at most` : '';
   syncMember();
   syncTable(false);
-  mark(ORBIT);
+  mark(selectedMembers.join() === before ? ORBIT : SCENE);
+}
+
+function toggled(i) {
+  if (i === slot.member) return void (selectedMembers.length > 0 && picked(selectedMembers.at(-1), selectedMembers.slice(0, -1)));
+  if (selectedMembers.includes(i)) picked(slot.member, selectedMembers.filter((m) => m !== i));
+  else picked(i, [...selectedMembers, slot.member]);
 }
 
 function syncChoice() {
@@ -1043,7 +1079,7 @@ function syncMember() {
 
 function buildChart() {
   const section = el('section', { id: 'chart', 'aria-label': 'Parameters' });
-  const panel = new ParameterPanel(section, { ...view.chart, onpick: picked, onaxes: drawChart });
+  const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes: drawChart });
   Object.assign(ui, { panel, chart: panel.canvas, chartBox: panel.box, marks: panel.marks, home: panel.home, plot: panel.plot, hits: panel.hits });
   view.chart = panel.axes;
   view.window = panel.window;
@@ -1083,6 +1119,7 @@ function drawChart() {
     color: { parameter: view.colorBy, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
     current: currentMember() ?? -1,
+    selected: selectedMembers,
   });
 }
 
@@ -1106,8 +1143,11 @@ function tableColumns(u) {
 }
 
 function buildTable() {
-  ui.table = el('tycho-table', { dock: 'bottom' });
-  ui.table.addEventListener('tycho-select', (event) => picked(Number(event.detail.id)));
+  ui.table = el('tycho-table', { dock: 'bottom', multiple: '' });
+  ui.table.addEventListener('tycho-select', (event) => {
+    const ids = event.detail.ids.map(Number);
+    picked(ids.at(-1), ids.slice(0, -1));
+  });
   return ui.table;
 }
 
@@ -1141,7 +1181,7 @@ function syncTable(rebuild) {
       };
     });
   }
-  ui.table.selected = currentMember() === null ? null : String(slot.member);
+  ui.table.selection = currentMember() === null ? [] : [...selectedMembers, slot.member].map(String);
 }
 
 function buildAbout() {
@@ -1294,8 +1334,8 @@ function makeViewer() {
   made.addEventListener('tycho-table', (event) => {
     if (event.detail.shown)
       requestAnimationFrame(() => {
-        ui.table.selected = null;
-        ui.table.selected = currentMember() === null ? null : String(slot.member);
+        ui.table.selection = [];
+        syncTable(false);
       });
   });
   const seek = made.seek.bind(made);
@@ -1350,6 +1390,9 @@ globalThis.catalogPage = {
   idle,
   coloring,
   bodyColor,
+  get selected() {
+    return selectedMembers;
+  },
   get sent() {
     return sent;
   },

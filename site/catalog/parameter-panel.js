@@ -46,7 +46,7 @@ const CROSSING = {
 };
 
 const CHART =
-  'One parameter of the members against another. A click makes the nearest member current, and the arrow keys step through the members. ' +
+  'One parameter of the members against another. A click makes the nearest member current, a click with Command or Control adds it to the shown members or takes it out, and the arrow keys step through the members. ' +
   'The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, ' +
   'moves the view. A double click or the key 0 resets it.';
 const MARGIN = 0.04;
@@ -413,7 +413,7 @@ export class ParameterPanel {
       return [event.clientX - box.left, event.clientY - box.top];
     };
     const fractions = ([x, y]) => [(x - plot.left) / (plot.right - plot.left), (plot.bottom - y) / (plot.bottom - plot.top)];
-    const pick = (event) => {
+    const pick = (event, toggle = false) => {
       const [x, y] = place(event);
       const { members, px, py } = this.hits;
       let best = null;
@@ -423,7 +423,7 @@ export class ParameterPanel {
         if (best === null || d < best.d) best = { d, i: members[k] };
       }
       if (best === null || best.d >= 48 ** 2) return false;
-      this.#onpick?.(best.i);
+      this.#onpick?.(best.i, { toggle });
       return true;
     };
     const held = new Map();
@@ -469,7 +469,8 @@ export class ParameterPanel {
       if (boxing !== null) return;
       held.set(event.pointerId, place(event));
       zooming = event.button === 2 ? fractions(place(event)) : null;
-      selecting = held.size === 1 && event.button === 0 && pick(event);
+      const toggle = event.metaKey || event.ctrlKey;
+      selecting = held.size === 1 && event.button === 0 && pick(event, toggle) && !toggle;
     });
     canvas.addEventListener('contextmenu', (event) => event.preventDefault());
     canvas.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());

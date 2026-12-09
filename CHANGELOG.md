@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- On the catalog tool, a member is added to the drawn members or taken out by a click with Command or Control on its row of the Table or on its point in the chart, and a range of members is added by a click with Shift in the Table (#366). Up to ten members are drawn at once, each in its color under Color by, and the member clicked last stays the current member.
 - With the attribute `multiple`, the Table `<tycho-table>` selects several rows with Command or Control, with Shift, and with a long press on a touch screen, lists them in `selection` and in the `ids` of `tycho-select`, and acts on all of them from the action of one (#366). With the attribute `hideable`, each row has an eye that hides and shows it, or every selected row, and sends `tycho-visibility` (#366).
 - A legend entry of a scene takes a `colormap`, a name or at least two colors, which is drawn as a bar, and `entry` of pytycho takes it as `colormap` (#366).
 - `saves` of `<tycho-object-menu>` lists more than one entry under Save, e.g. the member and its family on the catalog tool, each sending its `id` with `tycho-object-save` (#343).

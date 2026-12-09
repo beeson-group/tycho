@@ -397,7 +397,7 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
         `[...sceneLegend().shadowRoot.querySelectorAll('.row')].map((r) => { const b = r.getBoundingClientRect(); return [b.left, b.top, b.width]; })`,
       );
       await chrome.evaluate(`viewer.setLegendGroup('Objects', [
-        { id: 'o1', label: 'Periodic orbit 9n3c1h8a · CR3BP', line: { color: '#ff8a3d', dash: [5, 4] }, removable: true },
+        { id: 'o1', label: '9n3c1h8a', line: { color: '#ff8a3d', dash: [5, 4] }, removable: true },
       ])`);
       await frames();
       const drawn = await chrome.evaluate<{ texts: string[]; remove: { label: string | null; w: number; h: number }; rows: number[][] }>(`(() => {
@@ -407,12 +407,12 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
         const rows = [...root.querySelectorAll('.row')].slice(0, 3).map((r) => { const q = r.getBoundingClientRect(); return [q.left, q.top, q.width]; });
         return { texts, remove: { label: x.getAttribute('aria-label'), w: b.width, h: b.height }, rows };
       })()`);
-      expect(drawn.texts).toEqual(['Near orbit', 'Far orbit', 'Reference', 'Objects', 'Periodic orbit 9n3c1h8a · CR3BP']);
-      expect(drawn.remove.label).toBe('Remove Periodic orbit 9n3c1h8a · CR3BP');
+      expect(drawn.texts).toEqual(['Near orbit', 'Far orbit', 'Reference', 'Objects', '9n3c1h8a']);
+      expect(drawn.remove.label).toBe('Remove 9n3c1h8a');
       expect(Math.min(drawn.remove.w, drawn.remove.h)).toBeGreaterThanOrEqual(24);
       expect(drawn.rows.map((r) => [r[0], r[1]])).toEqual(rowsBefore.map((r) => [r[0], r[1]]));
       expect(await parts()).toEqual(before);
-      const object = `entry(sceneLegend(), 'Periodic orbit 9n3c1h8a · CR3BP')`;
+      const object = `entry(sceneLegend(), '9n3c1h8a')`;
       const legendBox = `(() => { const r = sceneLegend().getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`;
       const shown = await chrome.evaluate<number[]>(legendBox);
       for (const on of [false, true]) {

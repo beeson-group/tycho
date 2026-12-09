@@ -105,7 +105,7 @@ describe('objectScene', () => {
     expect(() => validate(sceneOf(merged))).not.toThrow();
   });
 
-  it('draws an orbit in a pair frame of the page, on the clock of the pair, without bodies, and labeled as a model of the CR3BP', async () => {
+  it('draws an orbit in a pair frame of the page, on the clock of the pair, without bodies, and labeled by its identifier alone', async () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const drawn = objectScene([{ object }], { frame: 'pair', pair: true });
     expect(drawn.bodies).toEqual({});
@@ -115,7 +115,7 @@ describe('objectScene', () => {
     expect(orbit.filter((l) => 'head' in l).map((l) => l.clock)).toEqual([{ channel: 'time', frame: 'pair' }]);
     expect(orbit.filter((l) => !('head' in l)).map((l) => l.dash)).toEqual([[5, 4]]);
     expect(drawn.entries[0]!.line).toEqual({ dash: [5, 4] });
-    expect(drawn.entries.map((e) => e.label)).toEqual(['Periodic orbit p15hh57n · CR3BP']);
+    expect(drawn.entries.map((e) => e.label)).toEqual(['p15hh57n']);
     const uniform = { t: { start: 0, step: 1 } };
     const set = (id: string) => ({ frame: 'ecl', trajectories: 1, offsets: `${id}/offsets`, positions: `${id}/positions`, channels: uniform });
     const scene = {
@@ -148,7 +148,7 @@ describe('objectScene', () => {
       expect(drawn.entries).toEqual([
         {
           id: 'e-show-0',
-          label: `Equilibrium point ${identifier(object).slice(0, 8)}${pair ? ' · CR3BP' : ''}`,
+          label: `${pair ? '' : 'Equilibrium point '}${identifier(object).slice(0, 8)}`,
           hidden: false,
           marker: { shape: 'disc', color: '#ff8a3d' },
         },

@@ -17,7 +17,7 @@ export interface SceneObject {
 /**
  * The id of the frame in which every part is placed, and the number of the object whose periodic orbit is drawn bold with a head. Every id of
  * the parts starts with `prefix`. With `pair`, the frame is a pair frame of the page, whose bodies are drawn by the page: the orbits are read
- * at the reference of the panel and dashed, the head follows the clock of the pair, no body is drawn, and each label ends with ` · CR3BP`.
+ * at the reference of the panel and dashed, the head follows the clock of the pair, no body is drawn, and each label is the first eight characters of the identifier of its object alone.
  */
 export interface ObjectSceneOptions {
   frame: string;
@@ -183,8 +183,10 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   const inputs: Record<string, Input> = {};
   const entries: LegendEntry[] = [];
   const label = (s: SceneObject) => {
-    const text = `${kindName(s.object)} ${identifier(s.object).slice(0, 8)}${pair ? ' · CR3BP' : ''}`;
-    return text[0]!.toUpperCase() + text.slice(1);
+    const id = identifier(s.object).slice(0, 8);
+    if (pair) return id;
+    const kind = kindName(s.object);
+    return `${kind[0]!.toUpperCase()}${kind.slice(1)} ${id}`;
   };
   const shownBy = (shown: SceneObject, sample: Partial<LegendEntry>) => {
     const id = `show-${objects.indexOf(shown)}`;

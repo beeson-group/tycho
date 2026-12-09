@@ -933,6 +933,45 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }, 90_000);
   }
 
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`labels an Object of the legend of the solar system page on ${name} by its identifier alone, and widens the legend by no more than the width of this entry`, async () => {
+      await emulate(width, height, phone);
+      await open('public/solar-system/');
+      await solarSystemReady();
+      const settle = 'await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));';
+      const legend = `solar.shadowRoot.querySelector('tycho-legend')`;
+      if (phone) await run(`${legend}.shadowRoot.querySelector('button').click(); ${settle}`);
+      await run(`for (let x; (x = ${legend}.shadowRoot.querySelector('.rm')) !== null; ) { x.click(); ${settle} }`);
+      const widths = `
+        const root = ${legend}.shadowRoot;
+        const own = (entry) => entry.querySelector('.lb').getBoundingClientRect().right - entry.getBoundingClientRect().left + (entry.querySelector('.rm')?.getBoundingClientRect().width ?? 0);
+        return { legend: ${legend}.getBoundingClientRect().width, scene: Math.max(...[...root.querySelectorAll('.rows .row')].map(own)),
+          objects: [...root.querySelectorAll('.item')].map(own), labels: [...root.querySelectorAll('.item .lb')].map((l) => l.textContent) };`;
+      const without = await run<{ legend: number; scene: number }>(widths);
+      const object = {
+        kind: 'periodic-orbit',
+        recipe: { model: 'cr3bp/1', mass_ratio: 4.365e-5, state: [0.95, 0, 0, 0, 0.1, 0], period: 3.1 },
+        system: { primary_naif: 10, secondary_naif: 799 },
+      };
+      await run(`document.querySelector('tycho-object-menu').dispatchEvent(new CustomEvent('tycho-object-load', { bubbles: true, detail: { objects: [${JSON.stringify(object)}], source: 'file' } }));
+        const t0 = Date.now();
+        while (${legend}.shadowRoot.querySelector('.rm') === null) {
+          if (Date.now() - t0 > 30000) throw new Error('the Object was not added to the legend');
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        solar.pause();
+        ${settle}`);
+      const shown = await run<{ legend: number; scene: number; objects: number[]; labels: string[] }>(widths);
+      expect(shown.labels).toHaveLength(1);
+      expect(shown.labels[0]).toMatch(/^[0-9a-z]{8}$/);
+      expect(
+        shown.legend - Math.max(shown.scene, shown.objects[0]!),
+        'the legend is as wide as its widest entry, with or without the Object, plus the same padding',
+      ).toBeCloseTo(without.legend - without.scene, 0);
+      expect(await run<string[]>('return window.__errors;')).toEqual([]);
+    }, 90_000);
+  }
+
   it('asks again for the first files of the solar system when one is answered with 404, says in the viewer that they did not load, and then shows the scene', async () => {
     await emulate(1440, 900, false);
     refused.set('home.tyd', 1);

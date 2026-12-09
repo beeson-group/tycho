@@ -593,6 +593,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       kernels: 'The propagator of this site was built with other SPICE kernels than the Solar system page.',
       start: 'The propagator could not be started in this browser.',
       ready: 'The ephemeris trajectory is ready. The Solar system page is being opened.',
+      from: 'The propagator returned the ephemeris trajectory of another object, hence the Solar system page is not opened.',
     };
     interface Row {
       run: string;
@@ -766,6 +767,17 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         await press();
         await until(`window.__sent.length === 2 && document.getElementById('send').dataset.run === 'error'`);
       }, 60_000);
+
+    it('refuses an ephemeris trajectory propagated from another object, keeps nothing, and stays on the page', async () => {
+      propagator = fake({ from: 'another', step: '5' });
+      await open(`#${ADDRESS}`);
+      await enabled();
+      await press();
+      await until(`document.getElementById('send').dataset.run === 'error'`);
+      expect(await row()).toMatchObject({ run: 'error', label: 'Send to ephemeris', status: TEXT.from, disabled: false });
+      expect(await chrome.evaluate<string>('location.pathname')).toMatch(/\/o\/$/);
+      expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
+    }, 60_000);
 
     it('keeps the object and its ephemeris trajectory in IndexedDB, fetches the view of the primary, ignores a later message of the worker, and moves to the Solar system page, which shelves both and drops #tyk= from the address', async () => {
       propagator = fake({ step: '5', late: '0.5' });

@@ -361,7 +361,7 @@ describe.skipIf(chromePath === null)('the table', () => {
         expect(look[1]![2]).not.toBe(blue);
       }, 60000);
 
-      it('docks to the bottom right corner of the panel below the tool strip, grows to the left as columns are shown, and draws only the rows in sight', async () => {
+      it('docks to the bottom right corner of the panel below the tool strip, grows to the left as columns are shown, draws only the rows in sight, and keeps its scroll when it is moved', async () => {
         await open('viewer.html#bottom-300', s);
         const box = await chrome.evaluate<{ panel: DOMRect; table: DOMRect; strip: DOMRect; rows: number; drawn: number; row: number }>(`(() => {
           const panel = ${rect(`table.parentElement`)}, strip = ${rect(`table.parentElement.querySelector('[data-tool-strip]')`)};
@@ -382,6 +382,10 @@ describe.skipIf(chromePath === null)('the table', () => {
         expect(box.drawn).toBeLessThan(60);
         await chrome.evaluate(`${inTable('.sc')}.scrollTop = 1000 * ${box.row}`);
         await chrome.evaluate(`(async () => { ${frames} })()`);
+        expect(await chrome.evaluate(`${inTable('tr[data-id]')}.dataset.id`)).toMatch(/^m9[0-9]{2}$/);
+        const scrolled = await chrome.evaluate<number>(`${inTable('.sc')}.scrollTop`);
+        await chrome.evaluate(`(async () => { table.parentElement.append(table); ${frames} })()`);
+        expect(await chrome.evaluate(`${inTable('.sc')}.scrollTop`)).toBe(scrolled);
         expect(await chrome.evaluate(`${inTable('tr[data-id]')}.dataset.id`)).toMatch(/^m9[0-9]{2}$/);
       }, 60000);
     });

@@ -150,6 +150,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The scroll of the Table `<tycho-table>` is kept when the viewer moves the Table into a new panel, e.g. when a page shows a changed scene (#366).
 - The Play button of a tool on the landing page sits in the bottom left corner of its preview, 10 px from both edges at every width (#366).
 - A drag of the scrubber of the viewer shows the time of its frame (#363). After a pause between two frames, a drag back to the frame of the pause showed the time of the pause, and Home or a digit that seeks to this frame did not draw it again.
 - The clock bar of the catalog tool is drawn in a row of its own below the viewer while its scrubber does not have room in the footer, e.g. in the pick mode at a narrow stage (#364). The scrubber collapsed after a drag of the divider, and the clock bar was drawn over the status.

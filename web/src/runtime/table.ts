@@ -223,6 +223,7 @@ export class TychoTableElement extends Base {
   private press: { id: string; x: number; y: number } | null = null;
   private pressTimer = 0;
   private pressed: string | null = null;
+  private scrolled: [number, number] = [0, 0];
   private _action: TableAction | null = null;
   private _caption = '';
   private _maxWidth = Infinity;
@@ -284,6 +285,7 @@ export class TychoTableElement extends Base {
     this.table.append(this.colgroup, thead, this.body);
     this.sc.appendChild(this.table);
     this.sc.addEventListener('scroll', () => {
+      if (this.sc.clientHeight > 0) this.scrolled = [this.sc.scrollTop, this.sc.scrollLeft];
       this.cancelPress();
       this.renderRows(false);
     });
@@ -554,6 +556,7 @@ export class TychoTableElement extends Base {
     this.toggleAttribute('gutter', gutter > 0);
     if (this.style.width !== width) this.style.width = width;
     if (this.style.height !== height) this.style.height = height;
+    this.keepScroll();
     this.renderRows(false);
   }
 
@@ -639,14 +642,22 @@ export class TychoTableElement extends Base {
     }
   }
 
+  private keepScroll(): void {
+    if (this.sc.clientHeight > 0 && (this.sc.scrollTop !== this.scrolled[0] || this.sc.scrollLeft !== this.scrolled[1])) {
+      [this.sc.scrollTop, this.sc.scrollLeft] = this.scrolled;
+    }
+  }
+
   private reveal(): void {
     const k = this._selected === null ? undefined : this.index.get(this._selected);
     const tall = this.sc.clientHeight - THEAD_PX;
     if (k === undefined || tall <= 0) return;
+    this.keepScroll();
     const y = k * this.rowPx;
     const top = this.sc.scrollTop;
     if (y < top) this.sc.scrollTop = y;
     else if (y + this.rowPx > top + tall) this.sc.scrollTop = y + this.rowPx - tall;
+    this.scrolled = [this.sc.scrollTop, this.sc.scrollLeft];
     this.renderRows(false);
   }
 

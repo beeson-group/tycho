@@ -184,6 +184,9 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker, .root.picture tycho-tool-strip { display: none; }
 .root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .t, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
+.ttl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ttl:has(> h1:empty) { display: contents; }
+slot[name="title"]::slotted(*) { margin-block: -4px; }
 header:not(:has(h1:not(:empty), .vars:not(:empty))) { padding: 0; }
 .root.dragging, .root.dragging * { cursor: grabbing !important; }
 
@@ -1081,7 +1084,11 @@ export class TychoViewerElement extends Base {
     this.varsEl = el('div', 'vars');
     this.varsEl.setAttribute('role', 'group');
     this.varsEl.setAttribute('aria-label', 'Scene');
-    this.header.append(this.titleEl, this.varsEl);
+    const titled = el('div', 'ttl');
+    const menu = el('slot');
+    menu.name = 'title';
+    titled.append(this.titleEl, menu);
+    this.header.append(titled, this.varsEl);
     const strip = document.createElement('tycho-tool-strip');
     this.strip = strip instanceof TychoToolStripElement ? strip : null;
     if (this.strip !== null) this.strip.defaultAction = (detail) => this.useTool(detail);

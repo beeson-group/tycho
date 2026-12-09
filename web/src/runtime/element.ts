@@ -4158,6 +4158,7 @@ export class TychoViewerElement extends Base {
       const extent = Math.max(1, (row ? g.outer.w : g.outer.h) - GUTTER);
       divider.dataset.extent = String(extent);
       divider.setAttribute('orientation', row ? 'vertical' : 'horizontal');
+      if (divider.tabIndex !== (this.kiosk ? -1 : 0)) divider.tabIndex = this.kiosk ? -1 : 0;
       const start = written.get(g.path);
       const before = (r: Rect, o: Rect) => (row ? r.x - o.x : r.y - o.y);
       Object.assign(divider, {

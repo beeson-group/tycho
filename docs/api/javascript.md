@@ -269,6 +269,7 @@ The attributes are described under [TychoDividerElement](javascript-reference.md
 Between two panels of a viewer, the length is the width or the height of the first panel, and each panel keeps at least a tenth of the two.
 Home and a double click set the split back to the one written in the scene.
 The camera and the clock of the panels are kept while they are resized.
+In a viewer with `kiosk`, the bar can be dragged but is left out of the order of the Tab key.
 
 ## A scene over the network
 

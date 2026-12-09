@@ -74,8 +74,10 @@ button:focus-visible { outline: 2px solid var(--interaction); outline-offset: -1
 .off .smp, .off .lb { color: var(--dim); }
 .grp { display: flex; align-items: center; box-sizing: border-box; min-height: 24px; margin-top: 2px; padding: 0 4px 0 2px; border-top: 1px solid var(--line);
   color: var(--dim); white-space: nowrap; }
-.item { display: flex; align-items: center; min-height: 24px; }
-.item > .row { flex: 1; }
+.item { display: flex; align-items: center; min-width: 0; min-height: 24px; }
+.item > .row { flex: 1; min-width: 0; }
+.rows:not(:empty) + .groups { contain: inline-size; }
+.item .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rm { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--dim); }
 .rm svg { width: 12px; height: 12px; }
 @media (hover: hover) { .rm:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); } }

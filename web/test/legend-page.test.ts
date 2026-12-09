@@ -440,6 +440,36 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     },
   );
 
+  it('cuts the label of a group entry to the width that the scene entries set, on one line, and lets the group entries set the width of a legend without scene entries', async () => {
+    await open(SIZES[0]!);
+    const measured = await chrome.evaluate<{
+      alone: { cut: boolean[]; inner: number; widest: number };
+      mixed: { width: number; scene: number; cut: boolean; lines: number; label: string; remove: string };
+    }>(`(() => {
+      const make = (entries) => { const l = document.createElement('tycho-legend'); l.entries = entries; document.body.append(l); return l; };
+      const own = (e) => e.querySelector('.lb').getBoundingClientRect().right - e.getBoundingClientRect().left + (e.querySelector('.rm')?.getBoundingClientRect().width ?? 0);
+      const group = [{ id: 'g1', label: 'Periodic orbit p15hh57n', group: 'Objects', removable: true }, { id: 'g2', label: 'Short', group: 'Objects', removable: true }];
+      const a = make(group);
+      const box = a.shadowRoot.querySelector('.lg');
+      const alone = { cut: [...a.shadowRoot.querySelectorAll('.lb')].map((l) => l.scrollWidth > l.clientWidth), inner: box.clientWidth - parseFloat(getComputedStyle(box).paddingLeft) - parseFloat(getComputedStyle(box).paddingRight),
+        widest: Math.max(...[...a.shadowRoot.querySelectorAll('.item')].map(own)) };
+      a.remove();
+      const scene = [{ id: 's1', label: 'Sun' }, { id: 's2', label: 'Neptune' }];
+      const b = make(scene);
+      const width = b.getBoundingClientRect().width;
+      b.entries = [...scene, group[0]];
+      const lb = b.shadowRoot.querySelector('.item .lb');
+      const mixed = { width, scene: b.getBoundingClientRect().width, cut: lb.scrollWidth > lb.clientWidth, lines: Math.round(lb.getBoundingClientRect().height / parseFloat(getComputedStyle(lb).lineHeight || '16')),
+        label: b.shadowRoot.querySelector('.item .row').textContent, remove: b.shadowRoot.querySelector('.rm').getAttribute('aria-label') };
+      b.remove();
+      return { alone, mixed };
+    })()`);
+    expect(measured.alone.cut).toEqual([false, false]);
+    expect(measured.alone.inner).toBeCloseTo(measured.alone.widest, 0);
+    expect(measured.mixed.scene).toBeCloseTo(measured.mixed.width, 1);
+    expect(measured.mixed).toMatchObject({ cut: true, lines: 1, label: 'Periodic orbit p15hh57n', remove: 'Remove Periodic orbit p15hh57n' });
+  });
+
   it('keeps the heading of a group and leaves the remove buttons out of the legend of an exported picture', async () => {
     await open(SIZES[0]!);
     const rows = await chrome.evaluate<{ texts: string[]; remove: number }>(`(() => {

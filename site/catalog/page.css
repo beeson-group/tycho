@@ -295,10 +295,6 @@ button[name='use'] {
   grid-area: look;
 }
 
-#divider {
-  display: none;
-}
-
 tycho-viewer {
   --tycho-accent-2: var(--touch);
   display: block;
@@ -604,22 +600,6 @@ button[name='table'][aria-pressed='true'] {
     min-height: 640px;
   }
 
-  #divider {
-    display: block;
-    grid-area: stage;
-    justify-self: end;
-    z-index: 2;
-    width: 12px;
-    margin-right: -6px;
-    outline: none;
-    cursor: col-resize;
-    touch-action: none;
-  }
-
-  #divider:is(:hover, :focus-visible, :active) {
-    background: linear-gradient(var(--interaction), var(--interaction)) center / 2px 100% no-repeat;
-  }
-
   :is(#choose, #look) {
     border-left: 1px solid var(--line);
   }
@@ -706,7 +686,7 @@ button[name='table'][aria-pressed='true'] {
   }
 }
 
-:root[data-preview] :is(#title, #filters, #clock, #about, #divider) {
+:root[data-preview] :is(#title, #filters, #clock, #about, .column-divider) {
   display: none;
 }
 

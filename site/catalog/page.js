@@ -1,5 +1,5 @@
 import { Catalog, Slot, STATE, units, branchName, spread } from './catalog.js';
-import { ParameterPanel, scaleOf, BIFURCATION, PHONE } from './parameter-panel.js';
+import { ParameterPanel, PARAMETER, axisParameters, columnDivider, titled, scaleOf, BIFURCATION, PHONE } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -8,26 +8,6 @@ const CLOCK_INSET = 14;
 const PLAY_AND_SCRUBBER = 174;
 const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 };
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
-
-const PARAMETER = {
-  jacobi: { name: 'C', long: 'Jacobi constant, C', log: false, unit: () => '' },
-  period: { name: 'T', long: 'Period, T', log: false, unit: (u) => u.timeUnit, factor: (u) => u.time },
-  stability: {
-    name: 'stability',
-    long: 'Stability index',
-    log: true,
-    unit: () => '',
-    axis: 'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
-    bar: 'Stability index',
-    logarithm: 'log₁₀ stability index',
-  },
-  x: { name: 'x₀', long: 'Initial x, x₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
-  y: { name: 'y₀', long: 'Initial y, y₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
-  z: { name: 'z₀', long: 'Initial z, z₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
-  vx: { name: 'ẋ₀', long: 'Initial x-velocity, ẋ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
-  vy: { name: 'ẏ₀', long: 'Initial y-velocity, ẏ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
-  vz: { name: 'ż₀', long: 'Initial z-velocity, ż₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
-};
 
 const TIP = {
   jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
@@ -89,11 +69,6 @@ function fixed(value, digits) {
   const size = Math.abs(value);
   if (size !== 0 && (size < 1e-4 || size >= 10 ** digits)) return value.toExponential(digits - 1);
   return value.toPrecision(digits);
-}
-
-function titled(parameter, u, of = 'name') {
-  const name = PARAMETER[parameter].unit(u);
-  return `${PARAMETER[parameter][of]}${name ? ` [${name}]` : ''}`;
 }
 
 function nameOf(record, joint = ', ') {
@@ -745,32 +720,6 @@ function buildFilters() {
   return el('section', { id: 'filters', 'aria-label': 'Filters' }, head, ranges);
 }
 
-function buildDivider() {
-  const divider = el('div', { id: 'divider', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Width of the columns' });
-  const first = () => divider.parentElement;
-  const side = () => first().getBoundingClientRect().right - document.querySelector('#look').getBoundingClientRect().left;
-  const place = (width) => {
-    first().style.setProperty('--side', `${Math.round(width)}px`);
-    divider.setAttribute('aria-valuenow', String(Math.round((100 * (first().clientWidth - side())) / first().clientWidth)));
-  };
-  divider.addEventListener('pointerdown', (event) => {
-    event.preventDefault();
-    divider.setPointerCapture(event.pointerId);
-    divider.focus();
-  });
-  divider.addEventListener(
-    'pointermove',
-    (event) => divider.hasPointerCapture(event.pointerId) && place(first().getBoundingClientRect().right - event.clientX),
-  );
-  divider.addEventListener('keydown', (event) => {
-    const step = { ArrowLeft: 16, ArrowRight: -16 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    place(side() + step);
-  });
-  return divider;
-}
-
 function buildClock() {
   ui.scrub = Object.assign(el('tycho-clock'), { label: 'Time', max: CLOCK.frame_count - 1 });
   ui.scrub.addEventListener('input', () => viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds));
@@ -1059,13 +1008,7 @@ function drawChart() {
   const same = ({ mirror_of, negated }) => into.has(mirror_of) && !negated.includes(view.chart.x) && !negated.includes(view.chart.y);
   ui.ghosts = [...into].filter((key) => !same(catalog.records.get(key)));
   ui.panel.draw({
-    parameters: Object.keys(PARAMETER).map((id) => ({
-      id,
-      name: PARAMETER[id].name,
-      title: PARAMETER[id].axis ?? titled(id, u, 'long'),
-      log: PARAMETER[id].log,
-      factor: PARAMETER[id].factor?.(u) ?? 1,
-    })),
+    parameters: axisParameters(u),
     members: columnsOf(branch),
     extents: Object.fromEntries(Object.keys(PARAMETER).map((id) => [id, extentOf(id)])),
     shown: slot.members,
@@ -1317,10 +1260,10 @@ document.body.append(
     el('div', { id: 'choose' }, buildSettings(), buildMenus(), buildFilters()),
     el('div', { id: 'stage', class: phone.matches ? 'narrow' : '' }, makeViewer(), buildClock()),
     el('div', { id: 'look' }, buildMember(), buildChart()),
-    buildDivider(),
   ),
   buildAbout(),
 );
+columnDivider(document.querySelector('#stage'), '(min-width: 1001px)');
 syncChoice();
 syncTable(true);
 syncAbout();

@@ -698,7 +698,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       type Look = { stage: number; scrubber: number; clear: boolean; level: boolean; row: boolean };
       const url = `${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`;
       const press = (key: string) =>
-        run(`for (let k = 0; k < 22; k++) document.querySelector('#divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`);
+        run(
+          `for (let k = 0; k < 22; k++) document.querySelector('.column-divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`,
+        );
       await at(url, { ...SIZES[0]!, width: 1001 });
       await chrome.evaluate(READY);
       const fresh = await run<Look>(look);

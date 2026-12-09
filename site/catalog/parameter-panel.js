@@ -1,5 +1,40 @@
 export const PHONE = '(max-width: 760px)';
 
+export const PARAMETER = {
+  jacobi: { name: 'C', long: 'Jacobi constant, C', log: false, unit: () => '' },
+  period: { name: 'T', long: 'Period, T', log: false, unit: (u) => u.timeUnit, factor: (u) => u.time },
+  stability: {
+    name: 'stability',
+    long: 'Stability index',
+    log: true,
+    unit: () => '',
+    axis: 'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
+    bar: 'Stability index',
+    logarithm: 'log₁₀ stability index',
+  },
+  x: { name: 'x₀', long: 'Initial x, x₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+  y: { name: 'y₀', long: 'Initial y, y₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+  z: { name: 'z₀', long: 'Initial z, z₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
+  vx: { name: 'ẋ₀', long: 'Initial x-velocity, ẋ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
+  vy: { name: 'ẏ₀', long: 'Initial y-velocity, ẏ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
+  vz: { name: 'ż₀', long: 'Initial z-velocity, ż₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
+};
+
+export function titled(parameter, u, of = 'name') {
+  const name = PARAMETER[parameter].unit(u);
+  return `${PARAMETER[parameter][of]}${name ? ` [${name}]` : ''}`;
+}
+
+export function axisParameters(u, ids = Object.keys(PARAMETER)) {
+  return ids.map((id) => ({
+    id,
+    name: PARAMETER[id].name,
+    title: PARAMETER[id].axis ?? titled(id, u, 'long'),
+    log: PARAMETER[id].log,
+    factor: PARAMETER[id].factor?.(u) ?? 1,
+  }));
+}
+
 export const BIFURCATION = {
   tangent: { label: 'Tangent', name: 'Tangent bifurcation' },
   fold: { label: 'Fold', name: 'Simple fold bifurcation' },
@@ -175,6 +210,29 @@ const STYLE = `
     --mark: var(--control);
   }
 }
+.column-divided {
+  position: relative;
+}
+
+.column-divider {
+  position: absolute;
+  top: 0;
+  right: -6px;
+  bottom: 0;
+  z-index: 2;
+  width: 12px;
+  outline: none;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.column-divider[hidden] {
+  display: none;
+}
+
+.column-divider:is(:hover, :focus-visible, :active) {
+  background: linear-gradient(var(--interaction, var(--fg)), var(--interaction, var(--fg))) center / 2px 100% no-repeat;
+}
 `;
 
 export function bifurcations({ inPlane, outOfPlane, jacobi, pieces = [], stability }) {
@@ -321,6 +379,47 @@ function tag(name, props = {}, ...children) {
 
 let styled = false;
 
+function style() {
+  if (!styled) document.head.prepend(tag('style', { text: STYLE }));
+  styled = true;
+}
+
+export function columnDivider(column, media) {
+  style();
+  const grid = column.parentElement;
+  const divider = tag('div', {
+    class: 'column-divider',
+    role: 'separator',
+    tabindex: '0',
+    'aria-orientation': 'vertical',
+    'aria-label': 'Width of the columns',
+  });
+  const side = () => grid.getBoundingClientRect().right - column.getBoundingClientRect().right;
+  const place = (width) => {
+    grid.style.setProperty('--side', `${Math.round(width)}px`);
+    divider.setAttribute('aria-valuenow', String(Math.round((100 * (grid.clientWidth - side())) / grid.clientWidth)));
+  };
+  divider.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    divider.setPointerCapture(event.pointerId);
+    divider.focus();
+  });
+  divider.addEventListener('pointermove', (event) => divider.hasPointerCapture(event.pointerId) && place(grid.getBoundingClientRect().right - event.clientX));
+  divider.addEventListener('keydown', (event) => {
+    const step = { ArrowLeft: 16, ArrowRight: -16 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    place(side() + step);
+  });
+  const wide = matchMedia(media);
+  const fit = () => (divider.hidden = !wide.matches);
+  wide.addEventListener('change', fit);
+  fit();
+  column.classList.add('column-divided');
+  column.append(divider);
+  return divider;
+}
+
 export class ParameterPanel {
   #data = null;
   #listed = '';
@@ -331,8 +430,7 @@ export class ParameterPanel {
   #onaxes;
 
   constructor(container, { x, y, onpick, onaxes } = {}) {
-    if (!styled) document.head.prepend(tag('style', { text: STYLE }));
-    styled = true;
+    style();
     this.#onpick = onpick;
     this.#onaxes = onaxes;
     this.axes = { x, y };

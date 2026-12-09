@@ -1996,7 +1996,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
 
       if (phone)
         it('has no line to drag between columns in its one column', async () => {
-          expect(await run(`return document.querySelector('#divider').getClientRects().length;`)).toBe(0);
+          expect(await run(`return document.querySelector('.column-divider').getClientRects().length;`)).toBe(0);
         });
       else
         it('sets the widths of its two columns by a drag of the line between them and by the arrow keys, and draws the viewer and the parameter panel again', async () => {
@@ -2009,13 +2009,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             chart: number;
             focused: boolean;
             label: string | null;
+            heights: string[];
           }
           const columns = (): Promise<Columns> =>
             run(`
               await new Promise((r) => setTimeout(r, 100));
               await settle();
               const r = (e) => e.getBoundingClientRect();
-              const divider = document.querySelector('#divider');
+              const divider = document.querySelector('.column-divider');
               return {
                 line: Math.round(r(divider).left + r(divider).width / 2),
                 stage: Math.round(r(document.querySelector('#stage')).width),
@@ -2024,6 +2025,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
                 chart: Math.round(r(document.querySelector('#chart canvas')).width),
                 focused: document.activeElement === divider,
                 label: divider.getAttribute('aria-label'),
+                heights: places().map((p) => p.split(': ')[0] + ' ' + p.split(': ')[1].split(' ').filter((_, k) => k % 2).join(' ')),
               };`);
           const drag = async (from: number, to: number): Promise<Columns> => {
             const y = height / 2;
@@ -2039,6 +2041,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(first.line).toBe(first.look);
           expect(first.stage).toBe(first.look);
           const wider = await drag(first.line, first.line - 200);
+          expect(wider.heights).toEqual(first.heights);
           expect(wider.look).toBe(first.look - 200);
           expect(wider.stage).toBe(wider.look);
           expect(wider.line).toBe(wider.look);

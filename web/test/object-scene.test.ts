@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { lookup, members } from '../src/catalog';
 import { TychoError } from '../src/errors';
 import { objectRefusal, objectScene } from '../src/object-scene';
-import type { TychoObject } from '../src/objects';
+import { identifier, type TychoObject } from '../src/objects';
 import { SCENE_MAJOR, SCENE_MINOR, type Scene } from '../src/scene';
 import { validate } from '../src/validate';
 
@@ -129,6 +129,26 @@ describe('objectScene', () => {
     const drawn = objectScene([{ object, color: '#ff8a3d' }], { frame: 'rotating' });
     for (const layer of drawn.layers.filter((l) => l.kind === 'trajectories')) expect(layer).toMatchObject({ color: '#ff8a3d' });
     expect(drawn.entries[0]).toMatchObject({ line: { color: '#ff8a3d' } });
+  });
+
+  it('draws an equilibrium point as a marker in the color of its object, also in a pair frame', () => {
+    const object: TychoObject = { kind: 'equilibrium-point', recipe: { model: 'cr3bp/1', mass_ratio: 0.1, point: 4 } };
+    for (const pair of [false, true]) {
+      const drawn = objectScene([{ object, color: '#ff8a3d' }], { frame: 'rotating', pair, prefix: 'e-' });
+      const id = Object.keys(drawn.bodies).find((b) => drawn.bodies[b]!.color === '#ff8a3d')!;
+      expect(drawn.bodies[id]).toMatchObject({ frame: 'rotating', label: 'L4' });
+      expect((drawn.bodies[id] as { position: number[] }).position.map((x) => +x.toFixed(6))).toEqual([0.4, 0.866025, 0]);
+      expect(drawn.layers).toContainEqual(expect.objectContaining({ kind: 'body', body: id, visible: { input: 'e-show-0' } }));
+      expect(drawn.entries).toEqual([
+        {
+          id: 'e-show-0',
+          label: `Equilibrium point ${identifier(object).slice(0, 8)}${pair ? ' · CR3BP' : ''}`,
+          hidden: false,
+          marker: { shape: 'disc', color: '#ff8a3d' },
+        },
+      ]);
+    }
+    expect(objectRefusal(object)).toBeNull();
   });
 
   it('refuses an object of a model it does not draw, with a message that names the model', async () => {

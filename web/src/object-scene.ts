@@ -42,8 +42,9 @@ export interface ObjectScene {
 }
 
 const MODEL = 'cr3bp/1';
-const DRAWN_KINDS = ['system', 'periodic-orbit', 'family'];
+const DRAWN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family'];
 const KINDS: Record<string, string> = {
+  'equilibrium-point': 'equilibrium point',
   'periodic-orbit': 'periodic orbit',
   family: 'family',
   system: 'system',
@@ -76,7 +77,7 @@ const kindName = (object: TychoObject) => KINDS[object.kind] ?? object.kind;
 
 /**
  * Returns null for an object that {@link objectScene} draws, and otherwise a sentence that names the kind and the model of the object.
- * Systems, periodic orbits, and families of the model `cr3bp/1` are drawn.
+ * Systems, equilibrium points, periodic orbits, and families of the model `cr3bp/1` are drawn.
  */
 export function objectRefusal(object: TychoObject): string | null {
   if (object.recipe?.model === MODEL && DRAWN_KINDS.includes(object.kind)) return null;
@@ -257,7 +258,17 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     });
   }
   const bodies: Record<string, Body> = {};
-  const near = pair ? [] : nearbyPoints(points, libration);
+  const marked = new Set<number>();
+  objects.forEach((shown, n) => {
+    if (shown.object.kind !== 'equilibrium-point') return;
+    const k = (shown.object.recipe.point as number) - 1;
+    const color = shown.color ?? INK;
+    bodies[`point-${n}`] = { label: `L${k + 1}`, frame, position: libration[k] as [number, number, number], color };
+    layers.push({ kind: 'body', body: `point-${n}`, size: 7, visible: shownBy(shown, { marker: { shape: 'disc', color } }) });
+    points.push(libration[k]!);
+    marked.add(k);
+  });
+  const near = pair ? [] : nearbyPoints(points, libration).filter((k) => !marked.has(k));
   if (!pair) {
     bodies.primary = { label: system.primary ?? 'primary', frame, position: [-mu, 0, 0], color: BODY_COLOR[system.primary ?? ''] ?? INK };
     bodies.secondary = { label: system.secondary ?? 'secondary', frame, position: [1 - mu, 0, 0], color: BODY_COLOR[system.secondary ?? ''] ?? INK };

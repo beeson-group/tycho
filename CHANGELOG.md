@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- Objects of the kind `equilibrium-point` are read and written by pytycho and the runtime, with the recipe `model`, `mass_ratio`, and `point`, the number of a libration point of `cr3bp/1` from 1 to 5, and `objectScene` draws one as a marker in the color of its object (#345). The [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs describes the kind.
 - `objectScene` of the runtime names every part with the option `prefix`, so that the objects of two calls are placed into one scene, draws objects in a pair frame of a page with the option `pair`, on the clock of the pair and with labels that end with " · CR3BP", and draws a periodic orbit in the `color` of its object (#345).
 - `objectScene` of the runtime returns the bodies, the trajectory sets, the layers, and the legend entries that draw objects in a frame of a scene (#346). `objectRefusal` returns the reason why an object is not drawn, in which its model is named. Systems, periodic orbits, and families of `cr3bp/1` are drawn, and the Single object page draws its objects with `objectScene`.
 - `saves` of `<tycho-object-menu>` lists more than one entry under Save, e.g. the member and its family on the catalog tool, each sending its `id` with `tycho-object-save` (#343).

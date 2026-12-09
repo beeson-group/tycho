@@ -1755,7 +1755,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.member = slot.member;
           const t = ui.table.getBoundingClientRect();
           const area = v.shadowRoot.querySelector('.panel-area').getBoundingClientRect();
-          out.docked = ui.table.getAttribute('dock') === 'bottom' && Math.abs(t.bottom - area.bottom) < 2 && Math.abs(t.right - area.right) < 2 && t.left >= area.left - 1;
+          const end = document.querySelector('#status').assignedSlot.parentElement;
+          const floor = end.parentElement === v.shadowRoot.querySelector('.panel-area') ? end.getBoundingClientRect().top - 6 : area.bottom;
+          out.docked = ui.table.getAttribute('dock') === 'bottom' && Math.abs(t.bottom - floor) < 2 && Math.abs(t.right - area.right) < 2 && t.left >= area.left - 1;
           const row = ui.table.shadowRoot.querySelector('tr.sel')?.getBoundingClientRect();
           const scroller = ui.table.shadowRoot.querySelector('.sc').getBoundingClientRect();
           out.inSight = row !== undefined && row.top >= scroller.top - 1 && row.bottom <= scroller.bottom + 1;

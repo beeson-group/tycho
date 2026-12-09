@@ -90,14 +90,14 @@ async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   return { scene, data };
 }
 
-function page(scene: Scene, data: Uint8Array, attributes: string): string {
+function page(scene: Scene, data: Uint8Array, attributes: string, extra = ''): string {
   const block = (kind: string, bytes: Uint8Array) =>
     `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 html, body { margin: 0; height: 100%; background: #000; color: #ddd; font-family: "Helvetica Neue", Arial, sans-serif; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
 </style><script src="tycho.js"></script></head><body>
-<tycho-viewer theme="dark"${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
+<tycho-viewer theme="dark"${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}${extra}</tycho-viewer>
 </body></html>`;
 }
 
@@ -250,6 +250,24 @@ const CHANGES: Change[] = [
     name: 'switch the table off with the Table tool',
     setup: `${frame(5)} const t = document.createElement('tycho-table'); v.setTable(t); v.showTable(false); v.showTable(true);`,
     act: `${tool('table')}.click();`,
+  },
+  {
+    name: 'say a status',
+    when: `!!document.querySelector('[slot=status]')`,
+    setup: frame(5),
+    act: `document.querySelector('[slot=status]').textContent = 'Converged after 12 iterations';`,
+  },
+  {
+    name: 'clear the status',
+    when: `!!document.querySelector('[slot=status]')`,
+    setup: `${frame(5)} document.querySelector('[slot=status]').textContent = 'Converged after 12 iterations';`,
+    act: `document.querySelector('[slot=status]').textContent = '';`,
+  },
+  {
+    name: 'disable the action',
+    when: `!!document.querySelector('[slot=action]')`,
+    setup: frame(5),
+    act: `document.querySelector('[slot=action]').disabled = true;`,
   },
   { name: 'play until the rate shows', setup: frame(5), act: playUntilRate },
   { name: 'play with k', setup: frame(5), act: key('k') },
@@ -465,6 +483,8 @@ const CHANGES: Change[] = [
   },
 ];
 
+const SLOTTED = ['say a status', 'clear the status', 'disable the action'];
+
 const SIZES = [
   { size: 'desktop', width: 1200, height: 675, mobile: false },
   { size: 'phone', width: 390, height: 844, mobile: true },
@@ -480,6 +500,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-shift-'));
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const { scene, data } = await testScene();
+    const ends = '<span slot="status" role="status"></span><button slot="action" type="button">Propagate</button>';
     for (const [name, attributes] of [
       ['plain', ' board="main"'],
       ['slide', ' board="main" minimal="slide"'],
@@ -490,6 +511,10 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       writeFileSync(join(dir, `${name}.html`), page(scene, data, attributes));
       pages.push({ page: name, path: join(dir, `${name}.html`) });
     }
+    const clockless: Scene = { ...scene, controls: scene.controls!.filter((c) => c.kind !== 'playback' && c.kind !== 'action') };
+    delete clockless.steps;
+    writeFileSync(join(dir, 'clockless.html'), page(clockless, data, ' board="main" minimal', ends));
+    pages.push({ page: 'minimal, without a clock, with the status and the action of the page in the panel', path: join(dir, 'clockless.html') });
     for (const p of (process.env.TYCHO_LAYOUT_PAGES ?? '').split(',').filter((p) => p !== '')) pages.push({ page: p, path: resolve(p) });
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
@@ -579,7 +604,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       for (const p of pages) {
         const { found, skipped } = await offenders(p.path, s);
         report[p.page] = found;
-        if (p.page === 'plain') expect(skipped).toEqual([]);
+        if (p.page === 'plain') expect(skipped.filter((name) => !SLOTTED.includes(name))).toEqual([]);
       }
       expect(report).toEqual(Object.fromEntries(pages.map((p) => [p.page, []])));
     }, 600000);

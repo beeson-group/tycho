@@ -118,6 +118,7 @@ const PARAMETER_BOX_CHARS = '−1.23457e−10'.length;
 const MAX_PANELS = 8;
 const COPY_NOTE_MS = 4000;
 const MIN_COLORBAR_ROOM = 56;
+const FEWEST_PX_BESIDE_READOUTS = 200;
 const TOP_BAR_COMPACT_TABS_MIN_CHOICES = 8;
 const SPEEDS = [0.25, 0.5, 1, 2, 4];
 const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true }[] = [
@@ -167,7 +168,7 @@ const STYLE = `
 button, select, input { font: inherit; color: inherit; margin: 0; }
 .root { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
 .root.kiosk { grid-template-rows: 1fr; }
-.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk tycho-tool-strip, .root.kiosk .pheader .add, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
+.root.kiosk header, .root.kiosk .stats, .root.kiosk footer, .root.kiosk .panel-area > .end, .root.kiosk:not(.kiosk-panels, .kiosk-camera) .pheader, .root.kiosk tycho-tool-strip, .root.kiosk .pheader .add, .root.kiosk:not(.kiosk-picker) .picker { display: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader { background: none; cursor: inherit; pointer-events: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader > :not(.tools), .root.kiosk-camera:not(.kiosk-panels) .pheader .tools > :not(.sun, .reset), .root.kiosk-camera:not(.kiosk-panels) .pbody .follow { display: none; }
 .root.kiosk-camera:not(.kiosk-panels) .pheader .tools { pointer-events: auto; }
@@ -184,7 +185,7 @@ button, select, input { font: inherit; color: inherit; margin: 0; }
 .root.kiosk-views > .panel-area { grid-area: 2 / 1 / 3 / 2; }
 .root.kiosk-views.kiosk-replay.kiosk-picker > .picker { grid-row: 2 / 3; }
 .root.picture { grid-template-rows: 1fr auto; }
-.root.picture header, .root.picture footer, .root.picture .pheader, .root.picture .picker, .root.picture tycho-tool-strip { display: none; }
+.root.picture header, .root.picture footer, .root.picture .panel-area > .end, .root.picture .pheader, .root.picture .picker, .root.picture tycho-tool-strip { display: none; }
 .root.minimal:not(.keep-panels) .add, .root.minimal:not(.keep-panels) .pheader .t, .root.minimal:not(.keep-panels) .pheader .icon, .root.minimal:not(.keep-panels) .pheader .cam, .root.minimal .frame, .root.minimal .fps, .root.minimal:not(.slide) .cap.view, .root.minimal .cap.export, .root.minimal.slide .sel:has(> .speed), .root.minimal.slide .cap.steps { display: none; }
 header h1:empty { display: none; }
 .ttl { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -325,7 +326,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
-.cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: 40px; z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
+.cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
 .cbars.tight > .cbar { display: none; }
 .cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }
 .cbar-t { flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -340,6 +341,13 @@ input[type=checkbox] { accent-color: var(--accent); }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
+.panel-area > .end { position: absolute; right: 8px; bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
+  gap: 6px; width: min(var(--end-width, calc(100% - 16px)), 360px); white-space: nowrap; pointer-events: none; }
+.panel-area > .end > slot::slotted(*) { pointer-events: auto; }
+.panel-area > .end > slot[name="status"]::slotted(*) { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 6px; line-height: 20px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; border-radius: 6px; background: var(--bg); }
+.panel-area > .end > slot[name="status"]::slotted(:empty) { padding: 0; }
+.panel-area > .end > slot[name="action"]::slotted(*) { flex: none; }
 .preadout > tycho-legend, .panel-area > tycho-legend { pointer-events: auto; text-shadow: none; }
 .preadout > tycho-legend { align-self: flex-start; }
 .panel-area > tycho-legend { position: absolute; z-index: 2; }
@@ -869,6 +877,9 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * The class of the `<tycho-viewer>` element. Its attributes, style, and events are described in the [JavaScript
  * guide](https://pytycho.readthedocs.io/en/stable/api/javascript.html). A scene that cannot be read shows its error, with the name of the
  * broken rule, in place of the panels.
+ *
+ * A child with `slot="title"` is shown beside the title. Children with `slot="status"` and `slot="action"` are shown at the right end of the
+ * footer, or at the bottom right corner of the last panel when nothing else would be shown in the footer, which is then left out.
  */
 export class TychoViewerElement extends Base {
   static readonly observedAttributes = ['theme', 'noexport', 'status', 'tools'];
@@ -971,6 +982,9 @@ export class TychoViewerElement extends Base {
   private footerEnd!: HTMLDivElement;
   private zoomVeil: HTMLDivElement | null = null;
   private stripPanel: string | null = null;
+  private endPanel: string | null = null;
+  private endAlone = false;
+  private endSlotted = new Set<Element>();
   private menu: { anchor: HTMLElement; close(focus: boolean): void } | null = null;
   private endDrag: (() => void) | null = null;
   private closeExport: (() => boolean) | null = null;
@@ -1103,7 +1117,14 @@ export class TychoViewerElement extends Base {
     action.name = 'action';
     this.footerEnd.append(status, action);
     this.footerEnd.hidden = true;
-    const slotted = () => (this.footerEnd.hidden = status.assignedNodes().length + action.assignedNodes().length === 0);
+    const slotted = () => {
+      this.footerEnd.hidden = status.assignedNodes().length + action.assignedNodes().length === 0;
+      const shown = new Set([...status.assignedElements(), ...action.assignedElements()]);
+      for (const left of this.endSlotted) if (!shown.has(left)) this.overlayObserver?.unobserve(left);
+      for (const e of shown) this.overlayObserver?.observe(e);
+      this.endSlotted = shown;
+      this.placeEnd();
+    };
     status.addEventListener('slotchange', slotted);
     action.addEventListener('slotchange', slotted);
     this.panelArea = el('div', 'panel-area');
@@ -1400,7 +1421,13 @@ export class TychoViewerElement extends Base {
     this.resizeObserver.observe(this.header);
     this.resizeObserver.observe(this.root);
     this.overlayObserver = new ResizeObserver((entries) => {
-      const pids = new Set(entries.map((e) => (e.target.closest('.panel') as HTMLElement | null)?.dataset.id));
+      const pids = new Set(
+        entries.map((e) =>
+          e.target === this.footerEnd || (e.target as Element).assignedSlot?.parentElement === this.footerEnd
+            ? (this.endPanel ?? undefined)
+            : (e.target.closest('.panel') as HTMLElement | null)?.dataset.id,
+        ),
+      );
       if (pids.has(undefined) && this.tables.size > 0) this.placeTables();
       for (const pid of pids) {
         const dom = pid === undefined ? undefined : this.panelDom.get(pid);
@@ -1411,6 +1438,8 @@ export class TychoViewerElement extends Base {
     for (const dom of this.panelDom.values()) this.observeOverlay(dom);
     for (const { legend } of this.sceneLegends) this.overlayObserver.observe(legend);
     if (this.strip !== null) this.overlayObserver.observe(this.strip);
+    this.overlayObserver.observe(this.footerEnd);
+    for (const e of this.endSlotted) this.overlayObserver.observe(e);
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibility);
     if (typeof IntersectionObserver !== 'undefined') {
@@ -2762,6 +2791,29 @@ export class TychoViewerElement extends Base {
     this.footer.append(view, this.footerEnd);
     this.placeExport();
     this.buildStrip();
+    this.placeEnd();
+  }
+
+  private placeEnd(): void {
+    if (this.scene === null) return;
+    const shown = (e: Element) => !e.classList.contains('copynote') && getComputedStyle(e).display !== 'none';
+    const alone = !this.footerEnd.hidden && !this.keepReplay && [...this.footer.children].every((c) => c === this.footerEnd || !shown(c));
+    this.endAlone = alone;
+    this.footer.hidden = alone;
+    if (alone) this.moveEnd(this.panelArea);
+    else if (!this.keepReplay) this.moveEnd(this.footer);
+  }
+
+  private moveEnd(to: HTMLElement): void {
+    const from = this.footerEnd.parentElement;
+    if (from === to) return;
+    const active = document.activeElement as HTMLElement | null;
+    const focused = active?.assignedSlot?.parentElement === this.footerEnd ? active : null;
+    to.append(this.footerEnd);
+    focused?.focus();
+    if (from === this.panelArea) for (const name of ['--end-bottom', '--end-width']) this.footerEnd.style.removeProperty(name);
+    const dom = this.endPanel === null ? undefined : this.panelDom.get(this.endPanel);
+    if (dom !== undefined) this.measureOverlay(this.endPanel!, dom);
   }
 
   /**
@@ -3616,6 +3668,21 @@ export class TychoViewerElement extends Base {
         if (dom !== undefined) this.measureOverlay(pid!, dom);
       }
     }
+    let low: [string, Rect] | null = null;
+    for (const [pid, r] of panels) {
+      if (!this.panelDom.has(pid)) continue;
+      const below = (than: Rect) => r.y + r.h > than.y + than.h + 0.5;
+      const level = (than: Rect) => Math.abs(r.y + r.h - (than.y + than.h)) <= 0.5;
+      if (low === null || below(low[1]) || (level(low[1]) && r.x + r.w > low[1].x + low[1].w)) low = [pid, r];
+    }
+    const before = this.endPanel;
+    this.endPanel = low === null ? null : low[0];
+    for (const pid of before === this.endPanel ? [] : [before, this.endPanel]) {
+      const dom = pid === null ? undefined : this.panelDom.get(pid);
+      if (dom === undefined) continue;
+      if (pid === this.endPanel) this.overlayObserver?.observe(dom.body);
+      this.measureOverlay(pid!, dom);
+    }
     const tools = right === null ? null : this.panelDom.get(right[0])!.tools;
     if (tools !== null && this.addButton.parentNode !== tools) {
       const focused = this.shadowRoot?.activeElement === this.addButton;
@@ -4002,7 +4069,8 @@ export class TychoViewerElement extends Base {
 
   private placeTables(): void {
     for (const [key, entry] of this.tables) {
-      const dom = this.panelDom.get(key === '' ? (this.firstPanel() ?? '') : key);
+      const pid = key === '' ? (this.firstPanel() ?? '') : key;
+      const dom = this.panelDom.get(pid);
       if (dom === undefined) continue;
       if (entry.table.parentElement !== dom.host) dom.host.appendChild(entry.table);
       entry.table.hidden = !entry.shown;
@@ -4015,12 +4083,36 @@ export class TychoViewerElement extends Base {
         const lowerLeft = r !== undefined && r.width > 0 && r.right > box.left && r.left < box.left + box.width / 2 && r.bottom > box.top + box.height / 2;
         if (lowerLeft && r.top < box.bottom) room = Math.max(room, r.right - box.left + 6);
       }
+      const end = pid === this.endPanel && this.footerEnd.parentElement === this.panelArea ? box.bottom - this.footerEnd.getBoundingClientRect().top + 6 : 0;
       entry.table.clearance =
-        at === undefined || at.width === 0 ? { top: 0, left: 0, legend: room } : { top: at.bottom - box.top + 6, left: at.right - box.left + 6, legend: room };
+        at === undefined || at.width === 0
+          ? { top: 0, left: 0, legend: room, end }
+          : { top: at.bottom - box.top + 6, left: at.right - box.left + 6, legend: room, end };
     }
   }
 
   private measureOverlay(pid: string, dom: PanelDom): void {
+    const end = pid === this.endPanel && this.footerEnd.parentElement === this.panelArea ? this.footerEnd : null;
+    let endRoom = 0;
+    let endBox: [number, number, number, number] | null = null;
+    if (end !== null) {
+      const stack = dom.preadout.offsetWidth > 0 ? dom.preadout.offsetLeft + dom.preadout.offsetWidth + 8 : 8;
+      const beside = dom.body.clientWidth - stack - 8;
+      const lifted = dom.preadout.offsetHeight > 0 && beside < FEWEST_PX_BESIDE_READOUTS;
+      const bottom = lifted ? dom.body.clientHeight - dom.preadout.offsetTop + 6 : 6;
+      const width = `${lifted ? dom.body.clientWidth - 16 : beside}px`;
+      if (end.style.getPropertyValue('--end-bottom') !== `${bottom}px`) end.style.setProperty('--end-bottom', `${bottom}px`);
+      if (end.style.getPropertyValue('--end-width') !== width) end.style.setProperty('--end-width', width);
+      endRoom = bottom + end.offsetHeight + 6;
+      const body = dom.body.getBoundingClientRect();
+      for (const shown of [...end.children].flatMap((slot) => (slot as HTMLSlotElement).assignedElements())) {
+        const r = shown.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        const box: [number, number, number, number] = [r.left - body.left - 2, r.top - body.top - 2, r.right - body.left + 2, r.bottom - body.top + 2];
+        endBox = endBox === null ? box : [Math.min(endBox[0], box[0]), Math.min(endBox[1], box[1]), Math.max(endBox[2], box[2]), Math.max(endBox[3], box[3])];
+      }
+    }
+    if (dom.body.style.getPropertyValue('--end-room') !== `${endRoom}px`) dom.body.style.setProperty('--end-room', `${endRoom}px`);
     if (this.tables.size > 0) this.placeTables();
     const header = dom.header.offsetHeight;
     const value = `${header}px`;
@@ -4035,8 +4127,14 @@ export class TychoViewerElement extends Base {
     if (dom.plot !== null) return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header, inset);
     const width = bars.offsetWidth;
     const right = dom.body.clientWidth - bars.offsetLeft - width;
-    const readout = dom.preadout.offsetHeight > 0 ? dom.body.clientHeight - dom.preadout.offsetTop : 0;
-    this.renderer?.setClearance(pid, { header, readout, strip: inset, bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null });
+    const readout = Math.max(endRoom, dom.preadout.offsetHeight > 0 ? dom.body.clientHeight - dom.preadout.offsetTop : 0);
+    this.renderer?.setClearance(pid, {
+      header,
+      readout,
+      strip: inset,
+      bars: height > 0 && width > 0 ? { right, top: bars.offsetTop, width, height } : null,
+      end: endBox,
+    });
   }
 
   private placeLegend(pid: string): void {

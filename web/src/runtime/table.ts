@@ -56,11 +56,17 @@ export interface TableColumnsDetail {
   shown: string[];
 }
 
-/** The regions of a panel taken by its tool strip and by its legend, measured in pixels from the top left corner of the panel, for a docked {@link TychoTableElement}. `legend` is the room from the left edge of the panel to the right edge of the legend at the bottom left, with the gap, and 0 while no legend is shown. */
+/**
+ * The regions of a panel taken by its tool strip, by its legend, and by the status and the action of the page, measured in pixels from the top left
+ * corner of the panel, for a docked {@link TychoTableElement}. `legend` is the room from the left edge of the panel to the right edge of the legend at
+ * the bottom left, with the gap, and 0 while no legend is shown. `end` is the room from the bottom edge of the panel to the top edge of the status and
+ * the action at the bottom right, with the gap, and 0 or missing while they are not shown in the panel.
+ */
 export interface TableClearance {
   top: number;
   left: number;
   legend: number;
+  end?: number;
 }
 
 const HEAD_PX = 30;
@@ -83,7 +89,8 @@ const CSS = `
 @media (pointer: coarse) { :host { --row: 28px; } }
 :host([hidden]) { display: none; }
 :host([dock="right"]) { position: absolute; right: 6px; top: calc(var(--header-height, 30px) + 6px); z-index: 3; max-height: calc(100% - var(--header-height, 30px) - 12px); }
-:host([dock="bottom"]) { position: absolute; right: 0; bottom: 0; z-index: 3; max-height: none; border-width: 1px 0 0 1px; border-radius: 6px 0 0 0; }
+:host([dock="bottom"]) { position: absolute; right: 0; bottom: var(--end, 0px); z-index: 3; max-height: none; border-width: 1px 0 0 1px; border-radius: 6px 0 0 0; }
+:host([dock="bottom"][above-end]) { border-width: 1px 0 1px 1px; border-radius: 6px 0 0 6px; }
 :host([gutter]) { border: 0; background: none; pointer-events: none; }
 :host([gutter]) .hd, :host([gutter]) .sc, :host([gutter]) .menu { pointer-events: auto; background: var(--bg); }
 :host([gutter]) .hd { border-top: 1px solid var(--line); border-left: 1px solid var(--line); border-top-left-radius: 6px; }
@@ -227,7 +234,7 @@ export class TychoTableElement extends Base {
   private _action: TableAction | null = null;
   private _caption = '';
   private _maxWidth = Infinity;
-  private _clearance: TableClearance = { top: 0, left: 0, legend: 0 };
+  private _clearance: Required<TableClearance> = { top: 0, left: 0, legend: 0, end: 0 };
   private hiddenKeys = new Set<string>();
   private index = new Map<string, number>();
   private drawn: [number, number] = [-1, -1];
@@ -434,13 +441,14 @@ export class TychoTableElement extends Base {
     this.layout();
   }
 
-  /** The region of the panel taken by the tool strip, for a table docked to the bottom. It is set by {@link TychoViewerElement.setTable}. */
+  /** The regions of the panel taken by the tool strip, the legend, and the status and the action of the page, for a table docked to the bottom. It is set by {@link TychoViewerElement.setTable}. */
   get clearance(): TableClearance {
     return this._clearance;
   }
   set clearance(c: TableClearance) {
-    if (c.top === this._clearance.top && c.left === this._clearance.left && c.legend === this._clearance.legend) return;
-    this._clearance = { top: c.top, left: c.left, legend: c.legend };
+    const end = c.end ?? 0;
+    if (c.top === this._clearance.top && c.left === this._clearance.left && c.legend === this._clearance.legend && end === this._clearance.end) return;
+    this._clearance = { top: c.top, left: c.left, legend: c.legend, end };
     this.layout();
   }
 
@@ -539,10 +547,10 @@ export class TychoTableElement extends Base {
     const parent = this.parentElement;
     if (this.getAttribute('dock') === 'bottom' && parent !== null && parent.clientHeight > 0) {
       const chrome = HEAD_PX + THEAD_PX + 2;
-      const fit = Math.floor((parent.clientHeight - this._clearance.top - chrome) / this.rowPx);
+      const fit = Math.floor((parent.clientHeight - this._clearance.top - this._clearance.end - chrome) / this.rowPx);
       let rows = Math.min(fit, MOST_ROWS);
       if (fit < FEWEST_ROWS) {
-        rows = Math.max(1, Math.min(MOST_ROWS, Math.floor((parent.clientHeight - HEAD_PX - chrome) / this.rowPx)));
+        rows = Math.max(1, Math.min(MOST_ROWS, Math.floor((parent.clientHeight - this._clearance.end - HEAD_PX - chrome) / this.rowPx)));
         if (this.table.getBoundingClientRect().width + 2 > parent.clientWidth - this._clearance.left) {
           gutter = this._clearance.left;
           width = '100%';
@@ -553,6 +561,8 @@ export class TychoTableElement extends Base {
       if (gutter === 0 && this._clearance.legend > 0 && beside >= FEWEST_PX_BESIDE_LEGEND) width = `min(${most}, ${beside}px, ${wide})`;
     }
     this.style.setProperty('--gutter', `${gutter}px`);
+    this.style.setProperty('--end', `${this._clearance.end}px`);
+    this.toggleAttribute('above-end', this._clearance.end > 0);
     this.toggleAttribute('gutter', gutter > 0);
     if (this.style.width !== width) this.style.width = width;
     if (this.style.height !== height) this.style.height = height;

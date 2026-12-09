@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 EPHEMERIS = ROOT / "examples" / "solar-system" / "ephemeris.tyd"
 SCHEMA = json.loads((ROOT / "spec" / "scene.schema.json").read_text())
 NEEDS_EPHEMERIS = pytest.mark.skipif(
-    not EPHEMERIS.is_file(), reason="needs examples/solar-system/ephemeris.tyd, written by fetch.py and attached to each GitHub Release"
+    not EPHEMERIS.is_file() or "kernels" not in ty.Container.read(EPHEMERIS).meta,
+    reason="needs examples/solar-system/ephemeris.tyd, written by fetch.py from the SPICE kernels and attached to each GitHub Release",
 )
 
 
@@ -76,66 +77,43 @@ def test_the_libration_points_of_the_earth_and_the_moon_are_at_their_known_dista
     assert (1 - r1, r2 - 1, r3) == pytest.approx((0.150934, 0.167833, -0.992912), abs=2e-6)
 
 
-def _orbit(per_revolution: int, revolutions: int = 40):
-    period, e, inclination = 3.0, 0.05, np.radians(30.0)
-    t = np.arange(revolutions * per_revolution + 1) * period / per_revolution
-    anomaly = 2 * np.pi * t / period
-    eccentric = anomaly.copy()
-    for _ in range(30):
-        eccentric = anomaly + e * np.sin(eccentric)
-    x, y = np.cos(eccentric) - e, np.sqrt(1 - e * e) * np.sin(eccentric)
-    node = np.radians(40.0) + 0.01 * t
-    plane = np.column_stack([x, y * np.cos(inclination), y * np.sin(inclination)])
-    c, s = np.cos(node), np.sin(node)
-    inertial = np.column_stack([c * plane[:, 0] - s * plane[:, 1], s * plane[:, 0] + c * plane[:, 1], plane[:, 2]])
-    return t, 1000.0 * inertial
+TURNING = {"pole_node": 0.4, "pole_tilt": 0.3, "node": 1.1, "node_rate": -0.002, "tilt": 0.05, "phase": 2.0, "phase_rate": 3.5}
 
 
-def _scene_of(frame, t):
+def _turning_scene(t: np.ndarray):
     scene = ty.Scene()
     scene.frame("planet")
-    mean = build.moon_frames(scene, "m", "planet", 0.01215058)
-    channels = {"node": frame["node"], "tilt": frame["tilt"], "phase": frame["phase"], "t": t}
+    mean = build.moon_frames(scene, "m", "planet", 0.01215058, TURNING)
+    channels = {
+        "node": -(TURNING["node"] + TURNING["node_rate"] * t),
+        "phase": -(TURNING["phase"] + TURNING["phase_rate"] * t),
+        "t": t,
+    }
     return scene._tree(), mean, Context({}, channels.get, len(t))
 
 
-def test_the_mean_frame_of_an_eccentric_precessing_orbit_holds_the_moon_near_its_minus_x_axis_and_maps_back_through_the_frames():
-    t, inertial = _orbit(8)
-    frame = build.mean_frame(t, inertial, 8)
-    tree, mean, context = _scene_of(frame, t)
-    np.testing.assert_allclose(tree.transform(frame["positions"], mean, "planet", context), inertial, atol=0.1)
-    angle = np.arctan2(frame["positions"][:, 1], frame["positions"][:, 0])
-    assert np.all(np.abs(np.abs(angle) - np.pi) < 3 * 0.05)
-    assert np.abs(frame["positions"][:, 2]).max() < 0.02 * 1000.0
-
-
-@pytest.mark.parametrize("per_revolution", [4, 8, 16])
-def test_the_blend_in_the_mean_frame_stays_within_the_bound_of_its_epicycle(per_revolution):
-    t, inertial = _orbit(per_revolution)
-    dense_t, dense = _orbit(per_revolution * 16)
-    frame = build.mean_frame(t, inertial, per_revolution)
-    inside = (dense_t > t[2 * per_revolution]) & (dense_t < t[-2 * per_revolution])
-    got = build.from_mean_frame(frame, t, dense_t[inside])
-    error = np.linalg.norm(got - dense[inside], axis=1) / 1000.0
-    assert error.max() < 2 * 0.05 * np.pi**2 / (2 * per_revolution**2) + 1e-4
-    chord = np.linalg.norm(0.5 * (inertial[:-1] + inertial[1:]), axis=1).min() / 1000.0
-    assert error.max() < 1 - chord
+def test_a_position_in_the_turning_frame_of_a_moon_maps_back_through_the_frames_of_the_scene_as_build_reads_it():
+    t = np.linspace(-9000.0, 22000.0, 50)
+    y = np.random.default_rng(5).normal(size=(50, 3)) * 4e5
+    tree, mean, context = _turning_scene(t)
+    np.testing.assert_allclose(tree.transform(y, mean, "planet", context), build.out_of_frame(TURNING, t, y), rtol=1e-9, atol=1e-6)
 
 
 def test_the_fourth_and_fifth_points_lead_and_trail_the_moon_by_sixty_degrees_and_the_collinear_points_sit_on_its_line():
-    t, inertial = _orbit(8)
-    frame = build.mean_frame(t, inertial, 8)
-    tree, _, context = _scene_of(frame, t)
+    t = np.linspace(0.0, 2.0, 200)
+    y = np.tile([1000.0, 0.0, 0.0], (len(t), 1))
+    tree, _, context = _turning_scene(t)
+    inertial = build.out_of_frame(TURNING, t, y)
     moon = inertial / np.linalg.norm(inertial, axis=1)[:, None]
     ahead = np.gradient(inertial, axis=0)
     for name, sign in (("l4", 1.0), ("l5", -1.0)):
-        point = tree.transform(frame["positions"], f"m-{name}", "planet", context)
+        point = tree.transform(y, f"m-{name}", "planet", context)
         unit = point / np.linalg.norm(point, axis=1)[:, None]
-        np.testing.assert_allclose(np.degrees(np.arccos(np.sum(moon * unit, axis=1))), 60.0, atol=0.2)
+        np.testing.assert_allclose(np.degrees(np.arccos(np.sum(moon * unit, axis=1))), 60.0, atol=1e-6)
         assert np.all(sign * np.sum(unit * ahead, axis=1) > 0)
     for name, r in zip(("l1", "l2", "l3"), build.collinear_points(0.01215058), strict=True):
-        point = tree.transform(frame["positions"], f"m-{name}", "planet", context)
-        np.testing.assert_allclose(point, r * inertial, atol=0.1)
+        point = tree.transform(y, f"m-{name}", "planet", context)
+        np.testing.assert_allclose(point, r * inertial, atol=1e-6)
 
 
 @NEEDS_EPHEMERIS
@@ -170,9 +148,7 @@ def _direction(tree, point_frame, frame, body, day, point=(0.0, 0.0, 0.0)):
 @pytest.mark.parametrize(("planet", "degrees"), [("earth", 23.44), ("saturn", 26.73), ("uranus", 180 - 97.77), ("pluto", 119.6)])
 def test_the_pole_of_a_planet_is_tilted_against_its_orbit_by_its_obliquity(solar, planet, degrees):
     _, tree, source = solar
-    t, p = source.array(f"{planet}/time"), source.array(f"{planet}/positions")
-    k = int(np.searchsorted(t, 0.0))
-    normal = np.cross(p[k], p[k + 1] - p[k - 1])
+    normal = np.cross(*build.state_at_j2000(source, planet))
     pole = _direction(tree, f"{planet}-fixed", planet, f"{planet}-globe", 0.0, (0.0, 0.0, 1.0))
     assert np.degrees(np.arccos(pole @ normal / np.linalg.norm(normal))) == pytest.approx(degrees, abs=0.2)
 
@@ -227,8 +203,8 @@ def _hidden_by(doc) -> dict[str, list[tuple[str, str, Any]]]:
     return found
 
 
-def _far_planet(panel: str, k: int, name: str) -> list[tuple[str, str, Any]]:
-    return [(panel, "bodies", {"index": k}), (panel, name, None)]
+def _far_planet(panel: str, name: str) -> list[tuple[str, str, Any]]:
+    return [(panel, name, {"index": 0}), (panel, name, None)]
 
 
 def _every_view(doc) -> list[dict[str, Any]]:
@@ -295,9 +271,9 @@ def test_every_view_names_a_shared_toggle_that_is_true_at_first_and_hides_its_bo
         expected[named[planet.name]] = [("full", "orbits", {"index": k}), ("full", planet.name, None)]
         for other in build.PLANETS:
             if other != planet:
-                expected[named[planet.name]] += [(other.name, "bodies", {"index": k}), (other.name, planet.name, None)]
+                expected[named[planet.name]] += _far_planet(other.name, planet.name)
         for moon in build.MOONS:
-            drawn = [(moon.name, f"{planet.name}-globe", None)] if moon.planet == planet.name else _far_planet(moon.name, k, planet.name)
+            drawn = [(moon.name, f"{planet.name}-globe", None)] if moon.planet == planet.name else _far_planet(moon.name, planet.name)
             expected[named[planet.name]] += drawn
     for moon in build.MOONS:
         points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)]
@@ -365,7 +341,7 @@ def test_a_moon_view_draws_the_five_libration_points_of_its_own_planet_and_moon_
 @pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
 def test_the_z_axis_of_a_moon_view_is_the_normal_of_the_orbit_of_the_moon_about_its_planet_at_j2000(solar, moon):
     _, tree, source = solar
-    r, v = build.state_at_j2000(source.array(f"{moon.name}/time"), source.array(f"{moon.name}/positions"))
+    r, v = build.state_at_j2000(source, moon.name)
     _, ctx = tree.track_context(moon.planet, np.array([0.0]))
     origin, tip = (tree.transform(np.array([p]), f"{moon.name}-view", moon.planet, ctx)[0] for p in ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0)))
     assert _angle_deg(tip - origin, np.cross(r, v)) < 1e-5
@@ -555,7 +531,7 @@ def _angle_deg(a: np.ndarray, b: np.ndarray) -> float:
 @pytest.mark.parametrize("planet", [p.name for p in build.PLANETS])
 def test_the_z_axis_of_a_planet_view_is_the_normal_of_the_orbit_of_the_planet_about_the_sun_at_j2000(solar, planet):
     _, tree, source = solar
-    r, v = build.state_at_j2000(source.array(f"{planet}/time"), source.array(f"{planet}/positions"))
+    r, v = build.state_at_j2000(source, planet)
     assert _angle_deg(_view_normal(tree, planet), np.cross(r, v)) < 1e-5
 
 
@@ -579,7 +555,7 @@ def test_the_orbit_of_a_moon_at_j2000_is_tilted_against_the_xy_plane_of_its_plan
     solar, planet, moon, degrees, tolerance
 ):
     _, tree, source = solar
-    r, v = build.state_at_j2000(source.array(f"{moon}/time"), source.array(f"{moon}/positions"))
+    r, v = build.state_at_j2000(source, moon)
     assert _angle_deg(_view_normal(tree, planet), np.cross(r, v)) == pytest.approx(degrees, abs=tolerance)
 
 
@@ -625,9 +601,10 @@ def test_a_planet_view_draws_the_trail_of_the_planet_about_the_sun_read_from_the
     layers = doc["panels"][planet.name]["layers"]
     (full,) = [layer for layer in doc["panels"]["full"]["layers"] if layer.get("body") == planet.name]
     (path,) = [
-        layer for layer in layers if layer["kind"] == "trajectories" and layer["sets"] == {"set": "bodies"} and "visible" not in layer
+        layer for layer in layers if layer["kind"] == "trajectories" and layer["sets"] == {"set": planet.name} and "visible" not in layer
     ]
-    assert doc["panels"][planet.name]["reference"]["member"] == path["members"] == {"index": build.PLANETS.index(planet)}
+    assert doc["panels"][planet.name]["reference"] == {"sets": {"set": planet.name}, "member": {"index": 0}}
+    assert path["members"] == {"index": 0}
     assert (path["reveal"], path["trail"], path["read_from"], path["fit"]) == ("trail", full["trail"], "reference", False)
     assert path["color"] == planet.color
     drawn = [layer.get("body", "") for layer in layers]
@@ -693,7 +670,7 @@ def _label_boxes(solar, tmp_path, sizes, flybys=False, **job) -> dict:
     for planet in [] if flybys else LABEL_VIEWS:
         moons = [m for m in build.MOONS if m.planet == planet]
         half = (
-            np.pi / abs(source.meta["bodies"][moons[-1].name]["mean_motion"])
+            build.sidereal_period(source.meta["bodies"][moons[-1].name]["frame"]) / 2
             if moons
             else build.planet_day(next(p for p in build.PLANETS if p.name == planet)) / 2
         )

@@ -81,6 +81,9 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `viewer.setBoardMode` takes the options `single`, with which a board holds one sketch, `closingRule`, without which every stroke is left open, and `pencil`, without which the pencil and Select of the board are disabled in place (#323). `viewer.setSketch` replaces the points of a sketch and keeps its id, and `viewer.sampleSketch` gives points along the curve of a sketch.
 - With the attribute `pagescroll` of the viewer, the wheel and the touches over a 3d or 2d panel are left to the page until this panel is pressed, i.e. clicked or tapped, and a line is drawn around the pressed panel (#326). They are left to the page again after Escape, after a press outside the viewer, and after a scroll of the page. A drag with a mouse still turns or pans a panel at once.
 - The page Surface maps of the site, at `maps/`, shows each map that pytycho draws on a body at its full size, with its resolution in px and in km/px, its source, the dates of its images, and a label of its kind, e.g. Real color or Tinted (#341). The pages Surface maps and Single object are listed in a More menu of the header, beside the tools.
+- A channel of a trajectory set may be uniform, i.e. given as `{"start": ..., "step": ...}` in place of an array, with the value `start + i * step` at sample `i` (#359). The rule `uniform-channel` of the [format](https://pytycho.readthedocs.io/en/latest/format.html) describes it, and `uniform_channels` of `trajectory_set` of pytycho declares it.
+- A trajectory set with `"interpolation": "lagrange-8"` is read between samples through its 8 nearest samples, by Lagrange interpolation of degree 7, when every clock channel of the set is uniform (#359). The rule `lagrange-8` describes it, and `interpolation` of `trajectory_set` of pytycho sets it. The features are `trajectory_sets.interpolation` and `channels.uniform`.
+- A trajectory or a trail of a set read through 8 samples is drawn through 17 points before its head, at 1, 1/2, 1/4, and down to 1/65536 of a step from the head, each read as the head is (#359). The rule `polyline` describes them. In the view of each planet of the solar-system example, its path is drawn within 2e-4 of the width of the view, e.g. within 0.7 km for Mercury, which was off by up to 1,580 km.
 
 ### Changed
 
@@ -123,6 +126,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A released pencil leaves its board in the mode `show`, in which the sketches stay shown without their control points (#323). It left the board in the mode `off`, in which the sketches are hidden. The mode of a board with a pencil is stored in local storage in place of the pressed pencil, and a board stored by an earlier version is still read.
 - `viewer.undoSketch` goes back one state of the sketch history, with the active sketch of this state in its event (#323). It removed the active sketch. The event `tycho-sketch` has the new change `redo`.
 - On the landing page of the site, the line of the solar system is "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062", and the line beside `pip install pytycho` is "to use TyCHO offline with your favorite trajectory optimization engine", which continues the command. The line of a tile or of a preview is wrapped into lines of about equal length.
+- The solar-system example reads the Sun, the planets, Pluto, and the thirteen moons from the SPICE kernels of NAIF, which `examples/solar-system/kernels.json` lists, and stores each body at the largest step at which its position stays within the larger of 0.1 km and the uncertainty of its ephemeris (#359). `fetch.py` downloads the kernels and needs spiceypy. Ceres, Halley, and the spacecraft are still read from Horizons.
+- In epoch mode, the trail of a body with a trajectory starts no earlier than the first value of the clock, e.g. at the first date of a page whose trajectories are stored from before it (#359). It reached back to the start of the trajectory.
 
 ### Deprecated
 
@@ -173,6 +178,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A body label under the shown text of a label layer is hidden, on the page and in an exported video, and is shown again once it is 2 px clear of the text (#314). In the Saturn view of the solar system example, in a panel 390 px wide, "Enceladus" was written over "Saturn", which is a label layer at the tip of the rings.
 - In a viewer with `kiosk="views"`, the ring around the button of the shown view is drawn as a full circle, e.g. the ring of the Sun in the preview of the solar system on the landing page of the site (#322). The lowest 3 px of the ring were drawn behind the panel area when the button was in the last row of the views control.
 - On the landing page of the site, the wheel, a scroll on a trackpad, and a drag of one finger over a viewer scroll the page, and they zoom or turn a panel only after a click or a tap on it (#326). The page could not be scrolled while the pointer or the finger was over a viewer.
+- On the solar-system page, the Moon and Deimos are no longer drawn up to 107 km off, and the times of Ceres, Halley, and the spacecraft are stored as float64 (#358).
 
 ## [0.5.0] - 2026-12-03
 

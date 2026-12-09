@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 
 import pytycho as ty
+from pytycho.container import ContainerWriter
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_INPUT = ROOT / "site" / "catalog" / "periodic-orbit-catalog-input.tyd"
@@ -656,9 +657,9 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_as_one_file_for_the_ho
     paths = [orbit["positions"], *(channel["array"] for channel in orbit["channels"].values())]
     assert sorted(late) == sorted(["maps/oberon", orbit["offsets"], *paths])
     assert flat_color(home["maps/oberon"]) == document["bodies"]["oberon"]["color"]
-    assert home[orbit["offsets"]].tolist() == [0, 2]
+    assert home[orbit["offsets"]].tolist() == [0, site.STUB_SAMPLES]
     for name in paths:
-        assert home[name].tolist() == whole.array(name)[[0, -1]].tolist()
+        assert home[name].tolist() == whole.array(name)[: site.STUB_SAMPLES].tolist()
     for name in whole.names:
         assert np.array_equal((home | late)[name], whole.array(name)), name
     assert ty.Container((folder / "home.tyd").read_bytes()).header["arrays"].keys() == whole.header["arrays"].keys()
@@ -708,7 +709,20 @@ def test_without_the_ephemeris_neither_the_page_nor_the_preview_of_the_solar_sys
     assert 'class="preview"' not in landing
 
 
-@pytest.mark.skipif(not EPHEMERIS.is_file(), reason=f"{EPHEMERIS} is missing. Download it as site/README.md describes")
+def test_an_ephemeris_written_before_the_spice_kernels_skips_the_solar_system(site, tmp_path, monkeypatch):
+    older = tmp_path / "ephemeris.tyd"
+    ContainerWriter("solar-system/fetch.py", {"bodies": {}}).write(older)
+    monkeypatch.setattr(site, "SOLAR_SYSTEM_INPUT", older)
+    (tmp_path / "solar-system").mkdir()
+    with pytest.raises(site.Skipped, match="without SPICE kernels"):
+        site.solar_system(tmp_path)
+    assert not (tmp_path / "solar-system").exists()
+
+
+@pytest.mark.skipif(
+    not EPHEMERIS.is_file() or "kernels" not in ty.Container.read(EPHEMERIS).meta,
+    reason=f"{EPHEMERIS} is missing or older than the SPICE kernels. Download it as site/README.md describes",
+)
 def test_the_home_file_of_the_solar_system_stays_under_2_mb_and_the_files_of_the_views_complete_every_array(site, tmp_path, monkeypatch):
     monkeypatch.setattr(site, "SOLAR_SYSTEM_INPUT", EPHEMERIS)
     folder = tmp_path / "solar-system"

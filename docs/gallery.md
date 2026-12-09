@@ -139,7 +139,7 @@ The page is attached to each [GitHub Release](https://github.com/beeson-group/ty
 
 :::{grid-item-card} The solar system from 1972 to 2062, from the ephemerides of JPL
 
-The page shows the planets, Ceres, comet Halley, thirteen moons, and five spacecraft over 90 years, from the Horizons system of JPL.
+The page shows the planets, Ceres, comet Halley, thirteen moons, and five spacecraft over 90 years, from the SPICE kernels of NAIF and the Horizons system of JPL.
 The Sun, the planets, Pluto, and the moons are spheres with maps, turned by the rotation model of the IAU and lit by the Sun.
 
 - A press of a view button flies the camera from the whole system to a planet and its moons, or to one moon, with a clock slowed for each view.

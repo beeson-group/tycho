@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import gzip
 import hashlib
 import http.client
@@ -14,12 +15,15 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
+import spiceypy
 
 from pytycho.container import ContainerWriter
 
 HERE = Path(__file__).resolve().parent
+KERNELS = HERE / "kernels.json"
 API = "https://ssd.jpl.nasa.gov/api/horizons.api"
 AGENT = "solar-system-example-fetch/1.0"
 START = datetime(1972, 1, 1)
@@ -47,18 +51,52 @@ FLYBY_PLANETS = {
     "pluto": (39.48211675, 975.5),
 }
 
-PLANETS = (
-    ("mercury", "199", DAY_MINUTES),
-    ("venus", "299", DAY_MINUTES),
-    ("earth", "399", DAY_MINUTES),
-    ("mars", "499", DAY_MINUTES),
-    ("jupiter", "599", 10 * DAY_MINUTES),
-    ("saturn", "699", 20 * DAY_MINUTES),
-    ("uranus", "799", 60 * DAY_MINUTES),
-    ("neptune", "899", 120 * DAY_MINUTES),
-    ("pluto", "999", 240 * DAY_MINUTES),
+SECONDS_PER_DAY = 86400.0
+WINDOW = np.arange(-3, 5)
+PAD_STEPS = 3
+CHECK_DATES = 4000
+CONFIRM_DATES = 100_000
+FLOOR_KM = 0.1
+STEP_GRID = np.unique(np.round(np.geomspace(1.5, 20000.0, 200), 2))
+
+
+class Body(NamedTuple):
+    name: str
+    target: str
+    center: str
+    period_days: float
+    uncertainty_km: float
+    source: str
+    turning: bool
+
+
+BODIES = (
+    Body("mercury", "199", "10", 87.969, 1.0, "about 1 km, Folkner et al. 2014, IPN Progress Report 42-196 (DE430)", False),
+    Body("venus", "299", "10", 224.701, 1.0, "about 1 km, Folkner et al. 2014", False),
+    Body("earth", "399", "10", 365.256, 0.5, "0.5 km, Folkner et al. 2014", False),
+    Body("mars", "499", "10", 686.98, 1.0, "about 1 km, Brozovic et al. 2025, AJ 170:42", False),
+    Body("jupiter", "599", "10", 4332.59, 10.0, "tens of km, Folkner et al. 2014", False),
+    Body("saturn", "699", "10", 10759.22, 20.0, "tens of km, Folkner et al. 2014", False),
+    Body("uranus", "799", "10", 30685.4, 3600.0, "3,600 km at 1 sigma, Jacobson and Park 2025, AJ 169:65", False),
+    Body("neptune", "899", "10", 60189.0, 3000.0, "several thousand km, Folkner et al. 2014", False),
+    Body("pluto", "9", "10", 90560.0, 3000.0, "several thousand km, Folkner et al. 2014, for the barycenter of Pluto", False),
+    Body("moon", "301", "399", 27.321661, 0.01, "0.01 km from lunar laser ranging, Folkner et al. 2014", True),
+    Body("phobos", "401", "499", 0.31891023, 3.0, "3 km at 1 sigma, Brozovic et al. 2025", True),
+    Body("deimos", "402", "499", 1.2624407, 2.0, "2 km at 1 sigma, Brozovic et al. 2025", True),
+    Body(
+        "io", "501", "599", 1.769137786, 10.0, "about 10 km, an estimate from the radar residuals of Brozovic et al. 2020, AJ 159:149", True
+    ),
+    Body("europa", "502", "599", 3.551181041, 10.0, "about 10 km, an estimate from Brozovic et al. 2020", True),
+    Body("ganymede", "503", "599", 7.15455296, 10.0, "about 10 km, an estimate from Brozovic et al. 2020", True),
+    Body("callisto", "504", "599", 16.6890184, 40.0, "about 40 km, an estimate from Brozovic et al. 2020", True),
+    Body("enceladus", "602", "699", 1.370218, 15.0, "15 km at 1 sigma, Jacobson 2022, AJ 164:199, Table 13", True),
+    Body("titan", "606", "699", 15.945421, 3.0, "3 km at 1 sigma, Jacobson 2022, Table 13", True),
+    Body("titania", "703", "799", 8.7058717, 210.0, "210 km at 1 sigma, Jacobson and Park 2025, Table 7", True),
+    Body("oberon", "704", "799", 13.4632389, 210.0, "210 km at 1 sigma, Jacobson and Park 2025, Table 7", True),
+    Body("triton", "801", "899", 5.876854, 180.0, "about 180 km by 2062, Jacobson 2009, AJ 137:4322, Figure 4", True),
+    Body("charon", "901", "999", 6.3872304, 5.0, "about 5 km at 1 sigma, formal, Brozovic and Jacobson 2024, AJ 167:256", True),
 )
-COMMANDS = {name: command for name, command, _ in PLANETS}
+FLYBY_CENTERS = {"jupiter": "599", "saturn": "699", "uranus": "799", "neptune": "899", "pluto": "999"}
 SMALL_BODIES = (
     ("ceres", "1;", DAY_MINUTES),
     ("halley", "90000030", DAY_MINUTES),
@@ -70,24 +108,17 @@ SPACECRAFT = (
     ("voyager-1", "-31", datetime(1977, 9, 5, 14)),
     ("new-horizons", "-98", datetime(2006, 1, 19, 20)),
 )
-MOONS = (
-    ("moon", "301", "399", 27.321661, 16),
-    ("phobos", "401", "499", 0.31891023, 8),
-    ("deimos", "402", "499", 1.2624407, 3),
-    ("io", "501", "599", 1.769137786, 4),
-    ("europa", "502", "599", 3.551181041, 6),
-    ("ganymede", "503", "599", 7.15455296, 4),
-    ("callisto", "504", "599", 16.6890184, 6),
-    ("enceladus", "602", "699", 1.370218, 4),
-    ("titan", "606", "699", 15.945421, 12),
-    ("titania", "703", "799", 8.7058717, 4),
-    ("oberon", "704", "799", 13.4632389, 4),
-    ("triton", "801", "899", 5.876854, 3),
-    ("charon", "901", "999", 6.3872304, 3),
-)
 MONTHS = {m: i for i, m in enumerate(("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), 1)}
 ENDS_AFTER = re.compile(r'No ephemeris for target ".*?" after A\.D\. (\d{4})-([A-Z]{3})-(\d{2}) (\d{2}):(\d{2})')
 TARGET = re.compile(r"Target body name: (.*?)\s+\{source: (.*?)\}")
+
+
+class KernelError(RuntimeError):
+    pass
+
+
+class SamplingError(RuntimeError):
+    pass
 
 
 class HorizonsError(RuntimeError):
@@ -322,37 +353,207 @@ def whole_hour(moment: datetime) -> datetime:
     return (moment + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
 
 
-def mean_orbit(t: np.ndarray, positions: np.ndarray) -> tuple[float, np.ndarray]:
-    momentum = np.cross(positions[:-1], positions[1:])
-    normal = (momentum / np.linalg.norm(momentum, axis=1)[:, None]).mean(axis=0)
-    normal /= np.linalg.norm(normal)
-    first = positions[0] - (positions[0] @ normal) * normal
-    first /= np.linalg.norm(first)
-    second = np.cross(normal, first)
-    angle = np.unwrap(np.arctan2(positions @ second, positions @ first))
-    return float(np.polyfit(t, angle, 1)[0]), normal
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(functools.partial(file.read, 1 << 24), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
-def fetch(horizons: Horizons) -> tuple[dict[str, np.ndarray], dict[str, dict], dict[str, np.ndarray]]:
+def load_kernels(folder: Path) -> list[dict]:
+    kernels = json.loads(KERNELS.read_text(encoding="utf-8"))["kernels"]
+    folder.mkdir(parents=True, exist_ok=True)
+    for kernel in kernels:
+        path = folder / kernel["name"]
+        if not (path.is_file() and path.stat().st_size == kernel["bytes"] and sha256_of(path) == kernel["sha256"]):
+            print(f"downloading {kernel['url']} ({kernel['bytes'] / 1e6:,.0f} MB)", flush=True)
+            pending = path.with_name(f"{path.name}.download")
+            request = urllib.request.Request(kernel["url"], headers={"User-Agent": AGENT})
+            with urllib.request.urlopen(request, timeout=600) as response, pending.open("wb") as file:
+                while chunk := response.read(1 << 24):
+                    file.write(chunk)
+            if (found := sha256_of(pending)) != kernel["sha256"]:
+                pending.unlink()
+                raise KernelError(f"{kernel['url']} has the SHA-256 {found}, and kernels.json names {kernel['sha256']}")
+            pending.replace(path)
+        spiceypy.furnsh(str(path))
+    return kernels
+
+
+def rotation(axis: str, angle: np.ndarray | float) -> np.ndarray:
+    c, s = np.cos(angle), np.sin(angle)
+    one, zero = np.ones_like(c), np.zeros_like(c)
+    rows = {"x": ((one, zero, zero), (zero, c, -s), (zero, s, c)), "z": ((c, -s, zero), (s, c, zero), (zero, zero, one))}[axis]
+    return np.moveaxis(np.array(rows, dtype=np.float64), (0, 1), (-2, -1))
+
+
+def position(body: Body, t: np.ndarray) -> np.ndarray:
+    p, _ = spiceypy.spkpos(body.target, np.asarray(t, dtype=np.float64).ravel() * SECONDS_PER_DAY, "ECLIPJ2000", "NONE", body.center)
+    return np.asarray(p, dtype=np.float64).reshape((*np.shape(t), 3))
+
+
+def turning_frame(body: Body) -> dict[str, float]:
+    t = np.arange(days_of(START), days_of(STOP), body.period_days / 6)
+    r = position(body, t)
+    pole = np.cross(r[:-1], r[1:]).sum(axis=0)
+    pole /= np.linalg.norm(pole)
+    pole_node, pole_tilt = float(np.arctan2(pole[0], -pole[1])), float(np.arccos(np.clip(pole[2], -1.0, 1.0)))
+    plane = r @ (rotation("x", -pole_tilt) @ rotation("z", -pole_node)).T
+    normal = np.cross(plane[:-1], plane[1:])
+    normal /= np.linalg.norm(normal, axis=1)[:, None]
+    tilt = float(np.arccos(np.clip(normal[:, 2], -1.0, 1.0)).mean())
+    node_rate, node = np.polyfit(t[:-1], np.unwrap(np.arctan2(normal[:, 0], -normal[:, 1])), 1) if tilt > 1e-6 else (0.0, 0.0)
+    orbit = np.einsum("nij,nj->ni", rotation("x", np.full(t.shape, -tilt)) @ rotation("z", -(node + node_rate * t)), plane)
+    phase_rate, phase = np.polyfit(t, np.unwrap(np.arctan2(orbit[:, 1], orbit[:, 0])), 1)
+    return {
+        "pole_node": pole_node,
+        "pole_tilt": pole_tilt,
+        "node": float(node),
+        "node_rate": float(node_rate),
+        "tilt": tilt,
+        "phase": float(phase),
+        "phase_rate": float(phase_rate),
+    }
+
+
+def into_frame(frame: dict[str, float] | None, t: np.ndarray, r: np.ndarray) -> np.ndarray:
+    if frame is None:
+        return r
+    fixed = rotation("x", -frame["pole_tilt"]) @ rotation("z", -frame["pole_node"])
+    moving = (
+        rotation("z", -(frame["phase"] + frame["phase_rate"] * t))
+        @ rotation("x", np.full(np.shape(t), -frame["tilt"]))
+        @ rotation("z", -(frame["node"] + frame["node_rate"] * t))
+    )
+    return np.einsum("...ij,...j->...i", moving @ fixed, r)
+
+
+def out_of_frame(frame: dict[str, float] | None, t: np.ndarray, y: np.ndarray) -> np.ndarray:
+    if frame is None:
+        return y
+    fixed = rotation("x", -frame["pole_tilt"]) @ rotation("z", -frame["pole_node"])
+    moving = (
+        rotation("z", -(frame["phase"] + frame["phase_rate"] * t))
+        @ rotation("x", np.full(np.shape(t), -frame["tilt"]))
+        @ rotation("z", -(frame["node"] + frame["node_rate"] * t))
+    )
+    return np.einsum("...ji,...j->...i", moving @ fixed, y)
+
+
+def lagrange_weights(s: np.ndarray) -> np.ndarray:
+    w = np.ones((*np.shape(s), len(WINDOW)))
+    for j, node in enumerate(WINDOW):
+        for other in WINDOW:
+            if other != node:
+                w[..., j] *= (s - other) / (node - other)
+    return w
+
+
+def read_through_8(start: float, step: float, y: np.ndarray, t: np.ndarray) -> np.ndarray:
+    x = (np.asarray(t, dtype=np.float64) - start) / step
+    k = np.clip(np.floor(x).astype(np.int64), 3, len(y) - 5)
+    return np.einsum("nj,njc->nc", lagrange_weights(x - k), y[k[:, None] + WINDOW[None, :]])
+
+
+def quantum(target_km: float) -> float:
+    return float(2.0 ** np.floor(np.log2(target_km / 4)))
+
+
+def check_dates(step: float, count: int) -> np.ndarray:
+    first, last = days_of(START), days_of(STOP)
+    dates = np.random.default_rng(count).uniform(first, last, count)
+    return np.concatenate([dates, [first, first + step / 2, last - step / 2, last]])
+
+
+def largest_error(body: Body, frame: dict[str, float] | None, step: float, q: float, count: int) -> float:
+    start = days_of(START) - PAD_STEPS * step
+    dates = check_dates(step, count)
+    k = np.floor((dates - start) / step)
+    nodes = start + (k[:, None] + WINDOW[None, :]) * step
+    y = np.round(into_frame(frame, nodes, position(body, nodes)) / q) * q
+    read = np.einsum("nj,njc->nc", lagrange_weights((dates - start) / step - k), y)
+    return float(np.linalg.norm(out_of_frame(frame, dates, read) - position(body, dates), axis=1).max())
+
+
+def sampled(body: Body) -> tuple[np.ndarray, dict]:
+    target_km = max(FLOOR_KM, body.uncertainty_km)
+    frame = turning_frame(body) if body.turning else None
+    span = days_of(STOP) - days_of(START)
+    q = quantum(target_km)
+    for per_revolution in STEP_GRID[16 * body.period_days / span <= STEP_GRID]:
+        step = body.period_days / float(per_revolution)
+        if (
+            largest_error(body, frame, step, q, CHECK_DATES) <= target_km
+            and (error := largest_error(body, frame, step, q, CONFIRM_DATES)) <= target_km
+        ):
+            break
+    else:
+        raise SamplingError(f"{body.name}: no step of the grid reaches {target_km} km")
+    start = days_of(START) - PAD_STEPS * step
+    count = int(np.ceil(span / step)) + 2 * PAD_STEPS + 1
+    t = start + np.arange(count) * step
+    y = np.round(into_frame(frame, t, position(body, t)) / q) * q
+    meta = {
+        "source": "SPICE",
+        "target": body.target,
+        "center": body.center,
+        "uncertainty_km": body.uncertainty_km,
+        "uncertainty": body.source,
+        "target_km": target_km,
+        "quantum_km": q,
+        "largest_error_km": error,
+        "samples_per_revolution": float(per_revolution),
+        "start": start,
+        "step": step,
+        "samples": count,
+        "first": float(t[0]),
+        "last": float(t[-1]),
+    }
+    if frame is not None:
+        pole = rotation("z", frame["pole_node"]) @ rotation("x", frame["pole_tilt"]) @ np.array([0.0, 0.0, 1.0])
+        meta.update(frame=frame, normal=[float(x) for x in pole])
+    print(
+        f"{body.name}: {count} samples, {per_revolution:g} per revolution, largest error {error:.3g} km of {target_km:g} km",
+        flush=True,
+    )
+    return y, meta
+
+
+def planet_rows(body: Body) -> np.ndarray:
+    t = np.arange(days_of(START), days_of(STOP) + 1.0)
+    states, _ = spiceypy.spkezr(body.target, t * SECONDS_PER_DAY, "ECLIPJ2000", "NONE", body.center)
+    states = np.asarray(states, dtype=np.float64)
+    return np.column_stack([t + JD_J2000, states[:, :3], states[:, 3:] * SECONDS_PER_DAY])
+
+
+def fetch(horizons: Horizons, kernels: Path) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray], dict[str, dict], dict[str, np.ndarray]]:
+    load_kernels(kernels)
+    stored: dict[str, np.ndarray] = {}
     series: dict[str, np.ndarray] = {}
     bodies: dict[str, dict] = {}
-    planets: dict[str, np.ndarray] = {}
     passages: dict[str, np.ndarray] = {}
+    for body in BODIES:
+        stored[body.name], bodies[body.name] = sampled(body)
+    planets = {body.name: planet_rows(body) for body in BODIES if body.name in FLYBY_PLANETS}
 
     def record(name: str, command: str, center: str, step_minutes: int, answer: dict) -> None:
         rows = answer["rows"]
         series[name] = rows
-        bodies[name] = {"command": command, "target": answer["target"], "center": center, "step_minutes": step_minutes}
+        bodies[name] = {
+            "source": "Horizons",
+            "command": command,
+            "target": answer["target"],
+            "center": center,
+            "step_minutes": step_minutes,
+        }
         print(
             f"{name}: {len(rows)} samples from {moment_of(days(rows)[0]):%Y-%m-%d %H:%M} to {moment_of(days(rows)[-1]):%Y-%m-%d %H:%M}",
             flush=True,
         )
 
-    for name, command, step in PLANETS + SMALL_BODIES:
-        answer = horizons.series(name, command, SUN, START, STOP, step)
-        record(name, command, SUN, step, answer)
-        if (name, command, step) in PLANETS:
-            planets[name] = answer["rows"]
+    for name, command, step in SMALL_BODIES:
+        record(name, command, SUN, step, horizons.series(name, command, SUN, START, STOP, step))
 
     for name, command, launch in SPACECRAFT:
         answer = horizons.series(name, command, SUN, launch, STOP, DAY_MINUTES)
@@ -366,12 +567,12 @@ def fetch(horizons: Horizons) -> tuple[dict[str, np.ndarray], dict[str, dict], d
             dense = horizons.series(f"{name}-{planet}", command, SUN, *window, FLYBY_STEP_MINUTES)["rows"]
             t = days(rows)
             rows = np.concatenate([rows[t < days(dense)[0]], dense, rows[t > days(dense)[-1]]])
-            relative = horizons.series(f"{name}-{planet}-relative", command, f"500@{COMMANDS[planet]}", *window, FLYBY_STEP_MINUTES)["rows"]
+            center = f"500@{FLYBY_CENTERS[planet]}"
+            relative = horizons.series(f"{name}-{planet}-relative", command, center, *window, FLYBY_STEP_MINUTES)["rows"]
             when, distance = closest(relative, None, days(relative)[0], days(relative)[-1])
             sphere = sphere_of_influence_km(planet)
             step = passage_step_minutes(FLYBY_PLANETS[planet][1], distance)
             window = passage_window(daily, planets[planet], when, sphere)
-            center = f"500@{COMMANDS[planet]}"
             passage = f"{name}-at-{planet}"
             passages[passage] = inside_run(
                 horizons.series(f"{name}-{planet}-passage", command, center, *window, step)["rows"], when, sphere
@@ -405,30 +606,33 @@ def fetch(horizons: Horizons) -> tuple[dict[str, np.ndarray], dict[str, dict], d
         series[name] = rows
         bodies[name]["flybys"] = encounters
         bodies[name]["flyby_step_minutes"] = FLYBY_STEP_MINUTES
-
-    for name, command, planet, period, per_revolution in MOONS:
-        step = round(period * DAY_MINUTES / per_revolution)
-        center = f"500@{planet}"
-        record(name, command, center, step, horizons.series(name, command, center, START, STOP, step))
-        motion, normal = mean_orbit(days(series[name]), series[name][:, 1:4])
-        bodies[name].update(samples_per_revolution=per_revolution, mean_motion=motion, normal=[float(x) for x in normal])
-    return series, bodies, passages
+    return stored, series, bodies, passages
 
 
-def write(path: Path, series: dict[str, np.ndarray], bodies: dict[str, dict], passages: dict[str, np.ndarray]) -> None:
+def write(
+    path: Path,
+    kernels: list[dict],
+    stored: dict[str, np.ndarray],
+    series: dict[str, np.ndarray],
+    bodies: dict[str, dict],
+    passages: dict[str, np.ndarray],
+) -> None:
     writer = ContainerWriter(
         "solar-system/fetch.py",
         {
-            "source": f"JPL Horizons, {API}",
-            "frame": "ecliptic and mean equinox of J2000 (REF_PLANE=ECLIPTIC, REF_SYSTEM=ICRF), geometric states",
+            "source": f"the SPICE kernels of kernels.json, with the SHA-256 {sha256_of(KERNELS)}, and JPL Horizons, {API}",
+            "kernels": kernels,
+            "frame": "ecliptic and mean equinox of J2000 (ECLIPJ2000 of SPICE, REF_PLANE=ECLIPTIC and REF_SYSTEM=ICRF of Horizons)",
             "time": "days from J2000 (2000-01-01 12:00 TDB, JD 2451545.0), in TDB",
             "positions": "km",
+            "sampled": "positions of a body of SPICE at start + i * step, in its turning frame or in the ecliptic, read through 8 samples",
             "passages": "positions of a spacecraft about the center of a planet, inside its sphere of influence",
-            "mean_motion": "rad/day",
             "span": [f"{START:%Y-%m-%d}", f"{STOP:%Y-%m-%d}"],
             "bodies": bodies,
         },
     )
+    for name, y in stored.items():
+        writer.add_array(f"{name}/positions", np.ascontiguousarray(y), "float64")
     for name, rows in series.items():
         bodies[name].update(samples=len(rows), first=float(days(rows)[0]), last=float(days(rows)[-1]))
         writer.add_array(f"{name}/time", days(rows), "float64")
@@ -443,20 +647,25 @@ def write(path: Path, series: dict[str, np.ndarray], bodies: dict[str, dict], pa
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Downloads the ephemerides of the solar-system example from JPL Horizons into ephemeris.tyd."
+        description="Writes ephemeris.tyd from the SPICE kernels of kernels.json and from JPL Horizons, for the solar-system example."
     )
+    parser.add_argument("--kernels", type=Path, default=HERE / "data" / "kernels", help="the folder that keeps the SPICE kernels")
     parser.add_argument("--cache", type=Path, default=HERE / "data" / "horizons", help="the folder that keeps the answers of Horizons")
     parser.add_argument("--out", type=Path, default=HERE / "ephemeris.tyd", help="the container to write")
     args = parser.parse_args(argv)
     horizons = Horizons(args.cache)
     try:
-        series, bodies, passages = fetch(horizons)
-    except HorizonsError as error:
+        kernels = json.loads(KERNELS.read_text(encoding="utf-8"))["kernels"]
+        stored, series, bodies, passages = fetch(horizons, args.kernels)
+    except (HorizonsError, KernelError, SamplingError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
-    write(args.out, series, bodies, passages)
-    total = sum(len(rows) for rows in series.values())
-    print(f"{total} samples of {len(series)} bodies in {args.out} ({args.out.stat().st_size / 1e6:.1f} MB), {horizons.downloads} downloads")
+    write(args.out, kernels, stored, series, bodies, passages)
+    total = sum(len(y) for y in stored.values()) + sum(len(rows) for rows in series.values())
+    print(
+        f"{total} samples of {len(stored) + len(series)} bodies in {args.out}"
+        f" ({args.out.stat().st_size / 1e6:.1f} MB), {horizons.downloads} downloads"
+    )
     return 0
 
 

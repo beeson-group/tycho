@@ -41,6 +41,7 @@ SOLAR_SYSTEM = "solar-system"
 SOLAR_SYSTEM_EXAMPLE = ROOT / "examples" / SOLAR_SYSTEM
 SOLAR_SYSTEM_INPUT = SOLAR_SYSTEM_EXAMPLE / "ephemeris.tyd"
 HOME_MAP_BYTES = 150_000
+STUB_SAMPLES = 8
 MAPS = "maps"
 SHIPPED_MAPS = ROOT / "src" / "pytycho" / "_maps"
 NOTICES = ROOT / "THIRD_PARTY_NOTICES.md"
@@ -97,7 +98,7 @@ class Input(NamedTuple):
 
 INPUTS = (
     Input(CATALOG_INPUT, "v0.5.0", "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3"),
-    Input(SOLAR_SYSTEM_INPUT, "v0.5.0", "b1c5f311437a9aaecf0c47f9effe0afd53c668563aee86a50454c05e1a98fd24"),
+    Input(SOLAR_SYSTEM_INPUT, "ephemeris-2026-12", "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b"),
 )
 
 
@@ -121,7 +122,8 @@ TOOLS = (
         "Solar system",
         "Solar system ephemeris",
         "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
-        "The Sun, the planets, Pluto, Ceres, Halley's comet, 13 moons, and 5 spacecraft, at the positions of JPL's Horizons. "
+        "The Sun, the planets, Pluto, Ceres, Halley's comet, 13 moons, and 5 spacecraft, "
+        "at the positions of the SPICE kernels of NAIF and of JPL's Horizons. "
         "From 2050, Pioneer 10, Pioneer 11, and New Horizons follow a Kepler orbit about the Sun. "
         "A press of a button flies to its body. "
         "A hold hides the body, or shows it again, except for a planet, Pluto, or a moon in its own view.",
@@ -485,13 +487,17 @@ def arrays_by_view(
         maps = [f"maps/{name}" for name in inner]
         if source.stored_size(f"maps/{view['panel']}") > home_map_bytes:
             maps.append(f"maps/{view['panel']}")
-        paths = [name for moon in inner for name in (sets[moon]["positions"], *(c["array"] for c in sets[moon]["channels"].values()))]
+        paths = [
+            name
+            for moon in inner
+            for name in (sets[moon]["positions"], *(c["array"] for c in sets[moon]["channels"].values() if "array" in c))
+        ]
         if not maps and not paths:
             continue
         later[view["panel"]] = {name: whole[name] for name in (*maps, *paths)}
         home.update({name: flat_map(color[name]) for name in maps})
-        home.update({name: whole[name][[0, -1]] for name in paths})
-        home.update({sets[moon]["offsets"]: np.array([0, 2]) for moon in inner})
+        home.update({name: whole[name][:STUB_SAMPLES] for name in paths})
+        home.update({sets[moon]["offsets"]: np.array([0, STUB_SAMPLES]) for moon in inner})
         later[view["panel"]].update({sets[moon]["offsets"]: whole[sets[moon]["offsets"]] for moon in inner})
     return home, later
 
@@ -579,7 +585,12 @@ def solar_system(out: Path, *, sample: bool = False) -> None:
         scene = sample_solar_system()
     else:
         example = load("solar_system_example", SOLAR_SYSTEM_EXAMPLE / "build.py")
-        scene = example.solar_system(example.read_input(SOLAR_SYSTEM_INPUT))
+        try:
+            source = example.read_input(SOLAR_SYSTEM_INPUT)
+        except example.OlderInput as error:
+            shutil.rmtree(folder)
+            raise Skipped(str(error)) from None
+        scene = example.solar_system(source)
     document = {**scene.to_document(), "title": next(t.name for t in TOOLS if t.folder == SOLAR_SYSTEM)}
     source = ty.Container(scene.to_container())
     home, later = arrays_by_view(document, source, HOME_MAP_BYTES)

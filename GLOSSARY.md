@@ -458,6 +458,12 @@ Where an object comes from, such as JPL, DyLAN, or the person who contributed it
 
 Avoid "provenance".
 
+## SPICE kernel
+
+A file of the SPICE toolkit of [NAIF](https://naif.jpl.nasa.gov/), the Navigation and Ancillary Information Facility of NASA at JPL. The solar-system example reads the positions of the Sun, the planets, Pluto, and 13 moons from the ephemerides of SPK kernels, such as `de440s.bsp`. `examples/solar-system/kernels.json` lists each SPICE kernel with its URL, SHA-256, and size.
+
+Avoid "kernel" alone, which names the falloff of a highlight, and "BSP file".
+
 ## Step
 
 A named time of the timeline at which a presentation stops, so that one click of the presenter plays the animation to the next step. The word is used in the same sense in the slides template.

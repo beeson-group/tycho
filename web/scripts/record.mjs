@@ -49,8 +49,7 @@ const SETTLE = `(() => {
 
 const SHOW = (panel) => `(() => {
   const v = ${viewer};
-  const control = v.scene.controls.find((c) => c.kind === 'views');
-  v.showView(control, ${JSON.stringify(panel)});
+  v.showView(${JSON.stringify(panel)});
   return true;
 })()`;
 

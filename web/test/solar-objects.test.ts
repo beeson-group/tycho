@@ -321,6 +321,7 @@ describe('an ephemeris trajectory on the Solar system page', () => {
   };
   const page = async (records: Map<string, { object: string; arrays: Record<string, ArrayBuffer> }>, storage = new Map<string, string>()) => {
     const shown: {
+      view?: string;
       scene?: Scene;
       entries?: { id: string; label: string; line: { color: string; dash?: number[] } }[];
       seeks: number[];
@@ -347,10 +348,10 @@ describe('an ephemeris trajectory on the Solar system page', () => {
       getItem: (k: string) => storage.get(k) ?? null,
       setItem: (k: string, v: string) => void storage.set(k, v),
       removeItem: (k: string) => void storage.delete(k),
-    };
+    } as unknown as Storage;
     const glued = attach({ viewer, menu, scene: base(), pairs: { kernels: KERNELS, pairs: PAIRS }, tycho, viewsShown: () => {}, storage: store, carry });
     await glued.settled();
-    return { glued, shown: shown as typeof shown & { view?: string }, viewer, dropped, storage };
+    return { glued, shown, viewer, dropped, storage };
   };
   const place = { hash: '', pathname: '/solar-system/', search: '' };
   const link = (object: TychoObject) => {
@@ -376,7 +377,7 @@ describe('an ephemeris trajectory on the Solar system page', () => {
     expect(shown.entries![1]!.label).toMatch(/ · ephemeris, from 2025-12-09$/);
     expect(shown.seeks).toEqual([((launch / DAY - 9000) / 1000) * 100]);
     expect(shown.scene!.frames.earth).toBeDefined();
-    expect(Object.values(shown.scene!.trajectory_sets).some((set) => set.frame === 'earth' && set.channels?.t !== undefined)).toBe(true);
+    expect(Object.values(shown.scene!.trajectory_sets).some((set) => set?.frame === 'earth' && set.channels?.t !== undefined)).toBe(true);
   });
 
   it('shows the same Objects after a reload, and drops the kept samples when the object is removed', async () => {

@@ -374,6 +374,10 @@ describe.skipIf(chromePath === null)('the table', () => {
         expect(look[0]).toEqual([look[1]![0], foreground, foreground]);
         expect(look[1]![1]).not.toBe(foreground);
         expect(look[1]![2]).not.toBe(foreground);
+        const button = `(() => { const c = getComputedStyle(table.shadowRoot.querySelector('.cols')); return [c.borderColor, c.color]; })()`;
+        expect(await chrome.evaluate(button)).toEqual([foreground, foreground]);
+        await chrome.evaluate(`(async () => { ${click(inTable('.cols'))} ${frames} })()`);
+        expect((await chrome.evaluate<string[]>(button))[0]).not.toBe(foreground);
       }, 60000);
 
       it('docks to the bottom right corner of the panel below the tool strip, grows to the left as columns are shown, draws only the rows in sight, and keeps its scroll when it is moved', async () => {

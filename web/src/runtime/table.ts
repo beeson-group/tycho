@@ -98,7 +98,7 @@ button { font: inherit; color: inherit; }
   border-radius: 4px; background: var(--surface); cursor: pointer; }
 .cols[hidden] { display: none; }
 .cols:hover { border-color: var(--dim); }
-.cols[aria-expanded="true"] { border-color: var(--interaction); color: var(--interaction); }
+.cols[aria-expanded="true"] { border-color: var(--fg); color: var(--fg); }
 .menu { position: absolute; z-index: 4; right: 4px; top: ${HEAD_PX + 3}px; display: flex; flex-direction: column; gap: 4px; width: max-content;
   max-height: calc(100% - ${HEAD_PX + 7}px); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--bg); box-shadow: 0 4px 12px light-dark(#0002, #0006); }
@@ -156,8 +156,8 @@ function written(column: TableColumn, value: number | string | undefined): strin
  * sight are drawn, hence a table of a few thousand rows scrolls smoothly on a slow phone.
  *
  * The button Columns in the header of the table opens a chip for every column but the first, in lines given by the `group` of the
- * columns. A chip of a shown column is drawn with its outline and its text in the color of the foreground, and a click on a chip shows or
- * hides its column. The chips keep their places when one is clicked. A hidden column does not take any space: the table is as wide as
+ * columns. The button, while its chips are open, and a chip of a shown column are drawn with their outline and their text in the color of
+ * the foreground. A click on a chip shows or hides its column. The chips keep their places when one is clicked. A hidden column does not take any space: the table is as wide as
  * its shown columns, up to {@link TychoTableElement.maxWidth}.
  *
  * Each row is drawn with a bar at its left edge in its `color`. A row is selected by a click or a tap, and the selected row is drawn on a

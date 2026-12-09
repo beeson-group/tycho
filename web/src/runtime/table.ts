@@ -106,7 +106,7 @@ button { font: inherit; color: inherit; }
 .line { display: flex; flex-wrap: wrap; gap: 4px; max-width: 300px; }
 .chip { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 13px; background: none; color: var(--dim); white-space: nowrap; cursor: pointer; }
 @media (pointer: coarse) { .chip { height: 32px; border-radius: 16px; } }
-.chip[aria-pressed="true"] { border-color: var(--interaction); color: var(--interaction); }
+.chip[aria-pressed="true"] { border-color: var(--fg); color: var(--fg); }
 .cols:focus-visible, .chip:focus-visible, .act:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
 .sc { position: relative; flex: 1; min-height: 0; margin-left: var(--gutter); overflow: auto; overscroll-behavior: contain; outline: 0; border-radius: 0 0 5px 5px; }
 :host([dock="bottom"]) .sc { border-radius: 0; }
@@ -156,7 +156,7 @@ function written(column: TableColumn, value: number | string | undefined): strin
  * sight are drawn, hence a table of a few thousand rows scrolls smoothly on a slow phone.
  *
  * The button Columns in the header of the table opens a chip for every column but the first, in lines given by the `group` of the
- * columns. A chip of a shown column is drawn with its outline and its text in the color of interaction, and a click on a chip shows or
+ * columns. A chip of a shown column is drawn with its outline and its text in the color of the foreground, and a click on a chip shows or
  * hides its column. The chips keep their places when one is clicked. A hidden column does not take any space: the table is as wide as
  * its shown columns, up to {@link TychoTableElement.maxWidth}.
  *

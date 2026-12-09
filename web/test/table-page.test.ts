@@ -368,12 +368,12 @@ describe.skipIf(chromePath === null)('the table', () => {
           const c = getComputedStyle(table.shadowRoot.querySelector('.chip[data-key="' + key + '"]'));
           return [c.backgroundColor, c.borderColor, c.color];
         })`);
-        const blue =
-          await chrome.evaluate<string>(`(() => { const b = document.createElement('b'); b.style.color = 'var(--interaction)'; ${inTable('.menu')}.append(b);
+        const foreground =
+          await chrome.evaluate<string>(`(() => { const b = document.createElement('b'); b.style.color = 'var(--fg)'; ${inTable('.menu')}.append(b);
           const c = getComputedStyle(b).color; b.remove(); return c; })()`);
-        expect(look[0]).toEqual([look[1]![0], blue, blue]);
-        expect(look[1]![1]).not.toBe(blue);
-        expect(look[1]![2]).not.toBe(blue);
+        expect(look[0]).toEqual([look[1]![0], foreground, foreground]);
+        expect(look[1]![1]).not.toBe(foreground);
+        expect(look[1]![2]).not.toBe(foreground);
       }, 60000);
 
       it('docks to the bottom right corner of the panel below the tool strip, grows to the left as columns are shown, draws only the rows in sight, and keeps its scroll when it is moved', async () => {

@@ -241,7 +241,10 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
         { id: 'sketch', label: 'Sketch', line: { color: 'rgb(0, 128, 255)', width: 2 } },
         { id: 'orbit', label: 'Orbit', line: { color: 'var(--fg)', width: 2 } },
         { id: 'family', label: 'Catalog family, Distant retrograde, #765', line: { color: '#808080', dash: [4, 3] } },
-      ]); await frames(4);`);
+      ]);
+      const legend = v.shadowRoot.querySelector('.panel[data-id="p1"] .preadout > tycho-legend');
+      if (legend.collapsed) legend.shadowRoot.querySelector('.head').click();
+      await frames(4);`);
       const behind = await call<{ x: number; y: number; width: number; height: number }[]>(`
         const box = v.shadowRoot.querySelector('.panel[data-id="p1"] .preadout > tycho-legend').getBoundingClientRect();
         window.behind = [...v.shadowRoot.querySelectorAll('.panel[data-id="p1"] .labels > span')].filter((e) => {

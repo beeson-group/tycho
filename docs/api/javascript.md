@@ -257,7 +257,7 @@ The attributes are described under [TychoDividerElement](javascript-reference.md
 
 ```html
 <div class="row">
-  <tycho-viewer></tycho-viewer>
+  <tycho-viewer scene="scene.tys" data="data.tyd"></tycho-viewer>
   <tycho-divider side="after" property="--chart" min="320" max="900" default="520" aria-label="Width of the chart"></tycho-divider>
   <section class="chart"></section>
 </div>

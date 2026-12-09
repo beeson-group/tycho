@@ -161,8 +161,36 @@ describe('objectScene', () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const other: TychoObject = { kind: 'periodic-orbit', recipe: { ...object.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } };
     expect(objectRefusal(object)).toBeNull();
-    expect(objectRefusal(other)).toMatch(/^The periodic orbit \w{32} of the model cr3bp\/2 is not drawn/);
+    expect(objectRefusal(other)).toBe('This periodic orbit was computed in the CR3BP with the secondary parameter σ, but this page only supports the CR3BP.');
+    expect(objectRefusal({ kind: 'periodic-orbit', recipe: { ...object.recipe, model: 's2bp/1' } })).toBe(
+      'This periodic orbit was computed in the S2BP, but this page only supports the CR3BP.',
+    );
+    expect(objectRefusal({ kind: 'trajectory', recipe: { model: 'cr3bp/1' } })).toBe(
+      'This page supports systems, equilibrium points, periodic orbits, and periodic orbit families, but not trajectory arcs.',
+    );
+    expect(objectRefusal({ kind: 'transfer', recipe: { model: 'er3bp/1' } })).toBe(
+      'This page supports systems, equilibrium points, periodic orbits, and periodic orbit families, but not transfers.',
+    );
     expect(() => objectScene([{ object }, { object: other }], { frame: 'rotating' })).toThrow(TychoError);
-    expect(() => objectScene([{ object: other }], { frame: 'rotating' })).toThrow(/object-drawn.*cr3bp\/2/);
+    expect(() => objectScene([{ object: other }], { frame: 'rotating' })).toThrow(/object-drawn.*the CR3BP with the secondary parameter σ/);
+  });
+
+  it('names every model of docs/objects.md by its equations, and never by its id, in the refusal of every kind', () => {
+    const docs = readFileSync(fileURLToPath(new URL('../../docs/objects.md', import.meta.url)), 'utf8');
+    const kinds = [...docs.matchAll(/^\| `([a-z-]+)` \| `model`/gm)].map((m) => m[1]!);
+    const models = [...docs.matchAll(/^\| `([a-z0-9]+\/\d+)` \| ([^|]+) \|/gm)].map((m) => {
+      const equations = m[2]!.trim();
+      const acronym = /\(([A-Z0-9]+)\)$/.exec(equations);
+      return { id: m[1]!, name: acronym ? `the ${acronym[1]}` : `the ${equations.slice('The '.length)}` };
+    });
+    expect(kinds).toEqual(['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer']);
+    expect(models.map((m) => m.id)).toEqual(['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1']);
+    for (const kind of kinds)
+      for (const { id, name } of models) {
+        const refusal = objectRefusal({ kind, recipe: { model: id } });
+        if (refusal === null) continue;
+        expect(refusal, `${kind} of ${id}`).not.toMatch(/\b[a-z0-9]+\/\d+\b/);
+        if (['system', 'equilibrium-point', 'periodic-orbit', 'family'].includes(kind)) expect(refusal, `${kind} of ${id}`).toContain(`computed in ${name},`);
+      }
   });
 });

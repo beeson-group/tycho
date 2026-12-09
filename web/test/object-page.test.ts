@@ -339,23 +339,25 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       `(async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`,
       'periodic orbit',
       'cr3bp/2',
+      'This periodic orbit was computed in the CR3BP with the secondary parameter σ, but this page only supports the CR3BP.',
     ],
     [
       'a trajectory of the model cr3bp/1',
       `(async () => { const o = ${member}; return { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: o.recipe.mass_ratio, state: o.recipe.state, duration: 1 } }; })()`,
       'trajectory',
       'cr3bp/1',
+      'This page supports systems, equilibrium points, periodic orbits, and periodic orbit families, but not trajectory arcs.',
     ],
   ])(
-    'lists %s with its identifier and refuses to draw it, with a message that names its model',
-    async (_, object, kind, model) => {
+    'lists %s with its identifier and refuses to draw it, with a message that says why',
+    async (_, object, kind, model, message) => {
       await open('');
       const refused = `await ${object}`;
       const id = await chrome.evaluate<string>(`(async () => tycho.identifier(${refused}))()`);
       const at = await go(await linkOf(`${refused}, ${SYSTEM}`));
       expect([at.kind, at.model]).toEqual(['system', 'cr3bp/1']);
       expect(at.viewer).toBe(true);
-      expect(at.status).toContain(`The ${kind} ${id} of the model ${model} is not drawn`);
+      expect(at.status).toBe(message);
       expect(await chrome.evaluate<string[]>(`[...document.getElementById('pick').options].map((o) => o.textContent)`)).toEqual([
         `1. ${kind} ${id.slice(0, 8)}`,
         expect.stringMatching(/^2\. system /),
@@ -363,7 +365,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(at.errors).toEqual([]);
       const alone = await go(await linkOf(refused));
       expect([alone.identifier, alone.model, alone.viewer]).toEqual([id, model, false]);
-      expect(alone.status).toContain(`of the model ${model} is not drawn`);
+      expect(alone.status).toBe(message);
       expect(alone.errors).toEqual([]);
     },
     60_000,
@@ -375,8 +377,30 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       const empty = await places();
       const refused = `await (async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`;
       const at = await go(await linkOf(`${refused}, ${SYSTEM}`));
-      expect(at.status).toContain('of the model cr3bp/2 is not drawn');
+      expect(at.status).toContain('computed in the CR3BP with the secondary parameter σ');
       expect(await places()).toEqual(empty);
+    }, 60_000);
+
+  for (const size of SIZES)
+    it(`fits the refusal of every kind of every model of docs/objects.md into the status on ${size.name}, without a scroll`, async () => {
+      await open('', size);
+      const kinds = ['system', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
+      const models = ['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1'];
+      const overflow = await chrome.evaluate<string[]>(`(() => {
+        const status = document.getElementById('status');
+        const before = status.getBoundingClientRect().height;
+        const out = [];
+        for (const kind of ${JSON.stringify(kinds)})
+          for (const model of ${JSON.stringify(models)}) {
+            const refusal = tycho.objectRefusal({ kind, recipe: { model } });
+            if (refusal === null) continue;
+            status.textContent = refusal;
+            if (status.scrollHeight > status.clientHeight || status.getBoundingClientRect().height !== before) out.push(refusal);
+          }
+        status.textContent = '';
+        return out;
+      })()`);
+      expect(overflow).toEqual([]);
     }, 60_000);
 
   it('saves every object shown as one .tyo file from the Object menu, and draws the objects that the menu loads', async () => {

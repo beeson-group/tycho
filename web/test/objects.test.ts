@@ -10,11 +10,13 @@ import {
   encodeLink,
   identifier,
   LINK_TEXT_LIMIT,
+  linkKeys,
   read,
   resolveArray,
   sha256,
   validateObject,
   write,
+  type LinkKeys,
   type TychoObject,
 } from '../src/objects';
 import { encodeTyd } from './helpers';
@@ -25,6 +27,7 @@ interface Vectors {
   refused: { name: string; text: string; rule: string }[];
   links: { name: string; link: string; objects: TychoObject[] }[];
   refused_links: { name: string; link: string; rule: string }[];
+  link_keys: { name: string; link: string; keys: LinkKeys }[];
 }
 
 const VECTORS = JSON.parse(readFileSync(new URL('../../spec/objects/vectors.json', import.meta.url), 'utf8')) as Vectors;
@@ -177,6 +180,10 @@ describe('links', () => {
 
   it.each(VECTORS.refused_links)('refuse $name', async (c) => {
     expect(await ruleOf(() => decodeLink(c.link))).toBe(c.rule);
+  });
+
+  it.each(VECTORS.link_keys)('read the keys of $name', (c) => {
+    expect(linkKeys(c.link)).toEqual(c.keys);
   });
 
   it('refuse a link whose inflated text is above the limit', async () => {

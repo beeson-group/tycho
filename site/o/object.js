@@ -1,3 +1,5 @@
+import { sendRow } from "./send.js";
+
 const CATALOG = "../catalog/";
 const SITE =
   document.querySelector('meta[name="tycho-site"]')?.content ??
@@ -299,6 +301,7 @@ function syncControls() {
 }
 
 function clear() {
+  send.show(null);
   for (const { key } of FACTS) ui.facts.set(key, "");
   ui.pick.replaceChildren(new Option("–"));
   ui.viewer.hidden = true;
@@ -408,6 +411,7 @@ async function show(found, what, load = ++page.loads) {
   ui.pick.value = String(page.selected);
   facts(page.shown[page.selected]);
   syncControls();
+  send.show(page.shown[page.selected]);
   await Promise.all(page.shown.map(placeInCatalog));
   if (load !== page.loads) return;
   for (const shown of page.shown)
@@ -443,7 +447,7 @@ function decodedAddress(fragment) {
 }
 
 async function openFragment() {
-  const fragment = location.hash.slice(1);
+  const [fragment] = location.hash.slice(1).split("&");
   const load = ++page.loads;
   say("");
   ui.menu.refuse(null);
@@ -516,10 +520,10 @@ async function openObjects(reading, what, unreadable) {
   }
 }
 
-function linkOf() {
-  const objects = page.shown.map((s) => s.object);
-  if (page.shown.length === 1 && page.shown[0].release) {
-    const s = page.shown[0];
+function linkOf(shown = page.shown) {
+  const objects = shown.map((s) => s.object);
+  if (shown.length === 1 && shown[0].release) {
+    const s = shown[0];
     return Promise.resolve(
       new URL(`o/#${s.identifier}@${s.release}/${s.path}`, SITE).href,
     );
@@ -601,6 +605,7 @@ ui.viewer.addEventListener("tycho-legend-toggle", (event) => {
 ui.pick.addEventListener("change", () => {
   page.selected = Number(ui.pick.value);
   facts(page.shown[page.selected]);
+  send.show(page.shown[page.selected]);
   page.drawn = false;
   syncControls();
   draw(page.loads);
@@ -639,6 +644,12 @@ document.addEventListener("drop", (event) => {
 addEventListener("hashchange", openFragment);
 addEventListener("popstate", openFragment);
 
+const send = sendRow({
+  main: document.querySelector("main"),
+  say,
+  linkOf,
+  fragmentKeys: () => tycho.linkKeys(location.hash),
+});
 ui.facts.items = FACTS;
 ui.menu.offers = ["save", "load", "copy-image", "contribute"];
 globalThis.objectPage = page;

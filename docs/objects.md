@@ -289,10 +289,22 @@ Objects are sent in a link as the fragment `#tyo=` followed by the base64url tex
 The fragment is appended to the URL of a page, e.g. `https://tycho.observer/o/#tyo=eNpNj8Fu...`.
 A `.tyo` file is exchanged instead when the link would be longer than about 1,800 characters.
 
+A link may give keys after its objects, each after an `&`, e.g. `#tyo=eNpNj8Fu...&epoch=2026-12-09&duration=53.57&send`.
+The keys may also follow the address of an object of the catalog.
+The objects end at the first `&`.
+
+| Key | Value |
+|---|---|
+| `epoch=` | The start date, `YYYY-MM-DD`, read as 00:00:00 TDB of that day |
+| `duration=` | The span in days, a nonzero decimal number, negative for a propagation backward in time |
+| `send` | Without a value, it asks the Single object page to send the object to the ephemeris model at once |
+
 - `object-link`. A link is refused when it lacks `#tyo=`, when the text after `#tyo=` is not base64url without padding, or when its bytes do not inflate as one zlib stream.
   A byte after the end of the zlib stream is refused, and so is a stream that is cut short.
   A link is also refused when its inflated text is longer than 16 MiB, i.e. 16,777,216 bytes, the limit that pytycho and the runtime give as `LINK_TEXT_LIMIT`.
   The inflated text is then checked as a `.tyo` file.
+  A link is also refused when a key after its objects is not one of the keys above, or when a key is given twice.
+  It is refused as well when `epoch=` is not a date of the Gregorian calendar, or when `duration=` is not a nonzero decimal number.
 
 ## Functions
 
@@ -307,6 +319,7 @@ The same functions are provided by pytycho and by the runtime, with the names be
 | `write(path, objects)` | `write(objects)` | Nothing in Python, where the file is written, and a `Blob` in JavaScript |
 | `encode_link(objects)` | `encodeLink(objects)` | The fragment `#tyo=...` |
 | `decode_link(link)` | `decodeLink(link)` | The objects of a link |
+| `link_keys(link)` | `linkKeys(link)` | The keys of a link after its objects, as `{"send": bool}` with `"epoch"` and `"duration"` when the link gives them |
 | `array_reference(array)` | `arrayReference(array)` | The array reference to an array |
 | `resolve_array(reference, container)` | `resolveArray(reference, store)` | The array, from a data container |
 

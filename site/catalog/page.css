@@ -595,9 +595,14 @@ button[name='table'][aria-pressed='true'] {
     grid-template:
       'stage choose' auto
       'stage look' minmax(0, 1fr)
-      / minmax(0, 1fr) clamp(360px, var(--side, 520px), max(360px, 100% - 480px));
+      / minmax(0, 1fr) var(--side);
     height: 100dvh;
     min-height: 640px;
+  }
+
+  #first > tycho-divider {
+    grid-area: stage;
+    justify-self: end;
   }
 
   :is(#choose, #look) {
@@ -623,6 +628,10 @@ button[name='table'][aria-pressed='true'] {
   #first {
     display: flex;
     flex-direction: column;
+  }
+
+  #first > tycho-divider {
+    display: none;
   }
 
   #choose,
@@ -686,7 +695,7 @@ button[name='table'][aria-pressed='true'] {
   }
 }
 
-:root[data-preview] :is(#title, #filters, #clock, #about, .column-divider) {
+:root[data-preview] :is(#title, #filters, #clock, #about, tycho-divider) {
   display: none;
 }
 

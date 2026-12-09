@@ -210,29 +210,6 @@ const STYLE = `
     --mark: var(--control);
   }
 }
-.column-divided {
-  position: relative;
-}
-
-.column-divider {
-  position: absolute;
-  top: 0;
-  right: -6px;
-  bottom: 0;
-  z-index: 2;
-  width: 12px;
-  outline: none;
-  cursor: col-resize;
-  touch-action: none;
-}
-
-.column-divider[hidden] {
-  display: none;
-}
-
-.column-divider:is(:hover, :focus-visible, :active) {
-  background: linear-gradient(var(--interaction, var(--fg)), var(--interaction, var(--fg))) center / 2px 100% no-repeat;
-}
 `;
 
 export function bifurcations({ inPlane, outOfPlane, jacobi, pieces = [], stability }) {
@@ -379,47 +356,6 @@ function tag(name, props = {}, ...children) {
 
 let styled = false;
 
-function style() {
-  if (!styled) document.head.prepend(tag('style', { text: STYLE }));
-  styled = true;
-}
-
-export function columnDivider(column, media) {
-  style();
-  const grid = column.parentElement;
-  const divider = tag('div', {
-    class: 'column-divider',
-    role: 'separator',
-    tabindex: '0',
-    'aria-orientation': 'vertical',
-    'aria-label': 'Width of the columns',
-  });
-  const side = () => grid.getBoundingClientRect().right - column.getBoundingClientRect().right;
-  const place = (width) => {
-    grid.style.setProperty('--side', `${Math.round(width)}px`);
-    divider.setAttribute('aria-valuenow', String(Math.round((100 * (grid.clientWidth - side())) / grid.clientWidth)));
-  };
-  divider.addEventListener('pointerdown', (event) => {
-    event.preventDefault();
-    divider.setPointerCapture(event.pointerId);
-    divider.focus();
-  });
-  divider.addEventListener('pointermove', (event) => divider.hasPointerCapture(event.pointerId) && place(grid.getBoundingClientRect().right - event.clientX));
-  divider.addEventListener('keydown', (event) => {
-    const step = { ArrowLeft: 16, ArrowRight: -16 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    place(side() + step);
-  });
-  const wide = matchMedia(media);
-  const fit = () => (divider.hidden = !wide.matches);
-  wide.addEventListener('change', fit);
-  fit();
-  column.classList.add('column-divided');
-  column.append(divider);
-  return divider;
-}
-
 export class ParameterPanel {
   #data = null;
   #listed = '';
@@ -430,7 +366,8 @@ export class ParameterPanel {
   #onaxes;
 
   constructor(container, { x, y, onpick, onaxes } = {}) {
-    style();
+    if (!styled) document.head.prepend(tag('style', { text: STYLE }));
+    styled = true;
     this.#onpick = onpick;
     this.#onaxes = onaxes;
     this.axes = { x, y };

@@ -699,7 +699,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       const url = `${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`;
       const press = (key: string) =>
         run(
-          `for (let k = 0; k < 22; k++) document.querySelector('.column-divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`,
+          `for (let k = 0; k < 22; k++) document.querySelector('tycho-divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`,
         );
       await at(url, { ...SIZES[0]!, width: 1001 });
       await chrome.evaluate(READY);

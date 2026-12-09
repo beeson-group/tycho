@@ -25,11 +25,12 @@ select { width: 100%; min-width: 0; }
 p { margin: 0; padding: 4px 14px; }
 #page { display: flex; }
 #viewer { flex: 1; min-width: 0; height: 600px; }
-#side { width: var(--side, 420px); }
+#side { width: var(--side); }
 #chart { height: 400px; }
 #chart header { padding: 8px 14px 4px; }
 @media (max-width: 760px) {
   #page { flex-direction: column; }
+  tycho-divider { display: none; }
   #viewer { flex: none; height: 300px; }
   #side { width: auto; }
 }
@@ -37,7 +38,7 @@ p { margin: 0; padding: 4px 14px; }
 <script src="tycho.js"></script>
 </head>
 <body>
-<div id="page"><div id="viewer"></div><div id="side"><p id="above">Members</p><section id="chart"></section><p id="below">Continued</p></div></div>
+<div id="page"><div id="viewer"></div><tycho-divider side="after" property="--side" min="200" default="420"></tycho-divider><div id="side"><p id="above">Members</p><section id="chart"></section><p id="below">Continued</p></div></div>
 <script type="module">
 MODULE
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
@@ -67,7 +68,7 @@ const given = (n, more = {}) => ({
 });
 const picked = [];
 const panel = new ParameterPanel(document.querySelector('#chart'), { x: 'jacobi', y: 'period', onpick: (i) => picked.push(i) });
-const divider = columnDivider(document.querySelector('#viewer'), '(min-width: 761px)');
+const divider = document.querySelector('tycho-divider');
 const frames = async () => {
   for (let k = 0; k < 3; k++) await new Promise((r) => requestAnimationFrame(r));
 };
@@ -287,7 +288,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
                 valuenow: divider.getAttribute('aria-valuenow'),
                 focused: document.activeElement === divider,
                 role: divider.getAttribute('role'),
-                cursor: getComputedStyle(divider).cursor,
+                cursor: getComputedStyle(divider.shadowRoot.querySelector('.hit')).cursor,
                 heights: places().map((p) => p.split(': ')[0] + ' ' + p.split(': ')[1].split(' ').filter((_, k) => k % 2).join(' ')),
               };`);
           const y = 300;
@@ -316,14 +317,14 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           expect(first).toMatchObject({ line: width - 420, side: 420, viewer: width - 420, role: 'separator', cursor: 'col-resize' });
           const wider = await mouse(first.line, first.line - 100);
           expect(wider).toMatchObject({ line: width - 520, side: 520, viewer: width - 520, chart: first.chart + 100, focused: true });
-          expect(wider.valuenow).toBe(String(Math.round((100 * (width - 520)) / width)));
+          expect(wider.valuenow).toBe('520');
           expect(wider.heights).toEqual(first.heights);
           expect((await key('ArrowRight', 39)).side).toBe(504);
           expect((await key('ArrowLeft', 39)).side).toBe(520);
           const touched = await finger(wider.line, wider.line + 60);
           expect(touched).toMatchObject({ side: 460, viewer: width - 460 });
           expect(touched.heights).toEqual(first.heights);
-          await run(`document.querySelector('#page').style.removeProperty('--side'); divider.blur(); await frames();`);
+          await run(`divider.value = divider.default; divider.blur(); await frames();`);
         });
 
       it('takes the first two parameters for its axes when the page names none, and when a named one leaves the list', async () => {

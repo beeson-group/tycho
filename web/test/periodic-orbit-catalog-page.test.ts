@@ -1996,7 +1996,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
 
       if (phone)
         it('has no line to drag between columns in its one column', async () => {
-          expect(await run(`return document.querySelector('.column-divider').getClientRects().length;`)).toBe(0);
+          expect(await run(`return document.querySelector('tycho-divider').getClientRects().length;`)).toBe(0);
         });
       else
         it('sets the widths of its two columns by a drag of the line between them and by the arrow keys, and draws the viewer and the parameter panel again', async () => {
@@ -2016,7 +2016,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               await new Promise((r) => setTimeout(r, 100));
               await settle();
               const r = (e) => e.getBoundingClientRect();
-              const divider = document.querySelector('.column-divider');
+              const divider = document.querySelector('tycho-divider');
               return {
                 line: Math.round(r(divider).left + r(divider).width / 2),
                 stage: Math.round(r(document.querySelector('#stage')).width),

@@ -65,7 +65,7 @@ const STATE = `(async () => {
     advanced: v.time !== start,
     drawn: window.__drawn,
     exports: parts.filter((e) => shown(e) && /export/i.test(e.getAttribute('aria-label') ?? e.textContent ?? '') && !e.children.length).length,
-    shown: ['.site', '#title', '#filters', '#clock', '#table', '#about', '.column-divider'].filter((s) => document.querySelector(s) && shown(document.querySelector(s))),
+    shown: ['.site', '#title', '#filters', '#clock', '#table', '#about', 'tycho-divider'].filter((s) => document.querySelector(s) && shown(document.querySelector(s))),
     overflow: [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight],
   };
 })()`;

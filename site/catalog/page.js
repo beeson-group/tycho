@@ -1,5 +1,5 @@
 import { Catalog, Slot, STATE, units, branchName, spread } from './catalog.js';
-import { ParameterPanel, PARAMETER, axisParameters, columnDivider, titled, scaleOf, BIFURCATION, PHONE } from './parameter-panel.js';
+import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, BIFURCATION, PHONE } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -18,6 +18,7 @@ const TIP = {
   pieces: 'A piece is a stretch of the family between two gaps.',
   end: ['How the branch ends at its first member, when it is known.', 'How the branch ends at its last member, when it is known.'],
 };
+const SIDE = { min: 360, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
 const ROUNDOFF = 1e-3;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
@@ -720,6 +721,15 @@ function buildFilters() {
   return el('section', { id: 'filters', 'aria-label': 'Filters' }, head, ranges);
 }
 
+function buildDivider() {
+  ui.divider = el('tycho-divider', { 'aria-label': 'Width of the columns', side: 'after', property: '--side', min: SIDE.min, default: SIDE.default });
+  return ui.divider;
+}
+
+function fitDivider([entry]) {
+  ui.divider.max = Math.max(SIDE.min, entry.contentRect.width - SIDE.stage);
+}
+
 function buildClock() {
   ui.scrub = Object.assign(el('tycho-clock'), { label: 'Time', max: CLOCK.frame_count - 1 });
   ui.scrub.addEventListener('input', () => viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds));
@@ -1260,16 +1270,17 @@ document.body.append(
     el('div', { id: 'choose' }, buildSettings(), buildMenus(), buildFilters()),
     el('div', { id: 'stage', class: phone.matches ? 'narrow' : '' }, makeViewer(), buildClock()),
     el('div', { id: 'look' }, buildMember(), buildChart()),
+    buildDivider(),
   ),
   buildAbout(),
 );
-columnDivider(document.querySelector('#stage'), '(min-width: 1001px)');
 syncChoice();
 syncTable(true);
 syncAbout();
 applyTheme();
 darkScheme.addEventListener('change', applyTheme);
 new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
+new ResizeObserver(fitDivider).observe(document.querySelector('#first'));
 phone.addEventListener('change', () => {
   makeViewer();
   mark(FIT);

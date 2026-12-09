@@ -268,7 +268,7 @@ describe('the units and the CSV text', () => {
   it('convert lengths to km, velocities to km/s, and times to days', () => {
     expect(units(system, false)).toMatchObject({ length: 1, velocity: 1, time: 1, lengthUnit: 'DU', velocityUnit: 'DU/TU', timeUnit: 'TU' });
     const si = units(system, true);
-    expect(si).toMatchObject({ lengthUnit: 'km', velocityUnit: 'km/s', timeUnit: 'd' });
+    expect(si).toMatchObject({ lengthUnit: 'km', velocityUnit: 'km/s', timeUnit: 'days' });
     expect(si.length).toBeCloseTo(389703.2648, 3);
     expect(si.velocity).toBeCloseTo(1.01755, 4);
     expect(2 * Math.PI * si.time).toBeCloseTo(27.85, 1);

@@ -149,6 +149,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- A switch of the camera of a panel between 3d, xy, xz, and yz keeps the zoom and the point at the center of the view, after the user moved the camera (#366). The scale of a perspective 3d camera is matched at its target. A switch back to the first camera restores its orientation, and Reset view still shows the fitted view.
 - The Play button of a tool on the landing page sits in the bottom left corner of its preview, 10 px from both edges at every width (#366).
 - A drag of the scrubber of the viewer shows the time of its frame (#363). After a pause between two frames, a drag back to the frame of the pause showed the time of the pause, and Home or a digit that seeks to this frame did not draw it again.
 - The clock bar of the catalog tool is drawn in a row of its own below the viewer while its scrubber does not have room in the footer, e.g. in the pick mode at a narrow stage (#364). The scrubber collapsed after a drag of the divider, and the clock bar was drawn over the status.

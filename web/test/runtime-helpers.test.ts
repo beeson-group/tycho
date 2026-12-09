@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SetCache } from '../src/evaluate/sets';
 import { colormap, colormapCss } from '../src/runtime/colormaps';
-import { colormapPosition, gradientStops, hexRgb, mixHex } from '../src/runtime/colors';
+import { colormapPosition, colorScaleTitle, gradientStops, hexRgb, mixHex } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
 import {
   formatNumber,
@@ -17,7 +17,7 @@ import {
   sliderStops,
 } from '../src/runtime/readouts';
 import { withInput } from '../src/runtime/state';
-import { ratioAt, tile, withRatio } from '../src/runtime/tiles';
+import { tile, withRatio } from '../src/runtime/tiles';
 import type { Layout, Readout, Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { baseScene, MemoryStore, state } from './helpers';
@@ -168,14 +168,10 @@ describe('tiles', () => {
       ['b', { x: 106, y: 100, w: 300, h: 6 }],
     ]);
   });
-  it('sets a ratio by path, and reads one from a pointer, kept in [0.1, 0.9]', () => {
+  it('sets a ratio by path', () => {
     const next = withRatio(layout, 'b', 0.8);
     expect(next.kind === 'split' && next.b.kind === 'split' && next.b.ratio).toBe(0.8);
     expect(next.kind === 'split' && next.a).toBe((layout as Extract<Layout, { kind: 'split' }>).a);
-    const g = tile(layout, { x: 0, y: 0, w: 406, h: 206 }, 6).gutters[0]!;
-    expect(ratioAt(g, 203, 50, 6)).toBe(0.5);
-    expect(ratioAt(g, 0, 50, 6)).toBe(0.1);
-    expect(ratioAt(g, 999, 50, 6)).toBe(0.9);
   });
 });
 
@@ -210,6 +206,30 @@ describe('a colormap given as a list of colors', () => {
       [0, 'rgb(204,241,235)'],
       [1, 'rgb(0,161,168)'],
     ]);
+  });
+});
+
+describe('the title of a colorbar', () => {
+  const set = {
+    frame: 'a',
+    trajectories: 1,
+    offsets: 'off',
+    positions: 'pos',
+    channels: { t: { array: 'time', unit: 'TU' }, s: { start: 0, step: 1 } },
+    parameters: { e: { array: 'e', label: 'eccentricity', unit: 'rad' }, C: { array: 'C' } },
+  };
+  it('appends the unit of its channel to the name of a channel', () => {
+    expect(colorScaleTitle(set, { name: 't', perTrajectory: false })).toBe('t [TU]');
+    expect(colorScaleTitle(set, { name: 's', perTrajectory: false })).toBe('s');
+  });
+  it('is the label and the unit of a parameter, or its bare name', () => {
+    expect(colorScaleTitle(set, { name: 'e', perTrajectory: true })).toBe('eccentricity [rad]');
+    expect(colorScaleTitle(set, { name: 'C', perTrajectory: true })).toBe('C');
+  });
+  it('does not read a parameter for a channel of the same name, nor a name inherited from Object', () => {
+    expect(colorScaleTitle({ ...set, channels: { e: { array: 'x' } } }, { name: 'e', perTrajectory: false })).toBe('e');
+    expect(colorScaleTitle(set, { name: 'toString', perTrajectory: false })).toBe('toString');
+    expect(colorScaleTitle(set, { name: 'toString', perTrajectory: true })).toBe('toString');
   });
 });
 
@@ -266,11 +286,11 @@ describe('readouts (section 2.9)', () => {
     const text = readoutText({ scene: c.scene, geometry: c.geometry, state: st, panel: 'p1', frameIndex: 8 }, c.parts);
     expect(text).toBe(`e=${formatNumber(e, 3)} d=2 t=${formatNumber(tv, 4)} i=2/6 shift ${formatNumber(0.2, 6)}`);
   });
-  it('gives a dash for a part that a reference trajectory without a matching trajectory set cannot give', () => {
+  it('gives nothing for a part that a reference trajectory without a matching trajectory set cannot give', () => {
     const c = corpus();
     const st = withInput(c.scene, c.scene.initial, 'group', 'absent');
     const text = readoutText({ scene: c.scene, geometry: c.geometry, state: st, panel: 'p2', frameIndex: 0 }, c.parts);
-    expect(text).toBe('e=— d=— t=— i=0/6 tilt 0.200000');
+    expect(text).toBe('e= d= t= i=0/6 tilt 0.200000');
   });
   it('shows a choice by its label and a toggle as on or off', () => {
     const s = baseScene({

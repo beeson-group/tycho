@@ -17,7 +17,7 @@ const FORMATS: FixedFormat[] = [
 ];
 
 function valuesFor(f: FixedFormat): number[] {
-  const out: number[] = [0, -0, NaN, Infinity, -Infinity];
+  const out: number[] = [0, -0];
   const power = 'decimals' in f ? 0 : Math.min(300, 10 ** (f.exponent ?? 2) - 1);
   const top = 'decimals' in f ? 10 ** (f.integers ?? 1) - 1 : 10 ** power;
   const low = 'decimals' in f ? 10 ** -f.decimals : 10 ** -power;
@@ -48,9 +48,10 @@ describe('formatFixed', () => {
     expect(formatFixed(-123456, { digits: 3, signed: true })).toBe('‒1.23e+05');
     expect(formatFixed(2, { digits: 1, exponent: 3 })).toBe('2e+000');
   });
-  it('writes a number that is not finite as a placeholder with a figure dash for each digit', () => {
-    expect(formatFixed(NaN, { decimals: 4 })).toBe('‒.‒‒‒‒');
-    expect(formatFixed(Infinity, { digits: 2, signed: true })).toBe(' ‒.‒e+‒‒');
+  it('writes a number that is not finite as an empty string, so that nothing is shown', () => {
+    expect(formatFixed(NaN, { decimals: 4 })).toBe('');
+    expect(formatFixed(Infinity, { digits: 2, signed: true })).toBe('');
+    expect(formatFixed(-Infinity, { digits: 2, signed: true })).toBe('');
   });
   it('writes every value of a format with the count of characters of the format', () => {
     for (const f of FORMATS) for (const x of valuesFor(f)) expect([f, x, formatFixed(x, f).length]).toEqual([f, x, fixedChars(f)]);

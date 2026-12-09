@@ -112,8 +112,7 @@ class Tool(NamedTuple):
     takes_object: bool = False
     preview: str = ""
     roles: tuple[str, ...] = ()
-    more: bool = False
-    icon: str = ""
+    header: str = "tools"
 
 
 TOOLS = (
@@ -180,7 +179,7 @@ TOOLS = (
         "Every map that pytycho draws on a body",
         "The maps of the Sun, the planets, Pluto, Ceres, their moons, and the rings of Saturn, as pytycho ships them.",
         False,
-        more=True,
+        header="more",
     ),
     Tool(
         "o",
@@ -190,8 +189,7 @@ TOOLS = (
         "One object of the catalog, opened from its link, its identifier, or a .tyo file. "
         "The identifier is 32 characters long and is computed from the recipe of the object.",
         False,
-        more=True,
-        icon="object",
+        header="",
     ),
 )
 
@@ -923,7 +921,7 @@ def shown(present: set[str]) -> list[Tool]:
 
 def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
     here = ' aria-current="page"' if tool.folder == current else ""
-    link = f'<a href="{root}{address(tool, present)}"{here}>{icon(tool.icon) if tool.icon else ""}{tool.short}</a>'
+    link = f'<a href="{root}{address(tool, present)}"{here}>{tool.short}</a>'
     roles = f' data-roles="{" ".join(tool.roles)}"' if tool.roles else ""
     send = f' data-send="{tool.name}"{roles}' if tool.takes_object else ""
     if tool.folder not in present:
@@ -932,7 +930,7 @@ def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
 
 
 def more(root: str, current: str, present: set[str]) -> str:
-    pages = [t for t in shown(present) if t.more]
+    pages = [t for t in shown(present) if t.header == "more"]
     if not pages:
         return ""
     here = " data-current" if current in {t.folder for t in pages} else ""
@@ -945,7 +943,7 @@ def more(root: str, current: str, present: set[str]) -> str:
 
 
 def site_header(root: str, current: str, present: set[str], *, logo: bool, page: str = "") -> str:
-    entries = "".join(entry(tool, root, current, present) for tool in shown(present) if not tool.more)
+    entries = "".join(entry(tool, root, current, present) for tool in shown(present) if tool.header == "tools")
     picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="Beeson group">' if logo else ""
     mark = ' aria-current="page"' if current == "" else ""
     elsewhere = f'<li><a href="{DOCS}">Docs</a></li><li><a href="{GITHUB}">GitHub</a></li>'

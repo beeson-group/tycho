@@ -191,10 +191,128 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.status).toBe(200);
       });
 
+      it('docks the Table to the bottom right corner of the panel, with the chips of Columns in lines of positions, velocities, and the rest, and keeps it off the legend while it is narrower than the room beside the legend', async () => {
+        const seen = await run<{ lines: string[][]; right: number; kept: boolean; clear: boolean; grew: boolean }>(`
+          const v = document.querySelector('tycho-viewer');
+          const table = catalogPage.ui.table;
+          v.showTable(true);
+          await settle();
+          const panel = table.parentElement.getBoundingClientRect();
+          const legend = v.shadowRoot.querySelector('tycho-legend').getBoundingClientRect();
+          const chip = (key) => table.shadowRoot.querySelector('.chip[data-key="' + key + '"]');
+          table.shadowRoot.querySelector('.cols').click();
+          const chips = [...table.shadowRoot.querySelectorAll('.chip')];
+          const places = () => [...table.shadowRoot.querySelectorAll('.chip')].map((c) => JSON.stringify(c.getBoundingClientRect()));
+          const tops = [...new Set(chips.map((c) => Math.round(c.getBoundingClientRect().top)))];
+          const lines = tops.map((t) => chips.filter((c) => Math.round(c.getBoundingClientRect().top) === t).map((c) => c.dataset.key));
+          const wide = table.getBoundingClientRect();
+          const before = places();
+          let kept = true;
+          const hidden = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'jacobi', 'period', 'stability'];
+          for (const key of hidden) {
+            chip(key).click();
+            await settle();
+            kept &&= places().every((p, k) => p === before[k]);
+          }
+          const narrow = table.getBoundingClientRect();
+          const clear = narrow.left >= legend.right || narrow.top >= legend.bottom;
+          for (const key of hidden) chip(key).click();
+          table.shadowRoot.querySelector('.cols').click();
+          v.showTable(false);
+          await settle();
+          return { lines, right: Math.abs(narrow.right - panel.right) + Math.abs(wide.right - panel.right), kept, clear, grew: narrow.left > wide.left };`);
+        expect(seen.lines).toEqual([
+          ['x', 'y', 'z'],
+          ['vx', 'vy', 'vz'],
+          ['jacobi', 'period', 'stability', 'source'],
+        ]);
+        expect(seen.right).toBeLessThan(1);
+        expect(seen.kept).toBe(true);
+        expect(seen.grew).toBe(true);
+        expect(seen.clear).toBe(true);
+        expect(await errors()).toEqual([]);
+      });
+
+      it.skipIf(phone)(
+        'opens the Table with every column to the right of the legend at 1440x900 and 1280x800, scrolls the columns that do not fit, and moves neither the legend nor the other parts when a column is hidden or shown',
+        async () => {
+          type Seen = { gap: number; scrolls: boolean; inside: boolean; kept: boolean; legend: boolean; moved: string[] };
+          const seen: Record<string, Seen> = {};
+          for (const [w, h] of [
+            [1440, 900],
+            [1280, 800],
+          ]) {
+            await chrome.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+            seen[`${w}x${h}`] = await run<Seen>(`
+              await settle();
+              const v = document.querySelector('tycho-viewer');
+              const table = catalogPage.ui.table;
+              v.showTable(true);
+              await settle();
+              const legendOf = () => v.shadowRoot.querySelector('tycho-legend');
+              const box = (e) => JSON.stringify(e.getBoundingClientRect());
+              const legend = legendOf().getBoundingClientRect();
+              const at = table.getBoundingClientRect();
+              const panel = table.parentElement.getBoundingClientRect();
+              const sc = table.shadowRoot.querySelector('.sc');
+              const scrolls = sc.scrollWidth > sc.clientWidth;
+              const before = places();
+              const legendBefore = box(legendOf());
+              let kept = true;
+              let legendKept = true;
+              const chip = (key) => table.shadowRoot.querySelector('.chip[data-key="' + key + '"]');
+              table.shadowRoot.querySelector('.cols').click();
+              for (const key of ['stability', 'period', 'vz']) {
+                chip(key).click();
+                await settle();
+                kept &&= moved(before).length === 0;
+                legendKept &&= box(legendOf()) === legendBefore;
+              }
+              for (const key of ['vz', 'period', 'stability']) {
+                chip(key).click();
+                await settle();
+                kept &&= moved(before).length === 0;
+                legendKept &&= box(legendOf()) === legendBefore;
+              }
+              table.shadowRoot.querySelector('.cols').click();
+              const moves = moved(before);
+              v.showTable(false);
+              await settle();
+              return { gap: at.left - legend.right, scrolls, inside: at.right <= panel.right + 0.5 && at.left >= panel.left - 0.5,
+                kept, legend: legendKept, moved: moves };`);
+          }
+          await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+          await run('await settle();');
+          for (const size of Object.keys(seen)) {
+            expect(seen[size]!.gap, size).toBeGreaterThanOrEqual(5.5);
+            expect(seen[size], size).toMatchObject({ inside: true, kept: true, legend: true, moved: [] });
+          }
+          expect(seen['1280x800']!.scrolls).toBe(true);
+          expect(await errors()).toEqual([]);
+        },
+      );
+
+      it('lays the readouts C, T, source, and μ out in two rows of two, each value inside its cell', async () => {
+        const seen = await run<{ rows: number[][]; inside: boolean }>(`
+          const cells = [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('.rgrid > div')];
+          const boxes = cells.map((c) => c.getBoundingClientRect());
+          const tops = [...new Set(boxes.map((b) => Math.round(b.top)))];
+          return {
+            rows: tops.map((t) => boxes.flatMap((b, k) => (Math.round(b.top) === t ? [k] : []))),
+            inside: cells.every((c) => c.querySelector('b').getBoundingClientRect().right <= c.getBoundingClientRect().right + 0.5),
+          };`);
+        expect(seen.rows).toEqual([
+          [0, 1],
+          [2, 3],
+        ]);
+        expect(seen.inside).toBe(true);
+      });
+
       it('lists Member, Family, and the libration points in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
-        const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[]; stacked: boolean }>(`
+        const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[]; stacked: boolean; samples: string[][] }>(`
           const v = document.querySelector('tycho-viewer');
           const legend = () => v.shadowRoot.querySelector('tycho-legend');
+          const samples = legend().entries.map((e) => ['line', 'marker', 'colors', 'colormap'].filter((k) => e[k] !== undefined));
           const rows = () => [...legend().shadowRoot.querySelectorAll('.row')];
           const area = v.shadowRoot.querySelector('.panel-area').getBoundingClientRect();
           const box = legend().getBoundingClientRect();
@@ -220,11 +338,13 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           return {
             stacked: boxes.every((b, i) => i === 0 || (b.top >= boxes[i - 1].bottom - 0.5 && Math.abs(b.left - boxes[0].left) < 0.5)),
             labels: rows().map((r) => r.textContent),
+            samples,
             corner: box.left - area.left < 40 && box.left >= area.left && area.bottom - box.bottom < 80 && box.bottom <= area.bottom,
             steps,
             moved: moves,
           };`);
         expect(seen.labels).toEqual(['Member', 'Family', 'Libration points']);
+        expect(seen.samples, 'the family is drawn as the colormap bar').toEqual([['line'], ['colormap'], ['marker']]);
         expect(seen.stacked, 'one entry per line').toBe(true);
         expect(seen.corner).toBe(true);
         expect(seen.steps).toEqual([
@@ -275,6 +395,91 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.count).toBeGreaterThan(1);
       });
 
+      it('draws several members with Command or Control in the Table and the chart, a range with Shift, and one member on a plain click, and moves no part', async () => {
+        const seen = await run<{
+          steps: { what: string; selected: number[]; current: number; drawn: number; colored: boolean; table: string[]; moved: string[]; top: number }[];
+          capped: string;
+          chart: number[];
+        }>(`
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('branch'), 'N');
+          const v = document.querySelector('tycho-viewer');
+          const table = catalogPage.ui.table;
+          v.showTable(true);
+          await settle();
+          const before = places();
+          const ids = [...table.shadowRoot.querySelectorAll('tbody tr[data-id]')].map((r) => r.dataset.id).slice(0, 5);
+          const press = async (id, keys) => {
+            table.shadowRoot.querySelector('tr[data-id="' + id + '"] td').dispatchEvent(new MouseEvent('click', { bubbles: true, ...keys }));
+            await settle();
+          };
+          const steps = [];
+          const step = (what) => {
+            const set = v.scene.trajectory_sets.selected;
+            const layer = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'selected');
+            steps.push({ what, selected: [...catalogPage.selected], current: catalogPage.slot.member, drawn: set?.trajectories ?? 0,
+              colored: layer?.color?.parameter === 'value', table: table.selection, moved: moved(before), top: table.shadowRoot.querySelector('.sc').scrollTop });
+          };
+          await press(ids[0], {});
+          step('a plain click');
+          await press(ids[2], { metaKey: true });
+          step('Command');
+          await press(ids[3], { ctrlKey: true });
+          step('Control');
+          await press(ids[2], { metaKey: true });
+          step('Command again');
+          await press(ids[1], { shiftKey: true });
+          step('Shift');
+          await press(ids[4], {});
+          step('a plain click again');
+          table.shadowRoot.querySelector('.sc').focus();
+          table.shadowRoot.querySelector('.sc').dispatchEvent(new KeyboardEvent('keydown', { key: 'a', metaKey: true, bubbles: true, cancelable: true }));
+          await settle();
+          const capped = document.querySelector('#status').textContent;
+          step('every row');
+          await press(ids[4], {});
+          catalogPage.ui.chart.scrollIntoView({ block: 'center' });
+          await settle();
+          const { members, px, py } = catalogPage.ui.hits;
+          const { left, top, right, bottom } = catalogPage.ui.plot;
+          const box = catalogPage.ui.chart.getBoundingClientRect();
+          const current = catalogPage.slot.member;
+          let k = 0;
+          while (k < members.length && (Math.abs(members[k] - current) < 5 || px[k] < left + 10 || px[k] > right - 10 || py[k] < top + 10 || py[k] > bottom - 10)) k++;
+          return { steps, capped, chart: [box.left + px[k], box.top + py[k], members[k], current] };`);
+        const n = (k: number) => Number(seen.steps[0]!.table[0]) + k;
+        expect(seen.steps.map((s) => [s.what, s.selected.length, s.drawn, s.table.length])).toEqual([
+          ['a plain click', 0, 0, 1],
+          ['Command', 1, 1, 2],
+          ['Control', 2, 2, 3],
+          ['Command again', 1, 1, 2],
+          ['Shift', 2, 2, 3],
+          ['a plain click again', 0, 0, 1],
+          ['every row', 9, 9, 10],
+        ]);
+        expect(seen.steps[2]!.current).toBe(n(3));
+        expect(seen.steps[2]!.selected).toEqual([n(0), n(2)]);
+        expect(seen.steps[2]!.table).toEqual([n(0), n(2), n(3)].map(String));
+        expect(seen.steps[4]!.selected).toEqual([n(3), n(2)]);
+        expect(seen.steps[4]!.current).toBe(n(1));
+        expect(seen.steps.filter((s) => s.drawn > 0).every((s) => s.colored)).toBe(true);
+        expect(seen.steps.slice(0, 6).every((s) => s.top === seen.steps[0]!.top)).toBe(true);
+        expect(seen.steps.flatMap((s) => s.moved.map((m) => s.what + ': ' + m))).toEqual([]);
+        expect(seen.capped).toBe('10 members are drawn at most');
+        const [x, y, member, current] = seen.chart as [number, number, number, number];
+        for (const type of ['mousePressed', 'mouseReleased'])
+          await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, modifiers: 4 });
+        await run('await settle();');
+        expect(await run('return [catalogPage.slot.member, [...catalogPage.selected], catalogPage.ui.table.selection];')).toEqual([
+          member,
+          [current],
+          [String(current), String(member)],
+        ]);
+        await run(`document.querySelector('tycho-viewer').showTable(false); await settle();`);
+        expect(await errors()).toEqual([]);
+      }, 60_000);
+
       it('keeps every part in its place when a branch is loaded, a member is picked, a filter is set, or the units and the coloring change', async () => {
         const moves = await run<string[]>(`
           await set(control('family'), 'halo');
@@ -313,7 +518,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           return out;`);
         expect(await errors()).toEqual([]);
         expect(moves).toEqual([]);
-      });
+      }, 60_000);
     });
   }
 
@@ -578,7 +783,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       type Look = { stage: number; scrubber: number; clear: boolean; level: boolean; row: boolean };
       const url = `${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`;
       const press = (key: string) =>
-        run(`for (let k = 0; k < 22; k++) document.querySelector('#divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`);
+        run(
+          `for (let k = 0; k < 22; k++) document.querySelector('tycho-divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`,
+        );
       await at(url, { ...SIZES[0]!, width: 1001 });
       await chrome.evaluate(READY);
       const fresh = await run<Look>(look);
@@ -591,11 +798,11 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       const back = await run<Look>(look);
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1001, height: 800, deviceScaleFactor: 1, mobile: false });
       const resized = await run<Look>(look);
-      expect(wide).toMatchObject({ stage: 1600 - 448, clear: true, level: true, row: false });
-      expect(narrowed).toMatchObject({ stage: 1600 - 448 - 352, clear: true, level: true });
+      expect(wide).toMatchObject({ stage: 1600 - 520, clear: true, level: true, row: false });
+      expect(narrowed).toMatchObject({ stage: 1600 - 520 - 352, clear: true, level: true });
       expect(back).toEqual(wide);
       expect(resized).toEqual(fresh);
-      expect(fresh).toMatchObject({ stage: 1001 - 448, clear: true, row: true });
+      expect(fresh).toMatchObject({ stage: 1001 - 520, clear: true, row: true });
       for (const seen of [fresh, wide, narrowed]) expect(seen.scrubber).toBeGreaterThanOrEqual(120);
       await press('ArrowLeft');
       expect(await run<Look>(look)).toMatchObject({ stage: 480, clear: true, row: true });

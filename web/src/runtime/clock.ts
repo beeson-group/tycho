@@ -15,22 +15,22 @@ button { width: 28px; height: 28px; flex: none; display: inline-grid; place-item
   color: var(--fg); cursor: pointer; }
 @media (hover: hover) { button:hover:enabled { background: var(--raised); } }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
-:host([playing]) button { color: var(--accent); }
 button svg { width: 16px; height: 16px; }
 input { flex: 1 1 auto; width: auto; min-width: 0; height: 18px; margin: 0 6px; -webkit-appearance: none; appearance: none; background: none; cursor: pointer; }
-input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--p, 0%), var(--track) var(--p, 0%)); }
+input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--fg) var(--p, 0%), var(--track) var(--p, 0%)); }
 input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+  background: var(--fg); box-shadow: 0 0 0 2px var(--bg); }
 input::-moz-range-track { height: 4px; border-radius: 2px; background: var(--track); }
-input::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
-input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
+input::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--fg); }
+input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--fg); box-shadow: 0 0 0 2px var(--bg); }
 @media (pointer: coarse) { input { height: 28px; } }
 :host([disabled]) button, :host([disabled]) input { opacity: 0.45; cursor: default; }
 `;
 
 /**
  * The class of the `<tycho-clock>` element, the Play button and the scrubber of a clock, on a viewer and on the catalog. The clock is
- * played and paused with the button. Its frame is shown and set with the scrubber, a range input over the frames.
+ * played and paused with the button. Its frame is shown and set with the scrubber, a range input over the frames, which is drawn in the
+ * foreground color on every page.
  *
  * The element does not play a clock. A press of the button fires the event `tycho-play`, a `CustomEvent` with a {@link PlayDetail}, and
  * a drag of the scrubber fires events `input`, each a `CustomEvent` with the frame as its detail. In return, the page plays, pauses, or

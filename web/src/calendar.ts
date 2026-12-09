@@ -47,7 +47,7 @@ const two = (n: number) => (n < 10 ? '0' : '') + n;
 export function formatDate(days: number, date: CalendarDate): string {
   const minute = date.to === 'minute';
   const epoch = epochMilliseconds(date.epoch);
-  if (Number.isNaN(days) || epoch === null) return minute ? '---------- --:--' : '----------';
+  if (Number.isNaN(days) || epoch === null) return '';
   const t = Math.min(LAST_MS, Math.max(FIRST_MS, epoch + Math.round(days * DAY_MS)));
   const day = Math.floor(t / DAY_MS);
   const [y, m, d] = civilFromDays(day);

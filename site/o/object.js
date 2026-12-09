@@ -210,11 +210,11 @@ function sceneOf(group, selected) {
 function systemName(system) {
   return system?.primary && system?.secondary
     ? `${system.primary}–${system.secondary}`
-    : "–";
+    : "";
 }
 
 function sourceText(source) {
-  if (!source || typeof source.name !== "string") return "–";
+  if (!source || typeof source.name !== "string") return "";
   return typeof source.continued === "string"
     ? `${source.name} and ${source.continued}`
     : source.name;
@@ -224,22 +224,22 @@ function facts(shown) {
   const { object } = shown;
   const parameters = object.parameters ?? {};
   const set = (key, value, warn = false) => ui.facts.set(key, value, warn);
-  for (const { key } of FACTS) set(key, "–");
+  for (const { key } of FACTS) set(key, "");
   set("identifier", shown.identifier);
   set("kind", KINDS[object.kind] ?? object.kind);
-  set("model", object.recipe?.model ?? "–");
+  set("model", object.recipe?.model ?? "");
   set("system", systemName(object.system));
   if (typeof massRatioOf(object) === "number")
     set("mass-ratio", fixed(massRatioOf(object), FORMATS.massRatio));
-  set("release", shown.release ?? "–");
-  set("path", shown.path ?? "–");
+  set("release", shown.release ?? "");
+  set("path", shown.path ?? "");
   set("source", sourceText(object.source));
   if (shown.refused) return;
   if (object.kind === "periodic-orbit") {
     const { state, period } = object.recipe;
     set(
       "candidate",
-      shown.candidate === undefined ? "…" : shown.candidate ? "yes" : "no",
+      shown.candidate === undefined ? "" : shown.candidate ? "yes" : "no",
       shown.candidate === true,
     );
     set("period", fixed(period, FORMATS.period));
@@ -257,9 +257,9 @@ function facts(shown) {
       typeof parameters.stability === "number"
         ? fixed(parameters.stability, FORMATS.stability)
         : shown.stability === undefined
-          ? "…"
+          ? ""
           : shown.stability === null
-            ? "–"
+            ? ""
             : fixed(shown.stability, FORMATS.stability),
     );
   } else if (object.kind === "family" && shown.members) {
@@ -299,7 +299,7 @@ function syncControls() {
 }
 
 function clear() {
-  for (const { key } of FACTS) ui.facts.set(key, "–");
+  for (const { key } of FACTS) ui.facts.set(key, "");
   ui.pick.replaceChildren(new Option("–"));
   ui.viewer.hidden = true;
   ui.drop.hidden = false;

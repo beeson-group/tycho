@@ -5,7 +5,8 @@ import { partStyle } from './tokens.js';
 /**
  * A column of a {@link TychoTableElement}. The label is written with its unit in square brackets, as in `T [TU]`. A number is written in
  * the format `format`, and a value that is text, e.g. `JPL`, is given a width of `chars` characters. A column is shown at first unless
- * `shown` is `false`.
+ * `shown` is `false`. In the chooser of Columns, a new line of chips is started at each column whose `group` differs from the `group` of
+ * the column before it, e.g. one line for the positions and one for the velocities.
  */
 export interface TableColumn {
   key: string;
@@ -13,13 +14,18 @@ export interface TableColumn {
   format?: FixedFormat;
   chars?: number;
   shown?: boolean;
+  group?: string;
 }
 
-/** A row of a {@link TychoTableElement}, with its values by the key of their column and the color of the bar at its left edge. */
+/**
+ * A row of a {@link TychoTableElement}, with its values by the key of their column and the color of the bar at its left edge. In a table
+ * with the attribute `hideable`, a row with `hidden` is drawn with a crossed-out eye and dimmed text.
+ */
 export interface TableRow {
   id: string;
   values: Readonly<Record<string, number | string>>;
   color?: string;
+  hidden?: boolean;
 }
 
 /** The action of every row of a {@link TychoTableElement}, drawn as a button with an icon and a label at the right end of the row. */
@@ -28,10 +34,21 @@ export interface TableAction {
   label: string;
 }
 
-/** The detail of the events `tycho-select` and `tycho-action` of a {@link TychoTableElement}, with the row that was selected or acted on. */
+/**
+ * The detail of the events `tycho-select` and `tycho-action` of a {@link TychoTableElement}, with the row that was selected or acted on.
+ * In `tycho-select`, `ids` is the selection, with the primary row last. In `tycho-action`, `ids` is the selection when the row is part of
+ * it, and the row alone otherwise.
+ */
 export interface TableRowDetail {
   id: string;
   row: TableRow;
+  ids: string[];
+}
+
+/** The detail of the event `tycho-visibility` of a {@link TychoTableElement}, with the rows whose eye was pressed and whether they are now `hidden`. */
+export interface TableVisibilityDetail {
+  ids: string[];
+  hidden: boolean;
 }
 
 /** The detail of the event `tycho-columns` of a {@link TychoTableElement}, with the keys of the shown columns in their order. */
@@ -39,29 +56,34 @@ export interface TableColumnsDetail {
   shown: string[];
 }
 
-/** The region of a panel taken by its tool strip, measured in pixels from the top left corner of the panel, for a docked {@link TychoTableElement}. */
+/** The regions of a panel taken by its tool strip and by its legend, measured in pixels from the top left corner of the panel, for a docked {@link TychoTableElement}. `legend` is the room from the left edge of the panel to the right edge of the legend at the bottom left, with the gap, and 0 while no legend is shown. */
 export interface TableClearance {
   top: number;
   left: number;
+  legend: number;
 }
 
 const HEAD_PX = 30;
 const THEAD_PX = 24;
 const MOST_ROWS = 7;
 const FEWEST_ROWS = 3;
+const FEWEST_PX_BESIDE_LEGEND = 320;
 const PAD_PX = 10;
 const ACTION_PX = 30;
+const EYE_PX = 30;
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP_PX = 8;
 const OVERSCAN = 6;
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
 const CSS = `
 :host { --row: 22px; --gutter: 0px; position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-width: min(100%, 220px);
-  max-height: var(--tycho-table-height, 320px); overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 12px;
+  max-height: var(--tycho-table-height, 320px); border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 12px;
   line-height: 1.4; -webkit-tap-highlight-color: transparent; }
 @media (pointer: coarse) { :host { --row: 28px; } }
 :host([hidden]) { display: none; }
 :host([dock="right"]) { position: absolute; right: 6px; top: calc(var(--header-height, 30px) + 6px); z-index: 3; max-height: calc(100% - var(--header-height, 30px) - 12px); }
-:host([dock="bottom"]) { position: absolute; left: 0; bottom: 0; z-index: 3; max-height: none; border-width: 1px 1px 0 0; border-radius: 0 6px 0 0; }
+:host([dock="bottom"]) { position: absolute; right: 0; bottom: 0; z-index: 3; max-height: none; border-width: 1px 0 0 1px; border-radius: 6px 0 0 0; }
 :host([gutter]) { border: 0; background: none; pointer-events: none; }
 :host([gutter]) .hd, :host([gutter]) .sc, :host([gutter]) .menu { pointer-events: auto; background: var(--bg); }
 :host([gutter]) .hd { border-top: 1px solid var(--line); border-left: 1px solid var(--line); border-top-left-radius: 6px; }
@@ -76,16 +98,18 @@ button { font: inherit; color: inherit; }
   border-radius: 4px; background: var(--surface); cursor: pointer; }
 .cols[hidden] { display: none; }
 .cols:hover { border-color: var(--dim); }
-.cols[aria-expanded="true"] { border-color: var(--interaction); color: var(--interaction); }
-.menu { position: absolute; z-index: 4; right: 4px; top: ${HEAD_PX + 3}px; display: flex; flex-wrap: wrap; gap: 4px; width: max-content;
-  max-width: min(300px, calc(100% - 8px)); max-height: calc(100% - ${HEAD_PX + 7}px); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 6px;
+.cols[aria-expanded="true"] { border-color: var(--fg); color: var(--fg); }
+.menu { position: absolute; z-index: 4; right: 4px; top: ${HEAD_PX + 3}px; display: flex; flex-direction: column; gap: 4px; width: max-content;
+  max-height: calc(100% - ${HEAD_PX + 7}px); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--bg); box-shadow: 0 4px 12px light-dark(#0002, #0006); }
 .menu[hidden] { display: none; }
+.line { display: flex; flex-wrap: wrap; gap: 4px; max-width: 300px; }
 .chip { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 13px; background: none; color: var(--dim); white-space: nowrap; cursor: pointer; }
 @media (pointer: coarse) { .chip { height: 32px; border-radius: 16px; } }
-.chip[aria-pressed="true"] { border-color: var(--interaction); background: color-mix(in srgb, var(--interaction) 18%, var(--bg)); color: var(--interaction); }
+.chip[aria-pressed="true"] { border-color: var(--fg); color: var(--fg); }
 .cols:focus-visible, .chip:focus-visible, .act:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
-.sc { position: relative; flex: 1; min-height: 0; margin-left: var(--gutter); overflow: auto; overscroll-behavior: contain; outline: 0; }
+.sc { position: relative; flex: 1; min-height: 0; margin-left: var(--gutter); overflow: auto; overscroll-behavior: contain; outline: 0; border-radius: 0 0 5px 5px; }
+:host([dock="bottom"]) .sc { border-radius: 0; }
 .sc:focus-visible { box-shadow: inset 0 0 0 2px var(--interaction); }
 table { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 th, td { height: var(--row); padding: 0 8px 0 2px; overflow: hidden; text-align: right; white-space: pre; font-weight: 400;
@@ -99,6 +123,13 @@ tbody tr[data-id] { cursor: pointer; }
 tbody tr[data-id] > :first-child { box-shadow: inset 3px 0 var(--rc, transparent); }
 @media (hover: hover) { tbody tr[data-id]:hover > * { background: color-mix(in srgb, var(--fg) 7%, var(--bg)); } }
 tbody tr.sel > *, tbody tr.sel:hover > * { background: color-mix(in srgb, var(--fg) 16%, var(--bg)); }
+tbody tr.pri > * { box-shadow: inset 0 1px var(--dim), inset 0 -1px var(--dim); }
+tbody tr.pri > :first-child { box-shadow: inset 3px 0 var(--rc, transparent), inset 0 1px var(--dim), inset 0 -1px var(--dim); }
+:host([multiple]) tbody { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+tr > .ey { padding: 0 0 0 3px; text-align: center; }
+tr > .ey + * { position: sticky; left: ${EYE_PX}px; z-index: 1; padding-left: 2px; text-align: left; background: var(--bg); }
+thead tr > .ey + * { z-index: 3; }
+tbody tr.off > * { color: var(--dim); }
 tr > .ac { position: sticky; right: 0; z-index: 1; padding: 0 3px; text-align: center; }
 thead tr > .ac { z-index: 3; }
 .act { display: inline-grid; place-items: center; width: 24px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--dim);
@@ -124,19 +155,31 @@ function written(column: TableColumn, value: number | string | undefined): strin
  * scroll sideways. Every cell of a column has one width, since a number is written in the fixed format of its column. Only the rows in
  * sight are drawn, hence a table of a few thousand rows scrolls smoothly on a slow phone.
  *
- * The button Columns in the header of the table opens a chip for every column but the first. A chip of a shown column is drawn in the
- * color of interaction, and a click on a chip shows or hides its column. A hidden column does not take any space: the table is as wide
- * as its shown columns, up to {@link TychoTableElement.maxWidth}.
+ * The button Columns in the header of the table opens a chip for every column but the first, in lines given by the `group` of the
+ * columns. The button, while its chips are open, and a chip of a shown column are drawn with their outline and their text in the color of
+ * the foreground. A click on a chip shows or hides its column. The chips keep their places when one is clicked. A hidden column does not take any space: the table is as wide as
+ * its shown columns, up to {@link TychoTableElement.maxWidth}.
  *
  * Each row is drawn with a bar at its left edge in its `color`. A row is selected by a click or a tap, and the selected row is drawn on a
  * gray background. While the table has the focus, a row is selected with the arrow keys, Page Up, Page Down, Home, and End. A row may be
  * given an action, e.g. a bin that deletes it. A `CustomEvent` with `bubbles` and `composed` is fired for each of these: `tycho-select`
  * and `tycho-action` with a {@link TableRowDetail}, and `tycho-columns` with a {@link TableColumnsDetail}. An event is not fired when a
- * row is selected through {@link TychoTableElement.selected}.
+ * row is selected through {@link TychoTableElement.selected} or {@link TychoTableElement.selection}.
+ *
+ * With the attribute `multiple`, several rows may be selected. A click with Command on macOS or Control elsewhere adds a row to the
+ * selection or takes it out, and a click with Shift selects the rows from the row clicked last. On a touch screen, a press of half a
+ * second adds a row or takes it out. While the table has the focus, Shift with an arrow key extends the selection, Command or Control
+ * with A selects every row, and Escape keeps only the primary row. The primary row is the selected row that was clicked last, and it is
+ * drawn with a thin line above and below it. The action of a selected row acts on every selected row.
+ *
+ * With the attribute `hideable`, each row has an eye at its left end, drawn as the eye of an entry of `<tycho-legend>`. A click on the eye
+ * hides or shows the row, or every selected row when the row is selected. The event `tycho-visibility` is then fired with a
+ * {@link TableVisibilityDetail}, and the rows are kept as they were when the page calls `preventDefault` on it. The page keeps the
+ * `hidden` of its rows, since setting {@link TychoTableElement.rows} draws each row as its `hidden` says.
  *
  * A table is placed in a panel of a `<tycho-viewer>` with {@link TychoViewerElement.setTable}, and its attribute `dock` gives its place.
  * With `right`, the table is placed at the right edge of the panel, below its header. With `bottom`, the table is docked to the bottom
- * of the panel at its left edge, and it is as wide as the panel when its shown columns fill it. It then has as many rows as fit below
+ * right corner of the panel, it grows to the left as columns are shown, and it is as wide as the panel when its shown columns fill it. It then has as many rows as fit below
  * the tool strip of the panel, the element with the attribute `data-tool-strip`, at most seven. Where fewer than three rows fit, e.g. on
  * a phone, the table passes under the tool strip, with a gutter as wide as the strip.
  *
@@ -154,17 +197,37 @@ function written(column: TableColumn, value: number | string | undefined): strin
  * table.addEventListener('tycho-select', (e) => select(e.detail.id));
  * table.addEventListener('tycho-action', (e) => remove(e.detail.id));
  * ```
+ *
+ * @example
+ * ```js
+ * table.multiple = true;
+ * table.hideable = true;
+ * table.addEventListener('tycho-select', (e) => show(e.detail.ids));
+ * table.addEventListener('tycho-action', (e) => e.detail.ids.forEach(remove));
+ * table.addEventListener('tycho-visibility', (e) => {
+ *   for (const id of e.detail.ids) byId(id).hidden = e.detail.hidden;
+ *   table.rows = transfers.map((t) => ({ id: t.id, color: t.color, hidden: t.hidden, values: { name: t.name, tof: t.tof, dv: t.dv } }));
+ * });
+ * ```
  */
 export class TychoTableElement extends Base {
-  static readonly observedAttributes = ['max-width', 'dock'];
+  static readonly observedAttributes = ['max-width', 'dock', 'multiple', 'hideable'];
 
   private _columns: TableColumn[] = [];
   private _rows: readonly TableRow[] = [];
   private _selected: string | null = null;
+  private _selection: string[] = [];
+  private chosen = new Set<string>();
+  private anchor: string | null = null;
+  private hiddenRows = new Set<string>();
+  private press: { id: string; x: number; y: number } | null = null;
+  private pressTimer = 0;
+  private pressed: string | null = null;
+  private scrolled: [number, number] = [0, 0];
   private _action: TableAction | null = null;
   private _caption = '';
   private _maxWidth = Infinity;
-  private _clearance: TableClearance = { top: 0, left: 0 };
+  private _clearance: TableClearance = { top: 0, left: 0, legend: 0 };
   private hiddenKeys = new Set<string>();
   private index = new Map<string, number>();
   private drawn: [number, number] = [-1, -1];
@@ -221,9 +284,21 @@ export class TychoTableElement extends Base {
     this.body = document.createElement('tbody');
     this.table.append(this.colgroup, thead, this.body);
     this.sc.appendChild(this.table);
-    this.sc.addEventListener('scroll', () => this.renderRows(false));
+    this.sc.addEventListener('scroll', () => {
+      if (this.sc.clientHeight > 0) this.scrolled = [this.sc.scrollTop, this.sc.scrollLeft];
+      this.cancelPress();
+      this.renderRows(false);
+    });
     this.sc.addEventListener('keydown', (e) => this.key(e));
     this.body.addEventListener('click', (e) => this.pick(e));
+    this.body.addEventListener('pointerdown', (e) => this.pressDown(e));
+    this.body.addEventListener('pointermove', (e) => {
+      if (this.press !== null && Math.hypot(e.clientX - this.press.x, e.clientY - this.press.y) > LONG_PRESS_SLOP_PX) this.cancelPress();
+    });
+    for (const type of ['pointerup', 'pointercancel'] as const) this.body.addEventListener(type, () => this.cancelPress());
+    this.body.addEventListener('contextmenu', (e) => {
+      if (this.pressed !== null) e.preventDefault();
+    });
     this.root.append(partStyle(CSS), hd, this.menu, this.sc);
     this.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || this.menu.hidden) return;
@@ -242,11 +317,33 @@ export class TychoTableElement extends Base {
   disconnectedCallback(): void {
     this.resize?.disconnect();
     this.openMenu(false);
+    this.cancelPress();
   }
 
   attributeChangedCallback(name: string, _old: string | null, text: string | null): void {
     if (name === 'max-width') this.maxWidth = text === null ? Infinity : Number(text);
+    else if (name === 'multiple') {
+      if (text === null && this._selection.length > 1) this.setSelection(this._selected === null ? [] : [this._selected]);
+      if (text === null) this.table.removeAttribute('aria-multiselectable');
+      else this.table.setAttribute('aria-multiselectable', 'true');
+    } else if (name === 'hideable') this.build();
     else this.layout();
+  }
+
+  /** Whether several rows may be selected at once, false by default. The attribute is `multiple`. */
+  get multiple(): boolean {
+    return this.hasAttribute('multiple');
+  }
+  set multiple(on: boolean) {
+    this.toggleAttribute('multiple', on);
+  }
+
+  /** Whether each row has an eye that hides and shows it, false by default. The attribute is `hideable`. */
+  get hideable(): boolean {
+    return this.hasAttribute('hideable');
+  }
+  set hideable(on: boolean) {
+    this.toggleAttribute('hideable', on);
   }
 
   /** The columns, in the order of the page. Setting them builds the table anew, with every column shown but those with `shown: false`. */
@@ -271,18 +368,43 @@ export class TychoTableElement extends Base {
   set rows(rows: readonly TableRow[]) {
     this._rows = rows;
     this.index = new Map(rows.map((r, k) => [r.id, k]));
+    this.hiddenRows = new Set(rows.filter((r) => r.hidden === true).map((r) => r.id));
     this.renderRows(true);
   }
 
-  /** The identifier of the selected row, or `null`. Setting it scrolls the row into sight, without an event. */
+  /**
+   * The identifier of the primary row, i.e. the selected row that was clicked last, or `null`. Setting it to another row makes this row
+   * the only selected one and scrolls it into sight, without an event.
+   */
   get selected(): string | null {
     return this._selected;
   }
   set selected(id: string | null) {
     if (id === this._selected) return;
-    this._selected = id;
+    this.setSelection(id === null ? [] : [id]);
+  }
+
+  /**
+   * The identifiers of the selected rows, with the primary row last. Setting it scrolls the primary row into sight, without an event. A
+   * table without the attribute `multiple` keeps only the last of them.
+   */
+  get selection(): string[] {
+    return [...this._selection];
+  }
+  set selection(ids: readonly string[]) {
+    this.setSelection(ids);
+  }
+
+  private setSelection(ids: readonly string[]): void {
+    const unique = [...new Set(ids)];
+    const kept = this.multiple ? unique : unique.slice(-1);
+    const before = this._selected;
+    this._selection = kept;
+    this.chosen = new Set(kept);
+    this._selected = kept.at(-1) ?? null;
+    if (this.anchor === null || !this.chosen.has(this.anchor)) this.anchor = this._selected;
     this.markSelected();
-    this.reveal();
+    if (this._selected !== before) this.reveal();
   }
 
   /** The action of every row, or `null` for none. */
@@ -317,8 +439,8 @@ export class TychoTableElement extends Base {
     return this._clearance;
   }
   set clearance(c: TableClearance) {
-    if (c.top === this._clearance.top && c.left === this._clearance.left) return;
-    this._clearance = { top: c.top, left: c.left };
+    if (c.top === this._clearance.top && c.left === this._clearance.left && c.legend === this._clearance.legend) return;
+    this._clearance = { top: c.top, left: c.left, legend: c.legend };
     this.layout();
   }
 
@@ -337,7 +459,7 @@ export class TychoTableElement extends Base {
     const focused = (this.root.activeElement as HTMLElement | null)?.dataset.key === key;
     this.build();
     this.sc.scrollLeft = left;
-    if (focused) ([...this.menu.children] as HTMLElement[]).find((c) => c.dataset.key === key)?.focus();
+    if (focused) this.menu.querySelector<HTMLElement>(`.chip[data-key="${key}"]`)?.focus();
     this.dispatchEvent(new CustomEvent<TableColumnsDetail>('tycho-columns', { detail: { shown: this.shown }, bubbles: true, composed: true }));
   }
 
@@ -347,10 +469,11 @@ export class TychoTableElement extends Base {
 
   private build(): void {
     const columns = this.visible();
+    const eye = this.hideable;
     this.colgroup.replaceChildren(
       ...columns.map((c, k) => {
         const col = document.createElement('col');
-        col.style.width = `calc(${charsOf(c)}ch + ${PAD_PX + (k === 0 ? 8 : 0)}px)`;
+        col.style.width = `calc(${charsOf(c)}ch + ${PAD_PX + (k === 0 && !eye ? 8 : 0)}px)`;
         return col;
       }),
     );
@@ -361,6 +484,15 @@ export class TychoTableElement extends Base {
       th.title = c.label;
       return th;
     });
+    if (eye) {
+      const col = document.createElement('col');
+      col.style.width = `${EYE_PX}px`;
+      this.colgroup.prepend(col);
+      const th = document.createElement('th');
+      th.className = 'ey';
+      th.setAttribute('aria-label', 'Shown');
+      heads.unshift(th);
+    }
     if (this._action !== null) {
       const col = document.createElement('col');
       col.style.width = `${ACTION_PX}px`;
@@ -372,21 +504,25 @@ export class TychoTableElement extends Base {
     }
     this.headRow.replaceChildren(...heads);
     const chars = columns.reduce((sum, c) => sum + charsOf(c), 0);
-    const px = columns.length * PAD_PX + 8 + (this._action !== null ? ACTION_PX : 0);
+    const px = columns.length * PAD_PX + (eye ? EYE_PX : 8) + (this._action !== null ? ACTION_PX : 0);
     this.table.style.width = `calc(${chars}ch + ${px}px)`;
     this.table.dataset.px = String(px + 2);
     this.table.dataset.chars = String(chars);
-    this.menu.replaceChildren(
-      ...this._columns.slice(1).map((c) => {
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'chip';
-        chip.dataset.key = c.key;
-        chip.textContent = c.label;
-        chip.setAttribute('aria-pressed', String(!this.hiddenKeys.has(c.key)));
-        return chip;
-      }),
-    );
+    const lines: HTMLDivElement[] = [];
+    this._columns.slice(1).forEach((c, k) => {
+      if (k === 0 || c.group !== this._columns[k]!.group) {
+        lines.push(document.createElement('div'));
+        lines.at(-1)!.className = 'line';
+      }
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.dataset.key = c.key;
+      chip.textContent = c.label;
+      chip.setAttribute('aria-pressed', String(!this.hiddenKeys.has(c.key)));
+      lines.at(-1)!.appendChild(chip);
+    });
+    this.menu.replaceChildren(...lines);
     this.colsButton.hidden = this._columns.length < 2;
     this.layout();
     this.renderRows(true);
@@ -413,11 +549,14 @@ export class TychoTableElement extends Base {
         }
       }
       height = `${chrome + rows * this.rowPx}px`;
+      const beside = parent.clientWidth - this._clearance.legend;
+      if (gutter === 0 && this._clearance.legend > 0 && beside >= FEWEST_PX_BESIDE_LEGEND) width = `min(${most}, ${beside}px, ${wide})`;
     }
     this.style.setProperty('--gutter', `${gutter}px`);
     this.toggleAttribute('gutter', gutter > 0);
     if (this.style.width !== width) this.style.width = width;
     if (this.style.height !== height) this.style.height = height;
+    this.keepScroll();
     this.renderRows(false);
   }
 
@@ -428,7 +567,8 @@ export class TychoTableElement extends Base {
     if (!force && first === this.drawn[0] && last === this.drawn[1]) return;
     this.drawn = [first, last];
     const columns = this.visible();
-    const span = columns.length + (this._action !== null ? 1 : 0);
+    const eye = this.hideable;
+    const span = columns.length + (this._action !== null ? 1 : 0) + (eye ? 1 : 0);
     const spacer = (rows: number) => {
       const tr = document.createElement('tr');
       tr.className = 'spacer';
@@ -445,9 +585,24 @@ export class TychoTableElement extends Base {
       const tr = document.createElement('tr');
       tr.dataset.id = row.id;
       if (row.color !== undefined) tr.style.setProperty('--rc', row.color);
-      const on = row.id === this._selected;
-      if (on) tr.className = 'sel';
+      const on = this.chosen.has(row.id);
+      tr.className = this.rowClass(row.id);
       tr.setAttribute('aria-selected', String(on));
+      const name = columns.length > 0 ? written(columns[0]!, row.values[columns[0]!.key]).trim() : '';
+      if (eye) {
+        const off = this.hiddenRows.has(row.id);
+        const td = document.createElement('td');
+        td.className = 'ey';
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'act';
+        b.setAttribute('aria-pressed', String(!off));
+        b.setAttribute('aria-label', `${off ? 'Show' : 'Hide'} ${name}`.trim());
+        b.title = b.getAttribute('aria-label')!;
+        b.appendChild(icon(off ? 'eyeOff' : 'eye'));
+        td.appendChild(b);
+        tr.appendChild(td);
+      }
       columns.forEach((c, j) => {
         const cell = document.createElement(j === 0 ? 'th' : 'td');
         if (j === 0) cell.setAttribute('scope', 'row');
@@ -461,7 +616,7 @@ export class TychoTableElement extends Base {
         b.type = 'button';
         b.className = 'act';
         b.title = this._action.label;
-        b.setAttribute('aria-label', `${this._action.label} ${columns.length > 0 ? written(columns[0]!, row.values[columns[0]!.key]).trim() : ''}`.trim());
+        b.setAttribute('aria-label', `${this._action.label} ${name}`.trim());
         b.appendChild(icon(this._action.icon));
         td.appendChild(b);
         tr.appendChild(td);
@@ -472,11 +627,24 @@ export class TychoTableElement extends Base {
     this.body.replaceChildren(...out);
   }
 
+  private rowClass(id: string): string {
+    const names: string[] = [];
+    if (this.chosen.has(id)) names.push('sel');
+    if (id === this._selected && this._selection.length > 1) names.push('pri');
+    if (this.hideable && this.hiddenRows.has(id)) names.push('off');
+    return names.join(' ');
+  }
+
   private markSelected(): void {
     for (const tr of this.body.querySelectorAll<HTMLTableRowElement>('tr[data-id]')) {
-      const on = tr.dataset.id === this._selected;
-      tr.classList.toggle('sel', on);
-      tr.setAttribute('aria-selected', String(on));
+      tr.className = this.rowClass(tr.dataset.id!);
+      tr.setAttribute('aria-selected', String(this.chosen.has(tr.dataset.id!)));
+    }
+  }
+
+  private keepScroll(): void {
+    if (this.sc.clientHeight > 0 && (this.sc.scrollTop !== this.scrolled[0] || this.sc.scrollLeft !== this.scrolled[1])) {
+      [this.sc.scrollTop, this.sc.scrollLeft] = this.scrolled;
     }
   }
 
@@ -484,16 +652,40 @@ export class TychoTableElement extends Base {
     const k = this._selected === null ? undefined : this.index.get(this._selected);
     const tall = this.sc.clientHeight - THEAD_PX;
     if (k === undefined || tall <= 0) return;
+    this.keepScroll();
     const y = k * this.rowPx;
     const top = this.sc.scrollTop;
     if (y < top) this.sc.scrollTop = y;
     else if (y + this.rowPx > top + tall) this.sc.scrollTop = y + this.rowPx - tall;
+    this.scrolled = [this.sc.scrollTop, this.sc.scrollLeft];
     this.renderRows(false);
   }
 
+  private announce(ids: readonly string[]): void {
+    this.setSelection(ids);
+    const k = this._selected === null ? undefined : this.index.get(this._selected);
+    if (k === undefined) return;
+    const row = this._rows[k]!;
+    this.dispatchEvent(new CustomEvent<TableRowDetail>('tycho-select', { detail: { id: row.id, row, ids: this.selection }, bubbles: true, composed: true }));
+  }
+
   private choose(row: TableRow): void {
-    this.selected = row.id;
-    this.dispatchEvent(new CustomEvent<TableRowDetail>('tycho-select', { detail: { id: row.id, row }, bubbles: true, composed: true }));
+    this.anchor = row.id;
+    this.announce([row.id]);
+  }
+
+  private toggle(id: string): void {
+    this.anchor = id;
+    if (!this.chosen.has(id)) return this.announce([...this._selection, id]);
+    if (this._selection.length > 1) this.announce(this._selection.filter((s) => s !== id));
+  }
+
+  private range(to: number): void {
+    const from = (this.anchor === null ? undefined : this.index.get(this.anchor)) ?? to;
+    const step = to >= from ? 1 : -1;
+    const ids: string[] = [];
+    for (let k = from; k !== to + step; k += step) ids.push(this._rows[k]!.id);
+    this.announce(ids);
   }
 
   private pick(e: MouseEvent): void {
@@ -501,21 +693,73 @@ export class TychoTableElement extends Base {
     const k = tr === null ? undefined : this.index.get(tr.dataset.id!);
     if (k === undefined) return;
     const row = this._rows[k]!;
-    if ((e.target as Element).closest('.act') !== null) {
-      this.dispatchEvent(new CustomEvent<TableRowDetail>('tycho-action', { detail: { id: row.id, row }, bubbles: true, composed: true }));
+    if (this.pressed !== null) {
+      this.pressed = null;
       return;
     }
-    this.choose(row);
+    if ((e.target as Element).closest('.ey') !== null) return this.flip(row.id);
+    if ((e.target as Element).closest('.act') !== null) {
+      const ids = this.chosen.has(row.id) ? this.selection : [row.id];
+      this.dispatchEvent(new CustomEvent<TableRowDetail>('tycho-action', { detail: { id: row.id, row, ids }, bubbles: true, composed: true }));
+      return;
+    }
+    if (this.multiple && e.shiftKey) this.range(k);
+    else if (this.multiple && (e.metaKey || e.ctrlKey)) this.toggle(row.id);
+    else this.choose(row);
     this.sc.focus({ preventScroll: true });
   }
 
+  private flip(id: string): void {
+    const ids = this.chosen.has(id) ? this.selection : [id];
+    const hidden = !this.hiddenRows.has(id);
+    const detail: TableVisibilityDetail = { ids, hidden };
+    if (!this.dispatchEvent(new CustomEvent('tycho-visibility', { detail, bubbles: true, composed: true, cancelable: true }))) return;
+    for (const r of ids) {
+      if (hidden) this.hiddenRows.add(r);
+      else this.hiddenRows.delete(r);
+    }
+    this.renderRows(true);
+  }
+
+  private pressDown(e: PointerEvent): void {
+    this.cancelPress();
+    this.pressed = null;
+    const tr = (e.target as Element).closest<HTMLTableRowElement>('tr[data-id]');
+    if (e.pointerType !== 'touch' || !this.multiple || tr === null || (e.target as Element).closest('.act') !== null) return;
+    this.press = { id: tr.dataset.id!, x: e.clientX, y: e.clientY };
+    this.pressTimer = window.setTimeout(() => {
+      const id = this.press?.id;
+      this.press = null;
+      if (id === undefined || !this.index.has(id)) return;
+      this.pressed = id;
+      this.toggle(id);
+    }, LONG_PRESS_MS);
+  }
+
+  private cancelPress(): void {
+    window.clearTimeout(this.pressTimer);
+    this.press = null;
+  }
+
   private key(e: KeyboardEvent): void {
+    if (e.target !== this.sc || this._rows.length === 0) return;
+    if (this.multiple && e.key === 'Escape' && this._selection.length > 1) {
+      e.preventDefault();
+      e.stopPropagation();
+      return this.announce([this._selected!]);
+    }
+    if (this.multiple && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      const all = this._rows.map((r) => r.id).filter((id) => id !== this._selected);
+      return this.announce(this._selected === null ? all : [...all, this._selected]);
+    }
     const page = Math.max(1, Math.floor((this.sc.clientHeight - THEAD_PX) / this.rowPx) - 1);
     const by = ({ ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, Home: -Infinity, End: Infinity } as Record<string, number>)[e.key];
-    if (by === undefined || this._rows.length === 0 || e.target !== this.sc) return;
+    if (by === undefined) return;
     e.preventDefault();
     const at = this._selected === null ? undefined : this.index.get(this._selected);
     const k = at === undefined ? 0 : Math.min(Math.max(at + by, 0), this._rows.length - 1);
-    this.choose(this._rows[k]!);
+    if (this.multiple && e.shiftKey) this.range(k);
+    else this.choose(this._rows[k]!);
   }
 }

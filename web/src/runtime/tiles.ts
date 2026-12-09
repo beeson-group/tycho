@@ -1,5 +1,7 @@
 import type { Layout } from '../scene.js';
 
+export const SMALLEST_SHARE = 0.1;
+
 export interface Rect {
   x: number;
   y: number;
@@ -50,11 +52,4 @@ export function withRatio(layout: Layout, path: string, ratio: number): Layout {
   if (layout.kind === 'panel') return layout;
   if (path === '') return { ...layout, ratio };
   return path[0] === 'a' ? { ...layout, a: withRatio(layout.a, path.slice(1), ratio) } : { ...layout, b: withRatio(layout.b, path.slice(1), ratio) };
-}
-
-export function ratioAt(g: Gutter, x: number, y: number, gutter: number): number {
-  const o = g.outer;
-  const along = g.dir === 'row' ? x - o.x - gutter / 2 : y - o.y - gutter / 2;
-  const extent = Math.max(1, (g.dir === 'row' ? o.w : o.h) - gutter);
-  return Math.min(0.9, Math.max(0.1, along / extent));
 }

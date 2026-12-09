@@ -1,34 +1,14 @@
 import { Catalog, Slot, STATE, units, branchName, spread } from './catalog.js';
-import { ParameterPanel, scaleOf, BIFURCATION } from './parameter-panel.js';
+import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, BIFURCATION, PHONE } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
 const PREVIEWS = [10, 20, 30, 50, 100];
-const PHONE = '(max-width: 760px)';
+const MOST_SHOWN = 10;
 const CLOCK_INSET = 14;
 const PLAY_AND_SCRUBBER = 174;
 const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds: 12 };
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
-
-const PARAMETER = {
-  jacobi: { name: 'C', long: 'Jacobi constant, C', log: false, unit: () => '' },
-  period: { name: 'T', long: 'Period, T', log: false, unit: (u) => u.timeUnit, factor: (u) => u.time },
-  stability: {
-    name: 'stability',
-    long: 'Stability index',
-    log: true,
-    unit: () => '',
-    axis: 'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
-    bar: 'Stability index',
-    logarithm: 'log₁₀ stability index',
-  },
-  x: { name: 'x₀', long: 'Initial x, x₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
-  y: { name: 'y₀', long: 'Initial y, y₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
-  z: { name: 'z₀', long: 'Initial z, z₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
-  vx: { name: 'ẋ₀', long: 'Initial x-velocity, ẋ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
-  vy: { name: 'ẏ₀', long: 'Initial y-velocity, ẏ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
-  vz: { name: 'ż₀', long: 'Initial z-velocity, ż₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
-};
 
 const TIP = {
   jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
@@ -39,6 +19,7 @@ const TIP = {
   pieces: 'A piece is a stretch of the family between two gaps.',
   end: ['How the branch ends at its first member, when it is known.', 'How the branch ends at its last member, when it is known.'],
 };
+const SIDE = { min: 360, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
 const ROUNDOFF = 1e-3;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
@@ -92,11 +73,6 @@ function fixed(value, digits) {
   return value.toPrecision(digits);
 }
 
-function titled(parameter, u, of = 'name') {
-  const name = PARAMETER[parameter].unit(u);
-  return `${PARAMETER[parameter][of]}${name ? ` [${name}]` : ''}`;
-}
-
 function nameOf(record, joint = ', ') {
   return [catalog.families.find((f) => f.id === record.family)?.name, record.libr === null ? null : `L${record.libr}`, branchName(record.branch) || null]
     .filter(Boolean)
@@ -117,7 +93,6 @@ const view = {
   count: 30,
   chart: { x: 'jacobi', y: 'x' },
   window: { x: [0, 1], y: [0, 1] },
-  tripling: false,
   bodies: true,
   shown: { member: true, family: true, points: true },
   theme: themeNow(),
@@ -133,7 +108,9 @@ const first = (tiled && catalog.records.get(document.documentElement.dataset.pre
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
 
-const drawn = { faint: new Map(), bold: null, extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
+const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
+let selectedMembers = [];
+let notice = '';
 
 const system = () => catalog.system(slot.record.system);
 const unit = () => units(system(), view.dimensional);
@@ -174,8 +151,18 @@ function faintOrbit(i) {
   return orbit;
 }
 
+function selectedOrbit(i) {
+  let orbit = drawn.selected.get(i);
+  if (orbit === undefined) {
+    if (drawn.selected.size > 4 * MOST_SHOWN) drawn.selected.clear();
+    orbit = drawn.bold?.member === i ? drawn.bold.orbit : slot.branch.orbit(i, BOLD);
+    drawn.selected.set(i, orbit);
+  }
+  return orbit;
+}
+
 function boldOrbit() {
-  if (drawn.bold?.member !== slot.member) drawn.bold = { member: slot.member, orbit: slot.branch.orbit(slot.member, BOLD) };
+  if (drawn.bold?.member !== slot.member) drawn.bold = { member: slot.member, orbit: drawn.selected.get(slot.member) ?? slot.branch.orbit(slot.member, BOLD) };
   return drawn.bold.orbit;
 }
 
@@ -212,6 +199,11 @@ function orbitArrays(length) {
   return { ...packSet('orbit', [boldOrbit()], length), 'orbit/value': Float64Array.of(coloring().value(slot.member)) };
 }
 
+function selectedArrays(length) {
+  if (selectedMembers.length === 0) return {};
+  return { ...packSet('selected', selectedMembers.map(selectedOrbit), length), 'selected/value': Float64Array.from(selectedMembers, coloring().value) };
+}
+
 function sphere(name, radius) {
   const { rings, ...rest } = catalog.meta.bodies[name];
   return { ...rest, radius, ...(rings ? { rings: { ...rings, inner: rings.inner * radius, outer: rings.outer * radius } } : {}) };
@@ -223,7 +215,7 @@ function mapArrays() {
 
 function allArrays() {
   const { length } = unit();
-  return Object.assign(orbitArrays(length), mapArrays(), familyArrays(length));
+  return Object.assign(orbitArrays(length), selectedArrays(length), mapArrays(), familyArrays(length));
 }
 
 function camerasAbove(arrays, length) {
@@ -277,6 +269,8 @@ function sceneOf(arrays) {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
   };
+  const selected = (arrays['selected/offsets']?.length ?? 1) - 1;
+  if (selected > 0) sets.selected = { ...set('selected', selected), parameters: { value: { ...value, array: 'selected/value' } } };
   const visible = (part) => ({ visible: { input: `show-${part}` } });
   const layers = (inertial) => [
     {
@@ -289,6 +283,9 @@ function sceneOf(arrays) {
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
+    ...(selected > 0
+      ? [{ kind: 'trajectories', ...visible('member'), sets: { set: 'selected' }, members: 'all', color: familyColor, width: 2, head: { size: 6 } }]
+      : []),
     {
       kind: 'trajectories',
       ...visible('member'),
@@ -351,7 +348,7 @@ function sceneOf(arrays) {
     inputs: {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
-      ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] }])),
+      ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] && (part === 'points' || currentMember() !== null) }])),
     },
     overlays: tiled
       ? []
@@ -364,7 +361,7 @@ function sceneOf(arrays) {
             baseline: 'bottom',
             entries: [
               { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
-              { label: LEGEND.family, colors: COLORMAP.slice(1, -1), toggle: 'show-family' },
+              { label: LEGEND.family, colormap: COLORMAP.slice(1, -1), toggle: 'show-family' },
               { label: LEGEND.points, marker: { shape: 'disc', color: palette.dim }, toggle: 'show-points' },
             ],
           },
@@ -407,7 +404,7 @@ async function flush() {
       await viewer.updateArrays(Object.assign(orbitArrays(unit().length), offsetArrays()));
     }
     if (level > 0) viewer.setInput('member', coloring().value(slot.member));
-    say('');
+    say(notice);
   } catch (error) {
     say(error.message);
   }
@@ -543,16 +540,6 @@ function buildSettings() {
     PREVIEWS.map((n) => [n, String(n)]),
     view.count,
   );
-  const tripling = el('input', {
-    type: 'checkbox',
-    name: 'tripling',
-    checked: view.tripling,
-    disabled: ![...catalog.records.values()].some((r) => r.bifurcations.length > 0),
-    onchange: () => {
-      view.tripling = tripling.checked;
-      drawChart();
-    },
-  });
   const bodies = el('input', {
     type: 'checkbox',
     name: 'bodies',
@@ -579,12 +566,6 @@ function buildSettings() {
     segmented('units', 'Units', units, 'du', switched),
     color.field,
     count.field,
-    el(
-      'div',
-      { class: 'field switch', 'data-field': 'tripling' },
-      el('span', { class: 'name' }, el('span', { text: 'Bifurcations' })),
-      el('label', { class: 'check' }, tripling, el('span', { text: 'Period-tripling and -quadrupling' })),
-    ),
     el(
       'div',
       { class: 'field switch', 'data-field': 'bodies' },
@@ -764,29 +745,12 @@ function buildFilters() {
 }
 
 function buildDivider() {
-  const divider = el('div', { id: 'divider', role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': 'Width of the columns' });
-  const first = () => divider.parentElement;
-  const side = () => first().getBoundingClientRect().right - document.querySelector('#look').getBoundingClientRect().left;
-  const place = (width) => {
-    first().style.setProperty('--side', `${Math.round(width)}px`);
-    divider.setAttribute('aria-valuenow', String(Math.round((100 * (first().clientWidth - side())) / first().clientWidth)));
-  };
-  divider.addEventListener('pointerdown', (event) => {
-    event.preventDefault();
-    divider.setPointerCapture(event.pointerId);
-    divider.focus();
-  });
-  divider.addEventListener(
-    'pointermove',
-    (event) => divider.hasPointerCapture(event.pointerId) && place(first().getBoundingClientRect().right - event.clientX),
-  );
-  divider.addEventListener('keydown', (event) => {
-    const step = { ArrowLeft: 16, ArrowRight: -16 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    place(side() + step);
-  });
-  return divider;
+  ui.divider = el('tycho-divider', { 'aria-label': 'Width of the columns', side: 'after', property: '--side', min: SIDE.min, default: SIDE.default });
+  return ui.divider;
+}
+
+function fitDivider([entry]) {
+  ui.divider.max = Math.max(SIDE.min, entry.contentRect.width - SIDE.stage);
 }
 
 function buildClock() {
@@ -869,7 +833,7 @@ function placeClock() {
 function buildMember() {
   ui.member = el('tycho-member-strip', { name: 'member' });
   ui.member.addEventListener('input', (event) => picked(slot.members[event.detail.index]));
-  ui.readouts = document.createElement('tycho-readouts');
+  ui.readouts = el('tycho-readouts', { columns: '2' });
   return el('section', { id: 'member', 'aria-label': 'Member' }, ui.member, ui.readouts);
 }
 
@@ -906,6 +870,8 @@ async function moved(wish) {
   if (slot.record !== before) {
     drawn.faint.clear();
     drawn.bold = null;
+    drawn.selected.clear();
+    selectedMembers = [];
     drawn.extents = {};
     Object.assign(view.window, { x: [0, 1], y: [0, 1] });
   }
@@ -952,6 +918,7 @@ function stepped(parameter, side, by) {
 
 function filtered(ranges) {
   slot.filter(ranges);
+  selectedMembers = selectedMembers.filter((i) => i !== slot.member && slot.members.includes(i));
   syncFilters();
   syncMember();
   syncTable(true);
@@ -960,6 +927,10 @@ function filtered(ranges) {
 
 function pickedOnBar(event) {
   const part = event.detail.id.startsWith('show-') ? event.detail.id.slice(5) : null;
+  if (part !== null && part !== 'points' && currentMember() === null) {
+    if (event.detail.value === true) viewer.setInput(event.detail.id, false);
+    return;
+  }
   if (part !== null && part in view.shown) view.shown[part] = event.detail.value === true;
   if (event.detail.id !== 'member') return;
   const { value } = coloring();
@@ -969,12 +940,22 @@ function pickedOnBar(event) {
   picked(best);
 }
 
-function picked(i) {
+function picked(i, others = []) {
   if (i === undefined) return;
+  const before = selectedMembers.join();
   slot.pick(i);
+  const kept = [...new Set(others)].filter((m) => m !== slot.member && slot.members.includes(m));
+  selectedMembers = kept.slice(-(MOST_SHOWN - 1));
+  notice = kept.length > selectedMembers.length ? `${MOST_SHOWN} members are drawn at most` : '';
   syncMember();
   syncTable(false);
-  mark(ORBIT);
+  mark(selectedMembers.join() === before ? ORBIT : SCENE);
+}
+
+function toggled(i) {
+  if (i === slot.member) return void (selectedMembers.length > 0 && picked(selectedMembers.at(-1), selectedMembers.slice(0, -1)));
+  if (selectedMembers.includes(i)) picked(slot.member, selectedMembers.filter((m) => m !== i));
+  else picked(i, [...selectedMembers, slot.member]);
 }
 
 function syncChoice() {
@@ -1034,9 +1015,13 @@ function syncFilters() {
   }
 }
 
+function currentMember() {
+  return slot.members.length > 0 ? slot.member : null;
+}
+
 function syncMember() {
   const u = unit();
-  const m = slot.branch.member(slot.member);
+  const m = currentMember() === null ? { jacobi: NaN, period: NaN, source: '' } : slot.branch.member(slot.member);
   const n = slot.members.length;
   ui.member.count = n;
   ui.member.value = slot.position;
@@ -1052,7 +1037,7 @@ function syncMember() {
 
 function buildChart() {
   const section = el('section', { id: 'chart', 'aria-label': 'Parameters' });
-  const panel = new ParameterPanel(section, { ...view.chart, onpick: picked, onaxes: drawChart });
+  const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes: drawChart });
   Object.assign(ui, { panel, chart: panel.canvas, chartBox: panel.box, marks: panel.marks, home: panel.home, plot: panel.plot, hits: panel.hits });
   view.chart = panel.axes;
   view.window = panel.window;
@@ -1072,18 +1057,12 @@ function columnsOf(branch) {
 function drawChart() {
   const u = unit();
   const branch = slot.branch;
-  const bifurcations = branch.bifurcations.filter((b) => b.type in BIFURCATION && (view.tripling || !BIFURCATION[b.type].hollow));
+  const bifurcations = branch.bifurcations.filter((b) => b.type in BIFURCATION && !ui.panel.hidden.has(b.type));
   const into = new Set(bifurcations.flatMap((b) => b.into));
   const same = ({ mirror_of, negated }) => into.has(mirror_of) && !negated.includes(view.chart.x) && !negated.includes(view.chart.y);
   ui.ghosts = [...into].filter((key) => !same(catalog.records.get(key)));
   ui.panel.draw({
-    parameters: Object.keys(PARAMETER).map((id) => ({
-      id,
-      name: PARAMETER[id].name,
-      title: PARAMETER[id].axis ?? titled(id, u, 'long'),
-      log: PARAMETER[id].log,
-      factor: PARAMETER[id].factor?.(u) ?? 1,
-    })),
+    parameters: axisParameters(u),
     members: columnsOf(branch),
     extents: Object.fromEntries(Object.keys(PARAMETER).map((id) => [id, extentOf(id)])),
     shown: slot.members,
@@ -1091,7 +1070,8 @@ function drawChart() {
     ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),
     color: { parameter: view.colorBy, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
-    current: slot.member,
+    current: currentMember() ?? -1,
+    selected: selectedMembers,
   });
 }
 
@@ -1106,7 +1086,7 @@ function tableColumns(u) {
   const numbers = (id, decimals) => ({ key: id, label: titled(id, u), format: { decimals, integers: integersOf(id, u), signed: true } });
   return [
     { key: 'member', label: 'member', chars: String(Math.max(1, slot.members.length)).length },
-    ...STATE.map((id) => numbers(id, 9)),
+    ...STATE.map((id) => ({ ...numbers(id, 9), group: id.startsWith('v') ? 'velocity' : 'position' })),
     numbers('jacobi', 8),
     numbers('period', 7),
     { key: 'stability', label: titled('stability', u), format: { digits: 5 } },
@@ -1115,8 +1095,11 @@ function tableColumns(u) {
 }
 
 function buildTable() {
-  ui.table = el('tycho-table', { dock: 'bottom' });
-  ui.table.addEventListener('tycho-select', (event) => picked(Number(event.detail.id)));
+  ui.table = el('tycho-table', { dock: 'bottom', multiple: '' });
+  ui.table.addEventListener('tycho-select', (event) => {
+    const ids = event.detail.ids.map(Number);
+    picked(ids.at(-1), ids.slice(0, -1));
+  });
   return ui.table;
 }
 
@@ -1131,12 +1114,14 @@ function syncTable(rebuild) {
     if (JSON.stringify(columns) !== JSON.stringify(ui.table.columns)) ui.table.columns = columns;
     ui.table.caption = `${slot.members.length} members`;
     const digits = String(Math.max(1, slot.members.length)).length;
+    const at = (i) => truncate[0] + Math.min(Math.max((value(i) - range[0]) / span, 0), 1) * (truncate[1] - truncate[0]);
+    const hex = (i) => `#${tycho.colormap(COLORMAP, at(i)).map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
+    ui.member.colormap = slot.members.length > 1 ? { name: Array.from(slot.members, hex) } : null;
     ui.table.rows = Array.from(slot.members, (i, k) => {
       const m = branch.member(i);
-      const t = Math.min(Math.max((value(i) - range[0]) / span, 0), 1);
       return {
         id: String(i),
-        color: tycho.colormapCss(COLORMAP, truncate[0] + t * (truncate[1] - truncate[0])),
+        color: tycho.colormapCss(COLORMAP, at(i)),
         values: {
           member: String(k + 1).padStart(digits, '0'),
           ...Object.fromEntries(STATE.map((id, j) => [id, m.state[j] * PARAMETER[id].factor(u)])),
@@ -1148,7 +1133,7 @@ function syncTable(rebuild) {
       };
     });
   }
-  ui.table.selected = String(slot.member);
+  ui.table.selection = currentMember() === null ? [] : [...selectedMembers, slot.member].map(String);
 }
 
 function buildAbout() {
@@ -1203,7 +1188,7 @@ const ABOUT = (() => {
   const lkm = digitsOf(systems.flatMap((s) => s.L.flat().map((v) => v * s.lunit)));
   const range = (parameter, scale) =>
     digitsOf(records.flatMap((r) => (r.limits?.[parameter] ?? []).flatMap((v) => scale(catalog.system(r.system)).map((f) => v * f))));
-  const ends = records.flatMap((r) => r.ends.map((e) => (e === null ? '–' : endText(e))));
+  const ends = records.flatMap((r) => r.ends.map((e) => (e === null ? '' : endText(e))));
   const mirrors = records.map((r) => catalog.records.get(r.mirror_of)).filter(Boolean).map((m) => nameOf(m));
   return {
     du: sized(digitsOf(systems.map((s) => s.lunit)), 10),
@@ -1221,7 +1206,7 @@ const ABOUT = (() => {
 })();
 
 function endText(given) {
-  return String(given.reason ?? '').replace(/^natural: /, '') || '–';
+  return String(given.reason ?? '').replace(/^natural: /, '');
 }
 
 function syncAbout() {
@@ -1276,10 +1261,10 @@ function syncAbout() {
   ui.aboutFamily.set('members', slot.branch.count);
   ui.aboutFamily.set('jpl', r.jpl ?? NaN);
   ui.aboutFamily.set('added', r.added ?? 0);
-  ui.aboutFamily.set('mirror', mirrored ? nameOf(mirrored) : '–');
+  ui.aboutFamily.set('mirror', mirrored ? nameOf(mirrored) : '');
   ui.aboutFamily.set('pieces', r.pieces.length + 1);
   for (const parameter of ['period', 'jacobi', 'stability']) ui.aboutFamily.set(parameter, range(parameter));
-  r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '–' : endText(given)));
+  r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '' : endText(given)));
 }
 
 function applyTheme() {
@@ -1301,8 +1286,8 @@ function makeViewer() {
   made.addEventListener('tycho-table', (event) => {
     if (event.detail.shown)
       requestAnimationFrame(() => {
-        ui.table.selected = null;
-        ui.table.selected = String(slot.member);
+        ui.table.selection = [];
+        syncTable(false);
       });
   });
   const seek = made.seek.bind(made);
@@ -1343,6 +1328,7 @@ syncAbout();
 applyTheme();
 darkScheme.addEventListener('change', applyTheme);
 new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
+new ResizeObserver(fitDivider).observe(document.querySelector('#first'));
 phone.addEventListener('change', () => {
   makeViewer();
   mark(FIT);
@@ -1357,6 +1343,9 @@ globalThis.catalogPage = {
   idle,
   coloring,
   bodyColor,
+  get selected() {
+    return selectedMembers;
+  },
   get sent() {
     return sent;
   },

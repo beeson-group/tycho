@@ -210,8 +210,8 @@ h1 {
 
 .pv-pill {
   position: absolute;
-  left: max(10px, 7cqw);
-  bottom: max(10px, 7.5cqw);
+  left: 10px;
+  bottom: 10px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -256,8 +256,6 @@ h1 {
 
 @container (max-width: 380px) {
   .pv-pill {
-    left: max(6px, 7cqw);
-    bottom: max(6px, 7.5cqw);
     width: 28px;
     height: 28px;
     padding: 0;

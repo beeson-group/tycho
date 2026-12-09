@@ -569,7 +569,7 @@
       ]
     },
     "channelUnit": {
-      "description": "The unit of the channel is plain text, e.g. \"TU\". It is written by pytycho and not drawn by the runtime.",
+      "description": "The unit of the channel is plain text, e.g. \"TU\". It is appended to the title of a colorbar over the channel.",
       "type": "string"
     },
     "trajectorySet": {
@@ -4665,6 +4665,10 @@
                       "$ref": "#/$defs/color"
                     },
                     "minItems": 1
+                  },
+                  "colormap": {
+                    "description": "The entry is drawn as a bar of this colormap, e.g. for a family whose members are colored by a parameter.",
+                    "$ref": "#/$defs/colormap"
                   },
                   "toggle": {
                     "description": "The entry is the hide/show button of this shared input of kind toggle, and it is shown as hidden while the toggle is false. (rule `legend`)",

@@ -12,6 +12,7 @@ export const PART_CSS = [
   `--highlight: var(--tycho-ui-highlight, ${bySchemeOfPage('#000000', '#ffffff')});`,
   ...Object.entries(TOWARD_BACKGROUND).map(([k, t]) => `--${k}: ${towardBackground(t)};`),
   `--accent: var(--tycho-ui-accent, var(--tycho-accent, ${ACCENT.accent}));`,
+  '--accent-text: var(--tycho-ui-accent-text, var(--tycho-accent-text, #000000));',
   `--error: ${ACCENT.error};`,
   'color: var(--fg);',
   'font-family: var(--tycho-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);',

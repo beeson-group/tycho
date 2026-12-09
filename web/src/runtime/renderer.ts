@@ -71,6 +71,7 @@ import type {
 import { INDEX_CHANNEL, isParameterPanel } from '../scene.js';
 import {
   colorScale,
+  colorScaleTitle,
   coloring,
   gradientCss,
   gradientStops,
@@ -128,7 +129,7 @@ import { BodySphere, dotFade, holdMap, imageBlob, MAP_FADE_MS, PHONE_MAP_WIDTH, 
 import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
 import { StarsDraw, lightBackground } from './stars.js';
 import { LightGlow, lightGlowStrength, lightSeen, sphereOutline, type LightOnScreen } from './light-glow.js';
-import { colorbarLabel, mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
+import { mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
 export const GUTTER = 6;
@@ -1900,9 +1901,6 @@ export class TrajectoryDraw implements Draw {
     const spec = this.color;
     if (spec === undefined || typeof spec === 'string' || isThreshold(spec)) return null;
     const scale = colorScale(spec, this.set);
-    const params = this.set.def.parameters ?? {};
-    const def = scale.perTrajectory && Object.hasOwn(params, scale.name) ? params[scale.name] : undefined;
-    const label = def?.label ?? scale.name;
     const [lo, hi] = scale.range;
     const at = (v: number) => (hi === lo ? 0.5 : clamp01((v - lo) / (hi - lo)));
     const member = this.highlight ?? (this.layer.members !== 'all' && this.members.length === 1 ? this.members[0]! : null);
@@ -1914,7 +1912,7 @@ export class TrajectoryDraw implements Draw {
       const half = 1.5 * k.width * k.extent;
       band = [at(v - half), at(v + half)];
     }
-    return { label: colorbarLabel(label, def?.unit), gradient: gradientCss(scale), stops: gradientStops(scale), lo, hi, marker, band };
+    return { label: colorScaleTitle(this.set.def, scale), gradient: gradientCss(scale), stops: gradientStops(scale), lo, hi, marker, band };
   }
 
   dispose(): void {
@@ -3034,6 +3032,7 @@ class PanelRender {
   view: PlaneView | null = null;
   board = false;
   readonly keptViews = new Map<string, KeptView>();
+  carried: CarriedView | null = null;
   transition: Transition | null = null;
   flight: Flight | null = null;
   flyTo: string | null = null;
@@ -3153,6 +3152,23 @@ interface KeptView {
   turned: number;
   atWindow: boolean;
   homeDistance: number;
+}
+
+interface CarriedView {
+  center: THREE.Vector3;
+  half: number;
+}
+
+function carriedView(camera: AnyCamera, target: THREE.Vector3, stretch: THREE.Vector3): CarriedView {
+  camera.updateMatrixWorld();
+  const sight = camera.getWorldDirection(new THREE.Vector3());
+  const depth = target.clone().sub(camera.position).dot(sight);
+  const center = camera.position.clone().addScaledVector(sight, depth).divide(stretch);
+  const half =
+    camera instanceof THREE.PerspectiveCamera
+      ? (Math.max(depth, 1e-9) * Math.tan((camera.fov * Math.PI) / 360)) / camera.zoom
+      : (camera.top - camera.bottom) / (2 * camera.zoom);
+  return { center, half };
 }
 
 interface TransitionView {
@@ -3534,6 +3550,7 @@ export class PanelAreaRenderer implements ContextHolder {
       p.needsFit = true;
       p.userMoved = false;
       p.keptViews.clear();
+      p.carried = null;
       p.sun = null;
     }
   }
@@ -3758,6 +3775,7 @@ export class PanelAreaRenderer implements ContextHolder {
     p.sun = null;
     const aspect = p.rect.w / Math.max(1, p.rect.h);
     let from: TransitionView | null = null;
+    const carried = switched && p.userMoved && !p.needsFit ? carriedView(p.camera, p.target, stretchOf(p.cameraSpec)) : null;
     if (switched) {
       const key = cameraKey(p.cameraSpec);
       if (p.userMoved)
@@ -3784,13 +3802,34 @@ export class PanelAreaRenderer implements ContextHolder {
     p.staticScene.scale.copy(k);
     p.underlayDirty = true;
     p.needsFit = kept === undefined;
-    p.userMoved = kept !== undefined;
+    p.userMoved = kept !== undefined || carried !== null;
+    p.carried = kept === undefined ? carried : null;
     if (kept !== undefined) {
       p.target.copy(kept.target);
       ({ halfWidth: p.halfWidth, halfHeight: p.halfHeight, turned: p.turned, atWindow: p.atWindow, homeDistance: p.homeDistance } = kept);
       this.aspect(p);
+      if (carried !== null) this.carry(p, carried);
     }
     this.makeControls(p);
+  }
+
+  private carry(p: PanelRender, view: CarriedView): void {
+    const cam = p.camera;
+    const target = view.center.clone().multiply(stretchOf(p.cameraSpec));
+    cam.updateMatrixWorld();
+    const sight = cam.getWorldDirection(new THREE.Vector3());
+    let depth = p.target.clone().sub(cam.position).dot(sight);
+    if (cam instanceof THREE.PerspectiveCamera) depth = (view.half * cam.zoom) / Math.tan((cam.fov * Math.PI) / 360);
+    else cam.zoom = (cam.top - cam.bottom) / (2 * view.half);
+    p.fitting = true;
+    cam.position.copy(target).addScaledVector(sight, -depth);
+    cam.updateProjectionMatrix();
+    p.target.copy(target);
+    if (p.controls) {
+      p.controls.target.copy(target);
+      p.controls.update();
+    }
+    p.fitting = false;
   }
 
   private endTransition(p: PanelRender): void {
@@ -4255,6 +4294,10 @@ export class PanelAreaRenderer implements ContextHolder {
     p.fitting = false;
     p.needsFit = false;
     p.atWindow = false;
+    if (p.carried !== null) {
+      this.carry(p, p.carried);
+      p.carried = null;
+    }
   }
 
   private aspect(p: PanelRender): void {

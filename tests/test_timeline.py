@@ -252,9 +252,10 @@ def test_drawing_keyframes_are_written_as_given():
             ty.entry("Thrust", line={"color": "#d62728", "width": 2}),
             ty.entry("query", marker=ty.marker("diamond")),
             ty.entry("anchors", colors=["#6a3d9a", "#33a02c"]),
+            ty.entry("family", colormap="viridis"),
         ],
         (0.5, 0.0),
-        columns=3,
+        columns=4,
     )
     scene.layout(ty.split("row", 0.5, "p", "q", keyframes=[(0, 1), (1, 0.5, "smooth")]))
     scene.show("q", panel="v")
@@ -263,6 +264,7 @@ def test_drawing_keyframes_are_written_as_given():
     assert Container(data).array("bodies/earth/image").tobytes() == PNG
     assert doc["steps"] == [{"id": "start", "at": 0.0}, {"id": "end", "at": 5.0, "label": "the end"}]
     assert [o["kind"] for o in doc["overlays"]] == ["text", "legend"]
+    assert doc["overlays"][1]["entries"][3] == {"label": "family", "colormap": "viridis"}
     assert doc["initial"]["layout"]["keyframes"] == [[0.0, 1.0], [1.0, 0.5, "smooth"]]
     assert doc["theme"]["font"] == "serif"
     assert doc["panels"]["v"]["layers"][0]["group_opacity"] is True
@@ -413,7 +415,7 @@ def test_a_legend_entry_names_a_shared_toggle_that_its_button_sets():
 
     generate = _generate()
     doc = generate.legend_toggles_scene().to_document()
-    assert [e.get("toggle") for e in doc["overlays"][0]["entries"]] == ["show_a", "show_b", None]
+    assert [e.get("toggle") for e in doc["overlays"][0]["entries"]] == ["show_a", "show_b", None, None]
     with pytest.raises(ty.SceneError, match=r"legend: an entry of a legend names 'gone' as its toggle, which is not a declared toggle"):
         generate.legend_toggles_scene(toggle_b="gone").to_document()
     scene = generate.legend_toggles_scene()
@@ -424,3 +426,11 @@ def test_a_legend_entry_names_a_shared_toggle_that_its_button_sets():
     number = ty.Scene().number("n", min=0.0, max=1.0, default=0.5)
     with pytest.raises(ty.SceneError, match=r"legend: the toggle of a legend entry names 'n', which is a number, not a toggle"):
         ty.entry("N", line={"color": "#ffffff"}, toggle=number)
+
+
+def test_a_legend_entry_takes_a_colormap_by_name_or_as_colors():
+    assert ty.entry("family", colormap=["#30123b", "#7a0403"])["colormap"] == ["#30123b", "#7a0403"]
+    with pytest.raises(ty.SceneError, match="colormap"):
+        ty.entry("family", colormap=["#30123b"])
+    with pytest.raises(ty.SceneError, match="colormap"):
+        ty.entry("family", colormap="rainbowish")

@@ -249,7 +249,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         await chrome.evaluate(`(async () => { viewer.shadowRoot.querySelectorAll('button[aria-label="Close panel"]')[1].click(); await frames(3); })()`);
         expect(await chrome.evaluate<string[]>(`Object.keys(viewer.state.panels)`)).toEqual(['p1']);
         expect(await chrome.evaluate(places)).toEqual(before);
-        expect(await chrome.evaluate<string[]>(`[q('.stats .readout dt').textContent, q('.stats .readout dd b').textContent]`)).toEqual(['r', '—']);
+        expect(await chrome.evaluate<string[]>(`[q('.stats .readout dt').textContent, q('.stats .readout dd b').textContent]`)).toEqual(['r', '']);
       });
 
       it('makes the member under a click current, as the slider does', async () => {

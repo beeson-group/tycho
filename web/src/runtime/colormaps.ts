@@ -74,6 +74,11 @@ const STOPS: Record<ColormapName, number[][]> = {
   ],
 };
 
+export function isColormap(id: unknown): id is ColormapId {
+  if (typeof id === 'string') return Object.hasOwn(STOPS, id);
+  return Array.isArray(id) && id.length >= 2 && id.every((c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c));
+}
+
 const PARSED_LISTS = new WeakMap<readonly string[], number[][]>();
 
 function stopsOf(id: ColormapId): number[][] {

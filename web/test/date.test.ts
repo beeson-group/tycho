@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { epochMilliseconds, formatDate } from '../src/calendar';
-import type { CalendarDate } from '../src/scene';
+import { partChars } from '../src/runtime/readouts';
+import type { CalendarDate, Scene } from '../src/scene';
+import type { SetCache } from '../src/evaluate/sets';
 
 const day: CalendarDate = { epoch: '2000-01-01' };
 const minute: CalendarDate = { epoch: '2000-01-01', to: 'minute' };
@@ -60,14 +62,17 @@ describe('a number shown as a date (date)', () => {
     expect(formatDate(365, { epoch: '0099-03-01T06:30', to: 'minute' })).toBe('0100-03-01 06:30');
   });
 
-  it('clamps to the years 0001 to 9999, and shows NaN as dashes of the same length', () => {
+  it('clamps to the years 0001 to 9999, and shows nothing for NaN in a readout that keeps the width of the date', () => {
     expect(formatDate(-1e9, minute)).toBe('0001-01-01 00:00');
     expect(formatDate(1e9, minute)).toBe('9999-12-31 23:59');
     expect(formatDate(-Infinity, day)).toBe('0001-01-01');
     expect(formatDate(Infinity, day)).toBe('9999-12-31');
     expect(formatDate(1e308, day)).toBe('9999-12-31');
-    expect(formatDate(NaN, minute)).toBe('---------- --:--');
-    expect(formatDate(NaN, day)).toBe('----------');
+    expect(formatDate(NaN, minute)).toBe('');
+    expect(formatDate(NaN, day)).toBe('');
+    expect(formatDate(0, { epoch: '2000-02-30' })).toBe('');
+    expect(partChars({} as Scene, {} as SetCache, { clock: 'value', date: minute })).toBe(16);
+    expect(partChars({} as Scene, {} as SetCache, { clock: 'value', date: day })).toBe(10);
   });
 
   it('has 10 characters to the day and 16 to the minute', () => {

@@ -96,6 +96,7 @@ Object.assign(globalThis, { COLORMAP, PARAMETERS, ParameterPanel, family, given,
 const DEVICES = [
   { name: 'a desktop', width: 1280, height: 800, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
+  { name: 'a phone held sideways', width: 844, height: 390, phone: true },
 ];
 
 const MARKS = `[{ type: 'doubling', at: 12.25 }, { type: 'quadrupling', at: 30 }, { type: 'hyperbolic', at: 47.5, into: ['Halo L1', 'Axial L1'] }]`;
@@ -175,7 +176,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         ]);
         expect(seen.home).toBe(true);
         expect(seen.labels).toEqual(['Abscissa for chart-x', 'Ordinate for chart-y']);
-        expect(seen.chart).toEqual([phone ? 390 : 420, 400]);
+        expect(seen.chart).toEqual([Math.min(width, 420), 400]);
         expect(seen.box[0]).toBe(seen.chart[0]);
         if (phone) expect(seen.legend).toBeLessThan(36);
         else expect(seen.legend).toBeGreaterThan(48);

@@ -126,8 +126,9 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
   { keys: ['F'], does: 'reset' },
 ];
 
-const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
-const PHONE = `(max-width: 720px), ${PHONE_LANDSCAPE}`;
+/** The media query of a phone held sideways, i.e. a touch screen in landscape at most 500 px high, read by the viewer and by the pages of the site. */
+export const PHONE_SIDEWAYS = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
+const PHONE = `(max-width: 720px), ${PHONE_SIDEWAYS}`;
 
 const BUILT_IN_TOOLS: readonly [string, IconName, string, 'toggle' | 'action', string, boolean | 'board' | 'table'][] = [
   ['pencil', 'pencil', 'Sketch (E)', 'toggle', 'draw', 'board'],
@@ -395,7 +396,7 @@ ${GRID_CSS}
   .pheader .icon { position: relative; }
   .pz-btn, .pz-lock, .pz-snap { min-height: 36px; }
 }
-@media ${PHONE_LANDSCAPE} {
+@media ${PHONE_SIDEWAYS} {
   .picker:not(.collapsed) { width: auto; }
   .picker-body { display: grid; grid-template-columns: auto 224px; grid-template-rows: repeat(3, max-content) 68px; gap: 6px 8px;
     justify-content: center; }

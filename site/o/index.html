@@ -28,6 +28,21 @@
     </label>
   </div>
 
+  <div class="send" id="send" data-run="idle">
+    <div class="send-field">
+      <label for="launch">Launch date</label>
+      <input id="launch" type="date" required disabled>
+    </div>
+    <div class="send-field">
+      <label for="span">Span [d]<tycho-info id="span-info" label="About the span"></tycho-info></label>
+      <input id="span" type="number" step="any" inputmode="decimal" required disabled>
+    </div>
+    <div class="send-go">
+      <button type="button" id="send-button" disabled><span class="send-icon"></span><span class="send-label" id="send-label">Send to ephemeris</span></button>
+      <tycho-info id="send-info" label="About Send to ephemeris"></tycho-info>
+    </div>
+  </div>
+
   <aside class="side">
     <div class="title">
       <h1>Single object</h1>

@@ -490,15 +490,62 @@ export async function encodeLink(objects: readonly TychoObject[]): Promise<strin
   return LINK + btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/** The keys of a link after its objects, e.g. `&epoch=2026-12-09&duration=53.57&send`. */
+export interface LinkKeys {
+  /** The launch date, `YYYY-MM-DD`, read as 00:00:00 TDB of that day. */
+  epoch?: string;
+  /** The span in days, nonzero, negative for a propagation backward in time. */
+  duration?: number;
+  /** Whether the object is sent to the ephemeris model at once. */
+  send: boolean;
+}
+
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DECIMAL = /^-?\d+(\.\d+)?$/;
+
+function isDate(text: string): boolean {
+  const match = DATE.exec(text);
+  if (match === null) return false;
+  const [year, month, day] = match.slice(1).map(Number) as [number, number, number];
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  return year >= 1 && days !== undefined && day >= 1 && day <= days;
+}
+
 /**
- * The objects of a link, i.e. of the text after `#tyo=` in `link`, which may be a whole URL or its fragment. It throws a TychoError of rule `object-link` on
+ * The keys of `link` after its objects or its address, i.e. after the first `&` of its fragment. `link` may be a whole URL or its fragment. It throws a
+ * TychoError of rule `object-link` on a key other than `epoch=YYYY-MM-DD`, `duration=<days>`, and `send`, on a key given twice, and on a value that is not
+ * a date of the Gregorian calendar or a nonzero decimal number.
+ */
+export function linkKeys(link: string): LinkKeys {
+  const fragment = link.slice(link.indexOf('#') + 1);
+  const keys: LinkKeys = { send: false };
+  const seen = new Set<string>();
+  for (const part of fragment.split('&').slice(1)) {
+    const equals = part.indexOf('=');
+    const name = equals < 0 ? part : part.slice(0, equals);
+    const value = equals < 0 ? undefined : part.slice(equals + 1);
+    if (seen.has(name)) fail('object-link', `the key ${name} is given twice`);
+    seen.add(name);
+    if (name === 'send' && value === undefined) keys.send = true;
+    else if (name === 'epoch' && value !== undefined && isDate(value)) keys.epoch = value;
+    else if (name === 'duration' && value !== undefined && DECIMAL.test(value) && Number(value) !== 0) keys.duration = Number(value);
+    else fail('object-link', `the key ${part} is not one of epoch=YYYY-MM-DD, duration=<days>, and send`);
+  }
+  return keys;
+}
+
+/**
+ * The objects of a link, i.e. of the text after `#tyo=` in `link` up to its {@link linkKeys}, which may be a whole URL or its fragment. It throws a TychoError of rule `object-link` on
  * a link without `#tyo=`, on text that is not base64url without padding, on bytes that do not inflate as one zlib stream, and on an inflated text longer
- * than {@link LINK_TEXT_LIMIT} bytes. The inflated text is checked as {@link read} checks a file.
+ * than {@link LINK_TEXT_LIMIT} bytes, and on keys that {@link linkKeys} refuses. The inflated text is checked as {@link read} checks a file.
  */
 export async function decodeLink(link: string): Promise<TychoObject[]> {
   const at = link.indexOf(LINK);
   if (at < 0) fail('object-link', `the link does not hold ${LINK}`);
-  const payload = link.slice(at + LINK.length);
+  linkKeys(link);
+  const end = link.indexOf('&', at);
+  const payload = link.slice(at + LINK.length, end < 0 ? undefined : end);
   if (!/^[A-Za-z0-9_-]*$/.test(payload) || payload.length % 4 === 1) fail('object-link', 'the text after #tyo= is not base64url without padding');
   const packed = base64ToBytes(payload.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (payload.length % 4)) % 4));
   return parse(decodeUtf8(await inflate(packed)));

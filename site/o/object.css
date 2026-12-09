@@ -1,6 +1,7 @@
 .object {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+  grid-template-rows: auto 1fr;
   column-gap: var(--gutter);
   align-items: start;
   padding: 24px var(--gutter) clamp(40px, 7vh, 72px);
@@ -8,6 +9,7 @@
 }
 
 .object .stage {
+  grid-column: 1;
   position: relative;
   width: 100%;
   aspect-ratio: var(--hero-aspect);
@@ -76,7 +78,96 @@
 }
 
 .side {
+  grid-column: 2;
+  grid-row: 1 / span 2;
   min-width: 0;
+}
+
+.send {
+  --done: 0;
+  grid-column: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 13rem) minmax(0, 13rem) minmax(0, 1fr);
+  column-gap: 16px;
+  align-items: end;
+  margin-top: 14px;
+  font-size: 0.9375rem;
+}
+
+.send-field {
+  display: grid;
+  row-gap: 4px;
+  min-width: 0;
+}
+
+.send-field label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.object .send input {
+  min-width: 0;
+  width: 100%;
+  height: 38px;
+  font: 0.9375rem/1.2 var(--serif);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 10px;
+}
+
+.object .send input:disabled {
+  color: var(--dim);
+}
+
+.send-go {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px;
+  column-gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.object .send-go button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.send-icon {
+  display: flex;
+  flex: none;
+}
+
+.send-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.send-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.object .send:is([data-run="kernels"], [data-run="propagation"], [data-run="done"]) button {
+  opacity: 1;
+  color: var(--fg);
+  cursor: progress;
+  background: linear-gradient(to right, color-mix(in srgb, var(--interaction) 35%, var(--surface)) calc(var(--done) * 100%), var(--surface) 0);
+}
+
+.object .send[data-run="error"] button {
+  border-color: #e8c547;
 }
 
 .object button,
@@ -192,11 +283,28 @@
 @media (max-width: 760px) {
   .object {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
     row-gap: 20px;
     padding-top: 16px;
   }
 
   .object .stage {
     aspect-ratio: 1;
+  }
+
+  .side {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .send {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 10px;
+    column-gap: 12px;
+    margin-top: 0;
+  }
+
+  .send-go {
+    grid-column: 1 / -1;
   }
 }

@@ -140,6 +140,10 @@ Said of a tool of the site, i.e. Propagator, Corrector, and Optimizer, that only
 
 Avoid "gated".
 
+## Ephemeris trajectory
+
+The path from a dated state, propagated in the ephemeris model on the SPICE kernels of the Solar system page. It is an object of the kind `trajectory` in the model `ephemeris/1`, and it is computed only by a worker of the licensed site, as #360 describes.
+
 ## Evaluator
 
 The pure function of the runtime that returns what each panel draws at a frame index. It is held to the answers of the conformance corpus.
@@ -233,6 +237,10 @@ Avoid "key", "tween", "shot", and "camera key".
 ## Kind
 
 What an object is, such as a system, a periodic orbit, or a family. The fields of a recipe are fixed by the kind of its object.
+
+## Launch date
+
+The date at which an object is sent to the ephemeris model, read as 00:00:00 TDB of that day. It is the epoch of the ephemeris trajectory.
 
 ## Layer clock
 

@@ -75,6 +75,8 @@ _ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
 _LARGEST = 2**53 - 1
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _BASE64URL = re.compile(r"[A-Za-z0-9_-]*")
+_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+_DECIMAL = re.compile(r"-?\d+(\.\d+)?")
 _SURROGATE = re.compile("[\ud800-\udfff]")
 _LEVELS = 64
 _OBJECT_LEVEL = 3
@@ -462,17 +464,56 @@ def encode_link(objects: Iterable[Mapping[str, Any]]) -> str:
     return LINK + base64.urlsafe_b64encode(packed).decode("ascii").rstrip("=")
 
 
+def _is_date(text: str) -> bool:
+    match = _DATE.fullmatch(text)
+    if match is None:
+        return False
+    year, month, day = (int(g) for g in match.groups())
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    days = [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    return year >= 1 and 1 <= month <= 12 and 1 <= day <= days[month - 1]
+
+
+def link_keys(link: str) -> dict[str, Any]:
+    """The keys of ``link`` after its objects or its address, i.e. after the first ``&`` of its fragment.
+
+    ``link`` may be a whole URL or its fragment. The keys are returned as ``{"send": bool}`` with ``"epoch"``, a date
+    ``YYYY-MM-DD`` read as 00:00:00 TDB of that day, and ``"duration"``, a span in days, when the link gives them.
+    Raises :class:`ObjectError` with rule `object-link` on a key other than ``epoch=YYYY-MM-DD``, ``duration=<days>``, and
+    ``send``, on a key given twice, and on a value that is not a date of the Gregorian calendar or a nonzero decimal number.
+    """
+    fragment = link[link.find("#") + 1 :]
+    keys: dict[str, Any] = {"send": False}
+    seen: set[str] = set()
+    for part in fragment.split("&")[1:]:
+        name, equals, value = part.partition("=")
+        if name in seen:
+            _fail("object-link", f"the key {name} is given twice")
+        seen.add(name)
+        if name == "send" and not equals:
+            keys["send"] = True
+        elif name == "epoch" and equals and _is_date(value):
+            keys["epoch"] = value
+        elif name == "duration" and equals and _DECIMAL.fullmatch(value) and float(value) != 0:
+            keys["duration"] = float(value)
+        else:
+            _fail("object-link", f"the key {part} is not one of epoch=YYYY-MM-DD, duration=<days>, and send")
+    return keys
+
+
 def decode_link(link: str) -> list[dict[str, Any]]:
-    """The objects of a link, i.e. of the text after ``#tyo=`` in ``link``, which may be a whole URL or its fragment.
+    """The objects of a link, i.e. of the text after ``#tyo=`` in ``link`` up to its keys, which may be a whole URL or its fragment.
 
     Raises :class:`ObjectError` with rule `object-link` on a link without ``#tyo=``, on text that is not base64url without
-    padding, on bytes that do not inflate as one zlib stream, and on an inflated text longer than :data:`LINK_TEXT_LIMIT`
-    bytes. The inflated text is checked as :func:`read` checks a file.
+    padding, on bytes that do not inflate as one zlib stream, on an inflated text longer than :data:`LINK_TEXT_LIMIT`
+    bytes, and on keys that :func:`link_keys` refuses. The inflated text is checked as :func:`read` checks a file.
     """
     at = link.find(LINK)
     if at < 0:
         _fail("object-link", f"the link does not hold {LINK}")
-    payload = link[at + len(LINK) :]
+    link_keys(link)
+    end = link.find("&", at)
+    payload = link[at + len(LINK) : None if end < 0 else end]
     if not _BASE64URL.fullmatch(payload) or len(payload) % 4 == 1:
         _fail("object-link", "the text after #tyo= is not base64url without padding")
     stream = zlib.decompressobj()

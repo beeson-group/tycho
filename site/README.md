@@ -579,6 +579,30 @@ Only systems, periodic orbits, and families of the model `cr3bp/1` are drawn.
 Objects of other models and of the kinds `trajectory` and `transfer` are listed with their identifier, and their model is named in a message.
 In `web/test/object-page.test.ts`, the page is opened on a desktop and on a phone with the fixture catalog of `spec/catalog/fixture/` served as `catalog/`, hence the test does not need the full catalog.
 
+### Send to ephemeris
+
+Below the stage of `o/`, a row holds the Launch date, the Span [d], and the button Send to ephemeris.
+On a desktop the row runs across the width of the stage, and on a phone it sits between the stage and the facts.
+`site/build.py` writes `data-kernels`, the SHA-256 of `examples/solar-system/kernels.json`, and `data-licensed`, the address of `o/` on the licensed site, on the one `<main>` of `o/index.html`.
+A licensed build writes `data-propagator`, the URL of a worker relative to the page, into the same `<main>` after `site/build.py`.
+The worker follows contract 3 of [#360](https://github.com/beeson-group/tycho/issues/360), and it is not part of this repository.
+
+With a worker, the page starts it at load and waits for its message `ready`.
+When the kernels of `ready` differ from `data-kernels`, the button is disabled, and the reason is given.
+The launch date and the span are kept inside the span of `ready`, so that both the epoch and its end lie in it.
+The pair of the object is matched with `pairOf` of `solar-system/objects.js` and with `solar-system/pairs.json`, as on the Solar system page.
+The button fills as a bar with the progress of the worker, as "SPICE kernels 042 %" and then as "Propagation 042 %".
+While the worker runs, the files of the view of the primary of the pair are fetched into the HTTP cache.
+The ephemeris trajectory and its arrays are kept in IndexedDB by `site/carry.js`, in the database `tycho`, under its identifier, and the Solar system page is then opened at `#tyk=<identifier>`.
+
+Without a worker, as on the public site, the button carries a lock.
+It opens the same object on `o/` of the licensed site with the keys `epoch=`, `duration=`, and `send` of [a link](../docs/objects.md#links), hence the licensed page starts at once.
+The launch date is the `epoch=` of the link, or else today.
+The span is the `duration=` of the link, or else four periods of a periodic orbit or the duration of a trajectory, in days of the matched pair.
+The button is disabled for an object that the page refuses, for an object that is not a periodic orbit or a trajectory of the CR3BP, and for an object whose pair is not on the Solar system page.
+Its info icon gives the reason.
+In `web/test/object-page.test.ts`, a fake worker that is written from contract 3, `web/test/fake-propagator.js`, is served in place of the worker.
+
 ## The header
 
 The header of every page is written by the step `header` from `TOOLS` of `build.py`, in which the folder, the short name, the full name, the line of the tile, and the tooltip of each tool are kept, whether the tool is DyLAN-licensed, whether it takes an Object from a link, the roles in which it takes it, and whether it is listed under More.

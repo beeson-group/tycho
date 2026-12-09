@@ -106,6 +106,11 @@ def test_refused_link(case):
     assert rule_of(exc) == case["rule"]
 
 
+@pytest.mark.parametrize("case", VECTORS["link_keys"], ids=lambda c: c["name"])
+def test_link_keys_vector(case):
+    assert ty.link_keys(case["link"]) == case["keys"]
+
+
 def test_canonical_bytes_refuse_a_value_that_json_text_cannot_hold():
     with pytest.raises(ObjectError, match=r"^object-canonical: "):
         canonical_bytes({"kind": "x", "recipe": {"a": float("nan")}})

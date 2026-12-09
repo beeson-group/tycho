@@ -882,6 +882,7 @@ def test_the_sun_and_the_planets_have_the_colors_that_the_views_ring_their_butto
     assert all(bodies[f"{name}-globe"]["color"].upper() == c.upper() for name, c in colors.items() if name != "sun")
 
 
+@NEEDS_EPHEMERIS
 def test_the_pairs_of_the_page_are_the_sun_with_each_planet_and_each_planet_with_its_moons(solar):
     _, _, source = solar
     pairs = {(p["primary"], p["secondary"]): p for p in build.pairs(source)}

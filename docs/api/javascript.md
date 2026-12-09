@@ -198,6 +198,7 @@ The sliders in a `<tycho-slider-group>` share the column of their labels, so tha
 The group decides the form of all its sliders together, from its width only.
 
 A slider with a `colormap` draws the filled part of its track in that colormap along its range, and its thumb in the color of its value.
+Only the thumb takes the color of the value, and a docking dot looks the same on the filled and on the empty part of the track.
 The colormap is a name of a colormap of the runtime, e.g. `plasma`, or a list of at least two `#rrggbb` colors at equal steps, with a `range` of the colormap that is `[0, 1]` by default.
 The track of a list takes a color of the list every 2 px, and every color when the list is shorter.
 A slider without a colormap draws its track in `--tone`, or else in the accent of the page.

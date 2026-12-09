@@ -85,7 +85,6 @@ const SLIDER_CSS = `
 .dk { width: 0; height: 0; z-index: 4; }
 .dk b { position: absolute; left: 0; top: 0; width: var(--dot); height: var(--dot); border-radius: 50%; border: 1.5px solid var(--dim); background: var(--bg);
   transform: translate(-50%, -50%) scale(calc(1 + 0.2 * var(--s, 0))); }
-.dk.in b { border-color: var(--c); }
 .dk b::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%; background: var(--c); opacity: var(--s, 0); }
 .below { grid-column: 2; grid-row: 2; position: relative; min-height: ${ROW_PX + 2}px; font-size: 11px; line-height: ${ROW_PX}px; }
 .below:empty { display: none; }
@@ -157,7 +156,6 @@ interface Dock {
   from: number;
   t0: number;
   key: string;
-  inside: boolean | null;
 }
 
 function decimalsOf(step: number): number {
@@ -182,7 +180,7 @@ function decimalsOf(step: number): number {
  *
  * The filled part of the track and the thumb are drawn in `--tone`, a color that a page may set, or else in the accent of the page. A slider
  * given a {@link TychoSliderElement.colormap} draws the filled part of its track in that colormap along the range, and its thumb in the color of
- * its value.
+ * its value. Only the thumb takes the color of the value. A docking dot looks the same on the filled and on the empty part of the track.
  *
  * Events `input` are fired while the value changes, and an event `change` when a value is committed by a drag, a key, or the typed value.
  * Each event is a `CustomEvent` with a {@link SliderDetail}. A value set through the property `value` does not fire an event.
@@ -549,7 +547,7 @@ export class TychoSliderElement extends Base {
       e.style.setProperty('--x', String(j / this.tr.end));
       e.append(document.createElement('b'));
       this.rail.insertBefore(e, this.thumb);
-      return [{ j, el: e, d: NaN, to: NaN, from: 0, t0: 0, key: '', inside: null }];
+      return [{ j, el: e, d: NaN, to: NaN, from: 0, t0: 0, key: '' }];
     });
     this.names = this.tr.values.map((_, j) => {
       const name = this.nameAt(j);
@@ -667,13 +665,6 @@ export class TychoSliderElement extends Base {
       if (this.docked >= 0) this.names[this.docked]?.classList.remove('on');
       if (at >= 0) this.names[at]?.classList.add('on');
       this.docked = at;
-    }
-    for (const o of this.docks) {
-      const inside = o.j < q;
-      if (inside !== o.inside) {
-        o.inside = inside;
-        o.el.classList.toggle('in', inside);
-      }
     }
     if (this.w > 0) this.aim(animate);
   }

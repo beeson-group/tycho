@@ -191,6 +191,32 @@ describe.skipIf(chromePath === null)('the slider', () => {
     60000,
   );
 
+  it.each(['plain', 'colormap', 'stacked'])(
+    'draws a passed stop of a %s slider in one look that does not follow the value',
+    async (form) => {
+      await open(SIZES[0]!);
+      const looks = await chrome.evaluate<string[][]>(`(async () => {
+      const e = document.createElement('tycho-slider');
+      Object.assign(e, { label: 'Stops', min: 0, max: 1, step: 0.001, value: 0.5, stops: [{ value: 0.2, label: 'A' }, { value: 0.4, label: 'B' }, { value: 0.8, label: 'C' }] });
+      if (${JSON.stringify(form)} === 'colormap') e.colormap = { name: 'plasma' };
+      if (${JSON.stringify(form)} === 'stacked') e.stacked = true;
+      document.querySelector('main').append(e);
+      const look = () => [...e.shadowRoot.querySelectorAll('.dk b')].map((b) => {
+        const c = getComputedStyle(b);
+        return c.borderTopColor + ' ' + c.backgroundColor;
+      });
+      const at = async (v) => { e.value = v; ${frames} return look(); };
+      const out = [await at(0.5), await at(0.7), await at(0.1)];
+      e.remove();
+      return out;
+    })()`);
+      expect(looks[0]![0]).toBe(looks[1]![0]);
+      expect(looks[0]![1]).toBe(looks[1]![1]);
+      expect(looks[0]![0]).toBe(looks[2]![0]);
+    },
+    60000,
+  );
+
   it('paints a slider that was made while hidden in its form, with its names in their places, from the first frame in which it is shown', async () => {
     await open(SIZES[0]!);
     const painted = await chrome.evaluate<{ narrow: boolean; names: number[]; rail: number[] }>(`(async () => {

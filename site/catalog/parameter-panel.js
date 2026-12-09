@@ -334,13 +334,172 @@ function tag(name, props = {}, ...children) {
   return node;
 }
 
+export class ChartGestures {
+  #limits;
+  #onchange;
+  #strip;
+  #frame = 0;
+
+  constructor({ surface, box = surface, zoombox = null, strip = null, limits, plot, pick = () => false, step = null, onchange }) {
+    this.#limits = { x: [...limits.x], y: [...limits.y] };
+    this.#onchange = onchange;
+    this.#strip = strip;
+    this.window = { x: [...limits.x], y: [...limits.y] };
+    strip?.addEventListener('tycho-tool', ({ detail }) => {
+      if (detail.id === 'reset') this.reset();
+    });
+    const home = () => (strip ? strip.button('reset').click() : this.reset());
+    const pressed = () => strip?.pressed('zoom') === true;
+    const place = (event) => {
+      const rect = surface.getBoundingClientRect();
+      return [event.clientX - rect.left, event.clientY - rect.top];
+    };
+    const fractions = ([x, y]) => {
+      const p = plot();
+      return [(x - p.left) / (p.right - p.left), (p.bottom - y) / (p.bottom - p.top)];
+    };
+    const held = new Map();
+    let selecting = false;
+    let zooming = null;
+    let boxing = null;
+    const inPlot = ([x, y]) => {
+      const p = plot();
+      return [Math.min(Math.max(x, p.left), p.right), Math.min(Math.max(y, p.top), p.bottom)];
+    };
+    const drawBox = () => {
+      if (zoombox === null) return;
+      const [[x0, y0], [x1, y1]] = [boxing.from, boxing.to];
+      Object.assign(zoombox.style, {
+        left: `${Math.min(x0, x1)}px`,
+        top: `${Math.min(y0, y1)}px`,
+        width: `${Math.abs(x1 - x0)}px`,
+        height: `${Math.abs(y1 - y0)}px`,
+      });
+      zoombox.hidden = false;
+    };
+    const endBox = (apply) => {
+      const done = boxing;
+      boxing = null;
+      if (zoombox !== null) zoombox.hidden = true;
+      strip?.setPressed('zoom', false);
+      if (!apply || Math.abs(done.to[0] - done.from[0]) < 4 || Math.abs(done.to[1] - done.from[1]) < 4) return;
+      const [a, b] = [fractions(done.from), fractions(done.to)];
+      ['x', 'y'].forEach((key, k) => {
+        const [from, to] = this.window[key];
+        const [lowest, highest] = this.#limits[key];
+        const [lo, hi] = [Math.min(a[k], b[k]), Math.max(a[k], b[k])];
+        const span = Math.max((hi - lo) * (to - from), DEEPEST * (highest - lowest));
+        const start = Math.min(Math.max(from + lo * (to - from), lowest), highest - span);
+        this.window[key] = [start, start + span];
+      });
+      this.#changed();
+    };
+    const middle = (points) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
+    const apart = (points) => (points.length < 2 ? 1 : Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) || 1);
+    surface.addEventListener('pointerdown', (event) => {
+      if (event.button > 2) return;
+      surface.setPointerCapture(event.pointerId);
+      if (boxing === null && held.size === 0 && event.button === 0 && pressed()) {
+        boxing = { pointer: event.pointerId, from: inPlot(place(event)), to: inPlot(place(event)) };
+        return void drawBox();
+      }
+      if (boxing !== null) return;
+      held.set(event.pointerId, place(event));
+      zooming = event.button === 2 ? fractions(place(event)) : null;
+      selecting = held.size === 1 && event.button === 0 && pick(place(event), event);
+    });
+    surface.addEventListener('contextmenu', (event) => event.preventDefault());
+    surface.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
+    surface.addEventListener('pointermove', (event) => {
+      if (boxing?.pointer === event.pointerId) {
+        boxing.to = inPlot(place(event));
+        return void drawBox();
+      }
+      if (!held.has(event.pointerId)) return;
+      if (selecting) return void pick(place(event), event);
+      const before = [...held.values()];
+      held.set(event.pointerId, place(event));
+      const after = [...held.values()];
+      if (zooming) return void this.#zoom(Math.exp((after[0][1] - before[0][1]) * ZOOM_DRAG), zooming);
+      const [from, to] = [fractions(middle(before)), fractions(middle(after))];
+      this.#zoom(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
+    });
+    const lifted = (event) => {
+      if (boxing?.pointer === event.pointerId) {
+        if (event.type === 'pointerup') boxing.to = inPlot(place(event));
+        endBox(event.type === 'pointerup');
+      }
+      held.delete(event.pointerId);
+      selecting = false;
+      zooming = null;
+    };
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) surface.addEventListener(type, lifted);
+    surface.addEventListener('dblclick', home);
+    box.addEventListener(
+      'wheel',
+      (event) => {
+        const factor = Math.exp(event.deltaY * (event.deltaMode === 1 ? 16 : 1) * (event.ctrlKey ? 0.01 : 0.002));
+        if (factor >= 1 && (strip ? strip.button('reset').disabled : this.atHome)) return;
+        event.preventDefault();
+        const at = place(event);
+        const [x, y] = fractions(at);
+        const p = plot();
+        this.#zoom(factor, [at[0] < p.left ? null : x, at[1] > p.bottom ? null : y]);
+      },
+      { passive: false },
+    );
+    surface.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+      const factor = { '+': 2 / 3, '=': 2 / 3, '-': 3 / 2 }[event.key];
+      if (by !== undefined && step !== null) step(by);
+      else if (factor !== undefined) this.#zoom(factor, [0.5, 0.5]);
+      else if (event.key === '0') home();
+      else if (event.key === 'Escape' && pressed()) {
+        if (boxing !== null) endBox(false);
+        else strip.setPressed('zoom', false);
+      } else return;
+      event.preventDefault();
+    });
+  }
+
+  get atHome() {
+    return ['x', 'y'].every((key) => this.window[key][0] === this.#limits[key][0] && this.window[key][1] === this.#limits[key][1]);
+  }
+
+  reset() {
+    this.window.x = [...this.#limits.x];
+    this.window.y = [...this.#limits.y];
+    this.#changed();
+  }
+
+  #changed() {
+    this.#strip?.setDisabled('reset', this.atHome);
+    this.#onchange();
+  }
+
+  #zoom(factor, at, by = [0, 0]) {
+    ['x', 'y'].forEach((key, k) => {
+      if (at[k] === null) return;
+      const [a, b] = this.window[key];
+      const [lowest, highest] = this.#limits[key];
+      const span = Math.min(Math.max((b - a) * factor, DEEPEST * (highest - lowest)), highest - lowest);
+      const from = Math.min(Math.max(a + at[k] * (b - a) - (at[k] + by[k]) * span, lowest), highest - span);
+      this.window[key] = [from, from + span];
+    });
+    this.#frame ||= requestAnimationFrame(() => {
+      this.#frame = 0;
+      this.#changed();
+    });
+  }
+}
+
 let styled = false;
 
 export class ParameterPanel {
   #data = null;
   #listed = '';
   #everyMember = new Int32Array(0);
-  #frame = 0;
   #legendListed = '';
   #onpick;
   #onaxes;
@@ -351,7 +510,6 @@ export class ParameterPanel {
     this.#onpick = onpick;
     this.#onaxes = onaxes;
     this.axes = { x, y };
-    this.window = { x: [0, 1], y: [0, 1] };
     this.plot = { left: 0, top: 0, right: 0, bottom: 0 };
     this.hits = {
       members: this.#everyMember,
@@ -401,14 +559,19 @@ export class ParameterPanel {
     this.strip.addTool({ id: 'reset', icon: 'house', label: 'Reset view', disabled: true });
     this.strip.addTool({ id: 'zoom', icon: 'zoomIn', label: 'Zoom to a box', kind: 'toggle' });
     this.strip.fit(0);
-    this.strip.addEventListener('tycho-tool', ({ detail }) => {
-      if (detail.id !== 'reset') return;
-      this.window.x = [0, 1];
-      this.window.y = [0, 1];
-      this.draw();
-    });
     this.home = this.strip.button('reset');
-    this.#listen();
+    this.gestures = new ChartGestures({
+      surface: this.canvas,
+      box: this.box,
+      zoombox: this.zoombox,
+      strip: this.strip,
+      limits: { x: [0, 1], y: [0, 1] },
+      plot: () => this.plot,
+      pick: (at) => this.#pick(at),
+      step: (by) => this.#step(by),
+      onchange: () => this.draw(),
+    });
+    this.window = this.gestures.window;
     new ResizeObserver(() => this.draw()).observe(this.box);
     container.classList.add('parameter-panel');
     container.append(tag('header', {}, axis('x', 'Abscissa'), axis('y', 'Ordinate'), this.strip), this.box, this.legend);
@@ -421,123 +584,18 @@ export class ParameterPanel {
     else this.draw();
   }
 
-  #listen() {
-    const { canvas, plot } = this;
-    const place = (event) => {
-      const box = canvas.getBoundingClientRect();
-      return [event.clientX - box.left, event.clientY - box.top];
-    };
-    const fractions = ([x, y]) => [(x - plot.left) / (plot.right - plot.left), (plot.bottom - y) / (plot.bottom - plot.top)];
-    const pick = (event) => {
-      const [x, y] = place(event);
-      const { members, px, py } = this.hits;
-      let best = null;
-      for (let k = 0; k < members.length; k++) {
-        if (px[k] < plot.left || px[k] > plot.right || py[k] < plot.top || py[k] > plot.bottom) continue;
-        const d = (px[k] - x) ** 2 + (py[k] - y) ** 2;
-        if (best === null || d < best.d) best = { d, i: members[k] };
-      }
-      if (best === null || best.d >= 48 ** 2) return false;
-      this.#onpick?.(best.i);
-      return true;
-    };
-    const held = new Map();
-    let selecting = false;
-    let zooming = null;
-    let boxing = null;
-    const inPlot = ([x, y]) => [Math.min(Math.max(x, plot.left), plot.right), Math.min(Math.max(y, plot.top), plot.bottom)];
-    const drawBox = () => {
-      const [[x0, y0], [x1, y1]] = [boxing.from, boxing.to];
-      Object.assign(this.zoombox.style, {
-        left: `${Math.min(x0, x1)}px`,
-        top: `${Math.min(y0, y1)}px`,
-        width: `${Math.abs(x1 - x0)}px`,
-        height: `${Math.abs(y1 - y0)}px`,
-      });
-      this.zoombox.hidden = false;
-    };
-    const endBox = (apply) => {
-      const done = boxing;
-      boxing = null;
-      this.zoombox.hidden = true;
-      this.strip.setPressed('zoom', false);
-      if (!apply || Math.abs(done.to[0] - done.from[0]) < 4 || Math.abs(done.to[1] - done.from[1]) < 4) return;
-      const [a, b] = [fractions(done.from), fractions(done.to)];
-      ['x', 'y'].forEach((key, k) => {
-        const [from, to] = this.window[key];
-        const [lo, hi] = [Math.min(a[k], b[k]), Math.max(a[k], b[k])];
-        const span = Math.max((hi - lo) * (to - from), DEEPEST);
-        const start = Math.min(Math.max(from + lo * (to - from), 0), 1 - span);
-        this.window[key] = [start, start + span];
-      });
-      this.draw();
-    };
-    const middle = (points) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
-    const apart = (points) => (points.length < 2 ? 1 : Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) || 1);
-    canvas.addEventListener('pointerdown', (event) => {
-      if (event.button > 2) return;
-      canvas.setPointerCapture(event.pointerId);
-      if (boxing === null && held.size === 0 && event.button === 0 && this.strip.pressed('zoom')) {
-        boxing = { pointer: event.pointerId, from: inPlot(place(event)), to: inPlot(place(event)) };
-        return void drawBox();
-      }
-      if (boxing !== null) return;
-      held.set(event.pointerId, place(event));
-      zooming = event.button === 2 ? fractions(place(event)) : null;
-      selecting = held.size === 1 && event.button === 0 && pick(event);
-    });
-    canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-    canvas.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
-    canvas.addEventListener('pointermove', (event) => {
-      if (boxing?.pointer === event.pointerId) {
-        boxing.to = inPlot(place(event));
-        return void drawBox();
-      }
-      if (!held.has(event.pointerId)) return;
-      if (selecting) return void pick(event);
-      const before = [...held.values()];
-      held.set(event.pointerId, place(event));
-      const after = [...held.values()];
-      if (zooming) return void this.#zoom(Math.exp((after[0][1] - before[0][1]) * ZOOM_DRAG), zooming);
-      const [from, to] = [fractions(middle(before)), fractions(middle(after))];
-      this.#zoom(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
-    });
-    const lifted = (event) => {
-      if (boxing?.pointer === event.pointerId) {
-        if (event.type === 'pointerup') boxing.to = inPlot(place(event));
-        endBox(event.type === 'pointerup');
-      }
-      held.delete(event.pointerId);
-      selecting = false;
-      zooming = null;
-    };
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, lifted);
-    canvas.addEventListener('dblclick', () => this.home.click());
-    this.box.addEventListener(
-      'wheel',
-      (event) => {
-        const factor = Math.exp(event.deltaY * (event.deltaMode === 1 ? 16 : 1) * (event.ctrlKey ? 0.01 : 0.002));
-        if (factor >= 1 && this.home.disabled) return;
-        event.preventDefault();
-        const at = place(event);
-        const [x, y] = fractions(at);
-        this.#zoom(factor, [at[0] < plot.left ? null : x, at[1] > plot.bottom ? null : y]);
-      },
-      { passive: false },
-    );
-    canvas.addEventListener('keydown', (event) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
-      const factor = { '+': 2 / 3, '=': 2 / 3, '-': 3 / 2 }[event.key];
-      if (by !== undefined) this.#step(by);
-      else if (factor !== undefined) this.#zoom(factor, [0.5, 0.5]);
-      else if (event.key === '0') this.home.click();
-      else if (event.key === 'Escape' && this.strip.pressed('zoom')) {
-        if (boxing !== null) endBox(false);
-        else this.strip.setPressed('zoom', false);
-      } else return;
-      event.preventDefault();
-    });
+  #pick([x, y]) {
+    const { plot } = this;
+    const { members, px, py } = this.hits;
+    let best = null;
+    for (let k = 0; k < members.length; k++) {
+      if (px[k] < plot.left || px[k] > plot.right || py[k] < plot.top || py[k] > plot.bottom) continue;
+      const d = (px[k] - x) ** 2 + (py[k] - y) ** 2;
+      if (best === null || d < best.d) best = { d, i: members[k] };
+    }
+    if (best === null || best.d >= 48 ** 2) return false;
+    this.#onpick?.(best.i);
+    return true;
   }
 
   #step(by) {
@@ -545,20 +603,6 @@ export class ParameterPanel {
     if (members.length === 0) return;
     const position = Math.max(0, members.indexOf(this.#data?.current));
     this.#onpick?.(members[Math.min(Math.max(position + by, 0), members.length - 1)]);
-  }
-
-  #zoom(factor, at, by = [0, 0]) {
-    ['x', 'y'].forEach((key, k) => {
-      if (at[k] === null) return;
-      const [a, b] = this.window[key];
-      const span = Math.min(Math.max((b - a) * factor, DEEPEST), 1);
-      const from = Math.min(Math.max(a + at[k] * (b - a) - (at[k] + by[k]) * span, 0), 1 - span);
-      this.window[key] = [from, from + span];
-    });
-    this.#frame ||= requestAnimationFrame(() => {
-      this.#frame = 0;
-      this.draw();
-    });
   }
 
   #list(parameters) {

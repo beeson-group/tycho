@@ -1,6 +1,7 @@
 import type { SetData } from '../evaluate/sets.js';
-import type { Colormap, ColormapByChoice, ColorSpec, Scene } from '../scene.js';
+import type { Colormap, ColormapByChoice, ColorSpec, Scene, TrajectorySet } from '../scene.js';
 import { colormap, type ColormapId } from './colormaps.js';
+import { colorbarLabel } from './overlay.js';
 
 export type Rgb = [number, number, number];
 
@@ -223,6 +224,17 @@ export function colorScale(spec: Exclude<ColorSpec, string | ThresholdColor>, se
   const name = 'parameter' in spec ? spec.parameter : spec.channel;
   const values = 'parameter' in spec ? set.parameter(spec.parameter, 'panel') : set.channel(spec.channel, 'panel');
   return { id: chosenColormap(spec.colormap, value), name, perTrajectory, values, range: spec.range ?? extent(values), truncate: spec.truncate ?? [0, 1] };
+}
+
+export function colorScaleTitle(set: TrajectorySet, scale: Pick<ColorScale, 'name' | 'perTrajectory'>): string {
+  const { name } = scale;
+  if (scale.perTrajectory) {
+    const params = set.parameters ?? {};
+    const def = Object.hasOwn(params, name) ? params[name] : undefined;
+    return colorbarLabel(def?.label ?? name, def?.unit);
+  }
+  const channels = set.channels ?? {};
+  return colorbarLabel(name, Object.hasOwn(channels, name) ? channels[name]?.unit : undefined);
 }
 
 export type Coloring = { kind: 'constant'; rgb: Rgb } | { kind: 'sample'; rgb: Float32Array };

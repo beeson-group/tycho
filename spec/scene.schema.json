@@ -569,7 +569,7 @@
       ]
     },
     "channelUnit": {
-      "description": "The unit of the channel is plain text, e.g. \"TU\". It is written by pytycho and not drawn by the runtime.",
+      "description": "The unit of the channel is plain text, e.g. \"TU\". It is appended to the title of a colorbar over the channel.",
       "type": "string"
     },
     "trajectorySet": {

@@ -1492,7 +1492,7 @@ export type Point = [ConstantScalar, ConstantScalar, ConstantScalar];
  */
 export type ChannelInterp = 'linear' | 'hold';
 /**
- * The unit of the channel is plain text, e.g. "TU". It is written by pytycho and not drawn by the runtime.
+ * The unit of the channel is plain text, e.g. "TU". It is appended to the title of a colorbar over the channel.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "channelUnit".

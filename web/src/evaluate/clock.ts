@@ -13,26 +13,33 @@ export function progress(frameCount: number, frameIndex: number): number {
 
 export class TrajectoryClock {
   readonly m: number;
+  readonly lagrange: boolean;
   private readonly c0: number;
   private readonly c1: number;
-  private readonly u: Float64Array;
+  private readonly u: Float64Array | null;
   private readonly values: TypedArray | null;
   private readonly start: number;
+  private readonly step: number;
 
   constructor(set: SetData, trajectory: number, channel: string) {
     const m = set.count(trajectory);
     this.m = m;
-    this.u = new Float64Array(m);
+    this.lagrange = set.lagrange;
     this.start = set.start(trajectory);
-    if (channel === INDEX_CHANNEL) {
+    const uniform = set.uniform(channel);
+    if (uniform === null && set.lagrange)
+      fail('lagrange-8', `trajectory set ${set.id} is read through 8 samples, and its clock channel ${channel} is not uniform`);
+    if (uniform !== null) {
+      this.u = null;
       this.values = null;
-      this.c0 = 0;
-      this.c1 = m - 1;
-      for (let i = 0; i < m; i++) this.u[i] = i / (m - 1);
+      this.step = uniform.step;
+      this.c0 = uniform.start;
+      this.c1 = uniform.start + (m - 1) * uniform.step;
       return;
     }
     const c = set.channel(channel, 'clock-channel-carried');
     this.values = c;
+    this.step = 0;
     const s = this.start;
     this.c0 = c[s]!;
     this.c1 = c[s + m - 1]!;
@@ -47,11 +54,13 @@ export class TrajectoryClock {
     }
     if (!Number.isFinite(this.c1 - this.c0))
       fail('monotone-clock-channel', `clock channel ${channel} of trajectory set ${set.id} has an infinite span along trajectory ${trajectory}`);
-    for (let i = 0; i < m; i++) this.u[i] = (c[s + i]! - this.c0) / (this.c1 - this.c0);
+    const u = new Float64Array(m);
+    for (let i = 0; i < m; i++) u[i] = (c[s + i]! - this.c0) / (this.c1 - this.c0);
+    this.u = u;
   }
 
   at(i: number): number {
-    return this.u[i]!;
+    return this.u === null ? i / (this.m - 1) : this.u[i]!;
   }
 
   reading(clock: Clock, q: number): number {
@@ -64,38 +73,40 @@ export class TrajectoryClock {
   }
 
   locate(u: number): { k: number; w: number } {
-    const k = this.search(u, 0, this.m - 2);
+    const k = this.segment(u, 0);
     return { k, w: this.weight(u, k) };
   }
 
   segment(u: number, hint: number): number {
     const x = this.u;
     const last = this.m - 2;
+    if (x === null) return Math.min(Math.max(Math.floor(u * (last + 1)), 0), last);
     let lo = Math.min(hint, last);
     let hi = lo + 1;
     if (x[lo]! <= u) {
       for (let step = 1; hi <= last && x[hi]! <= u; step *= 2) ((lo = hi), (hi = Math.min(lo + step, last + 1)));
-      return this.search(u, lo, hi - 1);
+      return this.search(x, u, lo, hi - 1);
     }
     hi = lo;
     for (let step = 1; lo > 0 && !(x[lo]! <= u); step *= 2) ((hi = lo), (lo = Math.max(lo - step, 0)));
-    return this.search(u, lo, hi - 1);
+    return this.search(x, u, lo, hi - 1);
   }
 
   weight(u: number, k: number): number {
+    if (this.u === null) return u * (this.m - 1) - k;
     return (u - this.u[k]!) / (this.u[k + 1]! - this.u[k]!);
   }
 
   value(k: number, w: number): number {
     const c = this.values;
-    if (c === null) return (1 - w) * k + w * (k + 1);
+    if (c === null) return this.c0 + (k + w) * this.step;
     return (1 - w) * c[this.start + k]! + w * c[this.start + k + 1]!;
   }
 
-  private search(u: number, lo: number, hi: number): number {
+  private search(x: Float64Array, u: number, lo: number, hi: number): number {
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (this.u[mid]! <= u) lo = mid;
+      if (x[mid]! <= u) lo = mid;
       else hi = mid - 1;
     }
     return lo;

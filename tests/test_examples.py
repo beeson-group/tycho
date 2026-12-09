@@ -29,18 +29,18 @@ def _example(name: str):
 
 
 @pytest.mark.parametrize(
-    "script",
+    ("script", "also"),
     [
-        "broucke/build.py",
-        "manifolds/build.py",
-        "s-to-z/build.py",
-        "zeta/build.py",
-        "board/build.py",
-        "solar-system/fetch.py",
-        "solar-system/build.py",
+        ("broucke/build.py", set()),
+        ("manifolds/build.py", set()),
+        ("s-to-z/build.py", set()),
+        ("zeta/build.py", set()),
+        ("board/build.py", set()),
+        ("solar-system/fetch.py", {"spiceypy"}),
+        ("solar-system/build.py", set()),
     ],
 )
-def test_an_example_imports_only_numpy_pytycho_and_the_standard_library(script):
+def test_an_example_imports_only_numpy_pytycho_the_standard_library_and_its_reader_of_inputs(script, also):
     tree = ast.parse((EXAMPLES / script).read_text(encoding="utf-8"))
     imported = set()
     for node in ast.walk(tree):
@@ -51,7 +51,7 @@ def test_an_example_imports_only_numpy_pytycho_and_the_standard_library(script):
             assert node.module is not None
             imported.add(node.module.split(".")[0])
     assert imported, "the script imports nothing, so the walk found no import"
-    assert imported - sys.stdlib_module_names - {"numpy", "pytycho"} == set()
+    assert imported - sys.stdlib_module_names - {"numpy", "pytycho"} == also
 
 
 @pytest.mark.parametrize(

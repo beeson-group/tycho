@@ -12,6 +12,7 @@ import {
   layerEnv,
   loopPolyline,
   insetBoxLayer,
+  HEAD_POINTS,
   point,
   pointsLayer,
   lightPosition,
@@ -1732,7 +1733,7 @@ export class TrajectoryDraw implements Draw {
       this.filled = false;
     }
     if (this.clocks === null && this.filled) return false;
-    const P = this.pieces.begin(this.drawsLine ? 2 * plan.members.length : 0);
+    const P = this.pieces.begin(this.drawsLine ? (this.set.lagrange ? 4 + HEAD_POINTS : 2) * plan.members.length : 0);
     const hp = this.heads?.position;
     const hc = this.heads?.color;
     const gp = this.glow?.position;

@@ -990,7 +990,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
     }
     for (const id of Object.keys(scene.trajectory_sets)) {
       const s = cache.get(id);
-      for (const name of Object.keys(s.def.channels ?? {})) s.channel(name);
+      for (const name of Object.keys(s.def.channels ?? {})) if (s.uniform(name) === null) s.channel(name);
       for (const name of Object.keys(s.def.parameters ?? {})) {
         const p = s.parameter(name);
         for (let t = 0; t < s.trajectories; t++)
@@ -998,6 +998,8 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
       }
       for (const ch of new Set([...scene.clock.channels, ...layerChannels])) {
         if (ch === INDEX_CHANNEL || !s.hasChannel(ch)) continue;
+        if (s.uniform(ch) !== null) continue;
+        if (s.lagrange) fail('lagrange-8', `trajectory set ${id} is read through 8 samples, and its clock channel ${ch} is not uniform`);
         const c = s.channel(ch);
         for (let t = 0; t < s.trajectories; t++) {
           const a = s.start(t);

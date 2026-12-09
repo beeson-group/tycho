@@ -6,7 +6,7 @@ const HIT = 12;
 const HIT_COARSE = 28;
 
 const CSS = `
-:host { display: block; position: relative; z-index: 2; flex: none; box-sizing: border-box; outline: none; touch-action: none; }
+:host { display: block; position: relative; z-index: 2; flex: none; box-sizing: border-box; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
 :host([hidden]) { display: none; }
 :host(:not([orientation=horizontal])) { width: 0; align-self: stretch; }
 :host([orientation=horizontal]) { height: 0; justify-self: stretch; }
@@ -186,8 +186,6 @@ export class TychoDividerElement extends Base {
 
   private press(e: PointerEvent, hit: HTMLElement): void {
     if (e.button !== 0) return;
-    e.preventDefault();
-    this.focus({ preventScroll: true });
     hit.setPointerCapture(e.pointerId);
     this.toggleAttribute('dragged', true);
     const from = this.value;

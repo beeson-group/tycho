@@ -146,6 +146,12 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     await open('alone');
     await mouse([200, 150], [260, 150]);
     expect(await call(`return [box('#left')[2], document.getElementById('v').value];`)).toEqual([260, 260]);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 500 });
+    expect(
+      await call(
+        `const d = document.getElementById('v'); return [document.activeElement === d, d.matches(':focus-visible'), getComputedStyle(d.shadowRoot.querySelector('.line')).opacity];`,
+      ),
+    ).toEqual([true, false, '0']);
     const seen = await call<string[]>(`return events;`);
     expect(seen.at(-1)).toBe('v change 260');
     expect(seen.filter((e) => e.endsWith('change 260'))).toHaveLength(1);

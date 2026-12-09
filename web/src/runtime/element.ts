@@ -1229,7 +1229,8 @@ export class TychoViewerElement extends Base {
    * text, in which the order of the keys counts, and passing the same text again is cheapest.
    *
    * Without `keepView`, each panel is fitted to what it draws. With `keepView: true`, the cameras, the views of the camera switch, and the
-   * axes of parameter panels stay, unless a panel shows another declared panel, camera, or parameter.
+   * axes of parameter panels stay, unless a panel shows another declared panel, camera, or parameter. With `keepArrays: true`, the arrays
+   * shown by the previous call of `loadArrays` or `updateArrays` are kept, and `arrays` adds to them or replaces those of the same name.
    *
    * The arrays are not copied, hence a typed array must not be written into until a later call has replaced it. A typed array over the
    * fixed-length `ArrayBuffer` of a WebAssembly memory is detached when the memory grows, and must then be given again. The image of a body
@@ -1237,11 +1238,15 @@ export class TychoViewerElement extends Base {
    *
    * The state and the boards of such a scene are not stored.
    */
-  async loadArrays(scene: Scene | string, arrays: Readonly<Record<string, ArrayInput>>, options: { keepView?: boolean } = {}): Promise<void> {
+  async loadArrays(
+    scene: Scene | string,
+    arrays: Readonly<Record<string, ArrayInput>>,
+    options: { keepView?: boolean; keepArrays?: boolean } = {},
+  ): Promise<void> {
     const ticket = this.loads;
     const { text, next, data, keepView } = checked(() => {
       const text = typeof scene === 'string' ? scene : JSON.stringify(scene);
-      const data = new MemoryArrays(arrays);
+      const data = new MemoryArrays(arrays, options.keepArrays === true ? (this.memory ?? undefined) : undefined);
       const next = this.scene !== null && text === this.sceneText ? this.scene : (JSON.parse(text) as Scene);
       for (const w of validate(next, data)) {
         if (this.warned.has(w) || this.warned.size >= WARNINGS) continue;

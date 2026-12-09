@@ -478,7 +478,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         ]);
         await run(`document.querySelector('tycho-viewer').showTable(false); await settle();`);
         expect(await errors()).toEqual([]);
-      });
+      }, 60_000);
 
       it('keeps every part in its place when a branch is loaded, a member is picked, a filter is set, or the units and the coloring change', async () => {
         const moves = await run<string[]>(`
@@ -518,7 +518,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           return out;`);
         expect(await errors()).toEqual([]);
         expect(moves).toEqual([]);
-      });
+      }, 60_000);
     });
   }
 

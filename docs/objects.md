@@ -71,6 +71,7 @@ The models below are frozen, with their parameters.
 | `er3bp/1` | The elliptic restricted three-body problem (ER3BP) | `mass_ratio`, `eccentricity` | Yes |
 | `bcr4bp/1` | The bicircular restricted four-body problem (BCR4BP) | `mass_ratio`, `sun_parameter`, `sun_mass`, `sun_distance`, `initial_sun_angle` | Yes |
 | `hr4bp/1` | The Hill restricted four-body problem (HR4BP) | `mass_ratio`, `hill_parameter` | Yes |
+| `ephemeris/1` | The motion about a body under the gravity of the bodies of the SPICE kernels of the Solar system page | `kernels`, `frame`, `center`, `bodies` | Yes |
 
 The model `cr3bp/1` is the circular restricted three-body problem in the rotating frame, with its origin at the barycenter.
 The primary and the secondary are placed on the x axis at `-mass_ratio` and `1 - mass_ratio`, respectively.
@@ -94,6 +95,14 @@ Every other model takes the mass ratio, the frame, and the units of `cr3bp/1` un
   The angle of the Sun from the x axis at time 0, `initial_sun_angle`, is given in rad.
 - `hr4bp/1`. The primary and the secondary move on Hill's variation orbit about their barycenter under the Sun.
   The Hill parameter, `hill_parameter`, is a number of at least 0, and the model is `cr3bp/1` at 0.
+- `ephemeris/1`. The model of an [ephemeris trajectory](#ephemeris-trajectories), and of no other kind.
+  It does not take a mass ratio, and its frame and its units are those of SPICE.
+  The `kernels` are the SHA-256 of `examples/solar-system/kernels.json`, the list of the SPICE kernels of the Solar system page, as 64 lowercase hexadecimal digits.
+  The `frame` is `"ECLIPJ2000"`, the frame of the Solar system page.
+  The `center` is the NAIF ID code of the body at the origin.
+  The `bodies` are the NAIF ID codes of every body whose gravity is felt, in increasing order, and the center is one of them.
+  The independent variable is the time in seconds of TDB past J2000, i.e. the ephemeris time of SPICE.
+  A state is `[x, y, z, vx, vy, vz]` in km and km/s, in the frame and about the center of the recipe.
 
 The equations of a forced model depend on the independent variable, i.e. on the time or on the true anomaly.
 In a forced model, the epoch is the value of the independent variable at which a state is given.
@@ -154,6 +163,20 @@ The states along the trajectory may be given in `samples`, e.g. as `time` of sha
 ```
 
 Its identifier is `g9y7hp1sjf37yh7m396f4t1j5mkkwr4x`.
+
+### Ephemeris trajectories
+
+An ephemeris trajectory is a trajectory of the model `ephemeris/1`, propagated from a periodic orbit or a trajectory of the CR3BP.
+Its `epoch` is the launch date, its `state` is the state at the epoch, and its `duration` is the span, in s.
+Its `center` is the primary of the pair of bodies of the object that was propagated.
+Its samples are required.
+They are `time`, of shape `[n]`, and `state`, of shape `[n, 6]`, both `float64`, with n of at least 2.
+The times are given in seconds of TDB past J2000, and they increase strictly.
+The sample at the epoch is the first of a forward ephemeris trajectory and the last of a backward one, whose duration is negative.
+The straight line between two neighboring samples stays within 100 m of the propagated path.
+An ephemeris trajectory that meets the surface of a body ends there, and the NAIF ID code of this body is given in the block `source` as `ended_at`.
+The block `source` also gives the identifier of the object that was propagated as `from`, and the name and the version of the propagator.
+The block `system` is the one of the object that was propagated.
 
 ### Transfers
 
@@ -270,12 +293,14 @@ Each is read as a binary64, rounded to nearest with ties to even.
 - `object-envelope`. A file is refused when it is not a JSON object with the keys `format`, `version`, and `objects`, when `format` is not `"tycho-objects"`, when `version` is not `"1.0"`, or when `objects` is not a list.
   An object is refused when it is not a JSON object, when it has a key other than those of [an object](#an-object), or when it lacks a string `kind` or an object `recipe`.
   It is also refused when `parameters`, `source`, `system`, or `samples` do not have the types given there.
+  An ephemeris trajectory is also refused when its samples are not those of [ephemeris trajectories](#ephemeris-trajectories).
   A system is also refused when `primary_naif` or `secondary_naif` of its block `system` differs from `primary` or `secondary` of its recipe, or is given while its recipe lacks them.
   It is also refused when its arrays and objects would nest deeper than the limit of rule `object-json` in a file, or when a key or a string of it holds a lone surrogate, i.e. a code point from U+D800 to U+DFFF, which UTF-8 does not encode.
   In pytycho, an integer that is beyond the range of binary64 is refused there as the runtime refuses an infinity.
 - `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, and `transfer`.
 - `object-recipe`. An object is refused when its model is not one of [the frozen models](#models), when its recipe does not have the keys of its kind and of its model, or when a value of the recipe is not as [the frozen recipes](#frozen-recipes) give it.
   A transfer is also refused when its departure or its arrival is not a periodic orbit of its model with the same values of the parameters, or when its burns are not in the order of their times.
+  An object of the model `ephemeris/1` is refused when it is not a trajectory, when its kernels are not 64 lowercase hexadecimal digits, when its frame is not `"ECLIPJ2000"`, or when its bodies are not integers in increasing order with its center among them.
 - `object-array`. An array of a floating dtype is refused as the array of a reference when it holds NaN or an infinity.
   An array reference is refused when it does not have the keys `sha256`, `dtype`, and `shape`, when its SHA-256 is not 64 lowercase hexadecimal digits, when its dtype is not one of rule `array-dtype`, or when its shape is not a nonempty list of counts.
   An array is refused when its data container lacks it, or when its dtype, its shape, or its SHA-256 differ from its reference.

@@ -206,7 +206,21 @@ function decimalsOf(step: number): number {
  * ```
  */
 export class TychoSliderElement extends Base {
-  static readonly observedAttributes = ['min', 'max', 'value', 'step', 'scale', 'label', 'unit', 'decimals', 'snap', 'disabled', 'colormap', 'stacked'];
+  static readonly observedAttributes = [
+    'min',
+    'max',
+    'value',
+    'step',
+    'scale',
+    'label',
+    'unit',
+    'decimals',
+    'snap',
+    'disabled',
+    'colormap',
+    'stacked',
+    'narrow',
+  ];
 
   private _min = 0;
   private _max = 1;
@@ -235,6 +249,7 @@ export class TychoSliderElement extends Base {
   private names: (HTMLSpanElement | null)[] = [];
   private docked = -1;
   private raf = 0;
+  private held = 0;
   private w = 0;
   private r = 9;
   private readonly root: ShadowRoot;
@@ -277,7 +292,7 @@ export class TychoSliderElement extends Base {
     this.below = make('div', 'below');
     this.root.append(partStyle(SLIDER_CSS), this.nameEl, this.rail, this.box, this.below);
     this.reduced = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
-    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => requestAnimationFrame(() => this.layout(true)));
+    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.layout(true));
     this.listen();
   }
 
@@ -285,13 +300,14 @@ export class TychoSliderElement extends Base {
     this.ensure();
     this.sync();
     this.resize?.observe(this.rail);
-    this.resize?.observe(this);
   }
 
   disconnectedCallback(): void {
     this.resize?.disconnect();
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
+    if (this.held) cancelAnimationFrame(this.held);
+    this.held = 0;
   }
 
   attributeChangedCallback(name: string, _old: string | null, text: string | null): void {
@@ -308,6 +324,19 @@ export class TychoSliderElement extends Base {
     else if (name === 'disabled') this.sync();
     else if (name === 'colormap') this.colormap = text ? { name: text as ColormapId } : null;
     else if (name === 'stacked') this.fitRow();
+    else if (name === 'narrow') this.reflow();
+  }
+
+  private reflow(): void {
+    const resize = this.resize;
+    if (resize === null || !this.isConnected) return;
+    resize.unobserve(this.rail);
+    if (this.held) cancelAnimationFrame(this.held);
+    this.held = requestAnimationFrame(() => {
+      this.held = 0;
+      if (this.isConnected) resize.observe(this.rail);
+    });
+    this.layout();
   }
 
   /** The lower bound. */
@@ -549,6 +578,7 @@ export class TychoSliderElement extends Base {
   private fitRow(): void {
     const group = this.parentElement;
     if (group !== null && group.localName === GROUP_TAG) return (group as TychoSliderGroupElement).fit();
+    if (this.clientWidth === 0) return;
     const [name, box] = this.measure();
     this.toggleAttribute('narrow', !this.compact && (this.stacked || name + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth));
   }
@@ -847,12 +877,13 @@ export class TychoSliderGroupElement extends Base {
   static readonly observedAttributes = ['stacked'];
 
   private readonly resize: ResizeObserver | null;
+  private held = 0;
 
   constructor() {
     super();
     const root = this.attachShadow({ mode: 'open' });
     root.append(partStyle(GROUP_CSS), document.createElement('slot'));
-    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => requestAnimationFrame(() => this.fit()));
+    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.fit());
   }
 
   connectedCallback(): void {
@@ -861,6 +892,8 @@ export class TychoSliderGroupElement extends Base {
 
   disconnectedCallback(): void {
     this.resize?.disconnect();
+    if (this.held) cancelAnimationFrame(this.held);
+    this.held = 0;
   }
 
   attributeChangedCallback(): void {
@@ -869,6 +902,7 @@ export class TychoSliderGroupElement extends Base {
 
   /** Decides again whether the sliders of the group fit in one row each, e.g. after a label was changed. */
   fit(): void {
+    if (this.clientWidth === 0) return;
     const sliders = [...this.children].filter((c): c is TychoSliderElement => c instanceof TychoSliderElement && !c.compact);
     let name = 0;
     let box = 0;
@@ -878,8 +912,20 @@ export class TychoSliderGroupElement extends Base {
       box = Math.max(box, b);
     }
     const narrow = this.hasAttribute('stacked') || name + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth;
+    if (narrow !== this.hasAttribute('narrow')) this.reflow();
     this.toggleAttribute('narrow', narrow);
     for (const s of sliders) s.toggleAttribute('narrow', narrow);
+  }
+
+  private reflow(): void {
+    const resize = this.resize;
+    if (resize === null || !this.isConnected) return;
+    resize.unobserve(this);
+    if (this.held) cancelAnimationFrame(this.held);
+    this.held = requestAnimationFrame(() => {
+      this.held = 0;
+      if (this.isConnected) resize.observe(this);
+    });
   }
 }
 

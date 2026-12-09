@@ -136,6 +136,89 @@ describe.skipIf(chromePath === null)('the slider', () => {
     expect(await chrome.evaluate(`(() => { const a = document.getElementById('a'); a.value = 0.30049999; return a.value; })()`)).toBe(0.3);
   }, 60000);
 
+  it.each(['1fr 1fr', 'auto auto', 'minmax(0, 2fr) minmax(0, 1fr)'])(
+    'keeps the form and the place of a slider on every frame while the text of a slider beside it changes its length, in columns %s',
+    async (columns) => {
+      await open(SIZES[0]!);
+      await chrome.evaluate(`(async () => {
+        const row = document.createElement('div');
+        row.id = 'row';
+        row.style.cssText = 'display: grid; grid-template-columns: ${columns}; gap: 16px; width: 1100px; padding: 0 16px;';
+        const mu = document.createElement('tycho-slider');
+        mu.id = 'rmu';
+        mu.format = (v) => (v < 1e-3 ? v.toExponential(3) : String(Number(v.toPrecision(4))));
+        Object.assign(mu, { label: 'Mass ratio, μ', min: 1e-9, max: 0.5, scale: 'log', value: 0.002679, stacked: true, stops: [
+          { value: 2.7e-8, label: 'Mars–Phobos' }, { value: 1.9e-7, label: 'Saturn–Enceladus' }, { value: 2.5e-5, label: 'Jupiter–Europa' },
+          { value: 2.366e-4, label: 'Saturn–Titan' }, { value: 0.01215, label: 'Earth–Moon' }, { value: 0.10878, label: 'Pluto–Charon' },
+        ] });
+        const sigma = document.createElement('tycho-slider');
+        sigma.id = 'rsigma';
+        Object.assign(sigma, { label: 'Secondary parameter, σ', min: 0, max: 1, step: 0.001, value: 1, stops: [{ value: 0, label: 'S2BP' }, { value: 1, label: 'CR3BP' }] });
+        row.append(mu, sigma);
+        document.body.prepend(row);
+        ${frames}
+        window.seen = [];
+        new MutationObserver((list) => { for (const m of list) seen.push('attribute ' + m.attributeName); }).observe(sigma, { attributes: true, attributeFilter: ['narrow'] });
+        const look = () => {
+          const r = sigma.getBoundingClientRect();
+          const names = [...sigma.shadowRoot.querySelectorAll('.below > span')].map((e) => Math.round(e.getBoundingClientRect().left));
+          return [r.left, r.top, r.width, r.height].map(Math.round).join(' ') + ' | ' + names.join(' ');
+        };
+        window.first = look();
+        window.texts = new Set();
+        mu.addEventListener('input', () => texts.add(${part('rmu', '.box')}.value.length));
+        const watch = () => { const now = look(); if (now !== first) seen.push(now); if (!window.done) requestAnimationFrame(watch); };
+        requestAnimationFrame(watch);
+      })()`);
+      const b = await chrome.evaluate<{ left: number; right: number; y: number }>(
+        `(() => { const r = ${part('rmu', '.rail')}.getBoundingClientRect(); return { left: r.left, right: r.right, y: r.top + r.height / 2 }; })()`,
+      );
+      const mouse = (t: string, x: number, buttons: number) =>
+        chrome.send('Input.dispatchMouseEvent', { type: t, x, y: b.y, button: 'left', buttons, clickCount: 1 });
+      const x0 = b.left + (b.right - b.left) * 0.66;
+      await mouse('mousePressed', x0, 1);
+      for (let k = 1; k <= 40; k++) {
+        await mouse('mouseMoved', x0 - (b.right - b.left) * 0.12 * Math.sin(k / 3), 1);
+        await chrome.evaluate(`new Promise((r) => requestAnimationFrame(() => r()))`);
+      }
+      await mouse('mouseReleased', x0, 0);
+      const seen = await chrome.evaluate<[number, ...string[]]>(
+        `(async () => { ${frames} window.done = true; document.getElementById('row').remove(); return [texts.size, first, ...seen]; })()`,
+      );
+      expect(seen[0]).toBeGreaterThan(1);
+      expect(seen.slice(2)).toEqual([]);
+    },
+    60000,
+  );
+
+  it('paints a slider that was made while hidden in its form, with its names in their places, from the first frame in which it is shown', async () => {
+    await open(SIZES[0]!);
+    const painted = await chrome.evaluate<{ narrow: boolean; names: number[]; rail: number[] }>(`(async () => {
+      const box = document.createElement('div');
+      box.id = 'hidden-box';
+      box.style.cssText = 'display: none; width: 600px;';
+      const sigma = document.createElement('tycho-slider');
+      box.append(sigma);
+      document.body.prepend(box);
+      Object.assign(sigma, { label: 'Secondary parameter, σ', min: 0, max: 1, step: 0.001, value: 1, stops: [{ value: 0, label: 'S2BP' }, { value: 1, label: 'CR3BP' }] });
+      ${frames}
+      box.style.display = 'block';
+      const seen = await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
+        const rail = sigma.shadowRoot.querySelector('.rail').getBoundingClientRect();
+        done({
+          narrow: sigma.hasAttribute('narrow'),
+          names: [...sigma.shadowRoot.querySelectorAll('.below > span')].map((e) => Math.round(e.getBoundingClientRect().left - rail.left)),
+          rail: [Math.round(rail.left), Math.round(rail.width)],
+        });
+      })));
+      box.remove();
+      return seen;
+    })()`);
+    expect(painted.narrow).toBe(false);
+    expect(painted.names[0]).toBeLessThan(10);
+    expect(painted.names[1]).toBeGreaterThan(painted.rail[1] - 60);
+  }, 60000);
+
   for (const s of SIZES) {
     describe(`at the size of a ${s.size}`, () => {
       it('moves no other part when the thumb is dragged across a stop', async () => {

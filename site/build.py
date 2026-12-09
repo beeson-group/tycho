@@ -40,6 +40,7 @@ CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "parameter-pa
 SOLAR_SYSTEM = "solar-system"
 SOLAR_SYSTEM_EXAMPLE = ROOT / "examples" / SOLAR_SYSTEM
 SOLAR_SYSTEM_INPUT = SOLAR_SYSTEM_EXAMPLE / "ephemeris.tyd"
+KERNELS = SOLAR_SYSTEM_EXAMPLE / "kernels.json"
 HOME_MAP_BYTES = 150_000
 STUB_SAMPLES = 8
 MAPS = "maps"
@@ -88,6 +89,7 @@ DECLARED_NAME = re.compile(
     re.MULTILINE,
 )
 OBJECT_EXAMPLE = re.compile(r'<a id="example" href="#([^"]+)">')
+OBJECT_MAIN = re.compile(r'<main class="object"[^>]*>')
 
 
 class Input(NamedTuple):
@@ -875,6 +877,13 @@ def object_page(out: Path) -> None:
     match = OBJECT_EXAMPLE.search(page)
     if match is None:
         raise SystemExit('o/index.html does not have the example link <a id="example" href="#<address>">')
+    if page.count("<main") != 1 or OBJECT_MAIN.search(page) is None:
+        raise SystemExit(
+            'o/index.html does not have exactly one <main>, the <main class="object"> into which the worker of a licensed build is written'
+        )
+    kernels = hashlib.sha256(KERNELS.read_bytes()).hexdigest()
+    main = f'<main class="object" data-kernels="{kernels}" data-licensed="{LICENSED_ADDRESS}o/">'
+    (out / "o" / "index.html").write_text(OBJECT_MAIN.sub(main, page, count=1), encoding="utf-8")
     if (out / "catalog" / "releases.json").is_file():
         ty.get(match[1], catalog=out / "catalog")
 

@@ -127,6 +127,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `viewer.undoSketch` goes back one state of the sketch history, with the active sketch of this state in its event (#323). It removed the active sketch. The event `tycho-sketch` has the new change `redo`.
 - On the landing page of the site, the line of the solar system is "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062", and the line beside `pip install pytycho` is "to use TyCHO offline with your favorite trajectory optimization engine", which continues the command. The line of a tile or of a preview is wrapped into lines of about equal length.
 - The solar-system example reads the Sun, the planets, Pluto, and the thirteen moons from the SPICE kernels of NAIF, which `examples/solar-system/kernels.json` lists, and stores each body at the largest step at which its position stays within the larger of 0.1 km and the uncertainty of its ephemeris (#359). `fetch.py` downloads the kernels and needs spiceypy. Ceres, Halley, and the spacecraft are still read from Horizons.
+- In epoch mode, the trail of a body with a trajectory starts no earlier than the first value of the clock, e.g. at the first date of a page whose trajectories are stored from before it (#359). It reached back to the start of the trajectory.
 
 ### Deprecated
 

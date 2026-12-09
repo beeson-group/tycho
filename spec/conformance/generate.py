@@ -3570,8 +3570,8 @@ def body_trajectory():
     def craft_at(t):
         return None if not t_c[0] <= t <= t_c[-1] else V(lerp(t_c, craft, t))
 
-    def shown_pair(channel, t):
-        tail = max(0.0, t - 0.125)
+    def shown_pair(channel, t, first=0.0):
+        tail = max(0.0, t - 0.125, first)
         trail = [V(moon_c(tail + (t - tail) * j / 64)) for j in range(65)]
         state = {**doc["initial"], "clock": {"channel": channel}}
         return state, {
@@ -3611,10 +3611,12 @@ def body_trajectory():
         )
     for i in (4, 16):
         t = (i / 32 + 1) / 4
-        state, panels = shown_pair("tau", t)
+        state, panels = shown_pair("tau", t, first=0.25)
         cases.append(
             {
-                "name": f"body-trajectory, frame {i} on the clock channel tau: every body is located by tau along its own trajectory",
+                "name": f"body-trajectory and body-layer, frame {i} on the clock channel tau: "
+                "every body is located by tau along its own trajectory, "
+                "and the trail of the moon starts at the first value of the clock",
                 "source": "analytic",
                 "state": state,
                 "frame_index": i,
@@ -4790,6 +4792,79 @@ def lagrange():
     print(f"lagrange: {len(rejections)} rejections")
 
 
+def trail_start():
+    t = np.linspace(0.0, 1.0, 11)
+    first, frames, fraction = 0.4, 10, 0.5
+
+    def line(x):
+        return np.stack([x, 2 * x, np.zeros_like(x)], axis=-1)
+
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("line/offsets", np.array([0, len(t)]), dtype="uint32")
+    w.add_array("line/positions", line(t), dtype="float64")
+    w.add_array("line/t", t, dtype="float64")
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["bodies.trajectory"],
+        "generator": w.generator,
+        "frames": {"ecl": {}},
+        "bodies": {"b": {"trajectory": {"set": "line", "member": 0}}},
+        "trajectory_sets": {
+            "line": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "line/offsets",
+                "positions": "line/positions",
+                "channels": {"t": {"array": "line/t", "interp": "linear"}},
+                "periodic": False,
+            }
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": frames, "range": [first, 1.0]},
+        "panels": {
+            "ecl": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "line"}, "member": {"index": 0}},
+                "layers": [{"kind": "body", "body": "b", "trail": {"fraction": fraction}}],
+            }
+        },
+        "initial": {"inputs": {}, "clock": {"channel": "t"}, "panels": {"p": {"panel": "ecl"}}, "layout": {"kind": "panel", "id": "p"}},
+    }
+    cases = []
+    frames_shown = ((0, "at the first frame"), (2, "while the trail would reach before the first frame"), (9, "once the trail is shorter"))
+    for i, where in frames_shown:
+        u = first + (1.0 - first) * i / frames
+        tail = max(0.0, u - fraction, first)
+        trail = line(tail + (u - tail) * np.arange(65) / 64)
+        cases.append(
+            {
+                "name": f"body-layer, frame {i}, {where}: "
+                "the trail of a body with a trajectory starts at the first value of an epoch clock",
+                "source": "analytic",
+                "state": doc["initial"],
+                "frame_index": i,
+                "tolerance": 1e-12,
+                "expected": {
+                    "panels": {
+                        "p": {
+                            "frame": "ecl",
+                            "layers": [
+                                {
+                                    "kind": "body",
+                                    "body": "b",
+                                    "position": [float(c) for c in line(np.array(u))],
+                                    "trail": [[float(c) for c in q] for q in trail],
+                                }
+                            ],
+                        }
+                    }
+                },
+            }
+        )
+    write("trail-start", doc, w, cases)
+
+
 def main():
     rotating_loop()
     epoch_clock()
@@ -4818,6 +4893,7 @@ def main():
     date()
     legend_toggles()
     lagrange()
+    trail_start()
 
 
 if __name__ == "__main__":

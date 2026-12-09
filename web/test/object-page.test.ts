@@ -808,8 +808,9 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         view: string;
       }>(`(async () => {
         const said = JSON.parse(sessionStorage.getItem('said'));
-        await new Promise((r) => setTimeout(r, 500));
-        const shelf = JSON.parse(localStorage.getItem('tycho.solar-system.objects'));
+        const shelved = () => JSON.parse(localStorage.getItem('tycho.solar-system.objects') ?? '[]');
+        for (let waited = 0; shelved().length < 2 && waited < 10000; waited += 50) await new Promise((r) => setTimeout(r, 50));
+        const shelf = shelved();
         const identifier = tycho.identifier(shelf[1].object);
         const { take } = await import('../carry.js');
         const carried = await take(identifier);

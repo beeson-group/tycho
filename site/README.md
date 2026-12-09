@@ -17,7 +17,7 @@ The steps in `STEPS` of `build.py` are run in order.
 
 | Step | Output |
 |---|---|
-| `sources` | Every file of `site/` apart from `build.py`, this file, `_build/`, `catalog/`, and `saved-page.js` |
+| `sources` | Every file of `site/` apart from `build.py`, this file, `record.json`, `_build/`, `catalog/`, and `saved-page.js` |
 | `icons` | `brand/`, the logo of the Beeson group as the icon of the browser tab in three sizes, copied from `talk/brand/` |
 | `runtime` | `tycho.js`, copied from `web/dist/tycho.js` |
 | `hero` | `hero/tall.tys`, `hero/wide.tys`, `hero/narrow.tys`, and `hero/data.tyd`, the three scenes of [the viewer of the landing page](#the-viewer-of-the-landing-page) and the data that they share, drawn from the members of JPL's L1 halo family in `catalog/sample/` |
@@ -510,6 +510,43 @@ The page source holds `<section class="preview" data-tool="solar-system"></secti
 The solar system has no tile.
 While `solar-system/index.html` is not built, the section is removed, hence the landing page never fetches a file that is missing.
 The box of the preview has the ratio `--preview-aspect` of `site.css`, which is 2.2, and 0.8 in a window at most 760 px wide.
+
+### The record of the page
+
+The file `record.json` is the record of the page, and the script [`web/scripts/record.mjs`](../web/scripts/record.mjs) measures the page against it.
+The script opens the page of `site/_build/` in headless Chrome at 390 by 844 CSS px, with a device pixel ratio of 3, as a phone.
+Each view is measured at 2026-01-01 00:00 TDB, with reduced motion, hence the camera of each view is at its start.
+Three kinds of counts are kept in the record.
+
+- The bytes of a view are the sum of the files that the page fetches for the view. For the view of the whole system, these are the files of the first opening. For another view, this is the file that `views.json` names for the view, fetched when the view is shown after the first opening.
+- The draw calls of a view are counted over one whole frame in `renderer.info` of three.js, with `autoReset` turned off.
+- The bytes of the runtime are the bytes of `tycho.js`.
+
+`node web/scripts/record.mjs` fails when a count differs from its record, whether it is worse or better, and it prints the count, its record, and the new value.
+The counts are compared without a tolerance.
+With `--base` and the folder of a site built from the base of a pull request, the check also compares the frame time of the views `full` and `earth` on the two sites.
+It fails when the head is slower than the base by more than 5 %.
+
+The frame time is the CPU time of a frame, i.e. of the tick of the viewer and of the layout of the page, under the CPU throttling of the DevTools protocol at a rate of 4.
+The script plays the clock from the fixed date and drives the frames itself, at 60 frames per second.
+After each frame, it reads one pixel outside the timed span, which waits for the GPU, hence each frame starts with an idle GPU.
+A round is 60 frames after 10 frames of warm-up, and its value is its median frame.
+Each site is opened in two tabs, and the four tabs are opened in the order base, head, head, base, each in a browser context of its own.
+After one round of warm-up in each tab, six rounds are measured in each tab, and the order of the tabs is reversed from one round to the next.
+The value of a site in a round is the mean of its two tabs, and the check takes the median of the six ratios of the head to the base.
+A view whose ratio is above 1.05 is measured again in four new tabs, and the check fails only when the second ratio is also above 1.05.
+The frame time in the record is the median of the rounds of the head, and it is kept only for information.
+
+A site built on macOS and one built on Linux differ in the bytes of their `.tyd` files.
+On Linux, the scene differs in the last bits of some numbers between runners with and without AVX-512, because NumPy chooses its code at run time.
+Hence the workflow of the site turns off the AVX-512 code of NumPy and of OpenBLAS, and the record is the one measured on the runner of CI.
+The workflow fails when NumPy does not know a feature that `NPY_DISABLE_CPU_FEATURES` names, because NumPy only warns of such a feature and keeps its code.
+The workflow of the site runs the check after the site is built, on each pull request and on `main`, and uploads the record that it measured as the artifact `solar-system-record`.
+To lower or to raise the record, replace `record.json` with this artifact.
+
+```sh
+gh run download <run id> --name solar-system-record --dir site
+```
 
 ## Surface maps
 

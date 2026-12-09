@@ -245,6 +245,7 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
       expect(place.left).toBeLessThan(20);
       expect(place.bottom).toBeGreaterThanOrEqual(0);
       expect(place.bottom).toBeLessThan(20);
+      if (size.mobile) await press(size, `panelLegend().shadowRoot.querySelector('.head')`);
       await press(size, `entry(panelLegend(), 'Burns')`);
       expect(await chrome.evaluate(`events.filter((e) => e.type === 'tycho-legend-toggle').map((e) => e.detail)`)).toEqual([
         { panel: 'p1', id: 'burns', hidden: true },
@@ -271,10 +272,25 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     },
   );
 
+  it.each(SIZES)(
+    'starts the legend of a page collapsed on a phone only, and keeps the choice of the user when the entries are given again, on $name',
+    async (size) => {
+      await open(size);
+      await chrome.evaluate(`viewer.setLegend('p1', TOOL)`);
+      await frames();
+      expect(await chrome.evaluate<boolean>('panelLegend().collapsed')).toBe(size.mobile);
+      await press(size, `panelLegend().shadowRoot.querySelector('.head')`);
+      await chrome.evaluate(`viewer.setLegend('p1', TOOL.slice(0, 2))`);
+      await frames();
+      expect(await chrome.evaluate<boolean>('panelLegend().collapsed')).toBe(!size.mobile);
+    },
+  );
+
   it.each(SIZES)('keeps the stored entry and the toggle of the scene as they were when the page cancels a press, on $name', async (size) => {
     await open(size);
     await chrome.evaluate(`viewer.setLegend('p1', TOOL)`);
     await frames();
+    if (size.mobile) await press(size, `panelLegend().shadowRoot.querySelector('.head')`);
     await chrome.evaluate(`window.cancel = (e) => e.preventDefault(); document.addEventListener('tycho-legend-toggle', cancel)`);
     await press(size, `entry(panelLegend(), 'Burns')`);
     await press(size, `entry(sceneLegend(), 'Far orbit')`);

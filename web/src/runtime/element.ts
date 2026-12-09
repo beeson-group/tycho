@@ -131,6 +131,7 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
 /** The media query of a phone held sideways, i.e. a touch screen in landscape at most 500 px high, read by the viewer and by the pages of the site. */
 export const PHONE_SIDEWAYS = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 const PHONE = `(max-width: 720px), ${PHONE_SIDEWAYS}`;
+const onPhone = (): boolean => typeof matchMedia === 'function' && matchMedia(PHONE).matches;
 
 const BUILT_IN_TOOLS: readonly [string, IconName, string, 'toggle' | 'action', string, boolean | 'board' | 'table'][] = [
   ['pencil', 'pencil', 'Sketch (E)', 'toggle', 'draw', 'board'],
@@ -1073,7 +1074,7 @@ export class TychoViewerElement extends Base {
   }
 
   private buildShell(): void {
-    const phoneKiosk = this.hasAttribute('kiosk-phone') && typeof matchMedia === 'function' && matchMedia(PHONE).matches;
+    const phoneKiosk = this.hasAttribute('kiosk-phone') && onPhone();
     const kiosk = phoneKiosk ? this.getAttribute('kiosk-phone') : this.getAttribute('kiosk');
     this.kiosk = kiosk !== null || this.twin === 'kiosk';
     this.boardPanel = this.getAttribute('board');
@@ -1924,7 +1925,8 @@ export class TychoViewerElement extends Base {
    * Shows the legend `<tycho-legend>` with `entries` at the bottom left of the shown panel `panel`, in place of the legend set before, or removes it with
    * null or an empty list. The legend is kept while the panel is shown, and it is drawn in a video and an exported image without its hidden entries. When an
    * entry is pressed, the event `tycho-legend-toggle` is sent from the viewer with the detail `{ panel, id, hidden }`, and the page shows or hides what the
-   * entry stands for. A page that hides a part without a press calls this method again with the entry `hidden`.
+   * entry stands for. A page that hides a part without a press calls this method again with the entry `hidden`. On a phone, the legend starts collapsed
+   * under its title, and it stays as the user left it when this method is called again.
    *
    * @throws A RangeError for a panel that is not shown, and for entries that are not a list of objects with a string `id` and `label`.
    */
@@ -1933,7 +1935,7 @@ export class TychoViewerElement extends Base {
     if (entries !== null && (!Array.isArray(entries) || !entries.every((e) => typeof e?.id === 'string' && typeof e.label === 'string')))
       throw new RangeError('the entries of a legend are a list of objects with a string id and label');
     if (entries === null || entries.length === 0) this.legends.delete(panel);
-    else this.legends.set(panel, { entries: entries.map((e) => ({ ...e })), collapsed: this.legends.get(panel)?.collapsed ?? false });
+    else this.legends.set(panel, { entries: entries.map((e) => ({ ...e })), collapsed: this.legends.get(panel)?.collapsed ?? onPhone() });
     this.placeLegend(panel);
   }
 
@@ -4176,7 +4178,7 @@ export class TychoViewerElement extends Base {
       if (overlay.kind !== 'legend') return;
       const legend = document.createElement('tycho-legend') as TychoLegendElement;
       legend.picture = this.twin !== null;
-      legend.collapsed = typeof matchMedia === 'function' && matchMedia(PHONE).matches;
+      legend.collapsed = onPhone();
       const [fx, fy] = overlay.at;
       const align = overlay.align ?? 'center';
       const base = overlay.baseline ?? 'top';

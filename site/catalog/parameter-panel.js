@@ -1,37 +1,59 @@
 export const PHONE = '(max-width: 760px)';
 
 export const BIFURCATION = {
-  tangent: { label: 'Tangent', name: 'Tangent bifurcation' },
-  fold: { label: 'Fold', name: 'Simple fold bifurcation' },
+  tangent: { label: 'Tangent', name: 'Tangent bifurcation', marker: 'square' },
+  fold: { label: 'Fold', name: 'Simple fold bifurcation', marker: 'triangle' },
   doubling: {
     label: 'Doubling',
+    marker: 'diamond',
     name: 'Period-doubling bifurcation',
     detail: 'a family with twice this period starts here',
   },
   tripling: {
     label: 'Tripling',
+    marker: 'ring',
     name: 'Period-tripling bifurcation',
     detail: 'a family with three times this period starts here',
     hollow: true,
   },
   quadrupling: {
     label: 'Quadrupling',
+    marker: 'star',
     name: 'Period-quadrupling bifurcation',
     detail: 'a family with four times this period starts here',
     hollow: true,
   },
   krein: {
     label: 'Krein',
+    marker: 'plus',
     name: 'Krein collision',
     detail: 'two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side',
     collision: true,
   },
   hyperbolic: {
     label: 'Hyperbolic',
+    marker: 'cross',
     name: 'Collision of two hyperbolic pairs',
     detail: 'two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side',
     collision: true,
   },
+};
+
+const GLYPH = {
+  square: 'M2.75 2.75h6.5v6.5h-6.5z',
+  triangle: 'M6 1.25 10.75 9.5h-9.5z',
+  diamond: 'M6 1.5 10.5 6 6 10.5 1.5 6z',
+  ring: 'M6 2.25a3.75 3.75 0 1 1 0 7.5a3.75 3.75 0 1 1 0-7.5z',
+  star: 'M6.00 0.20 7.47 3.98 11.52 4.21 8.38 6.77 9.41 10.69 6.00 8.50 2.59 10.69 3.62 6.77 0.48 4.21 4.53 3.98z',
+  plus: 'M6 1v10M1 6h10',
+  cross: 'M2.25 2.25l7.5 7.5M2.25 9.75l7.5-7.5',
+};
+
+const SAMPLE = {
+  ring: { size: 9, color: 'var(--fg)' },
+  plus: { size: 10, color: 'var(--fg)' },
+  cross: { size: 9, color: 'var(--fg)' },
+  star: { size: 12, color: 'var(--bg)', edge: 'var(--fg)', edgeWidth: 1.25 },
 };
 
 const CROSSING = {
@@ -135,27 +157,20 @@ const STYLE = `
   cursor: help;
 }
 
-.mark::before {
-  content: '';
+.mark svg {
   position: absolute;
-  inset: calc(50% - 4px);
-  border: 1.5px solid var(--fg);
-  background: var(--bg);
-  transform: rotate(45deg);
+  inset: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  overflow: visible;
+  fill: var(--bg);
+  stroke: var(--fg);
+  stroke-width: 1.5;
+  pointer-events: none;
 }
 
-.mark.hollow::before {
-  inset: calc(50% - 3.5px);
-  border-radius: 50%;
-  transform: none;
-}
-
-.mark.collision::before {
-  inset: calc(50% - 5px);
-  border: 0;
-  background:
-    linear-gradient(var(--fg), var(--fg)) center / 100% 1.5px no-repeat,
-    linear-gradient(var(--fg), var(--fg)) center / 1.5px 100% no-repeat;
+.mark:is([data-shape='plus'], [data-shape='cross']) svg {
+  fill: none;
 }
 
 .mark.hollow {
@@ -786,28 +801,23 @@ export class ParameterPanel {
           const [x1, y1] = at(Math.min(i + 1, count - 1));
           const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
           const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
-          const { name, detail, hollow = false, collision = false } = BIFURCATION[mark.type];
+          const { name, detail, marker, hollow = false, collision = false } = BIFURCATION[mark.type];
           const into = mark.into ?? [];
           const list = into.length < 3 ? into.join(' and ') : `${into.slice(0, -1).join(', ')}, and ${into.at(-1)}`;
           const tip = `${name}${into.length ? ` into ${list}, drawn dashed` : ''}${detail ? `: ${detail}` : ''}.`;
-          return { x, y, tip, hollow, collision, shown };
+          return { x, y, tip, marker, hollow, collision, shown };
         }),
     );
   }
 
   #legend(data) {
     const colormap = data.color ? { name: data.color.colormap, range: data.color.truncate ?? [0, 1] } : undefined;
-    const sample = {
-      diamond: { marker: { shape: 'diamond', size: 10, color: 'var(--bg)', edge: 'var(--fg)', edgeWidth: 1.5 } },
-      hollow: { marker: { shape: 'ring', size: 9, color: 'var(--fg)' } },
-      collision: { marker: { shape: 'plus', size: 10, color: 'var(--fg)' } },
-    };
     const entries = [
       { id: 'family', label: 'Family', ...(colormap ? { colormap } : { line: {} }) },
-      ...Object.entries(BIFURCATION).map(([id, { label, hollow, collision }]) => ({
+      ...Object.entries(BIFURCATION).map(([id, { label, marker }]) => ({
         id,
         label,
-        ...sample[collision ? 'collision' : hollow ? 'hollow' : 'diamond'],
+        marker: { shape: marker, ...(SAMPLE[marker] ?? { size: 10, color: 'var(--bg)', edge: 'var(--fg)', edgeWidth: 1.5 }) },
       })),
     ].map((entry) => ({ ...entry, hidden: this.hidden.has(entry.id) }));
     const listed = JSON.stringify(entries);
@@ -837,6 +847,16 @@ export class ParameterPanel {
       const own = buttons.includes(mark);
       node.classList.toggle('hollow', mark.hollow);
       node.classList.toggle('collision', mark.collision);
+      if (node.dataset.shape !== mark.marker) {
+        node.dataset.shape = mark.marker;
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 12 12');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', GLYPH[mark.marker]);
+        svg.append(path);
+        node.replaceChildren(svg);
+      }
       node.classList.toggle('covered', !own);
       node.style.left = `${mark.x}px`;
       node.style.top = `${mark.y}px`;

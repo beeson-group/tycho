@@ -650,13 +650,12 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
       });
 
-      it('marks the period-doublings with the diamond, and the period-triplings and -quadruplings with hollow circles while their entries of the legend are shown', async () => {
+      it('marks the tangents with a square, the period-doublings with a diamond, the period-triplings with a circle, and the period-quadruplings with a star while their entries of the legend are shown', async () => {
         interface Marker {
           tip: string | null;
           hollow: boolean;
-          round: string;
-          turned: boolean;
-          width: number;
+          shape: string;
+          glyph: number;
           size: number;
         }
         const seen = await run<{ off: Marker[]; on: Marker[]; ghosts: string[][]; calls: number; matched: string }>(`
@@ -667,17 +666,13 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-y'), 'stability');
           await set(control('chart-x'), 'jacobi');
           const read = () =>
-            [...document.querySelectorAll('#chart .mark')].map((m) => {
-              const shape = getComputedStyle(m, '::before');
-              return {
-                tip: m.dataset.tip ?? null,
-                hollow: m.classList.contains('hollow'),
-                round: shape.borderRadius,
-                turned: shape.transform !== 'none',
-                width: parseFloat(shape.width) + 2 * parseFloat(shape.borderLeftWidth),
-                size: m.getBoundingClientRect().width,
-              };
-            });
+            [...document.querySelectorAll('#chart .mark')].map((m) => ({
+              tip: m.dataset.tip ?? null,
+              hollow: m.classList.contains('hollow'),
+              shape: m.dataset.shape,
+              glyph: m.querySelector('svg').getBoundingClientRect().width,
+              size: m.getBoundingClientRect().width,
+            }));
           const out = { off: read(), ghosts: [] };
           const stored = slot.branch.bifurcations;
           slot.branch.bifurcations = [...stored, { at: 2.5, type: 'tripling', into: ['earth-moon/vertical/L4'] }];
@@ -724,21 +719,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           ['earth-moon/halo/L1/N', 'earth-moon/vertical/L4'],
         ]);
         expect(seen.on).toHaveLength(6);
-        expect(seen.on.filter((m) => m.hollow)).toHaveLength(3);
-        const diamond = seen.on.find((m) => !m.hollow)!;
-        expect(diamond).toMatchObject({ round: '0px', turned: true });
-        for (const m of seen.on) {
-          if (m.hollow) {
-            expect(m).toMatchObject({ round: '50%', turned: false });
-            expect(m.width).toBeCloseTo(7, 0);
-          }
-          expect(m.size).toBe(diamond.size);
-        }
-        expect(diamond.size).toBe(phone ? 42 : 18);
+        expect(seen.on.filter((m) => m.hollow).map((m) => m.shape)).toEqual(['ring', 'star', 'ring']);
+        expect(seen.off.map((m) => m.shape).sort()).toEqual(['diamond', 'square', 'square']);
+        expect(seen.on.map((m) => m.shape).sort()).toEqual(['diamond', 'ring', 'ring', 'square', 'square', 'star']);
+        for (const m of seen.on) expect(m).toMatchObject({ size: phone ? 42 : 18, glyph: 12 });
       });
 
-      it('marks the Krein collisions and the collisions of two hyperbolic pairs with a cross, whichever the legend shows', async () => {
-        const seen = await run<{ off: string[][]; on: string[][]; diamond: number; cross: { size: number; border: string; turned: boolean; image: string } }>(`
+      it('marks the Krein collisions with a plus and the collisions of two hyperbolic pairs with a cross, whichever the legend shows', async () => {
+        const seen = await run<{ off: string[][]; on: string[][]; sizes: number[] }>(`
           const { slot } = catalogPage;
           const axes = [control('chart-x').value, control('chart-y').value];
           await set(control('family'), 'lyapunov');
@@ -749,18 +737,14 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           slot.branch.bifurcations = [...stored, { at: 2.5, type: 'krein', into: [] }, { at: 30.5, type: 'hyperbolic', into: [] }];
           await set(control('chart-x'), 'jacobi');
           const read = () =>
-            [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden && m.classList.contains('collision')).map((m) => [m.dataset.tip, m.getAttribute('aria-label')]);
+            [...document.querySelectorAll('#chart .mark')].filter((m) => !m.hidden && m.classList.contains('collision')).map((m) => [m.dataset.tip, m.getAttribute('aria-label'), m.dataset.shape]);
           const out = { off: read() };
           toggleHollow();
           await settle();
           out.on = read();
           toggleHollow();
           await settle();
-          const marks = [...document.querySelectorAll('#chart .mark')];
-          const cross = marks.find((m) => m.classList.contains('collision'));
-          const shape = getComputedStyle(cross, '::before');
-          out.cross = { size: cross.getBoundingClientRect().width, border: shape.borderLeftWidth, turned: shape.transform !== 'none', image: shape.backgroundImage };
-          out.diamond = marks.find((m) => !m.classList.contains('collision')).getBoundingClientRect().width;
+          out.sizes = [...new Set([...document.querySelectorAll('#chart .mark')].map((m) => m.getBoundingClientRect().width))];
           slot.branch.bifurcations = stored;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
@@ -771,12 +755,46 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
         const hyperbolic = 'Collision of two hyperbolic pairs: two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side.';
         expect(seen.off).toEqual([
-          [krein, krein],
-          [hyperbolic, hyperbolic],
+          [krein, krein, 'plus'],
+          [hyperbolic, hyperbolic, 'cross'],
         ]);
         expect(seen.on).toEqual(seen.off);
-        expect(seen.cross).toMatchObject({ border: '0px', turned: true, size: seen.diamond });
-        expect(seen.cross.image.match(/linear-gradient/g)).toHaveLength(2);
+        expect(seen.sizes).toEqual([phone ? 42 : 18]);
+      });
+
+      it('draws each kind of bifurcation with a shape of its own, the same on the chart and in its legend', async () => {
+        const seen = await run<{ chart: [string, string][]; legend: [string, string][] }>(`
+          const { slot } = catalogPage;
+          const axes = [control('chart-x').value, control('chart-y').value];
+          await set(control('family'), 'lyapunov');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), 'jacobi');
+          const stored = slot.branch.bifurcations;
+          const kinds = ['tangent', 'fold', 'doubling', 'tripling', 'quadrupling', 'krein', 'hyperbolic'];
+          slot.branch.bifurcations = kinds.map((type, k) => ({ at: 2.5 + 4 * k, type, into: [] }));
+          toggleHollow();
+          await set(control('chart-x'), 'jacobi');
+          const chart = [...document.querySelectorAll('#chart .mark')].map((m) => [m.dataset.shape, m.querySelector('path').getAttribute('d')]);
+          const legend = catalogPage.ui.panel.legend.entries.filter((e) => e.id !== 'family').map((e) => [e.id, e.marker.shape]);
+          toggleHollow();
+          slot.branch.bifurcations = stored;
+          await set(control('family'), 'halo');
+          await set(control('libr'), '1');
+          await set(control('chart-x'), axes[0]);
+          await set(control('chart-y'), axes[1]);
+          return { chart, legend };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.legend).toEqual([
+          ['tangent', 'square'],
+          ['fold', 'triangle'],
+          ['doubling', 'diamond'],
+          ['tripling', 'ring'],
+          ['quadrupling', 'star'],
+          ['krein', 'plus'],
+          ['hyperbolic', 'cross'],
+        ]);
+        expect(seen.chart.map(([shape]) => shape)).toEqual(seen.legend.map(([, shape]) => shape));
+        expect(new Set(seen.chart.map(([, d]) => d)).size).toBe(7);
       });
 
       it('draws a collision beside a bifurcation over its marker, and names both in the tooltip of the button of the bifurcation', async () => {
@@ -2203,7 +2221,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           gap: number | null;
           status: number | boolean;
           widths: number[];
-          blue: boolean;
+          tones: boolean[];
           touch: (boolean | string)[];
           tools: string[];
         }>(`
@@ -2260,7 +2278,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const said = document.querySelector('#status').getBoundingClientRect();
           out.status = ${phone} ? said.bottom <= b.top && said.right <= b.right : said.left - b.right;
           out.widths = [scrub.getBoundingClientRect().width];
-          out.blue = out.states[1].tone === getComputedStyle(control('member')).accentColor;
+          out.tones = out.states.map((state) => state.tone === getComputedStyle(document.body).color);
           out.tools = v.toolStrip.toolIds.filter((id) => !v.toolStrip.button(id).hidden);
           const place = getComputedStyle(v.shadowRoot.querySelector('.drop'));
           out.touch = [place.borderTopColor === getComputedStyle(control('member')).accentColor, place.backgroundColor];
@@ -2291,7 +2309,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.below).toBe(true);
         expect(seen.over).toBe(0);
         expect(seen.widths[0]).toBeGreaterThan(120);
-        expect(seen.blue).toBe(true);
+        expect(seen.tones).toEqual(seen.tones.map(() => true));
         const [bar, group] = seen.ends as [number[], number[] | undefined];
         if (phone) {
           expect(seen.status).toBe(true);

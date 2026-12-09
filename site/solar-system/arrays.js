@@ -93,7 +93,7 @@ const showObjects = (viewer, menu, loaded) => {
     const file = event.dataTransfer?.files[0];
     if (file) objects().then((glued) => glued.openFile(file));
   });
-  const linked = () => location.hash.startsWith('#tyo=') && objects().then((glued) => glued.openLink());
+  const linked = () => /^#ty[ok]=/.test(location.hash) && objects().then((glued) => glued.openLink());
   addEventListener('hashchange', linked);
   linked();
   try {

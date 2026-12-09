@@ -26,6 +26,7 @@ SHARED = ROOT / "spec" / "catalog"
 CASES = json.loads((SHARED / "cases.json").read_text(encoding="utf-8"))
 FIXTURE = SHARED / CASES["catalog"]
 FIXTURE_DRAWN = 30
+PYTYCHO_THAT_PACKED_THE_FIXTURE = "0.5.0"
 
 
 def _load(name: str, path: Path):
@@ -49,7 +50,8 @@ def _files(root: Path) -> dict[str, bytes]:
 @pytest.fixture(scope="module")
 def sample_input(tmp_path_factory) -> Path:
     path = tmp_path_factory.mktemp("input") / "sample-input.tyd"
-    with contextlib.redirect_stdout(io.StringIO()):
+    with contextlib.redirect_stdout(io.StringIO()), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ty, "__version__", PYTYCHO_THAT_PACKED_THE_FIXTURE)
         pack.pack(CATALOG / "sample", None, path)
     return path
 

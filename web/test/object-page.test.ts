@@ -369,6 +369,16 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     60_000,
   );
 
+  for (const size of SIZES)
+    it(`keeps the other parts, the footer included, in place on ${size.name} when an orbit of cr3bp/2 opened with a system is refused`, async () => {
+      await open('', size);
+      const empty = await places();
+      const refused = `await (async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`;
+      const at = await go(await linkOf(`${refused}, ${SYSTEM}`));
+      expect(at.status).toContain('of the model cr3bp/2 is not drawn');
+      expect(await places()).toEqual(empty);
+    }, 60_000);
+
   it('saves every object shown as one .tyo file from the Object menu, and draws the objects that the menu loads', async () => {
     await open(`#${ADDRESS}`);
     const saved = await chrome.evaluate<{ prevented: boolean; names: string[] }>(`(async () => {

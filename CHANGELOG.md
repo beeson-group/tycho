@@ -135,6 +135,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The footer of the Single object page is kept in place when an object is refused, since the status is given a height of 3 lines and is scrolled when it is longer (#370). The refusal is shorter, and the kind, the identifier, and the model of the object are still named in it.
 - A drag of the scrubber of the viewer shows the time of its frame (#363). After a pause between two frames, a drag back to the frame of the pause showed the time of the pause, and Home or a digit that seeks to this frame did not draw it again.
 - The clock bar of the catalog tool is drawn in a row of its own below the viewer while its scrubber does not have room in the footer, e.g. in the pick mode at a narrow stage (#364). The scrubber collapsed after a drag of the divider, and the clock bar was drawn over the status.
 - On a phone held sideways, the clock bar of the catalog tool is drawn in a row of its own, where it was drawn over the legend, and the status and Use as of the pick mode are wrapped inside the footer of the viewer, where Use as was cut off at the edge of the page.

@@ -586,6 +586,7 @@ SAMPLE_PAIRS = [
         "period": 360.0,
         "parent": "ecliptic",
         "views": ["full", "uranus"],
+        "distance": {"full": 1.0, "uranus": 1.0},
     },
     {
         "primary": "sun",
@@ -595,6 +596,7 @@ SAMPLE_PAIRS = [
         "period": 720.0,
         "parent": "ecliptic",
         "views": ["full", "neptune"],
+        "distance": {"full": 1.5, "neptune": 1.5},
     },
     {
         "primary": "uranus",
@@ -604,6 +606,7 @@ SAMPLE_PAIRS = [
         "period": 30.0,
         "parent": "uranus-centered",
         "views": ["uranus"],
+        "distance": {"uranus": 0.2},
     },
 ]
 

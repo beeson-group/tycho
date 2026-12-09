@@ -881,6 +881,56 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     }, 60_000);
   }
 
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`keeps every part of the solar system page in place on ${name} while a refusal is shown below the Object menu, and keeps every part outside the legend, and the corner of the legend, in place when an Object is removed`, async () => {
+      await emulate(width, height, phone);
+      await open('public/solar-system/');
+      await solarSystemReady();
+      const settle = 'await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));';
+      const legend = `solar.shadowRoot.querySelector('tycho-legend')`;
+      if (phone) await run(`${legend}.shadowRoot.querySelector('button').click(); ${settle}`);
+      const orbit = (kind: string) => ({
+        kind,
+        recipe: { model: 'cr3bp/1', mass_ratio: 4.365e-5, state: [0.95, 0, 0, 0, 0.1, 0], period: 3.1 },
+        system: { primary_naif: 10, secondary_naif: 799 },
+      });
+      const load = (object: object) =>
+        `document.querySelector('tycho-object-menu').dispatchEvent(new CustomEvent('tycho-object-load', { bubbles: true, detail: { objects: [${JSON.stringify(object)}], source: 'file' } }));`;
+      await run(`${load(orbit('periodic-orbit'))}
+        const t0 = Date.now();
+        while (${legend}.shadowRoot.querySelector('.rm') === null) {
+          if (Date.now() - t0 > 30000) throw new Error('the Object was not added to the legend');
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        solar.pause();
+        ${settle}`);
+      const places = (inLegend = '') => `
+        const root = solar.shadowRoot;
+        const legend = root.querySelector('tycho-legend');
+        const all = [...solar.toolStrip.shadowRoot.querySelectorAll('button:not([hidden])'), ...root.querySelectorAll('.readout, .pheader, .pheader .tools > *, header, footer'),
+          document.querySelector('tycho-object-menu'), document.querySelector('header.site'), ...(${JSON.stringify(inLegend)} ? legend.shadowRoot.querySelectorAll(${JSON.stringify(inLegend)}) : [])];
+        const corner = legend.getBoundingClientRect();
+        return [...all.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); }),
+          'the corner of the legend ' + Math.round(corner.right) + ' ' + Math.round(corner.bottom)];`;
+      const everything = places('.rows button, .grp, .item');
+      const others = places();
+      const before = await run<string[]>(everything);
+      await run(`${load(orbit('family'))} ${settle}`);
+      expect(await run<string | null>(`return document.querySelector('tycho-object-menu').refusal;`)).toMatch(/famil/);
+      expect(await run<string[]>(everything), 'the refusal below the Object menu moves no part').toEqual(before);
+      const kept = await run<string[]>(others);
+      await run(`${legend}.shadowRoot.querySelector('.rm').click();
+        const t0 = Date.now();
+        while (${legend}.shadowRoot.querySelector('.rm') !== null) {
+          if (Date.now() - t0 > 30000) throw new Error('the Object was not removed from the legend');
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        ${settle}`);
+      expect(await run<string[]>(others), 'removing an Object moves no part outside the legend, and keeps the legend at its corner').toEqual(kept);
+      expect(await run<string[]>('return window.__errors;')).toEqual([]);
+    }, 90_000);
+  }
+
   it('asks again for the first files of the solar system when one is answered with 404, says in the viewer that they did not load, and then shows the scene', async () => {
     await emulate(1440, 900, false);
     refused.set('home.tyd', 1);

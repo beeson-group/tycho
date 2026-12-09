@@ -1,0 +1,93 @@
+[
+ {
+  "name": "lagrange-8: a trajectory of 7 samples",
+  "rule": "lagrange-8",
+  "scene": {
+   "trajectory_sets": {
+    "short": {
+     "frame": "ecl",
+     "trajectories": 1,
+     "offsets": "short/offsets",
+     "positions": "short/positions",
+     "channels": {
+      "t": {
+       "start": -10227.5,
+       "step": 4.0
+      }
+     },
+     "interpolation": "lagrange-8",
+     "periodic": false
+    }
+   }
+  }
+ },
+ {
+  "name": "lagrange-8: a periodic set",
+  "rule": "lagrange-8",
+  "scene": {
+   "trajectory_sets": {
+    "poly": {
+     "periodic": true
+    }
+   }
+  }
+ },
+ {
+  "name": "lagrange-8: a clock channel stored in an array",
+  "rule": "lagrange-8",
+  "scene": {
+   "trajectory_sets": {
+    "poly": {
+     "channels": {
+      "t": {
+       "array": "poly/t_array",
+       "start": null,
+       "step": null
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "lagrange-8: an unknown interpolation",
+  "rule": "lagrange-8",
+  "scene": {
+   "trajectory_sets": {
+    "poly": {
+     "interpolation": "cubic"
+    }
+   }
+  }
+ },
+ {
+  "name": "uniform-channel: a step of zero",
+  "rule": "uniform-channel",
+  "scene": {
+   "trajectory_sets": {
+    "spun": {
+     "channels": {
+      "phase": {
+       "step": 0
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "uniform-channel: a channel with both an array and a start",
+  "rule": "uniform-channel",
+  "scene": {
+   "trajectory_sets": {
+    "poly": {
+     "channels": {
+      "t": {
+       "array": "poly/t_array"
+      }
+     }
+    }
+   }
+  }
+ }
+]

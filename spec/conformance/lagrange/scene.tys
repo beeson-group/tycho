@@ -1,0 +1,172 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "bodies.trajectory",
+  "trajectory_sets.interpolation",
+  "channels.uniform"
+ ],
+ "generator": "pytycho 0.5.0, spec/conformance/generate.py",
+ "frames": {
+  "ecl": {},
+  "spin": {
+   "parent": "ecl",
+   "rotation": {
+    "axis": "z",
+    "angle": {
+     "channel": "phase"
+    }
+   }
+  }
+ },
+ "bodies": {
+  "b": {
+   "trajectory": {
+    "set": "spun",
+    "member": 0
+   }
+  },
+  "fixed": {
+   "frame": "spin",
+   "position": [
+    0.5,
+    0.0,
+    0.0
+   ]
+  }
+ },
+ "trajectory_sets": {
+  "poly": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "poly/offsets",
+   "positions": "poly/positions",
+   "channels": {
+    "t": {
+     "start": -10227.5,
+     "step": 4.0
+    }
+   },
+   "interpolation": "lagrange-8",
+   "periodic": false
+  },
+  "turned": {
+   "frame": "spin",
+   "trajectories": 1,
+   "offsets": "turned/offsets",
+   "positions": "turned/positions",
+   "channels": {
+    "t": {
+     "start": -10227.5,
+     "step": 4.0
+    },
+    "phase": {
+     "start": 0.3,
+     "step": 0.5
+    }
+   },
+   "interpolation": "lagrange-8",
+   "periodic": false
+  },
+  "spun": {
+   "frame": "spin",
+   "trajectories": 1,
+   "offsets": "spun/offsets",
+   "positions": "spun/positions",
+   "channels": {
+    "t": {
+     "start": -10227.5,
+     "step": 4.0
+    },
+    "phase": {
+     "start": 0.3,
+     "step": 0.05
+    }
+   },
+   "interpolation": "lagrange-8",
+   "periodic": false
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 87,
+  "range": [
+   -10227.5,
+   -10171.5
+  ]
+ },
+ "panels": {
+  "ecl": {
+   "frame": "ecl",
+   "camera": {
+    "kind": "3d"
+   },
+   "reference": {
+    "sets": {
+     "set": "turned"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "poly"
+     },
+     "members": "all",
+     "reveal": "trail",
+     "trail": {
+      "fraction": 0.25
+     },
+     "head": true
+    },
+    {
+     "kind": "body",
+     "body": "b",
+     "trail": {
+      "fraction": 0.25
+     }
+    },
+    {
+     "kind": "trajectories",
+     "sets": {
+      "set": "turned"
+     },
+     "members": "all",
+     "reveal": "trail",
+     "trail": {
+      "fraction": 0.25
+     },
+     "head": true
+    },
+    {
+     "kind": "body",
+     "body": "fixed",
+     "trail": {
+      "fraction": 0.25
+     }
+    }
+   ]
+  }
+ },
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "p": {
+    "panel": "ecl"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "p"
+  }
+ }
+}

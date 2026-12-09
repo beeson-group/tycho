@@ -44,6 +44,7 @@ Changelog = "https://github.com/beeson-group/tycho/blob/main/CHANGELOG.md"
 test = [
   "pytest>=9",
   "jsonschema>=4.18",
+  "spiceypy>=6",
 ]
 dev = [
   { include-group = "test" },

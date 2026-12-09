@@ -18,6 +18,7 @@ import {
 } from '../scene.js';
 import { bound, clockRevolutions, revolutionOf, layerClock, TrajectoryClock } from './clock.js';
 import { ZETA_MAX_TERMS, conformalExp, evalRationalS, evalRationalZ, impulseInvariantZ, mapHeight, zeta } from './complex.js';
+import { LAGRANGE_POINTS, lagrangeWindow } from './lagrange.js';
 import { scalarValue, type ClockAt, type Context, type Frames, type Track } from './frames.js';
 import type { PanelScope } from './resolve.js';
 import { inputDef, inputValue, members, insetBoxTarget, shownCamera } from './resolve.js';
@@ -48,13 +49,33 @@ export function point(tc: TrajectoryClock, u: number, shifted: boolean, revoluti
   return { k, w, shifted, revolution };
 }
 
-export function polyline(tc: TrajectoryClock, ua: number, ub: number, revolution = 0): Vertex[] {
+export const HEAD_POINTS = 17;
+
+export function headPoints(tc: TrajectoryClock, ua: number, ub: number, revolution = 0): BlendVertex[] {
+  const out: BlendVertex[] = [];
+  if (!tc.lagrange) return out;
+  const xa = ua * (tc.m - 1);
+  const xb = ub * (tc.m - 1);
+  for (let j = 0; j < HEAD_POINTS; j++) {
+    const x = xb - 2 ** -j;
+    if (x <= xa || Number.isInteger(x)) continue;
+    const k = Math.floor(x);
+    out.push({ k, w: x - k, shifted: false, revolution });
+  }
+  return out;
+}
+
+export function polyline(tc: TrajectoryClock, ua: number, ub: number, revolution = 0, toHead = true): Vertex[] {
   if (ua === ub) return [point(tc, ua, false, revolution)];
   const out: Vertex[] = [point(tc, ua, false, revolution)];
+  const extra = toHead ? headPoints(tc, ua, ub, revolution) : [];
+  let e = 0;
   for (let i = 0; i < tc.m; i++) {
+    while (e < extra.length && extra[e]!.k < i) out.push(extra[e++]!);
     const ui = tc.at(i);
     if (ua < ui && ui < ub) out.push({ sample: i, shifted: false, revolution });
   }
+  while (e < extra.length) out.push(extra[e++]!);
   out.push(point(tc, ub, false, revolution));
   return out;
 }
@@ -63,8 +84,8 @@ export function loopPolyline(tc: TrajectoryClock, ua: number, ub: number, revolu
   const a = revolutionOf(ua, revolutions);
   const b = revolutionOf(ub, revolutions);
   if (a.revolution === b.revolution) return polyline(tc, a.u, b.u, a.revolution);
-  const out = polyline(tc, a.u, 1, a.revolution).slice(0, -1);
-  for (let j = a.revolution + 1; j < b.revolution; j++) out.push(...polyline(tc, 0, 1, j).slice(0, -1));
+  const out = polyline(tc, a.u, 1, a.revolution, false).slice(0, -1);
+  for (let j = a.revolution + 1; j < b.revolution; j++) out.push(...polyline(tc, 0, 1, j, false).slice(0, -1));
   out.push(...polyline(tc, 0, b.u, b.revolution));
   return out;
 }
@@ -86,9 +107,27 @@ export function hasHead(layer: TrajectoriesLayer): boolean {
   return layer.head === true || (typeof layer.head === 'object' && layer.head !== null);
 }
 
+const lagrangeWeights = new Float64Array(LAGRANGE_POINTS);
+
 export function vertexPosition(v: Vertex, set: SetData, trajectory: number, f: (ctx: Context) => Vec3): Vec3 {
   const revolution = v.revolution ?? 0;
   if ('sample' in v) return f({ set, trajectory, sample: v.sample, shifted: v.shifted, revolution });
+  if (set.lagrange) {
+    const first = lagrangeWindow(v.k, v.w, set.count(trajectory), lagrangeWeights);
+    const ctx: Context = { set, trajectory, sample: first, shifted: v.shifted, revolution };
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let j = 0; j < LAGRANGE_POINTS; j++) {
+      ctx.sample = first + j;
+      const p = f(ctx);
+      const l = lagrangeWeights[j]!;
+      x += l * p[0];
+      y += l * p[1];
+      z += l * p[2];
+    }
+    return [x, y, z];
+  }
   const a = f({ set, trajectory, sample: v.k, shifted: v.shifted, revolution, clock: v.clock });
   const b = f({ set, trajectory, sample: v.k + 1, shifted: v.shifted, revolution, clock: v.clock });
   const w = v.w;
@@ -298,7 +337,7 @@ export function trackFraction(env: LayerEnv, track: Track): number | null {
 }
 
 export function trackTrail(env: LayerEnv, track: Track, u: number, fraction: number, scratch: Vec3, put: (p: Vec3, i: number) => void): void {
-  const tail = Math.max(0, u - fraction);
+  const tail = Math.max(0, u - fraction, Math.min(track.clock.reading(env.clock, 0), u));
   for (let i = 0; i < TRACK_TRAIL_POINTS; i++)
     put(env.frames.trackPosition(track, env.display, tail + ((u - tail) * i) / (TRACK_TRAIL_POINTS - 1), scratch), i);
 }

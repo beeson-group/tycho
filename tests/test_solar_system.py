@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from datetime import datetime
 from pathlib import Path
 
@@ -14,8 +15,8 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "solar-system"
 EPHEMERIS = ROOT / "examples" / "solar-system" / "ephemeris.tyd"
 
 
-def _fetch():
-    spec = importlib.util.spec_from_file_location("solar_system_fetch", ROOT / "examples" / "solar-system" / "fetch.py")
+def _load(name: str):
+    spec = importlib.util.spec_from_file_location(f"solar_system_{name}", ROOT / "examples" / "solar-system" / f"{name}.py")
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -23,7 +24,8 @@ def _fetch():
     return module
 
 
-fetch = _fetch()
+fetch = _load("fetch")
+build = _load("build")
 
 
 def test_the_parser_reads_the_states_and_the_target_of_a_recorded_answer():
@@ -78,13 +80,24 @@ def test_a_spacecraft_leaving_the_solar_system_is_continued_for_twelve_years_wit
     np.testing.assert_allclose(np.cross(positions[2000], positions[2001] - positions[1999]) / 2, np.cross(position, velocity), rtol=1e-6)
 
 
-def test_the_mean_orbit_of_an_inclined_circle_sampled_four_times_a_turn_gives_its_rate_and_normal():
-    rate, tilt = 2 * np.pi / 0.3, np.radians(30)
-    t = np.arange(400) * 0.3 / 4.1
-    circle = np.column_stack([np.cos(rate * t), np.sin(rate * t) * np.cos(tilt), np.sin(rate * t) * np.sin(tilt)])
-    motion, normal = fetch.mean_orbit(t, 9000.0 * circle)
-    assert motion == pytest.approx(rate, rel=1e-12)
-    np.testing.assert_allclose(normal, [0.0, -np.sin(tilt), np.cos(tilt)], atol=1e-12)
+def test_the_read_through_8_samples_is_exact_for_a_polynomial_of_degree_7():
+    step, start = 0.37, -4.0
+    t = start + np.arange(40) * step
+    coefficients = np.random.default_rng(3).normal(size=(8, 3))
+    y = np.polynomial.polynomial.polyval(t, coefficients).T
+    at = np.linspace(t[0], t[-1], 301)
+    np.testing.assert_allclose(fetch.read_through_8(start, step, y, at), np.polynomial.polynomial.polyval(at, coefficients).T, rtol=1e-9)
+
+
+TURNING = {"pole_node": 0.4, "pole_tilt": 0.3, "node": 1.1, "node_rate": -0.002, "tilt": 0.05, "phase": 2.0, "phase_rate": 3.5}
+
+
+def test_a_position_taken_into_the_turning_frame_of_a_moon_comes_back_out_of_it_in_fetch_and_in_build():
+    t = np.linspace(-9000.0, 22000.0, 50)
+    r = np.random.default_rng(5).normal(size=(50, 3)) * 4e5
+    y = fetch.into_frame(TURNING, t, r)
+    np.testing.assert_allclose(fetch.out_of_frame(TURNING, t, y), r, rtol=1e-12, atol=1e-6)
+    np.testing.assert_allclose(build.out_of_frame(TURNING, t, y), r, rtol=1e-12, atol=1e-6)
 
 
 def test_the_sphere_of_influence_of_saturn_is_about_54_million_km():
@@ -110,7 +123,8 @@ def _segment_distance(positions: np.ndarray) -> float:
 
 
 NEEDS_EPHEMERIS = pytest.mark.skipif(
-    not EPHEMERIS.is_file(), reason="needs examples/solar-system/ephemeris.tyd, written by fetch.py and attached to each GitHub Release"
+    not EPHEMERIS.is_file() or "kernels" not in Container.read(EPHEMERIS).meta,
+    reason="needs examples/solar-system/ephemeris.tyd, written by fetch.py from the SPICE kernels and attached to each GitHub Release",
 )
 
 
@@ -151,10 +165,16 @@ def test_every_passage_starts_and_ends_at_the_sphere_of_influence_of_its_planet_
 def test_the_written_ephemeris_holds_every_body_in_km_and_days_from_j2000():
     container = Container.read(EPHEMERIS)
     bodies = container.meta["bodies"]
-    names = [b[0] for b in fetch.PLANETS + fetch.SMALL_BODIES + fetch.SPACECRAFT + fetch.MOONS]
-    assert sorted(bodies) == sorted(names)
+    series = [b[0] for b in fetch.SMALL_BODIES + fetch.SPACECRAFT]
+    assert sorted(bodies) == sorted([b.name for b in fetch.BODIES] + series)
     assert container.meta["positions"] == "km"
-    for name in names:
+    for body in fetch.BODIES:
+        meta = bodies[body.name]
+        assert container.array(f"{body.name}/positions").shape == (meta["samples"], 3)
+        assert meta["start"] <= fetch.days_of(fetch.START) - 3 * meta["step"]
+        assert meta["start"] + (meta["samples"] - 4) * meta["step"] >= fetch.days_of(fetch.STOP)
+        assert meta["largest_error_km"] <= meta["target_km"] == max(fetch.FLOOR_KM, body.uncertainty_km)
+    for name in series:
         t = container.array(f"{name}/time")
         positions = container.array(f"{name}/positions")
         assert t.dtype == np.float64
@@ -162,14 +182,77 @@ def test_the_written_ephemeris_holds_every_body_in_km_and_days_from_j2000():
         assert positions.shape == (len(t), 3) == (bodies[name]["samples"], 3)
         assert bool(np.all(np.diff(t) > 0))
         assert t[-1] >= fetch.days_of(fetch.STOP)
-    earth = np.linalg.norm(container.array("earth/positions"), axis=1) / 1.495978707e8
+    days = np.linspace(fetch.days_of(fetch.START), fetch.days_of(fetch.STOP), 20001)
+    earth = np.linalg.norm(build.positions_at(container, "earth", days), axis=1) / 1.495978707e8
     assert earth.min() > 0.98
     assert earth.max() < 1.02
-    moon = np.linalg.norm(container.array("moon/positions"), axis=1)
+    moon = np.linalg.norm(build.positions_at(container, "moon", days), axis=1)
     assert moon.min() > 356_000
     assert moon.max() < 407_000
-    for name, _, _, period, _ in fetch.MOONS:
-        assert 2 * np.pi / bodies[name]["mean_motion"] == pytest.approx(period, rel=2e-3)
+    for body in fetch.BODIES:
+        if body.turning:
+            assert build.sidereal_period(bodies[body.name]["frame"]) == pytest.approx(body.period_days, rel=2e-3)
     voyager = {flyby["planet"]: flyby["date"][:10] for flyby in bodies["voyager-1"]["flybys"]}
     assert voyager == {"jupiter": "1979-03-05", "saturn": "1980-11-12"}
     assert all("kepler_from" in bodies[name] for name in ("pioneer-10", "pioneer-11", "new-horizons"))
+
+
+KERNELS = ROOT / "examples" / "solar-system" / "data" / "kernels"
+NEEDS_KERNELS = pytest.mark.skipif(
+    not all((KERNELS / k["name"]).is_file() for k in json.loads(fetch.KERNELS.read_text(encoding="utf-8"))["kernels"]),
+    reason="needs the SPICE kernels of examples/solar-system/kernels.json in examples/solar-system/data/kernels, which fetch.py downloads",
+)
+
+
+@pytest.fixture(scope="module")
+def spice():
+    import spiceypy
+
+    spiceypy.kclear()
+    fetch.load_kernels(KERNELS)
+    yield spiceypy
+    spiceypy.kclear()
+
+
+@NEEDS_EPHEMERIS
+@NEEDS_KERNELS
+@pytest.mark.usefixtures("spice")
+@pytest.mark.parametrize("body", fetch.BODIES, ids=lambda body: body.name)
+def test_a_body_read_through_8_samples_of_the_ephemeris_is_within_its_target_of_the_spice_kernels(body):
+    container = Container.read(EPHEMERIS)
+    target_km = container.meta["bodies"][body.name]["target_km"]
+    days = np.random.default_rng(11).uniform(fetch.days_of(fetch.START), fetch.days_of(fetch.STOP), 10_000)
+    error = np.linalg.norm(build.positions_at(container, body.name, days) - fetch.position(body, days), axis=1)
+    assert error.max() <= target_km
+
+
+@NEEDS_EPHEMERIS
+@NEEDS_KERNELS
+def test_the_sun_and_the_earth_of_the_ephemeris_are_those_of_de440s_alone(spice):
+    container = Container.read(EPHEMERIS)
+    days = np.random.default_rng(13).uniform(fetch.days_of(fetch.START), fetch.days_of(fetch.STOP), 10_000)
+    seconds = days * fetch.SECONDS_PER_DAY
+    every = {code: np.asarray(spice.spkpos(code, seconds, "ECLIPJ2000", "NONE", "0")[0]) for code in ("10", "399")}
+    earth = fetch.position(next(body for body in fetch.BODIES if body.name == "earth"), days)
+    spice.kclear()
+    spice.furnsh(str(KERNELS / "de440s.bsp"))
+    alone = {code: np.asarray(spice.spkpos(code, seconds, "ECLIPJ2000", "NONE", "0")[0]) for code in ("10", "399")}
+    spice.kclear()
+    fetch.load_kernels(KERNELS)
+    for code in ("10", "399"):
+        np.testing.assert_array_equal(every[code], alone[code])
+    target_km = container.meta["bodies"]["earth"]["target_km"]
+    assert np.linalg.norm(earth - (alone["399"] - alone["10"]), axis=1).max() < 1e-6
+    assert np.linalg.norm(build.positions_at(container, "earth", days) - (alone["399"] - alone["10"]), axis=1).max() <= target_km
+
+
+def test_a_kernel_with_another_sha_256_is_refused_and_not_kept(tmp_path, monkeypatch):
+    served = tmp_path / "served.bsp"
+    served.write_bytes(b"not the kernel")
+    listing = tmp_path / "kernels.json"
+    kernel = {"name": "k.bsp", "url": served.as_uri(), "sha256": "0" * 64, "bytes": 14}
+    listing.write_text(json.dumps({"kernels": [kernel]}), encoding="utf-8")
+    monkeypatch.setattr(fetch, "KERNELS", listing)
+    with pytest.raises(fetch.KernelError, match=r"kernels\.json names 0{64}"):
+        fetch.load_kernels(tmp_path / "kernels")
+    assert list((tmp_path / "kernels").iterdir()) == []

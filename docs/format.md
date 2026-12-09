@@ -81,7 +81,8 @@ The start of each trajectory is stored in the `offsets` array, of dtype `uint32`
 Trajectory `i` is made of the samples from `offsets[i]` up to but not including `offsets[i + 1]`, and the set has `S = offsets[trajectories]` samples in all.
 
 - The `positions` array has the shape `(S, 2)` or `(S, 3)`, in the frame of the set, and a position of two components has `z = 0`.
-- A channel array has the shape `(S,)`, one number per sample.
+- The array of a channel has the shape `(S,)`, one number per sample.
+  A uniform channel has no array (rule `uniform-channel`).
 - A parameter array has the shape `(trajectories,)`, one finite number per trajectory.
 
 The rules of trajectory sets are the following.
@@ -96,6 +97,16 @@ The rules of trajectory sets are the following.
 - `index-channel`. The built-in channel `@index` is `i` at sample `i` of a trajectory, hence it is changed when a set is thinned.
   It may be a clock channel, but it is not allowed in a transform or in a readout, where the frame index is shown with `{"clock": "frame_index"}` instead.
   The built-in parameter `@index` is `i` on member `i` of a set.
+- `uniform-channel`. A channel may have `start` and `step` in place of `array`, and its value at sample `i` of each trajectory is then `start + i * step`, computed in float64.
+  The `step` is finite and not zero, hence a uniform channel is strictly monotone and may be a clock channel.
+- `lagrange-8`. In a set with `"interpolation": "lagrange-8"`, the point at the fraction along `u` of a trajectory of `m` samples is read through 8 samples, where `x = u * (m - 1)` and `k = floor(x)`.
+  The window is the samples `k - 3` to `k + 4`, moved to samples 0 to 7 or `m - 8` to `m - 1` near the first or the last sample, so that it never leaves the trajectory.
+  The weight of sample `j` of the window is `L_j(x)`, the product of `(x - i) / (j - i)` over the other 7 samples `i` of the window, and the point is the sum of `L_j(x) * P_j`, computed in float64.
+  The position and every channel of the context of a body are read this way before any transform (rule `body-trajectory`).
+  So are a head and the two ends of a polyline, with each `P_j` transformed into the display frame first (rules `segment`, `head`, and `polyline`).
+  A polyline of such a set also passes through 17 points before its end (rule `polyline`).
+  Every trajectory of such a set has at least 8 samples, every clock channel of the set but `@index` is uniform, and the set is not periodic.
+  The read is exact for a polynomial of degree 7 or less in the clock channel, e.g. for an angle of a uniform channel.
 
 ## Numbers that depend on context
 
@@ -231,6 +242,10 @@ In `epoch` mode, the trajectories are synchronized by the value of the clock cha
   With `n > 1`, every trajectory on which a fraction along is computed belongs to a periodic set.
 - `polyline`. A polyline is a sequence of points joined by straight segments.
   The polyline between the fractions along `u_a <= u_b` is the point at `u_a`, every stored sample between them, and the point at `u_b`.
+  In a set read through 8 samples (rule `lagrange-8`), the polyline also passes through the points at `x = x_b - 2^-j` for `j` from 0 to 16 that lie after `x_a`, where `x_a = u_a * (m - 1)` and `x_b = u_b * (m - 1)`.
+  These points are ordered with the stored samples by `x`, and a point at a stored sample is not repeated.
+  Each is read as a head is (rule `lagrange-8`).
+  Hence no segment of the polyline covers more than half of its distance to the end at `u_b`.
 - `trail-wrap`. A trail whose tail lies before the first sample is cut there when its set is not periodic.
   In a periodic set, the trail is drawn on into revolution -1, and further back when it is long enough, with every channel lowered by its advance over one revolution.
 - `head`. With a `head`, the point at the fraction along is drawn, i.e. the moving point.
@@ -253,6 +268,7 @@ With `none`, the whole trajectory is drawn, with `grow`, it is drawn from its fi
   Its `trail` is the path of the body over the vertices of a trail of the reference trajectory, each in the context of its vertex, and a body fixed in the rotating frame thus has a trail along its path in an inertial frame.
   A body with a trajectory is drawn at the shared clock value instead (rule `body-trajectory`), also when the panel does not have a reference trajectory.
   Its trail is drawn through its positions at 65 evenly spaced fractions along its own trajectory, from `u - fraction`, or 0 when this is lower, to `u`, where `u` is the fraction along its trajectory, clamped to `[0, 1]`.
+  The trail does not start before `u_0`, the fraction along at the progress 0, i.e. at the first value of the clock, unless `u` is lower, and a trail thus never shows a time before the start of the clock.
   The `fraction` of its trail is thus a fraction of the span of its own trajectory, and bodies whose trajectories span different times have trails of different durations.
 - `true-size`. In a `body` layer with `"true_size": true`, the body is drawn at its `radius`, as a sphere under a `3d` camera, and as its portrait under a `2d` camera, i.e. seen from above the point of its `portrait`, with north up.
   A `true_size` that is not a boolean is rejected, and so is `true` for a body without a `radius`.
@@ -409,5 +425,5 @@ An exported image or video shows the legend as the viewer shows it, without its 
 
 The features in use are listed in the `requires` of a scene, and a scene with a feature that is not implemented in the runtime is rejected rather than drawn wrongly.
 You do not have to write `requires` with pytycho.
-The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `layers.stars`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, and `parts.date`.
+The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `layers.stars`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, `parts.date`, `trajectory_sets.interpolation`, and `channels.uniform`.
 A key of the scale, the side, the pace, or the opacity of the picture alone, e.g. the `aspect` of a camera or the `seconds` of the clock, is not a feature.

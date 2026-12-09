@@ -517,6 +517,17 @@
         }
       }
     },
+    "channelInterp": {
+      "description": "The value of the channel between samples is \"linear\", the default, or \"hold\", which keeps the value of the earlier sample. Only a channel part of a text reads it. (rule `timeline-parts`)",
+      "enum": [
+        "linear",
+        "hold"
+      ]
+    },
+    "channelUnit": {
+      "description": "The unit of the channel is plain text, e.g. \"TU\". It is written by pytycho and not drawn by the runtime.",
+      "type": "string"
+    },
     "trajectorySet": {
       "description": "A trajectory set holds trajectories that share a frame and a meaning, e.g. the members of a family of periodic orbits. (rule `trajectory-set`)",
       "type": "object",
@@ -572,29 +583,68 @@
             }
           },
           "additionalProperties": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "array"
-            ],
-            "properties": {
-              "array": {
-                "description": "An array of shape (S,) with this name holds one value of the channel per sample.",
-                "$ref": "#/$defs/name"
+            "oneOf": [
+              {
+                "description": "A stored channel reads its values from an array.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "array"
+                ],
+                "properties": {
+                  "array": {
+                    "description": "An array of shape (S,) with this name holds one value of the channel per sample.",
+                    "$ref": "#/$defs/name"
+                  },
+                  "interp": {
+                    "description": "How the channel is read between samples, as the definition channelInterp describes.",
+                    "$ref": "#/$defs/channelInterp"
+                  },
+                  "unit": {
+                    "description": "The unit of the channel, as the definition channelUnit describes.",
+                    "$ref": "#/$defs/channelUnit"
+                  }
+                }
               },
-              "interp": {
-                "description": "The value of the channel between samples is \"linear\", the default, or \"hold\", which keeps the value of the earlier sample. Only a channel part of a text reads it. (rule `timeline-parts`)",
-                "enum": [
-                  "linear",
-                  "hold"
-                ]
-              },
-              "unit": {
-                "description": "The unit of the channel is plain text, e.g. \"TU\". It is written by pytycho and not drawn by the runtime.",
-                "type": "string"
+              {
+                "description": "A uniform channel has the value start + i * step at sample i of each trajectory, and it stores no array. (rule `uniform-channel`)",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "start",
+                  "step"
+                ],
+                "properties": {
+                  "start": {
+                    "description": "The value of the channel at the first sample of each trajectory.",
+                    "type": "number"
+                  },
+                  "step": {
+                    "description": "The change of the channel from one sample to the next, finite and not zero.",
+                    "type": "number",
+                    "not": {
+                      "const": 0
+                    }
+                  },
+                  "interp": {
+                    "description": "How the channel is read between samples, as the definition channelInterp describes.",
+                    "$ref": "#/$defs/channelInterp"
+                  },
+                  "unit": {
+                    "description": "The unit of the channel, as the definition channelUnit describes.",
+                    "$ref": "#/$defs/channelUnit"
+                  }
+                }
               }
-            }
+            ]
           }
+        },
+        "interpolation": {
+          "description": "A set is read between two samples along a straight line with \"linear\", the default, or through the 8 nearest samples with \"lagrange-8\". (rule `lagrange-8`)",
+          "enum": [
+            "linear",
+            "lagrange-8"
+          ]
         },
         "parameters": {
           "description": "The parameters are numbers stored once per trajectory, e.g. the Jacobi constant of each member, declared here by name. The name @index is reserved. (rule `index-channel`)",

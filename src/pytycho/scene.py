@@ -2368,6 +2368,8 @@ class TrajectorySet:
         dtype: str,
         label: str | None,
         channel_dtypes: Mapping[str, str],
+        interpolation: str = "linear",
+        uniform_channels: Mapping[str, tuple[float, float]] | None = None,
     ) -> None:
         self.scene, self.id, self.frame = scene, sid, frame
         self.tags = {_text(k, "a tag name"): _text(v, f"tag {k!r} of trajectory set {sid!r}") for k, v in tags.items()}
@@ -2376,6 +2378,19 @@ class TrajectorySet:
             raise SceneError(f"periodic: trajectory set {sid!r} has periodic {periodic!r}, not a boolean")
         self.periodic, self.dtype, self.label = periodic, dtype, label
         self.channel_dtypes = dict(channel_dtypes)
+        self.interpolation = _enum(interpolation, ("linear", "lagrange-8"), f"lagrange-8: the interpolation of trajectory set {sid!r}")
+        self.uniform: dict[str, tuple[float, float]] = {}
+        for name, pair in (uniform_channels or {}).items():
+            if _text(name, "a channel name") == INDEX:
+                raise SceneError(f"identifier: the channel name {INDEX} is reserved")
+            if name in self.channel_dtypes:
+                raise SceneError(
+                    f"uniform-channel: channel {name!r} of trajectory set {sid!r} is uniform, hence it is not stored in a dtype"
+                )
+            start, step = (_finite(v, f"uniform-channel: channel {name!r} of trajectory set {sid!r}") for v in pair)
+            if step == 0:
+                raise SceneError(f"uniform-channel: channel {name!r} of trajectory set {sid!r} has a step of zero")
+            self.uniform[name] = (start, step)
         self.positions: list[np.ndarray] = []
         self.channels: list[dict[str, np.ndarray]] = []
         self.parameters: list[dict[str, float]] = []
@@ -2413,7 +2428,11 @@ class TrajectorySet:
                 raise SceneError(f"trajectory-set: trajectory set {self.id!r}: channel {k!r} has shape {c.shape}, not ({len(p)},)")
             if not np.all(np.isfinite(c)):
                 raise SceneError(f"trajectory-set: trajectory set {self.id!r}: channel {k!r} is not all finite")
+            if k in self.uniform:
+                raise SceneError(f"uniform-channel: channel {k!r} of trajectory set {self.id!r} is uniform, and it is given an array")
             chans[k] = c
+        for k, (start, step) in self.uniform.items():
+            chans[k] = start + np.arange(len(p), dtype=np.float64) * step
         if not self.positions and (missing := sorted(set(self.channel_dtypes) - set(chans))):
             raise SceneError(
                 f"array-dtype: channel_dtypes of trajectory set {self.id!r} names channels {missing}, which the trajectory set lacks"
@@ -2488,6 +2507,8 @@ class TrajectorySet:
             raise SceneError(f"trajectory-set: trajectory set {self.id!r} does not have a trajectory to thin")
         if self.kept is not None:
             raise SceneError(f"trajectory-set: trajectory set {self.id!r} is already thinned")
+        if self.uniform:
+            raise SceneError(f"uniform-channel: trajectory set {self.id!r} has uniform channels, which thinning would break")
         frame_ids = [_check_id(_id(f), "a frame id") for f in (frames or [self.frame])]
         for fid in frame_ids:
             if fid not in self.scene._frames:
@@ -2884,8 +2905,14 @@ class Scene:
         dtype: str = "float32",
         label: str | None = None,
         channel_dtypes: Mapping[str, str] | None = None,
+        interpolation: str = "linear",
+        uniform_channels: Mapping[str, tuple[float, float]] | None = None,
     ) -> TrajectorySet:
         """Declares a trajectory set. ``dtype`` is the stored dtype of its positions and channels (rule `array-dtype`).
+
+        ``uniform_channels`` maps a channel name to a pair ``(start, step)``, and the channel then has the value
+        ``start + i * step`` at sample ``i`` of each trajectory without storing an array (rule `uniform-channel`).
+        With ``interpolation="lagrange-8"``, the set is read between samples through the 8 nearest samples (rule `lagrange-8`).
 
         The default is float32, and the cast is recorded in the ``meta`` of the data container. A clock channel is stored as
         float64 instead when, on some trajectory, float32 would make the channel nonmonotone or would round either end of a step
@@ -2921,6 +2948,8 @@ class Scene:
             dtype,
             _text(label, "a trajectory set label") if label is not None else None,
             channel_dtypes,
+            interpolation,
+            uniform_channels,
         )
         self._sets[id] = ts
         return ts
@@ -3655,6 +3684,8 @@ class Scene:
                 ("bodies.trajectory", any("trajectory" in b for b in self._bodies.values())),
                 ("bodies.light", self.light is not None),
                 ("parts.date", _has_date([self._readouts, list(self._panels.values()), self._overlays])),
+                ("trajectory_sets.interpolation", any(ts.interpolation != "linear" for ts in self._sets.values())),
+                ("channels.uniform", any(ts.uniform for ts in self._sets.values())),
             )
             if used
         ]
@@ -3682,7 +3713,17 @@ class Scene:
                 spec["attrs"] = ts.attrs
             spec.update({"trajectories": len(ts.positions), "offsets": f"{ts.id}/offsets", "positions": f"{ts.id}/positions"})
             if ts.positions and ts.channels[0]:
-                spec["channels"] = {n: {"array": f"{ts.id}/channels/{n}", **ts.channel_info.get(n, {})} for n in ts.channels[0]}
+                spec["channels"] = {
+                    n: {
+                        **(
+                            {"start": ts.uniform[n][0], "step": ts.uniform[n][1]} if n in ts.uniform else {"array": f"{ts.id}/channels/{n}"}
+                        ),
+                        **ts.channel_info.get(n, {}),
+                    }
+                    for n in ts.channels[0]
+                }
+            if ts.interpolation != "linear":
+                spec["interpolation"] = ts.interpolation
             if ts.positions and ts.parameters[0]:
                 spec["parameters"] = {n: {"array": f"{ts.id}/parameters/{n}", **ts.parameter_info.get(n, {})} for n in ts.parameters[0]}
             spec["periodic"] = ts.periodic
@@ -3728,6 +3769,7 @@ class Scene:
             elif ts.kept is not None:
                 failures += self._check_kept(ts)
         failures += self._check_clock_channels(doc["clock"])
+        failures += self._check_lagrange(doc["clock"])
         failures += self._check_tracks(doc["clock"])
         tree: FrameTree | None
         try:
@@ -3804,6 +3846,21 @@ class Scene:
                 out.append(f"{where}, which lacks clock channels {missing}")
         return out
 
+    def _check_lagrange(self, clock: Mapping[str, Any]) -> list[str]:
+        out = []
+        for ts in self._sets.values():
+            if ts.interpolation != "lagrange-8" or not ts.positions:
+                continue
+            if ts.periodic:
+                out.append(f"lagrange-8: trajectory set {ts.id!r} is read through 8 samples and is periodic")
+            if short := [i for i, p in enumerate(ts.positions) if len(p) < 8]:
+                out.append(f"lagrange-8: trajectory set {ts.id!r} is read through 8 samples, and trajectories {short} have fewer than 8")
+            if stored := [c for c in clock["channels"] if c != INDEX and c in ts.channels[0] and c not in ts.uniform]:
+                out.append(
+                    f"lagrange-8: trajectory set {ts.id!r} is read through 8 samples, and its clock channels {stored} are not uniform"
+                )
+        return out
+
     def _check_kept(self, ts: TrajectorySet) -> list[str]:
         kept = ts.kept or []
         if len(kept) != len(ts.positions):
@@ -3823,7 +3880,7 @@ class Scene:
             if name == INDEX:
                 continue
             for ts in self._sets.values():
-                if not ts.positions or name not in ts.channels[0]:
+                if not ts.positions or name not in ts.channels[0] or name in ts.uniform:
                     continue
                 dtype = self._channel_dtype(ts, name)
                 for i, c in enumerate(ts._stored()[1]):
@@ -4544,7 +4601,7 @@ class Scene:
             offsets = np.concatenate([[0], np.cumsum([len(p) for p in positions])])
             w.add_array(f"{ts.id}/offsets", offsets, dtype="uint32")
             w.add_array(f"{ts.id}/positions", np.vstack(positions), dtype=ts.dtype)
-            for n in channels[0]:
+            for n in (n for n in channels[0] if n not in ts.uniform):
                 w.add_array(f"{ts.id}/channels/{n}", np.concatenate([c[n] for c in channels]), dtype=self._channel_dtype(ts, n))
             for n in ts.parameters[0]:
                 w.add_array(f"{ts.id}/parameters/{n}", np.array([p[n] for p in ts.parameters]), dtype="float64")

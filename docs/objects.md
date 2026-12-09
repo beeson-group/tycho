@@ -295,7 +295,7 @@ The objects end at the first `&`.
 
 | Key | Value |
 |---|---|
-| `epoch=` | The launch date, `YYYY-MM-DD`, read as 00:00:00 TDB of that day |
+| `epoch=` | The start date, `YYYY-MM-DD`, read as 00:00:00 TDB of that day |
 | `duration=` | The span in days, a nonzero decimal number, negative for a propagation backward in time |
 | `send` | Without a value, it asks the Single object page to send the object to the ephemeris model at once |
 

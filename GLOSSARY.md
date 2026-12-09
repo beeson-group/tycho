@@ -238,10 +238,6 @@ Avoid "key", "tween", "shot", and "camera key".
 
 What an object is, such as a system, a periodic orbit, or a family. The fields of a recipe are fixed by the kind of its object.
 
-## Launch date
-
-The date at which an object is sent to the ephemeris model, read as 00:00:00 TDB of that day. It is the epoch of the ephemeris trajectory.
-
 ## Layer clock
 
 A clock of one layer, by which the layer reads its own channel rather than the clock channel of the scene.
@@ -485,6 +481,10 @@ Avoid "provenance".
 A file of the SPICE toolkit of [NAIF](https://naif.jpl.nasa.gov/), the Navigation and Ancillary Information Facility of NASA at JPL. The solar-system example reads the positions of the Sun, the planets, Pluto, and 13 moons from the ephemerides of SPK kernels, such as `de440s.bsp`. `examples/solar-system/kernels.json` lists each SPICE kernel with its URL, SHA-256, and size.
 
 Avoid "kernel" alone, which names the falloff of a highlight, and "BSP file".
+
+## Start date
+
+The date at which an object is sent to the ephemeris model, read as 00:00:00 TDB of that day. It is the epoch of the ephemeris trajectory.
 
 ## Step
 

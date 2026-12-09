@@ -584,9 +584,9 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     const secondsOf = (date: string) => (Date.parse(`${date}T00:00:00Z`) - Date.UTC(2000, 0, 1, 12)) / 1000;
     const TEXT = {
       duration:
-        'The duration is the time in days over which the object is propagated in the ephemeris model from the launch date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, or the time of flight of a trajectory.',
+        'The duration is the time in days over which the object is propagated in the ephemeris model from the start date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, or the time of flight of a trajectory.',
       about:
-        'The object is propagated from the launch date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system page. The Solar system page is then opened with the ephemeris trajectory.',
+        'The object is propagated from the start date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system page. The Solar system page is then opened with the ephemeris trajectory.',
       locked: 'The object is opened on the Single object page of the licensed site, for holders of a DyLAN license, and propagated there.',
       none: 'An object has not been opened.',
       kind: 'Only periodic orbits and trajectories of the CR3BP are sent to the ephemeris model.',
@@ -599,13 +599,14 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       run: string;
       label: string;
       disabled: boolean;
-      launch: string;
-      launchMin: string;
-      launchMax: string;
+      start: string;
+      startMin: string;
+      startMax: string;
       duration: string;
       durationMin: string;
       durationMax: string;
       durationLabel: string;
+      startLabel: string;
       durationInfo: string;
       fields: boolean;
       info: string;
@@ -623,15 +624,16 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         run: $('send').dataset.run,
         label: $('send-label').textContent,
         disabled: button.disabled,
-        launch: $('launch').value,
-        launchMin: $('launch').min,
-        launchMax: $('launch').max,
+        start: $('start').value,
+        startMin: $('start').min,
+        startMax: $('start').max,
         duration: $('duration').value,
         durationMin: $('duration').min,
         durationMax: $('duration').max,
         durationLabel: document.querySelector('label[for=duration]').textContent,
+        startLabel: document.querySelector('label[for=start]').textContent,
         durationInfo: $('duration-info').getAttribute('text'),
-        fields: $('launch').disabled || $('duration').disabled,
+        fields: $('start').disabled || $('duration').disabled,
         info: $('send-info').getAttribute('text'),
         icon: icon === tycho.icon('lock').outerHTML ? 'lock' : icon === tycho.icon('send').outerHTML ? 'send' : icon,
         done: $('send').style.getPropertyValue('--done'),
@@ -681,44 +683,44 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     });
 
     for (const size of SIZES)
-      it(`offers an orbit of the catalog with today and four periods in days, and starts with the launch date and the duration of the link on ${size.name}`, async () => {
+      it(`offers an orbit of the catalog with today and four periods in days, and starts with the start date and the duration of the link on ${size.name}`, async () => {
         propagator = fake();
         await open(`#${ADDRESS}`, size);
         await enabled();
         const arrived = await row();
         expect(arrived).toMatchObject({ run: 'idle', label: 'Send to ephemeris', icon: 'send', fields: false, info: TEXT.about, status: '' });
-        expect(arrived).toMatchObject({ durationLabel: 'Duration [days]', durationInfo: TEXT.duration });
-        expect([arrived.launch, arrived.duration]).toEqual([await today(), await fourPeriods()]);
+        expect(arrived).toMatchObject({ startLabel: 'Start date', durationLabel: 'Duration [days]', durationInfo: TEXT.duration });
+        expect([arrived.start, arrived.duration]).toEqual([await today(), await fourPeriods()]);
         const keyed = await open(`#${ADDRESS}&epoch=2030-01-01&duration=-10.5`, size);
         expect(keyed.identifier).toBe(ORBIT);
         await enabled();
-        expect(await row()).toMatchObject({ launch: '2030-01-01', duration: '-10.5' });
+        expect(await row()).toMatchObject({ start: '2030-01-01', duration: '-10.5' });
         expect(keyed.errors).toEqual([]);
       }, 60_000);
 
-    it('keeps the launch date and the duration inside the span of the worker, so that the epoch and its end both lie in it', async () => {
+    it('keeps the start date and the duration inside the span of the worker, so that the epoch and its end both lie in it', async () => {
       propagator = fake({ span: JSON.stringify([secondsOf('2026-01-01'), secondsOf('2027-01-01')]) });
       await open(`#${ADDRESS}&epoch=2026-06-01&duration=30`);
       await enabled();
       expect(await row()).toMatchObject({
-        launch: '2026-06-01',
+        start: '2026-06-01',
         duration: '30',
-        launchMin: '2026-01-01',
-        launchMax: '2026-12-02',
+        startMin: '2026-01-01',
+        startMax: '2026-12-02',
         durationMin: '-151',
         durationMax: '214',
       });
-      await enter('launch', '2031-01-01');
-      expect(await row()).toMatchObject({ launch: '2026-12-02', durationMax: '30' });
+      await enter('start', '2031-01-01');
+      expect(await row()).toMatchObject({ start: '2026-12-02', durationMax: '30' });
       await enter('duration', '1000');
       expect((await row()).duration).toBe('30');
-      await enter('launch', '2025-01-01');
-      expect((await row()).launch).toBe('2026-01-01');
+      await enter('start', '2025-01-01');
+      expect((await row()).start).toBe('2026-01-01');
       await open(`#${ADDRESS}&epoch=2050-01-01&duration=-9000`);
       await enabled();
       const late = await row();
-      expect(secondsOf(late.launch) + Number(late.duration) * DAY).toBeGreaterThanOrEqual(secondsOf('2026-01-01'));
-      expect(secondsOf(late.launch)).toBeLessThanOrEqual(secondsOf('2027-01-01'));
+      expect(secondsOf(late.start) + Number(late.duration) * DAY).toBeGreaterThanOrEqual(secondsOf('2026-01-01'));
+      expect(secondsOf(late.start)).toBeLessThanOrEqual(secondsOf('2027-01-01'));
     }, 60_000);
 
     for (const size of SIZES)
@@ -728,7 +730,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         await enabled();
         const empty = await places();
         const { width } = await row();
-        await enter('launch', '2031-03-04');
+        await enter('start', '2031-03-04');
         expect(await places(), 'a change of the date').toEqual(empty);
         await enter('duration', '1234.56');
         expect(await places(), 'a change of the duration').toEqual(empty);
@@ -823,7 +825,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     }, 60_000);
 
     for (const size of SIZES)
-      it(`opens the object, its launch date, and its duration on the licensed site from the public site, where it starts at once, on ${size.name}`, async () => {
+      it(`opens the object, its start date, and its duration on the licensed site from the public site, where it starts at once, on ${size.name}`, async () => {
         await open(`#${ADDRESS}&epoch=2030-01-01&duration=12`, size);
         await enabled();
         expect(await row()).toMatchObject({ icon: 'lock', info: TEXT.locked, label: 'Send to ephemeris' });
@@ -831,7 +833,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         await landed('/tycho/licensed/o/');
         await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
         expect(await chrome.evaluate<string>('location.hash')).toBe(`#${ADDRESS}&epoch=2030-01-01&duration=12`);
-        expect(await row()).toMatchObject({ icon: 'send', launch: '2030-01-01', duration: '12' });
+        expect(await row()).toMatchObject({ icon: 'send', start: '2030-01-01', duration: '12' });
       }, 60_000);
 
     it('opens only the picked object on the licensed site from the public site, when the page shows several', async () => {
@@ -857,13 +859,13 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.pair)}`);
       await go(`#${ADDRESS}&epoch=2030-01-01`);
       await enabled();
-      expect(await row()).toMatchObject({ info: TEXT.about, launch: '2030-01-01' });
+      expect(await row()).toMatchObject({ info: TEXT.about, start: '2030-01-01' });
     }, 60_000);
 
     it('disables the button in its place, and gives the reason in its info icon, for each object that is not sent and for a worker that cannot be used', async () => {
       propagator = fake();
       await open('');
-      expect(await row()).toMatchObject({ disabled: true, fields: true, info: TEXT.none, launch: '', duration: '' });
+      expect(await row()).toMatchObject({ disabled: true, fields: true, info: TEXT.none, start: '', duration: '' });
       const empty = await places();
       const refused = `await (async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`;
       const mimas = `await (async () => { const o = ${member}; return { ...o, system: { primary: 'Saturn', secondary: 'Mimas', primary_naif: 699, secondary_naif: 601 } }; })()`;

@@ -1021,17 +1021,16 @@ function currentMember() {
 
 function syncMember() {
   const u = unit();
-  const none = currentMember() === null;
-  const m = slot.branch.member(slot.member);
+  const m = currentMember() === null ? { jacobi: NaN, period: NaN, source: '' } : slot.branch.member(slot.member);
   const n = slot.members.length;
   ui.member.count = n;
   ui.member.value = slot.position;
   ui.member.disabled = n < 2;
   ui.count.textContent = `${n}/${slot.branch.count} in range`;
   if (ui.readouts.items[1]?.unit !== u.timeUnit) ui.readouts.items = readoutItems(u);
-  ui.readouts.set('jacobi', none ? NaN : m.jacobi);
-  ui.readouts.set('period', none ? NaN : m.period * u.time);
-  ui.readouts.set('source', none ? '' : m.source);
+  ui.readouts.set('jacobi', m.jacobi);
+  ui.readouts.set('period', m.period * u.time);
+  ui.readouts.set('source', m.source);
   ui.readouts.set('mu', system().mass_ratio);
   syncSend();
 }

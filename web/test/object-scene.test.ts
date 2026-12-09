@@ -76,6 +76,61 @@ describe('objectScene', () => {
     expect(() => validate(sceneOf(drawn))).not.toThrow();
   });
 
+  it('names every part with a prefix, so that the objects of two calls are placed into one scene', async () => {
+    const { object } = await lookup(ORBIT, { catalog: CATALOG });
+    const system: TychoObject = { kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 0.1 } };
+    const a = objectScene([{ object }], { frame: 'rotating', prefix: 'a-' });
+    const b = objectScene([{ object: system }], { frame: 'rotating', prefix: 'b-' });
+    for (const drawn of [a, b]) {
+      const prefix = drawn === a ? 'a-' : 'b-';
+      for (const ids of [drawn.bodies, drawn.trajectory_sets, drawn.inputs, drawn.arrays].map(Object.keys))
+        for (const id of ids) expect(id.startsWith(prefix)).toBe(true);
+      for (const entry of drawn.entries) expect(drawn.inputs[entry.id]).toBeDefined();
+      for (const set of Object.values(drawn.trajectory_sets))
+        for (const array of [set.offsets, set.positions, ...Object.values(set.channels).map((c) => ('array' in c ? c.array : ''))])
+          expect(drawn.arrays[array]).toBeDefined();
+    }
+    const merged = {
+      ...a,
+      bodies: { ...a.bodies, ...b.bodies },
+      trajectory_sets: { ...a.trajectory_sets, ...b.trajectory_sets },
+      inputs: { ...a.inputs, ...b.inputs },
+      layers: [...a.layers, ...b.layers],
+    };
+    expect(a.reference).toEqual({ sets: { set: 'a-orbit' }, member: { index: 0 } });
+    expect(() => validate(sceneOf(merged))).not.toThrow();
+  });
+
+  it('draws an orbit in a pair frame of the page, on the clock of the pair, without bodies, and labeled as a model of the CR3BP', async () => {
+    const { object } = await lookup(ORBIT, { catalog: CATALOG });
+    const drawn = objectScene([{ object }], { frame: 'pair', pair: true });
+    expect(drawn.bodies).toEqual({});
+    const orbit = drawn.layers.filter((l) => l.kind === 'trajectories');
+    expect(orbit.length).toBeGreaterThan(0);
+    for (const layer of orbit) expect(layer).toMatchObject({ read_from: 'reference', fit: false });
+    expect(orbit.filter((l) => 'head' in l).map((l) => l.clock)).toEqual([{ channel: 'time', frame: 'pair' }]);
+    expect(drawn.entries.map((e) => e.label)).toEqual(['Periodic orbit p15hh57n · CR3BP']);
+    const uniform = { t: { start: 0, step: 1 } };
+    const set = (id: string) => ({ frame: 'ecl', trajectories: 1, offsets: `${id}/offsets`, positions: `${id}/positions`, channels: uniform });
+    const scene = {
+      ...sceneOf(drawn),
+      frames: { ecl: {}, pair: { parent: 'ecl', pair: { primary: 'p', secondary: 's', mu: object.recipe.mass_ratio } } },
+      bodies: { p: { trajectory: { set: 'p', member: 0 } }, s: { trajectory: { set: 's', member: 0 } } },
+      trajectory_sets: { ...drawn.trajectory_sets, p: set('p'), s: set('s') },
+      clock: { mode: 'epoch', channels: ['t'], frame_count: 100, range: [0, 50] },
+      initial: { clock: { channel: 't' }, panels: { p1: { panel: 'rotating' } }, layout: { kind: 'panel', id: 'p1' } },
+    } as Scene;
+    scene.panels.rotating = { ...scene.panels.rotating!, frame: 'ecl', reference: { sets: { set: 's' }, member: { index: 0 } } };
+    expect(() => validate(scene)).not.toThrow();
+  });
+
+  it('draws each periodic orbit and its legend line in the color of its object', async () => {
+    const { object } = await lookup(ORBIT, { catalog: CATALOG });
+    const drawn = objectScene([{ object, color: '#ff8a3d' }], { frame: 'rotating' });
+    for (const layer of drawn.layers.filter((l) => l.kind === 'trajectories')) expect(layer).toMatchObject({ color: '#ff8a3d' });
+    expect(drawn.entries[0]).toMatchObject({ line: { color: '#ff8a3d' } });
+  });
+
   it('refuses an object of a model it does not draw, with a message that names the model', async () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const other: TychoObject = { kind: 'periodic-orbit', recipe: { ...object.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } };

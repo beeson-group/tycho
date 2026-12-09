@@ -1218,7 +1218,7 @@ function syncAbout() {
   ui.aboutSystem.items = [
     { key: 'du', label: 'DU', unit: 'km', format: ABOUT.du },
     { key: 'tu-s', label: 'TU', unit: 's', format: ABOUT.tus },
-    { key: 'tu-d', label: 'TU', unit: 'd', format: ABOUT.tud },
+    { key: 'tu-d', label: 'TU', unit: 'days', format: ABOUT.tud },
     { key: 'r1', label: `${s.primary} radius`, unit: 'km', format: ABOUT.radius },
     { key: 'r2', label: `${s.secondary} radius`, unit: 'km', format: ABOUT.radius },
     ...s.L.map((_, k) => ({ key: `L${k + 1}`, label: `L${k + 1} (x, y)`, unit: u.lengthUnit, chars: pointChars })),

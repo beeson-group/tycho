@@ -290,6 +290,31 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(Math.abs(sigma.name - sigma.rail)).toBeLessThanOrEqual(1);
       }, 60000);
 
+      it('names a docked end in aria-valuetext and in the stop of its input and change events', async () => {
+        await open(s, 'forms.html');
+        const seen = await chrome.evaluate<unknown[]>(`(() => {
+          const sigma = document.getElementById('sigma');
+          const seen = [];
+          for (const t of ['input', 'change']) sigma.addEventListener(t, (e) => seen.push([t, e.detail.stop]));
+          const text = () => ${part('sigma', '.thumb')}.getAttribute('aria-valuetext');
+          seen.push(text());
+          ${key('sigma', 'Home')}
+          seen.push(text());
+          ${key('sigma', 'End')}
+          seen.push(text());
+          return seen;
+        })()`);
+        expect(seen).toEqual([
+          '1.000 (Earth–Moon)',
+          ['input', { value: 0, label: 'S2BP', index: 0 }],
+          ['change', { value: 0, label: 'S2BP', index: 0 }],
+          '0.000 (S2BP)',
+          ['input', { value: 1, label: 'Earth–Moon', index: 1 }],
+          ['change', { value: 1, label: 'Earth–Moon', index: 1 }],
+          '1.000 (Earth–Moon)',
+        ]);
+      }, 60000);
+
       it('draws a stacked slider with its label and box above a track of the full width, and the names of its stops under it', async () => {
         await open(s, 'forms.html');
         const mu = await chrome.evaluate<{ below: boolean; full: boolean; names: number; dots: number }>(`(() => {
@@ -312,6 +337,60 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect((await chrome.evaluate<[string, string]>(look))[0]).toBe(await chrome.evaluate(`tycho.colormapCss('plasma', 1).replace(/,/g, ', ')`));
         await chrome.evaluate(`document.getElementById('member').disabled = true`);
         expect((await chrome.evaluate<[string, string]>(look))[1]).toBe('none');
+      }, 60000);
+
+      it.each(['alone', 'in a group'])(
+        'wraps a long label of a narrow slider %s onto further lines in the width the box leaves, and keeps the wrap when the value changes',
+        async (where) => {
+          await open(s, 'forms.html');
+          const drawn = await chrome.evaluate<{ narrow: boolean; lines: number[]; gap: number[]; cut: boolean }>(`(async () => {
+            const e = document.createElement('tycho-slider');
+            Object.assign(e, { label: 'Semi-major axis of the osculating orbit at epoch, a', unit: 'km', min: 0, max: 384400, decimals: 4, value: 1 });
+            const host = ${JSON.stringify(where)} === 'alone' ? e : document.createElement('tycho-slider-group');
+            if (host !== e) host.append(e);
+            host.style.width = '366px';
+            document.querySelector('main').style.width = 'auto';
+            document.querySelector('main').append(host);
+            ${frames}
+            const label = e.shadowRoot.querySelector('.label');
+            const box = e.shadowRoot.querySelector('.box');
+            const look = () => [label.getBoundingClientRect(), box.getBoundingClientRect()];
+            const [l0, b0] = look();
+            e.value = 384400;
+            ${frames}
+            const [l1, b1] = look();
+            const result = { narrow: e.hasAttribute('narrow'), lines: [l0.height, l1.height], gap: [b0.left - l0.right, b1.left - l1.right], cut: label.scrollWidth > label.clientWidth };
+            host.remove();
+            return result;
+          })()`);
+          expect(drawn.narrow).toBe(true);
+          expect(drawn.lines[0]).toBeGreaterThan(20);
+          expect(drawn.lines[1]).toBe(drawn.lines[0]);
+          for (const g of drawn.gap) expect(g).toBeGreaterThanOrEqual(0);
+          expect(drawn.cut).toBe(false);
+        },
+        60000,
+      );
+
+      it('draws a colormap given as a long list of colors with a color every 2 px of the track, so that no band of the list is skipped', async () => {
+        await open(s, 'forms.html');
+        const drawn = await chrome.evaluate<{ track: number; stops: number; bands: number; seen: number }>(`(async () => {
+          const colors = Array.from({ length: 1000 }, (_, i) => (Math.floor(i / 25) % 2 ? '#0000ff' : '#ff0000'));
+          const e = document.createElement('tycho-slider');
+          Object.assign(e, { label: 'Member', min: 0, max: 999, step: 1, value: 958 });
+          document.querySelector('main').append(e);
+          e.colormap = { name: colors };
+          ${frames}
+          const ramp = e.shadowRoot.querySelector('.rail').style.getPropertyValue('--ramp');
+          const stops = ramp.match(/rgb\\([^)]*\\)/g);
+          const track = e.shadowRoot.querySelector('.track').clientWidth;
+          const t = (k) => k / (stops.length - 1);
+          const bands = new Set(stops.map((_, k) => Math.floor((t(k) * 999) / 25)));
+          e.remove();
+          return { track, stops: stops.length, bands: 40, seen: bands.size };
+        })()`);
+        expect(drawn.stops - 1).toBe(Math.min(999, Math.ceil(drawn.track / 2)));
+        expect(drawn.seen).toBe(drawn.bands);
       }, 60000);
 
       it('gives the thumb, the track, and the typed value a touch target of at least 24 px, with the role slider', async () => {

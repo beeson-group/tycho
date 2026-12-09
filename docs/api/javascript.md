@@ -188,8 +188,9 @@ The name of such an end may be a word, e.g. the model that the slider reaches th
 A stop without a `label` is named by its value.
 
 The box is as wide as the widest value that the slider can show, hence no part moves while the thumb runs.
-The label is never cut and never wrapped.
-When the label, a track of 96 px, and the box do not fit in the width of the slider, the label and the box are drawn above the track, and the slider gets the attribute `narrow`.
+The label is never cut or covered.
+When the label on one line, a track of 96 px, and the box do not fit in the width of the slider, the label and the box are drawn above the track, and the slider gets the attribute `narrow`.
+The label then takes the width that the box leaves, and a long label wraps onto further lines.
 The attribute `stacked` asks for this form at any width, e.g. for a slider with many stops whose names need the full width under the track.
 An element with the attribute `slot="info"`, e.g. a `<tycho-info>`, is drawn after the label.
 
@@ -198,6 +199,7 @@ The group decides the form of all its sliders together, from its width only.
 
 A slider with a `colormap` draws the filled part of its track in that colormap along its range, and its thumb in the color of its value.
 The colormap is a name of a colormap of the runtime, e.g. `plasma`, or a list of at least two `#rrggbb` colors at equal steps, with a `range` of the colormap that is `[0, 1]` by default.
+The track of a list takes a color of the list every 2 px, and every color when the list is shorter.
 A slider without a colormap draws its track in `--tone`, or else in the accent of the page.
 
 ```html

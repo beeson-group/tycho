@@ -729,7 +729,7 @@ def legend(scene: ty.Scene, bodies: Sequence[tuple[str, str, Any]]) -> None:
     scene.legend(entries, LEGEND_AT, columns=1, align="end", baseline="bottom")
 
 
-def pair(primary: str, secondary: str, gm: tuple[float, float], period: float, parent: str, views: list[str]) -> dict[str, Any]:
+def pair(primary: str, secondary: str, gm: tuple[float, float], period: float, parent: str, distance: dict[str, float]) -> dict[str, Any]:
     return {
         "primary": primary,
         "secondary": secondary,
@@ -737,7 +737,8 @@ def pair(primary: str, secondary: str, gm: tuple[float, float], period: float, p
         "mu": gm[1] / (gm[0] + gm[1]),
         "period": period,
         "parent": parent,
-        "views": views,
+        "views": list(distance),
+        "distance": distance,
     }
 
 
@@ -746,11 +747,14 @@ def pairs(source: ty.Container) -> list[dict[str, Any]]:
     found = []
     for planet in PLANETS:
         position, velocity = (x / AU_KM for x in state_at_j2000(source, planet.name))
-        found.append(pair("sun", planet.name, (gm_sun, planet.gm), period_days(position, velocity), "ecliptic", ["full", planet.name]))
+        period = period_days(position, velocity)
+        au = float(np.cbrt(GM_SUN_AU3_PER_DAY2 * (period / (2 * np.pi)) ** 2))
+        found.append(pair("sun", planet.name, (gm_sun, planet.gm), period, "ecliptic", {"full": au, planet.name: au * AU_KM}))
     for moon in MOONS:
         planet = next(p for p in PLANETS if p.name == moon.planet)
         period = sidereal_period(source.meta["bodies"][moon.name]["frame"])
-        found.append(pair(planet.name, moon.name, (planet.gm, moon.gm), period, planet.name, [planet.name]))
+        km = float(np.median(np.linalg.norm(source.array(f"{moon.name}/positions"), axis=1)))
+        found.append(pair(planet.name, moon.name, (planet.gm, moon.gm), period, planet.name, {planet.name: km}))
     return found
 
 

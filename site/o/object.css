@@ -181,7 +181,8 @@
 }
 
 .status {
-  min-height: 4.5em;
+  height: 6em;
+  overflow-y: auto;
   overflow-wrap: anywhere;
   margin: 12px 0 0;
   font-size: 0.9375rem;

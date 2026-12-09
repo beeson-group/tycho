@@ -21,7 +21,10 @@ export interface SliderColormap {
 /** The scale of a `<tycho-slider>` between two neighboring docking dots, even in the value or even in its logarithm. */
 export type SliderScale = 'linear' | 'log';
 
-/** The detail of the `input` and `change` events of a `<tycho-slider>`, with the stop on which the thumb is docked, or `null`. */
+/**
+ * The detail of the `input` and `change` events of a `<tycho-slider>`, with the named stop on which the thumb is docked, or `null`. A stop at
+ * an end counts when it was given. Its `index` counts the named stops from the left, the ends included.
+ */
 export interface SliderDetail {
   value: number;
   stop: { value: number; label: string; index: number } | null;
@@ -51,6 +54,7 @@ const SUPERSCRIPT: Record<string, string> = {
 const TRACK_MIN_PX = 96;
 const GAP_PX = 8;
 const GRADIENT_STOPS = 16;
+const PX_PER_LISTED_COLOR = 2;
 
 const SLIDER_CSS = `
 :host { display: grid; grid-template-columns: max-content minmax(${TRACK_MIN_PX}px, 1fr) auto; column-gap: ${GAP_PX}px; align-items: center; min-width: 0;
@@ -61,6 +65,7 @@ const SLIDER_CSS = `
 * { box-sizing: border-box; }
 .name { grid-column: 1; grid-row: 1; justify-self: start; display: inline-flex; align-items: center; gap: 2px; min-height: var(--box); white-space: nowrap; }
 .label { color: var(--dim); white-space: nowrap; }
+.ruler { position: absolute; width: 0; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; }
 .box { grid-column: -2 / -1; grid-row: 1; justify-self: end; height: var(--box); padding: 0 6px; font: inherit;
   font-variant-numeric: lining-nums tabular-nums; color: var(--fg); text-align: right; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
 .box:hover:enabled { border-color: var(--dim); }
@@ -80,13 +85,13 @@ const SLIDER_CSS = `
 .dk { width: 0; height: 0; z-index: 4; }
 .dk b { position: absolute; left: 0; top: 0; width: var(--dot); height: var(--dot); border-radius: 50%; border: 1.5px solid var(--dim); background: var(--bg);
   transform: translate(-50%, -50%) scale(calc(1 + 0.2 * var(--s, 0))); }
-.dk.in b { border-color: var(--c); }
 .dk b::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%; background: var(--c); opacity: var(--s, 0); }
 .below { grid-column: 2; grid-row: 2; position: relative; min-height: ${ROW_PX + 2}px; font-size: 11px; line-height: ${ROW_PX}px; }
 .below:empty { display: none; }
 .below > span { position: absolute; top: 0; white-space: nowrap; color: var(--dim); font-variant-numeric: lining-nums tabular-nums; }
 .below > .on { color: var(--fg); }
-:host([stacked]) .name, :host([narrow]) .name { grid-column: 1 / -2; }
+:host([stacked]) .name, :host([narrow]) .name { grid-column: 1 / -2; min-width: 0; white-space: normal; }
+:host([stacked]) .label, :host([narrow]) .label { white-space: normal; }
 :host([stacked]) .rail, :host([narrow]) .rail { grid-column: 1 / -1; grid-row: 2; }
 :host([stacked]) .below, :host([narrow]) .below { grid-column: 1 / -1; grid-row: 3; }
 :host([compact]) { display: block; }
@@ -151,7 +156,6 @@ interface Dock {
   from: number;
   t0: number;
   key: string;
-  inside: boolean | null;
 }
 
 function decimalsOf(step: number): number {
@@ -162,10 +166,10 @@ function decimalsOf(step: number): number {
 /**
  * The class of the `<tycho-slider>` element, the one slider of the viewer, of the site, and of the tools built on the runtime.
  *
- * The label, the track, and the box with the typed value are drawn in one row. The label is never cut and never wrapped. When the label, a
- * track of 96 px, and the box do not fit in the width of the slider, the label and the box are drawn above the track, and the attribute
- * `narrow` is set. The attribute `stacked` asks for this form at any width, e.g. for a slider with many stops whose names need the full
- * width. The sliders of a `<tycho-slider-group>` share the column of their labels, so that their tracks start at one place, and the group
+ * The label, the track, and the box with the typed value are drawn in one row. The label is never cut or covered. When the label on one
+ * line, a track of 96 px, and the box do not fit in the width of the slider, the label and the box are drawn above the track, and the
+ * attribute `narrow` is set. The label then takes the width that the box leaves and wraps onto further lines. The attribute `stacked` asks
+ * for this form at any width, e.g. for a slider with many stops whose names need the full width. The sliders of a `<tycho-slider-group>` share the column of their labels, so that their tracks start at one place, and the group
  * decides the form of all of them together. An element with the attribute `slot="info"`, e.g. a `<tycho-info>`, is drawn after the label.
  *
  * The thumb snaps onto the stops, whose docking dots are placed at even distances along the track, and whose names are printed in a second
@@ -176,7 +180,7 @@ function decimalsOf(step: number): number {
  *
  * The filled part of the track and the thumb are drawn in `--tone`, a color that a page may set, or else in the accent of the page. A slider
  * given a {@link TychoSliderElement.colormap} draws the filled part of its track in that colormap along the range, and its thumb in the color of
- * its value.
+ * its value. Only the thumb takes the color of the value. A docking dot looks the same on the filled and on the empty part of the track.
  *
  * Events `input` are fired while the value changes, and an event `change` when a value is committed by a drag, a key, or the typed value.
  * Each event is a `CustomEvent` with a {@link SliderDetail}. A value set through the property `value` does not fire an event.
@@ -200,7 +204,21 @@ function decimalsOf(step: number): number {
  * ```
  */
 export class TychoSliderElement extends Base {
-  static readonly observedAttributes = ['min', 'max', 'value', 'step', 'scale', 'label', 'unit', 'decimals', 'snap', 'disabled', 'colormap', 'stacked'];
+  static readonly observedAttributes = [
+    'min',
+    'max',
+    'value',
+    'step',
+    'scale',
+    'label',
+    'unit',
+    'decimals',
+    'snap',
+    'disabled',
+    'colormap',
+    'stacked',
+    'narrow',
+  ];
 
   private _min = 0;
   private _max = 1;
@@ -219,6 +237,7 @@ export class TychoSliderElement extends Base {
   private kept: { value: number; label: string }[] = [];
   private ends: [string | null, string | null] = [null, null];
   private tint = '';
+  private ramp = 0;
   private tr: Track = track([0, 1], false);
   private q = 0;
   private dirty = true;
@@ -228,11 +247,13 @@ export class TychoSliderElement extends Base {
   private names: (HTMLSpanElement | null)[] = [];
   private docked = -1;
   private raf = 0;
+  private held = 0;
   private w = 0;
   private r = 9;
   private readonly root: ShadowRoot;
   private readonly nameEl: HTMLSpanElement;
   private readonly labelEl: HTMLSpanElement;
+  private readonly ruler: HTMLSpanElement;
   private readonly box: HTMLInputElement;
   private readonly rail: HTMLDivElement;
   private readonly fill: HTMLSpanElement;
@@ -253,7 +274,8 @@ export class TychoSliderElement extends Base {
     this.labelEl = make('span', 'label');
     const info = document.createElement('slot');
     info.name = 'info';
-    this.nameEl.append(this.labelEl, info);
+    this.ruler = make('span', 'ruler');
+    this.nameEl.append(this.labelEl, info, this.ruler);
     this.box = make('input', 'box');
     this.box.inputMode = 'decimal';
     this.box.autocomplete = 'off';
@@ -268,7 +290,7 @@ export class TychoSliderElement extends Base {
     this.below = make('div', 'below');
     this.root.append(partStyle(SLIDER_CSS), this.nameEl, this.rail, this.box, this.below);
     this.reduced = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
-    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => requestAnimationFrame(() => this.layout(true)));
+    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.layout(true));
     this.listen();
   }
 
@@ -276,13 +298,14 @@ export class TychoSliderElement extends Base {
     this.ensure();
     this.sync();
     this.resize?.observe(this.rail);
-    this.resize?.observe(this);
   }
 
   disconnectedCallback(): void {
     this.resize?.disconnect();
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
+    if (this.held) cancelAnimationFrame(this.held);
+    this.held = 0;
   }
 
   attributeChangedCallback(name: string, _old: string | null, text: string | null): void {
@@ -299,6 +322,19 @@ export class TychoSliderElement extends Base {
     else if (name === 'disabled') this.sync();
     else if (name === 'colormap') this.colormap = text ? { name: text as ColormapId } : null;
     else if (name === 'stacked') this.fitRow();
+    else if (name === 'narrow') this.reflow();
+  }
+
+  private reflow(): void {
+    const resize = this.resize;
+    if (resize === null || !this.isConnected) return;
+    resize.unobserve(this.rail);
+    if (this.held) cancelAnimationFrame(this.held);
+    this.held = requestAnimationFrame(() => {
+      this.held = 0;
+      if (this.isConnected) resize.observe(this.rail);
+    });
+    this.layout();
   }
 
   /** The lower bound. */
@@ -436,7 +472,8 @@ export class TychoSliderElement extends Base {
   /**
    * The colormap in which the filled part of the track is drawn along the range, with the thumb in the color of its value, or `null` for
    * one color. The name is one of the colormaps of the runtime, e.g. `plasma`, or a list of at least two `#rrggbb` colors at equal steps. The
-   * attribute `colormap` takes the name of a colormap of the runtime. A name or a list that is not a colormap gives one color.
+   * attribute `colormap` takes the name of a colormap of the runtime. A name or a list that is not a colormap gives one color. The track of a
+   * list takes a color of the list every 2 px, and every color when the list is shorter. It is drawn again only when its width changes.
    */
   get colormap(): SliderColormap | null {
     return this._colormap;
@@ -493,6 +530,7 @@ export class TychoSliderElement extends Base {
     this.q = this.tr.pos(this._value);
     const name = this._unit ? `${this._label} [${this._unit}]` : this._label;
     this.labelEl.textContent = name;
+    this.ruler.textContent = name;
     this.box.setAttribute('aria-label', name);
     this.thumb.setAttribute('aria-label', name);
     this.thumb.setAttribute('aria-valuemin', String(lo));
@@ -509,7 +547,7 @@ export class TychoSliderElement extends Base {
       e.style.setProperty('--x', String(j / this.tr.end));
       e.append(document.createElement('b'));
       this.rail.insertBefore(e, this.thumb);
-      return [{ j, el: e, d: NaN, to: NaN, from: 0, t0: 0, key: '', inside: null }];
+      return [{ j, el: e, d: NaN, to: NaN, from: 0, t0: 0, key: '' }];
     });
     this.names = this.tr.values.map((_, j) => {
       const name = this.nameAt(j);
@@ -532,26 +570,32 @@ export class TychoSliderElement extends Base {
 
   /** The widths in px of the label with its info icon and of the box, which decide whether a row fits. Read by `<tycho-slider-group>`. */
   measure(): [number, number] {
-    return [this.nameEl.offsetWidth, this.box.offsetWidth];
+    return [this.nameEl.offsetWidth - this.labelEl.offsetWidth + this.ruler.scrollWidth, this.box.offsetWidth];
   }
 
   private fitRow(): void {
     const group = this.parentElement;
     if (group !== null && group.localName === GROUP_TAG) return (group as TychoSliderGroupElement).fit();
+    if (this.clientWidth === 0) return;
     const [name, box] = this.measure();
     this.toggleAttribute('narrow', !this.compact && (this.stacked || name + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth));
   }
 
-  private paintMap(): void {
+  private paintMap(changed = true): void {
     const map = this._colormap;
     if (map === null) {
       this.rail.style.removeProperty('--ramp');
       this.rail.style.removeProperty('--tint');
       this.tint = '';
+      this.ramp = 0;
       return;
     }
+    const listed = typeof map.name === 'string' ? 0 : map.name.length - 1;
+    const steps = Math.max(GRADIENT_STOPS, Math.min(listed, Math.ceil((this.w - 2 * this.r) / PX_PER_LISTED_COLOR)));
+    if (!changed && steps === this.ramp) return;
+    this.ramp = steps;
     const [from, to] = map.range ?? [0, 1];
-    const colors = Array.from({ length: GRADIENT_STOPS + 1 }, (_, k) => colormapCss(map.name, from + ((to - from) * k) / GRADIENT_STOPS));
+    const colors = Array.from({ length: steps + 1 }, (_, k) => colormapCss(map.name, from + ((to - from) * k) / steps));
     this.rail.style.setProperty('--ramp', `linear-gradient(to right, ${colors.join(', ')})`);
     this.tint = '';
   }
@@ -561,6 +605,7 @@ export class TychoSliderElement extends Base {
     if (resized) this.fitRow();
     this.w = this.rail.clientWidth;
     this.r = this.thumb.offsetWidth / 2 || this.r;
+    this.paintMap(false);
     const rows: [number, number][][] = [];
     let used = 1;
     const order = [0, this.tr.end, ...this.names.map((_, j) => j).slice(1, -1)];
@@ -591,8 +636,12 @@ export class TychoSliderElement extends Base {
   }
 
   private stopAt(q: number): SliderDetail['stop'] {
-    if (!Number.isInteger(q) || q <= 0 || q >= this.tr.end) return null;
-    return { ...this.kept[q - 1]!, index: q - 1 };
+    const label = Number.isInteger(q) ? this.nameAt(q) : null;
+    if (label === null) return null;
+    const first = this.ends[0] === null ? 0 : 1;
+    if (q === 0) return { value: this._min, label, index: 0 };
+    if (q === this.tr.end) return { value: this._max, label, index: first + this.kept.length };
+    return { ...this.kept[q - 1]!, index: first + q - 1 };
   }
 
   private render(animate: boolean): void {
@@ -616,13 +665,6 @@ export class TychoSliderElement extends Base {
       if (this.docked >= 0) this.names[this.docked]?.classList.remove('on');
       if (at >= 0) this.names[at]?.classList.add('on');
       this.docked = at;
-    }
-    for (const o of this.docks) {
-      const inside = o.j < q;
-      if (inside !== o.inside) {
-        o.inside = inside;
-        o.el.classList.toggle('in', inside);
-      }
     }
     if (this.w > 0) this.aim(animate);
   }
@@ -826,12 +868,13 @@ export class TychoSliderGroupElement extends Base {
   static readonly observedAttributes = ['stacked'];
 
   private readonly resize: ResizeObserver | null;
+  private held = 0;
 
   constructor() {
     super();
     const root = this.attachShadow({ mode: 'open' });
     root.append(partStyle(GROUP_CSS), document.createElement('slot'));
-    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => requestAnimationFrame(() => this.fit()));
+    this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.fit());
   }
 
   connectedCallback(): void {
@@ -840,6 +883,8 @@ export class TychoSliderGroupElement extends Base {
 
   disconnectedCallback(): void {
     this.resize?.disconnect();
+    if (this.held) cancelAnimationFrame(this.held);
+    this.held = 0;
   }
 
   attributeChangedCallback(): void {
@@ -848,6 +893,7 @@ export class TychoSliderGroupElement extends Base {
 
   /** Decides again whether the sliders of the group fit in one row each, e.g. after a label was changed. */
   fit(): void {
+    if (this.clientWidth === 0) return;
     const sliders = [...this.children].filter((c): c is TychoSliderElement => c instanceof TychoSliderElement && !c.compact);
     let name = 0;
     let box = 0;
@@ -857,8 +903,20 @@ export class TychoSliderGroupElement extends Base {
       box = Math.max(box, b);
     }
     const narrow = this.hasAttribute('stacked') || name + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth;
+    if (narrow !== this.hasAttribute('narrow')) this.reflow();
     this.toggleAttribute('narrow', narrow);
     for (const s of sliders) s.toggleAttribute('narrow', narrow);
+  }
+
+  private reflow(): void {
+    const resize = this.resize;
+    if (resize === null || !this.isConnected) return;
+    resize.unobserve(this);
+    if (this.held) cancelAnimationFrame(this.held);
+    this.held = requestAnimationFrame(() => {
+      this.held = 0;
+      if (this.isConnected) resize.observe(this);
+    });
   }
 }
 

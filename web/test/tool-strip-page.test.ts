@@ -368,6 +368,18 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     ).toEqual(['(hover: hover)']);
   }, 30000);
 
+  it('shows a tapped tool by its color alone, with no background left by the hover of the tap', async () => {
+    await open('few', SIZES[1]);
+    const at = await call<{ x: number; y: number }>(`const b = tool('zoom').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 };`);
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await call(`for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));`);
+    expect(await call(`return [tool('zoom').getAttribute('aria-pressed'), getComputedStyle(tool('zoom')).backgroundColor];`)).toEqual([
+      'true',
+      'rgba(0, 0, 0, 0)',
+    ]);
+  }, 30000);
+
   it('adds a tool of the page, sends tycho-tool for each use, and switches a toggle back when the event is cancelled', async () => {
     await open('plain');
     await call(`v.toolStrip.addTool({ id: 'grid', icon: 'table', label: 'Grid', kind: 'toggle' });

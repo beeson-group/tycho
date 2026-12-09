@@ -29,7 +29,7 @@ export type { Contribution, ShowOptions } from './links.js';
 export { CATALOG, get, lookup, manifest, members, query } from './catalog.js';
 export type { CatalogBranch, CatalogEnd, CatalogOptions, CatalogSystem, Found, Manifest, Members, Query } from './catalog.js';
 export type * from './evaluate/types.js';
-export { TychoViewerElement, define } from './runtime/element.js';
+export { PHONE_SIDEWAYS, TychoViewerElement, define } from './runtime/element.js';
 export { TychoObjectMenuElement } from './runtime/object-menu.js';
 export type { ObjectLoadDetail, ObjectMenuEntry, ObjectMenuTarget } from './runtime/object-menu.js';
 export { TychoLegendElement } from './runtime/legend.js';

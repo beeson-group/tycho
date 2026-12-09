@@ -325,7 +325,7 @@ function sceneOf(arrays) {
     inputs: {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
-      ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] }])),
+      ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] && (part === 'points' || currentMember() !== null) }])),
     },
     overlays: tiled
       ? []
@@ -901,6 +901,10 @@ function filtered(ranges) {
 
 function pickedOnBar(event) {
   const part = event.detail.id.startsWith('show-') ? event.detail.id.slice(5) : null;
+  if (part !== null && part !== 'points' && currentMember() === null) {
+    if (event.detail.value === true) viewer.setInput(event.detail.id, false);
+    return;
+  }
   if (part !== null && part in view.shown) view.shown[part] = event.detail.value === true;
   if (event.detail.id !== 'member') return;
   const { value } = coloring();
@@ -975,8 +979,13 @@ function syncFilters() {
   }
 }
 
+function currentMember() {
+  return slot.members.length > 0 ? slot.member : null;
+}
+
 function syncMember() {
   const u = unit();
+  const none = currentMember() === null;
   const m = slot.branch.member(slot.member);
   const n = slot.members.length;
   ui.member.count = n;
@@ -984,9 +993,9 @@ function syncMember() {
   ui.member.disabled = n < 2;
   ui.count.textContent = `${n}/${slot.branch.count} in range`;
   if (ui.readouts.items[1]?.unit !== u.timeUnit) ui.readouts.items = readoutItems(u);
-  ui.readouts.set('jacobi', m.jacobi);
-  ui.readouts.set('period', m.period * u.time);
-  ui.readouts.set('source', m.source);
+  ui.readouts.set('jacobi', none ? NaN : m.jacobi);
+  ui.readouts.set('period', none ? NaN : m.period * u.time);
+  ui.readouts.set('source', none ? '' : m.source);
   ui.readouts.set('mu', system().mass_ratio);
   syncSend();
 }
@@ -1026,7 +1035,7 @@ function drawChart() {
     ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),
     color: { parameter: view.colorBy, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
-    current: slot.member,
+    current: currentMember() ?? -1,
   });
 }
 
@@ -1085,7 +1094,7 @@ function syncTable(rebuild) {
       };
     });
   }
-  ui.table.selected = String(slot.member);
+  ui.table.selected = currentMember() === null ? null : String(slot.member);
 }
 
 function buildAbout() {
@@ -1239,7 +1248,7 @@ function makeViewer() {
     if (event.detail.shown)
       requestAnimationFrame(() => {
         ui.table.selected = null;
-        ui.table.selected = String(slot.member);
+        ui.table.selected = currentMember() === null ? null : String(slot.member);
       });
   });
   const seek = made.seek.bind(made);

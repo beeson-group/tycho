@@ -51,7 +51,7 @@ import {
   type SizePreset,
 } from './export.js';
 import { GeometryCache } from './geometry.js';
-import { TychoLegendElement, type LegendEntry } from './legend.js';
+import { TychoLegendElement, type LegendEntry, type LegendRemoveDetail, type LegendToggleDetail } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
 import { addBuiltInTool, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
@@ -931,6 +931,7 @@ export class TychoViewerElement extends Base {
   private legends = new Map<string, { entries: LegendEntry[]; collapsed: boolean }>();
   private readonly panelLegends = new WeakMap<HTMLElement, TychoLegendElement>();
   private sceneLegends: { legend: TychoLegendElement; overlay: Extract<NonNullable<Scene['overlays']>[number], { kind: 'legend' }> }[] = [];
+  private readonly legendGroups = new Map<string, LegendEntry[]>();
   private toldViews = new Map<string, string>();
 
   private get heldProgress(): number | null {
@@ -1887,6 +1888,35 @@ export class TychoViewerElement extends Base {
     if (entries === null || entries.length === 0) this.legends.delete(panel);
     else this.legends.set(panel, { entries: entries.map((e) => ({ ...e })), collapsed: this.legends.get(panel)?.collapsed ?? false });
     this.placeLegend(panel);
+  }
+
+  /**
+   * Shows the entries of the page under the heading `group`, e.g. "Objects", below the entries of the first legend of the scene, or removes them for null or
+   * an empty list. Each entry is a hide/show button, and a `removable` entry also has a remove button. When an entry is pressed, its `hidden` is flipped and
+   * the event `tycho-legend-toggle` is sent from the viewer with the detail `{ panel: '', id, hidden }`, and the page shows or hides what the entry stands
+   * for. When its remove button is pressed, the event `tycho-legend-remove` is sent from the viewer with the detail `{ panel: '', id }`, and the page
+   * calls this method again without the entry. The groups are kept when `loadArrays` shows another scene.
+   *
+   * @throws A RangeError for entries that are not a list of objects with a string `id` and `label`.
+   */
+  setLegendGroup(group: string, entries: readonly LegendEntry[] | null): void {
+    if (entries !== null && (!Array.isArray(entries) || !entries.every((e) => typeof e?.id === 'string' && typeof e.label === 'string')))
+      throw new RangeError('the entries of a legend are a list of objects with a string id and label');
+    if (entries === null || entries.length === 0) this.legendGroups.delete(group);
+    else
+      this.legendGroups.set(
+        group,
+        entries.map((e) => ({ ...e, group })),
+      );
+    if (this.scene !== null) this.fillSceneLegends((overlay) => overlay === this.sceneLegends[0]?.overlay);
+  }
+
+  private groupEntry(id: string): { group: string; entry: LegendEntry } | null {
+    const cut = id.indexOf('\n');
+    if (cut < 0) return null;
+    const group = id.slice(0, cut);
+    const entry = this.legendGroups.get(group)?.find((e) => e.id === id.slice(cut + 1));
+    return entry === undefined ? null : { group, entry };
   }
 
   /**
@@ -4023,8 +4053,24 @@ export class TychoViewerElement extends Base {
       if (align === 'center' || base === 'middle') st.transform = `translate(${align === 'center' ? -50 : 0}%, ${base === 'middle' ? -50 : 0}%)`;
       if (overlay.size !== undefined) st.fontSize = `${overlay.size}px`;
       legend.addEventListener('pointerdown', stop);
+      legend.addEventListener('tycho-legend-remove', (ev) => {
+        const found = this.groupEntry((ev as CustomEvent<LegendRemoveDetail>).detail.id);
+        if (found === null) return;
+        ev.stopPropagation();
+        const detail: LegendRemoveDetail = { panel: '', id: found.entry.id };
+        this.dispatchEvent(new CustomEvent('tycho-legend-remove', { detail, bubbles: true, composed: true }));
+      });
       legend.addEventListener('tycho-legend-toggle', (ev) => {
         const { id, hidden } = (ev as CustomEvent<{ id: string; hidden: boolean }>).detail;
+        const found = this.groupEntry(id);
+        if (found !== null) {
+          ev.stopPropagation();
+          const detail: LegendToggleDetail = { panel: '', id: found.entry.id, hidden };
+          if (this.dispatchEvent(new CustomEvent('tycho-legend-toggle', { detail, bubbles: true, composed: true, cancelable: true })))
+            found.entry.hidden = hidden;
+          else ev.preventDefault();
+          return;
+        }
         const toggle = overlay.entries[Number(id)]?.toggle;
         queueMicrotask(() => {
           if (toggle !== undefined && !ev.defaultPrevented) this.byControl(() => this.store!.update((s) => withInput(scene, s, toggle, !hidden)));
@@ -4080,6 +4126,8 @@ export class TychoViewerElement extends Base {
         else out.hidden = inputValue(scope, e.toggle) === false;
         return out;
       });
+      if (overlay === this.sceneLegends[0]!.overlay)
+        for (const [group, entries] of this.legendGroups) legend.entries = [...legend.entries, ...entries.map((e) => ({ ...e, id: `${group}\n${e.id}` }))];
     }
   }
 

@@ -57,7 +57,7 @@ const scene = {
 };
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 window.events = [];
-for (const type of ['tycho-legend-toggle', 'tycho-legend-collapse']) document.addEventListener(type, (e) => events.push({ type, detail: e.detail }));
+for (const type of ['tycho-legend-toggle', 'tycho-legend-collapse', 'tycho-legend-remove']) document.addEventListener(type, (e) => events.push({ type, detail: e.detail }));
 const ready = (async () => {
   await viewer.loadArrays(scene, { offsets: Uint32Array.of(0, SAMPLES), 'near/positions': orbit(1), 'far/positions': orbit(3), time });
   viewer.pause();
@@ -386,6 +386,72 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
       await press(SIZES[0]!, `entry(sceneLegend(), 'Far orbit')`);
       expect({ shown, pose: await chrome.evaluate<string>(pose) }).toEqual({ shown, pose: moved });
     }
+  });
+
+  it.each(SIZES)(
+    'shows the entries of a group of the page under its heading below those of the scene, each a hide/show button with a remove button, and moves no other part, on $name',
+    async (size) => {
+      await open(size);
+      const before = await parts();
+      const rowsBefore = await chrome.evaluate<number[][]>(
+        `[...sceneLegend().shadowRoot.querySelectorAll('.row')].map((r) => { const b = r.getBoundingClientRect(); return [b.left, b.top, b.width]; })`,
+      );
+      await chrome.evaluate(`viewer.setLegendGroup('Objects', [
+        { id: 'o1', label: 'Periodic orbit 9n3c1h8a · CR3BP', line: { color: '#ff8a3d', dash: [5, 4] }, removable: true },
+      ])`);
+      await frames();
+      const drawn = await chrome.evaluate<{ texts: string[]; remove: { label: string | null; w: number; h: number }; rows: number[][] }>(`(() => {
+        const root = sceneLegend().shadowRoot;
+        const texts = [...root.querySelectorAll('.rows > *, .groups > *')].map((e) => e.textContent);
+        const x = root.querySelector('.rm'), b = x.getBoundingClientRect();
+        const rows = [...root.querySelectorAll('.row')].slice(0, 3).map((r) => { const q = r.getBoundingClientRect(); return [q.left, q.top, q.width]; });
+        return { texts, remove: { label: x.getAttribute('aria-label'), w: b.width, h: b.height }, rows };
+      })()`);
+      expect(drawn.texts).toEqual(['Near orbit', 'Far orbit', 'Reference', 'Objects', 'Periodic orbit 9n3c1h8a · CR3BP']);
+      expect(drawn.remove.label).toBe('Remove Periodic orbit 9n3c1h8a · CR3BP');
+      expect(Math.min(drawn.remove.w, drawn.remove.h)).toBeGreaterThanOrEqual(24);
+      expect(drawn.rows.map((r) => [r[0], r[1]])).toEqual(rowsBefore.map((r) => [r[0], r[1]]));
+      expect(await parts()).toEqual(before);
+      const object = `entry(sceneLegend(), 'Periodic orbit 9n3c1h8a · CR3BP')`;
+      const legendBox = `(() => { const r = sceneLegend().getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`;
+      const shown = await chrome.evaluate<number[]>(legendBox);
+      for (const on of [false, true]) {
+        const sent = await chrome.evaluate<number>('events.length');
+        await press(size, object);
+        expect(await chrome.evaluate(`events.slice(${sent}).map((e) => [e.type, e.detail])`)).toEqual([
+          ['tycho-legend-toggle', { panel: '', id: 'o1', hidden: !on }],
+        ]);
+        expect(await chrome.evaluate(`[viewer.state.inputs?.show_far ?? true, !!${object}.querySelector('svg.i-eyeOff')]`)).toEqual([true, !on]);
+        expect(await chrome.evaluate<number[]>(legendBox)).toEqual(shown);
+        expect(await parts()).toEqual(before);
+      }
+      const count = await chrome.evaluate<number>('events.length');
+      await press(size, `sceneLegend().shadowRoot.querySelector('.rm')`);
+      expect(await chrome.evaluate(`events.slice(${count}).map((e) => [e.type, e.detail])`)).toEqual([['tycho-legend-remove', { panel: '', id: 'o1' }]]);
+      expect(await chrome.evaluate(`!!${object}`)).toBe(true);
+      await chrome.evaluate(`viewer.setLegendGroup('Objects', null)`);
+      await frames();
+      expect(await chrome.evaluate(`[...sceneLegend().shadowRoot.querySelectorAll('.rows > *, .groups > *')].map((e) => e.textContent)`)).toEqual([
+        'Near orbit',
+        'Far orbit',
+        'Reference',
+      ]);
+      expect(await parts()).toEqual(before);
+    },
+  );
+
+  it('keeps the heading of a group and leaves the remove buttons out of the legend of an exported picture', async () => {
+    await open(SIZES[0]!);
+    const rows = await chrome.evaluate<{ texts: string[]; remove: number }>(`(() => {
+      const l = document.createElement('tycho-legend');
+      l.picture = true;
+      l.entries = [{ id: 'a', label: 'Sun' }, { id: 'b', label: 'Orbit', group: 'Objects', removable: true }];
+      document.body.append(l);
+      const out = { texts: [...l.shadowRoot.querySelectorAll('.rows > *, .groups > *')].map((r) => r.textContent), remove: l.shadowRoot.querySelectorAll('.rm').length };
+      l.remove();
+      return out;
+    })()`);
+    expect(rows).toEqual({ texts: ['Sun', 'Objects', 'Orbit'], remove: 0 });
   });
 
   it('leaves the hidden entries out of the legend of an exported picture', async () => {

@@ -87,7 +87,11 @@ describe('objectScene', () => {
         for (const id of ids) expect(id.startsWith(prefix)).toBe(true);
       for (const entry of drawn.entries) expect(drawn.inputs[entry.id]).toBeDefined();
       for (const set of Object.values(drawn.trajectory_sets))
-        for (const array of [set.offsets, set.positions, ...Object.values(set.channels).map((c) => ('array' in c ? c.array : ''))])
+        for (const array of [
+          set.offsets,
+          set.positions,
+          ...Object.values(set.channels ?? {}).flatMap((c) => (c !== undefined && 'array' in c ? [c.array] : [])),
+        ])
           expect(drawn.arrays[array]).toBeDefined();
     }
     const merged = {

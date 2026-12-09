@@ -35,7 +35,7 @@ export { TychoViewerElement, define } from './runtime/element.js';
 export { TychoObjectMenuElement } from './runtime/object-menu.js';
 export type { ObjectLoadDetail, ObjectMenuEntry, ObjectMenuTarget } from './runtime/object-menu.js';
 export { TychoLegendElement } from './runtime/legend.js';
-export type { LegendEntry, LegendMarkerShape, LegendToggleDetail } from './runtime/legend.js';
+export type { LegendEntry, LegendMarkerShape, LegendRemoveDetail, LegendToggleDetail } from './runtime/legend.js';
 export { pickFromCatalog, pickRequest, returnPick } from './runtime/pick.js';
 export type { PickOptions, PickRequest } from './runtime/pick.js';
 export { TychoReadoutsElement } from './runtime/readout-grid.js';

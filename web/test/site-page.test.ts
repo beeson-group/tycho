@@ -934,7 +934,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   }
 
   for (const { name, width, height, phone } of VIEWS) {
-    it(`labels an Object of the legend of the solar system page on ${name} by its identifier alone, cut on one line to the width of the bodies, and keeps the legend as wide as without it`, async () => {
+    it(`labels an Object of the legend of the solar system page on ${name} by its identifier and its model, cut on one line to the width of the bodies, and keeps the legend as wide as without it`, async () => {
       await emulate(width, height, phone);
       await open('public/solar-system/');
       await solarSystemReady();
@@ -964,7 +964,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         ${settle}`);
       const shown = await run<{ legend: number; scene: number; objects: number[]; labels: string[]; cut: [boolean, number][] }>(widths);
       expect(shown.labels).toHaveLength(1);
-      expect(shown.labels[0]).toMatch(/^[0-9a-z]{8}$/);
+      expect(shown.labels[0]).toMatch(/^[0-9a-z]{8} · CR3BP$/);
       expect(Math.abs(shown.legend - without.legend), 'the legend is as wide with the Object as without it').toBeLessThanOrEqual(0.5);
       expect(shown.cut, 'the label of the Object is cut on one line').toEqual([[true, 1]]);
       expect(await run<string[]>('return window.__errors;')).toEqual([]);

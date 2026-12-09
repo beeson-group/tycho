@@ -1429,6 +1429,9 @@ export class TrajectoryDraw implements Draw {
   private readonly alphas: ReturnType<typeof trajectoryTexture> | null;
   private readonly dashFrom: ReturnType<typeof trajectoryTexture> | null;
   private dashScreen = new Float64Array(0);
+  private readonly dashPlaced = new Float64Array(24).fill(NaN);
+  private dashMembers: readonly number[] | null = null;
+  private dashDist: Float32Array | null = null;
   private restartOut: number[] = [];
   private readonly resolution: THREE.IUniform<THREE.Vector2> = { value: new THREE.Vector2(1, 1) };
   private readonly uniforms: Record<string, THREE.IUniform>;
@@ -1622,6 +1625,11 @@ export class TrajectoryDraw implements Draw {
     this.group.updateWorldMatrix(true, false);
     const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.group.matrixWorld);
     const e = m.elements;
+    const key = [...e, rect.x, rect.y, rect.w, rect.h, width, height, margin, screen ? 1 : 0];
+    if (this.dashMembers === this.members && this.dashDist === dist && key.every((v, i) => v === this.dashPlaced[i])) return;
+    this.dashPlaced.set(key);
+    this.dashMembers = this.members;
+    this.dashDist = dist;
     const pos = this.geo.positions;
     if (this.dashScreen.length < 2 * this.set.samples) this.dashScreen = new Float64Array(2 * this.set.samples);
     const xy = this.dashScreen;

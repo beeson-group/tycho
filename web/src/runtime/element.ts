@@ -2796,10 +2796,7 @@ export class TychoViewerElement extends Base {
 
   private placeEnd(): void {
     if (this.scene === null) return;
-    const shown = (e: Element) => {
-      const style = getComputedStyle(e);
-      return style.display !== 'none' && style.position !== 'absolute';
-    };
+    const shown = (e: Element) => !e.classList.contains('copynote') && getComputedStyle(e).display !== 'none';
     const alone = !this.footerEnd.hidden && !this.keepReplay && [...this.footer.children].every((c) => c === this.footerEnd || !shown(c));
     this.endAlone = alone;
     this.footer.hidden = alone;

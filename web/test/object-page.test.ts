@@ -383,6 +383,34 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(await places()).toEqual(empty);
     }, 60_000);
 
+  for (const size of SIZES)
+    it(`fits the refusal of every kind of every model of docs/objects.md into the note below the Object menu on ${size.name}, inside the window and without moving a part`, async () => {
+      await open('', size);
+      const empty = await places();
+      const kinds = ['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
+      const models = ['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1'];
+      const { outside, moved } = await chrome.evaluate<{ outside: string[]; moved: string[] }>(`(async () => {
+        const menu = document.getElementById('menu');
+        const outside = [];
+        const moved = [];
+        for (const kind of ${JSON.stringify(kinds)})
+          for (const model of ${JSON.stringify(models)}) {
+            const refusal = tycho.objectRefusal({ kind, recipe: { model } });
+            if (refusal === null) continue;
+            menu.refuse(refusal);
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const note = menu.shadowRoot.querySelector('.note');
+            const r = note.getBoundingClientRect();
+            if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || note.scrollHeight > note.clientHeight || note.scrollWidth > note.clientWidth) outside.push(refusal);
+            if (JSON.stringify(${PLACES}) !== ${JSON.stringify(JSON.stringify(empty))}) moved.push(refusal);
+          }
+        menu.refuse(null);
+        return { outside, moved };
+      })()`);
+      expect(outside).toEqual([]);
+      expect(moved).toEqual([]);
+    }, 60_000);
+
   it('saves every object shown as one .tyo file from the Object menu, and draws the objects that the menu loads', async () => {
     await open(`#${ADDRESS}`);
     const saved = await chrome.evaluate<{ prevented: boolean; names: string[] }>(`(async () => {

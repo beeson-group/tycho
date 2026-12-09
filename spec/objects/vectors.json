@@ -1,21 +1,6 @@
 {
   "identifiers": [
     {
-      "name": "Earth-Moon L1, from the design of Astra",
-      "object": {
-        "kind": "equilibrium-point",
-        "recipe": {
-          "model": "cr3bp/1",
-          "mass_ratio": 0.01215058560962404,
-          "point": 1
-        }
-      },
-      "valid": false,
-      "canonical": "{\"kind\":\"equilibrium-point\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"point\":\"=3ff0000000000000\"}}",
-      "sha256": "50d7610ba199a9d82dca4019fe478cd9308d34d3f23ccff40f09c1ed51385b64",
-      "identifier": "a3bp22x1k6mxgbea80czwhwcv4r8td6k"
-    },
-    {
       "name": "Earth-Moon system under an obsolete model name, from the design of Fable",
       "object": {
         "kind": "system",
@@ -446,6 +431,21 @@
       "canonical": "{\"kind\":\"family\",\"recipe\":{\"eccentricity\":\"=3fac1bda5119ce07\",\"epoch\":{\"dtype\":\"float64\",\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"shape\":[\"=4008000000000000\"]},\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"er3bp/1\",\"period\":{\"dtype\":\"float64\",\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"shape\":[\"=4008000000000000\"]},\"state\":{\"dtype\":\"float64\",\"sha256\":\"14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925\",\"shape\":[\"=4008000000000000\",\"=4018000000000000\"]}}}",
       "sha256": "6c7424d64de922529b3be7fa1545b7d82f7620e98dd52cd4884edcef54be0a39",
       "identifier": "dht29njdx4h556svwzx1ahdqv0qqc879"
+    },
+    {
+      "name": "Earth-Moon L1, from the design of Astra",
+      "object": {
+        "kind": "equilibrium-point",
+        "recipe": {
+          "model": "cr3bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "point": 1
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"equilibrium-point\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"point\":\"=3ff0000000000000\"}}",
+      "sha256": "50d7610ba199a9d82dca4019fe478cd9308d34d3f23ccff40f09c1ed51385b64",
+      "identifier": "a3bp22x1k6mxgbea80czwhwcv4r8td6k"
     }
   ],
   "arrays": [
@@ -602,7 +602,7 @@
     },
     {
       "name": "a kind that is not frozen",
-      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"equilibrium-point\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"point\":1}}]}",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"manifold\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"point\":1}}]}",
       "rule": "object-kind"
     },
     {
@@ -758,6 +758,31 @@
     {
       "name": "a system of another model than cr3bp/1",
       "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"system\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an equilibrium point of another model than cr3bp/1",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"equilibrium-point\",\"recipe\":{\"model\":\"cr3bp/2\",\"mass_ratio\":0.01215058560962404,\"secondary_parameter\":1,\"point\":1}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an equilibrium point L6",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"equilibrium-point\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"point\":6}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an equilibrium point that is not an integer",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"equilibrium-point\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"point\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an equilibrium point named as a string",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"equilibrium-point\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"point\":\"L1\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an equilibrium point with its state",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"equilibrium-point\",\"recipe\":{\"model\":\"cr3bp/1\",\"mass_ratio\":0.01215058560962404,\"point\":1,\"state\":[0.8369,0,0,0,0,0]}}]}",
       "rule": "object-recipe"
     },
     {
@@ -921,7 +946,7 @@
     },
     {
       "name": "a kind that is not frozen",
-      "link": "#tyo=eNo1zOEKwiAUhuF7Ob-3pWuO8lZGhDqjU9Nj6oIQ7z0h-vnxvHwFbhSdyiAhf8ydetIPa3KCDt42JiTfhA-s7b_IpcAT_drAvnbcUEfcXR8IfW5ZtAaDBVnA0Wq3Vpl41OHAmzmV0jWqjASSDYyPXDBxEjM7z-PEpg5-J5LXeqlfqGAxgA",
+      "link": "#tyo=eNo1zkEOwiAQQNG7zLrWoZZGuUpjDAUa0cIQICaGcHdn4_LnbX6DnXLQFRTUr3nSibaXM7XAAB-Xi6fIIkbk_otaG7x9tAxBR7_TYVmzMz45UA0CWXcwmnzZ0lmwBV3KI-vqCRSOKCYhUV7lgrdlmnEeIJGPvCB6v_cfqBYtyw",
       "rule": "object-kind"
     },
     {

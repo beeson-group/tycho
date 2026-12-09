@@ -26,7 +26,7 @@ from .container import DTYPES, Container, ContainerError, stored_array
 FORMAT = "tycho-objects"
 VERSION = "1.0"
 MODEL = "cr3bp/1"
-FROZEN_KINDS = ("system", "periodic-orbit", "family", "trajectory", "transfer")
+FROZEN_KINDS = ("system", "equilibrium-point", "periodic-orbit", "family", "trajectory", "transfer")
 LINK = "#tyo="
 LINK_TEXT_LIMIT = 16 * 2**20
 """The largest length in bytes of the inflated text of a link, 16 MiB, above which :func:`decode_link` refuses the link."""
@@ -55,6 +55,7 @@ _MODELS = {
 }
 _KIND_KEYS = {
     "system": set(),
+    "equilibrium-point": {"point"},
     "periodic-orbit": {"state", "period"},
     "family": {"state", "period"},
     "trajectory": {"state", "duration"},
@@ -238,8 +239,8 @@ def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
     model = recipe.get("model")
     if not isinstance(model, str) or model not in _MODELS:
         _fail("object-recipe", f"the model {_shown(model)} is not one of {', '.join(_MODELS)}")
-    if kind == "system" and model != "cr3bp/1":
-        _fail("object-recipe", f"the model of a system is 'cr3bp/1', not {model!r}")
+    if kind in ("system", "equilibrium-point") and model != "cr3bp/1":
+        _fail("object-recipe", f"the model of a {kind} is 'cr3bp/1', not {model!r}")
     parameters, forced = _MODELS[model]
     keys = {"model", *parameters, *_KIND_KEYS[kind], *(("epoch",) if forced and kind in _TIMED_KINDS else ())}
     named = set(recipe) - set(_BODIES) if kind == "system" else set(recipe)
@@ -251,6 +252,10 @@ def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
             _fail("object-recipe", f"the {name} {_shown(v)} is not a number in {interval}")
     if kind == "system":
         _naif_codes_of_the_bodies(recipe)
+    elif kind == "equilibrium-point":
+        point = recipe["point"]
+        if not _is_number(point) or point not in (1, 2, 3, 4, 5):
+            _fail("object-recipe", f"the point {_shown(point)} is not an integer from 1 to 5")
     elif kind in ("periodic-orbit", "trajectory"):
         if not _is_state(recipe["state"]):
             _fail("object-recipe", "the state is not a list of 6 numbers")
@@ -345,9 +350,9 @@ def _check_blocks(obj: Mapping[str, Any]) -> None:
 def validate_object(obj: Any) -> None:
     """Raises :class:`ObjectError` when ``obj`` is not an object that a ``.tyo`` file may hold.
 
-    The kind must be one of the frozen kinds ``system``, ``periodic-orbit``, ``family``, ``trajectory``, and ``transfer`` (rule
-    `object-kind`). The recipe must be the frozen recipe of its kind for one of the models ``cr3bp/1``, ``cr3bp/2``, ``s2bp/1``,
-    ``er3bp/1``, ``bcr4bp/1``, and ``hr4bp/1`` (rule `object-recipe`).
+    The kind must be one of the frozen kinds ``system``, ``equilibrium-point``, ``periodic-orbit``, ``family``, ``trajectory``, and
+    ``transfer`` (rule `object-kind`). The recipe must be the frozen recipe of its kind for one of the models ``cr3bp/1``, ``cr3bp/2``,
+    ``s2bp/1``, ``er3bp/1``, ``bcr4bp/1``, and ``hr4bp/1`` (rule `object-recipe`).
     """
     if not isinstance(obj, Mapping):
         _fail("object-envelope", f"the object {_shown(obj)} is not a JSON object")

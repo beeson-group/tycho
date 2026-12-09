@@ -33,7 +33,7 @@ export interface TychoObject {
 
 const FORMAT = 'tycho-objects';
 const VERSION = '1.0';
-const FROZEN_KINDS = ['system', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
+const FROZEN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
 const LINK = '#tyo=';
 /** The largest length in bytes of the inflated text of a link, 16 MiB, above which {@link decodeLink} refuses the link. */
 export const LINK_TEXT_LIMIT = 16 * 2 ** 20;
@@ -56,6 +56,7 @@ const MODELS: Record<string, { parameters: Record<string, Range>; forced: boolea
 };
 const KIND_KEYS: Record<string, string[]> = {
   system: [],
+  'equilibrium-point': ['point'],
   'periodic-orbit': ['period', 'state'],
   family: ['period', 'state'],
   trajectory: ['duration', 'state'],
@@ -247,7 +248,8 @@ function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
   const model = recipe.model;
   const known = typeof model === 'string' && Object.hasOwn(MODELS, model);
   if (!known) fail('object-recipe', `the model ${JSON.stringify(model)} is not one of ${Object.keys(MODELS).join(', ')}`);
-  if (kind === 'system' && model !== 'cr3bp/1') fail('object-recipe', `the model of a system is "cr3bp/1", not ${JSON.stringify(model)}`);
+  if ((kind === 'system' || kind === 'equilibrium-point') && model !== 'cr3bp/1')
+    fail('object-recipe', `the model of a ${kind} is "cr3bp/1", not ${JSON.stringify(model)}`);
   const { parameters, forced } = MODELS[model]!;
   const keys = ['model', ...Object.keys(parameters), ...KIND_KEYS[kind]!, ...(forced && TIMED_KINDS.includes(kind) ? ['epoch'] : [])].sort();
   const named = Object.keys(recipe).filter((k) => kind !== 'system' || !(BODIES as readonly string[]).includes(k));
@@ -260,6 +262,9 @@ function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
   const { state, period, epoch } = recipe;
   if (kind === 'system') {
     naifCodesOfTheBodies(recipe);
+  } else if (kind === 'equilibrium-point') {
+    if (!Number.isInteger(recipe.point) || (recipe.point as number) < 1 || (recipe.point as number) > 5)
+      fail('object-recipe', `the point ${JSON.stringify(recipe.point)} is not an integer from 1 to 5`);
   } else if (kind === 'periodic-orbit' || kind === 'trajectory') {
     if (!isState(state)) fail('object-recipe', 'the state is not a list of 6 numbers');
     if (kind === 'periodic-orbit' && (!isNumber(period) || !(period > 0)))
@@ -341,9 +346,9 @@ function checkBlocks(object: Record<string, unknown>): void {
 }
 
 /**
- * Throws a TychoError when `object` is not an object that a `.tyo` file may hold. The kind must be one of the frozen kinds `system`, `periodic-orbit`,
- * `family`, `trajectory`, and `transfer` (rule `object-kind`), and the recipe must be the frozen recipe of its kind for one of the models `cr3bp/1`,
- * `cr3bp/2`, `s2bp/1`, `er3bp/1`, `bcr4bp/1`, and `hr4bp/1` (rule `object-recipe`).
+ * Throws a TychoError when `object` is not an object that a `.tyo` file may hold. The kind must be one of the frozen kinds `system`,
+ * `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, and `transfer` (rule `object-kind`), and the recipe must be the frozen recipe of its
+ * kind for one of the models `cr3bp/1`, `cr3bp/2`, `s2bp/1`, `er3bp/1`, `bcr4bp/1`, and `hr4bp/1` (rule `object-recipe`).
  */
 export function validateObject(object: unknown): asserts object is TychoObject {
   if (!isObject(object)) fail('object-envelope', 'an object is not a JSON object');

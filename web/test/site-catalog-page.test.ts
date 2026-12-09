@@ -476,6 +476,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           [current],
           [String(current), String(member)],
         ]);
+        await run(`document.querySelector('tycho-viewer').showTable(false); await settle();`);
         expect(await errors()).toEqual([]);
       });
 

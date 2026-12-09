@@ -557,7 +557,7 @@
     },
     {
       "name": "a byte order mark",
-      "text": "﻿{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[]}",
+      "text": "\ufeff{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[]}",
       "rule": "object-json"
     },
     {
@@ -1011,6 +1011,16 @@
     {
       "name": "a duration of zero",
       "link": "https://tycho.observer/o/#tyo=eJw1kM1OwzAQhN_FZ8fsev2bR0AcuFcVclIjDE1dOQapqvLubCrwzfpmZ3b2Lt5rW1IXo-i3-aMOdfrMc1-FFD-5raVemKAC_v-T8XAXX-VyYnDNrdRTmYfaptJZ0_JcrlmMd7HUUz6zZG40XZ-Q2ZLW9a2lXqoYQQFqtGCDdRCdNmCkWHvqPHsYQBk01mEwAQgNIEqtvNcuRAsuhAgW86BJgorgLaEGQ6R3KAdUaPkF9nfaOQLKA2qJyoB3bGscIDkXrSQVo4-RHGpjwPnAQjrKv1ZiJIWaOJ-i1jxq48YstbTkzqfZS36muU5lr4PRcpwnCJxs7aPMVM6l38SoDXG43fdHIm_ZZq3fbX7c6cJ2fKbn1xexbcftF6ODbBg&duration=0",
+      "rule": "object-link"
+    },
+    {
+      "name": "a duration in digits other than ASCII",
+      "link": "#tyo=eNoDAAAAAAE&duration=\u0661\u0662",
+      "rule": "object-link"
+    },
+    {
+      "name": "an epoch in digits other than ASCII",
+      "link": "#tyo=eNoDAAAAAAE&epoch=\u0662\u0660\u0663\u0660-01-01",
       "rule": "object-link"
     },
     {

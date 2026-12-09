@@ -1061,8 +1061,19 @@ class Pass {
       u: readingPairs(readings.u, s, m),
       tr: new Float32Array(2 * (m - 1)).fill(what),
       col: c.kind === 'sample' ? slicePairs(c.rgb, 3, s, m) : null,
-      dist: dist === null ? null : slicePairs(dist, 1, s, m),
+      dist:
+        dist === null ? null : this.src.distPairs !== null ? this.src.distPairs.subarray(2 * (s - what), 2 * (s - what + m - 1)) : slicePairs(dist, 1, s, m),
     };
+  }
+
+  touchDist(): void {
+    const g = this.obj?.geometry;
+    if (g === undefined) return;
+    for (const name of ['dist', 'distStart']) {
+      const a = g.getAttribute(name);
+      if (a instanceof THREE.InterleavedBufferAttribute) a.data.needsUpdate = true;
+      else if (a !== undefined) a.needsUpdate = true;
+    }
   }
 
   private lines(what: 'set' | number, a: ReturnType<Pass['arrays']>): THREE.BufferGeometry {
@@ -1265,6 +1276,21 @@ function trajectoryTexture(trajectories: number): { data: Float32Array; texture:
   texture.generateMipmaps = false;
   texture.needsUpdate = true;
   return { data, texture, width };
+}
+
+function screenArclengths(xy: Float64Array, out: Float32Array, s: number, n: number): boolean {
+  let d = 0;
+  let changed = out[s] !== 0;
+  out[s] = 0;
+  for (let i = s + 1; i < s + n; i++) {
+    d += Math.hypot(xy[2 * i]! - xy[2 * i - 2]!, xy[2 * i + 1]! - xy[2 * i - 1]!);
+    const v = Math.fround(d);
+    if (out[i] !== v) {
+      out[i] = v;
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 function arclengths(set: SetData, pos: ArrayLike<number>, up = 1, ratio = 1, out: Float32Array = new Float32Array(set.samples)): Float32Array {
@@ -1587,10 +1613,11 @@ export class TrajectoryDraw implements Draw {
     return (1 - v.w) * d[s + v.k]! + v.w * d[s + v.k + 1]! - from;
   }
 
-  placeDash(camera: THREE.Camera, rect: { x: number; y: number; w: number; h: number }, width: number, height: number, margin: number): void {
+  placeDash(camera: THREE.Camera, rect: { x: number; y: number; w: number; h: number }, width: number, height: number, margin: number, screen = false): void {
     const from = this.dashFrom;
+    if (from === null || this.src.dist === null) return;
+    if (screen && this.src.distPairs === null) return;
     const dist = this.src.dist;
-    if (from === null || dist === null) return;
     camera.updateMatrixWorld();
     this.group.updateWorldMatrix(true, false);
     const m = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.group.matrixWorld);
@@ -1599,6 +1626,7 @@ export class TrajectoryDraw implements Draw {
     if (this.dashScreen.length < 2 * this.set.samples) this.dashScreen = new Float64Array(2 * this.set.samples);
     const xy = this.dashScreen;
     let changed = false;
+    let measured = false;
     for (const t of this.members) {
       const s = this.set.start(t);
       const n = this.set.count(t);
@@ -1613,6 +1641,7 @@ export class TrajectoryDraw implements Draw {
         xy[2 * i + 1] = rect.y + ((1 - ny) / 2) * rect.h;
       }
       const at = s - t;
+      if (screen) measured ||= screenArclengths(xy, dist, s, n);
       dashRestarts(xy, dist, s, n, -margin, -margin, width + margin, height + margin, this.restartOut, 0);
       for (let j = 0; j + 1 < n; j++) {
         const v = this.restartOut[j]!;
@@ -1623,6 +1652,24 @@ export class TrajectoryDraw implements Draw {
       }
     }
     if (changed) from.texture.needsUpdate = true;
+    if (measured) {
+      this.src.ctx.shared.touch(pairs(this.set, dist, 1, this.src.distPairs!));
+      for (const p of this.passes.values()) p.touchDist();
+    }
+  }
+
+  screenDist(): boolean {
+    const s = this.src;
+    if (s.dist === null || s.distPairs !== null) return false;
+    s.dist = new Float32Array(this.set.samples);
+    s.distPairs = pairs(this.set, s.dist, 1);
+    for (const p of this.passes.values()) {
+      p.holder.removeFromParent();
+      p.dispose();
+    }
+    this.passes.clear();
+    this.filled = false;
+    return true;
   }
 
   private fillKernel(): void {
@@ -4328,14 +4375,17 @@ export class PanelAreaRenderer implements ContextHolder {
       }
     const shown = p.flightCamera ?? p.camera;
     const ortho = shown instanceof THREE.OrthographicCamera ? shown : null;
-    const across = ortho === null ? 1 : p.rect.w / Math.max(1e-12, (ortho.right - ortho.left) / ortho.zoom);
-    const up = ortho === null ? 1 : p.rect.h / Math.max(1e-12, (ortho.top - ortho.bottom) / ortho.zoom);
+    const screen = p.cameraSpec.kind === '3d';
+    const flat = screen ? null : ortho;
+    const across = flat === null ? 1 : p.rect.w / Math.max(1e-12, (flat.right - flat.left) / flat.zoom);
+    const up = flat === null ? 1 : p.rect.h / Math.max(1e-12, (flat.top - flat.bottom) / flat.zoom);
     for (const lp of p.plan?.layers ?? []) {
       const d = p.draws.get(lp.index);
-      if (!(d instanceof TrajectoryDraw) || lp.kind !== 'trajectories' || !d.setPixels(across, up) || p.error !== null) continue;
+      if (!(d instanceof TrajectoryDraw) || lp.kind !== 'trajectories' || !(d.setPixels(across, up) || (screen && d.screenDist())) || p.error !== null)
+        continue;
       if (d.update(lp, this.ctx.scene, q) && d.isStatic) p.underlayDirty = true;
     }
-    for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio);
+    for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.placeDash(p.drawn, p.rect, w, h, 1 / pixelRatio, screen);
     const zoom = zoomPastHome(p);
     for (const d of p.draws.values()) if (d instanceof TrajectoryDraw) d.zoomOut(zoom);
   }

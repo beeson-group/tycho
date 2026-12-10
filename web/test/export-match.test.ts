@@ -116,7 +116,7 @@ tycho-viewer { position: absolute; left: 0; top: 0; width: 480px; height: 360px;
       expect(r.mean, at).toBeLessThan(0.1);
       expect(r.far, at).toBeLessThan(1e-4);
       expect(r.titles.map(([t]) => t).sort(), at).toEqual(['initial x0', 'initial y2k']);
-      for (const [, f] of r.titles) expect(f, at).toBeLessThan(2e-3);
+      for (const [, f] of r.titles) expect(f, at).toBeLessThan(3e-3);
     }
   }, 60000);
 

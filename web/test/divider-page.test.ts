@@ -252,7 +252,13 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
         call<string>(
           `return getComputedStyle(document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').shadowRoot.querySelector('.line')).opacity;`,
         );
-      if (!s.mobile) {
+      expect(
+        await call(`const d = document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider');
+          const rules = (list) => [...list].flatMap((r) => (r.cssRules ? [r, ...rules(r.cssRules)] : [r]));
+          return [...d.shadowRoot.querySelectorAll('style')].flatMap((s) => rules(s.sheet.cssRules))
+            .filter((r) => r.selectorText?.includes(':hover')).map((r) => [r.parentRule?.conditionText ?? null, r.selectorText, r.style.opacity]);`),
+      ).toEqual([['(hover: hover)', '.hit:hover .line', '1']]);
+      if (!s.mobile && (await call<boolean>(`return matchMedia('(hover: hover)').matches;`))) {
         const x = await call<number>(
           `const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter').getBoundingClientRect(); return r.left + r.width / 2;`,
         );

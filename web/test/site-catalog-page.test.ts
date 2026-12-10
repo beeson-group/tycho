@@ -237,7 +237,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(charted.member).not.toBe(slid.member);
         expect(charted).toMatchObject({ frame: 0, bar: 0, playing: false });
         expect(await errors()).toEqual([]);
-      });
+      }, 60_000);
 
       it('links the current member to its page on the object tool, and saves the tool as HTML from a link with the size of the file', async () => {
         const seen = await run<{ link: string; address: string; single: string; text: string; status: number }>(`

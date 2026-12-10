@@ -8,11 +8,11 @@
   "date": "2026-01-01 00:00 TDB",
   "runtime": {
     "file": "tycho.js",
-    "bytes": 1512670
+    "bytes": 1513273
   },
   "views": {
     "full": {
-      "bytes": 3591744,
+      "bytes": 3592347,
       "files": {
         "brand/favicon-32x32.png": 2740,
         "header.css": 5861,
@@ -24,7 +24,7 @@
         "solar-system/scene.tys": 175782,
         "solar-system/views.json": 524,
         "tokens.css": 734,
-        "tycho.js": 1512670
+        "tycho.js": 1513273
       },
       "draw_calls": 32
     },
@@ -187,8 +187,8 @@
     "cpu_throttling": 4,
     "machine": "AMD EPYC 9V45 96-Core Processor",
     "median_ms": {
-      "full": null,
-      "earth": null
+      "full": 6.196,
+      "earth": 6.753
     }
   }
 }

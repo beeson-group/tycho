@@ -96,6 +96,7 @@
 
 .send-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   row-gap: 4px;
   min-width: 0;
 }
@@ -103,6 +104,7 @@
 .send-field label {
   display: flex;
   align-items: center;
+  height: 24px;
   gap: 2px;
   color: var(--dim);
   white-space: nowrap;
@@ -119,6 +121,15 @@
   border: 1px solid var(--line);
   border-radius: 4px;
   padding: 0 10px;
+}
+
+.object .send input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.object .send input::-webkit-date-and-time-value {
+  text-align: left;
 }
 
 .object .send input:disabled {

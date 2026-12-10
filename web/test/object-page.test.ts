@@ -693,6 +693,22 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     });
 
     for (const size of SIZES)
+      it(`lines up the boxes and the labels of Start date and Duration [days], side by side without overlap, on ${size.name}`, async () => {
+        await open(`#${ADDRESS}`, size);
+        const box = (selector: string) =>
+          chrome.evaluate<{ top: number; left: number; right: number; height: number }>(
+            `(({ top, left, right, height }) => ({ top, left, right, height }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`,
+          );
+        const [start, duration] = [await box('#start'), await box('#duration')];
+        const [startLabel, durationLabel] = [await box('label[for=start]'), await box('label[for=duration]')];
+        expect(duration.top).toBeCloseTo(start.top, 1);
+        expect(duration.height).toBeCloseTo(start.height, 1);
+        expect(start.right).toBeLessThanOrEqual(duration.left);
+        expect(durationLabel.top).toBeCloseTo(startLabel.top, 1);
+        expect(durationLabel.height).toBeCloseTo(startLabel.height, 1);
+      }, 60_000);
+
+    for (const size of SIZES)
       it(`offers an orbit of the catalog with today and four periods in days, and starts with the start date and the duration of the link on ${size.name}`, async () => {
         propagator = fake();
         await open(`#${ADDRESS}`, size);

@@ -192,7 +192,7 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           expect(await errors()).toEqual([]);
         });
 
-        it('shows how a branch ends, with an explanation, and a dash for an end that is not known', async () => {
+        it('shows how a branch ends, with its explanation when the data give one', async () => {
           const seen = await run<Record<string, { value: string; tip: string | null }[]>>(`
             await show('halo', '1', 'N');
             const halo = [readout('first end'), readout('last end')];
@@ -203,8 +203,8 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           expect(seen.halo![0]!.tip).toMatch(/\.$/);
           expect(seen.halo![1]!.value).toBe('returned to the family');
           expect(seen.axial).toEqual([
-            { value: '', tip: 'How the branch ends at its first member, when it is known.' },
-            { value: '', tip: 'How the branch ends at its last member, when it is known.' },
+            { value: '', tip: null },
+            { value: '', tip: null },
           ]);
           expect(await errors()).toEqual([]);
         });

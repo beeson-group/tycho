@@ -697,7 +697,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-y'), axes[1]);
           return out;`);
         expect(await errors()).toEqual([]);
-        const doubling = 'Period-doubling bifurcation: a family with twice this period starts here.';
+        const doubling = 'Period-doubling bifurcation: a family of period 2T starts here.';
         const tripling = 'Period-tripling bifurcation: a family with three times this period starts here.';
         const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
         const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
@@ -711,7 +711,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             'Period-tripling bifurcation into Vertical L4, drawn dashed: a family with three times this period starts here.',
           ].sort(),
         );
-        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family with twice this period starts here.');
+        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family of period 2T starts here.');
         expect(seen.calls).toBe(0);
         expect(seen.ghosts).toEqual([
           ['earth-moon/halo/L1/N'],
@@ -752,8 +752,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-y'), axes[1]);
           return out;`);
         expect(await errors()).toEqual([]);
-        const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
-        const hyperbolic = 'Collision of two hyperbolic pairs: two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side.';
+        const krein = 'Krein collision: complex unstable on one side.';
+        const hyperbolic = 'Collision of two hyperbolic pairs: complex unstable on one side.';
         expect(seen.off).toEqual([
           [krein, krein, 'plus'],
           [hyperbolic, hyperbolic, 'cross'],
@@ -842,7 +842,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             y,
           };`);
         expect(await errors()).toEqual([]);
-        const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
+        const krein = 'Krein collision: complex unstable on one side.';
         expect(seen.after).toBe(seen.before + 1);
         expect(seen.covered).toEqual([true, false]);
         expect(seen.over).toEqual(['2', 'auto']);

@@ -3942,7 +3942,7 @@ export class TychoViewerElement extends Base {
     const title = el('span', 't');
     const choice = plotted !== null ? null : this.choice;
     const handle = buildHandle('', choice !== null, choice === null ? [] : choice.def.values.map((value, i) => choice.def.labels?.[i] ?? value));
-    handle.body.title = 'Drag to move the panel: onto an edge of another to place it there, onto its center to swap';
+    handle.body.title = 'Drag onto an edge of another panel to place it, onto its center to swap';
     if (choice !== null && handle.select !== null) {
       const select = handle.select;
       select.setAttribute('aria-label', choice.label);

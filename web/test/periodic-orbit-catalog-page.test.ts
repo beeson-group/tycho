@@ -698,8 +698,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return out;`);
         expect(await errors()).toEqual([]);
         const doubling = 'Period-doubling bifurcation: a family of period 2T starts here.';
-        const tripling = 'Period-tripling bifurcation: a family with three times this period starts here.';
-        const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
+        const tripling = 'Period-tripling bifurcation: a family of period 3T starts here.';
+        const quadrupling = 'Period-quadrupling bifurcation: a family of period 4T starts here.';
         const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
         expect([...new Set(lines(seen.on.flatMap((m) => (m.tip === null ? [] : [m.tip]))))].sort()).toEqual(
@@ -708,7 +708,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             tripling,
             quadrupling,
             ...tangents,
-            'Period-tripling bifurcation into Vertical L4, drawn dashed: a family with three times this period starts here.',
+            'Period-tripling bifurcation into Vertical L4, drawn dashed: a family of period 3T starts here.',
           ].sort(),
         );
         expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family of period 2T starts here.');
@@ -1946,7 +1946,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return { coarse: matchMedia('(pointer: coarse)').matches, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.getAttribute('text') };`);
           expect(info.coarse).toBe(true);
-          expect(info.tip).toContain('pydylan');
+          expect(info.tip).toContain('DyLAN');
           const tip = () =>
             run<{ hidden: boolean; text: string; inside: boolean }>(`
             const t = document.querySelector('#tycho-tip');
@@ -1987,7 +1987,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return [r.left + r.width / 2, r.top + r.height / 2];`);
           await move(below);
-          expect((await tip()).text).toContain('draws');
+          expect((await tip()).text).toContain('Members drawn');
           await move(at.away);
           expect(await errors()).toEqual([]);
         });

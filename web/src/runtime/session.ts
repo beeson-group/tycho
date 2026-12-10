@@ -1,0 +1,351 @@
+import { read, write, type TychoObject } from '../objects.js';
+
+/** The state of a page kept by {@link session}: the text of the `.tyo` file written by the Save of the page, and a view record that is not written into files. */
+export interface SessionState {
+  tyo: string;
+  view: unknown;
+}
+
+interface Entry extends SessionState {
+  saved: string;
+  seen: number;
+}
+
+interface Sent {
+  path: string;
+  text: string;
+  seen: number;
+}
+
+const DATABASE = 'tycho-session';
+const STORE = 'pages';
+const TAB_KEY = 'tycho:tab';
+const PENDING_KEY = 'tycho:pending:';
+const SENT = '@sent';
+const UNSEEN_MS = 7 * 24 * 3600 * 1000;
+const WRITE_DELAY_MS = 500;
+
+const shown = new Map<string, { state: SessionState; saved: string }>();
+const pending = new Map<string, SessionState>();
+const written: (() => void)[] = [];
+let elsewhere: string[] = [];
+let tabId: string | null | undefined;
+let connection: Promise<IDBDatabase | null> | null = null;
+let started: Promise<void> | null = null;
+let writeTimer: ReturnType<typeof setTimeout> | undefined;
+let leaving = false;
+let guarded = false;
+
+function tab(): string | null {
+  if (tabId !== undefined) return tabId;
+  try {
+    if (typeof indexedDB === 'undefined' || typeof addEventListener !== 'function') throw new Error('this page cannot keep a state per tab');
+    let id = sessionStorage.getItem(TAB_KEY);
+    if (id === null) {
+      id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+      sessionStorage.setItem(TAB_KEY, id);
+    }
+    tabId = id;
+  } catch {
+    tabId = null;
+  }
+  return tabId;
+}
+
+const key = (page: string) => `${tab()}:${page}`;
+
+function request<T>(made: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    made.onsuccess = () => resolve(made.result);
+    made.onerror = () => reject(made.error);
+  });
+}
+
+function database(): Promise<IDBDatabase | null> {
+  if (connection !== null) return connection;
+  connection = new Promise<IDBDatabase | null>((resolve) => {
+    try {
+      const opening = indexedDB.open(DATABASE, 1);
+      opening.onupgradeneeded = () => opening.result.createObjectStore(STORE);
+      opening.onsuccess = () => {
+        const db = opening.result;
+        db.onversionchange = () => {
+          db.close();
+          connection = null;
+        };
+        resolve(db);
+      };
+      opening.onerror = () => resolve(null);
+      opening.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return connection;
+}
+
+async function transact<T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => Promise<T>): Promise<T | null> {
+  if (tab() === null) return null;
+  const db = await database();
+  if (db === null) return null;
+  try {
+    const t = db.transaction(STORE, mode);
+    const done = new Promise<void>((resolve, reject) => {
+      t.oncomplete = () => resolve();
+      t.onerror = t.onabort = () => reject(t.error);
+    });
+    const result = await act(t.objectStore(STORE));
+    await done;
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+function prune(store: IDBObjectStore, now: number): Promise<string[]> {
+  const own = `${tab()}:`;
+  const newest = new Map<string, number>();
+  const others: string[] = [];
+  const unsaved: string[] = [];
+  const tabOf = (k: string) => k.slice(0, k.indexOf(':'));
+  return new Promise((resolve, reject) => {
+    const cursor = store.openCursor();
+    cursor.onerror = () => reject(cursor.error);
+    cursor.onsuccess = () => {
+      const at = cursor.result;
+      if (at === null) {
+        for (const k of others) if ((newest.get(tabOf(k)) ?? 0) < now - UNSEEN_MS) store.delete(k);
+        resolve(unsaved);
+        return;
+      }
+      const k = String(at.key);
+      const value = at.value as Partial<Entry & Sent>;
+      if (!k.startsWith(own)) {
+        newest.set(tabOf(k), Math.max(newest.get(tabOf(k)) ?? 0, typeof value.seen === 'number' ? value.seen : 0));
+        others.push(k);
+      } else if (k === own + SENT) {
+        if (value.path !== location.pathname) at.delete();
+      } else {
+        at.update({ ...value, seen: now });
+        if (typeof value.tyo === 'string' && value.tyo !== value.saved) unsaved.push(k.slice(own.length));
+      }
+      at.continue();
+    };
+  });
+}
+
+function mirrored(): [string, Entry][] {
+  try {
+    return Object.keys(sessionStorage)
+      .filter((k) => k.startsWith(PENDING_KEY))
+      .map((k) => [k.slice(PENDING_KEY.length), JSON.parse(sessionStorage.getItem(k)!) as Entry]);
+  } catch {
+    return [];
+  }
+}
+
+function unmirror(pages: Iterable<string>): void {
+  try {
+    for (const page of pages) sessionStorage.removeItem(PENDING_KEY + page);
+  } catch {}
+}
+
+function mirror(): void {
+  try {
+    for (const [page, state] of pending) sessionStorage.setItem(PENDING_KEY + page, JSON.stringify(entryOf(page, state, Date.now())));
+  } catch {}
+}
+
+function refresh(): Promise<void> {
+  const moved = mirrored();
+  return transact('readwrite', (store) => {
+    for (const [page, entry] of moved) store.put(entry, key(page));
+    return prune(store, Date.now());
+  }).then((unsaved) => {
+    if (unsaved !== null) unmirror(moved.map(([page]) => page));
+    elsewhere = unsaved ?? [];
+    guard();
+  });
+}
+
+function start(): Promise<void> {
+  if (started !== null) return started;
+  if (tab() === null) return (started = Promise.resolve());
+  addEventListener('pagehide', () => {
+    mirror();
+    void flush();
+    connection?.then((db) => db?.close());
+    connection = null;
+  });
+  addEventListener('pageshow', (event) => {
+    leaving = false;
+    if (event.persisted) void refresh();
+  });
+  addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.composedPath().find((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement && node.hasAttribute('href'));
+    if (link === undefined || link.hasAttribute('download') || (link.target !== '' && link.target !== '_self')) return;
+    if (new URL(link.href, location.href).origin === location.origin) leaving = true;
+  });
+  started = refresh();
+  return started;
+}
+
+function unsavedNow(): string[] {
+  const here = [...shown].filter(([, p]) => p.state.tyo !== p.saved).map(([page]) => page);
+  return [...elsewhere.filter((page) => !shown.has(page)), ...here];
+}
+
+function warn(event: BeforeUnloadEvent): void {
+  if (leaving) return;
+  event.preventDefault();
+  event.returnValue = '';
+}
+
+function guard(): void {
+  const wanted = unsavedNow().length > 0;
+  if (wanted === guarded) return;
+  guarded = wanted;
+  if (wanted) addEventListener('beforeunload', warn);
+  else removeEventListener('beforeunload', warn);
+}
+
+function flush(): Promise<void> {
+  clearTimeout(writeTimer);
+  writeTimer = undefined;
+  const writes = [...pending];
+  const done = written.splice(0);
+  pending.clear();
+  if (writes.length === 0) {
+    done.forEach((resolve) => resolve());
+    return Promise.resolve();
+  }
+  const now = Date.now();
+  return transact('readwrite', async (store) => {
+    for (const [page, state] of writes) store.put(entryOf(page, state, now), key(page));
+    return true;
+  }).then((stored) => {
+    if (stored) unmirror(writes.map(([page]) => page).filter((page) => !pending.has(page)));
+    done.forEach((resolve) => resolve());
+  });
+}
+
+function entryOf(page: string, state: SessionState, seen: number): Entry {
+  return { ...state, saved: shown.get(page)?.saved ?? state.tyo, seen };
+}
+
+function navigateTo(to: string | number): void {
+  leaving = true;
+  void flush();
+  if (typeof to === 'number') history.go(to);
+  else location.assign(to);
+}
+
+/**
+ * The saved state of the pages of the site and of its tools, e.g. the catalog tool, kept per tab in IndexedDB under an id of the tab that
+ * is stored in sessionStorage. The state survives a reload, a visit to another page in the same tab, Back, and the reopening of a closed
+ * tab. A new tab starts without a state. The entries of tabs not seen for 7 days are deleted when any page first uses `session`. Pages
+ * written by pytycho do not use `session`.
+ *
+ * A page is unsaved while the `tyo` of its last `session.save` differs from the `tyo` at its last `session.markSaved`, or from
+ * the first `tyo` saved in the tab when it was never marked. While a page of the tab is unsaved, a `beforeunload` listener is attached, and
+ * the browser shows its leave dialog. The dialog is skipped for the navigations started by the site, i.e. by `session.navigate`, by
+ * `session.send`, and by a plain click on a link to the same origin.
+ *
+ * The states pending when the page is hidden are copied into sessionStorage as JSON as well, since a write into IndexedDB started then may be lost
+ * when the page is unloaded, and they are moved into IndexedDB by the next page of the tab that uses `session`. A view is therefore made of
+ * values that JSON keeps.
+ *
+ * Where IndexedDB or sessionStorage cannot be used, e.g. in a page opened from a file in some browsers, nothing is kept, and each load
+ * resolves with null.
+ */
+export const session = {
+  /**
+   * Keeps the state of `page`, a name that is unique within the site, e.g. `catalog`. The state is written 500 ms after the last call and
+   * when the page is hidden, and the promise resolves once it is written. The view is copied at the call.
+   */
+  save(page: string, state: SessionState): Promise<void> {
+    if (tab() === null) return Promise.resolve();
+    const copy = { tyo: state.tyo, view: structuredClone(state.view) };
+    shown.set(page, { state: copy, saved: shown.get(page)?.saved ?? copy.tyo });
+    pending.set(page, copy);
+    void start();
+    guard();
+    clearTimeout(writeTimer);
+    writeTimer = setTimeout(() => void flush(), WRITE_DELAY_MS);
+    return new Promise((resolve) => written.push(resolve));
+  },
+
+  /** Resolves with the state of `page` last saved in this tab, or with null when there is none. Call it once, when the page loads. */
+  async load(page: string): Promise<SessionState | null> {
+    await start();
+    const entry = await transact('readonly', (store) => request(store.get(key(page)) as IDBRequest<Entry | undefined>));
+    if (entry == null || typeof entry.tyo !== 'string') return null;
+    if (!shown.has(page)) shown.set(page, { state: { tyo: entry.tyo, view: entry.view }, saved: entry.saved });
+    guard();
+    return { tyo: entry.tyo, view: entry.view };
+  },
+
+  /** Marks the state of the last `session.save` of `page` as saved. Call it after the Save or the Open of a file. */
+  markSaved(page: string): void {
+    const kept = shown.get(page);
+    if (kept === undefined) return;
+    kept.saved = kept.state.tyo;
+    guard();
+    void session.save(page, kept.state);
+  },
+
+  /** Resolves with the names of the unsaved pages of this tab. */
+  async unsaved(): Promise<string[]> {
+    await start();
+    return unsavedNow();
+  },
+
+  /**
+   * Keeps `objects` for the page at `targetUrl`, writes the pending states, and moves this tab to `targetUrl` without the leave dialog. The
+   * page at `targetUrl` reads the objects with `session.received`. Unlike the objects of a link, they are not limited in size. Resolves to
+   * true once the objects are kept, and to false, without moving the tab, when the tab store cannot keep them.
+   */
+  async send(targetUrl: string, objects: readonly TychoObject[]): Promise<boolean> {
+    const target = new URL(targetUrl, location.href);
+    const text = await write(objects).text();
+    await start();
+    const kept = await transact('readwrite', async (store) => {
+      store.put({ path: target.pathname, text, seen: Date.now() } satisfies Sent, key(SENT));
+      return true;
+    });
+    if (kept !== true) return false;
+    await flush();
+    navigateTo(target.href);
+    return true;
+  },
+
+  /**
+   * Resolves once with the objects sent to this page in this tab by `session.send`, and with null after that or when none were sent.
+   * The objects are matched to the page by the path of its address, hence `page` is not read.
+   */
+  async received(page?: string): Promise<TychoObject[] | null> {
+    void page;
+    await start();
+    const sent = await transact('readonly', async (store) => {
+      const found = await request(store.get(key(SENT)) as IDBRequest<Sent | undefined>);
+      return found?.path === location.pathname ? found : null;
+    });
+    if (sent == null) return null;
+    const objects = await read(sent.text);
+    await transact('readwrite', async (store) => {
+      const now = await request(store.get(key(SENT)) as IDBRequest<Sent | undefined>);
+      if (now?.seen === sent.seen && now.path === sent.path) store.delete(key(SENT));
+      return true;
+    });
+    return objects;
+  },
+
+  /**
+   * Moves this tab to the address `to` without the leave dialog, after the pending states are written. A number `to` moves by `to` entries
+   * of the history of the tab, as `history.go` does.
+   */
+  navigate(to: string | number): void {
+    navigateTo(to);
+  },
+};

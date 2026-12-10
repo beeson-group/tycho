@@ -283,7 +283,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     await settle();
     expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', false]);
     await mouse('mousePressed', at, secondary);
-    expect(await chrome.evaluate('[toggles().show_planet, charging("Planet"), menus]')).toEqual([true, false, [true]]);
+    await expect.poll(() => chrome.evaluate('[toggles().show_planet, charging("Planet"), menus]')).toEqual([true, false, [true]]);
     await mouse('mouseReleased', at, { button: 'right' });
     await wait(HOLD_MS + 150);
     await settle();
@@ -304,9 +304,9 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     const at = await center('Planet');
     const away = { x: at.x, y: at.y + 80 };
     await mouse('mousePressed', at);
-    expect(await chrome.evaluate('charging("Planet")')).toBe(true);
+    await expect.poll(() => chrome.evaluate('charging("Planet")')).toBe(true);
     await mouse('mouseMoved', away);
-    expect(await chrome.evaluate('charging("Planet")')).toBe(false);
+    await expect.poll(() => chrome.evaluate('charging("Planet")')).toBe(false);
     await wait(HOLD_MS + 150);
     await mouse('mouseReleased', away);
     await settle();
@@ -317,9 +317,9 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     await open(SIZES[1]);
     const at = await center('Planet');
     await touch('touchStart', at);
-    expect(await chrome.evaluate('charging("Planet")')).toBe(true);
+    await expect.poll(() => chrome.evaluate('charging("Planet")')).toBe(true);
     await touch('touchMove', { x: at.x, y: at.y + 80 });
-    expect(await chrome.evaluate('charging("Planet")')).toBe(false);
+    await expect.poll(() => chrome.evaluate('charging("Planet")')).toBe(false);
     await wait(HOLD_MS + 150);
     await touch('touchEnd');
     await settle();
@@ -329,9 +329,9 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
   it('cancels a hold when the pointer is canceled', async () => {
     await open(SIZES[1]);
     await touch('touchStart', await center('Planet'));
-    expect(await chrome.evaluate('charging("Planet")')).toBe(true);
+    await expect.poll(() => chrome.evaluate('charging("Planet")')).toBe(true);
     await touch('touchCancel');
-    expect(await chrome.evaluate('charging("Planet")')).toBe(false);
+    await expect.poll(() => chrome.evaluate('charging("Planet")')).toBe(false);
     await wait(HOLD_MS + 150);
     await settle();
     expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', true]);

@@ -1416,7 +1416,7 @@ function pageState() {
     member: slot.member,
     selected: [...selectedMembers],
     notice,
-    view: { dimensional: view.dimensional, colorBy: view.colorBy, count: view.count, bodies: view.bodies, shown: { ...view.shown } },
+    view: { dimensional: view.dimensional, colormapVariable: view.colormapVariable, count: view.count, bodies: view.bodies, shown: { ...view.shown } },
     chart: { ...ui.panel.axes },
     hidden: [...ui.panel.hidden],
   };
@@ -1450,7 +1450,7 @@ function restore(state, kept) {
   ui.panel.hidden.clear();
   for (const id of state.hidden) ui.panel.hidden.add(id);
   ui.settings.units.querySelector(`input[value=${view.dimensional ? 'km' : 'du'}]`).checked = true;
-  ui.settings.color.value = view.colorBy;
+  ui.settings.color.value = view.colormapVariable;
   ui.settings.count.value = String(view.count);
   ui.settings.bodies.checked = view.bodies;
   syncChoice();

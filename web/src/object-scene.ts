@@ -1,6 +1,6 @@
 import type { Members } from './catalog.js';
 import { MemoryArrays, type ArrayInput } from './container.js';
-import { librationPoints, propagate, type PropagateOptions, type Propagation } from './cr3bp.js';
+import { LIBRATION_POINTS, librationPoints, propagate, type PropagateOptions, type Propagation } from './cr3bp.js';
 import { TychoError } from './errors.js';
 import { identifier, resolveArray, type ArrayReference, type TychoObject } from './objects.js';
 import type { LegendEntry } from './runtime/legend.js';
@@ -377,12 +377,31 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   }
   const bodies: Record<string, Body> = {};
   const marked = new Set<number>();
+  const groups = Object.entries(LIBRATION_POINTS);
+  const groupOf = (k: number) => groups.find(([, g]) => (g.points as readonly number[]).includes(k))!;
+  const librationMarks = (id: string, ks: readonly number[], color: string, visible: Layer['visible'] | undefined) => {
+    trajectory_sets[id] = set(id, ks.length, { periodic: true });
+    const positions = new Float64Array(6 * ks.length);
+    ks.forEach((k, n) => {
+      positions.set(libration[k]!, 6 * n);
+      positions.set(libration[k]!, 6 * n + 3);
+    });
+    Object.assign(arrays, {
+      [`${id}/offsets`]: Uint32Array.from({ length: ks.length + 1 }, (_, n) => 2 * n),
+      [`${id}/positions`]: { data: positions, shape: [2 * ks.length, 3] },
+      [`${id}/time`]: Float64Array.from({ length: 2 * ks.length }, (_, n) => n % 2),
+    });
+    const marker = groupOf(ks[0]!)[1].marker;
+    layers.push({ kind: 'points', sets: { set: id }, members: 'all', marker: { ...marker, color }, fit: false, ...(visible ? { visible } : {}) });
+  };
   objects.forEach((shown, n) => {
     if (shown.object.kind !== 'equilibrium-point') return;
     const k = (shown.object.recipe.point as number) - 1;
     const color = shown.color ?? INK;
     bodies[`point-${n}`] = { label: `L${k + 1}`, frame, position: libration[k] as [number, number, number], color };
-    layers.push({ kind: 'body', body: `point-${n}`, size: 7, visible: shownBy(shown, { marker: { shape: 'disc', color } }) });
+    const visible = shownBy(shown, { marker: { shape: groupOf(k)[1].marker.shape, color } });
+    layers.push({ kind: 'body', body: `point-${n}`, size: 7, opacity: 0, visible });
+    librationMarks(`point-${n}-marker`, [k], color, visible);
     points.push(libration[k]!);
     marked.add(k);
   });
@@ -394,11 +413,17 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     const systemShown = objects.find((s) => s.object.kind === 'system');
     const bodiesVisible =
       systemShown === undefined ? {} : { visible: shownBy(systemShown, { marker: { shape: 'disc', color: BODY_COLOR[system.secondary ?? ''] ?? INK } }) };
-    layers.push(
-      { kind: 'body', body: 'primary', size: 8, ...bodiesVisible },
-      { kind: 'body', body: 'secondary', size: 6, ...bodiesVisible },
-      ...near.map((k): Layer => ({ kind: 'body', body: `L${k + 1}`, size: 4, ...bodiesVisible })),
-    );
+    layers.push({ kind: 'body', body: 'primary', size: 8, ...bodiesVisible }, { kind: 'body', body: 'secondary', size: 6, ...bodiesVisible });
+    for (const [part, { label: groupLabel, marker, points: ks }] of groups) {
+      const drawn = near.filter((k) => ks.includes(k));
+      if (drawn.length === 0) continue;
+      const id = `show-${part}`;
+      inputs[id] = { kind: 'toggle', default: true, scope: 'shared' };
+      entries.push({ id, label: groupLabel, hidden: false, marker: { shape: marker.shape, color: DIM } });
+      const visible = { input: id };
+      layers.push(...drawn.map((k): Layer => ({ kind: 'body', body: `L${k + 1}`, size: 4, opacity: 0, visible })));
+      librationMarks(part, drawn, DIM, visible);
+    }
   }
   return prefixed(options.prefix ?? '', {
     bodies,

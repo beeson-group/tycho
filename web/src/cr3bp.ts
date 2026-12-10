@@ -461,6 +461,16 @@ function collinear(mu: number, x: number): number {
 }
 
 /**
+ * The two groups of the libration points, as drawn on every page that marks them. `points` holds the indices into {@link librationPoints}, `marker` the shape
+ * and the size of their marker, and `label` the name of their entry in a legend. The collinear points L1, L2, and L3 are drawn as squares, and the triangular
+ * points L4 and L5 as crosses. The color is left to the page.
+ */
+export const LIBRATION_POINTS = Object.freeze({
+  collinear: Object.freeze({ label: 'Collinear points', points: Object.freeze([0, 1, 2]), marker: Object.freeze({ shape: 'square', size: 5 }) }),
+  triangular: Object.freeze({ label: 'Triangular points', points: Object.freeze([3, 4]), marker: Object.freeze({ shape: 'cross', size: 9 }) }),
+} as const);
+
+/**
  * The five libration points of the CR3BP with the mass ratio `massRatio`, as `[x, y, z]` in the rotating frame, in the order L1 to L5. L1 lies between the
  * primary and the secondary, L2 beyond the secondary, and L3 beyond the primary. L4 leads the secondary at positive y, and L5 trails it.
  */

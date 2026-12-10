@@ -87,10 +87,12 @@ const view = {
   chart: { x: 'jacobi', y: 'x' },
   window: { x: [0, 1], y: [0, 1] },
   bodies: true,
-  shown: { member: true, family: true, points: true },
+  shown: { member: true, family: true, collinear: true, triangular: true },
   theme: themeNow(),
 };
-const LEGEND = { member: 'Member', family: 'Family', points: 'Libration points' };
+const LIBRATION = Object.entries(tycho.LIBRATION_POINTS);
+const LEGEND = { member: 'Member', family: 'Family', ...Object.fromEntries(LIBRATION.map(([part, { label }]) => [part, label])) };
+const alwaysShown = (part) => tycho.LIBRATION_POINTS[part] !== undefined;
 const PAGE = 'catalog';
 const KEPT_VIEW = { dimensional: 'boolean', colormapVariable: 'string', count: 'number', bodies: 'boolean', shown: 'object', chart: 'object', window: 'object' };
 
@@ -126,6 +128,7 @@ const keptRecord = (() => {
 for (const [key, type] of Object.entries(KEPT_VIEW)) {
   if (keptRecord && typeof remembered.view?.[key] === type && remembered.view[key] !== null) view[key] = remembered.view[key];
 }
+view.shown = Object.fromEntries(Object.keys(LEGEND).map((part) => [part, view.shown[part] ?? true]));
 
 
 const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) ||
@@ -264,9 +267,15 @@ function mapArrays() {
   return Object.fromEntries(catalog.textures(slot.record.system).map((texture) => [texture, catalog.maps.get(texture)]));
 }
 
+function librationArrays(length) {
+  const { L } = system();
+  const still = (p) => ({ time: [0, 1], states: [p[0], p[1], p[2] ?? 0, 0, 0, 0, p[0], p[1], p[2] ?? 0, 0, 0, 0] });
+  return Object.assign({}, ...LIBRATION.map(([part, { points }]) => packSet(part, points.map((k) => still(L[k])), length)));
+}
+
 function allArrays() {
   const { length } = unit();
-  return Object.assign(orbitArrays(length), selectedArrays(length), mapArrays(), familyArrays(length));
+  return Object.assign(orbitArrays(length), selectedArrays(length), mapArrays(), familyArrays(length), librationArrays(length));
 }
 
 function camerasAbove(arrays, length) {
@@ -320,6 +329,7 @@ function sceneOf(arrays) {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
   };
+  for (const [part, { points }] of LIBRATION) sets[part] = { ...set(part, points.length), periodic: true };
   const selected = (arrays['selected/offsets']?.length ?? 1) - 1;
   if (selected > 0) sets.selected = { ...set('selected', selected), parameters: { value: { ...value, array: 'selected/value' } } };
   const visible = (part) => ({ visible: { input: `show-${part}` } });
@@ -356,7 +366,10 @@ function sceneOf(arrays) {
     },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8, true_size: view.bodies },
     { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6, true_size: view.bodies },
-    ...L.map((_, k) => ({ kind: 'body', ...visible('points'), body: `L${k + 1}`, size: 4 })),
+    ...LIBRATION.flatMap(([part, { points, marker }]) => [
+      { kind: 'points', ...visible(part), sets: { set: part }, members: 'all', marker: { ...marker, color: palette.dim }, fit: false },
+      ...points.map((k) => ({ kind: 'body', ...visible(part), body: `L${k + 1}`, size: 4, opacity: 0 })),
+    ]),
     { kind: 'axes' },
     { kind: 'grid' },
   ];
@@ -399,7 +412,7 @@ function sceneOf(arrays) {
     inputs: {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
-      ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] && (part === 'points' || currentMember() !== null) }])),
+      ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] && (alwaysShown(part) || currentMember() !== null) }])),
     },
     overlays: tiled
       ? []
@@ -413,7 +426,7 @@ function sceneOf(arrays) {
             entries: [
               { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
               { label: LEGEND.family, colormap: COLORMAP.slice(1, -1), toggle: 'show-family' },
-              { label: LEGEND.points, marker: { shape: 'disc', color: palette.dim }, toggle: 'show-points' },
+              ...LIBRATION.map(([part, { label, marker }]) => ({ label, marker: { shape: marker.shape, color: palette.dim }, toggle: `show-${part}` })),
             ],
           },
         ],
@@ -939,7 +952,7 @@ function filtered(ranges) {
 
 function pickedOnBar(event) {
   const part = event.detail.id.startsWith('show-') ? event.detail.id.slice(5) : null;
-  if (part !== null && part !== 'points' && currentMember() === null) {
+  if (part !== null && !alwaysShown(part) && currentMember() === null) {
     if (event.detail.value === true) viewer.setInput(event.detail.id, false);
     return;
   }
@@ -1382,7 +1395,7 @@ function restore(state, kept) {
   syncTable(true);
   syncAbout();
   mark(slot.record !== before || units ? FIT : SCENE);
-  for (const [part, shown] of Object.entries(view.shown)) viewer.setInput(`show-${part}`, shown && (part === 'points' || currentMember() !== null));
+  for (const [part, shown] of Object.entries(view.shown)) viewer.setInput(`show-${part}`, shown && (alwaysShown(part) || currentMember() !== null));
   undo.restoring = false;
 }
 

@@ -13,6 +13,7 @@ export {
   isCandidate,
   jacobi,
   librationPoints,
+  LIBRATION_POINTS,
   monodromy,
   propagate,
   stabilityIndex,

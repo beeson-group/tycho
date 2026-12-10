@@ -17,8 +17,9 @@ const CSS = `
 .line { position: absolute; inset: 0; margin: auto; background: var(--highlight); opacity: 0; }
 :host(:not([orientation=horizontal])) .line { width: 2px; }
 :host([orientation=horizontal]) .line { height: 2px; }
-@media (hover: hover) { .hit:hover .line { opacity: 1; } }
-:host(:focus-visible) .line, :host([dragged]) .line { opacity: 1; }
+@media (hover: hover) { .hit:hover .line { opacity: var(--tycho-divider-active, 1); } }
+:host(:focus-visible) .line { opacity: 1; }
+:host([dragged]) .line { opacity: var(--tycho-divider-active, 1); }
 @media (pointer: coarse) {
   :host(:not([orientation=horizontal])) .hit { left: ${-HIT_COARSE / 2}px; width: ${HIT_COARSE}px; }
   :host([orientation=horizontal]) .hit { top: ${-HIT_COARSE / 2}px; height: ${HIT_COARSE}px; }

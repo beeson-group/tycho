@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- A page can keep the divider of the runtime as drawn on hover and drag by setting `--tycho-divider-active: 0`, and the line around a pressed panel by setting `--tycho-panel-pressed-line: 0`. The landing page of the site does both for its hero, whose separator now changes only the cursor. Its inertial view is raised above the heading on wide windows and at high zoom.
 - In a `tycho-table` with `hideable`, an eye in the header hides every row, or shows every row while all are hidden, and in a table whose action is a bin, a bin in the header deletes every row after a confirmation (#488).
 - `<tycho-slider>` has a range mode, with two thumbs that cannot cross and a box for each value (#347).
 - `modelName` of the runtime returns the name of a model in capitals, e.g. CR3BP for `cr3bp/1` (#388).

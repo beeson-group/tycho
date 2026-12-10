@@ -1,4 +1,5 @@
 import { encodeLink, read, write, type TychoObject } from '../objects.js';
+import { session } from './session.js';
 
 const MESSAGE = 'tycho-pick';
 const POLL_MS = 300;
@@ -103,7 +104,7 @@ export function pickFromCatalog(role: string, options: PickOptions = {}): Promis
   setRef(url, options.ref ?? {});
   const opened = window.open(url.href, '_blank');
   if (opened === null) {
-    location.assign(url.href);
+    session.navigate(url.href);
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
@@ -177,5 +178,5 @@ export async function returnPick(object: TychoObject, request: PickRequest | nul
   const back = new URL(`../${encodeURIComponent(request.tool)}/`, location.href);
   back.searchParams.set('role', request.role);
   setRef(back, ref ?? {});
-  location.assign(back.href + (await encodeLink([object])));
+  session.navigate(back.href + (await encodeLink([object])));
 }

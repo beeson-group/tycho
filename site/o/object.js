@@ -530,6 +530,14 @@ async function openFragment() {
   }
 }
 
+async function openSent() {
+  const sent = location.hash === "";
+  openFragment();
+  const received = tycho.session.received();
+  if (sent && (await received.catch(() => undefined)) !== null)
+    openObjects(received, "the sent objects", undefined, "replaceState");
+}
+
 async function openFile(file) {
   await openObjects(
     tycho.read(file),
@@ -538,7 +546,12 @@ async function openFile(file) {
   );
 }
 
-async function openObjects(reading, what, unreadable) {
+async function openObjects(
+  reading,
+  what,
+  unreadable = `${capitalized(what)} could not be read.`,
+  address = "pushState",
+) {
   const load = ++page.loads;
   say("");
   ui.menu.refuse(null);
@@ -546,7 +559,7 @@ async function openObjects(reading, what, unreadable) {
     const objects = await reading;
     const link = await tycho.encodeLink(objects);
     if (load !== page.loads) return;
-    history.pushState(null, "", link.length <= 1800 ? link : location.pathname);
+    history[address](null, "", link.length <= 1800 ? link : location.pathname);
     await show(
       objects.map((object) => ({ object })),
       what,
@@ -698,4 +711,4 @@ ui.facts.items = FACTS;
 ui.menu.offers = ["save", "load", "copy-image", "contribute"];
 globalThis.objectPage = page;
 syncControls();
-openFragment();
+openSent();

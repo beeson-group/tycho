@@ -234,8 +234,7 @@ function transferPath(recipe: Record<string, unknown>, mu: number): { arcs: Prop
 function pathOf(object: TychoObject, mu: number): Propagation | null {
   const { recipe } = object;
   if (object.kind === 'periodic-orbit') return trace(recipe.state as number[], recipe.period as number, mu, BOLD);
-  if (object.kind === 'trajectory') return trace(recipe.state as number[], recipe.duration as number, mu, BOLD);
-  return transferPath(recipe, mu)?.arcs ?? null;
+  return trace(recipe.state as number[], recipe.duration as number, mu, BOLD);
 }
 
 const isEphemeris = (object: TychoObject) => object.kind === 'trajectory' && object.recipe?.model === EPHEMERIS;
@@ -381,7 +380,8 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     for (const o of orbits) sampled(points, o);
   });
   const orbits = objects.filter((s) => ['periodic-orbit', 'trajectory', 'transfer'].includes(s.object.kind));
-  const bold = orbits.map((s) => pathOf(s.object, mu));
+  const transfers = new Map(orbits.filter((s) => s.object.kind === 'transfer').map((s) => [s, transferPath(s.object.recipe, mu)]));
+  const bold = orbits.map((s) => (transfers.has(s) ? (transfers.get(s)?.arcs ?? null) : pathOf(s.object, mu)));
   const shownWith = new Map<SceneObject, Layer['visible']>();
   const drawn = orbits.filter((_, k) => bold[k] !== null);
   const drawnOrbits = bold.filter((o): o is Propagation => o !== null);
@@ -423,9 +423,9 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   }
   objects.forEach((shown, n) => {
     const visible = shownWith.get(shown);
-    if (shown.object.kind !== 'transfer' || visible === undefined) return;
+    const path = transfers.get(shown);
+    if (visible === undefined || !path) return;
     const { recipe } = shown.object;
-    const path = transferPath(recipe, mu)!;
     const ends = (['departure', 'arrival'] as const).map((role) => {
       const end = (recipe[role] as { recipe: Record<string, unknown> }).recipe;
       return trace(end.state as number[], end.period as number, mu, FAINT);

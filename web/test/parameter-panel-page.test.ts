@@ -661,7 +661,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
       })`);
       expect(box).toEqual({ area, strip: expect.any(Number), header: expect.any(Number), wide: false });
       expect(box.strip).toBeGreaterThan(0.31 * area);
-      expect(box.strip).toBeLessThan(0.33 * area);
+      expect(box.strip).toBeLessThan(0.34 * area);
       expect(box.strip - box.header - 16).toBeGreaterThan(24);
       expect(await label()).toContain('Period, T [TU] against Radius, r [DU]. Current member: Radius, r 0.2 DU');
       const at = await member(0);

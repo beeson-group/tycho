@@ -45,6 +45,20 @@ The step fails when the release that it writes differs from the release pinned i
 The step leaves out the members of `catalog/excluded.json`, and gives the members of `catalog/corrected.json` the state, the period, the Jacobi constant, and the stability index that are stored there, as [the catalog](../docs/catalog.md#corrected-members) describes.
 Both files are written by `uv run python site/catalog/correct.py`, in which the nearest periodic orbit of every member of either file is computed again from the input with the propagator of pytycho, in about 3 minutes on 10 cores.
 For a member of the partner of a mirrored branch, the mirror image of the nearest periodic orbit is taken with `NEGATE` of `build.py`, and it must not be a candidate either.
+
+Since only the members of these two files are checked in `correct.py`, every member of a built release is checked with the command below.
+
+```sh
+node site/catalog/scan.mjs [<root of the catalog>] [--release <name>]
+```
+
+Each member of every branch, mirrored branches included, is checked with `isCandidate` of the runtime built in `web/dist/`.
+The root is `site/_build/catalog` by default, and the release is the latest one of its `releases.json`.
+Each candidate is printed with its path and its row, and the command exits with status 1 when there is one.
+The members are split over one worker thread per core, and the 831,937 members of release 2026.12 are scanned in about 15 minutes on the 8 cores of an Apple M2.
+The scan is too slow for `uv run pytest`.
+It is run by hand before a release is pinned.
+In the workflow of the site, it is run before the site is deployed from `main`, at a push that changes `releases.json`, `excluded.json`, `corrected.json`, `build.py`, or `scan.mjs` of `site/catalog/`, or `cr3bp.ts` or `catalog.ts` of `web/src/`, and at every run started by hand.
 With `--sample`, the step writes the small catalog of `spec/catalog/fixture/` in place of the release, for the tests, and does not need the input.
 The step `solar-system` then writes a made-up scene with the Sun, two planets, and one moon.
 The workflow of the site never passes `--sample`.
@@ -608,7 +622,7 @@ Below the stage of `o/`, a row holds the Start date, the Duration [days], and th
 On a desktop the row runs across the width of the stage, and on a phone it sits between the stage and the facts.
 `site/build.py` writes `data-kernels`, the SHA-256 of `examples/solar-system/kernels.json`, and `data-licensed`, the address of `o/` on the licensed site, on the one `<main>` of `o/index.html`.
 A licensed build writes `data-propagator`, the URL of a worker relative to the page, into the same `<main>` after `site/build.py`.
-The worker follows contract 3 of [#360](https://github.com/beeson-group/tycho/issues/360), and it is not part of this repository.
+The messages of the worker are described in [The protocol of the worker](#the-protocol-of-the-worker), and its code is not part of this repository.
 
 With a worker, the page starts it at load and waits for its message `ready`.
 When the kernels of `ready` differ from `data-kernels`, the button is disabled, and the reason is given.
@@ -626,7 +640,36 @@ The start date is the `epoch=` of the link, or else today.
 The duration is the `duration=` of the link, or else four periods of a periodic orbit or the time of flight of a trajectory, in days of the matched pair.
 The button is disabled for an object that the page refuses, for an object that is not a periodic orbit or a trajectory of the CR3BP, and for an object whose pair is not on the Solar system page.
 Its info icon gives the reason.
-In `web/test/object-page.test.ts`, a fake worker that is written from contract 3, `web/test/fake-propagator.js`, is served in place of the worker.
+In `web/test/object-page.test.ts`, a fake worker that is written from this protocol, `web/test/fake-propagator.js`, is served in place of the worker.
+
+### The protocol of the worker
+
+The protocol was drafted in [issue #360](https://github.com/beeson-group/tycho/issues/360).
+The page of `o/` starts the worker with `new Worker(new URL(main.dataset.propagator, location.href))`.
+The page and the worker exchange these messages with `postMessage`.
+A time is given in seconds of TDB past J2000, i.e. the ephemeris time of SPICE.
+
+```text
+worker → page  {type: "ready", model: "ephemeris/1", kernels: <SHA-256>, version: <text>, span: [<time>, <time>]}
+page → worker  {type: "propagate", id: <text>, object: <.tyo text>, arrays: {}, pair: {primary: <NAIF>, secondary: <NAIF>}, epoch: <time>, duration: <s>}
+worker → page  {type: "progress", id, stage: "kernels" | "propagation", done: <number in [0, 1]>}
+worker → page  {type: "trajectory", id, object: <.tyo text>, arrays: {<sha256>: ArrayBuffer}}
+worker → page  {type: "error", id, message: <text for the user>}
+page → worker  {type: "cancel", id}
+```
+
+The page sends `arrays` of `propagate` empty, since the worker propagates from the recipe of the object and does not read its samples.
+The arrays of the ephemeris trajectory are returned by the worker in `trajectory`.
+
+- The worker sends `ready` once, when it is loaded. Its `kernels` is the SHA-256 of `examples/solar-system/kernels.json` with which the worker was built. The page compares it with `data-kernels`.
+- `span` of `ready` is the span that the SPICE kernels of the worker cover. Both the epoch and the epoch plus the duration of a `propagate` lie in it.
+- The `object` of `propagate` is the object shown on the page, e.g. a periodic orbit of `cr3bp/1`. Its state is converted into the dated state of the ephemeris trajectory by the worker.
+- `pair` gives the NAIF ID codes of the pair that the page matched. The worker does not match the pair a second time.
+- The `id` of `propagate` is new for each request. The page ignores every message whose `id` is not the one of its running request.
+- `stage` of `progress` is `"kernels"` while the SPICE kernels of the request are fetched and loaded, and `"propagation"` after. `done` is the share within its stage, and for `"propagation"` it is |t - epoch| / |duration|.
+- In the `object` of `trajectory`, one [ephemeris trajectory](../docs/objects.md#ephemeris-trajectories) is given, and its arrays are transferred as `ArrayBuffer`s. Its `source.from` is the identifier of the object of `propagate`.
+- The `message` of `error` is one sentence for the user, without a stack, a path, or a name internal to the worker. It is shown on the page as it is.
+- After `cancel`, the worker sends nothing more for its `id`.
 
 ## The header
 
@@ -765,5 +808,7 @@ The module of the catalog is tested in `web/test/periodic-orbit-catalog.test.ts`
 In `web/test/periodic-orbit-catalog-page.test.ts`, the catalog tool is saved as HTML from a site built with `--sample`, over a release to which the bifurcations, the pieces, the ends, and the maps of the sample are added, and it is opened in Chrome at the size of a desktop and of a phone.
 There, it is also opened with `?preview=<branch>` as the tile of the landing page, for a branch of the release and for one that the release does not have.
 In `web/test/preview-page.test.ts`, the saved catalog tool is opened with `?preview`, also in an iframe of a page of the same origin.
+In `web/test/catalog-scan.test.ts`, a release is built from the sample with a candidate planted in `earth-moon/lyapunov/L1` and one in `earth-moon/halo/L1/N`, whose mirror image is then a member of `earth-moon/halo/L1/S`.
+In the scan of this release, the three members must be printed and the command must fail, and the scan of `spec/catalog/fixture/` must pass.
 In the workflow `.github/workflows/pages.yml`, the site is built with `--fetch`, and the page tests of the landing page, the catalog tool, and the Single object tool are run on every pull request.
-At every push to `main`, the site is also deployed with GitHub Pages.
+At every push to `main`, the site is also deployed with GitHub Pages, after the scan of the release of the catalog for candidates when the push changes the release or the rule of a candidate.

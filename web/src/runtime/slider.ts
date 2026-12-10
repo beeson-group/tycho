@@ -333,7 +333,7 @@ export class TychoSliderElement extends Base {
   }
 
   connectedCallback(): void {
-    this.ensure();
+    this.layout(true);
     this.sync();
     this.resize?.observe(this.rail);
   }

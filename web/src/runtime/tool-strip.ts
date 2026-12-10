@@ -71,6 +71,8 @@ export function setDisabledByViewer(strip: TychoToolStripElement, id: string, di
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 const BUTTON = 28;
 const GAP = 3;
+const FRAME = 8;
+export const ONE_ROW_STRIP_PX = BUTTON + FRAME;
 
 const CSS = `
 :host { display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fit, ${BUTTON}px); gap: ${GAP}px; box-sizing: border-box; width: max-content;
@@ -219,7 +221,7 @@ export class TychoToolStripElement extends Base {
   fit(height: number): void {
     this.fitHeight = height;
     const shown = [...this.tools.values()].filter((t) => !t.button.hidden).length;
-    const rows = Math.max(1, Math.min(shown, Math.floor((height - 8 + GAP) / (BUTTON + GAP))));
+    const rows = Math.max(1, Math.min(shown, Math.floor((height - FRAME + GAP) / (BUTTON + GAP))));
     const value = `repeat(${rows}, ${BUTTON}px)`;
     if (this.style.gridTemplateRows !== value) this.style.gridTemplateRows = value;
   }

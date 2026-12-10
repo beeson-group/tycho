@@ -524,7 +524,7 @@ export class Board {
 
   private scale(pid: string): PanelPlane {
     const p = this.host.renderer()?.plane(pid) ?? null;
-    if (p === null) throw new Error(`the panel "${pid}" has not been drawn yet, hence a sketch cannot be fitted at its scale`);
+    if (p === null) throw new Error(`the panel "${pid}" has not been displayed yet, hence a sketch cannot be fitted at its scale`);
     return p;
   }
 

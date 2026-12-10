@@ -29,6 +29,19 @@ const NARROW_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name
 <style>body { margin: 0; font-family: system-ui, sans-serif; }</style><script src="tycho.js"></script></head>
 <body><tycho-member-strip></tycho-member-strip><script>document.querySelector('tycho-member-strip').count = 9999;</script></body></html>`;
 
+const COUNT_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body { margin: 0; padding: 12px; background: #05070a; color: #e9e6df; color-scheme: dark; font-family: system-ui, sans-serif; }
+.bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "strip count act"; align-items: center; gap: 10px 14px; max-width: 760px; }
+tycho-member-strip { grid-area: strip; } tycho-member-count { grid-area: count; } button { grid-area: act; }
+@media (max-width: 760px) { .bar { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "strip strip" "count act"; } tycho-member-count { text-align: left; } }</style>
+<script src="tycho.js"></script></head><body><div class="bar"><tycho-member-count for="member"></tycho-member-count><tycho-member-strip id="member"></tycho-member-strip>
+<button type="button">Correct</button></div>
+<script>
+const strip = document.getElementById('member');
+const count = document.querySelector('tycho-member-count');
+strip.count = 12;
+</script></body></html>`;
+
 const SIZES = [
   { size: 'desktop', width: 1200, height: 800, mobile: false },
   { size: 'phone', width: 390, height: 844, mobile: true },
@@ -47,6 +60,7 @@ describe.skipIf(chromePath === null)('the member strip', () => {
     writeFileSync(join(dir, 'strip.html'), STRIP_PAGE);
     writeFileSync(join(dir, 'narrow.html'), NARROW_PAGE);
     writeFileSync(join(dir, 'slots.html'), SLOTS_PAGE);
+    writeFileSync(join(dir, 'count.html'), COUNT_PAGE);
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -75,6 +89,8 @@ describe.skipIf(chromePath === null)('the member strip', () => {
   }
 
   const click = (sel: string) => `${sel}.click();`;
+  const text = (count: string) => chrome.evaluate(`${count}.shadowRoot.querySelector('span').textContent`) as Promise<string>;
+  const ownCount = `document.querySelector('tycho-member-strip').shadowRoot.querySelector('.count')`;
 
   async function press(at: { x: number; y: number }, touch: boolean): Promise<void> {
     if (touch) {
@@ -102,7 +118,7 @@ describe.skipIf(chromePath === null)('the member strip', () => {
         return { named, ordered: lefts.every((x, k) => k === 0 || x > lefts[k - 1]), same: look(parts[0]) === look(strip.shadowRoot.querySelector('button[name="previous"]')) };
       })()`),
     ).toEqual({
-      named: ['Continue before first', 'Previous member', 'tycho-slider', 'Next member', 'Continue past last', 'span'],
+      named: ['Continue before first', 'Previous member', 'tycho-slider', 'Next member', 'Continue past last', 'tycho-member-count'],
       ordered: true,
       same: true,
     });
@@ -127,14 +143,14 @@ describe.skipIf(chromePath === null)('the member strip', () => {
       expect(await chrome.evaluate(`${button('previous')}.disabled`)).toBe(true);
       for (let k = 1; k < 12; k++) expect(await moved(click(button('next')))).toEqual([]);
       expect(await chrome.evaluate(`${button('next')}.disabled`)).toBe(true);
-      expect(await chrome.evaluate(`document.querySelector('tycho-member-strip').shadowRoot.querySelector('.count').textContent`)).toBe('member 12 of 12');
+      expect(await text(ownCount)).toBe('member 12 of 12');
       expect(
         await chrome.evaluate(
           `document.querySelector('tycho-member-strip').shadowRoot.querySelector('tycho-slider').shadowRoot.querySelectorAll('.dk').length`,
         ),
       ).toBe(0);
       await press(await chrome.evaluate(end(0)), s.mobile);
-      expect(await chrome.evaluate(`document.querySelector('tycho-member-strip').shadowRoot.querySelector('.count').textContent`)).toBe('member 01 of 12');
+      expect(await text(ownCount)).toBe('member 01 of 12');
       expect(await chrome.evaluate('events.at(-1)')).toEqual(['change', 0]);
       expect(await moved(`strip.count = 1500;`)).toEqual([]);
       await press(await chrome.evaluate(end(1)), s.mobile);
@@ -144,7 +160,45 @@ describe.skipIf(chromePath === null)('the member strip', () => {
       ).toBe(0);
       expect(await chrome.evaluate(`${button('next')}.getBoundingClientRect().height`)).toBeGreaterThanOrEqual(24);
       expect(await moved(`strip.count = 0;`)).toEqual([]);
-      expect(await chrome.evaluate(`document.querySelector('tycho-member-strip').shadowRoot.querySelector('.count').textContent.trim()`)).toBe('');
+      expect((await text(ownCount)).trim()).toBe('');
+    }, 120000);
+
+    it(`shows the count of a strip in a <tycho-member-count> placed by the page, leaves the count of the strip out, and moves no part while the member or the count of members changes, at the size of a ${s.size}`, async () => {
+      await open('count.html', s);
+      const next = `strip.shadowRoot.querySelector('button[name="next"]')`;
+      expect(await chrome.evaluate(`getComputedStyle(strip.shadowRoot.querySelector('.count')).display`)).toBe('none');
+      expect(await text('count')).toBe('member 01 of 12');
+      const width = await chrome.evaluate(`count.getBoundingClientRect().width`);
+      for (let k = 1; k < 12; k++) expect(await moved(click(next))).toEqual([]);
+      expect(await text('count')).toBe('member 12 of 12');
+      expect(await moved(`strip.value = 3;`)).toEqual([]);
+      expect(await text('count')).toBe('member 04 of 12');
+      expect(await moved(`strip.count = 1500;`)).toEqual([]);
+      expect(await text('count')).toBe('member 0004 of 1500');
+      expect(await chrome.evaluate(`count.getBoundingClientRect().width`)).toBe(width);
+      expect(await moved(`strip.count = 0;`)).toEqual([]);
+      expect((await text('count')).trim()).toBe('');
+      if (s.mobile) {
+        const place = await chrome.evaluate(`(() => { const r = (e) => e.getBoundingClientRect(); return {
+          below: r(count).top >= r(strip).bottom, left: Math.abs(r(count).left - r(strip).left) < 1 }; })()`);
+        expect(place).toEqual({ below: true, left: true });
+      }
     }, 120000);
   }
+
+  it('gives a strip its own count back when its <tycho-member-count> is removed or names another id, and links a count whose for is set later', async () => {
+    await open('count.html', SIZES[0]);
+    const shown = () => chrome.evaluate(`getComputedStyle(strip.shadowRoot.querySelector('.count')).display !== 'none'`);
+    await chrome.evaluate(`strip.value = 4;`);
+    expect(await shown()).toBe(false);
+    await chrome.evaluate(`count.htmlFor = 'other';`);
+    expect({ shown: await shown(), text: (await text('count')).trim() }).toEqual({ shown: true, text: '' });
+    expect(await text(ownCount)).toBe('member 05 of 12');
+    await chrome.evaluate(`count.htmlFor = 'member';`);
+    expect({ shown: await shown(), text: await text('count') }).toEqual({ shown: false, text: 'member 05 of 12' });
+    await chrome.evaluate(`count.remove();`);
+    expect(await shown()).toBe(true);
+    await chrome.evaluate(`document.body.append(count);`);
+    expect(await shown()).toBe(false);
+  }, 60000);
 });

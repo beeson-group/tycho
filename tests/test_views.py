@@ -54,13 +54,13 @@ def test_the_api_writes_the_corpus_scene():
 @pytest.mark.parametrize(
     ("kwargs", "rule"),
     [
-        ({"sun_image": False}, "views-control: the view of panel 'full' is drawn as body 'sun', which does not have an image"),
+        ({"sun_image": False}, "views-control: the view of panel 'full' is displayed as body 'sun', which does not have an image"),
         ({"planet_camera": "xy"}, "views-control: a view shows panel 'planet', which does not have a 3d camera"),
         ({"views": [("full", "sun"), ("gone", "planet")]}, "views-control: a view shows panel 'gone', which is not declared"),
         ({"views": [("full", "sun"), ("full", "planet")]}, "views-control: two views show panel 'full'"),
         (
             {"views": [("full", "sun"), ("planet", "moon")]},
-            "views-control: the view of panel 'planet' is drawn as body 'moon', which is not declared",
+            "views-control: the view of panel 'planet' is displayed as body 'moon', which is not declared",
         ),
     ],
 )
@@ -125,7 +125,7 @@ def test_the_api_writes_the_corpus_scene_with_inner_views():
 @pytest.mark.parametrize(
     ("kwargs", "rule"),
     [
-        ({"moon2_image": False}, "views-control: the view of panel 'moon2' is drawn as body 'moon2', which does not have an image"),
+        ({"moon2_image": False}, "views-control: the view of panel 'moon2' is displayed as body 'moon2', which does not have an image"),
         ({"moon2_camera": "xy"}, "views-control: a view shows panel 'moon2', which does not have a 3d camera"),
         ({"inner": [("moon", "moon"), ("gone", "moon2")]}, "views-control: a view shows panel 'gone', which is not declared"),
         ({"inner": [("moon", "moon"), ("full", "moon2")]}, "views-control: two views show panel 'full'"),

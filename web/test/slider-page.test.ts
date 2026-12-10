@@ -323,7 +323,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
             rail: x(${part('span', '.rail')}), high: x(${part('span', '.box:not(.low)')}), thumbs: ${part('span', '.rail')}.querySelectorAll('.thumb').length,
             values: span.values };
         })()`);
-        expect(look.boxes).toEqual([' 2.00', ' 8.00']);
+        expect(look.boxes).toEqual(['2.000', '8.000']);
         expect(look.values).toEqual([2, 8]);
         expect(look.thumbs).toBe(2);
         expect(look.low[1]).toBeLessThanOrEqual(look.rail[0]);
@@ -342,7 +342,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(await chrome.evaluate('spans.at(-1)')).toEqual(['change', 4, 6]);
         expect(await moved(() => drag(xOf(b, 4, 10), xOf(b, 9, 10), b.y))).toEqual([]);
         expect(await chrome.evaluate('span.values')).toEqual([6, 6]);
-        expect(await chrome.evaluate(`[${part('span', '.box.low')}.value, ${part('span', '.box:not(.low)')}.value]`)).toEqual([' 6.00', ' 6.00']);
+        expect(await chrome.evaluate(`[${part('span', '.box.low')}.value, ${part('span', '.box:not(.low)')}.value]`)).toEqual(['6.000', '6.000']);
         await drag(xOf(b, 6, 10) - 1, xOf(b, 1, 10), b.y);
         await drag(xOf(b, 6, 10) + 1, xOf(b, 9, 10), b.y);
         expect(await chrome.evaluate('span.values')).toEqual([1, 9]);
@@ -363,7 +363,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
         await press('.thumb.low', 'Home');
         await press('.thumb:not(.low)', 'End');
         expect(await chrome.evaluate('span.values')).toEqual([0, 10]);
-        expect(await chrome.evaluate(`${part('span', '.thumb.low')}.getAttribute('aria-valuetext')`)).toBe('0.00 TU');
+        expect(await chrome.evaluate(`${part('span', '.thumb.low')}.getAttribute('aria-valuetext')`)).toBe('0.000 TU');
       }, 60000);
 
       it('takes a typed value into each box of a range, and clamps it at the other value', async () => {
@@ -380,7 +380,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
         ]);
         await chrome.evaluate(typed('.box:not(.low)', '1'));
         expect(await chrome.evaluate('span.values')).toEqual([3.5, 3.5]);
-        expect(await chrome.evaluate(`${part('span', '.box:not(.low)')}.value`)).toBe(' 3.50');
+        expect(await chrome.evaluate(`${part('span', '.box:not(.low)')}.value`)).toBe('3.500');
         await chrome.evaluate(typed('.box.low', '12'));
         expect(await chrome.evaluate('span.values')).toEqual([3.5, 3.5]);
         const attributes = await chrome.evaluate<string[][]>(`[...${part('span', '.rail')}.getRootNode().querySelectorAll('.box')].map((b) =>
@@ -395,28 +395,27 @@ describe.skipIf(chromePath === null)('the slider', () => {
           const b = ${part('span', '.box.low')}; b.focus(); b.value = '3.456'; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
           b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         }`);
-        expect(await chrome.evaluate(`[span.low, ${part('span', '.box.low')}.value]`)).toEqual([3.5, ' 3.5']);
+        expect(await chrome.evaluate(`[span.low, ${part('span', '.box.low')}.value]`)).toEqual([3.456, '3.456']);
         const b = await rail('span');
         await drag(xOf(b, 8, 10), xOf(b, 6.789, 10), b.y);
         const [value, shown] = await chrome.evaluate<[number, string]>(`[span.value, ${part('span', '.box:not(.low)')}.value]`);
         expect(value).toBe(Number(shown));
-        expect(await chrome.evaluate('spans.at(-1)')).toEqual(['change', 3.5, value]);
+        expect(await chrome.evaluate('spans.at(-1)')).toEqual(['change', 3.456, value]);
       }, 60000);
 
       it('compares a typed value with the bounds as the box shows it, and snaps a value shown as an end to the end', async () => {
         await open(s);
-        await chrome.evaluate(`span.step = 0; span.values = [0.04, 7.96];`);
+        await chrome.evaluate(`span.step = 0; span.values = [1.0004, 7.9996];`);
         const typed = (sel: string, text: string) => `{
           const b = ${part('span', sel)}; b.focus(); b.value = ${JSON.stringify(text)}; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
           b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         }`;
         const events = await chrome.evaluate<number>('spans.length');
         await chrome.evaluate(typed('.box:not(.low)', '8.00'));
-        await chrome.evaluate(typed('.box.low', '0.0'));
-        expect(await chrome.evaluate('[...span.values, spans.length]')).toEqual([0.04, 7.96, events]);
-        await chrome.evaluate(typed('.box:not(.low)', '9.96'));
-        await chrome.evaluate(`span.values = [1, 10];`);
-        await chrome.evaluate(typed('.box.low', '0.03'));
+        await chrome.evaluate(typed('.box.low', '1.0'));
+        expect(await chrome.evaluate('[...span.values, spans.length]')).toEqual([1.0004, 7.9996, events]);
+        await chrome.evaluate(typed('.box:not(.low)', '9.9996'));
+        await chrome.evaluate(typed('.box.low', '0.000'));
         expect(await chrome.evaluate('span.values')).toEqual([0, 10]);
       }, 60000);
 
@@ -430,10 +429,10 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(await moved(() => chrome.evaluate(key('.box:not(.low)', 'ArrowUp')))).toEqual([]);
         await chrome.evaluate(key('.box.low', 'ArrowDown'));
         expect(await chrome.evaluate(`[...span.values, ${part('span', '.box.low')}.value, ${part('span', '.box:not(.low)')}.value]`)).toEqual([
-          1.9,
-          8.1,
-          ' 1.9',
-          ' 8.1',
+          1.999,
+          8.001,
+          '1.999',
+          '8.001',
         ]);
       }, 60000);
 

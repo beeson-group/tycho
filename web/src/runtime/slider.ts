@@ -1,6 +1,5 @@
 import { ignoreAutofill } from './autofill.js';
 import { colormapCss, isColormap, type ColormapId } from './colormaps.js';
-import { formatFixed, type FixedFormat } from './fixed.js';
 import { formatNumber, sliderDecimals } from './readouts.js';
 import { partStyle } from './tokens.js';
 
@@ -157,6 +156,7 @@ function parseNumber(text: string, unit: string): number | null {
   return NUMBER.test(t) ? Number(t) : null;
 }
 
+const RANGE_DIGITS = 4;
 const smooth = (k: number) => k * k * (3 - 2 * k);
 const spring = (u: number) => 1 + 3.2 * (u - 1) ** 3 + 2.2 * (u - 1) ** 2;
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
@@ -568,20 +568,12 @@ export class TychoSliderElement extends Base {
 
   private text(v: number): string {
     if (this._format !== null) return this._format(v);
-    if (this.range) return formatFixed(v, this.fixed());
+    if (this.range) return formatNumber(v, RANGE_DIGITS);
     if (this._decimals === null && this._scale === 'log') {
       const small = v !== 0 && (Math.abs(v) < 1e-3 || Math.abs(v) >= 1e4);
       return small ? v.toExponential(3).replace('e+', 'e').replace(/-/g, '−') : formatNumber(v, 4);
     }
     return formatNumber(v, undefined, this._decimals ?? sliderDecimals(this._min, this._max, this._step));
-  }
-
-  private fixed(): FixedFormat {
-    const signed = this._min < 0;
-    if (this._decimals === null && this._scale === 'log') return { digits: 4, signed };
-    const decimals = this._decimals ?? sliderDecimals(this._min, this._max, this._step);
-    const integers = Math.max(1, ...[this._min, this._max].map((x) => Math.abs(x).toFixed(decimals).split('.')[0]!.length));
-    return { decimals, integers, signed };
   }
 
   private fit(v: number): number {

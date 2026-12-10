@@ -1476,7 +1476,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           for (const family of [...control('family').options].map((o) => o.value)) {
             await set(control('family'), family);
             for (const name of ['period', 'jacobi', 'stability'])
-              texts.push(name + ' ' + [...document.querySelector('tycho-slider[name=' + name + ']').shadowRoot.querySelectorAll('.box')].map((b) => b.value.length).join(' '));
+              texts.push(name + ' ' + [...document.querySelector('tycho-slider[name=' + name + ']').shadowRoot.querySelectorAll('.box')].map((b) => b.value.replace(/[^0-9]/g, '').replace(/^0+/, '').length).join(' '));
           }
           await set(control('family'), start);
           out.widths = [...new Set(texts)].sort();

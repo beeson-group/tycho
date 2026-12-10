@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
 
@@ -45,9 +45,19 @@ const CATALOG = `<!doctype html><html><head><meta charset="utf-8"></head><body><
 <script src="/tycho.js"></script>
 <script>
   const request = tycho.pickRequest();
-  if (new URL(location.href).searchParams.has('close')) window.close();
-  else if (request) tycho.returnPick(${JSON.stringify(ORBIT)}, request);
+  const asked = new URL(location.href).searchParams;
+  const reply = { type: 'tycho-pick', role: request?.role };
+  if (asked.has('close')) window.close();
+  else if (asked.has('bounce')) location.assign(asked.get('bounce') + '?pick=' + request.role + '&tool=tool');
+  else if (asked.has('shape')) {
+    tycho.write([${JSON.stringify(ORBIT)}]).text().then((tyo) => {
+      opener.postMessage({ ...reply, tyo, ...JSON.parse(asked.get('shape')) }, '*');
+      setTimeout(() => window.close(), 300);
+    });
+  } else if (request) tycho.returnPick(${JSON.stringify(ORBIT)}, request, asked.has('ref') ? JSON.parse(asked.get('ref')) : null);
 </script></body></html>`;
+
+const REF = { system: 'earth-moon', family: 'lyapunov', point: 1, branch: null, member: 42 };
 
 const PLACES = `(() => ['title', 'menu', 'after', 'text', 'below'].map((id) => {
   const r = document.getElementById(id).getBoundingClientRect();
@@ -57,26 +67,37 @@ const PLACES = `(() => ['title', 'menu', 'after', 'text', 'below'].map((id) => {
 describe.skipIf(chromePath === null)('the Object menu of a page', () => {
   let chrome: Chrome;
   let server: Server;
+  let other: Server;
   let origin: string;
+  let otherOrigin: string;
 
   beforeAll(async () => {
     const bundle = readFileSync(inject('tychoBundle'));
-    server = createServer((req, res) => {
+    const serve = (req: IncomingMessage, res: ServerResponse) => {
       const path = new URL(req.url ?? '/', 'http://localhost').pathname;
       if (path === '/tycho.js') res.writeHead(200, { 'content-type': 'text/javascript' }).end(bundle);
       else if (path === '/tool/') res.writeHead(200, { 'content-type': 'text/html' }).end(TOOL);
       else if (path === '/catalog/') res.writeHead(200, { 'content-type': 'text/html' }).end(CATALOG);
       else res.writeHead(404).end();
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+    };
+    const listen = async (made: Server): Promise<string> => {
+      await new Promise<void>((resolve) => made.listen(0, '127.0.0.1', resolve));
+      const address = made.address();
+      return `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+    };
+    server = createServer(serve);
+    other = createServer(serve);
+    origin = await listen(server);
+    otherOrigin = await listen(other);
     chrome = await Chrome.launch(chromePath!, ['--disable-popup-blocking']);
   }, 60000);
 
   afterAll(async () => {
     await chrome?.close();
-    await new Promise((resolve) => server?.close(resolve));
+    for (const made of [server, other]) {
+      made?.closeAllConnections();
+      await new Promise((resolve) => made?.close(resolve));
+    }
   });
 
   const frames = () => chrome.evaluate(`(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); })()`);
@@ -378,6 +399,38 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     ]);
   });
 
+  it('takes a pick and its member from a catalog of another origin, e.g. the catalog of the site for a tool saved as HTML', async () => {
+    await open();
+    const picked = await chrome.evaluate<{ same: boolean; ref: unknown; plain: unknown }>(`(async () => {
+      const object = await tycho.pickFromCatalog('departure', { catalog: '${otherOrigin}/catalog/?ref=' + encodeURIComponent('${JSON.stringify(REF)}') });
+      const plain = await tycho.pickFromCatalog('departure', { catalog: '${otherOrigin}/catalog/' });
+      return { same: tycho.identifier(object) === tycho.identifier(${JSON.stringify(ORBIT)}), ref: tycho.pickedRef(object), plain: tycho.pickedRef(plain) };
+    })()`);
+    expect(picked).toEqual({ same: true, ref: REF, plain: null });
+  });
+
+  it('refuses a pick from an origin other than the one of the catalog, even from the window that it opened', async () => {
+    await open();
+    expect(
+      await chrome.evaluate(`tycho.pickFromCatalog('departure', { catalog: '${otherOrigin}/catalog/?bounce=' + encodeURIComponent('${origin}/catalog/') })`),
+    ).toBeNull();
+  });
+
+  for (const [shape, extra] of [
+    ['a key that the catalog does not send', { extra: 1 }],
+    ['a member with a key that the catalog does not send', { ref: { ...REF, extra: 1 } }],
+    ['a member with a malformed system', { ref: { ...REF, system: '../x' } }],
+    ['a member with a negative index', { ref: { ...REF, member: -1 } }],
+    ['another role', { role: 'arrival' }],
+    ['an Object that is not text', { tyo: 1 }],
+  ] as const) {
+    it(`refuses a pick of the catalog with ${shape}`, async () => {
+      await open();
+      const shaped = encodeURIComponent(JSON.stringify(extra));
+      expect(await chrome.evaluate(`tycho.pickFromCatalog('departure', { catalog: '${otherOrigin}/catalog/?shape=${shaped}' })`)).toBeNull();
+    });
+  }
+
   it('resolves with null when the window of the catalog is closed without a pick', async () => {
     await open();
     expect(await chrome.evaluate(`tycho.pickFromCatalog('arrival', { catalog: '../catalog/?close=1' })`)).toBeNull();
@@ -393,26 +446,30 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
         tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=..'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=a%2F..%2Fb'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=%3Cb%3E&tool=transfer-sketch'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=optimizer&system=earth-moon&family=lyapunov&point=2&member=7'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&system=Earth%2Fx&family=halo&point=9&branch=N&member=-1'),
       ]`),
     ).toEqual([
-      { role: 'arrival', tool: 'transfer-sketch' },
-      { role: 'object', tool: null },
+      { role: 'arrival', tool: 'transfer-sketch', ref: {} },
+      { role: 'object', tool: null, ref: {} },
       null,
-      { role: 'arrival', tool: null },
-      { role: 'arrival', tool: null },
+      { role: 'arrival', tool: null, ref: {} },
+      { role: 'arrival', tool: null, ref: {} },
       null,
+      { role: 'arrival', tool: 'optimizer', ref: { system: 'earth-moon', family: 'lyapunov', point: 2, member: 7 } },
+      { role: 'arrival', tool: null, ref: { family: 'halo', branch: 'N' } },
     ]);
   });
 
   it('goes to the tool with the role and the Object in its address when the catalog has no opener', async () => {
-    await chrome.send('Page.navigate', { url: `${origin}/catalog/?pick=arrival&tool=tool` });
+    await chrome.send('Page.navigate', { url: `${origin}/catalog/?pick=arrival&tool=tool&ref=${encodeURIComponent(JSON.stringify(REF))}` });
     for (let t0 = Date.now(); Date.now() - t0 < 10000; await new Promise((r) => setTimeout(r, 50))) {
       const hash = await chrome.evaluate<string>('location.pathname + location.hash').catch(() => '');
       if (hash.startsWith('/tool/#tyo=') && (await chrome.evaluate('typeof tycho').catch(() => '')) === 'object') break;
     }
-    const back = await chrome.evaluate<{ path: string; role: string | null; kind: string }>(`(async () => ({
-      path: location.pathname, role: new URL(location.href).searchParams.get('role'), kind: (await tycho.decodeLink(location.hash))[0].kind,
+    const back = await chrome.evaluate<{ path: string; role: string | null; kind: string; ref: unknown }>(`(async () => ({
+      path: location.pathname, role: new URL(location.href).searchParams.get('role'), kind: (await tycho.decodeLink(location.hash))[0].kind, ref: tycho.catalogRef(),
     }))()`);
-    expect(back).toEqual({ path: '/tool/', role: 'arrival', kind: 'periodic-orbit' });
+    expect(back).toEqual({ path: '/tool/', role: 'arrival', kind: 'periodic-orbit', ref: { system: 'earth-moon', family: 'lyapunov', point: 1, member: 42 } });
   });
 });

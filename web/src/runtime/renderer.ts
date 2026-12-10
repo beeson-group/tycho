@@ -652,10 +652,11 @@ type Affine = Float64Array;
 
 export function affineAt(frames: Frames, from: string, to: string, ctx: Context): Affine {
   const o = frames.transform([0, 0, 0], from, to, ctx);
+  const probe = Math.max(1, Math.hypot(o[0], o[1], o[2]));
   const m = new Float64Array(12);
   for (let c = 0; c < 3; c++) {
-    const e = frames.transform([c === 0 ? 1 : 0, c === 1 ? 1 : 0, c === 2 ? 1 : 0], from, to, ctx);
-    for (let r = 0; r < 3; r++) m[3 * r + c] = e[r]! - o[r]!;
+    const e = frames.transform([c === 0 ? probe : 0, c === 1 ? probe : 0, c === 2 ? probe : 0], from, to, ctx);
+    for (let r = 0; r < 3; r++) m[3 * r + c] = (e[r]! - o[r]!) / probe;
   }
   m.set(o, 9);
   return m;

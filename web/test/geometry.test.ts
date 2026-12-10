@@ -17,7 +17,8 @@ import {
   type Reveal,
   type TrajectoryGeometry,
 } from '../src/runtime/geometry';
-import { referenceMatrix, planPanel } from '../src/runtime/renderer';
+import { affineAt, referenceMatrix, planPanel } from '../src/runtime/renderer';
+import type { Frames } from '../src/evaluate/frames';
 import { isParameterPanel, type Layer, type Scene, type State, type TrajectoriesLayer } from '../src/scene';
 import type * as THREE from 'three';
 import { corpusNames, loadCorpus } from './corpus';
@@ -365,5 +366,19 @@ describe('revolutions on demand (revolutions)', () => {
       const raise = revolution * (a[m - 1]! - a[0]!);
       expect(channelAtReading(set, tc, 0, 'a', c.scene.clock, q)).toBeCloseTo((1 - w) * (a[k]! + raise) + w * (a[k + 1]! + raise), 12);
     }
+  });
+});
+
+describe('the affine map of a reference frame far from its root', () => {
+  it('places the origin body of a frame 32 AU from the Sun within a meter of the origin, as the view of Pluto needs', () => {
+    const AU_KM = 1.495978707e8;
+    const body: Vec3 = [974_461_414.8475695, -4_620_456_825.224026, -16_333_600.657064639];
+    const originAu = body.map((x) => x / AU_KM);
+    const frames = {
+      transform: (p: Vec3): Vec3 => p.map((x, i) => AU_KM * (x / AU_KM - originAu[i]!)) as Vec3,
+    } as unknown as Frames;
+    const m = affineAt(frames, 'ecliptic-km', 'pluto', { set: null as never, trajectory: 0, sample: 0, shifted: false, revolution: 0 });
+    const at = [0, 1, 2].map((r) => m[3 * r]! * body[0] + m[3 * r + 1]! * body[1] + m[3 * r + 2]! * body[2] + m[9 + r]!);
+    expect(Math.hypot(...at)).toBeLessThan(1e-3);
   });
 });

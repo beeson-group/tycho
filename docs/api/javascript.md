@@ -259,6 +259,7 @@ The line of the bar is drawn in the color of interaction while the bar is hovere
 A page hides a divider with `hidden` or with `display: none` where it stacks the two parts, e.g. on a phone.
 
 With `collapsible="end"`, a drag that is released with less than 48 px left to the part after the bar removes this part.
+A drag that is cancelled, e.g. by the browser taking over a touch, keeps the part.
 For a bar without `side="after"`, the room left is measured from the length `extent`.
 The length goes back to the one before the drag, the bar is hidden and gets the attribute `removed`, and `tycho-panel-removed` fires.
 The page hides the part, e.g. with `hidden`, and shows it again when its property `removed` is set to false, which fires `tycho-panel-added`.

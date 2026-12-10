@@ -228,14 +228,14 @@ export class TychoDividerElement extends Base {
       });
     };
     const ends = ['pointerup', 'pointercancel', 'lostpointercapture'] as const;
-    const end = () => {
+    const end = (e: PointerEvent) => {
       hit.removeEventListener('pointermove', move);
       for (const t of ends) hit.removeEventListener(t, end);
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.removeAttribute('dragged');
       const left = this.sign > 0 ? this.extent - wanted : wanted;
-      if (this.getAttribute('collapsible') !== 'end' || left >= SNAP) return this.settle(wanted);
+      if (e.type !== 'pointerup' || this.getAttribute('collapsible') !== 'end' || left >= SNAP) return this.settle(wanted);
       const dragged = this.value;
       this.value = from;
       if (this.value !== dragged) this.fire('input');

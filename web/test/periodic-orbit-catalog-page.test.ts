@@ -210,7 +210,19 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       await settle();
       const panel = document.querySelector('#settings');
       const box = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
-      const names = [...panel.querySelectorAll('.name')].map((e) => ({ text: e.textContent, r: box(e), lines: (() => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size; })() }));
+      const lines = (e) => {
+        const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        const rects = [];
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+          const r = document.createRange();
+          r.selectNodeContents(t);
+          rects.push(...[...r.getClientRects()].filter((q) => q.width > 0));
+        }
+        const tops = [];
+        for (const q of rects) if (!tops.some((top) => Math.abs(top - q.top) < q.height / 2)) tops.push(q.top);
+        return tops.length;
+      };
+      const names = [...panel.querySelectorAll('.name')].map((e) => ({ text: e.textContent, r: box(e), lines: lines(e) }));
       const controls = [...panel.querySelectorAll('select, .segmented, .check, input')].map((e) => ({ text: e.getAttribute('name') ?? e.id ?? e.className, r: e.getBoundingClientRect() }));
       const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
       const overlaps = [];

@@ -119,6 +119,22 @@ describe.skipIf(chromePath === null)('the slider', () => {
     return chrome.evaluate(`(async () => { ${frames} return audit.diff(); })()`);
   }
 
+  it('carries the attributes with which password managers skip its box, the same that tycho.ignoreAutofill sets on a field', async () => {
+    await open(SIZES[0]!);
+    const IGNORED = {
+      autocomplete: 'off',
+      'data-np-skip': '',
+      'data-1p-ignore': '',
+      'data-lpignore': 'true',
+      'data-bwignore': '',
+      'data-form-type': 'other',
+      'data-protonpass-ignore': 'true',
+    };
+    const read = (field: string) => `Object.fromEntries(${JSON.stringify(Object.keys(IGNORED))}.map((k) => [k, ${field}.getAttribute(k)]))`;
+    for (const id of ['mass', 'a', 'scrub']) expect(await chrome.evaluate(read(part(id, '.box')))).toEqual(IGNORED);
+    expect(await chrome.evaluate(`(() => { const f = tycho.ignoreAutofill(document.createElement('input')); return ${read('f')}; })()`)).toEqual(IGNORED);
+  }, 60000);
+
   it('reaches both bounds with End and Home, and rounds to the step, when the step is finer than 12 significant digits', async () => {
     await open(SIZES[0]!);
     await chrome.evaluate(`(() => {

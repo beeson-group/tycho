@@ -945,9 +945,92 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       }, 60_000);
     }
 
+    const opening = `
+      const { slot, ui } = catalogPage;
+      const family = ui.family;
+      return {
+        record: [slot.record.system, slot.record.family, slot.record.libr, slot.record.branch],
+        member: slot.member,
+        middle: slot.members[slot.members.length >> 1],
+        locked: [...family.options].filter((o) => o.disabled).map((o) => [o.value, o.textContent, o.title]),
+        open: [...family.options].filter((o) => !o.disabled).map((o) => o.value),
+        families: [...family.options].map((o) => catalogPage.catalog.families.find((f) => f.id === o.value)).map((f) => [f.id, f.name, f.planar === true]),
+      };`;
+    type Opening = { record: unknown[]; member: number; middle: number; locked: string[][]; open: string[]; families: [string, string, boolean][] };
+    const spatial = (seen: Opening) =>
+      seen.families.filter(([, , planar]) => !planar).map(([id, name]) => [id, `🔒 ${name}`, 'The optimizer fits planar orbits only.']);
+    const planar = (seen: Opening) => seen.families.filter(([, , planar]) => planar).map(([id]) => id);
+
+    it('opens on the L1 Lyapunov orbit at the middle of its branch for a departure of the optimizer, and locks the families that leave the plane', async () => {
+      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`);
+      await chrome.evaluate(READY);
+      const seen = await run<Opening>(opening);
+      expect(seen.record).toEqual(['earth-moon', 'lyapunov', 1, null]);
+      expect(seen.member).toBe(seen.middle);
+      expect(seen.locked).toEqual(spatial(seen));
+      expect(seen.locked.map(([id]) => id)).toEqual(expect.arrayContaining(['halo', 'vertical']));
+      expect(seen.open).toEqual(planar(seen));
+      expect(seen.open).toContain('lyapunov');
+      const chosen = await run<unknown[]>(`
+        await set(control('family'), 'halo');
+        await set(control('system'), 'earth-moon');
+        return [catalogPage.slot.record.family, control('family').value];`);
+      expect(chosen).toEqual(['lyapunov', 'lyapunov']);
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
+    it('opens on the L2 Lyapunov family for an arrival of the optimizer, or on the nearest branch of the catalog', async () => {
+      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=optimizer`);
+      await chrome.evaluate(READY);
+      const seen = await run<{ record: unknown[]; expected: unknown[] }>(`
+        const { catalog, slot } = catalogPage;
+        const r = catalog.find({ system: 'earth-moon', family: 'lyapunov', libr: 2, branch: null });
+        return { record: [slot.record.family, slot.record.libr], expected: [r.family, r.libr] };`);
+      expect(seen.record).toEqual(seen.expected);
+      expect(seen.record[0]).toBe('lyapunov');
+    }, 60_000);
+
+    it('opens on the member passed in its address, and on a planar family for the optimizer when a spatial one is passed', async () => {
+      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer&system=earth-moon&family=lyapunov&point=1&member=3`);
+      await chrome.evaluate(READY);
+      const lyapunov = await run<Opening>(opening);
+      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=corrector&system=earth-moon&family=halo&point=1&branch=S&member=2`);
+      await chrome.evaluate(READY);
+      const halo = await run<Opening>(opening);
+      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=optimizer&system=earth-moon&family=halo&point=1&branch=S&member=2`);
+      await chrome.evaluate(READY);
+      const refused = await run<Opening>(opening);
+      expect([lyapunov.record, lyapunov.member]).toEqual([['earth-moon', 'lyapunov', 1, null], 3]);
+      expect([halo.record, halo.member, halo.locked]).toEqual([['earth-moon', 'halo', 1, 'S'], 2, []]);
+      expect(refused.record).toEqual(['earth-moon', 'lyapunov', 1, null]);
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
+    it('opens on the L1 Northern halo family with every family open outside the pick mode', async () => {
+      await at(`${origin}${PREFIX}catalog/`);
+      await chrome.evaluate(READY);
+      const seen = await run<Opening>(opening);
+      expect(seen.record).toEqual(['earth-moon', 'halo', 1, 'N']);
+      expect(seen.locked).toEqual([]);
+      expect(seen.open).toEqual(seen.families.map(([id]) => id));
+      expect(seen.open).toEqual(expect.arrayContaining(['lyapunov', 'halo', 'vertical']));
+    }, 60_000);
+
+    it('keeps the Family menu with its locked families inside the page and every part in place when a member is picked, on a phone', async () => {
+      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, SIZES[1]);
+      await chrome.evaluate(READY);
+      const seen = await run<{ inside: boolean; wide: number; moved: string[] }>(`
+        const r = control('family').getBoundingClientRect();
+        const before = places();
+        await set(catalogPage.ui.member, 2);
+        return { inside: r.left >= 0 && r.right <= innerWidth, wide: document.documentElement.scrollWidth - innerWidth, moved: moved(before) };`);
+      expect(seen).toEqual({ inside: true, wide: 0, moved: [] });
+      expect(await errors()).toEqual([]);
+    }, 60_000);
+
     it('sends the current member to the opener as an Object and closes its window', async () => {
       await at(`${origin}${PREFIX}opener/`);
-      const seen = await run<{ kind: string; same: boolean; closed: boolean }>(`
+      const seen = await run<{ kind: string; same: boolean; closed: boolean; ref: boolean }>(`
         for (const t0 = Date.now(); !window.tycho; await new Promise((r) => setTimeout(r, 50))) {
           if (Date.now() - t0 > 10000) throw new Error('the opener did not load the runtime');
         }
@@ -960,11 +1043,13 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         await popup.catalogPage.idle();
         const { catalog, slot } = popup.catalogPage;
         const expected = popup.tycho.identifier(catalog.object(slot.record.key, slot.member));
+        const { system, family, libr, branch } = slot.record;
+        const ref = { system, family, point: libr, branch, member: slot.member };
         popup.document.querySelector('button[name=use]').click();
         const object = await picked;
         await new Promise((r) => setTimeout(r, 200));
-        return { kind: object.kind, same: tycho.identifier(object) === expected, closed: popup.closed };`);
-      expect(seen).toEqual({ kind: 'periodic-orbit', same: true, closed: true });
+        return { kind: object.kind, same: tycho.identifier(object) === expected, closed: popup.closed, ref: JSON.stringify(tycho.pickedRef(object)) === JSON.stringify(ref) };`);
+      expect(seen).toEqual({ kind: 'periodic-orbit', same: true, closed: true, ref: true });
     }, 60_000);
 
     it('goes to the tool with the role and the member in its address when the catalog has no opener', async () => {
@@ -975,19 +1060,21 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         const id = tycho.identifier(catalog.object(slot.record.key, slot.member));
         document.querySelector('button[name=use]').click();
         return id;`);
-      let back: { path: string; role: string | null; same: boolean } | null = null;
+      type Back = { path: string; role: string | null; same: boolean; ref: unknown };
+      let back: Back | null = null;
       for (let t0 = Date.now(); back === null && Date.now() - t0 < 15000; await new Promise((r) => setTimeout(r, 100))) {
         back = await chrome
-          .evaluate<{ path: string; role: string | null; same: boolean } | null>(
+          .evaluate<Back | null>(
             `(async () => {
               if (!location.pathname.endsWith('/optimizer/') || !window.tycho) return null;
               const [object] = await tycho.decodeLink(location.hash);
-              return { path: location.pathname, role: new URL(location.href).searchParams.get('role'), same: tycho.identifier(object) === ${JSON.stringify(expected)} };
+              return { path: location.pathname, role: new URL(location.href).searchParams.get('role'), same: tycho.identifier(object) === ${JSON.stringify(expected)}, ref: tycho.catalogRef() };
             })()`,
           )
           .catch(() => null);
       }
-      expect(back).toEqual({ path: `${PREFIX}optimizer/`, role: 'arrival', same: true });
+      expect(back).toMatchObject({ path: `${PREFIX}optimizer/`, role: 'arrival', same: true, ref: { system: 'earth-moon', family: 'lyapunov' } });
+      expect(typeof (back!.ref as { member?: unknown }).member).toBe('number');
     }, 60_000);
   });
 });

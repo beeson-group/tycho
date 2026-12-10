@@ -8,6 +8,17 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
+const SPHERE_VERTEX = `uniform vec4 viewer;
+varying vec3 vLocal;
+varying vec3 vRay;
+varying vec2 vUv;
+void main() {
+  vLocal = position;
+  vRay = position * viewer.w - viewer.xyz;
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
 const NIGHT = '0.15';
 const RING_BACK_FACE = 0.4;
 
@@ -23,16 +34,29 @@ uniform vec3 sun;
 uniform float lit;
 uniform float emits;
 uniform float alpha;
+uniform vec4 viewer;
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
 varying vec3 vLocal;
+varying vec3 vRay;
 varying vec2 vUv;
 void main() {
-  vec3 c = mix(color, texture2D(map, vUv).rgb, textured);
-  vec3 n = normalize(vLocal);
+  vec3 d = normalize(vRay);
+  vec3 closest = vLocal - dot(vLocal, d) * d;
+  float miss = dot(closest, closest);
+  if (miss > 1.0) discard;
+  float depth = sqrt(1.0 - miss);
+  if (viewer.w > 0.5 && dot(vLocal, d) + depth >= length(vRay)) discard;
+  vec3 n = closest - depth * d;
+  vec4 clip = projectionMatrix * modelViewMatrix * vec4(n, 1.0);
+  gl_FragDepth = clamp(0.5 + 0.5 * clip.z / clip.w, 0.0, 1.0);
+  vec2 uv = vec2(fract(atan(-n.y, -n.x) / 6.283185307179586), 1.0 - acos(clamp(n.z, -1.0, 1.0)) / 3.141592653589793);
+  vec3 c = mix(color, textureGrad(map, uv, dFdx(vUv), dFdy(vUv)).rgb, textured);
   float facing = max(dot(n, eye), 0.0);
   c *= mix(1.0, 0.9 + 0.2 * facing, emits);
   float day = max(dot(n, sun), 0.0);
-  float t = -vLocal.z * sun.z / max(sun.z * sun.z, 1e-12);
-  float r = length(vLocal.xy + t * sun.xy);
+  float t = -n.z * sun.z / max(sun.z * sun.z, 1e-12);
+  float r = length(n.xy + t * sun.xy);
   float a = texture2D(ringsMap, vec2(clamp((r - inner) / (outer - inner), 0.0, 1.0), 0.5)).a;
   day *= 1.0 - ringsShadow * step(0.0, t) * step(inner, r) * step(r, outer) * a;
   float light = lit > 0.5 ? ${NIGHT} + (1.0 - ${NIGHT}) * day : mix(0.35 + 0.65 * facing, 1.0, emits);
@@ -67,7 +91,8 @@ export function sphereSegments(screenRadius: number): number {
 function sphereGeometry(segments: number): THREE.BufferGeometry {
   let g = geometries.get(segments);
   if (g === undefined) {
-    g = new THREE.SphereGeometry(1, segments, segments / 2).rotateX(Math.PI / 2);
+    const outside = 1 / Math.cos(Math.PI / segments) ** 2;
+    g = new THREE.SphereGeometry(outside, segments, segments / 2).rotateX(Math.PI / 2);
     g.computeBoundingSphere();
     geometries.set(segments, g);
   }
@@ -213,7 +238,7 @@ export class BodySphere {
   readonly sphere: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly rings: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[];
   private readonly uniforms: Record<
-    'map' | 'ringsMap' | 'ringsShadow' | 'inner' | 'outer' | 'textured' | 'color' | 'eye' | 'sun' | 'lit' | 'emits' | 'alpha',
+    'map' | 'ringsMap' | 'ringsShadow' | 'inner' | 'outer' | 'textured' | 'color' | 'eye' | 'viewer' | 'sun' | 'lit' | 'emits' | 'alpha',
     THREE.IUniform
   >;
   private readonly ringUniforms: Record<'map' | 'inner' | 'outer' | 'alpha' | 'sun' | 'lit', THREE.IUniform> | null;
@@ -233,6 +258,7 @@ export class BodySphere {
       textured: { value: 0 },
       color: { value: color },
       eye: { value: new THREE.Vector3(0, 0, 1) },
+      viewer: { value: new THREE.Vector4(0, 0, 1, 0) },
       sun: { value: new THREE.Vector3(0, 0, 1) },
       lit: { value: 0 },
       emits: { value: 0 },
@@ -240,7 +266,7 @@ export class BodySphere {
     };
     this.sphere = new THREE.Mesh(
       sphereGeometry(16),
-      new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: SPHERE_FRAGMENT, uniforms: this.uniforms }),
+      new THREE.ShaderMaterial({ vertexShader: SPHERE_VERTEX, fragmentShader: SPHERE_FRAGMENT, uniforms: this.uniforms }),
     );
     this.sphere.matrixAutoUpdate = false;
     this.sphere.visible = false;
@@ -298,7 +324,7 @@ export class BodySphere {
     linear: THREE.Matrix4,
     at: THREE.Vector3,
     stretch: THREE.Vector3,
-    toViewer: THREE.Vector3,
+    viewer: THREE.Vector4,
     screenRadius: number,
     alpha: number,
     sun: Readonly<[number, number, number]> | null = null,
@@ -309,7 +335,9 @@ export class BodySphere {
       .premultiply(new THREE.Matrix4().makeScale(1 / stretch.x, 1 / stretch.y, 1 / stretch.z))
       .setPosition(at);
     this.inverse.setFromMatrix4(linear).invert();
-    this.uniforms.eye.value.copy(toViewer).applyMatrix3(this.inverse).normalize();
+    const eye = new THREE.Vector3(viewer.x, viewer.y, viewer.z).applyMatrix3(this.inverse);
+    this.uniforms.viewer.value.set(eye.x, eye.y, eye.z, viewer.w);
+    this.uniforms.eye.value.copy(eye).normalize();
     this.uniforms.lit.value = sun === null ? 0 : 1;
     this.uniforms.emits.value = emits ? 1 : 0;
     if (sun !== null) this.uniforms.sun.value.set(sun[0], sun[1], sun[2]).applyMatrix3(this.inverse).normalize();
@@ -317,6 +345,7 @@ export class BodySphere {
     const fading = alpha < 1;
     const s = this.sphere;
     s.geometry = sphereGeometry(sphereSegments(screenRadius));
+    s.material.side = viewer.w > 0 && eye.length() < (s.geometry.boundingSphere?.radius ?? 1) ? THREE.BackSide : THREE.FrontSide;
     s.material.transparent = fading;
     s.material.depthWrite = !fading;
     for (const o of this.objects) {

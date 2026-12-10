@@ -1,3 +1,4 @@
+import { ignoreAutofill } from './autofill.js';
 import { colormapCss, isColormap, type ColormapId } from './colormaps.js';
 import { formatNumber, sliderDecimals } from './readouts.js';
 import { partStyle } from './tokens.js';
@@ -300,9 +301,8 @@ export class TychoSliderElement extends Base {
     this.ruler = make('span', 'ruler');
     this.nameEl.append(this.labelEl, info, this.ruler);
     const box = (cls: string) => {
-      const b = make('input', cls);
+      const b = ignoreAutofill(make('input', cls));
       b.inputMode = 'decimal';
-      b.autocomplete = 'off';
       b.spellcheck = false;
       return b;
     };

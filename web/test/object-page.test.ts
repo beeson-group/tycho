@@ -236,6 +236,25 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     expect(at.errors).toEqual([]);
   }, 60_000);
 
+  it('marks every field that a password manager reads to be skipped, before and after an orbit is shown', async () => {
+    const UNMARKED = `(() => {
+      const scanned = 'input:not([type="submit" i]):not([type="button" i]):not([type="checkbox" i]):not([type="radio" i]):not([type="color" i]):not([type="file" i]):not([type="image" i]):not([type="reset" i]):not([type="hidden" i]):not([type="range" i]), textarea';
+      const found = [], walk = (root) => {
+        for (const f of root.querySelectorAll(scanned)) found.push(f);
+        for (const e of root.querySelectorAll('*')) if (e.shadowRoot) walk(e.shadowRoot);
+      };
+      walk(document);
+      return [found.length, found.filter((f) => !f.hasAttribute('data-np-skip') || f.getAttribute('autocomplete') !== 'off').map((f) => f.outerHTML.slice(0, 80))];
+    })()`;
+    await open('');
+    const before = await chrome.evaluate<[number, string[]]>(UNMARKED);
+    expect(before[0]).toBeGreaterThan(0);
+    expect(before[1]).toEqual([]);
+    await go(await linkOf(member));
+    const after = await chrome.evaluate<[number, string[]]>(UNMARKED);
+    expect(after[1]).toEqual([]);
+  }, 60_000);
+
   it('draws an orbit of a #tyo= link, finds it in the catalog, and follows a change of the fragment without a reload', async () => {
     await open('');
     await chrome.evaluate('window.__kept = true');

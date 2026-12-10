@@ -397,7 +397,7 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, k = c.width / parseFloat(c.style.width);
       const tall = (x) => Array.from({ length: c.height }, (_, y) => d[4 * (y * c.width + x) + 3]).filter((a) => a > 0).length / k;
       return { tall: Array.from({ length: c.width }, (_, x) => tall(x)).filter((t) => t > 4).length / k, alpha: d[4 * (Math.floor(c.height / 2) * c.width + Math.floor(c.width / 2)) + 3],
-        ends: [tall(Math.round(1 * k)), tall(Math.round(c.width / 2))] };
+        ends: [tall(Math.floor(0.5 * k)), tall(Math.round(c.width / 2))] };
     })`);
     const [band, one, two, plain] = columns;
     expect(band!.ends[1]).toBeGreaterThanOrEqual(7.5);

@@ -7,7 +7,7 @@
   "layers.morph",
   "layers.surface"
  ],
- "generator": "pytycho 0.3.1",
+ "generator": "pytycho 0.6.0",
  "title": "Complex domains conformance",
  "frames": {
   "s_plane": {}

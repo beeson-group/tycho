@@ -10,11 +10,26 @@ import { findChrome } from './chrome.mjs';
 const web = join(dirname(fileURLToPath(import.meta.url)), '..');
 const root = join(web, '..');
 const bombadil = '@antithesishq/bombadil@0.8.1';
-const limit = process.argv[2] ?? '60s';
+const durations = process.argv.slice(2).filter((arg) => /^\d+[smh]?$/.test(arg));
+const named = process.argv.slice(2).filter((arg) => !durations.includes(arg));
+const limit = durations[0] ?? '60s';
+const sitePages = [
+  'site/_build/catalog/index.html',
+  'site/_build/o/index.html#p15hh57n9yv9yfjb9k1y17bx05b9ab22@2026.12/earth-moon/halo/L1/N',
+  'site/_build/solar-system/index.html',
+  'site/_build/maps/index.html',
+];
+const pages = (named.length > 0 ? named : ['web/dev/index.html']).flatMap((page) => (page === 'site' ? sitePages : [page]));
+const specs = {
+  'web/dev/index.html': 'fuzz-spec-dev.mjs',
+  'site/_build/solar-system/index.html': 'fuzz-spec-solar-system.mjs',
+};
 const viewports = [
   ['desktop', 1280, 800],
   ['phone', 390, 844],
 ];
+const missing = pages.filter((page) => !existsSync(join(root, page.split('#')[0])));
+if (missing.length > 0) throw new Error(`the pages ${missing.join(', ')} are missing. Build the site as site/README.md describes.`);
 const types = {
   '.html': 'text/html',
   '.js': 'text/javascript',
@@ -47,7 +62,8 @@ if (darwin && !env.CHROME) {
   env.CHROME = wrapper;
 }
 
-if (spawnSync('npm', ['--prefix', web, 'run', 'build:dev'], { stdio: 'inherit', shell }).status !== 0) process.exit(1);
+const dev = pages.includes('web/dev/index.html');
+if (dev && spawnSync('npm', ['--prefix', web, 'run', 'build:dev'], { stdio: 'inherit', shell }).status !== 0) process.exit(1);
 
 const server = createServer(async (request, response) => {
   try {
@@ -60,17 +76,20 @@ const server = createServer(async (request, response) => {
   }
 });
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
-const origin = `http://127.0.0.1:${server.address().port}/web/dev/index.html`;
+const origin = `http://127.0.0.1:${server.address().port}`;
 
 const before = countClones();
 const failed = [];
-for (const [name, width, height] of viewports) {
-  console.log(`\nbombadil, ${name} at ${width}x${height}, for ${limit}`);
-  const args = ['--yes', bombadil, 'browser', 'test', origin, join(web, 'scripts/fuzz-spec.mjs')];
-  args.push('--headless', '--exit-on-violation', '--time-limit', limit, '--width', String(width), '--height', String(height));
-  args.push('--output-path', join(scratch, `${name}.bin`));
-  const code = await new Promise((done) => spawn('npx', args, { stdio: 'inherit', env, shell }).on('exit', done));
-  if (code !== 0) failed.push(name);
+for (const [index, page] of pages.entries()) {
+  const spec = join(web, 'scripts', specs[page.split('#')[0]] ?? 'fuzz-spec.mjs');
+  for (const [name, width, height] of viewports) {
+    console.log(`\nbombadil, ${page}, ${name} at ${width}x${height}, for ${limit}`);
+    const args = ['--yes', bombadil, 'browser', 'test', `${origin}/${page}`, spec];
+    args.push('--headless', '--exit-on-violation', '--time-limit', limit, '--width', String(width), '--height', String(height));
+    args.push('--output-path', join(scratch, `${index}-${name}.bin`));
+    const code = await new Promise((done) => spawn('npx', args, { stdio: 'inherit', env, shell }).on('exit', done));
+    if (code !== 0) failed.push(`${page} (${name})`);
+  }
 }
 server.close();
 const leaked = countClones() - before;

@@ -18,14 +18,12 @@ const viewer = extract((state) => {
   const deep = (root, selector) =>
     root === null ? [] : [...root.querySelectorAll(selector), ...[...root.querySelectorAll('*')].flatMap((n) => deep(n.shadowRoot, selector))];
   const canvases = shadow ? [...shadow.querySelectorAll('canvas')].map(box) : [];
-  const controls = deep(shadow, CONTROLS).filter((node) => node.getClientRects().length > 0).length;
+  const controls = deep(doc, CONTROLS).filter((node) => node.getClientRects().length > 0).length;
   const strip = shadow?.querySelector('tycho-tool-strip') ?? null;
   const shown = strip !== null && strip.getClientRects().length > 0;
   const zoom = strip?.shadowRoot?.querySelector('button[data-tool="zoom"]') ?? null;
   return {
     ready: element?.state != null,
-    error: doc.querySelector('.error')?.textContent ?? null,
-    example: new URLSearchParams(state.window.location.search).has('src'),
     viewer: element ? box(element) : null,
     canvases,
     controls,
@@ -47,10 +45,6 @@ export const viewer_stays_mounted_with_a_canvas = always(() => {
   return box !== null && box.width > 0 && box.height > 0 && canvases.some((canvas) => canvas.width > 0 && canvas.height > 0);
 });
 
-const missingExampleInputs = () => viewer.current.example && viewer.current.error?.startsWith('cannot fetch the corpus scene: HTTP 404');
-
-export const dev_page_shows_no_error = always(() => viewer.current.error === null || missingExampleInputs());
-
 export const no_horizontal_overflow = always(() => !ready() || viewer.current.overflow <= 1);
 
 export const playback_advances_the_clock = always(() => {
@@ -69,15 +63,14 @@ export const tool_strip_stays_inside_its_panel = always(() => {
 
 export const zoom_tool_is_pressed_while_armed = always(() => !ready() || viewer.current.zoomPressed === viewer.current.zoomArmed);
 
-const clickControl = registerCustomAction('clickViewerControl', async (document, _window, index) => {
+const clickControl = registerCustomAction('clickControl', async (document, _window, index) => {
   const deep = (root, selector) =>
     root == null ? [] : [...root.querySelectorAll(selector), ...[...root.querySelectorAll('*')].flatMap((n) => deep(n.shadowRoot, selector))];
-  const shadow = document.querySelector('tycho-viewer')?.shadowRoot;
-  const controls = deep(shadow, CONTROLS).filter((node) => node.getClientRects().length > 0);
+  const controls = deep(document, CONTROLS).filter((node) => node.getClientRects().length > 0);
   controls[index % Math.max(controls.length, 1)]?.click();
 });
 
-const viewerControls = actions(() =>
+const pageControls = actions(() =>
   viewer.current.controls > 0 ? Array.from({ length: viewer.current.controls }, (_, index) => clickControl(index)) : ['Wait'],
 );
 
@@ -97,7 +90,7 @@ const camera = actions(() => {
 
 export const fuzz = weighted([
   [3, defaultActions],
-  [4, viewerControls],
+  [4, pageControls],
   [2, viewerKeys],
   [2, camera],
 ]);

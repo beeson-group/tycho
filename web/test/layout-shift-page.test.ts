@@ -495,11 +495,24 @@ const CHANGES: Change[] = [
 
 const SLOTTED = ['say a status', 'clear the status', 'disable the action'];
 
+const LONG = 'Converged after 12 iterations, with a residual of 0.0000012 and a period of 6.2831 TU';
+
+const FOOTER_STATUS: Change[] = [
+  { name: 'say a long status', setup: frame(5), act: `document.querySelector('[slot=status]').textContent = '${LONG}';` },
+  {
+    name: 'clear the long status',
+    setup: `${frame(5)} document.querySelector('[slot=status]').textContent = '${LONG}';`,
+    act: `document.querySelector('[slot=status]').textContent = '';`,
+  },
+];
+
 const SIZES = [
   { size: 'desktop', width: 1200, height: 675, mobile: false },
   { size: 'phone', width: 390, height: 844, mobile: true },
   { size: 'phone in landscape', width: 667, height: 375, mobile: true },
 ] as const;
+
+type Size = { size: string; width: number; height: number; mobile: boolean };
 
 describe.skipIf(chromePath === null)('the layout of a page', () => {
   let chrome: Chrome;
@@ -525,6 +538,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     delete clockless.steps;
     writeFileSync(join(dir, 'clockless.html'), page(clockless, data, ' board="main" minimal', ends));
     pages.push({ page: 'minimal, without a clock, with the status and the action of the page in the panel', path: join(dir, 'clockless.html') });
+    writeFileSync(join(dir, 'footer.html'), page(scene, data, ' board="main"', ends));
     for (const p of (process.env.TYCHO_LAYOUT_PAGES ?? '').split(',').filter((p) => p !== '')) pages.push({ page: p, path: resolve(p) });
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
@@ -534,7 +548,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function open(path: string, s: (typeof SIZES)[number]): Promise<void> {
+  async function open(path: string, s: Size): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: s.mobile, maxTouchPoints: 5 });
     await chrome.send('Page.navigate', { url: `file://${path}` });
@@ -556,10 +570,10 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
 
   const frames = `for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));`;
 
-  async function offenders(path: string, s: (typeof SIZES)[number]): Promise<{ found: string[]; skipped: string[] }> {
+  async function offenders(path: string, s: Size, changes: readonly Change[] = CHANGES): Promise<{ found: string[]; skipped: string[] }> {
     const found: string[] = [];
     const skipped: string[] = [];
-    for (const c of CHANGES) {
+    for (const c of changes) {
       await open(path, s);
       if (c.when !== undefined && !(await chrome.evaluate<boolean>(c.when))) {
         skipped.push(c.name);
@@ -598,6 +612,13 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     });
     return { panel: strip.parentElement.dataset.id, tools: boxes.map((b) => b.name), faults };
   })()`;
+
+  for (const s of [SIZES[1], { size: 'wide desktop', width: 1440, height: 900, mobile: false }] as const) {
+    it(`keeps the status of the footer on one line beside the action, at the size of a ${s.size}`, async () => {
+      const { found } = await offenders(join(dir, 'footer.html'), s, FOOTER_STATUS);
+      expect(found).toEqual([]);
+    }, 120000);
+  }
 
   for (const s of SIZES) {
     it(`holds the tools of the strip in the top left panel, below its header, without an overlap, at the size of a ${s.size}`, async () => {

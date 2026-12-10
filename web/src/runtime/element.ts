@@ -419,13 +419,14 @@ ${GRID_CSS}
   .root:not(.kiosk, .picture) > .panel-area { grid-area: 1 / 1 / -1; position: sticky; top: 0; height: var(--root-height, 100%); }
   .pheader .handle { flex: 1 1 6em; max-width: max-content; }
   .pheader .sp { display: none; }
-  footer > .end { flex-wrap: wrap; justify-content: flex-end; }
 }
 
 footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 14px 10px; }
 .cap { display: flex; align-items: center; gap: 4px; padding: 3px; min-height: 36px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .cap.playback { flex: 1 1 520px; flex-wrap: wrap; }
-footer > .end { order: 1; display: flex; align-items: center; gap: 8px; margin-left: auto; white-space: nowrap; }
+footer > .end { order: 1; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+footer > .end > slot[name="status"]::slotted(*) { flex: 1 1 0; width: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+footer > .end > slot[name="action"]::slotted(*) { flex: none; }
 .cap.steps { gap: 2px; }
 .cap.steps select { max-width: 220px; font-size: 12px; }
 .cap tycho-clock { flex: 1 1 192px; min-width: 132px; }

@@ -38,6 +38,9 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On the Optimizer, every change of a control is undone by Cmd+Z or Ctrl+Z, by Back of the browser, and by the button Undo left of the Object menu, and a drag of a slider is one change. It is redone by Cmd+Shift+Z or Ctrl+Shift+Z, by Forward of the browser, and by the button Redo. The Undo and Redo of the tool strip still act on the sketch alone.
 - The Table of the Optimizer lists the Fit and the reference transfers, and each row unfolds into its burns.
 - The Optimizer saves, loads, and contributes many transfers in one `.tyo` file.
+- Each CR3BP card of the Optimizer names its family and system and has a member strip colored by the Jacobi constant, and a pick from the catalog keeps its member.
+- The Optimizer saved as HTML picks from the catalog of the site, with Catalog disabled and explained while the site cannot be reached.
+- On the Corrector, a plain click under Send to opens the other tool in the same tab, and a reload, Back, or Forward restores the corrected family, the model, the Corrector fields, and the view without a new run.
 
 ### Changed
 
@@ -101,6 +104,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On the Propagator, an arc continued from a start time other than 0 counts its start time once, so that it joins the single flight of the same length.
 - On the Propagator, the Corrector, and the Optimizer, a failure of the worker of DyLAN fails every waiting and later computation with the status Worker failed, in place of waiting forever.
 - On the Optimizer, the ends of a transfer lie exactly on the departure and arrival orbits, so a saved transfer starts and ends on its true orbits.
+- Global search of the Optimizer draws the points of saved transfers whose Δv are nearly the same.
+- After a switch to the CR3BP, the cards of the Optimizer show its period at once.
+- The Optimizer redraws the bodies, the Lagrange points, and the orbits while μ or σ is dragged, keeps the view on a change of σ, and draws L1 to L5 for every σ above 0.
+- On a phone in landscape, a swipe up below the panels of the Propagator and the Optimizer scrolls the page again.
 
 ## [0.6.0] - 2026-12-09
 

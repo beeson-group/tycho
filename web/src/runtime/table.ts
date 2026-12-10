@@ -19,13 +19,26 @@ export interface TableColumn {
 
 /**
  * A row of a {@link TychoTableElement}, with its values by the key of their column and the color of the bar at its left edge. In a table
- * with the attribute `hideable`, a row with `hidden` is drawn with a crossed-out eye and dimmed text.
+ * with the attribute `hideable`, a row with `hidden` is drawn with a crossed-out eye and dimmed text. A row with `action: false` is drawn
+ * without the action of the table. A row with `children` has a chevron in its first cell that unfolds its sub-rows below it and folds them.
  */
 export interface TableRow {
   id: string;
   values: Readonly<Record<string, number | string>>;
   color?: string;
   hidden?: boolean;
+  action?: boolean;
+  children?: readonly TableSubRow[];
+}
+
+/**
+ * A sub-row of a {@link TableRow}, drawn below its row while the row is unfolded, with its values by the key of their column. A text
+ * value spans the shown columns to its right that the sub-row leaves without a value, and also the cell of the action when it reaches
+ * the last column. Such a value is aligned to the left. The value of the first column is indented below the chevron of its row. A
+ * sub-row cannot be selected.
+ */
+export interface TableSubRow {
+  values: Readonly<Record<string, number | string>>;
 }
 
 /** The action of every row of a {@link TychoTableElement}, drawn as a button with an icon and a label at the right end of the row. */
@@ -80,6 +93,7 @@ const EYE_PX = 30;
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP_PX = 8;
 const OVERSCAN = 6;
+const CHEVRON_PX = 18;
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
 const CSS = `
@@ -143,6 +157,18 @@ thead tr > .ac { z-index: 3; }
   vertical-align: middle; cursor: pointer; }
 @media (pointer: coarse) { .act { height: 24px; } }
 .act:hover { color: var(--fg); background: var(--surface); }
+tbody tr.sub > * { color: var(--fg); }
+tbody tr.sub > th { padding-left: ${10 + CHEVRON_PX}px; color: var(--dim); }
+tbody tr.sub > .ey + th { padding-left: ${2 + CHEVRON_PX}px; }
+tbody tr.sub > .sp { text-align: left; padding-left: 8px; }
+tbody tr.off.sub > * { color: var(--dim); }
+.chev { display: inline-grid; place-items: center; width: ${CHEVRON_PX}px; height: 20px; margin-right: 0; padding: 0; border: 0; border-radius: 4px;
+  background: none; color: var(--dim); vertical-align: middle; cursor: pointer; }
+.chev svg.i { width: 14px; height: 14px; transition: transform 120ms; }
+.chev[aria-expanded="true"] svg.i { transform: rotate(90deg); }
+.chev:hover { color: var(--fg); background: var(--surface); }
+.chev:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
+.chev.none { visibility: hidden; }
 tr.spacer > td { height: auto; padding: 0; border: 0; background: none; }
 `;
 
@@ -154,6 +180,34 @@ function charsOf(column: TableColumn): number {
 function written(column: TableColumn, value: number | string | undefined): string {
   if (typeof value === 'number' && column.format !== undefined) return formatFixed(value, column.format);
   return value === undefined ? '' : String(value);
+}
+
+function spanOf(columns: readonly TableColumn[], values: Readonly<Record<string, number | string>>, j: number): number {
+  let span = 1;
+  if (j === 0 || typeof values[columns[j]!.key] !== 'string') return span;
+  while (j + span < columns.length && values[columns[j + span]!.key] === undefined) span++;
+  return span;
+}
+
+let ruler: CanvasRenderingContext2D | null | undefined;
+
+function rulerFor(font: string): CanvasRenderingContext2D | null {
+  if (ruler === undefined) ruler = typeof document === 'undefined' ? null : (document.createElement('canvas').getContext?.('2d') ?? null);
+  if (ruler === null || font === '') return null;
+  ruler.font = font;
+  return ruler;
+}
+
+function zeroPx(font: string): number {
+  return rulerFor(font)?.measureText('0').width || 8;
+}
+
+function textChars(text: string, font: string): number {
+  if (ruler === undefined) ruler = typeof document === 'undefined' ? null : (document.createElement('canvas').getContext?.('2d') ?? null);
+  if (ruler === null || font === '') return [...text].length;
+  ruler.font = font;
+  const zero = ruler.measureText('0').width;
+  return zero > 0 ? ruler.measureText(text).width / zero : [...text].length;
 }
 
 /**
@@ -183,6 +237,12 @@ function written(column: TableColumn, value: number | string | undefined): strin
  * hides or shows the row, or every selected row when the row is selected. The event `tycho-visibility` is then fired with a
  * {@link TableVisibilityDetail}, and the rows are kept as they were when the page calls `preventDefault` on it. The page keeps the
  * `hidden` of its rows, since setting {@link TychoTableElement.rows} draws each row as its `hidden` says.
+ *
+ * A row with `children` has a chevron in its first cell. A click on the chevron unfolds the sub-rows of the row below it, or folds them,
+ * and only the rows below it are moved. While the table has the focus, the arrow keys Right and Left unfold and fold the primary row.
+ * Several rows may be unfolded at once, and {@link TychoTableElement.unfolded} holds them. A column is as wide as the widest of its header,
+ * its fixed format, the text of its rows, and the text of their sub-rows, folded or not, hence no cell is cut off and unfolding a row
+ * does not widen the table.
  *
  * A table is placed in a panel of a `<tycho-viewer>` with {@link TychoViewerElement.setTable}, and its attribute `dock` gives its place.
  * With `right`, the table is placed at the right edge of the panel, below its header. With `bottom`, the table is docked to the bottom
@@ -237,6 +297,11 @@ export class TychoTableElement extends Base {
   private _clearance: Required<TableClearance> = { top: 0, left: 0, legend: 0, end: 0 };
   private hiddenKeys = new Set<string>();
   private index = new Map<string, number>();
+  private open = new Set<string>();
+  private lines: [number, number][] = [];
+  private lineOf = new Map<string, number>();
+  private extra: number[] = [];
+  private chevron = false;
   private drawn: [number, number] = [-1, -1];
   private rowPx = 22;
   private readonly root: ShadowRoot;
@@ -318,7 +383,8 @@ export class TychoTableElement extends Base {
   connectedCallback(): void {
     this.resize?.observe(this.sc);
     if (this.parentElement !== null) this.resize?.observe(this.parentElement);
-    this.layout();
+    if (this.measure()) this.build();
+    else this.layout();
   }
 
   disconnectedCallback(): void {
@@ -376,7 +442,71 @@ export class TychoTableElement extends Base {
     this._rows = rows;
     this.index = new Map(rows.map((r, k) => [r.id, k]));
     this.hiddenRows = new Set(rows.filter((r) => r.hidden === true).map((r) => r.id));
+    this.unfold();
+    if (this.measure()) this.build();
+    else this.renderRows(true);
+  }
+
+  /**
+   * The identifiers of the unfolded rows, i.e. the rows whose sub-rows are shown below them. Setting it unfolds these rows and folds the
+   * others, without an event. A row is unfolded and folded by its chevron, and, while the table has the focus, the primary row by the
+   * arrow keys Right and Left.
+   */
+  get unfolded(): string[] {
+    const nested = new Set(this._rows.filter((r) => (r.children?.length ?? 0) > 0).map((r) => r.id));
+    return [...this.open].filter((id) => nested.has(id));
+  }
+  set unfolded(ids: readonly string[]) {
+    this.open = new Set(ids);
+    this.unfold();
     this.renderRows(true);
+  }
+
+  private unfold(): void {
+    this.lines = [];
+    this.lineOf = new Map();
+    this._rows.forEach((row, k) => {
+      this.lineOf.set(row.id, this.lines.length);
+      this.lines.push([k, -1]);
+      if (this.open.has(row.id)) row.children?.forEach((_, j) => this.lines.push([k, j]));
+    });
+  }
+
+  private nested(): boolean {
+    return this._rows.some((r) => (r.children?.length ?? 0) > 0);
+  }
+
+  private measure(): boolean {
+    const columns = this.visible();
+    const extra = columns.map(() => 0);
+    const chars = columns.map(charsOf);
+    const style = this.isConnected ? getComputedStyle(this.sc) : null;
+    const font = style === null ? '' : `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    for (const row of this._rows) {
+      columns.forEach((c, j) => {
+        const value = row.values[c.key];
+        if (typeof value === 'string') extra[j] = Math.max(extra[j]!, textChars(value, font) - chars[j]!);
+      });
+      for (const sub of row.children ?? []) {
+        columns.forEach((c, j) => {
+          const value = sub.values[c.key];
+          if (value === undefined) return;
+          const span = spanOf(columns, sub.values, j);
+          let room = this.spills(columns, sub.values, j, span) ? ACTION_PX / zeroPx(font) : 0;
+          for (let i = j; i < j + span; i++) room += chars[i]!;
+          const last = j + span - 1;
+          let more = textChars(written(c, value), font) - room;
+          for (let i = j; i < last; i++) more -= extra[i]!;
+          extra[last] = Math.max(extra[last]!, more);
+        });
+      }
+    }
+    extra.forEach((x, j) => (extra[j] = Math.ceil(x * 4) / 4));
+    const nested = this.nested();
+    const changed = nested !== this.chevron || extra.length !== this.extra.length || extra.some((x, j) => x !== this.extra[j]);
+    this.extra = extra;
+    this.chevron = nested;
+    return changed;
   }
 
   /**
@@ -478,10 +608,13 @@ export class TychoTableElement extends Base {
   private build(): void {
     const columns = this.visible();
     const eye = this.hideable;
+    this.measure();
+    const chevron = this.chevron ? CHEVRON_PX : 0;
+    const width = (c: TableColumn, k: number) => charsOf(c) + (this.extra[k] ?? 0);
     this.colgroup.replaceChildren(
       ...columns.map((c, k) => {
         const col = document.createElement('col');
-        col.style.width = `calc(${charsOf(c)}ch + ${PAD_PX + (k === 0 && !eye ? 8 : 0)}px)`;
+        col.style.width = `calc(${width(c, k)}ch + ${PAD_PX + (k === 0 ? (eye ? 0 : 8) + chevron : 0)}px)`;
         return col;
       }),
     );
@@ -511,8 +644,8 @@ export class TychoTableElement extends Base {
       heads.push(th);
     }
     this.headRow.replaceChildren(...heads);
-    const chars = columns.reduce((sum, c) => sum + charsOf(c), 0);
-    const px = columns.length * PAD_PX + (eye ? EYE_PX : 8) + (this._action !== null ? ACTION_PX : 0);
+    const chars = columns.reduce((sum, c, k) => sum + width(c, k), 0);
+    const px = columns.length * PAD_PX + (eye ? EYE_PX : 8) + chevron + (this._action !== null ? ACTION_PX : 0);
     this.table.style.width = `calc(${chars}ch + ${px}px)`;
     this.table.dataset.px = String(px + 2);
     this.table.dataset.chars = String(chars);
@@ -571,7 +704,7 @@ export class TychoTableElement extends Base {
   }
 
   private renderRows(force: boolean): void {
-    const n = this._rows.length;
+    const n = this.lines.length;
     const first = Math.max(0, Math.floor(this.sc.scrollTop / this.rowPx) - OVERSCAN);
     const last = Math.min(n, first + Math.ceil((this.sc.clientHeight || 320) / this.rowPx) + 2 * OVERSCAN);
     if (!force && first === this.drawn[0] && last === this.drawn[1]) return;
@@ -591,37 +724,62 @@ export class TychoTableElement extends Base {
     };
     const out: HTMLTableRowElement[] = [spacer(first)];
     for (let k = first; k < last; k++) {
-      const row = this._rows[k]!;
-      const tr = document.createElement('tr');
-      tr.dataset.id = row.id;
-      if (row.color !== undefined) tr.style.setProperty('--rc', row.color);
-      const on = this.chosen.has(row.id);
-      tr.className = this.rowClass(row.id);
-      tr.setAttribute('aria-selected', String(on));
-      const name = columns.length > 0 ? written(columns[0]!, row.values[columns[0]!.key]).trim() : '';
-      if (eye) {
-        const off = this.hiddenRows.has(row.id);
-        const td = document.createElement('td');
-        td.className = 'ey';
+      const [r, j] = this.lines[k]!;
+      const row = this._rows[r]!;
+      out.push(j < 0 ? this.rowLine(row, columns) : this.subLine(row, row.children![j]!, columns));
+    }
+    out.push(spacer(n - last));
+    this.body.replaceChildren(...out);
+  }
+
+  private rowLine(row: TableRow, columns: readonly TableColumn[]): HTMLTableRowElement {
+    const eye = this.hideable;
+    const tr = document.createElement('tr');
+    tr.dataset.id = row.id;
+    if (row.color !== undefined) tr.style.setProperty('--rc', row.color);
+    const on = this.chosen.has(row.id);
+    tr.className = this.rowClass(row.id);
+    tr.setAttribute('aria-selected', String(on));
+    const name = columns.length > 0 ? written(columns[0]!, row.values[columns[0]!.key]).trim() : '';
+    if (eye) {
+      const off = this.hiddenRows.has(row.id);
+      const td = document.createElement('td');
+      td.className = 'ey';
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'act';
+      b.setAttribute('aria-pressed', String(!off));
+      b.setAttribute('aria-label', `${off ? 'Show' : 'Hide'} ${name}`.trim());
+      b.title = b.getAttribute('aria-label')!;
+      b.appendChild(icon(off ? 'eyeOff' : 'eye'));
+      td.appendChild(b);
+      tr.appendChild(td);
+    }
+    const nested = (row.children?.length ?? 0) > 0;
+    if (nested) tr.setAttribute('aria-expanded', String(this.open.has(row.id)));
+    columns.forEach((c, j) => {
+      const cell = document.createElement(j === 0 ? 'th' : 'td');
+      if (j === 0) cell.setAttribute('scope', 'row');
+      if (j === 0 && this.chevron) {
         const b = document.createElement('button');
         b.type = 'button';
-        b.className = 'act';
-        b.setAttribute('aria-pressed', String(!off));
-        b.setAttribute('aria-label', `${off ? 'Show' : 'Hide'} ${name}`.trim());
-        b.title = b.getAttribute('aria-label')!;
-        b.appendChild(icon(off ? 'eyeOff' : 'eye'));
-        td.appendChild(b);
-        tr.appendChild(td);
+        b.className = nested ? 'chev' : 'chev none';
+        if (nested) {
+          const open = this.open.has(row.id);
+          b.setAttribute('aria-expanded', String(open));
+          b.setAttribute('aria-label', `${open ? 'Fold' : 'Unfold'} ${name}`.trim());
+          b.title = b.getAttribute('aria-label')!;
+        } else b.tabIndex = -1;
+        b.appendChild(icon('chevronRight'));
+        cell.appendChild(b);
       }
-      columns.forEach((c, j) => {
-        const cell = document.createElement(j === 0 ? 'th' : 'td');
-        if (j === 0) cell.setAttribute('scope', 'row');
-        cell.textContent = written(c, row.values[c.key]);
-        tr.appendChild(cell);
-      });
-      if (this._action !== null) {
-        const td = document.createElement('td');
-        td.className = 'ac';
+      cell.append(written(c, row.values[c.key]));
+      tr.appendChild(cell);
+    });
+    if (this._action !== null) {
+      const td = document.createElement('td');
+      td.className = 'ac';
+      if (row.action !== false) {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'act';
@@ -629,12 +787,47 @@ export class TychoTableElement extends Base {
         b.setAttribute('aria-label', `${this._action.label} ${name}`.trim());
         b.appendChild(icon(this._action.icon));
         td.appendChild(b);
-        tr.appendChild(td);
       }
-      out.push(tr);
+      tr.appendChild(td);
     }
-    out.push(spacer(n - last));
-    this.body.replaceChildren(...out);
+    return tr;
+  }
+
+  private spills(columns: readonly TableColumn[], values: Readonly<Record<string, number | string>>, j: number, span: number): boolean {
+    return this._action !== null && j > 0 && j + span === columns.length && typeof values[columns[j]!.key] === 'string';
+  }
+
+  private subLine(row: TableRow, sub: TableSubRow, columns: readonly TableColumn[]): HTMLTableRowElement {
+    const tr = document.createElement('tr');
+    tr.className = this.hideable && this.hiddenRows.has(row.id) ? 'sub off' : 'sub';
+    tr.dataset.of = row.id;
+    if (this.hideable) {
+      const td = document.createElement('td');
+      td.className = 'ey';
+      tr.appendChild(td);
+    }
+    let spilled = false;
+    for (let j = 0; j < columns.length;) {
+      const c = columns[j]!;
+      const span = spanOf(columns, sub.values, j);
+      const cell = document.createElement(j === 0 ? 'th' : 'td');
+      if (j === 0) cell.setAttribute('scope', 'row');
+      const spills = this.spills(columns, sub.values, j, span);
+      spilled ||= spills;
+      if (span > 1 || spills) {
+        cell.colSpan = span + (spills ? 1 : 0);
+        cell.className = 'sp';
+      }
+      cell.textContent = written(c, sub.values[c.key]);
+      tr.appendChild(cell);
+      j += span;
+    }
+    if (this._action !== null && !spilled) {
+      const td = document.createElement('td');
+      td.className = 'ac';
+      tr.appendChild(td);
+    }
+    return tr;
   }
 
   private rowClass(id: string): string {
@@ -659,7 +852,7 @@ export class TychoTableElement extends Base {
   }
 
   private reveal(): void {
-    const k = this._selected === null ? undefined : this.index.get(this._selected);
+    const k = this._selected === null ? undefined : this.lineOf.get(this._selected);
     const tall = this.sc.clientHeight - THEAD_PX;
     if (k === undefined || tall <= 0) return;
     this.keepScroll();
@@ -707,6 +900,7 @@ export class TychoTableElement extends Base {
       this.pressed = null;
       return;
     }
+    if ((e.target as Element).closest('.chev') !== null) return this.fold(row, !this.open.has(row.id));
     if ((e.target as Element).closest('.ey') !== null) return this.flip(row.id);
     if ((e.target as Element).closest('.act') !== null) {
       const ids = this.chosen.has(row.id) ? this.selection : [row.id];
@@ -717,6 +911,16 @@ export class TychoTableElement extends Base {
     else if (this.multiple && (e.metaKey || e.ctrlKey)) this.toggle(row.id);
     else this.choose(row);
     this.sc.focus({ preventScroll: true });
+  }
+
+  private fold(row: TableRow, open: boolean): void {
+    if ((row.children?.length ?? 0) === 0 || this.open.has(row.id) === open) return;
+    const focused = this.root.activeElement?.classList.contains('chev') === true;
+    if (open) this.open.add(row.id);
+    else this.open.delete(row.id);
+    this.unfold();
+    this.renderRows(true);
+    if (focused) this.body.querySelector<HTMLElement>(`tr[data-id="${globalThis.CSS.escape(row.id)}"] .chev`)?.focus();
   }
 
   private flip(id: string): void {
@@ -735,7 +939,7 @@ export class TychoTableElement extends Base {
     this.cancelPress();
     this.pressed = null;
     const tr = (e.target as Element).closest<HTMLTableRowElement>('tr[data-id]');
-    if (e.pointerType !== 'touch' || !this.multiple || tr === null || (e.target as Element).closest('.act') !== null) return;
+    if (e.pointerType !== 'touch' || !this.multiple || tr === null || (e.target as Element).closest('.act, .chev') !== null) return;
     this.press = { id: tr.dataset.id!, x: e.clientX, y: e.clientY };
     this.pressTimer = window.setTimeout(() => {
       const id = this.press?.id;
@@ -762,6 +966,15 @@ export class TychoTableElement extends Base {
       e.preventDefault();
       const all = this._rows.map((r) => r.id).filter((id) => id !== this._selected);
       return this.announce(this._selected === null ? all : [...all, this._selected]);
+    }
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && this._selected !== null) {
+      const row = this._rows[this.index.get(this._selected) ?? -1];
+      const open = e.key === 'ArrowRight';
+      if (row !== undefined && (row.children?.length ?? 0) > 0 && this.open.has(row.id) !== open) {
+        e.preventDefault();
+        return this.fold(row, open);
+      }
+      return;
     }
     const page = Math.max(1, Math.floor((this.sc.clientHeight - THEAD_PX) / this.rowPx) - 1);
     const by = ({ ArrowDown: 1, ArrowUp: -1, PageDown: page, PageUp: -page, Home: -Infinity, End: Infinity } as Record<string, number>)[e.key];

@@ -10,6 +10,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - In the gestures of a chart, Esc cancels a select box while it is drawn, and a held S toggles the select tool once (#423).
 - Rows of the Table can carry sub-rows, unfolded by a chevron or by the arrow keys Right and Left, and a row can be drawn without its action (#415).
+- The board takes `canStart(point, pointerType)`, which keeps a press from starting a stroke where it returns false, and `sketchStyle: 'band'`, which draws each sketch as a translucent band (#426). A `LegendEntry` takes `line.band` and `line.heads`, which draw its sample as a band with one or two arrowheads.
 - `modelName` of the runtime returns the name of a model in capitals, e.g. CR3BP for `cr3bp/1` (#388).
 - The Single object page has a row of Start date, Duration [days], and Send to ephemeris below its stage (#360). On the licensed site, a worker propagates the object in the ephemeris model, the button fills as a bar with its progress, and the Solar system page is then opened with the ephemeris trajectory. On the public site, the button carries a lock and opens the object on the licensed site.
 - A link of objects or an address of the catalog may end in the keys `&epoch=YYYY-MM-DD`, `&duration=<days>`, and `&send`, which `linkKeys` of the runtime and `link_keys` of pytycho read (#360). `decodeLink` and `decode_link` refuse any other key with rule `object-link`.

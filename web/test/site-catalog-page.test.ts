@@ -1084,7 +1084,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       it(`fits every part of the opened About section, with the rows JPL, DyLAN, mirror of, and pieces of the family, inside a phone ${width} px wide${page ? ', without a sideways scroll of the page' : ''}`, async () => {
         await at(`${origin}${PREFIX}catalog/`, { name: 'a phone', width, height: 844, phone: true });
         await chrome.evaluate(READY);
-        const seen = await run<{ rows: string[]; outside: string[]; wide: number }>(`
+        const seen = await run<{ rows: string[]; outside: string[]; wide: number; clipped: string[]; moved: string[] }>(`
           document.querySelector('button[name=about]').click();
           await settle();
           const family = catalogPage.ui.aboutFamily;
@@ -1093,8 +1093,29 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             rows: [...family.shadowRoot.querySelectorAll('dt')].map((dt) => dt.textContent).filter((t) => ['JPL', 'DyLAN', 'mirror of', 'pieces'].includes(t)),
             outside: parts.filter((e) => e.getClientRects().length > 0 && e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((e) => e.tagName + ' ' + e.textContent.slice(0, 30)),
             wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            clipped: [...family.shadowRoot.querySelectorAll('dt > span'), ...catalogPage.ui.aboutSystem.shadowRoot.querySelectorAll('dt > span')]
+              .filter((e) => e.scrollWidth > e.clientWidth || e.getClientRects().length > 1)
+              .map((e) => e.textContent),
+            moved: await (async () => {
+              const rows = () => [...family.shadowRoot.querySelectorAll('div'), ...document.querySelectorAll('#details > section')].map((e) => JSON.stringify(e.getBoundingClientRect()));
+              const before = rows();
+              const out = [];
+              for (const id of ['km', 'du']) {
+                const unit = document.querySelector('#units input[value=' + id + ']');
+                unit.checked = true;
+                unit.dispatchEvent(new Event('change', { bubbles: true }));
+                await settle();
+                out.push(...rows().filter((r, k) => r !== before[k]).map((r) => id + ' ' + r));
+              }
+              return out;
+            })(),
           };`);
-        expect({ rows: seen.rows, outside: seen.outside }).toEqual({ rows: ['JPL', 'DyLAN', 'mirror of', 'pieces'], outside: [] });
+        expect({ rows: seen.rows, outside: seen.outside, clipped: seen.clipped, moved: seen.moved }).toEqual({
+          rows: ['JPL', 'DyLAN', 'mirror of', 'pieces'],
+          outside: [],
+          clipped: [],
+          moved: [],
+        });
         if (page) expect(seen.wide).toBe(0);
         expect(await errors()).toEqual([]);
       }, 60_000);

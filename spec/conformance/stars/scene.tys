@@ -5,7 +5,7 @@
   "frames.origin_channel",
   "layers.stars"
  ],
- "generator": "pytycho 0.5.0, spec/conformance/generate.py",
+ "generator": "pytycho 0.6.0, spec/conformance/generate.py",
  "frames": {
   "ecl": {},
   "rot": {

@@ -1,7 +1,13 @@
 import type { DataStore, TypedArray } from '../container.js';
 import { fail } from '../errors.js';
 import { INDEX_CHANNEL, INDEX_PARAMETER, type Scene, type TrajectorySet } from '../scene.js';
+import { LAGRANGE_POINTS, lagrangeRates, lagrangeWindow } from './lagrange.js';
 import type { Vec3 } from './types.js';
+
+export interface Uniform {
+  start: number;
+  step: number;
+}
 
 export class SetData {
   readonly id: string;
@@ -14,6 +20,9 @@ export class SetData {
   private readonly positions: TypedArray;
   private readonly channels = new Map<string, TypedArray>();
   private readonly parameters = new Map<string, TypedArray>();
+  private readonly weights = new Float64Array(LAGRANGE_POINTS);
+  private readonly rates = new Float64Array(LAGRANGE_POINTS);
+  readonly lagrange: boolean;
 
   constructor(id: string, def: TrajectorySet, data: DataStore) {
     this.id = id;
@@ -44,6 +53,22 @@ export class SetData {
     }
     this.positions = positions.data;
     this.dim = cols;
+    for (const [name, c] of Object.entries(def.channels ?? {})) {
+      const u = c as { array?: unknown; start?: unknown; step?: unknown };
+      const uniform = u.start !== undefined || u.step !== undefined;
+      if (uniform === (u.array !== undefined) || (uniform && !(Number.isFinite(u.start) && Number.isFinite(u.step) && u.step !== 0)))
+        fail('uniform-channel', `channel ${name} of trajectory set ${id} has neither an array nor a finite start and a finite step that is not zero`);
+    }
+    const interpolation = def.interpolation ?? 'linear';
+    if (interpolation !== 'linear' && interpolation !== 'lagrange-8')
+      fail('lagrange-8', `trajectory set ${id} has interpolation ${JSON.stringify(interpolation)}, not linear or lagrange-8`);
+    this.lagrange = interpolation === 'lagrange-8';
+    if (this.lagrange) {
+      if (this.periodic) fail('lagrange-8', `trajectory set ${id} is read through 8 samples and is periodic`);
+      for (let t = 0; t < def.trajectories; t++)
+        if (this.count(t) < LAGRANGE_POINTS)
+          fail('lagrange-8', `trajectory set ${id} is read through 8 samples, and trajectory ${t} has ${this.count(t)} samples, fewer than 8`);
+    }
   }
 
   get periodic(): boolean {
@@ -64,8 +89,94 @@ export class SetData {
     return [p[row]!, p[row + 1]!, this.dim === 3 ? p[row + 2]! : 0];
   }
 
+  positionInto(t: number, i: number, out: Vec3): Vec3 {
+    const row = (this.offsets[t]! + i) * this.dim;
+    const p = this.positions;
+    out[0] = p[row]!;
+    out[1] = p[row + 1]!;
+    out[2] = this.dim === 3 ? p[row + 2]! : 0;
+    return out;
+  }
+
+  blend(t: number, k: number, w: number, out: Vec3): Vec3 {
+    if (this.lagrange) {
+      const first = lagrangeWindow(k, w, this.count(t), this.weights);
+      const p = this.positions;
+      const dim = this.dim;
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      for (let j = 0; j < LAGRANGE_POINTS; j++) {
+        const a = (this.offsets[t]! + first + j) * dim;
+        const l = this.weights[j]!;
+        x += l * p[a]!;
+        y += l * p[a + 1]!;
+        if (dim === 3) z += l * p[a + 2]!;
+      }
+      out[0] = x;
+      out[1] = y;
+      out[2] = z;
+      return out;
+    }
+    const a = (this.offsets[t]! + k) * this.dim;
+    const b = a + this.dim;
+    const p = this.positions;
+    out[0] = (1 - w) * p[a]! + w * p[b]!;
+    out[1] = (1 - w) * p[a + 1]! + w * p[b + 1]!;
+    out[2] = this.dim === 3 ? (1 - w) * p[a + 2]! + w * p[b + 2]! : 0;
+    return out;
+  }
+
+  blendRate(t: number, k: number, w: number, out: Vec3, rate: Vec3): void {
+    const p = this.positions;
+    const dim = this.dim;
+    if (this.lagrange) {
+      const first = lagrangeRates(k, w, this.count(t), this.weights, this.rates);
+      let x = 0;
+      let y = 0;
+      let z = 0;
+      let dx = 0;
+      let dy = 0;
+      let dz = 0;
+      for (let j = 0; j < LAGRANGE_POINTS; j++) {
+        const a = (this.offsets[t]! + first + j) * dim;
+        const l = this.weights[j]!;
+        const d = this.rates[j]!;
+        x += l * p[a]!;
+        y += l * p[a + 1]!;
+        dx += d * p[a]!;
+        dy += d * p[a + 1]!;
+        if (dim === 3) {
+          z += l * p[a + 2]!;
+          dz += d * p[a + 2]!;
+        }
+      }
+      out[0] = x;
+      out[1] = y;
+      out[2] = z;
+      rate[0] = dx;
+      rate[1] = dy;
+      rate[2] = dz;
+      return;
+    }
+    const a = (this.offsets[t]! + k) * dim;
+    const b = a + dim;
+    out[0] = (1 - w) * p[a]! + w * p[b]!;
+    out[1] = (1 - w) * p[a + 1]! + w * p[b + 1]!;
+    out[2] = dim === 3 ? (1 - w) * p[a + 2]! + w * p[b + 2]! : 0;
+    rate[0] = p[b]! - p[a]!;
+    rate[1] = p[b + 1]! - p[a + 1]!;
+    rate[2] = dim === 3 ? p[b + 2]! - p[a + 2]! : 0;
+  }
+
   hasChannel(name: string): boolean {
     return name === INDEX_CHANNEL || Object.hasOwn(this.def.channels ?? {}, name);
+  }
+
+  uniform(name: string): Uniform | null {
+    if (name === INDEX_CHANNEL) return { start: 0, step: 1 };
+    const def = this.def.channels?.[name];
+    return def !== undefined && Object.hasOwn(this.def.channels ?? {}, name) && 'step' in def ? def : null;
   }
 
   channel(name: string, rule = 'transform-channels'): TypedArray {
@@ -74,6 +185,12 @@ export class SetData {
     const def = this.def.channels?.[name];
     if (def === undefined || !Object.hasOwn(this.def.channels ?? {}, name)) {
       fail(rule, `trajectory set ${this.id} lacks channel ${JSON.stringify(name)}`);
+    }
+    if (!('array' in def)) {
+      const values = new Float64Array(this.samples);
+      for (let t = 0; t < this.trajectories; t++) for (let i = 0, s = this.offsets[t]!; i < this.count(t); i++) values[s + i] = def.start + i * def.step;
+      this.channels.set(name, values);
+      return values;
     }
     const v = this.data.array(def.array);
     if (v.shape.length !== 1 || v.shape[0] !== this.samples) {
@@ -87,10 +204,35 @@ export class SetData {
     const m = this.count(t);
     const periods = revolution - (shifted ? 1 : 0);
     if (name === INDEX_CHANNEL) return periods === 0 ? i : i + periods * (m - 1);
+    const u = this.uniform(name);
+    if (u !== null) return u.start + (i + periods * (m - 1)) * u.step;
     const c = this.channel(name);
     const s = this.offsets[t]!;
     const v = c[s + i]!;
     return periods === 0 ? v : v + periods * (c[s + m - 1]! - c[s]!);
+  }
+
+  channelBetween(name: string, t: number, k: number, w: number, shifted: boolean, revolution = 0): number {
+    const u = this.uniform(name);
+    if (u !== null) return u.start + (k + w + (revolution - (shifted ? 1 : 0)) * (this.count(t) - 1)) * u.step;
+    if (!this.lagrange) {
+      const a = this.channelAt(name, t, k, shifted, revolution);
+      return w === 0 ? a : (1 - w) * a + w * this.channelAt(name, t, k + 1, shifted, revolution);
+    }
+    const first = lagrangeWindow(k, w, this.count(t), this.weights);
+    let v = 0;
+    for (let j = 0; j < LAGRANGE_POINTS; j++) v += this.weights[j]! * this.channelAt(name, t, first + j, shifted, revolution);
+    return v;
+  }
+
+  channelRate(name: string, t: number, k: number, w: number): number {
+    const u = this.uniform(name);
+    if (u !== null) return u.step;
+    if (!this.lagrange) return this.channelAt(name, t, k + 1, false) - this.channelAt(name, t, k, false);
+    const first = lagrangeRates(k, w, this.count(t), this.weights, this.rates);
+    let v = 0;
+    for (let j = 0; j < LAGRANGE_POINTS; j++) v += this.rates[j]! * this.channelAt(name, t, first + j, false);
+    return v;
   }
 
   hasParameter(name: string): boolean {

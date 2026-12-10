@@ -1,4 +1,4 @@
-"""The TyCHO data container, ``data.tyd``, at format version 2 (rules `array-dtype` to `shuffle-delta-deflate` of ``spec/tycho-scene.md``).
+"""The TyCHO data container, ``data.tyd``, at format version 2 (rules `array-dtype` to `shuffle-delta-deflate` of ``docs/format.md``).
 
 Layout::
 
@@ -158,11 +158,27 @@ class ContainerWriter:
         return self._arrays
 
     def add_array(self, name: str, array: Any, dtype: str | None = None, *, chunk_rows: int | None = None) -> str:
-        """Stores ``array`` under ``name``, and returns the name.
+        """Stores ``array`` under ``name`` in the data container.
 
-        ``dtype`` is the stored dtype. Without it the dtype of ``array`` is kept (rule `array-dtype`).
-        ``chunk_rows`` is the number of rows in a chunk of an encoded array. The default chunk
-        holds about 1 MiB of the array's raw bytes, and at least one row.
+        :param name: Nonempty name of the array, unique within the writer.
+        :param array: Array data with at least one dimension.
+        :param dtype: Stored dtype, one of :data:`DTYPES`. Without it the dtype of ``array`` is kept (rule `array-dtype`).
+        :param chunk_rows: Number of rows in a chunk of an encoded array. The default chunk holds about 1 MiB
+            of the array's raw bytes, and at least one row.
+        :returns: The name of the array.
+        :raises ~pytycho.container.ContainerError: If ``name`` is empty or taken, ``chunk_rows`` is not a positive integer,
+            or ``array`` is zero-dimensional or does not fit the stored dtype.
+        :raises TypeError: If ``dtype`` is not a dtype that NumPy reads.
+        :raises ValueError: If ``array`` cannot be converted to a rectangular NumPy array.
+
+        >>> import numpy as np
+        >>> import pytycho as ty
+        >>> writer = ty.ContainerWriter()
+        >>> writer.add_array("positions", np.array([[0.0, 1.0], [1.0, 0.0]], dtype=np.float32))
+        'positions'
+        >>> ty.Container(writer.to_bytes()).array("positions")
+        array([[0., 1.],
+               [1., 0.]], dtype=float32)
         """
         if not isinstance(name, str) or not name:
             raise ContainerError(f"container: the array name {name!r} is not a nonempty string")
@@ -201,7 +217,13 @@ class ContainerWriter:
         return name
 
     def header(self) -> dict[str, Any]:
-        """The JSON header, as a dict."""
+        """Returns the JSON header as a dict.
+
+        The header has the keys ``format``, ``version``, ``generator``, ``meta``, and ``arrays``.
+        ``arrays`` holds one record per stored array, and each record follows the encoding rules of
+        this module, e.g. ``offset`` and ``length`` for ``raw`` and ``chunk_rows`` and ``chunks``
+        for ``shuffle-delta-deflate``.
+        """
         return {
             "format": "tycho-data",
             "version": VERSION,
@@ -211,7 +233,12 @@ class ContainerWriter:
         }
 
     def to_bytes(self) -> bytes:
-        """The whole data container, as bytes."""
+        """Serializes the data container with every array added so far.
+
+        :returns: The whole data container, i.e. its JSON header followed by its arrays.
+        :raises ~pytycho.container.ContainerError: If ``meta`` holds a NaN or an infinity.
+        :raises TypeError: If ``meta`` holds a value that the JSON header does not serialize.
+        """
         try:
             header = json.dumps(self.header(), separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
         except ValueError as exc:
@@ -221,7 +248,13 @@ class ContainerWriter:
         return head + b"".join(self._parts)
 
     def write(self, path: str | os.PathLike[str]) -> None:
-        """Writes the container to ``path``."""
+        """Writes the data container to a file.
+
+        :param path: Destination file. An existing file is overwritten.
+        :raises OSError: If the file cannot be written.
+        :raises ~pytycho.container.ContainerError: If ``meta`` holds a NaN or an infinity.
+        :raises TypeError: If ``meta`` holds a value that the JSON header does not serialize.
+        """
         with open(path, "wb") as fh:
             fh.write(self.to_bytes())
 

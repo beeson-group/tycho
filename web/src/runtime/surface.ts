@@ -38,36 +38,32 @@ vec2 cmul(vec2 a, vec2 b) {
 }
 
 float evalMag(vec2 xy) {
+  vec2 num = vec2(0.0);
+  vec2 den = vec2(1.0, 0.0);
   if (uMode == 1) {
-    vec2 num = vec2(uGain, 0.0);
+    num = vec2(uGain, 0.0);
     for (int k = 0; k < 5; k++) {
       if (k >= uNZeros) break;
       num = cmul(num, xy - uSZeros[k]);
     }
-    vec2 den = vec2(1.0, 0.0);
     for (int k = 0; k < 6; k++) {
       if (k >= uNPoles) break;
       den = cmul(den, xy - uSPoles[k]);
     }
-    float aNum = length(num);
-    float aDen = length(den);
-    if (aDen < 1e-12 * max(1.0, aNum)) return aNum < 1e-12 ? 0.0 : 1e6;
-    return aNum / aDen;
-  }
-  vec2 zs = xy * uZScaleInv;
-  vec2 num = vec2(0.0);
-  for (int r = 6; r >= 0; r--) {
-    if (r <= uNPoles) num = cmul(num, zs) + uZNum[r];
-  }
-  vec2 den = vec2(1.0, 0.0);
-  for (int k = 0; k < 6; k++) {
-    if (k >= uNPoles) break;
-    den = cmul(den, zs - uZPoles[k]);
+  } else {
+    vec2 zs = xy * uZScaleInv;
+    for (int r = 6; r >= 0; r--) {
+      if (r <= uNPoles) num = cmul(num, zs) + uZNum[r];
+    }
+    for (int k = 0; k < 6; k++) {
+      if (k >= uNPoles) break;
+      den = cmul(den, zs - uZPoles[k]);
+    }
   }
   float aNum = length(num);
   float aDen = length(den);
-  if (aDen < 1e-12 * max(1.0, aNum)) return aNum < 1e-12 ? 0.0 : 1e6;
-  return aNum / aDen;
+  float pole = aNum < 1e-12 ? 0.0 : 1e6;
+  return aDen < 1e-12 * max(1.0, aNum) ? pole : aNum / aDen;
 }
 
 float mapH(float mag) {

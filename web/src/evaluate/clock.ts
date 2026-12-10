@@ -1,7 +1,8 @@
 import { fail } from '../errors.js';
 import { INDEX_CHANNEL, type Clock, type LayerClock } from '../scene.js';
+import type { TypedArray } from '../container.js';
 import type { SetData } from './sets.js';
-import { checkKeyframes, clockValue, loopSeconds } from './timeline.js';
+import { checkKeyframes, clockValue, loopSeconds, readAngle, wraps } from './timeline.js';
 
 export function progress(frameCount: number, frameIndex: number): number {
   if (!Number.isInteger(frameIndex)) fail('clock', `the frame index ${String(frameIndex)} is not an integer`);
@@ -12,22 +13,36 @@ export function progress(frameCount: number, frameIndex: number): number {
 
 export class TrajectoryClock {
   readonly m: number;
+  readonly lagrange: boolean;
+  readonly periodic: boolean;
   private readonly c0: number;
   private readonly c1: number;
-  private readonly u: Float64Array;
+  private readonly u: Float64Array | null;
+  private readonly values: TypedArray | null;
+  private readonly start: number;
+  private readonly step: number;
 
   constructor(set: SetData, trajectory: number, channel: string) {
     const m = set.count(trajectory);
     this.m = m;
-    this.u = new Float64Array(m);
-    if (channel === INDEX_CHANNEL) {
-      this.c0 = 0;
-      this.c1 = m - 1;
-      for (let i = 0; i < m; i++) this.u[i] = i / (m - 1);
+    this.lagrange = set.lagrange;
+    this.periodic = set.periodic;
+    this.start = set.start(trajectory);
+    const uniform = set.uniform(channel);
+    if (uniform === null && set.lagrange)
+      fail('lagrange-8', `trajectory set ${set.id} is read through 8 samples, and its clock channel ${channel} is not uniform`);
+    if (uniform !== null) {
+      this.u = null;
+      this.values = null;
+      this.step = uniform.step;
+      this.c0 = uniform.start;
+      this.c1 = uniform.start + (m - 1) * uniform.step;
       return;
     }
     const c = set.channel(channel, 'clock-channel-carried');
-    const s = set.start(trajectory);
+    this.values = c;
+    this.step = 0;
+    const s = this.start;
     this.c0 = c[s]!;
     this.c1 = c[s + m - 1]!;
     const sign = Math.sign(c[s + 1]! - c[s]!);
@@ -41,29 +56,72 @@ export class TrajectoryClock {
     }
     if (!Number.isFinite(this.c1 - this.c0))
       fail('monotone-clock-channel', `clock channel ${channel} of trajectory set ${set.id} has an infinite span along trajectory ${trajectory}`);
-    for (let i = 0; i < m; i++) this.u[i] = (c[s + i]! - this.c0) / (this.c1 - this.c0);
+    const u = new Float64Array(m);
+    for (let i = 0; i < m; i++) u[i] = (c[s + i]! - this.c0) / (this.c1 - this.c0);
+    this.u = u;
+  }
+
+  valueAt(i: number): number {
+    return this.values === null ? this.c0 + i * this.step : this.values[this.start + i]!;
   }
 
   at(i: number): number {
-    return this.u[i]!;
+    return this.u === null ? i / (this.m - 1) : this.u[i]!;
   }
 
   reading(clock: Clock, q: number): number {
     if (clock.mode === 'fraction') return q;
-    const v = clockValue(clock, q);
-    return (v - this.c0) / (this.c1 - this.c0);
+    const u = this.fraction(clockValue(clock, q));
+    return this.periodic && wraps(clock) ? u - Math.floor(u) : u;
+  }
+
+  rate(k: number): number {
+    const c = this.values;
+    return c === null ? this.step : c[this.start + k + 1]! - c[this.start + k]!;
+  }
+
+  fraction(value: number): number {
+    return (value - this.c0) / (this.c1 - this.c0);
   }
 
   locate(u: number): { k: number; w: number } {
-    let lo = 0;
-    let hi = this.m - 2;
+    const k = this.segment(u, 0);
+    return { k, w: this.weight(u, k) };
+  }
+
+  segment(u: number, hint: number): number {
+    const x = this.u;
+    const last = this.m - 2;
+    if (x === null) return Math.min(Math.max(Math.floor(u * (last + 1)), 0), last);
+    let lo = Math.min(hint, last);
+    let hi = lo + 1;
+    if (x[lo]! <= u) {
+      for (let step = 1; hi <= last && x[hi]! <= u; step *= 2) ((lo = hi), (hi = Math.min(lo + step, last + 1)));
+      return this.search(x, u, lo, hi - 1);
+    }
+    hi = lo;
+    for (let step = 1; lo > 0 && !(x[lo]! <= u); step *= 2) ((hi = lo), (lo = Math.max(lo - step, 0)));
+    return this.search(x, u, lo, hi - 1);
+  }
+
+  weight(u: number, k: number): number {
+    if (this.u === null) return u * (this.m - 1) - k;
+    return (u - this.u[k]!) / (this.u[k + 1]! - this.u[k]!);
+  }
+
+  value(k: number, w: number): number {
+    const c = this.values;
+    if (c === null) return this.c0 + (k + w) * this.step;
+    return (1 - w) * c[this.start + k]! + w * c[this.start + k + 1]!;
+  }
+
+  private search(x: Float64Array, u: number, lo: number, hi: number): number {
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (this.u[mid]! <= u) lo = mid;
+      if (x[mid]! <= u) lo = mid;
       else hi = mid - 1;
     }
-    const k = lo;
-    return { k, w: (u - this.u[k]!) / (this.u[k + 1]! - this.u[k]!) };
+    return lo;
   }
 }
 
@@ -88,7 +146,49 @@ export function bound(u: number, before: 'clamp' | 'hidden' = 'clamp', after: 'c
 
 const layerClocks = new WeakMap<object, Clock>();
 
-export function layerClock(scene: Clock, own: LayerClock): Clock {
+export interface AngleSource {
+  angleAt(id: string, channel: string, value: number): number;
+  pairFrame(id: string, rule?: string): { readonly span: [number, number]; readonly at: number | undefined; readonly id: string };
+}
+
+interface Angled {
+  clock: Clock;
+  scene: Clock;
+  frames: AngleSource;
+  channel: string;
+}
+
+const angleClocks = new WeakMap<object, Angled>();
+
+function angleClock(scene: Clock, own: LayerClock, frames: AngleSource | undefined, channel: string): Clock {
+  if (own.range !== undefined || own.keyframes !== undefined)
+    fail('layer-clock', `the clock of a layer on channel ${own.channel} reads pair frame ${own.frame} and also has a range or keyframes`);
+  if (own.since !== undefined && !(typeof own.since === 'number' && Number.isFinite(own.since)))
+    fail('pair-angle', `the clock of a layer on channel ${own.channel} has since ${JSON.stringify(own.since)}, not a finite number`);
+  const built = angleClocks.get(own);
+  if (built !== undefined && built.scene === scene && built.frames === frames && built.channel === channel) return built.clock;
+  const clock: Clock = { mode: 'epoch', channels: [own.channel], frame_count: scene.frame_count, seconds: loopSeconds(scene) };
+  if (frames === undefined) return clock;
+  const pair = frames.pairFrame(own.frame!, 'layer-clock');
+  if (pair.at !== undefined) fail('layer-clock', `the clock of a layer on channel ${own.channel} reads pair frame ${pair.id}, which is frozen`);
+  let zero: number | undefined;
+  const id = pair.id;
+  readAngle(clock, (q) => {
+    if (zero === undefined) {
+      const [a, b] = pair.span;
+      const since = own.since ?? a;
+      if (!(since >= a && since <= b))
+        fail('pair-angle', `the clock of a layer on channel ${own.channel} counts from ${since}, outside the span [${a}, ${b}] of pair frame ${id}`);
+      zero = own.since === undefined ? 0 : frames.angleAt(id, scene.channels[0]!, since);
+    }
+    return frames.angleAt(id, channel, clockValue(scene, q)) - zero;
+  });
+  angleClocks.set(own, { clock, scene, frames, channel });
+  return clock;
+}
+
+export function layerClock(scene: Clock, own: LayerClock, frames?: AngleSource, channel?: string): Clock {
+  if (own !== null && typeof own === 'object' && own.frame !== undefined) return angleClock(scene, own, frames, channel ?? scene.channels[0]!);
   const built = own !== null && typeof own === 'object' ? layerClocks.get(own) : undefined;
   if (built !== undefined && built.frame_count === scene.frame_count && built.seconds === loopSeconds(scene)) return built;
   if (own === null || typeof own !== 'object' || typeof own.channel !== 'string')

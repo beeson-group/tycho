@@ -1,0 +1,923 @@
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import json
+import math
+import re
+import shutil
+import urllib.error
+import zlib
+from email.message import Message
+from html import escape, unescape
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+import pytycho as ty
+from pytycho.container import ContainerWriter
+
+ROOT = Path(__file__).resolve().parents[1]
+CATALOG_INPUT = ROOT / "site" / "catalog" / "periodic-orbit-catalog-input.tyd"
+EPHEMERIS = ROOT / "examples" / "solar-system" / "ephemeris.tyd"
+PNG = b"\x89PNG\r\n\x1a\n"
+LINKED = ("href", "src", "scene", "data", "poster")
+HERO_SCENES = ("tall", "wide", "narrow")
+ANY_ICON = re.compile(r"<link[^>]*\bicon\b")
+BRAND = ROOT / "talk" / "brand"
+
+SDIST = f"{BRAND} is missing, as in the source distribution of pytycho, hence the icons are missing from the built site"
+
+needs_the_brand_files = pytest.mark.skipif(not BRAND.is_dir(), reason=SDIST)
+
+
+def load_site() -> Any:
+    spec = importlib.util.spec_from_file_location("site_build", ROOT / "site" / "build.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Links(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        self.found += [
+            value
+            for name, value in attrs
+            if name in LINKED and value is not None and (tag == "tycho-viewer") == (name in ("scene", "data"))
+        ]
+
+
+def links(page: Path) -> list[str]:
+    parser = Links()
+    parser.feed(page.read_text(encoding="utf-8"))
+    return parser.found
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    module = load_site()
+    runtime = tmp_path / "tycho.js"
+    runtime.write_text("var tycho = {};", encoding="utf-8")
+    monkeypatch.setattr(module, "RUNTIME", runtime)
+    monkeypatch.setattr(module, "CATALOG_INPUT", tmp_path / "missing.tyd")
+    monkeypatch.setattr(module, "SOLAR_SYSTEM_INPUT", tmp_path / "missing.tyd")
+    return module
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    module = load_site()
+    runtime = tmp_path_factory.mktemp("runtime") / "tycho.js"
+    runtime.write_text("var tycho = {};", encoding="utf-8")
+    module.RUNTIME = runtime
+    module.CATALOG_INPUT = module.SOLAR_SYSTEM_INPUT = runtime.with_name("missing.tyd")
+    out = tmp_path_factory.mktemp("site")
+    return out, module.build(out)
+
+
+@pytest.fixture(scope="module")
+def sampled(tmp_path_factory):
+    module = load_site()
+    runtime = tmp_path_factory.mktemp("runtime") / "tycho.js"
+    runtime.write_text("var tycho = {};", encoding="utf-8")
+    module.RUNTIME = runtime
+    module.CATALOG_INPUT = module.SOLAR_SYSTEM_INPUT = runtime.with_name("missing.tyd")
+    out = tmp_path_factory.mktemp("sampled")
+    return out, module.build(out, sample=True)
+
+
+def without_hero(site, monkeypatch, **replaced):
+    steps = {"hero": lambda _out: None, **replaced}
+    monkeypatch.setattr(site, "STEPS", tuple((name, steps.get(name, step)) for name, step in site.STEPS))
+
+
+def samples(site) -> dict:
+    return {"catalog": lambda out: site.catalog(out, sample=True), "solar-system": lambda out: site.solar_system(out, sample=True)}
+
+
+@needs_the_brand_files
+def test_the_build_writes_the_runtime_the_landing_page_and_the_scene_of_its_viewer(built):
+    out, skipped = built
+    assert skipped == ["catalog", "solar-system"]
+    assert (out / "tycho.js").read_text(encoding="utf-8") == "var tycho = {};"
+    assert (out / "index.html").is_file()
+    assert not (out / "build.py").exists()
+    assert not (out / "README.md").exists()
+    data = (out / "hero" / "data.tyd").read_bytes()
+    ty.Container(data)
+    assert sorted(p.name for p in (out / "hero").iterdir()) == sorted(["data.tyd", *(f"{name}.tys" for name in HERO_SCENES)])
+    for name in HERO_SCENES:
+        scene = (out / "hero" / f"{name}.tys").read_text(encoding="utf-8")
+        assert '"tycho-scene"' in scene
+        assert len(scene) + len(data) < 500_000, f"with the scene {name}, the viewer of the landing page fetches more than half a megabyte"
+
+
+def test_the_box_of_the_viewer_has_one_ratio_and_one_scene_for_each_shape_of_window(site, built):
+    out, _skipped = built
+    css = (ROOT / "site" / "site.css").read_text(encoding="utf-8")
+    assert set(site.hero_aspects()) == set(HERO_SCENES)
+    assert set(re.findall(r"--hero-scene:\s*([a-z]+);", css)) == set(HERO_SCENES)
+    assert set(re.findall(r"--hero-aspect:\s*var\(--hero-aspect-([a-z]+)\);", css)) == set(HERO_SCENES)
+    page = (out / "index.html").read_text(encoding="utf-8")
+    [scene] = re.findall(r'<tycho-viewer[^>]* scene="hero/(\w+)\.tys"', page)
+    assert scene in HERO_SCENES
+
+
+def test_the_panels_of_each_scene_of_the_landing_page_are_laid_out_for_its_shape_of_window(built):
+    out, _skipped = built
+    layouts = {name: json.loads((out / "hero" / f"{name}.tys").read_text(encoding="utf-8"))["initial"]["layout"] for name in HERO_SCENES}
+    assert [layouts["tall"]["dir"], layouts["tall"]["a"]["id"], layouts["tall"]["b"]["id"]] == ["row", "inertial", "rotating"]
+    assert [layouts["wide"]["dir"], layouts["wide"]["a"]["id"], layouts["wide"]["b"]["id"]] == ["row", "rotating", "inertial"]
+    assert [layouts["narrow"]["dir"], layouts["narrow"]["a"]["id"], layouts["narrow"]["b"]["id"]] == ["col", "inertial", "rotating"]
+    assert layouts["tall"]["ratio"] < 0.5 < layouts["wide"]["ratio"]
+    assert layouts["narrow"]["ratio"] < 0.5
+
+
+def test_on_a_phone_the_inertial_panel_draws_the_orbit_in_its_left_part(built, site):
+    out, _skipped = built
+    scene = json.loads((out / "hero" / "narrow.tys").read_text(encoding="utf-8"))
+    keyframe = scene["panels"]["inertial"]["camera"]["keyframes"][0]
+    mu = site.hero_system(site.hero_source())["mass_ratio"]
+    positions, time = site.sampled(np.array(site.HERO_STATE), site.HERO_PERIOD, mu, {"minSamples": 600, "maxSamples": 600})
+    right, _up = site.basis(keyframe["azimuth"], keyframe["elevation"])
+    across = (site.hero_loop(positions, time, mu) - keyframe["center"]) @ right / keyframe["width"]
+    assert across.min() + 0.5 == pytest.approx(site.HERO_LEFT, abs=1e-6)
+    assert np.ptp(across) == pytest.approx(site.HERO_LAYOUTS["narrow"]["inertial_share"], abs=0.01)
+
+
+def test_the_bold_orbit_of_the_landing_page_closes_in_the_rotating_frame_and_clears_the_moon(site):
+    source = site.hero_source()
+    system = site.hero_system(source)
+    mu = system["mass_ratio"]
+    run = ty.propagate(site.HERO_STATE, mu, site.HERO_PERIOD, rtol=1e-13, atol=1e-13, min_samples=4000, max_samples=4000)
+    assert np.abs(run.states[-1] - site.HERO_STATE).max() < 1e-8
+    lowest = np.linalg.norm(run.states[:, :3] - [1 - mu, 0, 0], axis=1).min() * system["lunit"] - system["radius_secondary"]
+    assert lowest > 20_000, f"the bold orbit passes {lowest:.0f} km above the surface of the Moon"
+
+
+def test_the_loop_of_the_landing_page_closes_in_the_inertial_frame_and_on_the_map_of_the_earth(built, site):
+    out, _skipped = built
+    for name in HERO_SCENES:
+        scene = json.loads((out / "hero" / f"{name}.tys").read_text(encoding="utf-8"))
+        assert scene["frames"]["inertial-primary"]["rotation"] == {"axis": "z", "angle": {"channel": "time"}}
+        assert scene["frames"]["primary-fixed"]["rotation"] == {"axis": "z", "angle": {"channel": "spin"}}
+        assert scene["clock"]["revolutions"] == site.HERO_REVOLUTIONS
+        assert scene["clock"]["seconds"] == 60
+        assert scene["trajectory_sets"]["orbit"]["periodic"] is True
+        assert all("texture" in scene["bodies"][key] for key in ("primary", "secondary"))
+    container = ty.Container((out / "hero" / "data.tyd").read_bytes())
+    time = container.array("orbit/channels/time")
+    turns_of_the_frame = site.HERO_REVOLUTIONS * (time[-1] - time[0]) / (2 * math.pi)
+    assert turns_of_the_frame == pytest.approx(site.HERO_MONTHS, abs=1e-5)
+    spin = container.array("orbit/channels/spin")
+    turns_of_the_earth = (spin[-1] - spin[0]) / (2 * math.pi)
+    assert turns_of_the_earth == pytest.approx(round(turns_of_the_earth), abs=1e-5)
+    assert abs(round(turns_of_the_earth)) * site.HERO_REVOLUTIONS == site.HERO_EARTH_TURNS
+
+
+@needs_the_brand_files
+@pytest.mark.parametrize("which", ["built", "sampled"])
+def test_every_link_of_the_built_pages_is_relative_and_points_to_a_file_of_the_output(which, request):
+    out = request.getfixturevalue(which)[0]
+    pages = sorted(out.rglob("*.html"))
+    assert pages
+    for page in pages:
+        for link in links(page):
+            if link.startswith("https://"):
+                continue
+            assert not link.startswith("/"), f"{page.relative_to(out)} links to {link}, which is not relative"
+            assert ":" not in link, f"{page.relative_to(out)} links to {link}, which is not relative"
+            target = (page.parent / link.split("#")[0].split("?")[0]).resolve()
+            target = target / "index.html" if link.endswith("/") or target.is_dir() else target
+            assert target.is_file(), f"{page.relative_to(out)} links to {link}, which is not a file of the output"
+            assert target.is_relative_to(out.resolve()), f"{page.relative_to(out)} links to {link}, outside the output"
+
+
+def test_the_catalog_is_saved_as_html_without_the_icons_of_the_beeson_group(sampled):
+    out, _skipped = sampled
+    single = (out / "catalog" / "periodic-orbit-catalog.html").read_text(encoding="utf-8")
+    assert ANY_ICON.search(single) is None
+    assert ANY_ICON.search((out / "catalog" / "index.html").read_text(encoding="utf-8"))
+
+
+def test_the_icons_are_skipped_with_a_message_while_the_brand_files_are_missing(site, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(site, "BRAND", tmp_path / "brand")
+    without_hero(site, monkeypatch)
+    out = tmp_path / "out"
+    assert "icons" in site.build(out)
+    assert "skipped icons: " in capsys.readouterr().out
+    assert not (out / "brand").exists()
+
+
+def made_up_tools(root: Path) -> Path:
+    for folder in ("propagator", "corrector", "optimizer"):
+        (root / folder).mkdir(parents=True)
+        page = f'<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>{folder}</title>\n</head>\n'
+        (root / folder / "index.html").write_text(f'{page}<body>\n<header class="site"></header>\n</body>\n</html>\n', encoding="utf-8")
+    (root / "notes").mkdir()
+    (root / "notes" / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    return root
+
+
+def header_of(page: Path) -> str:
+    [header] = re.findall(r'<header class="site">.*?</header>', page.read_text(encoding="utf-8"), re.DOTALL)
+    return header
+
+
+def entries(header: str, nav: str = "site-tools") -> list[tuple[str, str, bool]]:
+    tools = re.search(rf'<nav class="{nav}".*?</nav>', header, re.DOTALL)
+    assert tools
+    return [
+        (href, name, "site-locked" in li)
+        for li, href, name in re.findall(
+            r'(<li[^>]*>)<a href="([^"]+)"[^>]*>(?:<span class="site-icon"[^>]*></span>)?([^<]+)</a>', tools[0]
+        )
+    ]
+
+
+@needs_the_brand_files
+def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_tools_locked(sampled):
+    out, _skipped = sampled
+    pages = {
+        "index.html": "",
+        "catalog/index.html": "../",
+        "o/index.html": "../",
+        "maps/index.html": "../",
+        "solar-system/index.html": "../",
+        "access/index.html": "../",
+    }
+    for page, root in pages.items():
+        header = header_of(out / page)
+        assert entries(header) == [
+            (f"{root}solar-system/", "Solar system", False),
+            (f"{root}catalog/", "Catalog", False),
+            (f"{root}access/?for=propagator", "Propagator", True),
+            (f"{root}access/?for=corrector", "Corrector", True),
+            (f"{root}access/?for=optimizer", "Optimizer", True),
+        ]
+        assert entries(header, "site-more") == [(f"{root}maps/", "Surface maps", False)]
+        assert ('class="site-more-button" aria-expanded="false" aria-controls="site-more-list" data-current>' in header) == (
+            page == "maps/index.html"
+        )
+        assert header.count('data-tip="For holders of a DyLAN license."') == 3
+        assert re.findall(r'<nav class="site-elsewhere".*?href="([^"]+)">Docs<.*?href="([^"]+)">GitHub<', header, re.DOTALL) == [
+            ("https://pytycho.readthedocs.io/", "https://github.com/beeson-group/tycho")
+        ]
+        assert '<span class="site-logo"></span>' in header
+        assert re.findall(r'<li[^>]* data-send="([^"]+)"', header) == [
+            "Astrodynamics propagator",
+            "Differential corrector",
+            "Transfer optimizer",
+        ]
+        assert re.findall(r'data-send="Transfer optimizer" data-roles="([^"]+)"', header) == ["departure arrival"]
+        assert re.search(
+            r'<div class="site-links"[^>]*>.*<div class="site-page">.*</div>\n<nav class="site-more".*</nav>\n<nav class="site-elsewhere"',
+            header,
+            re.DOTALL,
+        )
+        text = (out / page).read_text(encoding="utf-8")
+        assert '<meta name="tycho-site" content="https://tycho.observer/">' in text
+        assert f'<link rel="stylesheet" href="{root}header.css">' in text
+        stylesheets = re.findall(r'<link rel="stylesheet" href="([^"]+)">', text)
+        assert stylesheets[0] == f"{root}tokens.css", f"{page} links {stylesheets[0]} before the tokens of the site"
+        assert f'<script src="{root}header.js" defer></script>' in text
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "catalog" / "index.html")) == ["../catalog/"]
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "o" / "index.html")) == []
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "maps" / "index.html")) == ["../maps/"]
+    assert '<a class="site-mark" href="./" aria-current="page">' in header_of(out / "index.html")
+    assert 'class="single" href="periodic-orbit-catalog.html" download' in header_of(out / "catalog" / "index.html")
+    assert not (out / "brand" / "logo.png").exists()
+
+
+def test_the_header_is_written_once_in_the_builder_and_not_in_a_page():
+    for page in ("index.html", "catalog/index.html", "o/index.html", "maps/index.html"):
+        source = (ROOT / "site" / page).read_text(encoding="utf-8")
+        assert re.findall(r"<header[^>]*>", source) == ['<header class="site">']
+        assert "site-tools" not in source
+
+
+def test_tools_of_another_folder_are_never_written_into_this_checkout(site, tmp_path):
+    inside = site.ROOT / "site" / "_build-with-tools"
+    with pytest.raises(SystemExit, match="outside this checkout"):
+        site.build(inside, given=made_up_tools(tmp_path / "tools"))
+    assert not inside.exists()
+
+
+@needs_the_brand_files
+def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(site, tmp_path, monkeypatch, capsys):
+    without_hero(site, monkeypatch, **samples(site))
+    out = tmp_path / "out"
+    assert site.build(out, given=made_up_tools(tmp_path / "tools")) == []
+    assert "left out " in capsys.readouterr().out
+    assert not (out / "notes").exists()
+    pages = {
+        "index.html": "",
+        "catalog/index.html": "../",
+        "o/index.html": "../",
+        "solar-system/index.html": "../",
+        "propagator/index.html": "../",
+    }
+    for page, root in pages.items():
+        header = header_of(out / page)
+        assert [href for href, _name, locked in entries(header) if not locked] == [
+            f"{root}{f}/" for f in ("solar-system", "catalog", "propagator", "corrector", "optimizer")
+        ]
+        assert [href for href, _name, _locked in entries(header, "site-more")] == [f"{root}maps/"]
+        assert "For holders of a DyLAN license." not in header
+        assert "site-lock" not in header
+        assert re.findall(r'<li data-send="([^"]+)"(?: data-roles="[^"]+")?><a', header) == [
+            "Astrodynamics propagator",
+            "Differential corrector",
+            "Transfer optimizer",
+        ]
+        assert f'<span class="site-logo"><img src="{root}brand/logo.png" width="28" height="28" alt="Beeson group"></span>' in header
+    assert (out / "brand" / "logo.png").read_bytes() == (BRAND / "logo.png").read_bytes()
+    assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "propagator" / "index.html")) == ["../propagator/"]
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    assert 'class="tile locked"' not in landing
+    assert re.findall(r'<h2><a href="([^"]+)">', landing) == ["catalog/", "propagator/", "corrector/", "optimizer/"]
+    assert re.findall(r'<figure class="pv" data-tool="([^"]+)" data-name="[^"]+"([^>]*)>', landing) == [
+        ("catalog", ' data-live="catalog/?preview=saturn-titan/resonant/41"'),
+        ("propagator", ' data-live="propagator/?preview" data-video="tiles/propagator.mp4"'),
+        ("corrector", ' data-live="corrector/?preview" data-video="tiles/corrector.mp4"'),
+        ("optimizer", ' data-live="optimizer/?preview" data-video="tiles/optimizer.mp4"'),
+    ]
+
+
+@needs_the_brand_files
+def test_a_tool_saved_as_html_shows_the_header_of_the_public_build_without_the_logo(site, tmp_path, monkeypatch):
+    without_hero(site, monkeypatch, **samples(site))
+    out = tmp_path / "out"
+    assert site.build(out, given=made_up_tools(tmp_path / "tools")) == []
+    saved = out / "catalog" / "periodic-orbit-catalog.html"
+    header = header_of(saved)
+    assert entries(header) == [
+        ("../solar-system/", "Solar system", False),
+        ("../catalog/", "Catalog", False),
+        ("../access/?for=propagator", "Propagator", True),
+        ("../access/?for=corrector", "Corrector", True),
+        ("../access/?for=optimizer", "Optimizer", True),
+    ]
+    assert entries(header, "site-more") == [("../maps/", "Surface maps", False)]
+    assert "../o/" not in header
+    assert "<img" not in header
+    assert "brand/logo.png" not in saved.read_text(encoding="utf-8")
+    assert 'class="single" href="periodic-orbit-catalog.html" download' in header
+
+
+@needs_the_brand_files
+def test_a_tool_of_another_folder_is_saved_as_html_with_the_files_and_the_part_of_the_release_that_its_saved_json_names(
+    site, tmp_path, monkeypatch
+):
+    without_hero(site, monkeypatch, **samples(site))
+    tools = made_up_tools(tmp_path / "tools")
+    corrector = tools / "corrector"
+    page = (
+        (corrector / "index.html").read_text(encoding="utf-8").replace("</head>", '<script type="module" src="tool.js"></script>\n</head>')
+    )
+    page = page.replace("</body>", '<script src="start.js"></script>\n</body>')
+    single = '<a class="single" href="differential-corrector.html" download>Save as HTML<span data-bytes></span></a>'
+    (corrector / "index.html").write_text(
+        page.replace('<header class="site"></header>', f'<header class="site">{single}</header>'), encoding="utf-8"
+    )
+    (corrector / "tool.js").write_text(
+        "import { branchName } from '../catalog/catalog.js';\nconst named = branchName('N');\n", encoding="utf-8"
+    )
+    (corrector / "worker.js").write_text("self.onmessage = () => {};\n", encoding="utf-8")
+    (corrector / "start.js").write_text("const started = fetch('worker.js');\n", encoding="utf-8")
+    wanted = {
+        "name": "differential-corrector.html",
+        "files": ["worker.js"],
+        "catalog": {"branches": ["earth-moon/lyapunov/"], "bodies": ["Moon"]},
+    }
+    (corrector / "saved.json").write_text(json.dumps(wanted), encoding="utf-8")
+    out = tmp_path / "out"
+    assert site.build(out, given=tools) == []
+    saved = (out / "corrector" / "differential-corrector.html").read_text(encoding="utf-8")
+    manifest = json.loads((site.CATALOG_FIXTURE / "2026.12" / "manifest.json").read_text(encoding="utf-8"))
+    [blob] = [b["drawn"]["blob"] for b in manifest["branches"] if b["path"].startswith("earth-moon/lyapunov/")]
+    assert re.findall(r'data-path="([^"]+)"', saved) == [
+        "worker.js",
+        "../catalog/releases.json",
+        "../catalog/2026.12/manifest.json",
+        f"../catalog/blob/{blob}.tyd",
+        f"../catalog/map/{manifest['bodies']['Moon']['texture']}.webp",
+    ]
+    assert f'<base href="{site.LICENSED_ADDRESS}corrector/">' in saved
+    assert saved.index('data-path="worker.js"') < saved.index("globalThis.fetch =") < saved.index("fetch('worker.js')")
+    assert "function branchName(" in saved
+    assert "from '../catalog/catalog.js'" not in saved
+    assert [(href, locked) for href, _name, locked in entries(header_of(out / "corrector" / "differential-corrector.html"))] == [
+        (f"../{f}/", False) for f in ("solar-system", "catalog", "propagator", "corrector", "optimizer")
+    ]
+    assert not (out / "corrector" / "saved.json").exists()
+    assert re.search(r"Save as HTML<span data-bytes>, \d+\.\d MB</span>", (out / "corrector" / "index.html").read_text(encoding="utf-8"))
+
+
+@needs_the_brand_files
+def test_a_tool_is_shown_only_when_its_folder_is_built_and_a_dylan_licensed_tool_is_shown_locked(site, tmp_path, monkeypatch):
+    without_hero(site, monkeypatch, save=lambda _out: None)
+    out = tmp_path / "out"
+    assert site.build(out) == ["catalog", "solar-system"]
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    assert re.findall(r'<h2><a href="([^"]+)">', landing) == [
+        "access/?for=propagator",
+        "access/?for=corrector",
+        "access/?for=optimizer",
+    ]
+    assert re.findall(r'<figure class="pv" data-tool="([^"]+)" data-name="[^"]+"([^>]*)>', landing) == [
+        ("propagator", ' data-video="tiles/propagator.mp4"'),
+        ("corrector", ' data-video="tiles/corrector.mp4"'),
+        ("optimizer", ' data-video="tiles/optimizer.mp4"'),
+    ]
+    assert [name for _href, name, _locked in entries(header_of(out / "index.html"))] == ["Propagator", "Corrector", "Optimizer"]
+    assert [name for _href, name, _locked in entries(header_of(out / "index.html"), "site-more")] == ["Surface maps"]
+    assert landing.count('class="tile locked"') == 3
+
+
+@needs_the_brand_files
+def test_the_dylan_access_verification_page_shows_a_recording_of_each_dylan_licensed_tool_with_its_tooltip_as_caption(sampled, site):
+    out, _skipped = sampled
+    page = (out / "access" / "index.html").read_text(encoding="utf-8")
+    assert f'<main class="access" data-address="{site.LICENSED_ADDRESS}">' in page
+    shown = re.findall(r'<li data-tool="([^"]+)">\n<video ([^>]*)></video>\n<h2>([^<]+)</h2>\n<p>([^<]+)</p>', page)
+    licensed = [t for t in site.TOOLS if t.licensed]
+    assert [(folder, name, caption) for folder, _video, name, caption in shown] == [(t.folder, t.name, escape(t.tip)) for t in licensed]
+    for folder, video, _name, _caption in shown:
+        assert re.findall(r'(\w+)="([^"]*)"', video) == [
+            ("src", f"{folder}.mp4"),
+            ("poster", f"{folder}.webp"),
+            ("width", "1280"),
+            ("height", "800"),
+            ("preload", "none"),
+        ]
+        assert set(re.findall(r"\s(\w+)(?=\s|$)", f" {video} ")) == {"muted", "playsinline", "loop", "controls"}
+        recorded = (out / "access" / f"{folder}.mp4").read_bytes()
+        assert recorded[4:8] == b"ftyp"
+        assert b"avc1" in recorded
+        assert b"mp4a" not in recorded
+        assert (out / "access" / f"{folder}.webp").read_bytes()[8:12] == b"WEBP"
+
+
+def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(site):
+    assert [(t.folder, t.short, t.name, t.licensed, t.takes_object, t.header) for t in site.TOOLS] == [
+        ("solar-system", "Solar system", "Solar system ephemeris", False, False, "tools"),
+        ("catalog", "Catalog", "Periodic orbit catalog", False, False, "tools"),
+        ("propagator", "Propagator", "Astrodynamics propagator", True, True, "tools"),
+        ("corrector", "Corrector", "Differential corrector", True, True, "tools"),
+        ("optimizer", "Optimizer", "Transfer optimizer", True, True, "tools"),
+        ("maps", "Surface maps", "Surface maps", False, False, "more"),
+        ("o", "Single object", "Single object", False, False, ""),
+    ]
+    assert [t.line for t in site.TOOLS if t.folder != "catalog"] == [
+        "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
+        "5 models, 5 integrators",
+        "4 models, 1 periodic orbit",
+        "2 models, 1 impulsive transfer",
+        "Every map that pytycho draws on a body",
+        "1 object, from a link or a .tyo file",
+    ]
+    assert not [t.folder for t in site.TOOLS if t.header != "tools" and (t.preview or t.licensed)]
+
+
+def test_the_texts_of_the_tools_say_initial_velocity_and_never_launch(site):
+    assert [t.folder for t in site.TOOLS if "launch" in f"{t.short} {t.name} {t.line} {t.tip}".lower()] == []
+    assert "initial velocity" in next(t.tip for t in site.TOOLS if t.folder == "propagator").lower()
+
+
+@needs_the_brand_files
+def test_the_line_of_the_catalog_tile_counts_the_orbits_and_the_systems_of_the_latest_release(sampled, site):
+    out, _skipped = sampled
+    manifest = json.loads((ROOT / "spec" / "catalog" / "fixture" / "2026.12" / "manifest.json").read_text(encoding="utf-8"))
+    orbits = sum(branch["count"] for branch in manifest["branches"])
+    assert (orbits, len(manifest["systems"])) == (205, 1)
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    assert "<p>205 periodic orbits of 1 system</p>" in landing
+    assert site.catalog_line(out, "{orbits} of {systems}") == "205 periodic orbits of 1 system"
+    assert site.counted(831937, "periodic orbit") + " of " + site.counted(7, "system") == "831,937 periodic orbits of 7 systems"
+
+
+def test_each_tool_with_a_preview_has_a_small_still_of_the_size_written_in_the_markup_and_a_dylan_licensed_one_a_small_video(site):
+    previewed = [t for t in site.TOOLS if t.preview]
+    assert [t.folder for t in previewed] == ["catalog", "propagator", "corrector", "optimizer"]
+    assert sorted(p.name for p in (ROOT / "site" / "tiles").iterdir()) == sorted(
+        [f"{t.folder}.webp" for t in previewed] + [f"{t.folder}.mp4" for t in previewed if t.licensed]
+    )
+    for tool in previewed:
+        data = (ROOT / "site" / "tiles" / f"{tool.folder}.webp").read_bytes()
+        assert data[:4] == b"RIFF"
+        assert data[8:16] == b"WEBPVP8X"
+        assert (int.from_bytes(data[24:27], "little") + 1, int.from_bytes(data[27:30], "little") + 1) == site.TILE
+        assert len(data) < 150_000, f"the still of {tool.folder} has {len(data):,} bytes"
+        if tool.licensed:
+            video = (ROOT / "site" / "tiles" / f"{tool.folder}.mp4").read_bytes()
+            assert video[4:8] == b"ftyp"
+            assert len(video) < 900_000, f"the video of {tool.folder} has {len(video):,} bytes"
+
+
+def test_the_stage_of_a_phone_shows_the_first_tool_with_a_preview_before_the_tiles(sampled):
+    out, _skipped = sampled
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    section = landing[landing.index('<section class="tools"') : landing.index("</section>", landing.index('<section class="tools"'))]
+    assert re.findall(r'<figure class="([^"]+)" data-tool="([^"]+)"', section) == [
+        ("pv pv-stage", "catalog"),
+        ("pv", "catalog"),
+        ("pv", "propagator"),
+        ("pv", "corrector"),
+        ("pv", "optimizer"),
+    ]
+    assert section.count('<button type="button" class="pv-pill" aria-pressed="false" aria-label="Play the preview of ') == 5
+    assert '<script src="previews.js" defer></script>' in landing
+    assert (out / "previews.js").read_bytes() == (ROOT / "site" / "previews.js").read_bytes()
+
+
+def test_the_files_of_the_builder_of_the_catalog_are_not_copied(built):
+    out, _skipped = built
+    assert [p for p in (out / "catalog").rglob("*") if p.is_file()] == []
+
+
+@needs_the_brand_files
+def test_the_sample_writes_the_catalog_tool_on_the_small_catalog_of_the_fixture(sampled):
+    out, skipped = sampled
+    assert skipped == []
+    folder = out / "catalog"
+    fixture = ROOT / "spec" / "catalog" / "fixture"
+    assert (folder / "releases.json").read_bytes() == (fixture / "releases.json").read_bytes()
+    for name in ("tool.css", "page.js", "catalog.js", "parameter-panel.js", "page.css"):
+        assert (folder / name).read_bytes() == (ROOT / "site" / "catalog" / name).read_bytes()
+    single = (folder / "periodic-orbit-catalog.html").read_text(encoding="utf-8")
+    manifest = json.loads((fixture / "2026.12" / "manifest.json").read_text(encoding="utf-8"))
+    drawn = sorted({f"blob/{b['drawn']['blob']}.tyd" for b in manifest["branches"]})
+    assert sorted(re.findall(r'data-path="(blob/[^"]+)"', single)) == drawn
+    assert re.findall(r'data-path="([^"]+\.json)"', single) == ["releases.json", "2026.12/manifest.json"]
+    assert '<base href="https://tycho.observer/catalog/">' in single
+    assert "var tycho = {};" in single
+    assert re.search(r"<script[^>]*\ssrc=|<link[^>]*stylesheet", single) is None
+    page = (folder / "index.html").read_text(encoding="utf-8")
+    assert f"<span data-bytes>, {len(single.encode()) / 1e6:.1f} MB</span>" in page
+    assert 'href="catalog/"' in (out / "index.html").read_text(encoding="utf-8")
+
+
+def test_the_object_tool_is_saved_as_html_by_the_step_that_saves_the_catalog(sampled):
+    out, _skipped = sampled
+    saved = load_site().save_as_html(out, "o", "object.html", [])
+    page = saved.read_text(encoding="utf-8")
+    saved.unlink()
+    assert '<base href="https://tycho.observer/o/">' in page
+    assert re.search(r"<script[^>]*\ssrc=|<link[^>]*stylesheet", page) is None
+    for name in ("site.css", "o/object.css"):
+        assert (ROOT / "site" / name).read_text(encoding="utf-8") in page
+
+
+def test_the_sample_is_never_written_without_its_flag(built):
+    out, _skipped = built
+    assert not (out / "catalog" / "index.html").exists()
+
+
+@pytest.mark.skipif(not CATALOG_INPUT.is_file(), reason=f"{CATALOG_INPUT} is missing. Download it as site/README.md describes")
+def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch):
+    monkeypatch.setattr(site, "CATALOG_INPUT", CATALOG_INPUT)
+    without_hero(site, monkeypatch)
+    out = tmp_path / "out"
+    assert site.build(out) == ["solar-system"]
+    pinned = (ROOT / "site" / "catalog" / "releases.json").read_bytes()
+    assert (out / "catalog" / "releases.json").read_bytes() == pinned
+    release = json.loads(pinned)["releases"][-1]
+    manifest = (out / "catalog" / release["release"] / "manifest.json").read_bytes()
+    assert hashlib.sha256(manifest).hexdigest() == release["manifest"]
+    assert not (out / "catalog" / "excluded.json").exists()
+    assert (out / "catalog" / "periodic-orbit-catalog.html").stat().st_size > 10_000_000
+    assert 'href="catalog/"' in (out / "index.html").read_text(encoding="utf-8")
+
+
+@needs_the_brand_files
+def test_the_object_page_is_built_with_the_kernels_and_the_licensed_address_on_its_main(site, tmp_path, monkeypatch):
+    without_hero(site, monkeypatch)
+    out = tmp_path / "out"
+    assert "o" not in site.build(out)
+    assert (out / "o" / "index.html").is_file()
+    page = (out / "o" / "index.html").read_text(encoding="utf-8")
+    kernels = hashlib.sha256((ROOT / "examples" / "solar-system" / "kernels.json").read_bytes()).hexdigest()
+    assert page.count("<main") == 1
+    assert f'<main class="object" data-kernels="{kernels}" data-licensed="{site.LICENSED_ADDRESS}o/">' in page
+    (out / "o" / "index.html").write_text(page.replace("</main>", "</main><main></main>"), encoding="utf-8")
+    with pytest.raises(SystemExit, match="exactly one <main>"):
+        site.object_page(out)
+
+
+def test_a_step_without_its_input_is_skipped_with_a_message(site, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(site, "RUNTIME", tmp_path / "missing.js")
+    without_hero(site, monkeypatch)
+    out = tmp_path / "out"
+    assert "runtime" in site.build(out)
+    assert "skipped runtime: " in capsys.readouterr().out
+    assert not (out / "tycho.js").exists()
+
+
+def arrays_of(path: Path) -> dict[str, np.ndarray]:
+    stored = ty.Container(path.read_bytes())
+    return {name: stored.array(name) for name in stored.names}
+
+
+def flat_color(png: np.ndarray) -> str:
+    data = png.tobytes()
+    assert data[:8] == PNG
+    assert data[16:24] == (2).to_bytes(4, "big") + (1).to_bytes(4, "big")
+    start = data.index(b"IDAT") + 4
+    row = zlib.decompress(data[start : start + int.from_bytes(data[start - 8 : start - 4], "big")])
+    assert row[1:4] == row[4:7]
+    return "#" + row[1:4].hex()
+
+
+@needs_the_brand_files
+def test_the_sample_writes_the_arrays_of_the_solar_system_as_one_file_for_the_home_view_and_one_for_each_view_with_moons(sampled, site):
+    out, _skipped = sampled
+    folder = out / "solar-system"
+    scene = site.sample_solar_system()
+    document = json.loads((folder / "scene.tys").read_text(encoding="utf-8"))
+    assert document == {**scene.to_document(), "title": "Solar system ephemeris"}
+    whole = ty.Container(scene.to_container())
+    assert json.loads((folder / "views.json").read_text(encoding="utf-8")) == {"uranus": "uranus.tyd", "oberon": "uranus.tyd"}
+    assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "uranus.tyd"]
+    written = json.loads((folder / "pairs.json").read_text(encoding="utf-8"))
+    assert written["kernels"] == hashlib.sha256(site.KERNELS.read_bytes()).hexdigest()
+    pairs = written["pairs"]
+    assert [(p["primary"], p["secondary"], p["naif"], p["parent"], p["views"]) for p in pairs] == [
+        ("sun", "uranus", [10, 799], "ecliptic", ["full", "uranus"]),
+        ("sun", "neptune", [10, 899], "ecliptic", ["full", "neptune"]),
+        ("uranus", "oberon", [799, 704], "uranus-centered", ["uranus"]),
+    ]
+    assert [p["distance"] for p in pairs] == [{"full": 1.0, "uranus": 1.0}, {"full": 1.5, "neptune": 1.5}, {"uranus": 0.2}]
+    assert all(list(p["distance"]) == p["views"] for p in pairs)
+    views = {w["panel"] for c in document["controls"] if c["kind"] == "views" for v in c["views"] for w in [v, *v.get("views", [])]}
+    assert {view for p in pairs for view in p["views"]} <= views
+    assert {name for p in pairs for name in (p["primary"], p["secondary"])} <= set(document["bodies"])
+    assert all(document["bodies"][name].get("trajectory") is not None for p in pairs for name in (p["primary"], p["secondary"]))
+    home, late = arrays_of(folder / "home.tyd"), arrays_of(folder / "uranus.tyd")
+    assert sorted(home) == sorted(whole.names)
+    orbit = document["trajectory_sets"]["oberon"]
+    paths = [orbit["positions"], *(channel["array"] for channel in orbit["channels"].values())]
+    assert sorted(late) == sorted(["maps/oberon", orbit["offsets"], *paths])
+    assert flat_color(home["maps/oberon"]) == document["bodies"]["oberon"]["color"]
+    assert home[orbit["offsets"]].tolist() == [0, site.STUB_SAMPLES]
+    for name in paths:
+        assert home[name].tolist() == whole.array(name)[: site.STUB_SAMPLES].tolist()
+    for name in whole.names:
+        assert np.array_equal((home | late)[name], whole.array(name)), name
+    assert ty.Container((folder / "home.tyd").read_bytes()).header["arrays"].keys() == whole.header["arrays"].keys()
+    for name, entry in ty.Container((folder / "uranus.tyd").read_bytes()).header["arrays"].items():
+        assert entry["dtype"] == whole.header["arrays"][name]["dtype"]
+
+
+def test_a_map_over_the_limit_of_the_home_file_is_written_into_the_file_of_its_view(site):
+    scene = site.sample_solar_system()
+    document, whole = scene.to_document(), ty.Container(scene.to_container())
+    home, later = site.arrays_by_view(document, whole, 1000)
+    assert sorted(later) == ["neptune", "uranus"]
+    assert sorted(later["neptune"]) == ["maps/neptune"]
+    assert {"maps/uranus", "maps/oberon"} <= set(later["uranus"])
+    assert flat_color(home["maps/neptune"]) == document["bodies"]["neptune"]["color"]
+    assert np.array_equal(home["maps/sun"], whole.array("maps/sun"))
+    for arrays in later.values():
+        for name, array in arrays.items():
+            assert np.array_equal(array, whole.array(name)), name
+
+
+@needs_the_brand_files
+def test_the_landing_page_shows_the_solar_system_as_a_preview_with_the_views_and_the_camera_buttons_and_not_as_a_tile(sampled):
+    out, _skipped = sampled
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    assert (
+        landing.count('<tycho-viewer data-arrays="solar-system/" kiosk="views camera" theme="dark" noexport pagescroll></tycho-viewer>')
+        == 1
+    )
+    assert landing.count('<script src="solar-system/arrays.js" defer></script>') == 1
+    assert '<a href="solar-system/">Solar system ephemeris</a>' in landing
+    assert "<p>25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062</p>" in landing
+    assert "tiles/solar-system" not in landing
+    assert landing.index('<section class="tools"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
+    assert ("solar-system/", "Solar system", False) in entries(header_of(out / "index.html"))
+    page = (out / "solar-system" / "index.html").read_text(encoding="utf-8")
+    assert '<tycho-viewer data-arrays="" theme="dark" tools="reset zoom"><tycho-object-menu slot="title"' in page
+    assert "kiosk" not in page
+
+
+def test_without_the_ephemeris_neither_the_page_nor_the_preview_of_the_solar_system_is_written(built):
+    out, skipped = built
+    assert "solar-system" in skipped
+    assert not (out / "solar-system").exists()
+    landing = (out / "index.html").read_text(encoding="utf-8")
+    assert "solar-system" not in landing
+    assert 'class="preview"' not in landing
+
+
+def test_an_ephemeris_written_before_the_spice_kernels_skips_the_solar_system(site, tmp_path, monkeypatch):
+    older = tmp_path / "ephemeris.tyd"
+    ContainerWriter("solar-system/fetch.py", {"bodies": {}}).write(older)
+    monkeypatch.setattr(site, "SOLAR_SYSTEM_INPUT", older)
+    (tmp_path / "solar-system").mkdir()
+    with pytest.raises(site.Skipped, match="without SPICE kernels"):
+        site.solar_system(tmp_path)
+    assert not (tmp_path / "solar-system").exists()
+
+
+@pytest.mark.skipif(
+    not EPHEMERIS.is_file() or "kernels" not in ty.Container.read(EPHEMERIS).meta,
+    reason=f"{EPHEMERIS} is missing or older than the SPICE kernels. Download it as site/README.md describes",
+)
+def test_the_home_file_of_the_solar_system_stays_under_2_mb_and_the_files_of_the_views_complete_every_array(site, tmp_path, monkeypatch):
+    monkeypatch.setattr(site, "SOLAR_SYSTEM_INPUT", EPHEMERIS)
+    folder = tmp_path / "solar-system"
+    folder.mkdir()
+    site.solar_system(tmp_path)
+    example = site.load("solar_system_example", EPHEMERIS.with_name("build.py"))
+    whole = ty.Container(example.solar_system(example.read_input(EPHEMERIS)).to_container())
+    assert (folder / "home.tyd").stat().st_size < 2_000_000
+    files = json.loads((folder / "views.json").read_text(encoding="utf-8"))
+    assert {files[p.name] for p in example.PLANETS} == {f"{p.name}.tyd" for p in example.PLANETS}
+    assert {files[m.name] for m in example.MOONS} == {f"{m.planet}.tyd" for m in example.MOONS}
+    assert "full" not in files
+    shown = arrays_of(folder / "home.tyd")
+    for name in sorted(set(files.values())):
+        shown |= arrays_of(folder / name)
+    assert sorted(shown) == sorted(whole.names)
+    for name in whole.names:
+        assert np.array_equal(shown[name], whole.array(name)), name
+
+
+class Answer(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+
+def inputs_of(site, tmp_path, monkeypatch, served: dict[str, bytes], named: dict[str, bytes]) -> list[str]:
+    asked = []
+
+    def urlopen(url: str):
+        asked.append(url)
+        name = url.rsplit("/", 1)[1]
+        if name not in served:
+            raise urllib.error.HTTPError(url, 404, "Not Found", Message(), io.BytesIO())
+        return Answer(served[name])
+
+    monkeypatch.setattr(site.urllib.request, "urlopen", urlopen)
+    table = tuple(site.Input(tmp_path / name, "v9.9.9", hashlib.sha256(data).hexdigest()) for name, data in named.items())
+    monkeypatch.setattr(site, "INPUTS", table)
+    return asked
+
+
+def test_fetch_downloads_an_input_that_is_missing_or_has_another_sha_256_and_leaves_one_that_matches(site, tmp_path, monkeypatch, capsys):
+    named = {"missing.tyd": b"first", "stale.tyd": b"second", "present.tyd": b"third"}
+    asked = inputs_of(site, tmp_path, monkeypatch, named, named)
+    (tmp_path / "stale.tyd").write_bytes(b"an older input")
+    (tmp_path / "present.tyd").write_bytes(b"third")
+    site.fetch()
+    release = "https://github.com/beeson-group/tycho/releases/download/v9.9.9/"
+    assert asked == [release + "missing.tyd", release + "stale.tyd"]
+    assert {name: (tmp_path / name).read_bytes() for name in named} == named
+    assert sorted(p.name for p in tmp_path.iterdir() if p.suffix != ".js") == sorted(named)
+    assert capsys.readouterr().out == "fetched missing.tyd\nfetched stale.tyd\n"
+
+
+def test_fetch_keeps_the_input_it_has_and_ends_the_build_when_the_download_has_another_sha_256(site, tmp_path, monkeypatch):
+    inputs_of(site, tmp_path, monkeypatch, {"stale.tyd": b"not what the table names"}, {"stale.tyd": b"second"})
+    (tmp_path / "stale.tyd").write_bytes(b"an older input")
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as ended:
+        site.main(["--fetch", "--out", str(out)])
+    assert "SHA-256" in str(ended.value)
+    assert ended.value.code not in (None, 0)
+    assert (tmp_path / "stale.tyd").read_bytes() == b"an older input"
+    assert not (tmp_path / "stale.tyd.download").exists()
+    assert not out.exists()
+
+
+def test_fetch_ends_the_build_when_an_input_is_not_downloaded_also_for_the_tools_of_another_folder(site, tmp_path, monkeypatch):
+    inputs_of(site, tmp_path, monkeypatch, {}, {"missing.tyd": b"first"})
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as ended:
+        site.main(["--fetch", "--tools", str(made_up_tools(tmp_path)), "--out", str(out)])
+    assert "missing.tyd was not downloaded" in str(ended.value)
+    refused = ended.value.__cause__
+    assert isinstance(refused, urllib.error.HTTPError)
+    assert refused.closed
+    assert not (tmp_path / "missing.tyd").exists()
+    assert not (tmp_path / "missing.tyd.download").exists()
+    assert not out.exists()
+
+
+def test_the_build_fetches_nothing_without_the_flag(site, tmp_path, monkeypatch):
+    asked = inputs_of(site, tmp_path, monkeypatch, {}, {"missing.tyd": b"first"})
+    without_hero(site, monkeypatch)
+    site.main(["--out", str(tmp_path / "out")])
+    assert asked == []
+
+
+def cards(page: Path) -> list[dict[str, str]]:
+    found = re.findall(
+        r'<li class="map" id="([\w-]+)">\n<h2>([^<]+)</h2>\n<p class="facticity"><span class="kind" data-kind="(\w+)">([^<]+)</span>'
+        r'<tycho-info text="([^"]+)" label="About the [^"]+ map"></tycho-info></p>\n'
+        r'<a class="picture[^"]*" href="([^"]+)"><img src="([^"]+)" width="(\d+)" height="(\d+)"[^>]*></a>\n'
+        r'<tycho-readouts class="facts" stack data-values="([^"]+)"></tycho-readouts>\n<dl class="source">\n'
+        r'<div><dt>Source</dt><dd><a href="([^"]+)">([^<]+)</a></dd></div>\n'
+        r"<div><dt>Credit</dt><dd>([^<]+)</dd></div>",
+        page.read_text(encoding="utf-8"),
+    )
+    keys = ("map", "title", "kind", "label", "note", "href", "src", "width", "height", "values", "website", "source", "credit")
+    shown = [dict(zip(keys, map(unescape, card), strict=True)) for card in found]
+    return [{**card, **json.loads(card.pop("values"))} for card in shown]
+
+
+def test_the_maps_page_shows_every_shipped_map_from_its_own_bytes_with_its_size_source_capture_and_kind(built, site):
+    out, _skipped = built
+    shipped = ROOT / "src" / "pytycho" / "_maps"
+    shown = cards(out / "maps" / "index.html")
+    assert sorted(card["map"] for card in shown) == sorted(path.stem for path in shipped.glob("*.webp"))
+    notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+    for card in shown:
+        assert card["href"] == card["src"] == f"{card['map']}.webp"
+        data = (out / "maps" / card["src"]).read_bytes()
+        assert data == (shipped / card["src"]).read_bytes()
+        width, height = site.webp_size(data)
+        assert (card["width"], card["height"]) == (str(width), str(height))
+        assert card["resolution"] == f"{width:,} \N{MULTIPLICATION SIGN} {height:,}"
+        assert re.fullmatch(r"[\d,]+(\.\d+)?", card["scale"])
+        assert card["website"].startswith("https://")
+        assert card["label"] in site.KINDS
+        assert site.KINDS[card["label"]] == card["kind"]
+        assert f"| `{card['map']}.webp` |" in notices
+        assert notices.count(f" | {unescape(card['credit'])} |") >= 1
+        assert card["captured"]
+    page = (out / "maps" / "index.html").read_text(encoding="utf-8")
+    assert "25 maps of 24 bodies" in page
+    [items] = re.findall(r'<ul class="maps" data-items="([^"]+)">', page)
+    assert [(item["key"], item["label"], item.get("unit"), item["chars"]) for item in json.loads(unescape(items))] == [
+        (key, label, unit or None, max(len(card[key]) for card in shown)) for key, label, unit in site.MAP_FACTS
+    ]
+
+
+def test_the_size_of_a_webp_file_is_read_from_its_header_for_each_kind_of_webp():
+    site = load_site()
+    assert site.webp_size((ROOT / "src" / "pytycho" / "_maps" / "mars.webp").read_bytes()) == (8192, 4096)
+    assert site.webp_size((ROOT / "src" / "pytycho" / "_maps" / "saturn-rings.webp").read_bytes()) == (1024, 4)
+    extended = b"RIFF\0\0\0\0WEBPVP8X" + bytes(8) + (639).to_bytes(3, "little") + (479).to_bytes(3, "little")
+    assert site.webp_size(extended) == (640, 480)
+    with pytest.raises(SystemExit, match="not a WebP file"):
+        site.webp_size(b"RIFF\0\0\0\0AVIFVP8X" + bytes(14))
+    with pytest.raises(SystemExit, match="known kind"):
+        site.webp_size(b"RIFF\0\0\0\0WEBPVP8 " + bytes(18))
+
+
+def test_a_scale_is_written_with_two_significant_digits():
+    site = load_site()
+    assert [site.significant(value) for value in (2134.3, 9.96, 7.46, 0.0342)] == ["2,100", "10", "7.5", "0.034"]
+
+
+def test_the_maps_step_refuses_a_list_that_misses_a_shipped_map_a_fact_a_known_kind_or_a_notices_row(site, tmp_path, monkeypatch):
+    listed = json.loads((ROOT / "site" / "maps" / "maps.json").read_text(encoding="utf-8"))
+    out = tmp_path / "out"
+    shutil.copytree(ROOT / "site" / "maps", out / "maps")
+    (out / "maps" / "maps.json").write_text(json.dumps(listed[1:]), encoding="utf-8")
+    monkeypatch.setattr(site, "SITE", out)
+    with pytest.raises(SystemExit, match="pytycho ships"):
+        site.maps(out)
+    (out / "maps" / "maps.json").write_text(json.dumps([{**listed[0], "kind": "Photoshopped"}, *listed[1:]]), encoding="utf-8")
+    with pytest.raises(SystemExit, match="Photoshopped"):
+        site.maps(out)
+    (out / "maps" / "maps.json").write_text(
+        json.dumps([{key: value for key, value in listed[0].items() if key != "note"}, *listed[1:]]), encoding="utf-8"
+    )
+    with pytest.raises(SystemExit, match=f"lacks one of .* the entries of \\['{listed[0]['map']}'\\]"):
+        site.maps(out)
+    (out / "maps" / "maps.json").write_text(json.dumps(listed), encoding="utf-8")
+    notices = tmp_path / "NOTICES.md"
+    notices.write_text(
+        "\n".join(line for line in site.NOTICES.read_text(encoding="utf-8").splitlines() if "`sun.webp`" not in line), encoding="utf-8"
+    )
+    monkeypatch.setattr(site, "NOTICES", notices)
+    with pytest.raises(SystemExit, match=r"no row for the maps \['sun'\]"):
+        site.maps(out)
+
+
+def test_each_color_and_font_of_the_site_is_defined_once_in_its_stylesheet_of_tokens():
+    tokens = ROOT / "site" / "tokens.css"
+    names = set(re.findall(r"^\s*(--[\w-]+):", tokens.read_text(encoding="utf-8"), re.MULTILINE))
+    assert {"--tycho-background", "--tycho-foreground", "--tycho-interaction", "--bg", "--fg", "--surface", "--line", "--dim"} <= names
+    for css in sorted((ROOT / "site").rglob("*.css")):
+        if css == tokens or "_build" in css.parts:
+            continue
+        defined = set(re.findall(r"(--[\w-]+)\s*:", css.read_text(encoding="utf-8"))) & names
+        assert not defined, f"{css.relative_to(ROOT)} defines {sorted(defined)} again, which site/tokens.css defines"

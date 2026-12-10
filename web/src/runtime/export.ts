@@ -171,7 +171,7 @@ export interface ExportOptions {
 }
 
 export interface Picture {
-  draw(g: CanvasRenderingContext2D, index: number, q: number): void;
+  draw(g: CanvasRenderingContext2D, index: number, q: number): void | Promise<void>;
   close(): void;
 }
 
@@ -225,6 +225,70 @@ function fullRangeVideoFrame(g: CanvasRenderingContext2D, width: number, height:
   return new VideoFrame(pixels, { format: 'RGBX', codedWidth: width, codedHeight: height, ...time });
 }
 
+/** The options of an image export. */
+export interface ImageOptions {
+  /** Image pixels per CSS pixel, by default the whole ratio nearest `devicePixelRatio`, from 1 to 2. */
+  pixelRatio?: number;
+  /** Whether the image holds the panel area alone, as on a kiosk page, rather than over the caption. Defaults to the attribute `kiosk` of the viewer. */
+  kiosk?: boolean;
+  /**
+   * Whether the rows and the columns at the border of the image in which every pixel has the color of the background are cut, with a margin of 8 CSS
+   * pixels kept around what is drawn. The color of the top left pixel is taken as the background. Defaults to false.
+   */
+  trim?: boolean;
+}
+
+const TRIM_MARGIN = 8;
+const TRIM_TOLERANCE = 2;
+
+export function trimBox(pixels: Uint8ClampedArray, width: number, height: number, margin: number): { x: number; y: number; width: number; height: number } {
+  const [r, g, b] = [pixels[0]!, pixels[1]!, pixels[2]!];
+  let [left, top, right, bottom] = [width, height, -1, -1];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = 4 * (y * width + x);
+      if (Math.abs(pixels[i]! - r) <= TRIM_TOLERANCE && Math.abs(pixels[i + 1]! - g) <= TRIM_TOLERANCE && Math.abs(pixels[i + 2]! - b) <= TRIM_TOLERANCE)
+        continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  if (right < 0) return { x: 0, y: 0, width, height };
+  const x = Math.max(0, left - margin);
+  const y = Math.max(0, top - margin);
+  return { x, y, width: Math.min(width, right + 1 + margin) - x, height: Math.min(height, bottom + 1 + margin) - y };
+}
+
+function cropped(frame: HTMLCanvasElement, g: CanvasRenderingContext2D, margin: number): HTMLCanvasElement {
+  const box = trimBox(g.getImageData(0, 0, frame.width, frame.height).data, frame.width, frame.height, margin);
+  if (box.width === frame.width && box.height === frame.height) return frame;
+  const out = document.createElement('canvas');
+  out.width = box.width;
+  out.height = box.height;
+  out.getContext('2d')!.drawImage(frame, box.x, box.y, box.width, box.height, 0, 0, box.width, box.height);
+  return out;
+}
+
+export async function exportImage(source: ExportSource, index: number, q: number, options: ImageOptions = {}): Promise<Blob> {
+  const ratio = options.pixelRatio ?? Math.min(2, Math.max(1, Math.round(typeof window === 'undefined' ? 1 : window.devicePixelRatio)));
+  const w = Math.max(1, Math.round(source.panelArea.w));
+  const h = Math.max(1, Math.round(source.panelArea.h));
+  const picture = await source.open(w, h, ratio);
+  try {
+    const { frame, g } = blackCanvasWithoutSubpixelText(Math.round(w * ratio), Math.round(h * ratio));
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    await picture.draw(g, index, q);
+    const image = options.trim === true ? cropped(frame, g, Math.round(TRIM_MARGIN * ratio)) : frame;
+    return await new Promise<Blob>((resolve, reject) =>
+      image.toBlob((blob) => (blob === null ? reject(new Error('the browser did not encode the image as a PNG')) : resolve(blob)), 'image/png'),
+    );
+  } finally {
+    picture.close();
+  }
+}
+
 export async function exportVideo(source: ExportSource, options: ExportOptions = {}): Promise<Blob> {
   const missing = webCodecsMissing();
   if (missing !== null) throw new Error(missing);
@@ -269,7 +333,7 @@ export async function exportVideo(source: ExportSource, options: ExportOptions =
       if (signal?.aborted) throw aborted();
       if (failure !== null) throw failure;
       g.setTransform(ratio, 0, 0, ratio, 0, 0);
-      picture.draw(g, schedule.index(k), schedule.progress(k));
+      await picture.draw(g, schedule.index(k), schedule.progress(k));
       options.onFrame?.(frame, k);
       const video = fullRangeVideoFrame(g, width, height, { timestamp: Math.round((k * 1e6) / fps), duration: Math.round(1e6 / fps) });
       encoder.encode(video, { keyFrame: k % keyEvery === 0 });

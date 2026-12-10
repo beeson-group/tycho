@@ -86,6 +86,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run build
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
       - run: npm test
       - name: Pack, which checks the notices and builds the bundles and the types
         run: npm pack

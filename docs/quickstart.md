@@ -45,7 +45,7 @@ The terms are defined in the [glossary](glossary.md), and the keys in the [scene
 Open `loop.html` in a browser, from disk or from a web server.
 In the left panel, the ellipse stays put in the rotating frame.
 In the right panel, the same samples are turned by their stored angles and trace another closed curve.
-Between two samples, the runtime transforms both and then interpolates linearly (rule `segment` of the [spec](spec.md)).
+Between two samples, the runtime transforms both and then interpolates linearly (rule `segment` of the [scene format](format.md)).
 
 | Action | Control |
 |---|---|
@@ -56,14 +56,17 @@ Between two samples, the runtime transforms both and then interpolates linearly 
 | Add a panel | The Add panel menu in the top bar |
 | Rearrange the panels | A drag of a panel header |
 | Reset the view of a panel | Its house icon, or a double-click |
+| Turn the camera of a panel toward the light of the scene and follow it | Its sun icon, and the icon again to turn back |
 | Reset the view of every panel | The key `f` |
 | Reset the scene to its initial state | The circular arrow in the footer |
 
 The shown panels, their layout, the input values, and the clock channel are kept in local storage, so that a reload restores them.
+The sun icon is not kept, and a reload shows it released.
+While the light of the scene is outside a 3d panel or behind its camera, a sun mark at the edge of the panel shows the direction of the light.
 
 A scene that breaks a rule is not written.
 Every builder checks its arguments, and `write_html`, `write`, and `to_document` check the whole scene for every value its inputs can take.
-They raise {class}`~pytycho.SceneError` with one line per failure, which starts with the name of the broken rule of the [spec](spec.md), e.g. `transform-channels`.
+They raise {class}`~pytycho.SceneError` with one line per failure, which starts with the name of the broken rule of the [scene format](format.md), e.g. `transform-channels`.
 
 ## The example
 

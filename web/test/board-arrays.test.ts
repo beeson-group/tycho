@@ -1,12 +1,9 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI)
   throw new Error('the test of a board across arrays from memory needs Google Chrome, which CI provides at /usr/bin/google-chrome');
@@ -44,6 +41,22 @@ function arc(n, turn) {
   }
   return { off: Uint32Array.of(0, n), pos: { data: pos, shape: [n, 3] }, time };
 }
+function family(count) {
+  const n = 150;
+  const pos = new Float64Array(3 * n * count), time = new Float64Array(n * count), off = new Uint32Array(count + 1);
+  for (let m = 0; m < count; m++) {
+    off[m + 1] = n * (m + 1);
+    for (let i = 0; i < n; i++) {
+      const th = (2 * Math.PI * i) / (n - 1);
+      pos[3 * (n * m + i)] = (1 + 0.01 * m) * Math.cos(th);
+      pos[3 * (n * m + i) + 1] = (1 + 0.01 * m) * Math.sin(th);
+      time[n * m + i] = i;
+    }
+  }
+  const grown = scene('first');
+  grown.trajectory_sets.s.trajectories = count;
+  return [grown, { off, pos: { data: pos, shape: [n * count, 3] }, time }];
+}
 const half = () => arc(100, Math.PI);
 const whole = () => arc(400, 2 * Math.PI);
 const frame = () => new Promise((r) => requestAnimationFrame(r));
@@ -76,14 +89,7 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-board-arrays-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, 'page.html'), PAGE);
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 600, deviceScaleFactor: 1, mobile: false });
@@ -181,6 +187,53 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
     },
     60000,
   );
+
+  it('keeps the sketches, the mode, the options, and the sketch history of a board across the calls of loadArrays with which a set of every member grows', async () => {
+    const { at, view } = await open();
+    await chrome.evaluate(`viewer.setBoardMode('p1', 'sketch', { single: true, closingRule: false })`);
+    const plain = `JSON.stringify(viewer.sketches.p1.map((s) => [s.id, s.closed, [...s.controlPoints]]))`;
+    const kept = await chrome.evaluate<string>(plain);
+    const drawn = await chrome.evaluate<number>(`viewer.sketchHistory('p1').at`);
+    const marked = await chrome.evaluate<number>(`(viewer.markSketchHistory('p1'), viewer.markSketchHistory('p1'))`);
+    await chrome.evaluate(`(viewer.undoSketch('p1'), log.splice(0))`);
+    const history = await chrome.evaluate<{ undo: number; redo: number; at: number }>(`viewer.sketchHistory('p1')`);
+    expect(history).toMatchObject({ undo: 2, redo: 1 });
+    expect(new Set([0, drawn, history.at, marked]).size).toBe(4);
+    for (const [mode, options] of [
+      ['sketch', '{ keepView: true }'],
+      ['show', '{ keepView: true }'],
+      ['sketch', '{}'],
+    ] as const) {
+      await chrome.evaluate(`viewer.setBoardMode('p1', '${mode}')`);
+      for (let count = 1; count <= 40; count += 13)
+        await chrome.evaluate(`(async () => { await viewer.loadArrays(...family(${count}), ${options}); await frame(); })()`);
+      await chrome.evaluate(`settle()`);
+      const state = await chrome.evaluate<BoardState>(`board('p1')`);
+      expect(state, mode).toMatchObject({ mode, css: mode === 'sketch', sketches: 1 });
+      expect(state.left === null, mode).toBe(mode === 'sketch');
+      expect(await chrome.evaluate<string>(plain), mode).toBe(kept);
+      expect(await chrome.evaluate(`viewer.sketchHistory('p1')`), mode).toEqual(history);
+      if (options !== '{}') expect(distance(await chrome.evaluate<number[]>(`view('p1')`), view), mode).toBeLessThan(1e-9);
+      expect(await chrome.evaluate<number>(`viewer.scene.trajectory_sets.s.trajectories`)).toBe(40);
+    }
+    expect(await chrome.evaluate<number>(`log.splice(0).length`)).toBe(0);
+    expect(await chrome.evaluate(`(viewer.redoSketch('p1'), viewer.sketchHistory('p1'))`)).toEqual({ undo: 3, redo: 0, at: marked });
+    for (const at of [history.at, drawn, 0]) expect(await chrome.evaluate(`(viewer.undoSketch('p1'), viewer.sketchHistory('p1').at)`)).toBe(at);
+    expect(await chrome.evaluate<number>(`viewer.sketches.p1.length`)).toBe(0);
+    const scale = await chrome.evaluate<number>(`((p) => p.width / (p.x1 - p.x0))(viewer.panelView('p1'))`);
+    const radius = Math.min(60, 0.4 * scale);
+    for (const turn of [0, 1]) {
+      await mouse('mousePressed', [at[0] + radius, at[1]]);
+      for (let i = 1; i <= 40; i++) {
+        const th = turn + (i / 40) * 6.2;
+        await mouse('mouseMoved', [at[0] + radius * Math.cos(th - turn), at[1] + radius * Math.sin(th - turn) + 20 * turn]);
+        if (i % 8 === 0) await frames(1);
+      }
+      await mouse('mouseReleased', [at[0] + radius * Math.cos(6.2), at[1] + radius * Math.sin(6.2) + 20 * turn]);
+      await frames();
+    }
+    expect(await chrome.evaluate(`viewer.sketches.p1.map((s) => s.closed)`)).toEqual([false]);
+  }, 60000);
 
   it.each([
     ['with keepView', `{ keepView: true }`],

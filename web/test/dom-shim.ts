@@ -146,6 +146,11 @@ export class FakeElement {
   remove(): void {
     this.parentNode?.removeChild(this);
   }
+  getRootNode(): FakeElement {
+    let x: FakeElement = this;
+    while (x.parentNode !== null) x = x.parentNode;
+    return x;
+  }
   contains(n: FakeElement | null): boolean {
     for (let x = n; x !== null; x = x.parentNode) if (x === this) return true;
     return false;
@@ -189,6 +194,7 @@ export class FakeDocument {
   readyState = 'complete';
   hidden = false;
   readonly body = new FakeElement(this, 'body');
+  readonly documentElement = new FakeElement(this, 'html');
   readonly listening: string[] = [];
   addEventListener(type: string): void {
     this.listening.push(type);
@@ -224,7 +230,7 @@ export function byTag(root: FakeElement, tag: string): FakeElement[] {
 
 export function installDom(): { doc: FakeDocument; uninstall: () => void } {
   const g = globalThis as Record<string, unknown>;
-  const names = ['document', 'window', 'cancelAnimationFrame', 'requestAnimationFrame', 'localStorage'];
+  const names = ['document', 'window', 'addEventListener', 'cancelAnimationFrame', 'requestAnimationFrame', 'localStorage'];
   const saved = names.map((k) => [k, Object.getOwnPropertyDescriptor(g, k)] as const);
   const doc = new FakeDocument();
   const stored = new Map<string, string>();
@@ -258,6 +264,7 @@ export function installDom(): { doc: FakeDocument; uninstall: () => void } {
     innerHeight: 800,
     devicePixelRatio: 1,
   };
+  g.addEventListener = listeners.addEventListener.bind(listeners);
   g.cancelAnimationFrame = () => undefined;
   g.requestAnimationFrame = () => 0;
   return {

@@ -1,0 +1,167 @@
+[
+ {
+  "name": "legend: an entry names a toggle that is not declared",
+  "rule": "legend",
+  "scene": {
+   "overlays": [
+    {
+     "kind": "legend",
+     "at": [
+      0.02,
+      0.98
+     ],
+     "entries": [
+      {
+       "label": "A",
+       "marker": {
+        "shape": "disc",
+        "color": "#ffffff"
+       },
+       "toggle": "show_a"
+      },
+      {
+       "label": "B",
+       "line": {
+        "color": "#808080",
+        "dash": [
+         4.0,
+         2.0
+        ]
+       },
+       "toggle": "gone"
+      },
+      {
+       "label": "Reference",
+       "line": {
+        "color": "#808080"
+       }
+      },
+      {
+       "label": "Family",
+       "colormap": "viridis"
+      }
+     ],
+     "align": "start",
+     "baseline": "bottom"
+    }
+   ]
+  }
+ },
+ {
+  "name": "legend: an entry names an input that is not a toggle",
+  "rule": "legend",
+  "scene": {
+   "inputs": {
+    "n": {
+     "kind": "number",
+     "min": 0.0,
+     "max": 1.0,
+     "default": 0.5
+    }
+   },
+   "overlays": [
+    {
+     "kind": "legend",
+     "at": [
+      0.02,
+      0.98
+     ],
+     "entries": [
+      {
+       "label": "A",
+       "marker": {
+        "shape": "disc",
+        "color": "#ffffff"
+       },
+       "toggle": "show_a"
+      },
+      {
+       "label": "B",
+       "line": {
+        "color": "#808080",
+        "dash": [
+         4.0,
+         2.0
+        ]
+       },
+       "toggle": "n"
+      },
+      {
+       "label": "Reference",
+       "line": {
+        "color": "#808080"
+       }
+      },
+      {
+       "label": "Family",
+       "colormap": "viridis"
+      }
+     ],
+     "align": "start",
+     "baseline": "bottom"
+    }
+   ]
+  }
+ },
+ {
+  "name": "legend: an entry names a toggle with the scope per_panel",
+  "rule": "legend",
+  "scene": {
+   "inputs": {
+    "show_b": {
+     "scope": "per_panel"
+    }
+   }
+  }
+ },
+ {
+  "name": "legend: an entry has a colormap of one color",
+  "rule": "timeline",
+  "scene": {
+   "overlays": [
+    {
+     "kind": "legend",
+     "at": [
+      0.02,
+      0.98
+     ],
+     "entries": [
+      {
+       "label": "A",
+       "marker": {
+        "shape": "disc",
+        "color": "#ffffff"
+       },
+       "toggle": "show_a"
+      },
+      {
+       "label": "B",
+       "line": {
+        "color": "#808080",
+        "dash": [
+         4.0,
+         2.0
+        ]
+       },
+       "toggle": "show_b"
+      },
+      {
+       "label": "Reference",
+       "line": {
+        "color": "#808080"
+       }
+      },
+      {
+       "label": "Family",
+       "colormap": [
+        "#ffffff"
+       ]
+      }
+     ],
+     "align": "start",
+     "baseline": "bottom"
+    }
+   ]
+  }
+ }
+]

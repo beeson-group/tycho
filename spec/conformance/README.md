@@ -1,25 +1,24 @@
 # Conformance corpus
 
-The _conformance corpus_ is the set of test scenes on which both evaluators of TyCHO must agree.
-An _evaluator_ is a function `evaluate(scene, data, state, frame_index)`, given in section 3 of `../tycho-scene.md`, which returns every position that a scene draws at one frame index.
-Each directory here but `containers/` is one scene with the answers an evaluator must give for it, and `containers/` holds the fixtures of the data container that the last section describes.
-Both implementations, the TypeScript evaluator in `web/` and the NumPy evaluator in `pytycho`, run every case.
-The Python runner `tests/test_conformance.py`, a pytest suite, passes each case to the NumPy evaluator, and the TypeScript runner `web/test/conformance.test.ts`, a vitest suite, passes it to the TypeScript evaluator.
-Where the two evaluators disagree, the answer in the corpus holds.
+The _conformance corpus_ is a set of test scenes with the answers that the evaluator of the runtime must give.
+The evaluator is the function `evaluate(scene, data, state, frameIndex)` of `web/src/evaluate/`, which returns every position that a scene draws at one frame index.
+The runner is `web/test/conformance.test.ts`.
+The rules that the corpus tests are defined in `docs/format.md`.
 
-A scene directory holds the three files below, and a fourth, `rejections.json`, when the scene has rejections.
-The first two are the files of every TyCHO scene, i.e. the scene document of section 2 of `../tycho-scene.md` and the data container of its section 1.
+Each directory but `containers/` holds one scene, i.e. its `scene.tys` and `data.tyd`, with the files below.
 
 ```
 <scene>/
   scene.tys         the scene document
-  data.tyd          its arrays
+  data.tyd          the data container
   cases.json        the cases
-  rejections.json   optional: scenes and states a reader must refuse, derived from scene.tys
+  rejections.json   optional: broken variants that must be rejected
 ```
 
-A _case_ is one call of `evaluate` on the scene, together with the result that this call must return.
-The file `cases.json` is a list, and each case in it has the form below.
+## Cases
+
+A _case_ is one call of `evaluate` on the scene, with the result that the call must return.
+Each case of `cases.json` has the form below.
 
 ```json
 {
@@ -32,78 +31,49 @@ The file `cases.json` is a list, and each case in it has the form below.
 }
 ```
 
-The keys of a case are the following.
+The runner calls `validate` and then `evaluate` with the `state` and the `frame_index` of the case, and it compares the result with `expected` as follows.
 
-- The key `name` describes the case in words, and both runners show it as the name of the test.
-- The key `source` records where the expected numbers come from, with the values that are listed further below.
-  The TypeScript runner appends it to the name of the test, and it does not change how the case is compared.
-- The key `state` is the state of the page (section 2.8 of `../tycho-scene.md`), i.e. the values of the inputs, the clock channel, the declared panel of each shown panel, and the layout of the shown panels.
-- The key `frame_index` is the frame index at which the scene is evaluated, i.e. the number of one instant of the animation (section 2.6).
-- The key `tolerance` is the largest absolute difference allowed between a number that the evaluator returns and the expected number.
-- The key `expected` is the result that `evaluate` must return.
+1. A number passes when it is within `tolerance` of the expected number, and any other value passes when it is equal.
+2. A list passes when it has the length of the expected list and each entry passes.
+3. Below a panel, an object passes when it has the keys of the expected object and no other key.
+4. A shown panel that `expected` leaves out is not compared, and neither are the layers of a panel given without `layers`.
+5. A layer written as `null` is not compared, while the list of layers must still have the same length.
 
-The value of `expected` has the shape that section 3 of `../tycho-scene.md` gives for the return value of `evaluate`.
-Each runner reads `scene.tys` and `data.tyd`, calls `evaluate` with the `state` and the `frame_index` of the case, and compares the result with `expected`.
-An evaluator passes a case when every number it returns lies within `tolerance` of the expected number, in absolute value, and every other value is equal.
-The comparison follows the steps below.
+The `source` of a case is where its numbers come from.
 
-1. A number passes when the absolute value of its difference from the expected number is at most `tolerance`.
-   A string, a boolean, or a `null` passes when it equals the expected value.
-2. A list passes when it has the same length as the expected list and each of its entries passes against the entry at the same position.
-3. Below the level of a panel, a compared object has the same keys as the expected object.
-   A key that is missing from the result fails the case, and so does a key that the expected object does not have.
-4. A case may give `expected` for some shown panels only, and the panels that it leaves out are not compared.
-   It may also give a panel without its `layers`, and the layers of this panel are then not compared.
-   A panel that is given with its `layers` has the key `camera` in the result when `expected` has it, and only then.
-5. A layer written as `null` in `expected` is not compared, while the list of layers must still have the same length.
-   A case thus checks only the layers that are given in it.
-   For example, a case of `rotating-loop` gives the layer of the whole trajectory and the axes layer.
-   It holds `null` for the other two layers of the same declared panel, a `trajectories` layer with a trail and a body layer.
+- `analytic` numbers are computed by `generate.py` from closed forms, in scenes small enough to check on paper.
+- `pydylan` numbers are positions converted between frames by PyDyLAN, the Python module of the DyLAN astrodynamics library, one sample at a time.
+  They are the cases of `broucke-mini`, whose files are committed as they are, since the PyDyLAN computation is private.
+- `reference` numbers are recorded answers, for behavior that does not come from a dynamical model, i.e. the blend between samples, the trail, and the wrap of a periodic trajectory.
+  They were computed by a second evaluator, written in NumPy and since removed, which agreed with the runtime on every case.
+  `generate.py` keeps the recorded answers of these cases from the committed `cases.json`.
 
-The scene and the state of every case are valid, and the checks of a reader must accept them.
-The TypeScript runner checks this by calling `validate` before `evaluate`.
-The function `validate` makes the checks that a reader makes before evaluating a scene, and it throws a `TychoError` whose `rule` is the broken rule.
-The NumPy evaluator checks the state itself before it evaluates.
-The Python runner also validates every `scene.tys` against the schema `../scene.schema.json`, when the package `jsonschema` is installed.
+A scene from PyDyLAN stores float64 arrays, since float32 would round its positions far beyond the tolerance of a case.
 
-A _rejection_ is a broken variant of the scene, or a broken state, that a reader must reject.
-The optional file `rejections.json` lists the rejections derived from `scene.tys`, and each entry of it is `{"name", "rule", "scene", "state", "frame_index"}`.
+## Rejections
 
-- The key `name` describes the rejection in words, and both runners show it as the name of the test.
-- The key `rule` gives the name of the rule that the error must report, such as `revolutions` or `members`, as defined in `../tycho-scene.md`.
-- The key `scene` is a patch merged into `scene.tys`, which turns the valid scene into the broken one.
-  In the merge, objects recurse, `null` deletes a key, and any other value replaces the old one.
-  An object of the patch is thus merged key by key into the object under the same key, and a list replaces the old list whole.
-  An absent `scene` leaves `scene.tys` as it is, e.g. for a rejection that breaks only the state or the frame index.
-- The key `state` defaults to the `initial` of the patched scene, i.e. the starting state that the scene document carries (section 2.8).
-- The key `frame_index` defaults to 0.
+A _rejection_ is a broken variant of the scene, or a broken state, that must be rejected.
+Each entry of `rejections.json` is `{"name", "rule", "scene", "state", "frame_index"}`.
 
-A reader must reject the result, at load or at evaluation, with an error that reports `rule`.
-The Python runner calls `evaluate` and checks that it raises a `ValueError` whose message starts with the rule and a colon, e.g. `revolutions:`.
-The TypeScript runner calls `validate` and then `evaluate`, and it checks that one of them throws a `TychoError` whose `rule` is the given rule.
+- `rule` is the name of the rule that the error must report.
+- `scene` is a merge patch of `scene.tys`, in which objects are merged key by key, `null` deletes a key, and any other value replaces the old one.
+  Without `scene`, the rejection breaks only the state or the frame index.
+- `state` is the `initial` of the patched scene by default, and `frame_index` is 0 by default.
 
-The field `source` records where the expected numbers come from.
-The script `generate.py` in this directory writes every scene but `broucke-mini`, whose files are committed as they are.
+The runner checks that `validate` or `evaluate` throws a `TychoError` whose `rule` is the given rule.
 
-- The value `analytic` marks numbers written by hand from a closed form, in a scene small enough to check on paper.
-  The script `generate.py` computes them from closed forms that are written independently of the NumPy evaluator.
-- The value `pydylan` marks positions converted between frames by PyDyLAN, the Python module of the DyLAN astrodynamics library, state by state, which tie the frame algebra of TyCHO to an independent implementation.
-  The frame algebra is the chain of transforms through which TyCHO takes a position from one frame to another (section 2.3).
-  State by state means that the conversion functions of PyDyLAN convert each stored sample separately.
-  The `pydylan` cases are those of `broucke-mini`, whose numbers come from a PyDyLAN computation that is kept private, and they are committed as outputs so that every machine can run them.
-- The value `reference` marks numbers produced by one evaluator and checked by the other, for behavior specific to TyCHO (the blend between samples, the trail, and the wrap of a periodic trajectory).
-  The script `generate.py` produces them with the NumPy evaluator, and the TypeScript evaluator must reproduce them.
-  Rules `segment`, `trail-wrap`, and `revolutions` define these behaviors, which do not come from a dynamical model.
-  An independent source for their numbers therefore does not exist.
+## The link to pytycho
 
-A scene whose data came from PyDyLAN stores float64 arrays, so that the comparison is not limited by storage.
-Rounding the stored numbers to float32, the default dtype of pytycho, would cause differences far larger than the tolerance of a case.
+`generate.py` writes every scene but `broucke-mini` with pytycho.
+`tests/test_corpus.py` runs it into a temporary directory and checks that pytycho writes the committed files, i.e. the same arrays, bytes, and documents.
+Every `data.tyd` that pytycho writes is thus a file that the runtime reads in the conformance runner.
+The same test checks every `scene.tys` against `../scene.schema.json`.
+Run `python spec/conformance/generate.py` after a change of the corpus scenes.
 
-The directory `containers/` does not hold a scene, and its files serve to check how a reader decodes the data container rather than how it evaluates a scene.
-Its files `encoded.tyd` and `raw.tyd` hold the same arrays of every dtype (section 1 of `../tycho-scene.md`), where the dtype of an array is the type of its elements, e.g. `float64` or `uint8`.
-The first stores them with the encodings that pytycho picks, with several chunks to an array and some arrays raw, and the second stores every array raw.
-The encoding `raw` keeps the bytes of an array as they are in memory, and the encoding `shuffle-delta-deflate` compresses them in chunks of rows (rule `shuffle-delta-deflate`).
-A reader passes when every array of `encoded.tyd` decodes to the same dtype, shape, and bytes as in `raw.tyd`.
-The bytes are compared rather than the values, so that a decoder that alters a NaN payload, a signed zero, or a subnormal number fails.
-The arrays hold such numbers for this reason.
-The two checks are `tests/test_container.py` for pytycho and `web/test/container.test.ts` for the runtime.
+## Containers
+
+`containers/` holds two data containers, `encoded.tyd` and `raw.tyd`, with the same arrays of every dtype.
+In `encoded.tyd`, the arrays are stored as pytycho stores them, with several chunks to an array and some arrays raw, and in `raw.tyd`, every array is stored raw.
+A reader passes when every array of `encoded.tyd` decodes to the dtype, the shape, and the bytes of `raw.tyd`.
+Bytes are compared, not values, so that a decoder that alters a NaN payload, a signed zero, or a subnormal number fails.
+The checks are `tests/test_container.py` for pytycho and `web/test/container.test.ts` for the runtime.

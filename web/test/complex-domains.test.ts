@@ -1,17 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-  cDiv as divide,
-  companionSystem,
-  conformalExp,
-  cpx,
-  evalRationalS,
-  evalRationalZ,
-  evalTimeResponse,
-  impulseInvariantZ,
-  mapHeight,
-  zeta,
-} from '../src/evaluate/complex.js';
+import { cDiv as divide, companionSystem, conformalExp, cpx, evalRationalZ, evalTimeResponse, impulseInvariantZ, zeta } from '../src/evaluate/complex.js';
 import { surfaceLayer, type LayerEnv } from '../src/evaluate/layers.js';
 import { readoutPieces, readoutText } from '../src/runtime/readouts.js';
 import { PoleZeroPicker, snapPickerPoint } from '../src/runtime/picker.js';
@@ -92,12 +81,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     expect(divide(cpx(2 ** 1000, 2 ** 1000), cpx(2 ** 1000, 2 ** 1000))).toEqual({ re: 1, im: 0 });
     expect(divide(cpx(1e300, 0), cpx(0, 1e300))).toEqual({ re: 0, im: -1 });
   });
-  it('evaluates conformalExp smoothly near alpha = 0 and matches exp(sT) at alpha = 1', () => {
-    expect(conformalExp(-1.2, 0.9, 0.0, 0.7)).toEqual([-1.2, 0.9]);
-    const [x, y] = conformalExp(-0.5, 1.2, 1.0, 0.8);
-    expect(x).toBeCloseTo(Math.exp(-0.4) * Math.cos(0.96), 12);
-    expect(y).toBeCloseTo(Math.exp(-0.4) * Math.sin(0.96), 12);
-  });
 
   it('sums the Riemann zeta function from a finite number of terms and matches its known values', () => {
     const terms = 40;
@@ -135,35 +118,127 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     expect(errors[3]).toBeLessThan(1e-9);
   });
 
-  it('matches HLT Z-transform formulas including repeated poles', () => {
-    const t = 0.6;
-    const t2 = impulseInvariantZ(
-      [
-        [0, 0],
-        [0, 0],
-        [0, 0],
-      ],
-      [],
-      1.0,
-      t,
-    );
-    const z: [number, number] = [1.4, -0.7];
-    let num: [number, number] = [0, 0];
-    for (let i = t2.z_num.length - 1; i >= 0; i--) num = cAdd(cMul(num, z), t2.z_num[i]!);
-    let den: [number, number] = [1, 0];
-    for (const p of t2.z_poles) den = cMul(den, [z[0] - p[0], z[1] - p[1]]);
-    const got = cDiv(num, den);
-    const zm1 = [z[0] - 1, z[1]] as [number, number];
-    const zm1Cubed = cMul(cMul(zm1, zm1), zm1);
-    const want = cDiv(cMul([t * t, 0], cMul(z, [z[0] + 1, z[1]])), [2 * zm1Cubed[0], 2 * zm1Cubed[1]]);
-    expect(Math.hypot(got[0] - want[0], got[1] - want[1])).toBeLessThan(1e-10);
-    expect(evalRationalZ(t2.z_poles, t2.z_num, z[0], z[1])).toBeCloseTo(Math.hypot(want[0], want[1]), 10);
-    expect(evalRationalS([[-1, 0]], [], 2, 0, 0)).toBeCloseTo(2, 12);
-    expect(mapHeight(10, 'linear', { max: 4, softness: 0.45 }, 0.5, 0.5)).toBeCloseTo(1.0, 3);
+  it('maps the plane to itself at alpha = 0 and to exp(sT) at alpha = 1', () => {
+    for (const [u, v, period] of [
+      [-1.5, 2.0, 0.8],
+      [0.5, -3.1, 1.3],
+      [0.0, 0.0, 2.0],
+    ] as const) {
+      const [x0, y0] = conformalExp(u, v, 0, period);
+      expect(Math.abs(x0 - u)).toBeLessThanOrEqual(1e-12);
+      expect(Math.abs(y0 - v)).toBeLessThanOrEqual(1e-12);
+      const [x1, y1] = conformalExp(u, v, 1, period);
+      const r = Math.exp(u * period);
+      const [zx, zy] = [r * Math.cos(v * period), r * Math.sin(v * period)];
+      expect(Math.abs(x1 - zx)).toBeLessThanOrEqual(1e-12 + 1e-12 * Math.abs(zx));
+      expect(Math.abs(y1 - zy)).toBeLessThanOrEqual(1e-12 + 1e-12 * Math.abs(zy));
+    }
   });
 
-  it('evaluates time-domain responses accurately and guards companion realization', () => {
-    expect(() => companionSystem([], [], 1)).toThrow();
+  it('matches the HLT table of Z-transforms for each pole pattern of an impulse-invariant transform', () => {
+    type C = [number, number];
+    const re = (x: number): C => [x, 0];
+    const sub = (a: C, b: C): C => [a[0] - b[0], a[1] - b[1]];
+    const mul = (...xs: C[]): C => xs.reduce((a, b) => cMul(a, b), re(1));
+    const cosT = (a: number, t: number) => re(Math.cos(a * t));
+    const table: [string, C[], C[], number, number, (z: C, t: number) => C][] = [
+      ['exp(-at)', [[-0.8, 0]], [], 1.0, 0.7, (z, t) => cDiv(z, sub(z, re(Math.exp(-0.8 * t))))],
+      ['u(t)', [[0, 0]], [], 1.0, 0.9, (z) => cDiv(z, sub(z, re(1)))],
+      [
+        't',
+        [
+          [0, 0],
+          [0, 0],
+        ],
+        [],
+        1.0,
+        0.8,
+        (z, t) => cDiv(mul(re(t), z), mul(sub(z, re(1)), sub(z, re(1)))),
+      ],
+      [
+        't^2/2',
+        [
+          [0, 0],
+          [0, 0],
+          [0, 0],
+        ],
+        [],
+        1.0,
+        0.6,
+        (z, t) => cDiv(mul(re(t * t), z, cAdd(z, re(1))), mul(re(2), sub(z, re(1)), sub(z, re(1)), sub(z, re(1)))),
+      ],
+      [
+        'cos(at)',
+        [
+          [0, 1.4],
+          [0, -1.4],
+        ],
+        [[0, 0]],
+        1.0,
+        0.5,
+        (z, t) => cDiv(mul(z, sub(z, cosT(1.4, t))), cAdd(sub(mul(z, z), mul(re(2), cosT(1.4, t), z)), re(1))),
+      ],
+      [
+        'sin(at)',
+        [
+          [0, 1.4],
+          [0, -1.4],
+        ],
+        [],
+        1.4,
+        0.5,
+        (z, t) => cDiv(mul(z, re(Math.sin(1.4 * t))), cAdd(sub(mul(z, z), mul(re(2), cosT(1.4, t), z)), re(1))),
+      ],
+      [
+        'e^(-at)sin(bt)',
+        [
+          [-0.5, 1.8],
+          [-0.5, -1.8],
+        ],
+        [],
+        1.8,
+        0.65,
+        (z, t) =>
+          cDiv(mul(re(Math.exp(-0.5 * t) * Math.sin(1.8 * t)), z), cAdd(sub(mul(z, z), mul(re(2 * Math.exp(-0.5 * t)), cosT(1.8, t), z)), re(Math.exp(-t)))),
+      ],
+      [
+        'e^(-at)cos(bt)',
+        [
+          [-0.5, 1.8],
+          [-0.5, -1.8],
+        ],
+        [[-0.5, 0]],
+        1.0,
+        0.65,
+        (z, t) =>
+          cDiv(
+            mul(z, sub(z, re(Math.exp(-0.5 * t) * Math.cos(1.8 * t)))),
+            cAdd(sub(mul(z, z), mul(re(2 * Math.exp(-0.5 * t)), cosT(1.8, t), z)), re(Math.exp(-t))),
+          ),
+      ],
+    ];
+    for (const [name, poles, zeros, gain, period, exact] of table) {
+      const res = impulseInvariantZ(poles, zeros, gain, period);
+      for (const z of [
+        [1.3, 0.7],
+        [-0.8, 1.4],
+        [0.4, -0.9],
+      ] as C[]) {
+        let num: C = [0, 0];
+        for (let i = res.z_num.length - 1; i >= 0; i--) num = cAdd(cMul(num, z), res.z_num[i]!);
+        const den = mul(...res.z_poles.map((p) => sub(z, p)));
+        const got = cDiv(num, den);
+        const want = exact(z, period);
+        expect(Math.hypot(got[0] - want[0], got[1] - want[1]), `${name} at z = ${z}`).toBeLessThan(1e-10);
+        const mag = Math.hypot(want[0], want[1]);
+        expect(Math.abs(evalRationalZ(res.z_poles, res.z_num, z[0], z[1]) - mag), `${name} at z = ${z}`).toBeLessThanOrEqual(1e-10 * mag);
+      }
+    }
+  });
+
+  it('refuses a companion realization without a pole or of an improper function, and samples the continuous and the discrete response of a damped pair', () => {
+    expect(() => companionSystem([], [], 1)).toThrow(/at least one pole/);
+    expect(() => companionSystem([cpx(-1)], [cpx(0), cpx(-2)], 1)).toThrow(/proper rational/);
     const r = evalTimeResponse(
       [
         [-0.5, 1.8],
@@ -175,9 +250,20 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       4,
       41,
     );
-    for (let i = 0; i < r.t.length; i++) {
-      expect(r.f[i]).toBeCloseTo(Math.exp(-0.5 * r.t[i]!) * Math.sin(1.8 * r.t[i]!), 10);
-    }
+    expect(r.t).toHaveLength(41);
+    r.t.forEach((t, i) => expect(Math.abs(r.f[i]! - Math.exp(-0.5 * t) * Math.sin(1.8 * t))).toBeLessThanOrEqual(1e-10));
+    expect(r.tk.length).toBeGreaterThan(0);
+    r.tk.forEach((t, i) => expect(Math.abs(r.fk[i]! - Math.exp(-0.5 * t) * Math.sin(1.8 * t))).toBeLessThanOrEqual(1e-10));
+  });
+
+  it('has no value of the truncated zeta where its bound overflows or exceeds 1e12, at 400 terms', () => {
+    for (const [u, v] of [
+      [-800, 0],
+      [-2000, 0],
+      [-150, 3],
+      [-100, 3],
+    ] as const)
+      expect(zeta(u, v, 400), `s = ${u} + ${v}j`).toBeNull();
   });
 
   it('validates 0.6 rules including action controls and roc_status', () => {

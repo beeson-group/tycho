@@ -1,3 +1,17 @@
+import { existsSync } from 'node:fs';
+
+const CANDIDATES = [
+  process.env.CHROME_PATH,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+];
+
+export function findChrome() {
+  return CANDIDATES.find((p) => p !== undefined && p !== '' && existsSync(p)) ?? null;
+}
+
 export function chromeArgs(profile, port, platform = process.platform) {
   return [
     '--headless=new',

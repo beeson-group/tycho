@@ -1,21 +1,98 @@
 export { Container, DATA_VERSION, decodeEmbedded } from './container.js';
 export type { ArrayInfo, ArrayInput, DataArray, DataHeader, DataStore, Dtype, EncodedArrayInfo, RawArrayInfo, TypedArray } from './container.js';
 export { TychoError } from './errors.js';
+export {
+  CHECK_TOLERANCE,
+  CLOSURE_TOLERANCE,
+  EXTENT_TOLERANCE,
+  INTEGRATOR_TOLERANCE,
+  SAME_ORBIT_TOLERANCE,
+  closure,
+  derivative,
+  distance,
+  isCandidate,
+  jacobi,
+  librationPoints,
+  monodromy,
+  propagate,
+  stabilityIndex,
+} from './cr3bp.js';
+export type { Monodromy, PeriodicOrbit, PeriodicOrbitLike, PropagateOptions, Propagation } from './cr3bp.js';
 export { SCENE_MAJOR, SCENE_MINOR } from './scene.js';
 export type * from './scene.js';
 export { validate } from './validate.js';
 export { evaluate } from './evaluate/index.js';
+export {
+  arrayReference,
+  canonicalBytes,
+  decodeLink,
+  encodeLink,
+  fileRefusal,
+  identifier,
+  LINK_REFUSAL,
+  LINK_TEXT_LIMIT,
+  linkKeys,
+  read,
+  resolveArray,
+  validateObject,
+  write,
+} from './objects.js';
+export type { ArrayReference, LinkKeys, ObjectSystem, TychoObject } from './objects.js';
+export { kindNoun, modelName, objectRefusal, objectScene } from './object-scene.js';
+export type { ObjectScene, ObjectSceneOptions, SceneObject } from './object-scene.js';
+export { contribute, show } from './links.js';
+export type { Contribution, ShowOptions } from './links.js';
+export { CATALOG, get, lookup, manifest, members, query } from './catalog.js';
+export type { CatalogBranch, CatalogEnd, CatalogOptions, CatalogSystem, Found, Manifest, Members, Query } from './catalog.js';
 export type * from './evaluate/types.js';
-export { TychoViewerElement, define } from './runtime/element.js';
-export type { BoardMode, PanelView, PullDetail, Sketch, SketchDetail, SketchJoin, SketchOptions } from './runtime/board.js';
+export { PHONE_SIDEWAYS, TychoViewerElement, define } from './runtime/element.js';
+export { TychoObjectMenuElement } from './runtime/object-menu.js';
+export type { ObjectLoadDetail, ObjectMenuEntry, ObjectMenuTarget } from './runtime/object-menu.js';
+export { TychoLegendElement } from './runtime/legend.js';
+export type { LegendEntry, LegendMarkerShape, LegendRemoveDetail, LegendToggleDetail } from './runtime/legend.js';
+export { pickFromCatalog, pickRequest, returnPick } from './runtime/pick.js';
+export type { PickOptions, PickRequest } from './runtime/pick.js';
+export { TychoReadoutsElement } from './runtime/readout-grid.js';
+export type { ReadoutItem } from './runtime/readout-grid.js';
+export { attachTip, TychoInfoElement } from './runtime/info.js';
+export { TychoToolStripElement } from './runtime/tool-strip.js';
+export type { ToolDef, ToolDetail } from './runtime/tool-strip.js';
+export { TychoSliderElement, TychoSliderGroupElement } from './runtime/slider.js';
+export { TychoClockElement } from './runtime/clock.js';
+export { TychoDividerElement } from './runtime/divider.js';
+export type { PlayDetail } from './runtime/clock.js';
+export { TychoTableElement } from './runtime/table.js';
+export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail, TableVisibilityDetail } from './runtime/table.js';
+export { TychoMemberStripElement } from './runtime/member-strip.js';
+export type { MemberDetail } from './runtime/member-strip.js';
+export type { SliderColormap, SliderDetail, SliderScale, SliderStop } from './runtime/slider.js';
+export type {
+  BoardDetail,
+  BoardMode,
+  BoardOptions,
+  Overlay,
+  PanelView,
+  PullDetail,
+  Sketch,
+  SketchDetail,
+  SketchHistory,
+  SketchJoin,
+  SketchOptions,
+  SketchSelection,
+  SketchSnap,
+  ViewDetail,
+} from './runtime/board.js';
 export type { InputDetail } from './runtime/state.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
-export type { ExportLimits, ExportOptions, ExportSize, SizePreset } from './runtime/export.js';
+export type { ExportLimits, ExportOptions, ExportSize, ImageOptions, SizePreset } from './runtime/export.js';
 export { formatNumber } from './runtime/readouts.js';
+export { fixedChars, formatFixed } from './runtime/fixed.js';
+export type { FixedFormat } from './runtime/fixed.js';
 export type { FrameReport } from './runtime/readouts.js';
 export { colormap, colormapCss } from './runtime/colormaps.js';
 export type { ColormapId } from './runtime/colormaps.js';
 export type { IconName } from './runtime/icons.js';
+export * as THREE from 'three';
 
 import { define, type TychoViewerElement } from './runtime/element.js';
 import type { ExportOptions } from './runtime/export.js';

@@ -17,6 +17,7 @@ The pieces of a scene are defined in the [glossary](glossary.md).
 
 The runtime only rotates, scales, and translates points, and blends linearly between stored samples.
 It does not integrate equations of motion, hence every number on screen comes from the library that computed the trajectory.
+The one exception are [periodic orbits](guide/periodic-orbits.md) of the circular restricted three-body problem, which pytycho and the runtime propagate from an initial state and a period.
 The runtime and the data are inlined, so a page works offline, inside an iframe, and on a reveal.js slide.
 
 ## Two packages
@@ -78,18 +79,18 @@ The Python API and the JavaScript API of the viewer are documented.
 The glossary defines the words that TyCHO uses in a narrower sense than everyday English.
 :::
 
-:::{grid-item-card} Spec
-:link: spec
+:::{grid-item-card} Scene format
+:link: format
 :link-type: doc
 
-The spec gives the layout of the data container and the named rules that both evaluators follow.
+The scene format gives the layout of the data container and every rule that an error names.
 :::
 
-:::{grid-item-card} Conformance
-:link: conformance
+:::{grid-item-card} Objects
+:link: objects
 :link-type: doc
 
-The corpus holds test scenes with the answers that both evaluators must give.
+An object is an entry of a catalog, e.g. a periodic orbit, exchanged as a `.tyo` file or a link under an identifier computed from its recipe.
 :::
 
 :::{grid-item-card} Agents
@@ -105,13 +106,15 @@ You install the agent skill, with which a coding agent writes scenes.
 
 Quickstart <quickstart>
 Thinning <guide/thinning>
+Periodic orbits <guide/periodic-orbits>
 The page <guide/html>
 Gallery <gallery>
 Scene reference <reference>
+Scene format <format>
+Objects <objects>
+Catalog <catalog>
 API <api/index>
 Glossary <glossary>
-Spec <spec>
-Conformance <conformance>
 Agents <agents>
 Changelog <changelog>
 ```

@@ -1,9 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import { loopSeconds } from '../src/evaluate/timeline';
 import type { Scene } from '../src/scene';
@@ -91,14 +90,14 @@ async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   return { scene, data };
 }
 
-function page(scene: Scene, data: Uint8Array, attributes: string): string {
+function page(scene: Scene, data: Uint8Array, attributes: string, extra = ''): string {
   const block = (kind: string, bytes: Uint8Array) =>
     `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 html, body { margin: 0; height: 100%; background: #000; color: #ddd; font-family: "Helvetica Neue", Arial, sans-serif; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
 </style><script src="tycho.js"></script></head><body>
-<tycho-viewer theme="dark"${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
+<tycho-viewer theme="dark"${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}${extra}</tycho-viewer>
 </body></html>`;
 }
 
@@ -115,6 +114,7 @@ interface Change {
   setup?: string;
   act: string | ((chrome: Chrome) => Promise<void>);
   when?: string;
+  grows?: string;
 }
 
 const frame = (n: number | string) => `v.pause(); v.store.setFrame(${n});`;
@@ -124,11 +124,47 @@ const q = (sel: string) => `v.shadowRoot.querySelector('${sel}')`;
 const wait = (ms: number) => `await new Promise((r) => setTimeout(r, ${ms}));`;
 const pick = (sel: string, value: string) => `{ const s = ${q(sel)}; s.value = ${value}; s.dispatchEvent(new Event('change', { bubbles: true })); }`;
 const slide = (nth: number) =>
-  `{ const r = v.shadowRoot.querySelectorAll('.vars input[type=range]')[${nth}]; r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`;
+  `{ const r = v.shadowRoot.querySelectorAll('.vars tycho-slider')[${nth}]; r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`;
 const has = (sel: string) => `!!${q(sel)}`;
+const tool = (id: string) => `v.toolStrip.button('${id}')`;
+const usable = (id: string) => `(() => { const b = ${tool(id)}; return !!b && !b.hidden && b.getClientRects().length > 0; })()`;
+const board = `Object.keys(v.state.panels)[0]`;
+const sketch = `v.addSketch(${board}, [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], { controlPoints: true }); v.markSketchHistory(${board});`;
+const drag = (from: [number, number], to: [number, number]) => `{
+  const r = ${q('.panel .pbody')}.getBoundingClientRect();
+  const veil = ${q('.zoomveil')};
+  const at = ([x, y]) => ({ clientX: r.left + r.width * x, clientY: r.top + r.height * y, pointerId: 7, bubbles: true, button: 0 });
+  veil.dispatchEvent(new PointerEvent('pointerdown', at([${from}])));
+  veil.dispatchEvent(new PointerEvent('pointermove', at([${to}])));
+  veil.dispatchEvent(new PointerEvent('pointerup', at([${to}])));
+}`;
 const visible = (sel: string) => `(() => { const e = ${q(sel)}; return !!e && e.getClientRects().length > 0; })()`;
 const expandPad = `if (${q('.picker.collapsed')}) ${q('.picker-toggle')}.click();`;
 const openExport = `if (${q('.exportbar')}.hidden) ${q('.disclose')}.click();`;
+const clipboard = (answer: string) =>
+  `Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: () => ${answer} } }); window.ClipboardItem ??= class { constructor(o) { this.o = o; } };`;
+const until = (cond: string) => `for (let t = 0; t < 200 && !(${cond}); t++) await new Promise((r) => setTimeout(r, 50));`;
+const playUntilRate = `await new Promise((done, fail) => {
+  let over = false;
+  const late = setTimeout(() => fail(new Error('the rate of the Playback group did not show in 10 s, i.e. fewer than 3 frames a second were drawn')), 10000);
+  const end = () => {
+    over = true;
+    clearTimeout(late);
+    v.removeEventListener('tycho-fps', shown);
+    done();
+  };
+  function shown(e) {
+    if (e.detail !== null) end();
+  }
+  v.addEventListener('tycho-fps', shown);
+  v.play();
+  (function untilStopped() {
+    if (over) return;
+    if (v.playing) requestAnimationFrame(untilStopped);
+    else end();
+  })();
+});`;
+const copy = `${q('.cap.export [aria-label="Copy image"]')}.click(); ${until(`${q('.copynote')}.textContent !== ''`)}`;
 const memory = `Object.fromEntries(v.geometry.data.names().map((n) => { const a = v.geometry.data.array(n); return [n, { data: a.data.slice(), shape: a.shape }]; }))`;
 
 async function dragColorbar(chrome: Chrome): Promise<void> {
@@ -142,12 +178,100 @@ async function dragColorbar(chrome: Chrome): Promise<void> {
   await mouse('mouseReleased', r.top, 0);
 }
 
+async function dragSlider(chrome: Chrome): Promise<void> {
+  const r = await chrome.evaluate<{ left: number; right: number; y: number }>(
+    `(() => { const r = ${q('.vars tycho-slider')}.shadowRoot.querySelector('.rail').getBoundingClientRect(); return { left: r.left + 12, right: r.right - 12, y: r.top + r.height / 2 }; })()`,
+  );
+  const mouse = (type: string, x: number, buttons: number) =>
+    chrome.send('Input.dispatchMouseEvent', { type, x, y: r.y, button: 'left', buttons, clickCount: 1 });
+  await mouse('mousePressed', r.left, 1);
+  for (let k = 1; k <= 6; k++) await mouse('mouseMoved', r.left + ((r.right - r.left) * k) / 6, 1);
+  await mouse('mouseReleased', r.right, 0);
+}
+
+const sliderPart = (nth: number, sel: string) => `v.shadowRoot.querySelectorAll('.vars tycho-slider')[${nth}].shadowRoot.querySelector('${sel}')`;
+const sliderKey = (nth: number, k: string) =>
+  `${sliderPart(nth, '.thumb')}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, composed: true, cancelable: true }));`;
+
+const clockPart = (sel: string) => `v.clock.shadowRoot.querySelector('${sel}')`;
+
 const CHANGES: Change[] = [
-  { name: 'play with the button', when: visible('.icon.play'), setup: frame(5), act: `${q('.icon.play')}.click();` },
-  { name: 'pause with the button', when: visible('.icon.play'), setup: `${frame(5)} v.play(); ${wait(1500)}`, act: `${q('.icon.play')}.click();` },
-  { name: 'play for a second and a half, until the rate shows', setup: frame(5), act: `v.play(); ${wait(1500)}` },
+  { name: 'play with the button of the footer', when: 'v.clock !== null', setup: frame(5), act: `${clockPart('button')}.click();` },
+  { name: 'pause with the button of the footer', when: 'v.clock !== null', setup: `${frame(5)} ${playUntilRate}`, act: `${clockPart('button')}.click();` },
+  {
+    name: 'scrub the clock to its last frame',
+    when: 'v.clock !== null',
+    setup: frame(5),
+    act: `${clockPart('input')}.value = ${clockPart('input')}.max; ${clockPart('input')}.dispatchEvent(new Event('input', { bubbles: true }));`,
+  },
+  { name: 'enable Undo and Clear by a sketch', when: usable('undo'), setup: frame(5), act: sketch },
+  { name: 'undo a sketch with the button', when: usable('undo'), setup: `${frame(5)} ${sketch}`, act: `${tool('undo')}.click();` },
+  { name: 'redo a sketch with the button', when: usable('redo'), setup: `${frame(5)} ${sketch} ${tool('undo')}.click();`, act: `${tool('redo')}.click();` },
+  { name: 'clear the sketches with the bin', when: usable('clear'), setup: `${frame(5)} ${sketch}`, act: `${tool('clear')}.click();` },
+  {
+    name: 'reset the views with the house',
+    when: usable('reset'),
+    setup: `${frame(5)} ${q('.panel .pbody')}.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, bubbles: true }));`,
+    act: `${tool('reset')}.click(); ${wait(300)}`,
+  },
+  {
+    name: 'show the Timeline view button by a zoom off the keyframes of the camera',
+    when: `Object.values(v.scene.panels).some((p) => p.camera === undefined || p.camera.kind === '2d')`,
+    setup: `${frame(5)} {
+      const s = structuredClone(v.scene);
+      for (const p of Object.values(s.panels)) if (p.camera === undefined || p.camera.kind === '2d') p.camera = { kind: '2d', keyframes: [{ at: 0, center: [0, 0], width: 4 }] };
+      await v.loadArrays(s, ${memory});
+      ${wait(300)}
+    }`,
+    act: `${q('.panel .pbody')}.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, bubbles: true })); ${wait(300)}
+      if (${q('.panel .pbody .follow')}.hidden) throw new Error('the Timeline view button was not shown');`,
+  },
+  { name: 'arm the zoom tool', when: usable('zoom'), setup: frame(5), act: `${tool('zoom')}.click();` },
+  { name: 'cancel the zoom tool with Escape', when: usable('zoom'), setup: `${frame(5)} ${tool('zoom')}.click();`, act: key('Escape') },
+  { name: 'cancel the zoom tool with its button', when: usable('zoom'), setup: `${frame(5)} ${tool('zoom')}.click();`, act: `${tool('zoom')}.click();` },
+  {
+    name: 'zoom a panel to a dragged box',
+    when: usable('zoom'),
+    setup: `${frame(5)} ${tool('zoom')}.click();`,
+    act: `${drag([0.3, 0.3], [0.6, 0.5])} ${wait(300)}`,
+  },
+  {
+    name: 'show the Table tool when a panel gets a table',
+    setup: frame(5),
+    act: `const t = document.createElement('tycho-table'); v.setTable(t); v.showTable(false);`,
+    grows: 'tycho-tool-strip[Tools]',
+  },
+  {
+    name: 'switch the table on with the Table tool',
+    setup: `${frame(5)} const t = document.createElement('tycho-table'); v.setTable(t); v.showTable(false);`,
+    act: `${tool('table')}.click();`,
+  },
+  {
+    name: 'switch the table off with the Table tool',
+    setup: `${frame(5)} const t = document.createElement('tycho-table'); v.setTable(t); v.showTable(false); v.showTable(true);`,
+    act: `${tool('table')}.click();`,
+  },
+  {
+    name: 'say a status',
+    when: `!!document.querySelector('[slot=status]')`,
+    setup: frame(5),
+    act: `document.querySelector('[slot=status]').textContent = 'Converged after 12 iterations';`,
+  },
+  {
+    name: 'clear the status',
+    when: `!!document.querySelector('[slot=status]')`,
+    setup: `${frame(5)} document.querySelector('[slot=status]').textContent = 'Converged after 12 iterations';`,
+    act: `document.querySelector('[slot=status]').textContent = '';`,
+  },
+  {
+    name: 'disable the action',
+    when: `!!document.querySelector('[slot=action]')`,
+    setup: frame(5),
+    act: `document.querySelector('[slot=action]').disabled = true;`,
+  },
+  { name: 'play until the rate shows', setup: frame(5), act: playUntilRate },
   { name: 'play with k', setup: frame(5), act: key('k') },
-  { name: 'pause with k', setup: `${frame(5)} v.play(); ${wait(1500)}`, act: key('k') },
+  { name: 'pause with k', setup: `${frame(5)} ${playUntilRate}`, act: key('k') },
   ...(
     [
       [0, 9],
@@ -169,13 +293,35 @@ const CHANGES: Change[] = [
   { name: 'press a tab', when: has('.vars .seg button[aria-pressed=false]'), setup: frame(5), act: `${q('.vars .seg button[aria-pressed=false]')}.click();` },
   { name: 'pick in a compact select', when: has('.vars select'), setup: frame(5), act: pick('.vars select', 's.options[s.options.length - 1].value') },
   { name: 'flip a toggle', when: visible('.vars input[type=checkbox]'), setup: frame(5), act: `${q('.vars input[type=checkbox]')}.click();` },
-  { name: 'move the first slider', when: has('.vars input[type=range]'), setup: frame(5), act: slide(0) },
-  { name: 'move the second slider', when: `v.shadowRoot.querySelectorAll('.vars input[type=range]').length > 1`, setup: frame(5), act: slide(1) },
+  { name: 'move the first slider', when: has('.vars tycho-slider'), setup: frame(5), act: slide(0) },
+  { name: 'move the second slider', when: `v.shadowRoot.querySelectorAll('.vars tycho-slider').length > 1`, setup: frame(5), act: slide(1) },
+  { name: 'drag a slider across its track', when: visible('.vars tycho-slider'), setup: frame(5), act: dragSlider },
+  {
+    name: 'type a value into a slider',
+    when: `v.shadowRoot.querySelectorAll('.vars tycho-slider').length > 1`,
+    setup: frame(5),
+    act: `{ const b = ${sliderPart(1, '.box')}; b.focus(); b.value = '999.5'; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); }`,
+  },
+  { name: 'move a slider to its upper end with End', when: has('.vars tycho-slider'), setup: frame(5), act: sliderKey(1, 'End') },
+  { name: 'move a slider to its lower end with Home', when: has('.vars tycho-slider'), setup: `${frame(5)} ${sliderKey(1, 'End')}`, act: sliderKey(1, 'Home') },
+  {
+    name: 'move the first slider from its lower to its upper end, past its widest value, with End',
+    when: has('.vars tycho-slider'),
+    setup: `${frame(5)} ${sliderKey(0, 'Home')}`,
+    act: sliderKey(0, 'End'),
+  },
+  {
+    name: 'move the slider of a panel from its lower to its upper end with End',
+    when: has('.pheader tycho-slider'),
+    setup: `${frame(5)} ${q('.pheader tycho-slider')}.shadowRoot.querySelector('.thumb').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, composed: true, cancelable: true }));`,
+    act: `${q('.pheader tycho-slider')}.shadowRoot.querySelector('.thumb').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true, composed: true, cancelable: true }));`,
+  },
   {
     name: 'move the slider of a panel',
-    when: has('.pheader input[type=range]'),
+    when: has('.pheader tycho-slider'),
     setup: frame(5),
-    act: `{ const r = ${q('.pheader input[type=range]')}; r.value = '-37.123'; r.dispatchEvent(new Event('input', { bubbles: true })); }`,
+    act: `{ const r = ${q('.pheader tycho-slider')}; r.value = -37.123; r.dispatchEvent(new Event('input', { bubbles: true })); }`,
   },
   { name: 'press an action control', when: visible('.vars .btn'), setup: frame(5), act: `${q('.vars .btn')}.click(); ${wait(300)}` },
   {
@@ -226,18 +372,56 @@ const CHANGES: Change[] = [
     setup: `${frame(5)} ${pick('.pheader .cam select', `'yz'`)} ${wait(400)}`,
     act: `${pick('.pheader .cam select', `'3d'`)} ${wait(400)}`,
   },
-  { name: 'press the pencil of a panel', when: visible('.pheader .pencil'), setup: frame(5), act: `${q('.pheader .pencil')}.click();` },
+  { name: 'press the pencil of a panel', when: usable('pencil'), setup: frame(5), act: `${tool('pencil')}.click();` },
   {
     name: 'release the pencil of a panel',
-    when: visible('.pheader .pencil'),
-    setup: `${frame(5)} ${q('.pheader .pencil')}.click();`,
-    act: `${q('.pheader .pencil')}.click();`,
+    when: usable('pencil'),
+    setup: `${frame(5)} ${tool('pencil')}.click();`,
+    act: `${tool('pencil')}.click();`,
+  },
+  {
+    name: 'press Select of a panel',
+    when: usable('select'),
+    setup: `${frame(5)} ${tool('pencil')}.click();`,
+    act: `${tool('select')}.click(); if (${tool('select')}.getAttribute('aria-pressed') !== 'true') throw new Error('Select was not pressed');`,
+  },
+  {
+    name: 'release Select of a panel',
+    when: usable('select'),
+    setup: `${frame(5)} ${tool('pencil')}.click(); ${tool('select')}.click();`,
+    act: `${tool('select')}.click();`,
+  },
+  {
+    name: 'release the pencil of a panel while Select is pressed',
+    when: usable('select'),
+    setup: `${frame(5)} ${tool('pencil')}.click(); ${tool('select')}.click();`,
+    act: `${tool('pencil')}.click(); if (!${tool('select')}.disabled) throw new Error('Select was not disabled');`,
+  },
+  { name: 'press the pencil of a panel with the key E', when: usable('pencil'), setup: frame(5), act: key('e') },
+  { name: 'release the pencil of a panel with the key E', when: usable('pencil'), setup: `${frame(5)} ${key('e')}`, act: key('e') },
+  {
+    name: 'show the sketches of a panel from the page',
+    when: usable('pencil'),
+    setup: frame(5),
+    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show');`,
   },
   {
     name: 'press the pencil of a panel from the page',
-    when: visible('.pheader .pencil'),
+    when: usable('pencil'),
     setup: frame(5),
     act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'sketch');`,
+  },
+  {
+    name: 'disable the pencil of a sketching panel from the page',
+    when: usable('pencil'),
+    setup: `${frame(5)} ${tool('pencil')}.click();`,
+    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: false }); ${key('e')} if (!${tool('pencil')}.disabled || ${tool('pencil')}.getAttribute('aria-pressed') !== 'false') throw new Error('the pencil was not disabled');`,
+  },
+  {
+    name: 'enable the pencil of a panel from the page',
+    when: usable('pencil'),
+    setup: `${frame(5)} v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: false });`,
+    act: `v.setBoardMode(Object.keys(v.state.panels)[0], 'show', { pencil: true }); if (${tool('pencil')}.disabled) throw new Error('the pencil was not enabled');`,
   },
   { name: 'show the same data with loadArrays', setup: frame(5), act: `await v.loadArrays(v.scene, ${memory}, { keepView: true }); ${wait(300)}` },
   {
@@ -279,7 +463,27 @@ const CHANGES: Change[] = [
     setup: `${frame(5)} ${openExport} ${q('.exportbar .btn.primary')}.click(); ${wait(500)}`,
     act: `${q('.exportbar .btn:not(.primary)')}.click(); ${wait(300)}`,
   },
+  {
+    name: 'copy the image with its button',
+    when: visible('.cap.export [aria-label="Copy image"]'),
+    setup: `${frame(5)} ${clipboard('Promise.resolve()')}`,
+    act: copy,
+  },
+  {
+    name: 'copy the image with its button, which the browser refuses',
+    when: visible('.cap.export [aria-label="Copy image"]'),
+    setup: `${frame(5)} ${clipboard(`Promise.reject(new DOMException('Write permission denied.', 'NotAllowedError'))`)}`,
+    act: copy,
+  },
+  {
+    name: 'let the message of a copy disappear',
+    when: visible('.cap.export [aria-label="Copy image"]'),
+    setup: `${frame(5)} ${clipboard('Promise.resolve()')} ${copy}`,
+    act: until(`${q('.copynote')}.textContent === ''`),
+  },
 ];
+
+const SLOTTED = ['say a status', 'clear the status', 'disable the action'];
 
 const SIZES = [
   { size: 'desktop', width: 1200, height: 675, mobile: false },
@@ -294,24 +498,23 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-shift-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const { scene, data } = await testScene();
+    const ends = '<span slot="status" role="status"></span><button slot="action" type="button">Propagate</button>';
     for (const [name, attributes] of [
       ['plain', ' board="main"'],
       ['slide', ' board="main" minimal="slide"'],
+      ['minimal', ' board="main" minimal'],
       ['kiosk', ' board="main" kiosk'],
       ['kiosk with its panel headers, picker, and bare colorbars', ' board="main" kiosk="panels picker gradients"'],
     ] as const) {
       writeFileSync(join(dir, `${name}.html`), page(scene, data, attributes));
       pages.push({ page: name, path: join(dir, `${name}.html`) });
     }
+    const clockless: Scene = { ...scene, controls: scene.controls!.filter((c) => c.kind !== 'playback' && c.kind !== 'action') };
+    delete clockless.steps;
+    writeFileSync(join(dir, 'clockless.html'), page(clockless, data, ' board="main" minimal', ends));
+    pages.push({ page: 'minimal, without a clock, with the status and the action of the page in the panel', path: join(dir, 'clockless.html') });
     for (const p of (process.env.TYCHO_LAYOUT_PAGES ?? '').split(',').filter((p) => p !== '')) pages.push({ page: p, path: resolve(p) });
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
@@ -360,18 +563,48 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       if (typeof c.act === 'string') await chrome.evaluate(`(async () => { ${c.act} })()`);
       else await c.act(chrome);
       const out = await chrome.evaluate<Offender[]>(`(async () => { ${frames} return audit.diff(); })()`);
-      for (const o of out) found.push(`${c.name}: ${o.element} moved by (${o.dx}, ${o.dy}) and resized by (${o.dw}, ${o.dh})`);
+      for (const o of out) {
+        const line = `${o.element} moved by (${o.dx}, ${o.dy}) and resized by (${o.dw}, ${o.dh})`;
+        const grown = c.grows !== undefined && o.element.endsWith(c.grows) && o.dx === 0 && o.dy === 0 && o.dw >= 0 && o.dh >= 0 && o.dw + o.dh > 0;
+        if (!grown) found.push(`${c.name}: ${line}`);
+      }
     }
     return { found, skipped };
   }
 
+  const STRIP = `(() => {
+    const strip = v.toolStrip;
+    const panel = strip.parentElement.getBoundingClientRect();
+    const header = strip.parentElement.querySelector('.pheader').getBoundingClientRect();
+    const buttons = strip.toolIds.map((id) => strip.button(id)).filter((b) => !b.hidden);
+    const faults = [];
+    const boxes = buttons.map((b) => ({ name: b.getAttribute('aria-label'), r: b.getBoundingClientRect() }));
+    boxes.forEach((a, i) => {
+      if (a.r.left < panel.left || a.r.right > panel.right || a.r.top < header.bottom || a.r.bottom > panel.bottom) faults.push(a.name + ' leaves its panel');
+      if (a.r.width < 24 || a.r.height < 24) faults.push(a.name + ' is smaller than 24 px');
+      for (const b of boxes.slice(i + 1)) {
+        if (a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom) faults.push(a.name + ' overlaps ' + b.name);
+      }
+    });
+    return { panel: strip.parentElement.dataset.id, tools: boxes.map((b) => b.name), faults };
+  })()`;
+
   for (const s of SIZES) {
+    it(`holds the tools of the strip in the top left panel, below its header, without an overlap, at the size of a ${s.size}`, async () => {
+      await open(pages[0]!.path, s);
+      const first = await chrome.evaluate<string>(`Object.keys(v.state.panels)[0]`);
+      const sound = { panel: first, tools: ['Sketch (E)', 'Select', 'Undo', 'Redo', 'Clear', 'Reset views (F)', 'Zoom to a box'], faults: [] };
+      expect(await chrome.evaluate(`(async () => { ${frames} return ${STRIP}; })()`)).toEqual(sound);
+      await chrome.evaluate(`${tool('pencil')}.click()`);
+      expect(await chrome.evaluate(`(async () => { ${frames} return ${STRIP}; })()`)).toEqual(sound);
+    }, 60000);
+
     it(`does not move any part of the page when another part changes, at the size of a ${s.size}`, async () => {
       const report: Record<string, string[]> = {};
       for (const p of pages) {
         const { found, skipped } = await offenders(p.path, s);
         report[p.page] = found;
-        if (p.page === 'plain') expect(skipped).toEqual([]);
+        if (p.page === 'plain') expect(skipped.filter((name) => !SLOTTED.includes(name))).toEqual([]);
       }
       expect(report).toEqual(Object.fromEntries(pages.map((p) => [p.page, []])));
     }, 600000);
@@ -384,14 +617,7 @@ describe.skipIf(chromePath === null)('the parts that a kiosk page keeps', () => 
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-kiosk-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const { scene, data } = await testScene();
     writeFileSync(join(dir, 'kiosk.html'), page(scene, data, ' kiosk'));
     writeFileSync(join(dir, 'parts.html'), page(scene, data, ' kiosk="panels picker gradients"'));

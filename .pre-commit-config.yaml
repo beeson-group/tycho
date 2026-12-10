@@ -1,3 +1,5 @@
+exclude: ^talk/
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: "v6.0.0"
@@ -35,8 +37,8 @@ repos:
     rev: "v1.1.414"
     hooks:
       - id: pyright
-        files: ^(src|tests|examples)/
-        additional_dependencies: ["numpy", "pytest", "jsonschema"]
+        files: ^(src|tests|examples|site)/
+        additional_dependencies: ["numpy", "pytest", "jsonschema", "spiceypy"]
 
   - repo: https://github.com/rbubley/mirrors-prettier
     rev: "v3.10.1"
@@ -72,6 +74,7 @@ repos:
     rev: "0.39.0"
     hooks:
       - id: check-dependabot
+      - id: check-github-issue-forms
       - id: check-github-workflows
       - id: check-readthedocs
 

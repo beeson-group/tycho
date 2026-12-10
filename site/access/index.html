@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070a">
+<title>DyLAN access verification · TyCHO</title>
+<link rel="icon" href="../brand/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="../brand/favicon-192x192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="../brand/apple-touch-icon-180x180.png">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="access.css">
+<script src="../tycho.js" defer></script>
+</head>
+<body>
+<header class="site"></header>
+
+<main class="access">
+  <div class="access-top">
+    <h1>DyLAN access verification</h1>
+    <p class="access-lead">The tools below are built on DyLAN, which is licensed by CU Aerospace, L.L.C.</p>
+    <div class="access-status">
+      <span class="access-dot"></span>
+      <p class="access-said">
+        <span class="access-now" role="status"></span>
+        <span class="access-sizer" aria-hidden="true" data-said="verifying">Verifying DyLAN access…</span>
+        <span class="access-sizer" aria-hidden="true" data-said="verified">DyLAN access is verified.</span>
+        <span class="access-sizer" aria-hidden="true" data-said="unverified">DyLAN access could not be verified. Turn Tailscale on, on a device that is shared with beeson-server.</span>
+      </p>
+      <a class="access-open">Open with Tailscale ON</a>
+    </div>
+  </div>
+  <ul class="recordings"></ul>
+</main>
+
+<footer class="foot">
+  <p>Copyright 2026 The TyCHO Authors. Licensed under <a href="https://github.com/beeson-group/tycho/blob/main/LICENSE">Apache-2.0</a>.</p>
+  <p>A product of the <a href="https://github.com/beeson-group">Beeson group</a>.</p>
+</footer>
+<script>
+  {
+    const page = document.querySelector('.access');
+    const now = page.querySelector('.access-now');
+    const said = page.querySelector('.access-said');
+    const verified = said.querySelector('[data-said="verified"]').textContent;
+    const tools = new Map([...page.querySelectorAll('.recordings [data-tool]')].map((tool) => [tool.dataset.tool, tool.querySelector('h2').textContent]));
+    const query = new URLSearchParams(location.search);
+    const asked = query.get('for');
+    query.delete('for');
+    const name = tools.get(asked);
+    const opened = (tool) => `${verified} ${tool} is being opened…`;
+    for (const tool of tools.values()) {
+      const sizer = said.querySelector('[data-said="verified"]').cloneNode();
+      sizer.removeAttribute('data-said');
+      sizer.textContent = opened(tool);
+      said.append(sizer);
+    }
+    const target = Object.assign(new URL(name === undefined ? '' : `${asked}/`, page.dataset.address), { search: query, hash: location.hash }).href;
+    page.querySelector('.access-open').href = target;
+    const say = (state, text) => {
+      page.dataset.state = state;
+      now.textContent = text ?? said.querySelector(`[data-said="${state}"]`).textContent;
+    };
+    const play = () => {
+      const still = matchMedia('(prefers-reduced-motion: reduce)');
+      const seen = new IntersectionObserver(
+        (entries) => {
+          for (const { target: video, isIntersecting } of entries) {
+            if (!isIntersecting) video.pause();
+            else if (!still.matches) video.play().catch(() => {});
+          }
+        },
+        { threshold: 0.5 },
+      );
+      for (const video of page.querySelectorAll('video')) seen.observe(video);
+    };
+    say('verifying');
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), 4000);
+    fetch(page.dataset.address, { mode: 'no-cors', cache: 'no-store', signal: timeout.signal })
+      .then(
+        () => {
+          say('verified', name === undefined ? verified : opened(name));
+          location.replace(target);
+        },
+        () => {
+          say('unverified');
+          play();
+        },
+      )
+      .finally(() => clearTimeout(timer));
+  }
+</script>
+</body>
+</html>

@@ -1,9 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import type { PanelView } from '../src/runtime/board';
 import type { Scene, State } from '../src/scene';
@@ -39,14 +38,7 @@ describe.skipIf(chromePath === null)('the camera switch of a panel', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-camera-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const corpus = join(root, 'spec/conformance/two-panels');
     const data = new Uint8Array(readFileSync(join(corpus, 'data.tyd')));
     const container = await Container.parse(data);
@@ -180,7 +172,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await view()).toBeNull();
     expect(await call(`v.renderer.orbitPanels()`)).toEqual(['p1']);
     expect(await call(`['p1', 'p2'].map((pid) => v.shadowRoot.querySelector('.panel[data-id="' + pid + '"] .hint').hidden)`)).toEqual([false, true]);
-    expect(await call(`v.shadowRoot.querySelectorAll('.add .handle').length`)).toBe(1);
     await choose('p1', 'xy');
     expect((await state()).panels.p1).not.toHaveProperty('camera');
     expect(await view()).toEqual(Object.fromEntries(Object.entries(xy).map(([k, x]) => [k, expect.closeTo(x, 6)])));
@@ -189,11 +180,10 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   it('keeps the camera of a panel when the layout changes, when a panel is copied, and when the page is opened again', async () => {
     await open();
     await choose('p1', 'yz');
-    const [x, y] = await call<[number, number]>(
-      `(() => { const r = v.shadowRoot.querySelector('.add .handle .body').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
-    );
-    await mouse('mousePressed', [x, y]);
-    await mouse('mouseReleased', [x, y]);
+    await call(`v.shadowRoot.querySelector('.add').click()`);
+    const items = await call<string[]>(`[...v.shadowRoot.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`);
+    expect(items).toHaveLength(1);
+    await call(`v.shadowRoot.querySelector('.menu [role=menuitem]').click()`);
     await frames();
     const added = await state();
     expect(Object.keys(added.panels)).toHaveLength(3);
@@ -273,7 +263,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
 
   it.each([
     ['narrow.html', ['cam', 'Reset view', 'Close panel']],
-    ['narrow-pencil.html', ['cam', 'Sketch', 'Reset view', 'Close panel']],
+    ['narrow-pencil.html', ['cam', 'Reset view', 'Close panel']],
   ])(
     'wraps the parts of the header in the narrowest panel of a phone, where each part stays inside the panel (%s)',
     async (name, names) => {
@@ -357,26 +347,31 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect((await call<{ change: string }[]>(`sketches.splice(0)`)).map((e) => e.change)).toEqual(['clear']);
   }, 60000);
 
-  const pencilOf = (pid = 'p1'): string => `v.shadowRoot.querySelector('.panel[data-id="${pid}"] .pencil')`;
-  const pencil = (pid = 'p1'): Promise<{ pressed: string | null; disabled: boolean } | null> =>
-    call(`((b) => b === null ? null : ({ pressed: b.getAttribute('aria-pressed'), disabled: b.disabled }))(${pencilOf(pid)})`);
+  const pencilOf = (): string => `v.toolStrip.button('pencil')`;
+  const pencil = (): Promise<{ pressed: string | null; disabled: boolean } | null> =>
+    call(`((b) => b === null ? null : ({ pressed: b.getAttribute('aria-pressed'), disabled: b.disabled }))(${pencilOf()})`);
+  const modes = (): Promise<string[]> => call(`[v.board.mode('p1'), v.board.mode('p2')]`);
 
-  it('keeps the pencil of a board in its place under a 3d camera, where it is disabled, and releases it when the camera is switched', async () => {
+  it('keeps the pencil of the tool strip in its place, gives it to the next panel on a plane while the first has a 3d camera, and releases it when the camera is switched', async () => {
     await open('pencil.html');
     await call(`${pencilOf()}.click()`);
     expect(await pencil()).toEqual({ pressed: 'true', disabled: false });
     const before = await header();
+    const strip = `((r) => [r.left, r.top, r.width, r.height])(v.toolStrip.getBoundingClientRect())`;
+    const placed = await call<number[]>(strip);
     await choose('p1', 'xz');
     expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
     expect(await call(`board('p1')`)).toEqual([false, 0]);
     await call(`${pencilOf()}.click()`);
     expect(await call(`board('p1')`)).toEqual([true, 0]);
     await choose('p1', '3d');
-    expect(await pencil()).toEqual({ pressed: 'false', disabled: true });
+    expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
     expect((await header()).parts.map((p) => [p.name, p.box])).toEqual(before.parts.map((p) => [p.name, p.box]));
+    expect(await call(strip)).toEqual(placed);
     await call(`${pencilOf()}.click()`);
-    expect(await pencil()).toEqual({ pressed: 'false', disabled: true });
-    expect(await pencil('p2')).toEqual({ pressed: 'false', disabled: false });
+    expect(await pencil()).toEqual({ pressed: 'true', disabled: false });
+    expect((await modes())[1]).toBe('sketch');
+    await call(`${pencilOf()}.click()`);
     await choose('p1', 'xy');
     expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
   }, 60000);
@@ -413,7 +408,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   it('leaves a board to the page on a declared panel with a 3d camera, which does not have a pencil on a plane either', async () => {
     await open('pencil-3d.html');
     await choose('p1', 'xy');
-    expect(await call(`v.shadowRoot.querySelectorAll('.pencil').length`)).toBe(0);
+    expect(await call(`v.toolStrip.button('pencil')?.hidden ?? true`)).toBe(true);
     await call(`v.setBoardMode('p1', 'sketch')`);
     const p = (await view())!;
     await drag(arc(p.left + p.width / 2, p.top + p.height / 2, 80, 3.6, 5.8));

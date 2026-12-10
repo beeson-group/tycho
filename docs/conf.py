@@ -64,11 +64,10 @@ myst_url_schemes = {"http": None, "https": None, "mailto": None, "site": "{{path
 EXTRA = DOCS / "_extra"
 STAGED = EXTRA / "schema" / SCENE_FORMAT
 STAGED.mkdir(parents=True, exist_ok=True)
-for _name in ("scene.schema.json", "tycho-scene.md"):
-    shutil.copyfile(ROOT / "spec" / _name, STAGED / _name)
+shutil.copyfile(ROOT / "spec" / "scene.schema.json", STAGED / "scene.schema.json")
 
 EXAMPLES = EXTRA / "examples"
-EXAMPLE_PAGES = ("broucke", "manifolds", "s-to-z", "periodic-orbit-catalog")
+EXAMPLE_PAGES = ("broucke", "manifolds", "s-to-z", "periodic-orbit-catalog", "solar-system")
 RELEASE_ASSETS = "https://github.com/beeson-group/tycho/releases/latest/download/"
 
 
@@ -109,7 +108,6 @@ myst_substitutions = {
     "version": release,
     "scene_format": SCENE_FORMAT,
     "schema_link": f"[`schema/{SCENE_FORMAT}/scene.schema.json`](site:schema/{SCENE_FORMAT}/scene.schema.json)",
-    "spec_link": f"[`schema/{SCENE_FORMAT}/tycho-scene.md`](site:schema/{SCENE_FORMAT}/tycho-scene.md)",
 }
 for _page in EXAMPLE_PAGES:
     _jinja_name = _page.replace("-", "_")

@@ -14,17 +14,20 @@ vec2 cmul(vec2 a, vec2 b) {
 vec2 conformalExp(vec2 s, float alpha, float period) {
   float denomA = (1.0 - alpha) * period + alpha;
   vec2 w = alpha * period * s;
+  vec2 z = vec2(0.0);
   if (alpha < 1e-4 || length(w) < 1e-3) {
     vec2 sScaled = (period / denomA) * s;
     vec2 t2 = vec2(1.0 / 6.0, 0.0) + w / 24.0;
     vec2 t1 = vec2(0.5, 0.0) + cmul(w, t2);
     vec2 series = vec2(1.0, 0.0) + cmul(w, t1);
-    return vec2(alpha, 0.0) + cmul(sScaled, series);
+    z = vec2(alpha, 0.0) + cmul(sScaled, series);
+  } else {
+    float cAlpha = alpha * denomA;
+    float ex = exp(clamp(w.x, -40.0, 40.0));
+    vec2 ez = ex * vec2(cos(w.y), sin(w.y));
+    z = vec2(alpha + (ez.x - 1.0) / cAlpha, ez.y / cAlpha);
   }
-  float cAlpha = alpha * denomA;
-  float ex = exp(clamp(w.x, -40.0, 40.0));
-  vec2 ez = ex * vec2(cos(w.y), sin(w.y));
-  return vec2(alpha + (ez.x - 1.0) / cAlpha, ez.y / cAlpha);
+  return z;
 }
 `;
 

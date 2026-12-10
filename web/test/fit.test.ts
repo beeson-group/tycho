@@ -21,6 +21,7 @@ import {
   layerLabelBox,
   labelOver,
   labelsOverlap,
+  measureLabelsWith,
   axisTitle,
   orthoFit,
   planeLabels,
@@ -695,6 +696,20 @@ describe('an axis title under the label of a body', () => {
     expect(labelsOverlap({ text: 'Moon', x: 100, y: 50 }, { text: 'x', x: 110, y: 61 })).toBe(true);
     expect(labelsOverlap({ text: 'Moon', x: 100, y: 50 }, { text: 'x', x: 128, y: 50 })).toBe(false);
   });
+  it('is found from the width of the text measured in the font of the labels, once the font of the labels is known', () => {
+    const fonts: string[] = [];
+    const measure = (font: string, text: string) => (fonts.push(font), text === 'Moon' ? 31 : 6 * text.length);
+    try {
+      measureLabelsWith(measure, 'Helvetica');
+      expect(labelBox({ text: 'Moon', x: 100, y: 50 })).toEqual([100, 44, 131, 56]);
+      expect(labelsOverlap({ text: 'Moon', x: 100, y: 50 }, { text: 'L2', x: 130, y: 50 })).toBe(true);
+      expect(labelBox({ text: 'x', x: 200, y: 390, kind: 'title' })).toEqual([200, 383.5, 206, 396.5]);
+      expect(new Set(fonts)).toEqual(new Set(['12px Helvetica', '13px Helvetica']));
+    } finally {
+      measureLabelsWith(null, null);
+    }
+    expect(labelBox({ text: 'Moon', x: 100, y: 50 })).toEqual([100, 44, 128, 56]);
+  });
 });
 
 describe('an axis title at the tip of an axis along the line of sight', () => {
@@ -951,6 +966,26 @@ describe('an axis title under the text of a label layer', () => {
   });
   it('is shown while the text is not drawn, as for an anchor just below the bottom edge', () => {
     expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -202, 0] } })).toEqual(['x', 'y']);
+  });
+});
+
+describe('the label of a body under the text of a label layer', () => {
+  const moon: Disc[] = [{ label: 'Enceladus', at: [100, 0], size: 4 }];
+  const saturn = (more: Partial<Layer> = {}): Layer => ({ kind: 'label', text: 'Saturn', at: { point: [112, 3, 0] }, ...more }) as Layer;
+  it('is hidden, as Enceladus under Saturn written at the tip of the rings, and is shown beside a text that it does not meet', () => {
+    expect(pixelPanel(moon, false, [saturn()]).shown()).toEqual([]);
+    expect(pixelPanel(moon, false, [saturn({ at: { point: [112, 40, 0] } })]).shown()).toEqual(['Enceladus']);
+  });
+  it('is shown while the text is not drawn, at an opacity of 0', () => {
+    expect(pixelPanel(moon, false, [saturn({ opacity: 0 })]).shown()).toEqual(['Enceladus']);
+  });
+  it('returns once it is 2 px clear of the text, so that it does not flicker at its edge', () => {
+    const { show, shown } = pixelPanel(moon, false, [saturn({ at: { point: [100, 16, 0] } })]);
+    expect(shown()).toEqual(['Enceladus']);
+    show(800, 200);
+    expect(shown()).toEqual([]);
+    show(400, 200);
+    expect(shown()).toEqual(['Enceladus']);
   });
 });
 

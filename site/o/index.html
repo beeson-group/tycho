@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#05070a">
+<title>Single object · TyCHO</title>
+<meta name="description" content="One object of TyCHO, read from its link, drawn, and offered as a download.">
+<link rel="icon" href="../brand/favicon-32x32.png" sizes="32x32" type="image/png">
+<link rel="icon" href="../brand/favicon-192x192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="../brand/apple-touch-icon-180x180.png">
+<link rel="stylesheet" href="../site.css">
+<link rel="stylesheet" href="object.css">
+<script src="../tycho.js" defer></script>
+<script src="object.js" type="module"></script>
+</head>
+<body>
+<header class="site"></header>
+
+<main class="object">
+  <div class="stage" id="stage">
+    <tycho-viewer id="viewer" minimal autoplay noexport theme="dark" tools="reset zoom" hidden></tycho-viewer>
+    <label class="drop" id="drop">
+      <span>Drop a .tyo file here</span>
+      <span class="button">Choose a file</span>
+      <input type="file" id="file" accept=".tyo,application/json">
+    </label>
+  </div>
+
+  <div class="send" id="send" data-run="idle">
+    <div class="send-field">
+      <label for="start">Start date</label>
+      <input id="start" type="date" required disabled>
+    </div>
+    <div class="send-field">
+      <label for="duration">Duration [days]<tycho-info id="duration-info" label="About the duration"></tycho-info></label>
+      <input id="duration" type="number" step="any" inputmode="decimal" required disabled>
+    </div>
+    <div class="send-go">
+      <button type="button" id="send-button" disabled><span class="send-icon"></span><span class="send-label" id="send-label">Send to ephemeris</span></button>
+      <tycho-info id="send-info" label="About Send to ephemeris"></tycho-info>
+    </div>
+  </div>
+
+  <aside class="side">
+    <div class="title">
+      <h1>Single object</h1>
+      <tycho-object-menu id="menu"></tycho-object-menu>
+    </div>
+    <div class="pick">
+      <label for="pick">Shown</label>
+      <select id="pick" disabled><option>–</option></select>
+    </div>
+    <tycho-readouts class="facts" id="facts" stack></tycho-readouts>
+    <div class="actions">
+      <button type="button" id="copy-link" disabled>Copy link</button>
+      <button type="button" id="figure" disabled>Save PNG</button>
+    </div>
+    <form class="open" id="open">
+      <label for="address">Identifier, address, or link</label>
+      <div class="row">
+        <input id="address" name="address" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button type="submit">Open</button>
+      </div>
+    </form>
+    <p class="status" id="status" role="status"></p>
+  </aside>
+</main>
+
+
+<footer class="foot">
+  <p>Copyright 2026 The TyCHO Authors. Licensed under <a href="https://github.com/beeson-group/tycho/blob/main/LICENSE">Apache-2.0</a>.</p>
+  <p>A product of the <a href="https://github.com/beeson-group">Beeson group</a>.</p>
+</footer>
+</body>
+</html>

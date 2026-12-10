@@ -1,0 +1,125 @@
+.access {
+  padding: clamp(32px, 6vh, 56px) var(--gutter) 0;
+}
+
+.access-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 44rem);
+  align-items: end;
+  gap: 0 40px;
+}
+
+.access-top h1 {
+  grid-column: 1 / -1;
+}
+
+.access-lead {
+  max-width: 36rem;
+  margin: 0.6rem 0 0;
+  font-size: 1.125rem;
+  line-height: 1.5;
+  color: var(--dim);
+}
+
+.access-status {
+  display: flex;
+  margin-top: 20px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 14px;
+  font: 0.875rem/1.45 var(--sans);
+  color: var(--dim);
+}
+
+.access-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: calc(0.725em - 4px);
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.access[data-state='verified'] .access-dot {
+  background: #72fe5e;
+}
+
+.access-said {
+  display: grid;
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.access-said > span {
+  grid-area: 1 / 1;
+}
+
+.access-sizer {
+  visibility: hidden;
+}
+
+.access-open {
+  flex: none;
+  align-self: center;
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font: 0.9375rem/1.2 var(--sans);
+  text-decoration: none;
+  visibility: hidden;
+}
+
+.access-open:hover {
+  border-color: var(--dim);
+}
+
+.access[data-state='unverified'] .access-open {
+  visibility: visible;
+}
+
+.recordings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px 26px;
+  margin: 0;
+  padding: 36px 0 0;
+  list-style: none;
+}
+
+.recordings video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 10;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.recordings h2 {
+  margin: 14px 0 0;
+  font-weight: 400;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.recordings p {
+  max-width: 40rem;
+  margin: 4px 0 0;
+  color: var(--dim);
+}
+
+@media (max-width: 1000px) {
+  .access-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .recordings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

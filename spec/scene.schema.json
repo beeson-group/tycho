@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pytycho.readthedocs.io/en/stable/schema/0.6/scene.schema.json",
   "title": "TyCHO scene",
-  "description": "Structure of scene.tys, version 0.6. The rules that this schema cannot express are in tycho-scene.md.",
+  "description": "Structure of scene.tys, version 0.6. The rules that this schema cannot express are on the Scene format page of the docs.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -64,6 +64,10 @@
       "additionalProperties": {
         "$ref": "#/$defs/body"
       }
+    },
+    "light": {
+      "description": "The spheres under a 3d camera are lit from the position of the body with this id. (rule `light`)",
+      "$ref": "#/$defs/id"
     },
     "trajectory_sets": {
       "description": "The trajectory sets of the scene are declared here by id. (rule `trajectory-set`)",
@@ -311,7 +315,7 @@
               "maxItems": 3
             },
             {
-              "description": "The origin is placed at the position of a body, in the parent frame and in the same context. (rule `body-origin-cycle`)",
+              "description": "The origin is placed at the position of a body, in the parent frame and in the same context, and a body with a trajectory at the clock value of this context. (rules `body-origin-cycle` and `body-context`)",
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -352,6 +356,47 @@
         "scale": {
           "description": "One parent unit is this many units of the frame. The scale is 1 by default, and it is never zero. (rule `origin`)",
           "$ref": "#/$defs/scalar"
+        },
+        "pair": {
+          "description": "The frame is the pulsating frame of two bodies, with its x axis from the primary to the secondary, its z axis along r x v, and the distance of the two as its unit. It has no origin, rotation, or scale. (rules `pair-frame` and `pair-frozen`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "primary",
+            "secondary"
+          ],
+          "properties": {
+            "primary": {
+              "description": "The primary is the body with this id, and it has a trajectory.",
+              "$ref": "#/$defs/id"
+            },
+            "secondary": {
+              "description": "The secondary is the body with this id, and it has a trajectory.",
+              "$ref": "#/$defs/id"
+            },
+            "mu": {
+              "description": "The mass ratio of the pair places the origin at the barycenter, primary + mu r. It is required without at. (rule `pair-frame`)",
+              "type": "number",
+              "minimum": 0,
+              "exclusiveMaximum": 1
+            },
+            "at": {
+              "description": "A value of the first clock channel in the span of the pair, at which the axes and the unit are frozen, with the origin at the primary. (rule `pair-frozen`)",
+              "type": "number"
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "mu"
+              ]
+            },
+            {
+              "required": [
+                "at"
+              ]
+            }
+          ]
         }
       },
       "dependentRequired": {
@@ -363,6 +408,9 @@
         ],
         "scale": [
           "parent"
+        ],
+        "pair": [
+          "parent"
         ]
       }
     },
@@ -370,22 +418,52 @@
       "description": "A body is a named point, e.g. a primary of the three-body problem. With a radius, it is also a sphere. (rules `body` and `body-radius`)",
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "frame",
-        "position"
-      ],
       "properties": {
         "label": {
           "description": "The name shown for the body is plain text.",
           "type": "string"
         },
         "frame": {
-          "description": "The position of the body is given in the frame with this id. (rule `body`)",
+          "description": "The position of the body is given in the frame with this id. A body with a trajectory is in the frame of its trajectory set by default. (rules `body` and `body-trajectory`)",
           "$ref": "#/$defs/id"
         },
         "position": {
           "description": "The position is given by three constant scalars in the frame of the body. (rule `body`)",
           "$ref": "#/$defs/point"
+        },
+        "trajectory": {
+          "description": "The body moves along the trajectory of index member of the trajectory set with id set, in place of a position. (rule `body-trajectory`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "set",
+            "member"
+          ],
+          "properties": {
+            "set": {
+              "description": "The trajectory set is the one with this id.",
+              "$ref": "#/$defs/id"
+            },
+            "member": {
+              "description": "The trajectory is the one of this index in the set.",
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "before": {
+          "description": "\"clamp\", the default, holds a body with a trajectory at its first sample before its trajectory starts, and \"hidden\" hides it. (rule `body-trajectory`)",
+          "enum": [
+            "clamp",
+            "hidden"
+          ]
+        },
+        "after": {
+          "description": "\"clamp\", the default, holds a body with a trajectory at its last sample after its trajectory ends, and \"hidden\" hides it. (rule `body-trajectory`)",
+          "enum": [
+            "clamp",
+            "hidden"
+          ]
         },
         "color": {
           "description": "The body is drawn in this color, and in the foreground of the theme by default.",
@@ -447,7 +525,52 @@
             }
           }
         }
+      },
+      "if": {
+        "not": {
+          "required": [
+            "trajectory"
+          ]
+        }
+      },
+      "then": {
+        "required": [
+          "frame",
+          "position"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "before"
+              ]
+            },
+            {
+              "required": [
+                "after"
+              ]
+            }
+          ]
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "position"
+          ]
+        }
       }
+    },
+    "channelInterp": {
+      "description": "The value of the channel between samples is \"linear\", the default, or \"hold\", which keeps the value of the earlier sample. Only a channel part of a text reads it. (rule `timeline-parts`)",
+      "enum": [
+        "linear",
+        "hold"
+      ]
+    },
+    "channelUnit": {
+      "description": "The unit of the channel is plain text, e.g. \"TU\". It is appended to the title of a colorbar over the channel.",
+      "type": "string"
     },
     "trajectorySet": {
       "description": "A trajectory set holds trajectories that share a frame and a meaning, e.g. the members of a family of periodic orbits. (rule `trajectory-set`)",
@@ -504,29 +627,68 @@
             }
           },
           "additionalProperties": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "array"
-            ],
-            "properties": {
-              "array": {
-                "description": "An array of shape (S,) with this name holds one value of the channel per sample.",
-                "$ref": "#/$defs/name"
+            "oneOf": [
+              {
+                "description": "A stored channel reads its values from an array.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "array"
+                ],
+                "properties": {
+                  "array": {
+                    "description": "An array of shape (S,) with this name holds one value of the channel per sample.",
+                    "$ref": "#/$defs/name"
+                  },
+                  "interp": {
+                    "description": "How the channel is read between samples, as the definition channelInterp describes.",
+                    "$ref": "#/$defs/channelInterp"
+                  },
+                  "unit": {
+                    "description": "The unit of the channel, as the definition channelUnit describes.",
+                    "$ref": "#/$defs/channelUnit"
+                  }
+                }
               },
-              "interp": {
-                "description": "The value of the channel between samples is \"linear\", the default, or \"hold\", which keeps the value of the earlier sample. Only a channel part of a text reads it. (rule `timeline-parts`)",
-                "enum": [
-                  "linear",
-                  "hold"
-                ]
-              },
-              "unit": {
-                "description": "The unit of the channel is plain text, e.g. \"TU\". It is written by pytycho and not drawn by the runtime.",
-                "type": "string"
+              {
+                "description": "A uniform channel has the value start + i * step at sample i of each trajectory, and it stores no array. (rule `uniform-channel`)",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "start",
+                  "step"
+                ],
+                "properties": {
+                  "start": {
+                    "description": "The value of the channel at the first sample of each trajectory.",
+                    "type": "number"
+                  },
+                  "step": {
+                    "description": "The change of the channel from one sample to the next, finite and not zero.",
+                    "type": "number",
+                    "not": {
+                      "const": 0
+                    }
+                  },
+                  "interp": {
+                    "description": "How the channel is read between samples, as the definition channelInterp describes.",
+                    "$ref": "#/$defs/channelInterp"
+                  },
+                  "unit": {
+                    "description": "The unit of the channel, as the definition channelUnit describes.",
+                    "$ref": "#/$defs/channelUnit"
+                  }
+                }
               }
-            }
+            ]
           }
+        },
+        "interpolation": {
+          "description": "A set is read between two samples along a straight line with \"linear\", the default, or through the 8 nearest samples with \"lagrange-8\". (rule `lagrange-8`)",
+          "enum": [
+            "linear",
+            "lagrange-8"
+          ]
         },
         "parameters": {
           "description": "The parameters are numbers stored once per trajectory, e.g. the Jacobi constant of each member, declared here by name. The name @index is reserved. (rule `index-channel`)",
@@ -1180,7 +1342,7 @@
       ],
       "properties": {
         "fraction": {
-          "description": "The length of the trail is a fraction of the whole loop, in (0, 1]. (rule `panel`)",
+          "description": "The length of the trail is a fraction of the whole loop, or of the span of the trajectory of a body with a trajectory, in (0, 1]. (rules `panel` and `body-layer`)",
           "type": "number",
           "exclusiveMinimum": 0,
           "maximum": 1
@@ -1615,7 +1777,7 @@
           }
         },
         {
-          "description": "In a body layer, a body is drawn at the fraction along the reference trajectory. (rule `body-layer`)",
+          "description": "In a body layer, a body is drawn at the fraction along the reference trajectory, or at the clock value along its own trajectory. (rule `body-layer`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1632,7 +1794,7 @@
               "$ref": "#/$defs/id"
             },
             "trail": {
-              "description": "With a trail, the path of the body over the trail of the reference trajectory is drawn as well. (rule `body-layer`)",
+              "description": "With a trail, the path of the body over the trail of the reference trajectory, or over its own trajectory, is drawn as well. (rule `body-layer`)",
               "$ref": "#/$defs/trail"
             },
             "size": {
@@ -2077,6 +2239,38 @@
             },
             "opacity": {
               "description": "The opacity of the surface is in [0, 1], or keyframed, and 1 by default.",
+              "$ref": "#/$defs/opacity"
+            },
+            "visible": {
+              "description": "The layer is omitted while the toggle that this refers to is false. (rule `visible`)",
+              "$ref": "#/$defs/inputRef"
+            }
+          }
+        },
+        {
+          "description": "In a stars layer, the stars of a stored array are drawn behind the other layers of a panel, each in its direction. (rule `stars`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "array",
+            "frame"
+          ],
+          "properties": {
+            "kind": {
+              "description": "The kind is \"stars\".",
+              "const": "stars"
+            },
+            "array": {
+              "description": "The name of a 2D float32 or float64 array of shape (n, 5) in data.tyd, with one star in each row, as its direction, its visual magnitude V, and its color index B-V.",
+              "$ref": "#/$defs/name"
+            },
+            "frame": {
+              "description": "The id of the frame in which the directions of the stars are given.",
+              "$ref": "#/$defs/id"
+            },
+            "opacity": {
+              "description": "The opacity of the stars is in [0, 1], or keyframed, and 1 by default.",
               "$ref": "#/$defs/opacity"
             },
             "visible": {
@@ -2871,6 +3065,11 @@
           "description": "With false, the header of the panel leaves the camera switch out, e.g. for data that have only two dimensions, and with true, the default, it offers the switch. (rule `camera-switch`)",
           "type": "boolean"
         },
+        "speed": {
+          "description": "While the panel is the first shown panel, the clock advances at the playback speed times this number, which is above 0 and 1 by default. (rule `panel-speed`)",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
         "reference": {
           "description": "The reference trajectory of the panel is given here.",
           "$ref": "#/$defs/reference"
@@ -3230,6 +3429,34 @@
           }
         },
         {
+          "description": "A views control has one round button per view, and a press of a button shows the panel of the view. (rule `views-control`)",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "label",
+            "views"
+          ],
+          "properties": {
+            "kind": {
+              "description": "The kind is \"views\".",
+              "const": "views"
+            },
+            "label": {
+              "description": "The name of the group of buttons, which is not printed, is plain text.",
+              "type": "string"
+            },
+            "views": {
+              "description": "The views are listed in the order of their buttons, and the first is the home view.",
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "$ref": "#/$defs/view"
+              }
+            }
+          }
+        },
+        {
           "description": "A playback control plays and pauses the clock and switches the clock channel. A scene without one is static.",
           "type": "object",
           "additionalProperties": false,
@@ -3244,6 +3471,76 @@
           }
         }
       ]
+    },
+    "view": {
+      "description": "A view of a views control is a declared panel and the body whose image is drawn on its button. (rule `views-control`)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "panel",
+        "body"
+      ],
+      "properties": {
+        "panel": {
+          "description": "The button shows the declared panel with this id, which has a 3d camera.",
+          "$ref": "#/$defs/id"
+        },
+        "body": {
+          "description": "The button is drawn as the image of the body with this id.",
+          "$ref": "#/$defs/id"
+        },
+        "toggle": {
+          "description": "A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
+          "$ref": "#/$defs/id"
+        },
+        "off": {
+          "description": "The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "views": {
+          "description": "The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/inner_view"
+          }
+        }
+      }
+    },
+    "inner_view": {
+      "description": "An inner view of a view of a views control is a declared panel and the body whose image is drawn on its button, and it does not have inner views. (rule `views-control`)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "panel",
+        "body"
+      ],
+      "properties": {
+        "panel": {
+          "description": "The button shows the declared panel with this id, which has a 3d camera.",
+          "$ref": "#/$defs/id"
+        },
+        "body": {
+          "description": "The button is drawn as the image of the body with this id.",
+          "$ref": "#/$defs/id"
+        },
+        "toggle": {
+          "description": "A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
+          "$ref": "#/$defs/id"
+        },
+        "off": {
+          "description": "The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
     },
     "readout": {
       "description": "A readout is a text that shows current values, read at the reference trajectory.",
@@ -3500,7 +3797,7 @@
       ]
     },
     "layerClock": {
-      "description": "With a layer clock, a layer computes its fractions along in mode epoch by a channel of its own, through a range or keyframes. (rule `layer-clock`)",
+      "description": "With a layer clock, a layer computes its fractions along in mode epoch by a channel of its own, through a range, keyframes, or the angle of a pair frame. (rule `layer-clock`)",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3523,7 +3820,20 @@
         "keyframes": {
           "description": "The shared value of the channel is given by keyframes over the timeline. (rule `clock-keyframes`)",
           "$ref": "#/$defs/keyframes"
+        },
+        "frame": {
+          "description": "The shared value of the channel is the angle of the pair frame with this id, which is not frozen, at the shared value of the clock. (rule `pair-angle`)",
+          "$ref": "#/$defs/id"
+        },
+        "since": {
+          "description": "With frame, the angle is counted from this value of the first clock channel, in the span of the pair, and from the start of the span by default. (rule `pair-angle`)",
+          "type": "number"
         }
+      },
+      "dependentRequired": {
+        "since": [
+          "frame"
+        ]
       }
     },
     "marker": {
@@ -3658,6 +3968,28 @@
         }
       }
     },
+    "calendarDate": {
+      "description": "The number is shown as the calendar date that many days after an epoch, in place of digits, decimals, grouping, and width. (rule `date`)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "epoch"
+      ],
+      "properties": {
+        "epoch": {
+          "description": "The epoch is a date and a time of the proleptic Gregorian calendar in the years 0001 to 9999, written as YYYY-MM-DD, YYYY-MM-DDTHH:MM, or YYYY-MM-DDTHH:MM:SS.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?)?$"
+        },
+        "to": {
+          "description": "The date is shown to the \"day\", as YYYY-MM-DD, or to the \"minute\", as YYYY-MM-DD HH:MM, and to the day by default.",
+          "enum": [
+            "day",
+            "minute"
+          ]
+        }
+      }
+    },
     "textPart": {
       "description": "A part of a text is a string, shown as it is, or a value, a subscript, or a superscript. (rule `timeline-parts`)",
       "anyOf": [
@@ -3705,6 +4037,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -3749,6 +4085,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -3793,6 +4133,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -3837,6 +4181,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -3886,6 +4234,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -3930,6 +4282,10 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 40
+            },
+            "date": {
+              "description": "The number is shown as the calendar date that many days after an epoch. (rule `date`)",
+              "$ref": "#/$defs/calendarDate"
             }
           }
         },
@@ -4309,6 +4665,14 @@
                       "$ref": "#/$defs/color"
                     },
                     "minItems": 1
+                  },
+                  "colormap": {
+                    "description": "The entry is drawn as a bar of this colormap, e.g. for a family whose members are colored by a parameter.",
+                    "$ref": "#/$defs/colormap"
+                  },
+                  "toggle": {
+                    "description": "The entry is the hide/show button of this shared input of kind toggle, and it is shown as hidden while the toggle is false. (rule `legend`)",
+                    "$ref": "#/$defs/id"
                   }
                 }
               }

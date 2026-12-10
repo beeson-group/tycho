@@ -1,0 +1,387 @@
+.site {
+  color-scheme: dark;
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 48px;
+  margin: 0;
+  padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 14px/1.2 var(--sans);
+  letter-spacing: normal;
+}
+
+:root[data-preview] .site {
+  display: none;
+}
+
+.site * {
+  box-sizing: border-box;
+}
+
+.site a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.site a:focus-visible,
+.site button:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.site ul {
+  display: flex;
+  gap: 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.site li {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.site-tools ul {
+  gap: 30px;
+}
+
+.site-mark {
+  order: 1;
+  flex: none;
+  margin-right: 10px;
+  font: 400 1.25rem/1 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
+  letter-spacing: 0.02em;
+}
+
+.site-logo {
+  order: 2;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: 20px;
+}
+
+.site-logo img {
+  display: block;
+  width: 28px;
+  height: 28px;
+}
+
+.site-links {
+  display: contents;
+}
+
+.site-tools {
+  order: 3;
+  flex: none;
+}
+
+.site-tools a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 47px;
+  white-space: nowrap;
+}
+
+.site-tools a[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--fg);
+}
+
+.site-locked a {
+  color: var(--dim);
+}
+
+.site-page {
+  order: 4;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 22px;
+}
+
+.site-more {
+  order: 5;
+  position: relative;
+  flex: none;
+  margin-right: 22px;
+}
+
+.site-more-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 47px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.site-more-button:hover,
+.site-more-button[aria-expanded='true'] {
+  color: var(--fg);
+}
+
+.site-more-button .site-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.site-more-button[data-current]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--fg);
+}
+
+.site .site-more ul {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  display: none;
+  flex-direction: column;
+  gap: 0;
+  min-width: 11rem;
+  padding: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.site .site-more[data-open] ul {
+  display: flex;
+}
+
+.site-more a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  height: 40px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.site-more a[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 2px;
+  background: var(--fg);
+}
+
+.site-elsewhere {
+  order: 6;
+  flex: none;
+}
+
+.site-elsewhere a {
+  color: var(--dim);
+}
+
+.site-elsewhere a:hover,
+.site-locked a:hover {
+  color: var(--fg);
+}
+
+.site-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+}
+
+.site-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.site-info {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  cursor: help;
+}
+
+.site-info:hover,
+.site-info:focus-visible {
+  color: var(--fg);
+}
+
+.site-tools .site-lock {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: 20px;
+  margin: -12px 0 0 2px;
+}
+
+.site-lock .site-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.site-menu {
+  order: 7;
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+}
+
+.site-menu .site-icon {
+  width: 14px;
+  height: 14px;
+}
+
+@media (max-width: 1099px) {
+  .site-links {
+    position: absolute;
+    top: 100%;
+    right: var(--gutter);
+    display: none;
+    flex-direction: column;
+    min-width: 12rem;
+    margin-top: 6px;
+    padding: 6px 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+
+  .site[data-open] .site-links {
+    display: flex;
+  }
+
+  .site-links ul {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .site-links li,
+  .site-page {
+    padding: 0 12px 0 16px;
+  }
+
+  .site-tools .site-lock {
+    position: static;
+    margin: 0 0 0 2px;
+  }
+
+  .site-links a,
+  .site-page > a {
+    flex: 1;
+    height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .site-tools a[aria-current='page']::after {
+    top: 12px;
+    bottom: 12px;
+    left: -16px;
+    right: auto;
+    width: 2px;
+    height: auto;
+  }
+
+  .site-more {
+    order: 4;
+    margin: 6px 0 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+
+  .site-more-button {
+    display: none;
+  }
+
+  .site .site-more ul {
+    position: static;
+    display: flex;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .site-more a {
+    padding: 0;
+  }
+
+  .site-more a[aria-current='page']::after {
+    top: 12px;
+    bottom: 12px;
+    left: -16px;
+  }
+
+  .site-elsewhere {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+
+  .site-page {
+    order: 7;
+    flex: none;
+    justify-content: flex-start;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+
+  .site-page:empty {
+    display: none;
+  }
+
+  .site-menu {
+    display: inline-flex;
+    margin-left: auto;
+  }
+}

@@ -1,9 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
@@ -18,10 +17,17 @@ async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   const scene = JSON.parse(readFileSync(join(dir, 'scene.tys'), 'utf-8')) as Scene;
   const data = new Uint8Array(readFileSync(join(dir, 'data.tyd')));
   scene.title = 'Broucke families in the elliptic restricted three-body problem';
+  scene.inputs = {
+    ...scene.inputs,
+    k1: { kind: 'number', min: 0, max: 1, default: 0.5, scope: 'shared' },
+    k2: { kind: 'number', min: 0, max: 1, default: 0.5, scope: 'shared' },
+  } as Scene['inputs'];
   scene.controls = [
     { kind: 'tabs', input: 'family', label: 'family' },
     { kind: 'tabs', input: 'branch', label: 'branch' },
     { kind: 'slider', input: 'e', label: 'eccentricity', domain: { tags: { family: { input: 'family' }, branch: { input: 'branch' } } } },
+    { kind: 'slider', input: 'k1', label: 'k1' },
+    { kind: 'slider', input: 'k2', label: 'k2' },
     { kind: 'playback' },
   ];
   scene.readouts = [{ place: 'caption', parts: ['e = ', { parameter: 'eccentricity', digits: 4 }, ', mu = ', { attr: 'mu', digits: 6 }] }];
@@ -67,14 +73,7 @@ describe.skipIf(chromePath === null)('a viewer on a phone in landscape', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-landscape-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const { scene, data } = await testScene();
     const block = (kind: string, bytes: Uint8Array) =>
       `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;

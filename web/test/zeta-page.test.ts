@@ -24,7 +24,7 @@ for (const kind of ['error', 'warn']) {
 
 const READY = `(async () => {
   const t0 = Date.now();
-  while (!document.querySelector('tycho-viewer')?.shadowRoot?.querySelector('input.scrub')) {
+  while (!document.querySelector('tycho-viewer')?.clock) {
     if (Date.now() - t0 > 30000) throw new Error('the page did not load: ' + __errors.join(' | ') + document.body.innerText.slice(0, 300));
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -32,7 +32,7 @@ const READY = `(async () => {
     [...document.querySelectorAll('header, header *, tycho-viewer')]
       .map((e) => [e.tagName, e.className, ...Object.values(e.getBoundingClientRect().toJSON()).map((v) => Math.round(v * 10) / 10)].join(' '));
   window.seek = async (fraction) => {
-    const scrub = document.querySelector('tycho-viewer').shadowRoot.querySelector('input.scrub');
+    const scrub = document.querySelector('tycho-viewer').clock.shadowRoot.querySelector('input');
     scrub.value = String(Math.floor(Number(scrub.max) * fraction));
     scrub.dispatchEvent(new Event('input'));
     await new Promise((r) => setTimeout(r, 800));

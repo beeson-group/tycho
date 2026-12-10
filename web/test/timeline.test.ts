@@ -11,7 +11,6 @@ import {
   loopSeconds,
   numberAt,
   opacityAt,
-  segmentAt,
   timeAt,
   keyframesValue,
 } from '../src/evaluate/timeline';
@@ -20,8 +19,11 @@ import { dashRestarts, inset, layoutAt, fillSegment } from '../src/runtime/rende
 import { boxTicks, linePitch, markerStroke, tickLabel } from '../src/runtime/paint';
 import { thresholdIndex } from '../src/runtime/colors';
 import { tile } from '../src/runtime/tiles';
-import type { Clock, Layout, TrajectoriesLayer } from '../src/scene';
+import type { LabelLayerResult, PanelResult, PointsLayerResult, TrajectoriesLayerResult } from '../src/evaluate/types';
+import type { Clock, Layer, Layout, Panel, Scene, TrajectoriesLayer } from '../src/scene';
+import { validate } from '../src/validate';
 import { loadCorpus } from './corpus';
+import { MemoryStore } from './helpers';
 
 const rule = (f: () => unknown): string => {
   try {
@@ -74,32 +76,18 @@ describe('lists of keyframes (rule `keyframes`)', () => {
     expect(keyframesValue(keys, 5.99)).toBe(20);
     expect(keyframesValue(keys, 6)).toBe(30);
   });
-  it('find the segment by the last key at or before the time', () => {
-    const t = [0, 1, 1, 2];
-    expect(
-      segmentAt(
-        (i) => t[i]!,
-        4,
-        1,
-        () => 'linear',
-      ),
-    ).toEqual({ i: 2, e: 0 });
-    expect(
-      segmentAt(
-        (i) => t[i]!,
-        4,
-        -1,
-        () => 'linear',
-      ),
-    ).toEqual({ i: 0, e: null });
-    expect(
-      segmentAt(
-        (i) => t[i]!,
-        4,
-        2,
-        () => 'linear',
-      ),
-    ).toEqual({ i: 3, e: null });
+  it('hold before the first key, blend smoothly, hold flat, jump at two keys of one time, and blend linearly after the jump', () => {
+    const jump = checkKeyframes(
+      [
+        [1, 0],
+        [3, 2, 'smooth'],
+        [5, 2],
+        [5, 3],
+        [7, 4],
+      ],
+      'keyframes',
+    );
+    expect([0, 1, 2, 4.9, 5, 6, 8].map((s) => keyframesValue(jump, s))).toEqual([0, 0, 1, 2, 3, 3.5, 4]);
   });
   it('are refused with decreasing times, an unknown ease, or no key, and give a number or an opacity at a time', () => {
     expect(
@@ -315,5 +303,173 @@ describe('a points layer (rule `points`)', () => {
     const trajectory = layers[5] as TrajectoriesLayer;
     layers[5] = { kind: 'points', sets: trajectory.sets, members: trajectory.members, reveal: 'grow' };
     expect(rule(() => evaluate(c.scene, c.data, c.scene.initial, 0))).toBe('revolutions');
+  });
+});
+
+const timelineScene = (layers: Layer[], camera?: Panel['camera']): { scene: Scene; data: MemoryStore } => {
+  const t = [0, 1, 2, 3, 4];
+  const data = new MemoryStore()
+    .add('a/offsets', [0, 5, 10], 'uint32')
+    .add('a/positions', [...t.map((x) => [x, 0]), ...t.map((x) => [x, 1])])
+    .add('a/channels/t', [...t, ...t])
+    .add(
+      'a/channels/tau',
+      [...t, ...t].map((x) => 10 - x),
+    )
+    .add('a/channels/S', [1, -1, 1, -1, 1, 1, -1, 1, -1, 1]);
+  const kinds = new Set(layers.map((l) => l.kind));
+  const scene: Scene = {
+    format: 'tycho-scene',
+    version: '0.6',
+    requires: [
+      'clock.keyframes',
+      ...(layers.some((l) => 'clock' in l) ? ['layers.clock'] : []),
+      ...(kinds.has('label') ? ['layers.label'] : []),
+      ...(kinds.has('points') ? ['layers.points'] : []),
+      ...(camera ? ['camera.keyframes'] : []),
+    ],
+    frames: { root: { axes: ['x', 'y', 'z'] } },
+    trajectory_sets: {
+      a: {
+        frame: 'root',
+        trajectories: 2,
+        offsets: 'a/offsets',
+        positions: 'a/positions',
+        channels: { t: { array: 'a/channels/t' }, tau: { array: 'a/channels/tau' }, S: { array: 'a/channels/S' } },
+        periodic: false,
+      },
+    },
+    clock: {
+      mode: 'epoch',
+      channels: ['t'],
+      frame_count: 10,
+      seconds: 5,
+      keyframes: [
+        [0, 0],
+        [5, 4, 'smooth'],
+      ],
+    },
+    panels: { v: { frame: 'root', reference: { sets: { set: 'a' }, member: { index: 0 } }, layers, ...(camera ? { camera } : {}) } },
+    initial: { inputs: {}, clock: { channel: 't' }, panels: { p: { panel: 'v' } }, layout: { kind: 'panel', id: 'p' } },
+  };
+  validate(scene, data, scene.initial);
+  return { scene, data };
+};
+
+describe('a clock of keyframes read by layers, cameras, labels, and points (rules `layer-clock`, `camera-keyframes`, `label`, `points`)', () => {
+  it('a layer clock reads its own channel through its own keyframes', () => {
+    const { scene, data } = timelineScene([
+      {
+        kind: 'trajectories',
+        sets: { set: 'a' },
+        members: 'all',
+        reveal: 'grow',
+        head: true,
+        clock: {
+          channel: 'tau',
+          keyframes: [
+            [0, 10],
+            [5, 6],
+          ],
+        },
+      },
+    ]);
+    const layer = evaluate(scene, data, scene.initial, 5).panels.p!.layers[0] as TrajectoriesLayerResult;
+    expect(layer.members.map((m) => m.head)).toEqual([
+      [2, 0, 0],
+      [2, 1, 0],
+    ]);
+  });
+  it('a camera follows the midpoint of two heads with an offset, blends the centers linearly and the widths geometrically, and has no window where a followed member is missing', () => {
+    const { scene, data } = timelineScene([{ kind: 'trajectories', sets: { set: 'a' }, members: 'all', reveal: 'grow', head: true }], {
+      kind: '2d',
+      keyframes: [
+        { at: 0, width: 1, center: [0, 0], ease: 'smooth' },
+        {
+          at: 4,
+          width: 4,
+          follow: [
+            { layer: 0, member: 0 },
+            { layer: 0, member: 1 },
+          ],
+          offset: [0, 1],
+          ease: 'linear',
+        },
+      ],
+    });
+    const t = 4 * 0.4 * 0.4 * (3 - 0.8);
+    const camera = (evaluate(scene, data, scene.initial, 4).panels.p as PanelResult).camera!;
+    expect(camera.center[0]).toBeCloseTo(0.5 * t, 12);
+    expect(camera.center[1]).toBeCloseTo(0.5 * 1.5, 12);
+    expect(camera.width).toBeCloseTo(2, 12);
+    expect(camera.height).toBeNull();
+    (scene.panels.v!.layers[0] as TrajectoriesLayer).sets = { tags: { kind: 'none' } };
+    expect((evaluate(scene, data, scene.initial, 4).panels.p as PanelResult).camera).toBeNull();
+    expect((evaluate(scene, data, scene.initial, 9).panels.p as PanelResult).camera).toBeNull();
+  });
+  it('a label at a member stands at its reading, and a label at the screen has no position', () => {
+    const { scene, data } = timelineScene([
+      { kind: 'trajectories', sets: { set: 'a' }, members: 'all', reveal: 'none' },
+      {
+        kind: 'label',
+        text: [
+          't = ',
+          { clock: 'value', decimals: 1, factor: 2 },
+          ' days, ',
+          {
+            keyframes: [
+              [0, 0],
+              [5, 1000],
+            ],
+            decimals: 0,
+            grouping: true,
+          },
+        ],
+        at: { sets: { set: 'a' }, member: 1 },
+        offset: [4, -4],
+        align: 'end',
+        baseline: 'bottom',
+        size: 15,
+        color: '#123456',
+        weight: 'bold',
+        box: { fill: '#ffffff', edge: '#999999', pad: 3, radius: 2, opacity: 0.9 },
+        opacity: {
+          keyframes: [
+            [1, 0],
+            [1.5, 1, 'smooth'],
+            [3, 1],
+            [3.5, 0, 'smooth'],
+          ],
+        },
+        leader: { color: '#000000', width: 1 },
+      },
+      { kind: 'label', text: 's', at: { screen: [0.5, 0.5] } },
+    ]);
+    const layers = evaluate(scene, data, scene.initial, 0).panels.p!.layers as LabelLayerResult[];
+    expect(layers[1]).toEqual({ kind: 'label', position: [0, 1, 0] });
+    expect(layers[2]).toEqual({ kind: 'label', position: null });
+  });
+  it('points appear as the reading passes them, and a member drawn whole keeps every sample', () => {
+    const { scene, data } = timelineScene([
+      {
+        kind: 'points',
+        sets: { set: 'a' },
+        members: { index: 0 },
+        marker: { shape: 'diamond', size: 9, color: '#ffffff', edge: '#1f4e79', edge_width: 2 },
+        reveal: 'grow',
+      },
+      { kind: 'points', sets: { set: 'a' }, members: { index: 1 }, after: 'hidden' },
+    ]);
+    const layers = evaluate(scene, data, scene.initial, 4).panels.p!.layers as PointsLayerResult[];
+    expect(layers[0]!.members).toEqual([
+      {
+        index: 0,
+        points: [
+          [0, 0, 0],
+          [1, 0, 0],
+        ],
+      },
+    ]);
+    expect(layers[1]!.members[0]!.points).toHaveLength(5);
   });
 });

@@ -69,15 +69,38 @@ SOFTWARE.
 
 ## Maps of bodies
 
-pytycho ships eleven maps in `pytycho/_maps/`, and a scene embeds a map only
+pytycho ships 25 maps in `pytycho/_maps/`, and a scene embeds a map only
 for the bodies that are declared with it. We made each map from a work of
 NASA, the Jet Propulsion Laboratory (JPL), the U.S. Geological Survey (USGS),
-or the Planetary Data System (PDS), resized it to 2048 by 1024 pixels, or the
-map of Mars to 8192 by 4096 pixels, and saved it as WebP. We tinted the gray
-maps of Phobos, Europa, and Titan, filled the gaps of the maps of Jupiter,
-Europa, and Saturn, and turned the maps of Europa, Saturn, Enceladus, and
-Titan by 180 degrees of longitude, so that longitude 0 is at the center of
-every map.
+the Planetary Data System (PDS), or the Outer Planet Atmospheres Legacy
+program (OPAL) of the Hubble Space Telescope, and saved it as WebP. We resized
+each map to 2048 by 1024 pixels, or the map of Mars to 8192 by 4096 pixels,
+and kept the maps of Deimos, Titania, Oberon, Uranus, and Neptune at the size
+of their sources. We also rendered a disk of 128 by 128 pixels from each
+map, in `pytycho/_maps/disks/`. We tinted the gray maps of Mercury, Phobos, Deimos, Ceres,
+Europa, Callisto, Titan, Titania, Oberon, and Charon. We turned the maps of
+Europa, Saturn, Enceladus, Titan, Ceres, Ganymede, Callisto, and Pluto by 180
+degrees of longitude, so that longitude 0 is at the center of every map. We
+joined the two halves of the map of Venus, which is in simulated color. In
+its source, the gaps of the radar mosaic were filled with altimetry of the
+Pioneer Venus Orbiter or with a constant color.
+
+We filled the gaps of the maps of Jupiter, Europa, and Saturn, and the parts
+of the other maps that were not imaged, from the nearest imaged latitudes. A
+part near a pole is filled with the mean color of the edge of the imaged
+part, flat, with a soft edge. The filled parts are listed below.
+
+- The parts of the Sun beyond about 75 degrees from its equator.
+- Small parts near the poles of Mercury, Ceres, Io, Ganymede, and Callisto.
+- The parts of Venus in the constant color of its source, i.e. north of
+  about 82 degrees north and south of about 72 degrees south, and a dark gap
+  near 65 degrees south.
+- The southern hemisphere of Uranus, south of about 7 degrees south.
+- The north of Neptune, north of a line between 30 and 45 degrees north.
+- The south of Pluto and of Charon, south of about 30 degrees south.
+- The north of Triton, north of a line between 0 and 45 degrees north.
+- The north of Titania and of Oberon, north of a line between 5 and 40
+  degrees south.
 
 | Map | Source | Credit |
 |---|---|---|
@@ -92,6 +115,20 @@ every map.
 | `saturn-rings.webp` | Colors of PIA11142, https://science.nasa.gov/photojournal/a-full-sweep-of-saturns-rings, and opacity of the Voyager 2 PPS occultation of δ Scorpii, https://pds-rings.seti.org/holdings/volumes/VG_28xx/VG_2801/ | NASA/JPL/Space Science Institute, PDS Ring-Moon Systems Node |
 | `enceladus.webp` | PIA18435, https://science.nasa.gov/photojournal/color-maps-of-enceladus-2014 | NASA/JPL-Caltech/Space Science Institute/Lunar and Planetary Institute |
 | `titan.webp` | PIA22770, https://science.nasa.gov/photojournal/titan-mosaic-the-surface-under-the-haze | NASA/JPL-Caltech/University of Arizona |
+| `mercury.webp` | PIA16298, https://science.nasa.gov/photojournal/a-world-view/ | NASA/Johns Hopkins University Applied Physics Laboratory/Carnegie Institution of Washington |
+| `venus.webp` | PIA00256, https://science.nasa.gov/photojournal/venus-simple-cylindrical-map-of-surface-eastern-half/, and PIA00255, https://science.nasa.gov/photojournal/venus-simple-cylindrical-map-of-surface-western-half/ | NASA/JPL |
+| `deimos.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/mar2kuu2.jpg | NASA/JPL-Caltech |
+| `ceres.webp` | Dawn FC global mosaic, https://planetarymaps.usgs.gov/mosaic/Ceres_Dawn_FC_DLR_global_20ppd_Oct2015.tif | NASA/JPL-Caltech/UCLA/MPS/DLR/IDA |
+| `io.webp` | Galileo SSI and Voyager global color mosaic, https://planetarymaps.usgs.gov/mosaic/Io_GalileoSSI-Voyager_Global_Mosaic_ClrMerge_1km.tif | NASA/JPL/USGS |
+| `ganymede.webp` | Voyager and Galileo SSI global color mosaic, https://planetarymaps.usgs.gov/mosaic/Ganymede_Voyager_GalileoSSI_Global_ClrMosaic_1435m.tif | NASA/JPL/USGS |
+| `callisto.webp` | Voyager and Galileo SSI global mosaic, https://planetarymaps.usgs.gov/mosaic/Callisto_Voyager_GalileoSSI_global_mosaic_1km.tif | NASA/JPL/USGS |
+| `uranus.webp` | OPAL global map of 2024, https://archive.stsci.edu/missions/hlsp/opal/cycle32/uranus/hlsp_opal_hst_wfc3-uvis_uranus-2024a_f657n-f547m-f467m_v1_globalmap.tif, DOI 10.17909/T9G593 | NASA, ESA, A.A. Simon, M.H. Wong, CC BY 4.0 |
+| `titania.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura3vuu2.jpg | NASA/JPL-Caltech |
+| `oberon.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura4vuu2.jpg | NASA/JPL-Caltech |
+| `neptune.webp` | OPAL global map of 2025, https://archive.stsci.edu/missions/hlsp/opal/cycle32/neptune/hlsp_opal_hst_wfc3-uvis_neptune-2025b_f467m-f547m-f657n_v1_globalmap.tif, DOI 10.17909/T9G593 | NASA, ESA, A.A. Simon, M.H. Wong, CC BY 4.0 |
+| `triton.webp` | PIA18668, https://science.nasa.gov/photojournal/map-of-triton/ | NASA/JPL-Caltech/Lunar & Planetary Institute |
+| `pluto.webp` | PIA11707, https://science.nasa.gov/photojournal/pluto-color-map/ | NASA/JHUAPL/SwRI |
+| `charon.webp` | PIA21860, the mosaic without topography, https://science.nasa.gov/photojournal/charons-surface-in-detail/ | NASA/JHUAPL/SwRI |
 
 NASA works are not protected by copyright in the United States, as stated at
 https://www.nasa.gov/nasa-brand-center/images-and-media/. The same holds for
@@ -99,4 +136,36 @@ the works of the USGS, https://www.usgs.gov/information-policies-and-instruction
 and of the Scientific Visualization Studio, https://svs.gsfc.nasa.gov/help/.
 JPL lets its images be used for any purpose with their credit, as stated at
 https://www.jpl.nasa.gov/jpl-image-use-policy. The SDO data are used under
-the rules at https://sdo.gsfc.nasa.gov/data/rules.php.
+the rules at https://sdo.gsfc.nasa.gov/data/rules.php. The OPAL maps of
+Uranus and Neptune, and their disks of 128 by 128 pixels, are used under the
+Creative Commons Attribution 4.0 International license,
+https://creativecommons.org/licenses/by/4.0/, and we resampled them, joined
+the columns at longitude -180 and 180, filled their unimaged parts, and
+rendered the disks from them.
+
+The Photojournal pages of PIA16298, PIA11707, PIA21860, and PIA18668 credit
+NASA together with the institutions named in the table and do not name a
+copyright holder. NASA marks third-party works on its sites with the name of
+their copyright holder, as stated at
+https://www.nasa.gov/nasa-brand-center/images-and-media/, and JPL notes in the
+caption when an image is owned by others, as stated at
+https://www.jpl.nasa.gov/jpl-image-use-policy.
+
+## Bright stars
+
+pytycho ships the 1630 stars of the Yale Bright Star Catalog, 5th Revised
+Edition, by D. Hoffleit and W. H. Warren, Jr. (1991), with a visual magnitude
+V of at most 5.0, in `pytycho/_stars.npy`. We read them from the file
+`catalog` of catalog V/50 of the Centre de Données astronomiques de
+Strasbourg (CDS), https://cdsarc.cds.unistra.fr/viz-bin/cat/V/50, and kept the
+J2000 position, V, and the color index B-V of each star. We saved each
+position as a unit vector in float32, and gave the 9 stars without a B-V the
+B-V of the Sun, 0.6.
+
+The catalog page of the High Energy Astrophysics Science Archive Research
+Center (HEASARC), https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html,
+provides the catalog "solely for the purposes of scientific research" and
+states that the HEASARC does not own its copyright. The same page states that
+the 4th edition is copyright by Yale University Observatory, and that Yale
+University Observatory or the authors may hold the copyright of the 5th
+edition.

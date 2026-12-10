@@ -182,17 +182,18 @@ describe('the place of a camera before a switch', () => {
     const t = panel({ kind: '2d' });
     const moved = move(t);
     t.choose('3d');
-    expect(t.p.userMoved).toBe(false);
+    expect(t.p.userMoved).toBe(true);
     t.choose('xz');
     t.choose('xy');
     expect(t.p.view).toEqual(moved);
     expect(t.p.userMoved).toBe(true);
     t.choose('3d');
     t.p.camera.position.set(7, 8, 9);
+    t.p.camera.lookAt(t.p.target);
     t.p.userMoved = true;
     t.choose('yz');
     t.choose('3d');
-    expect(t.p.camera.position.toArray()).toEqual([7, 8, 9]);
+    expect(t.p.camera.position.toArray()).toEqual(close([7, 8, 9], 9));
   });
   it('keeps one unit as long across as up the panel when the panel was resized in between', () => {
     const t = panel({ kind: '2d' });
@@ -203,11 +204,10 @@ describe('the place of a camera before a switch', () => {
     expect([v.y0, v.y1]).toEqual([moved.y0, moved.y1]);
     expect(v.x1 - v.x0).toBeCloseTo(2 * (moved.x1 - moved.x0), 9);
   });
-  it('is the fit for a camera that the user did not move', () => {
+  it('is the fit for a camera that the user did not move, when the user did not move the camera after the switch either', () => {
     const t = panel({ kind: '2d' });
     const fitted = { ...t.p.view };
     t.choose('xz');
-    move(t);
     t.choose('xy');
     expect(t.p.view).toEqual(fitted);
     expect(t.p.userMoved).toBe(false);
@@ -305,15 +305,6 @@ describe('the transition of the camera switch', () => {
     t.stage.runTransition(t.p, 2000);
     expect(t.ends()).toEqual(close(between, 9));
   });
-  it('hides the labels of the panel while it runs', () => {
-    const t = panel({ kind: '3d' });
-    t.stage.transitions = true;
-    t.choose('xy');
-    t.stage.runTransition(t.p, 1000);
-    expect(t.stage.labelItems(t.p)).toEqual([]);
-    t.stage.runTransition(t.p, 1000 + TRANSITION_MS);
-    expect(t.stage.labelItems(t.p).length).toBeGreaterThan(0);
-  });
   it('does not run without the option, for another declared panel, or before the camera was fitted', () => {
     const still = panel({ kind: '2d' });
     still.choose('3d');
@@ -382,5 +373,110 @@ describe('the transition of the camera switch', () => {
     t.p.controls.update();
     expect([t.p.transition, t.p.userMoved, t.p.drawn === t.p.camera, asked]).toEqual([null, true, true, 1]);
     expect(t.p.scene.scale.toArray()).toEqual([1, 1, 1]);
+  });
+});
+
+describe('the zoom and the center of a camera through a switch', () => {
+  const NAMES = ['3d', 'xy', 'xz', 'yz'] as const;
+  const looked = (t: ReturnType<typeof panel>) => {
+    const cam = t.p.camera;
+    cam.updateMatrixWorld();
+    const sight = cam.getWorldDirection(new THREE.Vector3());
+    const target = t.p.controls?.target ?? t.p.target;
+    const center = cam.position.clone().addScaledVector(sight, target.clone().sub(cam.position).dot(sight));
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+    const px = (v: THREE.Vector3) =>
+      v
+        .clone()
+        .project(cam)
+        .toArray()
+        .slice(0, 2)
+        .map((c, i) => (c * (i === 0 ? t.p.rect.w : t.p.rect.h)) / 2);
+    const [a, b] = [px(center), px(center.clone().add(right))];
+    return { center, scale: Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!), at: (v: THREE.Vector3) => px(v) };
+  };
+  const zoomAndPan = (t: ReturnType<typeof panel>, turn: boolean) => {
+    const cam = t.p.camera;
+    const target = t.p.target.clone().add(new THREE.Vector3(1.5, -0.25, 0.4));
+    const offset = cam.position.clone().sub(t.p.target);
+    if (turn) offset.applyAxisAngle(new THREE.Vector3(0, 0, 1), 0.7).applyAxisAngle(new THREE.Vector3(1, 0, 0), 0.3);
+    if (cam instanceof THREE.PerspectiveCamera) offset.multiplyScalar(0.3);
+    else cam.zoom *= 3.5;
+    t.p.target.copy(target);
+    cam.position.copy(target).add(offset);
+    cam.lookAt(target);
+    cam.updateProjectionMatrix();
+    t.p.userMoved = true;
+    t.stage.follow(t.p);
+  };
+  const pose = (t: ReturnType<typeof panel>) => [
+    ...t.p.camera.position.toArray(),
+    ...t.p.camera.quaternion.toArray(),
+    ...t.p.target.toArray(),
+    t.p.camera.zoom,
+  ];
+
+  for (const from of NAMES)
+    for (const to of NAMES)
+      if (from !== to)
+        it(`keeps the point at the center and the pixels per unit at the target from ${from} to ${to}`, () => {
+          const t = panel({ kind: '3d' });
+          t.choose(from);
+          zoomAndPan(t, from === '3d');
+          const before = looked(t);
+          t.choose(to);
+          const after = looked(t);
+          expect(after.scale).toBeCloseTo(before.scale, 6);
+          expect(after.at(before.center)).toEqual(close([0, 0], 6));
+        });
+
+  for (const plane of ['xy', 'xz', 'yz'] as const) {
+    it(`returns to the pose of a turned, zoomed, and panned 3d camera after ${plane} and back`, () => {
+      const t = panel({ kind: '3d' });
+      zoomAndPan(t, true);
+      const start = pose(t);
+      t.choose(plane);
+      t.choose('3d');
+      expect(pose(t)).toEqual(close(start, 6));
+    });
+    it(`returns to the view of a zoomed and panned ${plane} camera after 3d and back`, () => {
+      const t = panel({ kind: '3d' });
+      t.choose(plane);
+      zoomAndPan(t, false);
+      const start = pose(t);
+      t.choose('3d');
+      t.choose(plane);
+      expect(pose(t)).toEqual(close(start, 6));
+    });
+  }
+
+  it('carries the zoom and the center chosen in the second camera back to the first, with the orientation of the first', () => {
+    const t = panel({ kind: '3d' });
+    zoomAndPan(t, true);
+    const turned = t.p.camera.quaternion.clone();
+    t.choose('xz');
+    zoomAndPan(t, false);
+    const there = looked(t);
+    t.choose('3d');
+    const back = looked(t);
+    expect(back.scale).toBeCloseTo(there.scale, 6);
+    expect(back.at(there.center)).toEqual(close([0, 0], 6));
+    expect(t.p.camera.quaternion.toArray()).toEqual(close(turned.toArray(), 9));
+  });
+
+  it('shows the fit of each camera after Reset view, and the fit of the new camera after a switch from a camera that the user did not move', () => {
+    const t = panel({ kind: '3d' });
+    const home3d = pose(t);
+    t.choose('xy');
+    const homeXy = pose(t);
+    t.choose('3d');
+    expect(pose(t)).toEqual(close(home3d, 9));
+    zoomAndPan(t, true);
+    t.choose('xy');
+    t.stage.refit('p1');
+    t.draw(withCamera(t.scene, t.scene.initial, 'p1', 'xy'));
+    expect(pose(t)).toEqual(close(homeXy, 9));
+    t.choose('3d');
+    expect(pose(t)).toEqual(close(home3d, 9));
   });
 });

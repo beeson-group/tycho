@@ -1,0 +1,100 @@
+[
+ {
+  "name": "views-control: the body of a view does not have an image",
+  "rule": "views-control",
+  "scene": {
+   "bodies": {
+    "sun": {
+     "image": null
+    }
+   }
+  }
+ },
+ {
+  "name": "views-control: the panel of a view has a 2d camera",
+  "rule": "views-control",
+  "scene": {
+   "panels": {
+    "planet": {
+     "camera": {
+      "kind": "2d",
+      "plane": "xy"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "views-control: the panel of a view is not declared",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      },
+      {
+       "panel": "gone",
+       "body": "planet"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: two views show one panel",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      },
+      {
+       "panel": "full",
+       "body": "planet"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "views-control: a views control with one view",
+  "rule": "views-control",
+  "scene": {
+   "controls": [
+    {
+     "kind": "views",
+     "label": "View",
+     "views": [
+      {
+       "panel": "full",
+       "body": "sun"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "name": "panel-speed: a panel with a speed of 0",
+  "rule": "panel-speed",
+  "scene": {
+   "panels": {
+    "planet": {
+     "speed": 0
+    }
+   }
+  }
+ }
+]

@@ -16,7 +16,7 @@
  * OF THIS SOFTWARE.
  */
 
-const NS = 'http://www.w3.org/2000/svg';
+export const SVG = 'http://www.w3.org/2000/svg';
 
 interface Glyph {
   grid: 16 | 24;
@@ -44,8 +44,63 @@ export const GLYPHS = {
   turnLeft: { grid: 24, fill: false, d: ['M3 7v6h6', 'M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13'] },
   turnRight: { grid: 24, fill: false, d: ['M21 7v6h-6', 'M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7'] },
   undo: { grid: 24, fill: false, d: ['M9 14 4 9l5-5', 'M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11'] },
+  redo: { grid: 24, fill: false, d: ['m15 14 5-5-5-5', 'M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13'] },
+  select: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z',
+      'M5 3a2 2 0 0 0-2 2',
+      'M19 3a2 2 0 0 1 2 2',
+      'M5 21a2 2 0 0 1-2-2',
+      'M9 3h1',
+      'M9 21h2',
+      'M14 3h1',
+      'M3 9v1',
+      'M21 9v2',
+      'M3 14v1',
+    ],
+  },
+  eye: {
+    grid: 24,
+    fill: false,
+    d: ['M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0', 'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0'],
+  },
+  eyeOff: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49',
+      'M14.084 14.158a3 3 0 0 1-4.242-4.242',
+      'M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143',
+      'm2 2 20 20',
+    ],
+  },
   plus: { grid: 24, fill: false, d: ['M5 12h14', 'M12 5v14'] },
   download: { grid: 24, fill: false, d: ['M12 15V3', 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'm7 10 5 5 5-5'] },
+  upload: { grid: 24, fill: false, d: ['M12 3v12', 'm17 8-5-5-5 5', 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'] },
+  copy: {
+    grid: 24,
+    fill: false,
+    d: ['M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z', 'M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'],
+  },
+  image: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+      'M7 9a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+      'm21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21',
+    ],
+  },
+  send: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z',
+      'm21.854 2.147-10.94 10.939',
+    ],
+  },
   pencil: {
     grid: 24,
     fill: false,
@@ -53,6 +108,7 @@ export const GLYPHS = {
   },
   info: { grid: 24, fill: false, d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'M12 16v-4', 'M12 8h.01'] },
   magnifier: { grid: 24, fill: false, d: ['M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0', 'm21 21-4.34-4.34'] },
+  lock: { grid: 24, fill: false, d: ['M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', 'M7 11V7a5 5 0 0 1 10 0v4'] },
   settings: {
     grid: 24,
     fill: false,
@@ -61,6 +117,57 @@ export const GLYPHS = {
       'M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
     ],
   },
+  sun: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0',
+      'M12 2v2',
+      'M12 20v2',
+      'm4.93 4.93 1.41 1.41',
+      'm17.66 17.66 1.41 1.41',
+      'M2 12h2',
+      'M20 12h2',
+      'm6.34 17.66-1.41 1.41',
+      'm19.07 4.93-1.41 1.41',
+    ],
+  },
+  bin: {
+    grid: 24,
+    fill: false,
+    d: ['M10 11v6', 'M14 11v6', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M3 6h18', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'],
+  },
+  table: {
+    grid: 24,
+    fill: false,
+    d: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M3 8.5h18', 'M3 14.7h18', 'M9 8.5v12.5', 'M15 8.5v12.5'],
+  },
+  zoomIn: { grid: 24, fill: false, d: ['M3 11a8 8 0 1 0 16 0a8 8 0 1 0-16 0', 'm21 21-4.34-4.34', 'M11 8v6', 'M8 11h6'] },
+  object: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z',
+      'm3.3 7 8.7 5 8.7-5',
+      'M12 22V12',
+    ],
+  },
+  library: { grid: 24, fill: false, d: ['m16 6 4 14', 'M12 6v14', 'M8 8v12', 'M4 4v16'] },
+  externalLink: { grid: 24, fill: false, d: ['M14 3h7v7', 'M21 3 11 13', 'M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5'] },
+  contribute: {
+    grid: 24,
+    fill: false,
+    d: ['M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0', 'M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0', 'M13 6h3a2 2 0 0 1 2 2v7', 'M6 9v12'],
+  },
+  eraser: { grid: 24, fill: false, d: ['M10.5 21 3 13.5 12.5 4 20 11.5z', 'M6.8 9.7l7.5 7.5', 'M10.5 21H21'] },
+  lasso: {
+    grid: 24,
+    fill: false,
+    d: ['M8.6 17.6C4.8 16.8 2 14.1 2 11c0-3.9 4.5-7 10-7s10 3.1 10 7-4.5 7-10 7', 'M8.5 18.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M9.5 20c-.5 1.2-1.5 2-3 2'],
+  },
+  arrowLeftRight: { grid: 24, fill: false, d: ['M7 4 3 8l4 4', 'M3 8h18', 'M17 12l4 4-4 4', 'M21 16H3'] },
+  toFirst: { grid: 24, fill: false, d: ['M20 5v14', 'M4 12h12', 'M9 7l-5 5 5 5'] },
+  toLast: { grid: 24, fill: false, d: ['M4 5v14', 'M20 12H8', 'M15 7l5 5-5 5'] },
   play: { grid: 16, fill: true, d: ['M5 3.5v9l7.5-4.5z'] },
   pause: { grid: 16, fill: true, d: ['M4.5 3H7v10H4.5zM9 3h2.5v10H9z'] },
 } as const satisfies Record<string, Glyph>;
@@ -68,8 +175,22 @@ export const GLYPHS = {
 /**
  * The name of an icon of the viewer. The icons `undo`, an arrow bent back, `info`, a circled "i", `magnifier`, a lens, and `settings`,
  * a cog, are not shown in the viewer. They are meant for a page, e.g. for a button that undoes a change, for an icon that opens an
- * explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display. Every
- * icon but `play` and `pause` is taken from [Lucide](https://lucide.dev).
+ * explanation, for the lens beside a magnification factor such as ×8, and for a button that opens the settings of the display. The icons
+ * `upload`, an arrow out of a tray, `copy`, two overlapping squares, and `send`, a paper plane, are meant for buttons of a page as well.
+ * So are the icons `redo`, an arrow bent forward, and `select`, a pointer in a dashed square, e.g. for a button that brings an undone
+ * change back and for one that starts a selection. The icons `eye`, an eye, and `eyeOff`, a crossed-out eye, are meant for a button
+ * that hides and shows a part of a page, drawn as `eye` while the part is shown.
+ * The icon `lock`, a padlock, is meant for a page, e.g. for an entry that leads to a tool that is not open to everyone.
+ * The icon `bin`, a waste bin, is shown on the button that clears a panel and on the action that deletes a row of a table. The icon
+ * `table`, a frame with an empty header row above three columns, is shown on the button that shows and hides a table. The icon `zoomIn`,
+ * a lens with a plus, is shown on the zoom tool, since the plain `magnifier` stands for a magnification factor. The icon `object`, a
+ * box, stands for an object of TyCHO and opens the Object menu. The icons `library`, books on a shelf, `externalLink`, an arrow out of a
+ * frame, and `contribute`, two joined nodes, are meant for the entries of the Object menu that load from the catalog, open a page, and
+ * contribute an object. The icons `eraser`, `lasso`, `arrowLeftRight`, `toFirst`, an arrow to a bar at the left, and `toLast`, an
+ * arrow to a bar at the right, are meant for the tools of a page, e.g. for the first and the last member of a family.
+ * The icon `image`, a framed picture, is shown on the Copy image button of the footer. The icon `sun`, a disc with rays, is shown on the
+ * button of a panel header that turns the camera toward the light, and at the edge of a panel whose light is outside it. Every icon
+ * but `play` and `pause` is taken from [Lucide](https://lucide.dev).
  *
  * @useDeclaredType
  */
@@ -77,7 +198,7 @@ export type IconName = keyof typeof GLYPHS;
 
 export function icon(name: IconName, cls?: string): SVGSVGElement {
   const g: Glyph = GLYPHS[name];
-  const svg = document.createElementNS(NS, 'svg');
+  const svg = document.createElementNS(SVG, 'svg');
   const attrs: Record<string, string> = {
     viewBox: `0 0 ${g.grid} ${g.grid}`,
     'aria-hidden': 'true',
@@ -89,7 +210,7 @@ export function icon(name: IconName, cls?: string): SVGSVGElement {
   for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
   svg.setAttribute('class', cls === undefined ? `i i-${name}` : `i i-${name} ${cls}`);
   for (const d of g.d) {
-    const p = document.createElementNS(NS, 'path');
+    const p = document.createElementNS(SVG, 'path');
     p.setAttribute('d', d);
     svg.appendChild(p);
   }

@@ -1,0 +1,158 @@
+{
+ "rule": "The kernels are loaded in the order of this list. Each satellite kernel gives only the bodies of its system, relative to the barycenter of the system. Every barycenter, the Sun, and the Earth are read from de440s.bsp, relative to the solar system barycenter, since de440s.bsp is loaded after the satellite kernels. The bodies of a satellite kernel are the center of its planet and every moon of its system that has a GM in gm_de440.tpc and that the kernel covers from 1972 to 2062.",
+ "kernels": [
+  {
+   "name": "mar099.bsp",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/satellites/mar099.bsp",
+   "sha256": "9991e57b196bae1a096acc6e2afc6718102ee420d684695de0f0333064c046bc",
+   "bytes": 1227574272,
+   "span": [
+    "1599-12-31",
+    "2600-01-01"
+   ],
+   "bodies": [
+    401,
+    402,
+    499
+   ]
+  },
+  {
+   "name": "jup365.bsp",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/satellites/jup365.bsp",
+   "sha256": "dbf016c01ba4d022154838000cf3f06962cf958ddc503a366f7fe8f81495c5cb",
+   "bytes": 1136581632,
+   "span": [
+    "1600-01-09",
+    "2200-01-09"
+   ],
+   "bodies": [
+    501,
+    502,
+    503,
+    504,
+    505,
+    514,
+    515,
+    516,
+    599
+   ]
+  },
+  {
+   "name": "sat441.bsp",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/satellites/sat441.bsp",
+   "sha256": "d7e444a9ba7a52b8f448ff0747030789524d2f0c1212e4e2bd7f5fc3c96444d5",
+   "bytes": 661592064,
+   "span": [
+    "1749-12-29",
+    "2250-01-05"
+   ],
+   "bodies": [
+    601,
+    602,
+    603,
+    604,
+    605,
+    606,
+    607,
+    608,
+    609,
+    612,
+    699
+   ]
+  },
+  {
+   "name": "ura184_part-3.bsp",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/satellites/ura184_part-3.bsp",
+   "sha256": "273cd4ccc470d1098562cd4e94fa48fc2b4c6b1c2896308e473c949b87937c53",
+   "bytes": 386885632,
+   "span": [
+    "1600-01-03",
+    "2399-12-16"
+   ],
+   "bodies": [
+    701,
+    702,
+    703,
+    704,
+    705,
+    799
+   ]
+  },
+  {
+   "name": "nep097.bsp",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/satellites/nep097.bsp",
+   "sha256": "5c1132fdc48c54e5d2e4eb663e1ed1a876911eae9433c203f29a5a1b5e1fa9b1",
+   "bytes": 105262080,
+   "span": [
+    "1600-01-09",
+    "2399-12-30"
+   ],
+   "bodies": [
+    801,
+    899
+   ]
+  },
+  {
+   "name": "plu060.bsp",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/satellites/plu060.bsp",
+   "sha256": "dfbb102491a26ed41ae08ca3f8963f22f0219df1d8f265ab87b9ad825a826fc6",
+   "bytes": 135207936,
+   "span": [
+    "1800-01-01",
+    "2199-12-29"
+   ],
+   "bodies": [
+    901,
+    902,
+    903,
+    904,
+    905,
+    999
+   ]
+  },
+  {
+   "name": "de440s.bsp",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/planets/de440s.bsp",
+   "sha256": "c1c7feeab882263fc493a9d5a5b2ddd71b54826cdf65d8d17a76126b260a49f2",
+   "bytes": 32726016,
+   "span": [
+    "1849-12-25",
+    "2150-01-21"
+   ],
+   "bodies": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    199,
+    299,
+    301,
+    399
+   ]
+  },
+  {
+   "name": "naif0012.tls",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/lsk/naif0012.tls",
+   "sha256": "678e32bdb5a744117a467cd9601cd6b373f0e9bc9bbde1371d5eee39600a039b",
+   "bytes": 5257
+  },
+  {
+   "name": "gm_de440.tpc",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/gm_de440.tpc",
+   "sha256": "924ddf4fb9ead9fe8a1aa55780bcabde40b09d00065d58226e24b68d8092f140",
+   "bytes": 12406
+  },
+  {
+   "name": "pck00011.tpc",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/pck/pck00011.tpc",
+   "sha256": "3dff7b1dbeceaa01f25467767d3fa25816051c85d162d1edf04acb310ee28bb1",
+   "bytes": 131226
+  }
+ ]
+}

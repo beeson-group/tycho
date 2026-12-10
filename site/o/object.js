@@ -1,0 +1,673 @@
+import { sendRow } from "./send.js";
+
+const CATALOG = "../catalog/";
+const SITE =
+  document.querySelector('meta[name="tycho-site"]')?.content ??
+  new URL("../", location.href).href;
+const CLOCK = {
+  mode: "fraction",
+  channels: ["time"],
+  frame_count: 720,
+  seconds: 12,
+};
+const FRAME = "rotating, barycenter";
+const VIEW = { azimuth: -58, elevation: 22 };
+const KINDS = {
+  "periodic-orbit": "periodic orbit",
+  family: "family",
+  system: "system",
+  trajectory: "trajectory",
+  transfer: "transfer",
+};
+const CLOSURE =
+  "The norm of the state after one period minus the initial state, in nondimensional units. It is computed on this page, and never read from the file.";
+const FORMATS = {
+  massRatio: { digits: 7 },
+  period: { decimals: 6, integers: 3 },
+  jacobi: { decimals: 6, integers: 2, signed: true },
+  stability: { digits: 4 },
+  closure: { digits: 4 },
+};
+const RANGE = " – ";
+const rangeChars = (format) => 2 * tycho.fixedChars(format) + RANGE.length;
+const FACTS = [
+  { key: "identifier", label: "Identifier", chars: 33 },
+  { key: "kind", label: "Kind", chars: 14 },
+  { key: "model", label: "Model", chars: 12 },
+  {
+    key: "closure",
+    label: "Closure",
+    chars: tycho.fixedChars(FORMATS.closure),
+    info: CLOSURE,
+  },
+  { key: "system", label: "System", chars: 16 },
+  {
+    key: "mass-ratio",
+    label: "Mass ratio, μ",
+    chars: tycho.fixedChars(FORMATS.massRatio),
+  },
+  { key: "members", label: "Members", chars: 5 },
+  {
+    key: "period",
+    label: "Period, T",
+    unit: "TU",
+    chars: rangeChars(FORMATS.period),
+  },
+  {
+    key: "jacobi",
+    label: "Jacobi constant, C",
+    chars: rangeChars(FORMATS.jacobi),
+  },
+  {
+    key: "stability",
+    label: "Stability index",
+    chars: rangeChars(FORMATS.stability),
+  },
+  { key: "source", label: "Source", chars: 16 },
+  { key: "release", label: "Release", chars: 7 },
+  { key: "path", label: "Path", chars: 24 },
+];
+
+const $ = (id) => document.getElementById(id);
+const ui = {
+  stage: $("stage"),
+  viewer: $("viewer"),
+  drop: $("drop"),
+  file: $("file"),
+  pick: $("pick"),
+  menu: $("menu"),
+  facts: $("facts"),
+  copyLink: $("copy-link"),
+  figure: $("figure"),
+  open: $("open"),
+  address: $("address"),
+  status: $("status"),
+};
+
+const page = {
+  shown: [],
+  selected: 0,
+  loads: 0,
+  drawn: false,
+  hidden: new Set(),
+};
+
+const fixed = (x, format) => tycho.formatFixed(x, format);
+const range = (values, format) =>
+  `${fixed(Math.min(...values), format)}${RANGE}${fixed(Math.max(...values), format)}`;
+const isReference = (v) =>
+  v !== null && typeof v === "object" && !Array.isArray(v);
+const massRatioOf = (object) => object.recipe.mass_ratio;
+const capitalized = (text) => text[0].toUpperCase() + text.slice(1);
+const say = (text) => (ui.status.textContent = text);
+
+function save(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
+function failure(error, what) {
+  const rule = error?.rule ?? "";
+  if (rule === "object-link") return tycho.LINK_REFUSAL;
+  if (rule.startsWith("object-"))
+    return `The objects of ${what} could not be read, since one of them is not a valid object.`;
+  if (rule === "catalog-identifier")
+    return "The identifier of the link is not in the catalog.";
+  if (rule === "catalog-name")
+    return `${what} is neither a system nor a family of the catalog.`;
+  if (rule === "catalog-address" || rule === "catalog-release")
+    return `${what} is not an address of the catalog.`;
+  if (rule === "catalog-fetch") return "The catalog could not be fetched.";
+  if (rule.startsWith("catalog-")) return "A file of the catalog is broken.";
+  return `${what} could not be shown.`;
+}
+
+function framing(points, aspect) {
+  const a = (VIEW.azimuth * Math.PI) / 180;
+  const e = (VIEW.elevation * Math.PI) / 180;
+  const normal = [
+    Math.cos(e) * Math.cos(a),
+    Math.cos(e) * Math.sin(a),
+    Math.sin(e),
+  ];
+  const right = [-normal[1], normal[0], 0].map(
+    (v) => v / Math.hypot(normal[0], normal[1]),
+  );
+  const up = [
+    -normal[2] * right[1],
+    normal[2] * right[0],
+    normal[0] * right[1] - normal[1] * right[0],
+  ];
+  const dot = (p, d) => p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
+  const box = [Infinity, -Infinity, Infinity, -Infinity];
+  const middle = [0, 0, 0];
+  for (const p of points) {
+    const x = dot(p, right);
+    const y = dot(p, up);
+    box[0] = Math.min(box[0], x);
+    box[1] = Math.max(box[1], x);
+    box[2] = Math.min(box[2], y);
+    box[3] = Math.max(box[3], y);
+    for (let c = 0; c < 3; c++) middle[c] += p[c] / points.length;
+  }
+  const dx = (box[0] + box[1]) / 2 - dot(middle, right);
+  const dy = (box[2] + box[3]) / 2 - dot(middle, up);
+  const center = middle.map((m, c) => m + right[c] * dx + up[c] * dy);
+  const width =
+    1.3 * Math.max(box[1] - box[0], (box[3] - box[2]) * aspect, 1e-6);
+  return { at: 0, center, width, ...VIEW };
+}
+
+function sceneOf(group, selected) {
+  const {
+    bodies,
+    trajectory_sets,
+    layers,
+    inputs,
+    arrays,
+    entries,
+    reference,
+    points,
+  } = tycho.objectScene(
+    group.map((s) => ({ ...s, hidden: page.hidden.has(s.identifier) })),
+    { frame: "rotating", selected: group.indexOf(selected) },
+  );
+  const area = ui.viewer.shadowRoot
+    ?.querySelector(".panel-area")
+    ?.getBoundingClientRect();
+  const aspect =
+    area && area.height > 0
+      ? area.width / area.height
+      : ui.stage.clientWidth / Math.max(1, ui.stage.clientHeight);
+  return {
+    scene: {
+      format: "tycho-scene",
+      version: `${tycho.SCENE_MAJOR}.${tycho.SCENE_MINOR}`,
+      requires: ["camera.keyframes_3d"],
+      frames: {
+        rotating: { label: FRAME, axes: ["x", "y", "z"], unit: "DU" },
+      },
+      inputs,
+      bodies,
+      trajectory_sets,
+      clock: CLOCK,
+      controls: [{ kind: "playback" }],
+      panels: {
+        rotating: {
+          label: FRAME,
+          frame: "rotating",
+          camera: { kind: "3d", keyframes: [framing(points, aspect)] },
+          reference,
+          layers,
+        },
+      },
+      initial: {
+        clock: { channel: "time" },
+        panels: { p1: { panel: "rotating" } },
+        layout: { kind: "panel", id: "p1" },
+      },
+    },
+    arrays,
+    entries,
+  };
+}
+
+function systemName(system) {
+  return system?.primary && system?.secondary
+    ? `${system.primary}–${system.secondary}`
+    : "";
+}
+
+function sourceText(source) {
+  if (!source || typeof source.name !== "string") return "";
+  return typeof source.continued === "string"
+    ? `${source.name} and ${source.continued}`
+    : source.name;
+}
+
+function facts(shown) {
+  const { object } = shown;
+  const parameters = object.parameters ?? {};
+  const set = (key, value, warn = false) => ui.facts.set(key, value, warn);
+  for (const { key } of FACTS) set(key, "");
+  set("identifier", shown.identifier);
+  set("kind", KINDS[object.kind] ?? object.kind);
+  set(
+    "model",
+    typeof object.recipe?.model === "string"
+      ? tycho.modelName(object.recipe.model)
+      : "",
+  );
+  set("system", systemName(object.system));
+  if (typeof massRatioOf(object) === "number")
+    set("mass-ratio", fixed(massRatioOf(object), FORMATS.massRatio));
+  set("release", shown.release ?? "");
+  set("path", shown.path ?? "");
+  set("source", sourceText(object.source));
+  if (shown.refused) return;
+  if (object.kind === "periodic-orbit") {
+    const { state, period } = object.recipe;
+    set(
+      "closure",
+      typeof shown.closure === "number"
+        ? fixed(shown.closure, FORMATS.closure)
+        : "",
+    );
+    set("period", fixed(period, FORMATS.period));
+    set(
+      "jacobi",
+      fixed(
+        typeof parameters.jacobi === "number"
+          ? parameters.jacobi
+          : tycho.jacobi(state, massRatioOf(object)),
+        FORMATS.jacobi,
+      ),
+    );
+    set(
+      "stability",
+      typeof parameters.stability === "number"
+        ? fixed(parameters.stability, FORMATS.stability)
+        : shown.stability === undefined
+          ? ""
+          : shown.stability === null
+            ? ""
+            : fixed(shown.stability, FORMATS.stability),
+    );
+  } else if (object.kind === "family" && shown.members) {
+    const m = shown.members;
+    set("members", String(m.count));
+    set("period", range(m.period, FORMATS.period));
+    set("jacobi", range(m.jacobi, FORMATS.jacobi));
+    set("stability", range(m.stability, FORMATS.stability));
+  } else if (object.kind === "family" && isReference(object.recipe.period)) {
+    set("members", String(object.recipe.period.shape[0]));
+  }
+}
+
+function contributable() {
+  const fresh = page.shown
+    .filter((s) => !s.release && !s.refused)
+    .map((s) => s.object);
+  const refers = fresh.some((o) =>
+    [o.recipe, o.parameters, o.samples].some((b) =>
+      Object.values(b ?? {}).some(isReference),
+    ),
+  );
+  return fresh.length > 0 && !refers ? fresh : null;
+}
+
+function syncControls() {
+  const any = page.shown.length > 0;
+  const clipboard = typeof navigator.clipboard?.writeText === "function";
+  ui.menu.object = any ? page.shown[page.selected].object : null;
+  ui.menu.disabled = [
+    ...(page.drawn ? [] : ["copy-image"]),
+    ...(page.drawn && contributable() !== null ? [] : ["contribute"]),
+  ];
+  ui.copyLink.disabled = !any || !clipboard;
+  ui.figure.disabled = !any || !page.drawn;
+  ui.pick.disabled = page.shown.length < 2;
+}
+
+function clear() {
+  send.show(null);
+  for (const { key } of FACTS) ui.facts.set(key, "");
+  ui.pick.replaceChildren(new Option("–"));
+  ui.viewer.hidden = true;
+  ui.drop.hidden = false;
+  page.shown = [];
+  page.drawn = false;
+  syncControls();
+}
+
+function anchorOf() {
+  const selected = page.shown[page.selected];
+  return selected.refused ? page.shown.find((s) => !s.refused) : selected;
+}
+
+async function draw(load) {
+  const selected = anchorOf();
+  if (selected === undefined) {
+    ui.viewer.hidden = true;
+    ui.drop.hidden = false;
+    return;
+  }
+  const group = page.shown.filter(
+    (s) => !s.refused && massRatioOf(s.object) === massRatioOf(selected.object),
+  );
+  ui.drop.hidden = true;
+  ui.viewer.hidden = false;
+  await new Promise(requestAnimationFrame);
+  if (load !== page.loads) return;
+  const { scene, arrays, entries } = sceneOf(group, selected);
+  page.scene = scene;
+  page.group = group;
+  await ui.viewer.loadArrays(scene, arrays);
+  if (load !== page.loads) return;
+  ui.viewer.setLegend("p1", entries);
+  page.drawn = true;
+  syncControls();
+}
+
+async function compute(load) {
+  for (const shown of page.shown) {
+    if (shown.object.kind !== "periodic-orbit" || shown.refused) continue;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (load !== page.loads) return;
+    try {
+      shown.closure = tycho.closure(shown.object.recipe);
+    } catch {
+      shown.closure = null;
+    }
+    if (typeof shown.object.parameters?.stability !== "number") {
+      try {
+        shown.stability = tycho.stabilityIndex(
+          tycho.monodromy(shown.object.recipe).matrix,
+        );
+      } catch {
+        shown.stability = null;
+      }
+    }
+    if (shown === page.shown[page.selected]) facts(shown);
+  }
+}
+
+async function placeInCatalog(shown) {
+  if (shown.release) return;
+  try {
+    const found = await tycho.lookup(shown.identifier, { catalog: CATALOG });
+    Object.assign(shown, { release: found.release, path: found.path });
+  } catch {
+    return;
+  }
+  if (shown.object.kind === "family" && !shown.members)
+    shown.members = await membersOf(shown);
+}
+
+async function membersOf(shown) {
+  try {
+    return await tycho.members(shown.path, {
+      catalog: CATALOG,
+      release: shown.release,
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function show(found, what, load = ++page.loads) {
+  if (found.length === 0) {
+    clear();
+    say(`No object is in ${what}.`);
+    return;
+  }
+  page.hidden.clear();
+  page.shown = found.map((f) => ({
+    identifier: tycho.identifier(f.object),
+    refused: tycho.objectRefusal(f.object) !== null,
+    ...f,
+  }));
+  page.selected = Math.max(
+    0,
+    page.shown.findIndex((s) => !s.refused),
+  );
+  page.drawn = false;
+  ui.pick.replaceChildren(
+    ...page.shown.map(
+      (s, i) =>
+        new Option(
+          `${i + 1}. ${KINDS[s.object.kind] ?? s.object.kind} ${s.identifier.slice(0, 8)}`,
+          String(i),
+        ),
+    ),
+  );
+  ui.pick.value = String(page.selected);
+  facts(page.shown[page.selected]);
+  syncControls();
+  send.show(page.shown[page.selected]);
+  await Promise.all(page.shown.map(placeInCatalog));
+  if (load !== page.loads) return;
+  for (const shown of page.shown)
+    if (shown.object.kind === "family" && shown.release && !shown.members)
+      shown.members = await membersOf(shown);
+  facts(page.shown[page.selected]);
+  syncControls();
+  const lacking = page.shown.find(
+    (s) => s.object.kind === "family" && !s.refused && !s.members,
+  );
+  const refusals = [
+    ...page.shown
+      .filter((s) => s.refused)
+      .map((s) => tycho.objectRefusal(s.object)),
+    ...(lacking
+      ? [
+          `The members of the family ${lacking.identifier} are not in ${what}, hence they are not drawn.`,
+        ]
+      : []),
+  ];
+  ui.menu.refuse(refusals.length === 0 ? null : refusals.join(" "));
+  await draw(load);
+  if (load !== page.loads) return;
+  compute(load);
+}
+
+function decodedAddress(fragment) {
+  try {
+    return decodeURIComponent(fragment);
+  } catch {
+    return fragment;
+  }
+}
+
+async function openFragment() {
+  const [fragment] = location.hash.slice(1).split("&");
+  const load = ++page.loads;
+  say("");
+  ui.menu.refuse(null);
+  if (fragment === "") {
+    clear();
+    return;
+  }
+  try {
+    if (fragment.startsWith("tyo=")) {
+      const objects = await tycho.decodeLink(location.hash);
+      if (load !== page.loads) return;
+      await show(
+        objects.map((object) => ({ object })),
+        "the link",
+        load,
+      );
+    } else {
+      const address = decodedAddress(fragment);
+      const found = await tycho.lookup(address, { catalog: CATALOG });
+      const shown = { ...found };
+      if (found.object.kind === "family" && load === page.loads)
+        shown.members = await membersOf(found);
+      if (load !== page.loads) return;
+      await show([shown], "the catalog", load);
+    }
+  } catch (error) {
+    if (load !== page.loads) return;
+    page.loads++;
+    clear();
+    say(
+      failure(
+        error,
+        fragment.startsWith("tyo=") ? "the link" : decodedAddress(fragment),
+      ),
+    );
+  }
+}
+
+async function openFile(file) {
+  await openObjects(
+    tycho.read(file),
+    `the file ${file.name}`,
+    tycho.fileRefusal(file.name),
+  );
+}
+
+async function openObjects(reading, what, unreadable) {
+  const load = ++page.loads;
+  say("");
+  ui.menu.refuse(null);
+  try {
+    const objects = await reading;
+    const link = await tycho.encodeLink(objects);
+    if (load !== page.loads) return;
+    history.pushState(null, "", link.length <= 1800 ? link : location.pathname);
+    await show(
+      objects.map((object) => ({ object })),
+      what,
+      load,
+    );
+  } catch (error) {
+    if (load !== page.loads) return;
+    page.loads++;
+    clear();
+    say(
+      error?.rule?.startsWith("object-")
+        ? unreadable
+        : `${capitalized(what)} could not be read.`,
+    );
+  }
+}
+
+function linkOf(shown = page.shown) {
+  const objects = shown.map((s) => s.object);
+  if (shown.length === 1 && shown[0].release) {
+    const s = shown[0];
+    return Promise.resolve(
+      new URL(`o/#${s.identifier}@${s.release}/${s.path}`, SITE).href,
+    );
+  }
+  return tycho
+    .show(objects, { site: SITE, target: null })
+    .then((link) => (link.includes("#tyo=") ? link : null));
+}
+
+async function copied(button, write) {
+  const label = button.textContent;
+  try {
+    await write();
+    button.textContent = "Copied";
+  } catch (error) {
+    button.textContent = "Failed";
+    if (error?.rule === "clipboard")
+      say(`${error.message.replace(/^\[clipboard\] /, "")}.`);
+  }
+  setTimeout(() => (button.textContent = label), 1500);
+}
+
+ui.copyLink.addEventListener("click", async () => {
+  const link = await linkOf();
+  if (link === null)
+    say("The objects are too long for a link. Save the .tyo file instead.");
+  else await copied(ui.copyLink, () => navigator.clipboard.writeText(link));
+});
+ui.figure.addEventListener("click", async () =>
+  save(
+    await ui.viewer.exportImage(),
+    `${page.shown[page.selected].identifier}.png`,
+  ),
+);
+ui.menu.addEventListener("tycho-object-save", (event) => {
+  event.preventDefault();
+  save(
+    tycho.write(page.shown.map((s) => s.object)),
+    `${page.shown[0].identifier}.tyo`,
+  );
+});
+ui.menu.addEventListener("tycho-object-load", (event) =>
+  openObjects(Promise.resolve(event.detail.objects), "the loaded file"),
+);
+ui.menu.addEventListener("tycho-object-copy-image", async () => {
+  try {
+    await ui.viewer.copyImage({ trim: true });
+    say("The image is copied.");
+  } catch (error) {
+    say(
+      error?.rule === "clipboard"
+        ? `${error.message.replace(/^\[clipboard\] /, "")}.`
+        : "The image could not be copied.",
+    );
+  }
+});
+ui.menu.addEventListener("tycho-object-contribute", async () => {
+  const objects = contributable();
+  if (objects === null) return;
+  const tab = window.open("about:blank", "_blank");
+  try {
+    const made = await tycho.contribute(objects, ui.viewer);
+    for (const file of made.files) save(file, file.name);
+    if (tab) tab.location.href = made.link;
+    else window.open(made.link, "_blank");
+  } catch (error) {
+    tab?.close();
+    say(`The contribution could not be prepared: ${error.message}.`);
+  }
+});
+ui.viewer.addEventListener("tycho-legend-toggle", (event) => {
+  const { id, hidden } = event.detail;
+  const shown = page.group?.[Number(id.slice("show-".length))];
+  if (shown === undefined) return;
+  if (hidden) page.hidden.add(shown.identifier);
+  else page.hidden.delete(shown.identifier);
+  ui.viewer.setInput(id, !hidden);
+});
+ui.pick.addEventListener("change", () => {
+  page.selected = Number(ui.pick.value);
+  facts(page.shown[page.selected]);
+  send.show(page.shown[page.selected]);
+  page.drawn = false;
+  syncControls();
+  draw(page.loads);
+});
+ui.open.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = ui.address.value.trim();
+  if (text === "") return;
+  const fragment = text.includes("#")
+    ? text.slice(text.lastIndexOf("#") + 1)
+    : text;
+  if (`#${fragment}` === location.hash) openFragment();
+  else location.hash = fragment;
+});
+ui.file.addEventListener(
+  "change",
+  () => ui.file.files[0] && openFile(ui.file.files[0]),
+);
+for (const type of ["dragenter", "dragover"]) {
+  document.addEventListener(type, (event) => {
+    event.preventDefault();
+    ui.stage.classList.add("dragging");
+  });
+}
+document.addEventListener(
+  "dragleave",
+  (event) =>
+    event.relatedTarget === null && ui.stage.classList.remove("dragging"),
+);
+document.addEventListener("drop", (event) => {
+  event.preventDefault();
+  ui.stage.classList.remove("dragging");
+  const file = event.dataTransfer?.files[0];
+  if (file) openFile(file);
+});
+addEventListener("hashchange", openFragment);
+addEventListener("popstate", openFragment);
+
+const send = sendRow({
+  main: document.querySelector("main"),
+  say,
+  linkOf,
+  fragmentKeys: () => tycho.linkKeys(location.hash),
+});
+ui.facts.items = FACTS;
+ui.menu.offers = ["save", "load", "copy-image", "contribute"];
+globalThis.objectPage = page;
+syncControls();
+openFragment();

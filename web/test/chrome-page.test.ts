@@ -1,9 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { Scene } from '../src/scene';
 import { Chrome, findChrome } from './chrome-driver';
 
@@ -23,14 +22,7 @@ describe.skipIf(chromePath === null)('the controls of a viewer on a page', () =>
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-add-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     const corpus = join(root, 'spec/conformance/broucke-mini');
     const scene = JSON.parse(readFileSync(join(corpus, 'scene.tys'), 'utf-8')) as Scene;
     scene.panels.side = { ...structuredClone(scene.panels.main!), label: 'side' };
@@ -77,10 +69,9 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   }
 
   const shown = () => chrome.evaluate<Shown>('JSON.parse(JSON.stringify(v.state))');
-  const handle = (label: string) =>
+  const grip = (id: string) =>
     chrome.evaluate<[number, number]>(`(() => {
-      const c = [...v.shadowRoot.querySelectorAll('.add .handle')].find((c) => c.textContent === ${JSON.stringify(label)});
-      const r = c.querySelector('.body').getBoundingClientRect();
+      const r = v.shadowRoot.querySelector('.panel[data-id="${id}"] .pheader .grip').getBoundingClientRect();
       return [r.left + r.width / 2, r.top + r.height / 2];
     })()`);
   const panel = (id: string) =>
@@ -96,89 +87,55 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: [number, number][]) =>
     chrome.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
-  const added = (before: Shown, after: Shown) => Object.keys(after.panels).filter((id) => !(id in before.panels));
 
-  it('show each panel handle of the Add panel group with a grip and a label, and without a caret or a menu', async () => {
+  it('take a page color written with light-dark() in the color scheme of the page', async () => {
     await open();
-    const handles = await chrome.evaluate<string[][]>(
-      `[...v.shadowRoot.querySelectorAll('.add .handle')].map((c) => [...c.children].map((e) => e.className + ':' + [...e.children].map((x) => x.getAttribute('class')).join(',')))`,
-    );
-    expect(handles).toEqual([['body:i i-grip grip,lbl'], ['body:i i-grip grip,lbl']]);
-    expect(await chrome.evaluate(`v.shadowRoot.querySelectorAll('.add [aria-haspopup]:not([hidden])').length`)).toBe(0);
-  }, 30000);
+    const background = (scheme: string, theme: string) =>
+      chrome.evaluate<string>(`(() => {
+        document.documentElement.style.setProperty('--tycho-background', 'light-dark(#faf8f3, #0a0b0c)');
+        document.documentElement.style.colorScheme = '${scheme}';
+        v.setAttribute('theme', '${theme}');
+        return v.style.getPropertyValue('--tycho-ui-background');
+      })()`);
+    expect(await background('dark', 'dark')).toBe('#0a0b0c');
+    expect(await background('light', 'light')).toBe('#faf8f3');
+  });
 
-  it('add the panel of a panel handle where there is most room at a click', async () => {
-    await open();
-    const before = await shown();
-    const at = await handle('side');
-    await mouse('mousePressed', at);
-    await mouse('mouseReleased', at);
-    await frames();
-    const after = await shown();
-    expect(added(before, after).map((id) => after.panels[id]!.panel)).toEqual(['side']);
-  }, 30000);
-
-  it.each(['Enter', ' '])(
-    'add the panel of a panel handle where there is most room at the key %j on the focused panel handle',
-    async (key) => {
-      await open();
-      const before = await shown();
-      await chrome.evaluate(`[...v.shadowRoot.querySelectorAll('.add .handle')].find((c) => c.textContent === 'side').querySelector('.body').focus()`);
-      const code = key === 'Enter' ? { code: 'Enter', windowsVirtualKeyCode: 13 } : { code: 'Space', windowsVirtualKeyCode: 32 };
-      await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, text: key === 'Enter' ? '\r' : ' ', ...code });
-      await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, ...code });
-      await frames();
-      const after = await shown();
-      expect(added(before, after).map((id) => after.panels[id]!.panel)).toEqual(['side']);
-    },
-    30000,
-  );
-
-  it('split the panel that a panel handle is dragged onto with a mouse, beside the edge it is dropped near', async () => {
+  it('move the panel whose header is dragged with a mouse beside the edge of the panel it is dropped near', async () => {
     await open();
     const before = await shown();
     const r = await panel('a');
-    const to: [number, number] = [r.left + r.width * 0.92, r.top + r.height / 2];
-    const steps = path(await handle('side'), to);
+    const to: [number, number] = [r.left + r.width * 0.08, r.top + r.height / 2];
+    const steps = path(await grip('b'), to);
     await mouse('mousePressed', steps[0]!);
     for (const p of steps.slice(1)) await mouse('mouseMoved', p);
     await frames(1);
-    expect(await chrome.evaluate('v.shadowRoot.querySelector(\'.panel[data-id="a"] .drop\').hidden')).toBe(false);
+    expect(
+      await chrome.evaluate(
+        '[v.shadowRoot.querySelector(\'.panel[data-id="a"] .drop\').hidden, v.shadowRoot.querySelector(\'.panel[data-id="a"] .drop\').textContent]',
+      ),
+    ).toEqual([false, 'move left']);
     await mouse('mouseReleased', to);
     await frames();
     const after = await shown();
-    const [id] = added(before, after);
-    expect(after.panels[id!]!.panel).toBe('side');
-    expect(after.layout).toEqual({
-      kind: 'split',
-      dir: 'row',
-      ratio: 0.5,
-      a: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'a' }, b: { kind: 'panel', id } },
-      b: { kind: 'panel', id: 'b' },
-    });
+    expect(after.panels).toEqual(before.panels);
+    expect(after.layout).toEqual({ kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'b' }, b: { kind: 'panel', id: 'a' } });
   }, 30000);
 
-  it('replace the panel that a panel handle is dragged onto with a finger, when dropped on its center', async () => {
+  it('swap the panel whose header is dragged with a finger with the panel on whose center it is dropped', async () => {
     await open(true);
     const before = await shown();
-    const r = await panel('b');
+    const r = await panel('a');
     const to: [number, number] = [r.left + r.width / 2, r.top + r.height / 2];
-    const steps = path(await handle('side'), to);
+    const steps = path(await grip('b'), to);
     await touch('touchStart', [steps[0]!]);
     for (const p of steps.slice(1)) await touch('touchMove', [p]);
     await touch('touchEnd', []);
     await frames();
     const after = await shown();
-    expect(Object.keys(after.panels)).toHaveLength(Object.keys(before.panels).length);
-    expect(Object.values(after.panels).map((p) => p.panel)).toEqual(['main', 'side']);
+    expect(after.panels).toEqual(before.panels);
+    expect(after.layout).toMatchObject({ a: { kind: 'panel', id: 'b' }, b: { kind: 'panel', id: 'a' } });
   }, 30000);
-
-  const turn = (selector: string) =>
-    chrome.evaluate<number>(`(() => {
-      const t = new DOMMatrix(getComputedStyle(v.shadowRoot.querySelector(${JSON.stringify(selector)})).transform);
-      return Math.round((Math.atan2(t.b, t.a) * 180) / Math.PI);
-    })()`);
-  const settle = () => chrome.evaluate('new Promise((r) => setTimeout(r, 300))');
 
   it('show the grip of a frame handle without a hover and without the focus, and keep the label of the frame in place at a hover', async () => {
     await open();
@@ -197,14 +154,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     })()`);
     await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 });
     expect(await read()).toEqual({ ...rest, hover: true });
-  }, 30000);
-
-  it('turn the chevron of the Export video menu from right to down when it is opened', async () => {
-    await open();
-    expect(await turn('.disclose .chev')).toBe(0);
-    await chrome.evaluate(`v.shadowRoot.querySelector('.disclose').click()`);
-    await settle();
-    expect(await turn('.disclose .chev')).toBe(90);
   }, 30000);
 
   it('draw every select with the chevron of the runtime, which the stylesheet turns down while the select is open', async () => {

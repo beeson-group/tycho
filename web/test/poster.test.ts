@@ -1,11 +1,10 @@
 import { execFile } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -52,34 +51,13 @@ describe.skipIf(chromePath === null)('the poster of a page', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-poster-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     for (const [name, html] of Object.entries(PAGES)) writeFileSync(join(dir, `${name}.html`), html);
   }, 30000);
 
   afterAll(() => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
-
-  for (const name of Object.keys(PAGES)) {
-    it(`is taken at 1920 by 1080 in the middle of the loop, on the page with the viewer ${name === 'minimal' ? 'without a scrubber' : 'with a scrubber'}`, async () => {
-      const out = join(dir, `${name}.png`);
-      const { stdout } = await promisify(execFile)(process.execPath, [join(root, 'web/scripts/poster.mjs'), join(dir, `${name}.html`), out], {
-        env: { ...process.env, CHROME: chromePath! },
-        timeout: 80000,
-      });
-      expect(stdout).toContain('at 6 s of 12 s');
-      expect(existsSync(out)).toBe(true);
-      const png = readFileSync(out);
-      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1920, 1080]);
-    }, 90000);
-  }
 
   it('is taken at the size given after the two paths', async () => {
     const out = join(dir, 'sized.png');

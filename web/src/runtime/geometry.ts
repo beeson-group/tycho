@@ -1,8 +1,9 @@
 import type { DataStore } from '../container.js';
 import { fail } from '../errors.js';
 import { bound, clockRevolutions, revolutionOf, TrajectoryClock } from '../evaluate/clock.js';
-import { Frames } from '../evaluate/frames.js';
-import { hasHead, point, vertexPosition, type Vertex } from '../evaluate/layers.js';
+import { Frames, type Context } from '../evaluate/frames.js';
+import { LAGRANGE_POINTS, lagrangeWindow } from '../evaluate/lagrange.js';
+import { clocked, HEAD_POINTS, hasHead, headPoints, point, vertexPosition, type Vertex } from '../evaluate/layers.js';
 import type { Vec3 } from '../evaluate/types.js';
 import { SetCache, type SetData } from '../evaluate/sets.js';
 import type { Clock, Scene, TrajectoriesLayer } from '../scene.js';
@@ -29,6 +30,7 @@ export class TrajectoryGeometry {
   private readonly frames: Frames;
   private readonly stores = new Map<number, RevolutionStore>();
   private box: Box6 | null = null;
+  private readonly weights = new Float64Array(LAGRANGE_POINTS);
 
   constructor(set: SetData, frame: string, frames: Frames, revolutions = 1) {
     this.set = set;
@@ -64,11 +66,15 @@ export class TrajectoryGeometry {
     const set = this.set;
     const k = this.storeRevolution(j);
     const s = set.start(t);
+    const q: Vec3 = [0, 0, 0];
+    const ctx: Context = { set, trajectory: t, sample: 0, shifted: false, revolution: k };
+    const buf = st.buf;
     for (let i = 0; i < set.count(t); i++) {
-      st.buf.set(
-        this.frames.transform(set.position(t, i), set.def.frame, this.frame, { set, trajectory: t, sample: i, shifted: false, revolution: k }),
-        3 * (s + i),
-      );
+      ctx.sample = i;
+      this.frames.transformInto(set.positionInto(t, i, q), set.def.frame, this.frame, ctx);
+      buf[3 * (s + i)] = q[0];
+      buf[3 * (s + i) + 1] = q[1];
+      buf[3 * (s + i) + 2] = q[2];
     }
     st.done[t] = 1;
     return st.buf;
@@ -133,6 +139,10 @@ export class TrajectoryGeometry {
       out[o + 2] = buf[a + 2]!;
       return;
     }
+    if (this.set.lagrange) {
+      lagrangeInto(buf, s + lagrangeWindow(v.k, v.w, this.set.count(t), this.weights), this.weights, out, o);
+      return;
+    }
     const a = 3 * (s + v.k);
     const w = v.w;
     for (let c = 0; c < 3; c++) out[o + c] = (1 - w) * buf[a + c]! + w * buf[a + 3 + c]!;
@@ -159,6 +169,22 @@ export class TrajectoryReadings {
   }
 }
 
+function lagrangeInto(buf: Float64Array, first: number, weights: Float64Array, out: { [i: number]: number }, o: number): void {
+  let x = 0;
+  let y = 0;
+  let z = 0;
+  for (let j = 0; j < LAGRANGE_POINTS; j++) {
+    const a = 3 * (first + j);
+    const l = weights[j]!;
+    x += l * buf[a]!;
+    y += l * buf[a + 1]!;
+    z += l * buf[a + 2]!;
+  }
+  out[o] = x;
+  out[o + 1] = y;
+  out[o + 2] = z;
+}
+
 export class GeometryCache {
   readonly scene: Scene;
   readonly sets: SetCache;
@@ -173,7 +199,7 @@ export class GeometryCache {
     this.scene = scene;
     this.data = data;
     this.sets = new SetCache(scene, data);
-    this.frames = new Frames(scene);
+    this.frames = new Frames(scene, this.sets);
   }
 
   bytes(name: string): Uint8Array {
@@ -257,6 +283,34 @@ export function segmentShown(range: readonly [number, number, number, number], r
 }
 
 export function loopSpan(tc: TrajectoryClock, ua: number, ub: number, revolutions: number, round: (x: number) => number = identity): LoopSpan {
+  const plain = sampleSpan(tc, ua, ub, revolutions, round);
+  if (!tc.lagrange || ua === ub) return plain;
+  const a = revolutionOf(ua, revolutions);
+  const b = revolutionOf(ub, revolutions);
+  const lo = a.revolution === b.revolution ? a.u : 0;
+  const extra = headPoints(tc, lo, b.u, b.revolution);
+  if (extra.length === 0) return plain;
+  const cut = sampleSpan(tc, ua, b.revolution + tc.at(extra[0]!.k + 1), revolutions, round);
+  const tail = cut.pieces.length === 2;
+  const from = tail ? cut.pieces[1]![0] : cut.pieces[0]![0];
+  const chain: Vertex[] = [from];
+  const after = tail && 'sample' in from ? from.sample + 1 : 0;
+  let e = 0;
+  for (let i = after; i < tc.m; i++) {
+    const ui = tc.at(i);
+    if (ui <= lo) continue;
+    if (ui >= b.u) break;
+    while (e < extra.length && extra[e]!.k < i) chain.push(extra[e++]!);
+    chain.push({ sample: i, shifted: false, revolution: b.revolution });
+  }
+  while (e < extra.length) chain.push(extra[e++]!);
+  chain.push(point(tc, b.u, false, b.revolution));
+  const pieces: [Vertex, Vertex][] = tail ? [cut.pieces[0]!] : [];
+  for (let j = 0; j + 1 < chain.length; j++) pieces.push([chain[j]!, chain[j + 1]!]);
+  return { range: cut.range, revolutions: cut.revolutions, pieces };
+}
+
+function sampleSpan(tc: TrajectoryClock, ua: number, ub: number, revolutions: number, round: (x: number) => number): LoopSpan {
   if (ua === ub) return { range: [...EMPTY_RANGE], revolutions: null, pieces: [] };
   const top = revolutions - 1;
   const a = revolutionOf(ua, revolutions);
@@ -435,6 +489,7 @@ export class BodyTrailTable {
   readonly m: number;
   readonly invariant: boolean;
   private readonly revolutions = new Map<number, Float64Array>();
+  private readonly weights = new Float64Array(LAGRANGE_POINTS);
 
   constructor(
     private readonly frames: Frames,
@@ -461,17 +516,24 @@ export class BodyTrailTable {
   }
 
   vertex(v: Vertex, out: { [i: number]: number }, o = 0): void {
-    const buf = this.revolution(vertexRevolution(v));
     if ('sample' in v) {
+      const buf = this.revolution(vertexRevolution(v));
       const a = 3 * v.sample;
       out[o] = buf[a]!;
       out[o + 1] = buf[a + 1]!;
       out[o + 2] = buf[a + 2]!;
       return;
     }
-    const a = 3 * v.k;
-    const w = v.w;
-    for (let c = 0; c < 3; c++) out[o + c] = (1 - w) * buf[a + c]! + w * buf[a + 3 + c]!;
+    if (this.set.lagrange) {
+      const buf = this.revolution(vertexRevolution(v));
+      lagrangeInto(buf, lagrangeWindow(v.k, v.w, this.m, this.weights), this.weights, out, o);
+      return;
+    }
+    const { frames, body, display, set, trajectory } = this;
+    const p = vertexPosition(v, set, trajectory, (ctx) => frames.bodyPosition(body, display, ctx));
+    out[o] = p[0];
+    out[o + 1] = p[1];
+    out[o + 2] = p[2];
   }
 
   axes(v: Vertex, radius: number): [Vec3, Vec3, Vec3] {
@@ -484,10 +546,10 @@ export class BodyTrailTable {
     return [axis(0), axis(1), axis(2)];
   }
 
-  polyline(tc: TrajectoryClock, ua: number, ub: number, revolutions: number, out: Float32Array): number {
+  polyline(tc: TrajectoryClock, channel: string, ua: number, ub: number, revolutions: number, out: Float32Array): number {
     let n = 0;
     const put = (v: Vertex) => {
-      this.vertex(v, out, 3 * n);
+      this.vertex(clocked(tc, channel, v), out, 3 * n);
       n++;
     };
     const a = revolutionOf(ua, revolutions);
@@ -496,17 +558,27 @@ export class BodyTrailTable {
       return n;
     }
     const b = revolutionOf(ub, revolutions);
-    const run = (j: number, lo: number, hi: number) => {
-      const i0 = search(tc, lo, false, identity);
-      const i1 = search(tc, hi, true, identity);
+    const copy = (j: number, i0: number, i1: number) => {
       if (i1 > i0) {
         out.set(this.revolution(j).subarray(3 * i0, 3 * i1), 3 * n);
         n += i1 - i0;
       }
     };
+    const run = (j: number, lo: number, hi: number) => copy(j, search(tc, lo, false, identity), search(tc, hi, true, identity));
+    const toHead = (lo: number) => {
+      let i = search(tc, lo, false, identity);
+      const i1 = search(tc, b.u, true, identity);
+      for (const v of headPoints(tc, lo, b.u, b.revolution)) {
+        const k = Math.min(v.k + 1, i1);
+        copy(b.revolution, i, k);
+        i = Math.max(i, k);
+        put(v);
+      }
+      copy(b.revolution, i, i1);
+    };
     if (a.revolution === b.revolution) {
       put(point(tc, a.u, false, a.revolution));
-      run(a.revolution, a.u, b.u);
+      toHead(a.u);
       put(point(tc, b.u, false, b.revolution));
       return n;
     }
@@ -518,12 +590,12 @@ export class BodyTrailTable {
     }
     put(point(tc, 0, false, b.revolution));
     if (b.u === 0) return n;
-    run(b.revolution, 0, b.u);
+    toHead(0);
     put(point(tc, b.u, false, b.revolution));
     return n;
   }
 }
 
 export function trailCapacity(m: number, revolutions: number, fraction: number): number {
-  return (Math.ceil(revolutions * fraction) + 2) * (m + 1) + 2;
+  return (Math.ceil(revolutions * fraction) + 2) * (m + 1) + 2 + HEAD_POINTS;
 }

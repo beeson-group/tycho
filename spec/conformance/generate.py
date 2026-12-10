@@ -7,10 +7,11 @@ from pathlib import Path
 import numpy as np
 
 import pytycho
-from pytycho._evaluate import evaluate
 from pytycho.container import ContainerWriter
 
-HERE = Path(__file__).resolve().parent
+CORPUS = Path(__file__).resolve().parent
+OUT = CORPUS
+RECORDED = "recorded"
 TOL = 1e-12
 TEAL = ["#004552", "#005b68", "#00717d", "#008993", "#00a1a8", "#00babd", "#56d0cc", "#95e1da", "#ccf1eb"]
 
@@ -23,12 +24,22 @@ def rx(a):
     return np.array([[1.0, 0.0, 0.0], [0.0, np.cos(a), -np.sin(a)], [0.0, np.sin(a), np.cos(a)]])
 
 
+def write_cases(path, cases):
+    recorded = {c["name"]: c["expected"] for c in json.loads((CORPUS / path.parent.name / "cases.json").read_text())}
+    if missing := [c["name"] for c in cases if c["expected"] == RECORDED and c["name"] not in recorded]:
+        raise SystemExit(
+            f"{path.parent.name}/cases.json does not hold a recorded answer for {missing}, write it into the committed file first"
+        )
+    cases = [{**c, "expected": recorded[c["name"]]} if c["expected"] == RECORDED else c for c in cases]
+    path.write_text(json.dumps(cases, indent=1) + "\n")
+
+
 def write(name, document, writer, cases):
-    out = HERE / name
+    out = OUT / name
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(document, indent=1) + "\n")
     writer.write(out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     print(f"{name}: {len(cases)} cases")
 
 
@@ -167,7 +178,6 @@ def rotating_loop():
             },
         }
     )
-    data = w.to_bytes()
     for frame in ("rot", "inertial", "scaled"):
         for channel in ("@index", "a"):
             for i in range(-1, 9):
@@ -179,7 +189,7 @@ def rotating_loop():
                         "state": s,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, s, i),
+                        "expected": RECORDED,
                     }
                 )
     write("rotating-loop", doc, w, cases)
@@ -315,7 +325,6 @@ def epoch_clock():
             },
         }
     )
-    data = w.to_bytes()
     for fam in ("a", "b"):
         for show in (False, True):
             for i in range(8):
@@ -327,7 +336,7 @@ def epoch_clock():
                         "state": s,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, s, i),
+                        "expected": RECORDED,
                     }
                 )
     write("epoch-clock", doc, w, cases)
@@ -380,7 +389,7 @@ def two_panels():
     scene.show("p1", panel="v", inputs={"frame": "shift", "k": 1})
     scene.show("p2", panel="v", inputs={"frame": "tilt", "k": 2.5})
     scene.layout(ty.split("row", 0.5, "p1", "p2"))
-    doc, data = scene.to_document(), scene.to_container()
+    doc = scene.to_document()
 
     o, b = np.array([d, 0.0, 0.0]), np.array([d, 2 * d, 0.0])
 
@@ -615,25 +624,25 @@ def two_panels():
                         "state": s,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, s, i),
+                        "expected": RECORDED,
                     }
                 )
-    out = HERE / "two-panels"
+    out = OUT / "two-panels"
     out.mkdir(exist_ok=True)
     scene.write(out / "scene.tys", out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     print(f"two-panels: {len(cases)} cases")
 
 
 def _write_scene(name, scene, cases, rejections=None, strip_periodic=()):
-    out = HERE / name
+    out = OUT / name
     out.mkdir(exist_ok=True)
     doc, data = scene.to_document(), scene.to_container()
     for sid in strip_periodic:
         del doc["trajectory_sets"][sid]["periodic"]
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     (out / "data.tyd").write_bytes(data)
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     if rejections is not None:
         (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"{name}: {len(cases)} cases" + (f", {len(rejections)} rejections" if rejections else ""))
@@ -871,7 +880,7 @@ def edge_fraction():
     w.add_array("bad/offsets", np.array([1, 2]), dtype="uint32")
     w.add_array("bad/one", np.array([0, 1, 3]), dtype="uint32")
     w.add_array("bad/time", np.array([0.0, 1.0, 2.0]))
-    (HERE / "edge-fraction" / "data.tyd").write_bytes(w.to_bytes())
+    (OUT / "edge-fraction" / "data.tyd").write_bytes(w.to_bytes())
 
 
 def edge_epoch():
@@ -978,7 +987,7 @@ def edge_epoch():
             },
         },
     ]
-    doc, data = _write_scene("edge-epoch", scene, cases)
+    _write_scene("edge-epoch", scene, cases)
     for channel in ("t", "@index"):
         for i in range(-1, 9):
             st = {**initial, "clock": {"channel": channel}}
@@ -989,10 +998,10 @@ def edge_epoch():
                     "state": st,
                     "frame_index": i,
                     "tolerance": TOL,
-                    "expected": evaluate(doc, data, st, i),
+                    "expected": RECORDED,
                 }
             )
-    (HERE / "edge-epoch" / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(OUT / "edge-epoch" / "cases.json", cases)
     print(f"edge-epoch: {len(cases)} cases with the reference ones")
 
 
@@ -1192,7 +1201,7 @@ def revolutions():
             ),
         }
     )
-    doc, data = _write_scene("revolutions", scene, cases)
+    doc, _ = _write_scene("revolutions", scene, cases)
     for fr in ("rot", "inertial"):
         for channel in ("@index", "a"):
             for i in range(-1, 25):
@@ -1204,10 +1213,10 @@ def revolutions():
                         "state": st,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, st, i),
+                        "expected": RECORDED,
                     }
                 )
-    (HERE / "revolutions" / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(OUT / "revolutions" / "cases.json", cases)
 
     def with_layer(k, **changes):
         layers = copy.deepcopy(doc["panels"]["v"]["layers"])
@@ -1248,7 +1257,7 @@ def revolutions():
             "scene": {"panels": {"v": {"reference": {"member": {"index": None, "evenly_spaced": 2}}}}},
         },
     ]
-    (HERE / "revolutions" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    (OUT / "revolutions" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"revolutions: {len(cases)} cases with the reference ones, {len(rejections)} rejections")
 
 
@@ -1401,7 +1410,7 @@ def read_from_reference():
             },
         }
     )
-    doc, data = _write_scene("read-from-reference", scene, cases)
+    doc, _ = _write_scene("read-from-reference", scene, cases)
     for display in ("pulsating", "rotating", "inertial", "inertial-m1"):
         for channel in ("f", "@index"):
             for i in range(-1, 9):
@@ -1413,10 +1422,10 @@ def read_from_reference():
                         "state": st,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, st, i),
+                        "expected": RECORDED,
                     }
                 )
-    (HERE / "read-from-reference" / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(OUT / "read-from-reference" / "cases.json", cases)
 
     def with_layer(k, **changes):
         layers = copy.deepcopy(doc["panels"]["v"]["layers"])
@@ -1447,7 +1456,7 @@ def read_from_reference():
             "scene": {"trajectory_sets": {"orbit": {"channels": {"rho": None}}}},
         },
     ]
-    (HERE / "read-from-reference" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    (OUT / "read-from-reference" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"read-from-reference: {len(cases)} cases with the reference ones, {len(rejections)} rejections")
 
 
@@ -1550,7 +1559,7 @@ def read_from_reference_revolutions():
                 },
             }
         )
-    doc, data = _write_scene("read-from-reference-revolutions", scene, cases)
+    _write_scene("read-from-reference-revolutions", scene, cases)
     for display in ("rot", "inertial"):
         for channel in ("t", "@index"):
             for i in range(-1, 9):
@@ -1562,10 +1571,10 @@ def read_from_reference_revolutions():
                         "state": st,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, st, i),
+                        "expected": RECORDED,
                     }
                 )
-    (HERE / "read-from-reference-revolutions" / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(OUT / "read-from-reference-revolutions" / "cases.json", cases)
     print(f"read-from-reference-revolutions: {len(cases)} cases with the reference ones")
 
 
@@ -1648,7 +1657,7 @@ def read_from_reference_epoch():
                 },
             }
         )
-    doc, data = _write_scene("read-from-reference-epoch", scene, cases)
+    _write_scene("read-from-reference-epoch", scene, cases)
     for channel in ("t", "@index"):
         for i in range(-1, 9):
             st = state(channel)
@@ -1659,10 +1668,10 @@ def read_from_reference_epoch():
                     "state": st,
                     "frame_index": i,
                     "tolerance": TOL,
-                    "expected": evaluate(doc, data, st, i),
+                    "expected": RECORDED,
                 }
             )
-    (HERE / "read-from-reference-epoch" / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(OUT / "read-from-reference-epoch" / "cases.json", cases)
     print(f"read-from-reference-epoch: {len(cases)} cases with the reference ones")
 
 
@@ -1804,11 +1813,11 @@ def arrows():
             "scene": {"trajectory_sets": {"sticks": {"channels": {"t": None}}}},
         },
     ]
-    out = HERE / "arrows"
+    out = OUT / "arrows"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     w.write(out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"arrows: {len(cases)} cases, {len(rejections)} rejections")
 
@@ -1872,11 +1881,11 @@ def arrows_revolutions():
             },
         },
     ]
-    out = HERE / "arrows-revolutions"
+    out = OUT / "arrows-revolutions"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     w.write(out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"arrows-revolutions: {len(cases)} cases, {len(rejections)} rejections")
 
@@ -2044,11 +2053,11 @@ def inset_boxes():
             "scene": {"frames": {"zoom": {"origin": [{"channel": "@index"}, {"channel": "my"}, 0.0]}}},
         },
     ]
-    out = HERE / "inset-boxes"
+    out = OUT / "inset-boxes"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     w.write(out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"inset-boxes: {len(cases)} cases, {len(rejections)} rejections")
 
@@ -2308,7 +2317,7 @@ def timeline():
                 "state": state,
                 "frame_index": i,
                 "tolerance": TOL,
-                "expected": evaluate(doc, data, state, i),
+                "expected": RECORDED,
             }
         )
 
@@ -2392,11 +2401,11 @@ def timeline():
             "state": {**state, "panels": {"p1": {"panel": "main"}}, "layout": {"kind": "panel", "id": "p1"}},
         },
     ]
-    out = HERE / "timeline"
+    out = OUT / "timeline"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     (out / "data.tyd").write_bytes(data)
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"timeline: {len(cases)} cases with the reference ones, {len(rejections)} rejections")
 
@@ -2408,9 +2417,11 @@ def containers():
     orbit = np.stack([np.cos(t), np.sin(t)], axis=1)
     orbit[50:56, 0] = special
     orbit[200, 1] = np.frombuffer(np.array([0x7FF8DEADBEEF0001], "<u8").tobytes(), "<f8")[0]
+    with np.errstate(over="ignore"):
+        orbit32 = orbit.astype(np.float32)
     arrays = [
         ("float64/orbit", orbit, None, 64),
-        ("float32/orbit", orbit.astype(np.float32), None, 401),
+        ("float32/orbit", orbit32, None, 401),
         ("float32/still", np.full((6, 4), 1.5, np.float32), None, 10),
         ("uint32/offsets", np.array([0, 170, 401]), "uint32", None),
         ("uint32/fall", np.arange(4_000_000_000, 0, -40_000_000), "uint32", 7),
@@ -2431,7 +2442,7 @@ def containers():
     kinds = {name: v["encoding"] for name, v in encoded.arrays.items()}
     assert kinds["uint32/offsets"] == kinds["uint8/noise"] == kinds["int16/empty"] == "raw", kinds
     assert sum(k == "shuffle-delta-deflate" for k in kinds.values()) == len(arrays) - 3, kinds
-    out = HERE / "containers"
+    out = OUT / "containers"
     out.mkdir(exist_ok=True)
     encoded.write(out / "encoded.tyd")
     raw.write(out / "raw.tyd")
@@ -2999,11 +3010,11 @@ def complex_domains():
         },
     ]
 
-    out = HERE / "complex-domains"
+    out = OUT / "complex-domains"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     (out / "data.tyd").write_bytes(data)
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"complex-domains: {len(cases)} analytic cases, {len(rejections)} rejections")
 
@@ -3213,11 +3224,11 @@ def parameter_panel():
             "scene": {"panels": {"orbits": {"layers": [{"kind": "inset_box", "panel": "chart"}]}}},
         },
     ]
-    out = HERE / "parameter-panel"
+    out = OUT / "parameter-panel"
     out.mkdir(exist_ok=True)
     (out / "scene.tys").write_text(json.dumps(doc, indent=1) + "\n")
     w.write(out / "data.tyd")
-    (out / "cases.json").write_text(json.dumps(cases, indent=1) + "\n")
+    write_cases(out / "cases.json", cases)
     (out / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"parameter-panel: {len(cases)} cases, {len(rejections)} rejections")
 
@@ -3362,7 +3373,6 @@ def true_size():
                 },
             }
         )
-    data = w.to_bytes()
     for frame in ("rot", "inertial", "scaled"):
         for channel in ("@index", "a"):
             for i in range(-1, 9):
@@ -3374,7 +3384,7 @@ def true_size():
                         "state": s,
                         "frame_index": i,
                         "tolerance": TOL,
-                        "expected": evaluate(doc, data, s, i),
+                        "expected": RECORDED,
                     }
                 )
 
@@ -3430,11 +3440,1777 @@ def true_size():
         },
     ]
     write("true-size", doc, w, cases)
-    (HERE / "true-size" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    (OUT / "true-size" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
     print(f"true-size: {len(rejections)} rejections")
 
 
-if __name__ == "__main__":
+def unit_circle(t):
+    return np.round(np.stack([np.cos(2 * np.pi * t), np.sin(2 * np.pi * t), 0 * t], axis=1), 12) + 0.0
+
+
+def body_trajectory():
+    P, M, R, GAMMA = 0.25, 1.0, 0.01, 0.15
+    t_p = np.linspace(0.0, 1.0, 9)
+    t_m = np.linspace(0.0, 1.0, 17)
+    t_c = np.array([0.25, 0.5, 0.75])
+    planet = unit_circle(t_p / M)
+    moon = np.tile([R, 0.0, 0.0], (len(t_m), 1))
+    theta = -2 * np.pi * t_m / P
+    craft = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 2.0, 0.0]])
+
+    def tau(t):
+        return 4 * t - 1
+
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    sets = {}
+    for name, pos, channels, frame in (
+        ("planets", planet, {"t": t_p, "tau": tau(t_p)}, "ecl"),
+        ("moons", moon, {"t": t_m, "tau": tau(t_m), "theta": theta}, "moon_mean"),
+        ("craft", craft, {"t": t_c, "tau": tau(t_c)}, "ecl"),
+    ):
+        w.add_array(f"{name}/offsets", np.array([0, len(pos)]), dtype="uint32")
+        w.add_array(f"{name}/positions", pos, dtype="float64")
+        for c, v in channels.items():
+            w.add_array(f"{name}/{c}", v, dtype="float64")
+        sets[name] = {
+            "frame": frame,
+            "trajectories": 1,
+            "offsets": f"{name}/offsets",
+            "positions": f"{name}/positions",
+            "channels": {c: {"array": f"{name}/{c}", "interp": "linear"} for c in channels},
+            "periodic": False,
+        }
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["layers.label", "bodies.trajectory"],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "planet_c": {"parent": "ecl", "origin": {"body": "planet"}},
+            "moon_mean": {"parent": "planet_c", "rotation": {"axis": "z", "angle": {"channel": "theta"}}},
+            "moon_l1": {"parent": "moon_mean", "scale": 1 / (1 - GAMMA)},
+            "moon_l4": {"parent": "moon_mean", "rotation": {"axis": "z", "angle": -np.pi / 3}},
+        },
+        "bodies": {
+            "sun": {"frame": "ecl", "position": [0.0, 0.0, 0.0]},
+            "planet": {"trajectory": {"set": "planets", "member": 0}},
+            "moon": {"trajectory": {"set": "moons", "member": 0}},
+            "l1": {"trajectory": {"set": "moons", "member": 0}, "frame": "moon_l1"},
+            "l4": {"trajectory": {"set": "moons", "member": 0}, "frame": "moon_l4"},
+            "probe": {"trajectory": {"set": "craft", "member": 0}, "before": "hidden", "after": "hidden"},
+            "beacon": {"trajectory": {"set": "craft", "member": 0}},
+        },
+        "trajectory_sets": sets,
+        "clock": {"mode": "epoch", "channels": ["t", "tau"], "frame_count": 32, "range": [0.0, 1.0]},
+        "panels": {
+            "ecl": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "planets"}, "member": {"index": 0}},
+                "layers": [
+                    {"kind": "body", "body": "planet"},
+                    {"kind": "body", "body": "moon"},
+                    {"kind": "body", "body": "probe"},
+                ],
+            },
+            "planet": {
+                "frame": "planet_c",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "planets"}, "member": {"index": 0}},
+                "layers": [
+                    {"kind": "body", "body": "moon", "trail": {"fraction": 0.125}},
+                    {"kind": "body", "body": "l1"},
+                    {"kind": "body", "body": "l4"},
+                    {"kind": "body", "body": "sun"},
+                ],
+            },
+            "late": {
+                "frame": "planet_c",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "craft"}, "member": {"index": 0}},
+                "layers": [
+                    {"kind": "body", "body": "sun", "trail": {"fraction": 0.5}},
+                    {"kind": "label", "text": "Sun", "at": {"point": [0.0, 0.0, 0.0], "frame": "ecl"}},
+                ],
+            },
+            "clamp": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "craft"}, "member": {"index": 0}},
+                "layers": [
+                    {"kind": "body", "body": "beacon"},
+                    {"kind": "body", "body": "probe"},
+                ],
+            },
+        },
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"a": {"panel": "ecl"}, "b": {"panel": "planet"}},
+            "layout": {
+                "kind": "split",
+                "dir": "row",
+                "ratio": 0.5,
+                "a": {"kind": "panel", "id": "a"},
+                "b": {"kind": "panel", "id": "b"},
+            },
+        },
+    }
+
+    def V(x):
+        return [float(c) for c in x]
+
+    def lerp(ts, xs, t):
+        return np.array([np.interp(t, ts, xs[:, j]) for j in range(3)])
+
+    def moon_c(t):
+        return rz(2 * np.pi * t / P) @ np.array([R, 0.0, 0.0])
+
+    def craft_at(t):
+        return None if not t_c[0] <= t <= t_c[-1] else V(lerp(t_c, craft, t))
+
+    def shown_pair(channel, t, first=0.0):
+        tail = max(0.0, t - 0.125, first)
+        trail = [V(moon_c(tail + (t - tail) * j / 64)) for j in range(65)]
+        state = {**doc["initial"], "clock": {"channel": channel}}
+        return state, {
+            "a": {
+                "frame": "ecl",
+                "layers": [
+                    {"kind": "body", "body": "planet", "position": V(lerp(t_p, planet, t))},
+                    {"kind": "body", "body": "moon", "position": V(lerp(t_p, planet, t) + moon_c(t))},
+                    {"kind": "body", "body": "probe", "position": craft_at(t)},
+                ],
+            },
+            "b": {
+                "frame": "planet_c",
+                "layers": [
+                    {"kind": "body", "body": "moon", "position": V(moon_c(t)), "trail": trail},
+                    {"kind": "body", "body": "l1", "position": V((1 - GAMMA) * moon_c(t))},
+                    {"kind": "body", "body": "l4", "position": V(rz(np.pi / 3) @ moon_c(t))},
+                    {"kind": "body", "body": "sun", "position": V(-lerp(t_p, planet, t))},
+                ],
+            },
+        }
+
+    cases = []
+    for i in (1, 3, 16, 24, 28):
+        t = i / 32
+        state, panels = shown_pair("t", t)
+        cases.append(
+            {
+                "name": f"body-trajectory and body-context, frame {i}: the moon stays at its distance between samples, "
+                "L1 and L4 are taken in their own frames, and the probe is hidden outside its trajectory",
+                "source": "analytic",
+                "state": state,
+                "frame_index": i,
+                "tolerance": TOL,
+                "expected": {"panels": panels},
+            }
+        )
+    for i in (4, 16):
+        t = (i / 32 + 1) / 4
+        state, panels = shown_pair("tau", t, first=0.25)
+        cases.append(
+            {
+                "name": f"body-trajectory and body-layer, frame {i} on the clock channel tau: "
+                "every body is located by tau along its own trajectory, "
+                "and the trail of the moon starts at the first value of the clock",
+                "source": "analytic",
+                "state": state,
+                "frame_index": i,
+                "tolerance": TOL,
+                "expected": {"panels": panels},
+            }
+        )
+    late_state = {
+        **doc["initial"],
+        "panels": {"c": {"panel": "late"}, "d": {"panel": "clamp"}},
+        "layout": {"kind": "split", "dir": "row", "ratio": 0.5, "a": {"kind": "panel", "id": "c"}, "b": {"kind": "panel", "id": "d"}},
+    }
+    for i in (4, 12, 28):
+        t = i / 32
+        u = min(max((t - t_c[0]) / (t_c[-1] - t_c[0]), 0.0), 1.0)
+        trail_times = {4: [0.25], 12: [0.25, 0.375], 28: [0.5, 0.75]}[i]
+        cases.append(
+            {
+                "name": f"sample-context and body-trajectory, frame {i}: at the fraction along a reference on another time grid, "
+                "an origin at a body with a trajectory is taken at the clock value, also before and after the reference, "
+                "and a body with a trajectory is clamped to its ends",
+                "source": "analytic",
+                "state": late_state,
+                "frame_index": i,
+                "tolerance": TOL,
+                "expected": {
+                    "panels": {
+                        "c": {
+                            "frame": "planet_c",
+                            "layers": [
+                                {
+                                    "kind": "body",
+                                    "body": "sun",
+                                    "position": V(-lerp(t_p, planet, t)),
+                                    "trail": [V(-lerp(t_p, planet, s)) for s in trail_times],
+                                },
+                                {"kind": "label", "position": V(-lerp(t_p, planet, t))},
+                            ],
+                        },
+                        "d": {
+                            "frame": "ecl",
+                            "layers": [
+                                {"kind": "body", "body": "beacon", "position": V(lerp(t_c, craft, t_c[0] + u * (t_c[-1] - t_c[0])))},
+                                {"kind": "body", "body": "probe", "position": craft_at(t)},
+                            ],
+                        },
+                    }
+                },
+            }
+        )
+    tau_only = {
+        "frame": "ecl",
+        "trajectories": 1,
+        "offsets": "craft/offsets",
+        "positions": "craft/positions",
+        "channels": {"tau": {"array": "craft/tau", "interp": "linear"}},
+        "periodic": False,
+    }
+    rejections = [
+        {
+            "name": "body-trajectory: a body with a trajectory on a fraction clock",
+            "rule": "body-trajectory",
+            "scene": {"clock": {"mode": "fraction", "range": None}},
+        },
+        {
+            "name": "body-trajectory: the set of a body lacks the clock channel",
+            "rule": "body-trajectory",
+            "scene": {"trajectory_sets": {"moons": {"channels": {"t": None}}}},
+        },
+        {
+            "name": "body-trajectory: the set of a body lacks the second clock channel",
+            "rule": "body-trajectory",
+            "scene": {"trajectory_sets": {"moons": {"channels": {"tau": None}}}},
+        },
+        {
+            "name": "body-trajectory: a body with a trajectory on a clock whose first channel is @index",
+            "rule": "body-trajectory",
+            "scene": {"clock": {"channels": ["@index", "t", "tau"]}},
+        },
+        {
+            "name": "body-trajectory: a member past the trajectories of the set",
+            "rule": "body-trajectory",
+            "scene": {"bodies": {"moon": {"trajectory": {"member": 1}}}},
+        },
+        {
+            "name": "body-trajectory: a body in its own frame along a set that is not declared",
+            "rule": "body-trajectory",
+            "scene": {"bodies": {"l1": {"trajectory": {"set": "gone"}}}},
+        },
+        {
+            "name": "body-trajectory: a body with a position and a before",
+            "rule": "body-trajectory",
+            "scene": {"bodies": {"sun": {"before": "hidden"}}},
+        },
+        {
+            "name": "body-trajectory: a body with a position and an after",
+            "rule": "body-trajectory",
+            "scene": {"bodies": {"sun": {"after": "hidden"}}},
+        },
+        {
+            "name": "body-trajectory: a body with a position and a before of clamp",
+            "rule": "body-trajectory",
+            "scene": {"bodies": {"sun": {"before": "clamp"}}},
+        },
+        {
+            "name": "body: a body with both a position and a trajectory",
+            "rule": "body",
+            "scene": {"bodies": {"sun": {"trajectory": {"set": "planets", "member": 0}}}},
+        },
+        {
+            "name": "body: a body with neither a position nor a trajectory",
+            "rule": "body",
+            "scene": {"bodies": {"sun": {"position": None}}},
+        },
+        {
+            "name": "body-context: a body that can be hidden as an origin",
+            "rule": "body-context",
+            "scene": {"bodies": {"planet": {"after": "hidden"}}},
+        },
+        {
+            "name": "transform-channels: the set of a body with a trajectory lacks a channel on the path from the frame of the body",
+            "rule": "transform-channels",
+            "scene": {"bodies": {"l4": {"trajectory": {"set": "planets"}}}},
+        },
+        {
+            "name": "transform-channels: the reference set lacks the first clock channel in a display frame about a body with a trajectory",
+            "rule": "transform-channels",
+            "scene": {
+                "trajectory_sets": {"tau_only": tau_only},
+                "panels": {"planet": {"reference": {"sets": {"set": "tau_only"}}}},
+                "initial": {"clock": {"channel": "tau"}},
+            },
+        },
+    ]
+    write("body-trajectory", doc, w, cases)
+    (OUT / "body-trajectory" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"body-trajectory: {len(rejections)} rejections")
+
+
+def views():
+    t = np.linspace(0.0, 1.0, 9)
+    planet = unit_circle(t)
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("planets/offsets", np.array([0, len(t)]), dtype="uint32")
+    w.add_array("planets/positions", planet, dtype="float64")
+    w.add_array("planets/t", t, dtype="float64")
+    w.add_array("sun/image", np.frombuffer(_png([[(250, 200, 60, 255)]]), dtype=np.uint8), dtype="uint8")
+    w.add_array("planet/image", np.frombuffer(_png([[(60, 120, 220, 255)]]), dtype=np.uint8), dtype="uint8")
+    reference = {"sets": {"set": "planets"}, "member": {"index": 0}}
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["controls.views", "bodies.trajectory"],
+        "generator": w.generator,
+        "frames": {"ecl": {}, "planet_c": {"parent": "ecl", "origin": {"body": "planet"}}},
+        "bodies": {
+            "sun": {"frame": "ecl", "position": [0.0, 0.0, 0.0], "image": "sun/image"},
+            "planet": {"trajectory": {"set": "planets", "member": 0}, "image": "planet/image"},
+        },
+        "trajectory_sets": {
+            "planets": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "planets/offsets",
+                "positions": "planets/positions",
+                "channels": {"t": {"array": "planets/t", "interp": "linear"}},
+                "periodic": False,
+            }
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 32, "range": [0.0, 1.0]},
+        "panels": {
+            "full": {
+                "frame": "ecl",
+                "reference": reference,
+                "layers": [{"kind": "body", "body": "sun"}, {"kind": "body", "body": "planet"}],
+                "camera": {"kind": "3d"},
+            },
+            "planet": {
+                "frame": "planet_c",
+                "reference": reference,
+                "layers": [{"kind": "body", "body": "planet"}, {"kind": "body", "body": "sun"}],
+                "camera": {"kind": "3d"},
+                "speed": 0.25,
+            },
+        },
+        "controls": [
+            {"kind": "views", "label": "View", "views": [{"panel": "full", "body": "sun"}, {"panel": "planet", "body": "planet"}]},
+            {"kind": "playback"},
+        ],
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "full"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+
+    def V(x):
+        return [float(c) for c in x]
+
+    cases = []
+    for panel in ("full", "planet"):
+        for i in (0, 4, 12):
+            p = np.array([np.cos(2 * np.pi * i / 32), np.sin(2 * np.pi * i / 32), 0.0])
+            layers = (
+                [{"kind": "body", "body": "sun", "position": [0.0, 0.0, 0.0]}, {"kind": "body", "body": "planet", "position": V(p)}]
+                if panel == "full"
+                else [{"kind": "body", "body": "planet", "position": [0.0, 0.0, 0.0]}, {"kind": "body", "body": "sun", "position": V(-p)}]
+            )
+            cases.append(
+                {
+                    "name": f"views-control and panel-speed, view {panel}, frame {i}: "
+                    "the frame index gives the clock value whatever the speed",
+                    "source": "analytic",
+                    "state": {**doc["initial"], "panels": {"p1": {"panel": panel}}},
+                    "frame_index": i,
+                    "tolerance": TOL,
+                    "expected": {"panels": {"p1": {"frame": "ecl" if panel == "full" else "planet_c", "layers": layers}}},
+                }
+            )
+    views_of = doc["controls"][0]["views"]
+    rejections = [
+        {
+            "name": "views-control: the body of a view does not have an image",
+            "rule": "views-control",
+            "scene": {"bodies": {"sun": {"image": None}}},
+        },
+        {
+            "name": "views-control: the panel of a view has a 2d camera",
+            "rule": "views-control",
+            "scene": {"panels": {"planet": {"camera": {"kind": "2d", "plane": "xy"}}}},
+        },
+        {
+            "name": "views-control: the panel of a view is not declared",
+            "rule": "views-control",
+            "scene": {"controls": [{"kind": "views", "label": "View", "views": [views_of[0], {"panel": "gone", "body": "planet"}]}]},
+        },
+        {
+            "name": "views-control: two views show one panel",
+            "rule": "views-control",
+            "scene": {"controls": [{"kind": "views", "label": "View", "views": [views_of[0], {"panel": "full", "body": "planet"}]}]},
+        },
+        {
+            "name": "views-control: a views control with one view",
+            "rule": "views-control",
+            "scene": {"controls": [{"kind": "views", "label": "View", "views": [views_of[0]]}]},
+        },
+        {
+            "name": "panel-speed: a panel with a speed of 0",
+            "rule": "panel-speed",
+            "scene": {"panels": {"planet": {"speed": 0}}},
+        },
+    ]
+    write("views", doc, w, cases)
+    (OUT / "views" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"views: {len(rejections)} rejections")
+
+
+def light():
+    t = np.linspace(0.0, 1.0, 9)
+    planet = unit_circle(t)
+    turns = 10 * np.pi
+    r_sun, r_planet, r_rock = 0.1, 0.05, 0.02
+    rock = np.array([0.0, 2.0, 0.0])
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("planets/offsets", np.array([0, len(t)]), dtype="uint32")
+    w.add_array("planets/positions", planet, dtype="float64")
+    w.add_array("planets/t", t, dtype="float64")
+    w.add_array("spin/offsets", np.array([0, 2]), dtype="uint32")
+    w.add_array("spin/positions", np.zeros((2, 3)), dtype="float64")
+    w.add_array("spin/t", np.array([0.0, 1.0]), dtype="float64")
+    w.add_array("spin/spin", np.array([0.0, turns]), dtype="float64")
+    reference = {"sets": {"set": "planets"}, "member": {"index": 0}}
+    layers = [
+        {"kind": "body", "body": "sun", "true_size": True},
+        {"kind": "body", "body": "planet", "true_size": True},
+        {"kind": "body", "body": "globe", "true_size": True},
+        {"kind": "body", "body": "rock", "true_size": True},
+    ]
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["bodies.radius", "bodies.trajectory", "bodies.light"],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "planet_c": {"parent": "ecl", "origin": {"body": "planet"}},
+            "planet_fixed": {"parent": "planet_c", "rotation": {"axis": "z", "angle": {"channel": "spin"}}},
+        },
+        "bodies": {
+            "sun": {"frame": "ecl", "position": [0.0, 0.0, 0.0], "radius": r_sun},
+            "planet": {"trajectory": {"set": "planets", "member": 0}, "radius": r_planet},
+            "globe": {"trajectory": {"set": "spin", "member": 0}, "frame": "planet_fixed", "radius": r_planet},
+            "rock": {"frame": "ecl", "position": V3(rock), "radius": r_rock},
+        },
+        "light": "sun",
+        "trajectory_sets": {
+            "planets": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "planets/offsets",
+                "positions": "planets/positions",
+                "channels": {"t": {"array": "planets/t", "interp": "linear"}},
+                "periodic": False,
+            },
+            "spin": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "spin/offsets",
+                "positions": "spin/positions",
+                "channels": {"t": {"array": "spin/t", "interp": "linear"}, "spin": {"array": "spin/spin", "interp": "linear"}},
+                "periodic": False,
+            },
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 32, "range": [0.0, 1.0]},
+        "panels": {
+            "full": {"frame": "ecl", "reference": reference, "layers": layers, "camera": {"kind": "3d"}},
+            "planet": {"frame": "planet_c", "reference": reference, "layers": layers, "camera": {"kind": "3d"}},
+            "flat": {"frame": "planet_c", "reference": reference, "layers": layers, "camera": {"kind": "2d", "plane": "xy"}},
+        },
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "full"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+
+    cases = []
+    for panel in ("full", "planet", "flat"):
+        for i in (0, 4, 12):
+            v = i / 32
+            p = np.array([np.cos(2 * np.pi * v), np.sin(2 * np.pi * v), 0.0])
+            o = np.zeros(3) if panel == "full" else p
+            spin = turns * v
+            lit = panel != "flat"
+
+            def layer(body, at, r, light, m, o=o, lit=lit):
+                return {
+                    "kind": "body",
+                    "body": body,
+                    "position": V3(at - o),
+                    "axes": [V3(r * m[:, j]) for j in range(3)],
+                    "light": V3(light) if lit and light is not None else None,
+                }
+
+            cases.append(
+                {
+                    "name": f"light, panel {panel}, frame {i}: the spheres are lit from the sun"
+                    + ("" if lit else ", except under a 2d camera")
+                    + ", and the globe turning under it is lit from the same direction",
+                    "source": "analytic",
+                    "state": {**doc["initial"], "panels": {"p1": {"panel": panel}}},
+                    "frame_index": i,
+                    "tolerance": 1e-9,
+                    "expected": {
+                        "panels": {
+                            "p1": {
+                                "frame": "ecl" if panel == "full" else "planet_c",
+                                "layers": [
+                                    layer("sun", np.zeros(3), r_sun, None, np.eye(3)),
+                                    layer("planet", p, r_planet, -p, np.eye(3)),
+                                    layer("globe", p, r_planet, -p, rz(-spin)),
+                                    layer("rock", rock, r_rock, -rock / np.linalg.norm(rock), np.eye(3)),
+                                ],
+                            }
+                        }
+                    },
+                }
+            )
+    rejections = [
+        {"name": "light: the light names a body that is not declared", "rule": "light", "scene": {"light": "gone"}},
+        {"name": "light: the light is not an id", "rule": "light", "scene": {"light": 3}},
+        {
+            "name": "light: the light is a body that can be hidden",
+            "rule": "light",
+            "scene": {"light": "globe", "bodies": {"globe": {"after": "hidden"}}},
+        },
+        {
+            "name": "light: a panel that can be shown under a 3d camera draws a sphere, and its reference lacks a channel of the light",
+            "rule": "light",
+            "scene": {"light": "lamp", "bodies": {"lamp": {"frame": "planet_fixed", "position": [1.0, 0.0, 0.0]}}},
+        },
+    ]
+    write("light", doc, w, cases)
+    (OUT / "light" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"light: {len(rejections)} rejections")
+
+
+def stars():
+    t = np.array([0.0, 1.0, 2.0])
+    spin = np.array([0.0, 1.0, 3.0])
+    tilt = 0.5
+    sky = np.array(
+        [
+            [2.0, 0.0, 0.0, -1.5, 0.0],
+            [0.0, 3.0, 0.0, 0.25, 0.5],
+            [0.0, 0.0, 0.5, 4.5, 1.5],
+            [1.0, 1.0, 1.0, 2.0, 0.75],
+        ]
+    )
+    unit = sky[:, :3] / np.linalg.norm(sky[:, :3], axis=1)[:, None]
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("ref/offsets", np.array([0, 3]), dtype="uint32")
+    w.add_array("ref/positions", np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]), dtype="float64")
+    w.add_array("ref/t", t, dtype="float64")
+    w.add_array("ref/spin", spin, dtype="float64")
+    w.add_array("bare/offsets", np.array([0, 3]), dtype="uint32")
+    w.add_array("bare/positions", np.zeros((3, 3)), dtype="float64")
+    w.add_array("bare/t", t, dtype="float64")
+    w.add_array("stars/sky", sky, dtype="float32")
+    w.add_array("stars/double", sky, dtype="float64")
+    w.add_array("stars/four", sky[:, :4], dtype="float32")
+    w.add_array("stars/line", sky[0], dtype="float32")
+    w.add_array("stars/whole", np.array([[1, 0, 0, 2, 1]]), dtype="int32")
+    w.add_array("stars/nan", np.array([[1.0, 0.0, 0.0, np.nan, 0.5]]), dtype="float32")
+    w.add_array("stars/inf", np.array([[1.0, np.inf, 0.0, 2.0, 0.5]]), dtype="float32")
+    w.add_array("stars/nowhere", np.array([[1.0, 0.0, 0.0, 2.0, 0.5], [0.0, 0.0, 0.0, 2.0, 0.5]]), dtype="float32")
+
+    def stored(sid, *names):
+        return {
+            "frame": "ecl",
+            "trajectories": 1,
+            "offsets": f"{sid}/offsets",
+            "positions": f"{sid}/positions",
+            "channels": {n: {"array": f"{sid}/{n}", "interp": "linear"} for n in names},
+            "periodic": False,
+        }
+
+    def layer(frame, array="stars/sky"):
+        return {"kind": "stars", "array": array, "frame": frame}
+
+    def panel(frame, layers, camera="3d", sets="ref"):
+        return {
+            "frame": frame,
+            "reference": {"sets": {"set": sets} if sets is not None else {"tags": {"group": "none"}}, "member": {"index": 0}},
+            "layers": layers,
+            "camera": {"kind": "3d"} if camera == "3d" else {"kind": "2d", "plane": "xy"},
+        }
+
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["frames.origin_channel", "layers.stars"],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "rot": {"parent": "ecl", "rotation": {"axis": "z", "angle": {"channel": "spin"}}},
+            "tilted": {"parent": "rot", "origin": [0.5, 0.0, 0.0], "rotation": {"axis": "x", "angle": tilt}, "scale": 2.0},
+            "loose": {
+                "parent": "rot",
+                "origin": [{"channel": "ox"}, 0.0, 0.0],
+                "rotation": {"axis": "x", "angle": tilt},
+                "scale": {"channel": "k"},
+            },
+        },
+        "trajectory_sets": {"ref": stored("ref", "t", "spin"), "bare": stored("bare", "t")},
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 8, "range": [0.0, 2.0]},
+        "panels": {
+            "same": panel("ecl", [layer("ecl"), layer("ecl", "stars/double")]),
+            "rot": panel("rot", [layer("ecl")]),
+            "tilted": panel("tilted", [layer("ecl")]),
+            "up": panel("ecl", [layer("loose")]),
+            "flat": panel("rot", [layer("ecl")], camera="2d"),
+            "alone": panel("rot", [layer("ecl"), layer("rot")], sets=None),
+            "bare": panel("ecl", [layer("ecl")], sets="bare"),
+        },
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "same"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+
+    def answer(directions):
+        return {"kind": "stars", "directions": None if directions is None else [V3(d) for d in directions]}
+
+    notes = {
+        "same": "the directions of the rows are answered with the length 1, for a float32 and for a float64 array",
+        "rot": "the stars are turned by the angle of the rotation, which is interpolated linearly between two samples",
+        "tilted": "the origin and the scale on the path are not applied",
+        "up": "the rotations are inverted on the way up the tree, and the channels of the origin and of the scale are not needed",
+        "flat": "the stars are not drawn under a 2d camera",
+        "alone": "without a reference trajectory, the stars are drawn only in the frame of their layer",
+        "bare": "the reference trajectory does not need a channel when the path does not have a rotation",
+    }
+    cases = []
+    for i, a in ((0, 0.0), (1, 0.25), (4, 1.0), (6, 2.0), (7, 2.5)):
+        down = rz(a)
+        expected = {
+            "same": ("ecl", [answer(unit), answer(unit)]),
+            "rot": ("rot", [answer(unit @ down.T)]),
+            "tilted": ("tilted", [answer(unit @ (rx(tilt) @ down).T)]),
+            "up": ("ecl", [answer(unit @ (rx(tilt) @ down))]),
+            "flat": ("rot", [answer(None)]),
+            "alone": ("rot", [answer(None), answer(unit)]),
+            "bare": ("ecl", [answer(unit)]),
+        }
+        for pid, (frame, layers) in expected.items():
+            cases.append(
+                {
+                    "name": f"stars, panel {pid}, frame {i}: {notes[pid]}",
+                    "source": "analytic",
+                    "state": {**doc["initial"], "panels": {"p1": {"panel": pid}}},
+                    "frame_index": i,
+                    "tolerance": 1e-9,
+                    "expected": {"panels": {"p1": {"frame": frame, "layers": layers}}},
+                }
+            )
+
+    def rejected(name, patch):
+        return {"name": f"stars: {name}", "rule": "stars", "scene": {"panels": {"same": {"layers": [patch]}}}}
+
+    rejections = [
+        rejected("the frame of the layer is not declared", layer("gone")),
+        rejected("the layer does not have a frame", {"kind": "stars", "array": "stars/sky"}),
+        rejected("the array is not stored", layer("ecl", "stars/gone")),
+        rejected("the array has four columns", layer("ecl", "stars/four")),
+        rejected("the array has one dimension", layer("ecl", "stars/line")),
+        rejected("the array is of integers", layer("ecl", "stars/whole")),
+        rejected("a magnitude is not a number", layer("ecl", "stars/nan")),
+        rejected("a direction is infinite", layer("ecl", "stars/inf")),
+        rejected("a direction has the length zero", layer("ecl", "stars/nowhere")),
+        {
+            "name": "stars: the reference trajectory lacks the channel of a rotation on the path",
+            "rule": "transform-channels",
+            "scene": {"panels": {"bare": {"frame": "rot"}}},
+            "state": {**doc["initial"], "panels": {"p1": {"panel": "bare"}}},
+        },
+    ]
+    write("stars", doc, w, cases)
+    (OUT / "stars" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"stars: {len(rejections)} rejections")
+
+
+def date():
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("days/offsets", np.array([0, 2]), dtype="uint32")
+    w.add_array("days/positions", np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]), dtype="float64")
+    w.add_array("days/t", np.array([0.0, 400.0]), dtype="float64")
+    minute = {"epoch": "2000-01-01T00:00", "to": "minute"}
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["layers.label", "parts.date"],
+        "generator": w.generator,
+        "frames": {"ecl": {}},
+        "trajectory_sets": {
+            "days": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "days/offsets",
+                "positions": "days/positions",
+                "channels": {"t": {"array": "days/t", "interp": "linear"}},
+                "periodic": False,
+            }
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 400 * 1440, "range": [0.0, 400.0]},
+        "panels": {
+            "main": {
+                "frame": "ecl",
+                "reference": {"sets": {"set": "days"}, "member": {"index": 0}},
+                "layers": [{"kind": "label", "text": [{"clock": "value", "date": minute}], "at": {"point": [0.5, 0.0, 0.0]}}],
+                "camera": {"kind": "2d", "plane": "xy"},
+            }
+        },
+        "readouts": [
+            {"place": "caption", "parts": ["Date ", {"clock": "value", "date": minute}]},
+            {"place": "panel", "parts": ["Day ", {"channel": "t", "date": {"epoch": "2000-01-01"}}]},
+        ],
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "main"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+    cases = [
+        {
+            "name": "date: a label whose text is a date is placed at its anchor",
+            "source": "analytic",
+            "state": doc["initial"],
+            "frame_index": 31 * 1440,
+            "tolerance": 1e-12,
+            "expected": {"panels": {"p1": {"frame": "ecl", "layers": [{"kind": "label", "position": [0.5, 0.0, 0.0]}]}}},
+        }
+    ]
+
+    def part(**date):
+        return {"readouts": [{"place": "caption", "parts": [{"clock": "value", **date}]}]}
+
+    rejections = [
+        {"name": f"date: the epoch {e!r} is {why}", "rule": "date", "scene": part(date={"epoch": e})}
+        for e, why in (
+            ("2001-02-29", "a day that 2001 does not have"),
+            ("0000-12-31", "before the year 0001"),
+            ("2000-01-01T24:00", "an hour that a day does not have"),
+            ("2000-01-01T00:00Z", "written with a time zone"),
+            ("2000-01-01T00:00:00.5", "written with a fraction of a second"),
+            ("1 January 2000", "not written as YYYY-MM-DD"),
+        )
+    ] + [
+        {"name": "date: a date is to the second", "rule": "date", "scene": part(date={"epoch": "2000-01-01", "to": "second"})},
+        {"name": "date: a date is a string", "rule": "date", "scene": part(date="2000-01-01")},
+        {"name": "date: a date has an unknown key", "rule": "date", "scene": part(date={"epoch": "2000-01-01", "zone": "UTC"})},
+        {"name": "date: a part has a date and decimals", "rule": "date", "scene": part(date={"epoch": "2000-01-01"}, decimals=1)},
+        {"name": "date: a part has a date and a width", "rule": "date", "scene": part(date={"epoch": "2000-01-01"}, width=12)},
+        {
+            "name": "date: a date is given to a toggle",
+            "rule": "date",
+            "scene": {
+                "inputs": {"on": {"kind": "toggle", "default": True, "scope": "shared"}},
+                "readouts": [{"place": "caption", "parts": [{"input": "on", "date": {"epoch": "2000-01-01"}}]}],
+            },
+        },
+    ]
+    write("date", doc, w, cases)
+    (OUT / "date" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"date: {len(rejections)} rejections")
+
+
+def V3(x):
+    return [float(c) for c in x]
+
+
+def _inner_views_doc():
+    t = np.linspace(0.0, 1.0, 9)
+    planet = unit_circle(t)
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("planets/offsets", np.array([0, len(t)]), dtype="uint32")
+    w.add_array("planets/positions", planet, dtype="float64")
+    w.add_array("planets/t", t, dtype="float64")
+    w.add_array("sun/image", np.frombuffer(_png([[(250, 200, 60, 255)]]), dtype=np.uint8), dtype="uint8")
+    w.add_array("planet/image", np.frombuffer(_png([[(60, 120, 220, 255)]]), dtype=np.uint8), dtype="uint8")
+    w.add_array("moon/image", np.frombuffer(_png([[(200, 200, 200, 255)]]), dtype=np.uint8), dtype="uint8")
+    reference = {"sets": {"set": "planets"}, "member": {"index": 0}}
+    moon_at, moon2_at = [0.1, 0.0, 0.0], [0.0, 0.2, 0.0]
+
+    def panel(frame, layers, speed=None):
+        out = {"frame": frame, "reference": reference, "layers": [{"kind": "body", "body": b} for b in layers], "camera": {"kind": "3d"}}
+        return out if speed is None else {**out, "speed": speed}
+
+    views_of = [
+        {"panel": "full", "body": "sun"},
+        {"panel": "planet", "body": "planet", "views": [{"panel": "moon", "body": "moon"}, {"panel": "moon2", "body": "moon2"}]},
+    ]
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["controls.views", "controls.inner_views", "bodies.trajectory"],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "planet_c": {"parent": "ecl", "origin": {"body": "planet"}},
+            "moon_c": {"parent": "planet_c", "origin": {"body": "moon"}},
+            "moon2_c": {"parent": "planet_c", "origin": {"body": "moon2"}},
+        },
+        "bodies": {
+            "sun": {"frame": "ecl", "position": [0.0, 0.0, 0.0], "image": "sun/image"},
+            "planet": {"trajectory": {"set": "planets", "member": 0}, "image": "planet/image"},
+            "moon": {"frame": "planet_c", "position": moon_at, "image": "moon/image"},
+            "moon2": {"frame": "planet_c", "position": moon2_at, "image": "moon/image"},
+        },
+        "trajectory_sets": {
+            "planets": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "planets/offsets",
+                "positions": "planets/positions",
+                "channels": {"t": {"array": "planets/t", "interp": "linear"}},
+                "periodic": False,
+            }
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 32, "range": [0.0, 1.0]},
+        "panels": {
+            "full": panel("ecl", ["sun", "planet"]),
+            "planet": panel("planet_c", ["planet", "moon", "moon2", "sun"], 0.25),
+            "moon": panel("moon_c", ["moon", "planet", "sun"], 0.125),
+            "moon2": panel("moon2_c", ["moon2", "planet", "sun"], 0.125),
+        },
+        "controls": [{"kind": "views", "label": "View", "views": views_of}, {"kind": "playback"}],
+        "initial": {
+            "inputs": {},
+            "clock": {"channel": "t"},
+            "panels": {"p1": {"panel": "full"}},
+            "layout": {"kind": "panel", "id": "p1"},
+        },
+    }
+    return doc, w, views_of
+
+
+def inner_views():
+    doc, w, views_of = _inner_views_doc()
+    moon_at, moon2_at = [0.1, 0.0, 0.0], [0.0, 0.2, 0.0]
+
+    def V(x):
+        return [float(c) for c in x]
+
+    cases = []
+    for name, at, frame in (("moon", np.array(moon_at), "moon_c"), ("moon2", np.array(moon2_at), "moon2_c")):
+        for i in (0, 12):
+            p = np.array([np.cos(2 * np.pi * i / 32), np.sin(2 * np.pi * i / 32), 0.0])
+            layers = [
+                {"kind": "body", "body": name, "position": [0.0, 0.0, 0.0]},
+                {"kind": "body", "body": "planet", "position": V(-at)},
+                {"kind": "body", "body": "sun", "position": V(-p - at)},
+            ]
+            cases.append(
+                {
+                    "name": f"views-control, inner view {name}, frame {i}: the panel of an inner view is drawn as any declared panel",
+                    "source": "analytic",
+                    "state": {**doc["initial"], "panels": {"p1": {"panel": name}}},
+                    "frame_index": i,
+                    "tolerance": TOL,
+                    "expected": {"panels": {"p1": {"frame": frame, "layers": layers}}},
+                }
+            )
+
+    def inner(*views):
+        return {"controls": [{"kind": "views", "label": "View", "views": [views_of[0], {**views_of[1], "views": list(views)}]}]}
+
+    moon, moon2 = views_of[1]["views"]
+    rejections = [
+        {
+            "name": "views-control: an inner view has inner views",
+            "rule": "views-control",
+            "scene": inner({**moon, "views": [moon2]}),
+        },
+        {
+            "name": "views-control: a view has an empty list of inner views",
+            "rule": "views-control",
+            "scene": inner(),
+        },
+        {
+            "name": "views-control: the panel of an inner view has a 2d camera",
+            "rule": "views-control",
+            "scene": {"panels": {"moon2": {"camera": {"kind": "2d", "plane": "xy"}}}},
+        },
+        {
+            "name": "views-control: the body of an inner view does not have an image",
+            "rule": "views-control",
+            "scene": {"bodies": {"moon2": {"image": None}}},
+        },
+        {
+            "name": "views-control: the panel of an inner view is not declared",
+            "rule": "views-control",
+            "scene": inner(moon, {"panel": "gone", "body": "moon2"}),
+        },
+        {
+            "name": "views-control: the panel of an inner view is the panel of another view",
+            "rule": "views-control",
+            "scene": inner(moon, {"panel": "full", "body": "moon2"}),
+        },
+        {
+            "name": "views-control: the panel of an inner view is the panel of its view",
+            "rule": "views-control",
+            "scene": inner(moon, {"panel": "planet", "body": "moon2"}),
+        },
+        {
+            "name": "views-control: two inner views show one panel",
+            "rule": "views-control",
+            "scene": inner(moon, {"panel": "moon", "body": "moon2"}),
+        },
+    ]
+    write("inner-views", doc, w, cases)
+    (OUT / "inner-views" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"inner-views: {len(rejections)} rejections")
+
+
+def _view_toggles_doc():
+    doc, w, _ = _inner_views_doc()
+    bodies = ("sun", "planet", "moon", "moon2")
+    doc["requires"] = ["controls.views", "controls.inner_views", "controls.view_toggles", "bodies.trajectory"]
+    doc["inputs"] = {f"show_{b}": {"kind": "toggle", "default": True, "scope": "shared"} for b in bodies}
+    for panel in doc["panels"].values():
+        for layer in panel["layers"]:
+            layer["visible"] = {"input": f"show_{layer['body']}"}
+    views_of = [
+        {"panel": "full", "body": "sun", "toggle": "show_sun"},
+        {
+            "panel": "planet",
+            "body": "planet",
+            "toggle": "show_planet",
+            "views": [
+                {"panel": "moon", "body": "moon", "toggle": "show_moon"},
+                {"panel": "moon2", "body": "moon2", "toggle": "show_moon2"},
+            ],
+        },
+    ]
+    doc["controls"] = [{"kind": "views", "label": "View", "views": views_of}, {"kind": "playback"}]
+    return doc, w, views_of
+
+
+def _views_control(*views):
+    return {"controls": [{"kind": "views", "label": "View", "views": list(views)}]}
+
+
+def view_toggles():
+    doc, w, views_of = _view_toggles_doc()
+    cases = []
+    for panel, hidden, shown in (
+        ("full", "planet", [("sun", [0.0, 0.0, 0.0])]),
+        ("moon", "sun", [("moon", [0.0, 0.0, 0.0]), ("planet", [-0.1, 0.0, 0.0])]),
+    ):
+        cases.append(
+            {
+                "name": f"views-control, toggle of {hidden} false in panel {panel}: the layer with the toggle as its visible is not drawn",
+                "source": "analytic",
+                "state": {**doc["initial"], "inputs": {f"show_{hidden}": False}, "panels": {"p1": {"panel": panel}}},
+                "frame_index": 0,
+                "tolerance": TOL,
+                "expected": {
+                    "panels": {
+                        "p1": {
+                            "frame": "ecl" if panel == "full" else "moon_c",
+                            "layers": [{"kind": "body", "body": b, "position": at} for b, at in shown],
+                        }
+                    }
+                },
+            }
+        )
+
+    control = _views_control
+    full, planet = views_of
+    rejections = [
+        {
+            "name": "views-control: a view names a toggle that is not declared",
+            "rule": "views-control",
+            "scene": control({**full, "toggle": "gone"}, planet),
+        },
+        {
+            "name": "views-control: a view names an input that is not a toggle",
+            "rule": "views-control",
+            "scene": {
+                "inputs": {"n": {"kind": "number", "min": 0.0, "max": 1.0, "default": 0.5}},
+                **control({**full, "toggle": "n"}, planet),
+            },
+        },
+        {
+            "name": "views-control: a view names a toggle with the scope per_panel",
+            "rule": "views-control",
+            "scene": {"inputs": {"show_sun": {"scope": "per_panel"}}},
+        },
+        {
+            "name": "views-control: an inner view does not name a toggle while the views do",
+            "rule": "views-control",
+            "scene": control(full, {**planet, "views": [planet["views"][0], {"panel": "moon2", "body": "moon2"}]}),
+        },
+        {
+            "name": "views-control: a view does not name a toggle while its inner views do",
+            "rule": "views-control",
+            "scene": control(full, {k: v for k, v in planet.items() if k != "toggle"}),
+        },
+    ]
+    write("view-toggles", doc, w, cases)
+    (OUT / "view-toggles" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"view-toggles: {len(rejections)} rejections")
+
+
+def view_values():
+    doc, w, views_of = _view_toggles_doc()
+    doc["inputs"]["show_grid"] = {"kind": "toggle", "default": True, "scope": "shared"}
+    full, planet = views_of
+    moon, moon2 = planet["views"]
+    planet["off"] = ["show_sun", "show_moon2"]
+    moon["off"] = ["show_sun"]
+    cases = [
+        {
+            "name": "views-control, toggles of sun and moon2 false in panel planet, as the off of its view: the layers are not drawn",
+            "source": "analytic",
+            "state": {**doc["initial"], "inputs": {"show_sun": False, "show_moon2": False}, "panels": {"p1": {"panel": "planet"}}},
+            "frame_index": 0,
+            "tolerance": TOL,
+            "expected": {
+                "panels": {
+                    "p1": {
+                        "frame": "planet_c",
+                        "layers": [
+                            {"kind": "body", "body": "planet", "position": [0.0, 0.0, 0.0]},
+                            {"kind": "body", "body": "moon", "position": [0.1, 0.0, 0.0]},
+                        ],
+                    }
+                }
+            },
+        }
+    ]
+    rejections = [
+        {
+            "name": "views-control: the off of a view names a toggle that no view of the control names",
+            "rule": "views-control",
+            "scene": _views_control(full, {**planet, "off": ["show_grid"]}),
+        },
+        {
+            "name": "views-control: the off of an inner view names a toggle twice",
+            "rule": "views-control",
+            "scene": _views_control(full, {**planet, "views": [{**moon, "off": ["show_sun", "show_sun"]}, moon2]}),
+        },
+        {
+            "name": "views-control: a view of a control without toggles names off",
+            "rule": "views-control",
+            "scene": _views_control(
+                {"panel": "full", "body": "sun"},
+                {
+                    "panel": "planet",
+                    "body": "planet",
+                    "off": ["show_sun"],
+                    "views": [{"panel": "moon", "body": "moon"}, {"panel": "moon2", "body": "moon2"}],
+                },
+            ),
+        },
+    ]
+    write("view-values", doc, w, cases)
+    (OUT / "view-values" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"view-values: {len(rejections)} rejections")
+
+
+def legend_toggles_scene(toggle_b="show_b"):
+    scene = pytycho.Scene()
+    ecl = scene.frame("ecl")
+    still = scene.trajectory_set("still", frame=ecl, dtype="float64")
+    still.add(np.zeros((2, 3)), channels={"t": np.array([0.0, 1.0])})
+    still.describe("t", interp="linear")
+    a = scene.body("a", frame=ecl, position=[1.0, 0.0, 0.0])
+    b = scene.body("b", frame=ecl, position=[0.0, 2.0, 0.0])
+    show_a = scene.toggle("show_a", default=True)
+    show_b = scene.toggle("show_b", default=True)
+    scene.clock("epoch", channels=["t"], frame_count=2, range=[0.0, 1.0])
+    scene.panel(
+        "main", frame=ecl, reference=pytycho.reference(still, 0), layers=[pytycho.body(a, visible=show_a), pytycho.body(b, visible=show_b)]
+    )
+    scene.show("p1", panel="main")
+    scene.legend(
+        [
+            pytycho.entry("A", marker=pytycho.marker("disc", color="#ffffff"), toggle=show_a),
+            pytycho.entry("B", line={"color": "#808080", "dash": [4.0, 2.0]}, toggle=toggle_b),
+            pytycho.entry("Reference", line={"color": "#808080"}),
+            pytycho.entry("Family", colormap="viridis"),
+        ],
+        at=(0.02, 0.98),
+        align="start",
+        baseline="bottom",
+    )
+    return scene
+
+
+def legend_toggles():
+    scene = legend_toggles_scene()
+    doc = scene.to_document()
+    a = {"kind": "body", "body": "a", "position": [1.0, 0.0, 0.0]}
+    b = {"kind": "body", "body": "b", "position": [0.0, 2.0, 0.0]}
+    cases = [
+        {
+            "name": f"legend, show_a {sa} and show_b {sb}: the layers whose toggle an entry sets are drawn while it is true",
+            "source": "analytic",
+            "state": {**doc["initial"], "inputs": {"show_a": sa, "show_b": sb}},
+            "frame_index": 0,
+            "tolerance": TOL,
+            "expected": {"panels": {"p1": {"frame": "ecl", "layers": [layer for layer, on in ((a, sa), (b, sb)) if on]}}},
+        }
+        for sa, sb in ((True, True), (False, True), (True, False), (False, False))
+    ]
+    entries = doc["overlays"][0]["entries"]
+
+    def with_toggle(toggle, inputs=None):
+        patch = {"overlays": [{**doc["overlays"][0], "entries": [entries[0], {**entries[1], "toggle": toggle}, *entries[2:]]}]}
+        return patch if inputs is None else {"inputs": inputs, **patch}
+
+    rejections = [
+        {"name": "legend: an entry names a toggle that is not declared", "rule": "legend", "scene": with_toggle("gone")},
+        {
+            "name": "legend: an entry names an input that is not a toggle",
+            "rule": "legend",
+            "scene": with_toggle("n", {"n": {"kind": "number", "min": 0.0, "max": 1.0, "default": 0.5}}),
+        },
+        {
+            "name": "legend: an entry names a toggle with the scope per_panel",
+            "rule": "legend",
+            "scene": {"inputs": {"show_b": {"scope": "per_panel"}}},
+        },
+        {
+            "name": "legend: an entry has a colormap of one color",
+            "rule": "timeline",
+            "scene": {"overlays": [{**doc["overlays"][0], "entries": [*entries[:3], {"label": "Family", "colormap": ["#ffffff"]}]}]},
+        },
+    ]
+    _write_scene("legend-toggles", scene, cases, rejections)
+
+
+def lagrange():
+    start, step, m, frames = -10227.5, 4.0, 15, 87
+    phase0, phase_step, turn_step = 0.3, 0.05, 0.5
+    x = np.arange(m, dtype=np.float64)
+
+    def poly(x):
+        s = x / (m - 1)
+        return np.stack([s**7 - 0.5 * s**3 + 0.25, 2 * s**5 - s, s**2], axis=-1)
+
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    for name in ("poly", "spun", "turned"):
+        w.add_array(f"{name}/offsets", np.array([0, m]), dtype="uint32")
+        w.add_array(f"{name}/positions", poly(x), dtype="float64")
+    w.add_array("poly/t_array", start + x * step, dtype="float64")
+    w.add_array("short/offsets", np.array([0, 7]), dtype="uint32")
+    w.add_array("short/positions", poly(np.arange(7.0)), dtype="float64")
+    uniform_t = {"start": start, "step": step}
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["bodies.trajectory", "trajectory_sets.interpolation", "channels.uniform"],
+        "generator": w.generator,
+        "frames": {"ecl": {}, "spin": {"parent": "ecl", "rotation": {"axis": "z", "angle": {"channel": "phase"}}}},
+        "bodies": {"b": {"trajectory": {"set": "spun", "member": 0}}, "fixed": {"frame": "spin", "position": [0.5, 0.0, 0.0]}},
+        "trajectory_sets": {
+            "poly": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "poly/offsets",
+                "positions": "poly/positions",
+                "channels": {"t": uniform_t},
+                "interpolation": "lagrange-8",
+                "periodic": False,
+            },
+            "turned": {
+                "frame": "spin",
+                "trajectories": 1,
+                "offsets": "turned/offsets",
+                "positions": "turned/positions",
+                "channels": {"t": uniform_t, "phase": {"start": phase0, "step": turn_step}},
+                "interpolation": "lagrange-8",
+                "periodic": False,
+            },
+            "spun": {
+                "frame": "spin",
+                "trajectories": 1,
+                "offsets": "spun/offsets",
+                "positions": "spun/positions",
+                "channels": {"t": uniform_t, "phase": {"start": phase0, "step": phase_step}},
+                "interpolation": "lagrange-8",
+                "periodic": False,
+            },
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": frames, "range": [start, start + (m - 1) * step]},
+        "panels": {
+            "ecl": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "turned"}, "member": {"index": 0}},
+                "layers": [
+                    {
+                        "kind": "trajectories",
+                        "sets": {"set": "poly"},
+                        "members": "all",
+                        "reveal": "trail",
+                        "trail": {"fraction": 0.25},
+                        "head": True,
+                    },
+                    {"kind": "body", "body": "b", "trail": {"fraction": 0.25}},
+                    {
+                        "kind": "trajectories",
+                        "sets": {"set": "turned"},
+                        "members": "all",
+                        "reveal": "trail",
+                        "trail": {"fraction": 0.25},
+                        "head": True,
+                    },
+                    {"kind": "body", "body": "fixed", "trail": {"fraction": 0.25}},
+                ],
+            },
+        },
+        "initial": {"inputs": {}, "clock": {"channel": "t"}, "panels": {"p": {"panel": "ecl"}}, "layout": {"kind": "panel", "id": "p"}},
+    }
+
+    def V(p):
+        return [float(c) for c in p]
+
+    def spun(xi):
+        return rz(-(phase0 + xi * phase_step)) @ poly(np.array(xi))
+
+    def turned(xi):
+        return rz(-(phase0 + xi * turn_step)) @ poly(np.array(xi))
+
+    def fixed(xi):
+        return rz(-(phase0 + xi * turn_step)) @ np.array([0.5, 0.0, 0.0])
+
+    def through_8(f, xi):
+        k = min(int(np.floor(xi)), m - 2)
+        first = min(max(k - 3, 0), m - 8)
+        window = range(first, first + 8)
+        weights = [np.prod([(xi - i) / (j - i) for i in window if i != j]) for j in window]
+        return sum(w * f(float(j)) for w, j in zip(weights, window, strict=True))
+
+    def along(f, tail, xi):
+        if tail == xi:
+            return [V(through_8(f, xi))]
+        head = [xi - 2.0**-j for j in range(17)]
+        inner = sorted([(float(i), f(float(i))) for i in range(m) if tail < i < xi] + [(x, through_8(f, x)) for x in head if x > tail])
+        return [V(through_8(f, tail)), *(V(p) for _, p in inner), V(through_8(f, xi))]
+
+    cases = []
+    for i, where in (
+        (5, "in the window moved to the first sample"),
+        (40, "mid-trajectory"),
+        (69, "in the window moved to the last sample"),
+        (0, "at the first sample"),
+    ):
+        xi = i * (m - 1) / frames
+        tail = max(0.0, xi - 0.25 * (m - 1))
+        trail = [V(spun(tail + (xi - tail) * j / 64)) for j in range(65)]
+        cases.append(
+            {
+                "name": (
+                    f"lagrange-8, uniform-channel, and polyline, frame {i}, {where}:"
+                    " a polynomial of degree 7 and an angle of a uniform channel are read exactly,"
+                    " at the head, and the polyline to the head passes through 17 points read as the head is"
+                ),
+                "source": "analytic",
+                "state": doc["initial"],
+                "frame_index": i,
+                "tolerance": 1e-9,
+                "expected": {
+                    "panels": {
+                        "p": {
+                            "frame": "ecl",
+                            "layers": [
+                                {
+                                    "kind": "trajectories",
+                                    "set": "poly",
+                                    "members": [{"index": 0, "line": along(poly, tail, xi), "head": V(poly(np.array(xi)))}],
+                                },
+                                {"kind": "body", "body": "b", "position": V(spun(xi)), "trail": trail},
+                                {
+                                    "kind": "trajectories",
+                                    "set": "turned",
+                                    "members": [{"index": 0, "line": along(turned, tail, xi), "head": V(through_8(turned, xi))}],
+                                },
+                                {"kind": "body", "body": "fixed", "position": V(through_8(fixed, xi)), "trail": along(fixed, tail, xi)},
+                            ],
+                        }
+                    }
+                },
+            }
+        )
+    short = {
+        "frame": "ecl",
+        "trajectories": 1,
+        "offsets": "short/offsets",
+        "positions": "short/positions",
+        "channels": {"t": uniform_t},
+        "interpolation": "lagrange-8",
+        "periodic": False,
+    }
+    rejections = [
+        {"name": "lagrange-8: a trajectory of 7 samples", "rule": "lagrange-8", "scene": {"trajectory_sets": {"short": short}}},
+        {"name": "lagrange-8: a periodic set", "rule": "lagrange-8", "scene": {"trajectory_sets": {"poly": {"periodic": True}}}},
+        {
+            "name": "lagrange-8: a clock channel stored in an array",
+            "rule": "lagrange-8",
+            "scene": {"trajectory_sets": {"poly": {"channels": {"t": {"array": "poly/t_array", "start": None, "step": None}}}}},
+        },
+        {
+            "name": "lagrange-8: an unknown interpolation",
+            "rule": "lagrange-8",
+            "scene": {"trajectory_sets": {"poly": {"interpolation": "cubic"}}},
+        },
+        {
+            "name": "uniform-channel: a step of zero",
+            "rule": "uniform-channel",
+            "scene": {"trajectory_sets": {"spun": {"channels": {"phase": {"step": 0}}}}},
+        },
+        {
+            "name": "uniform-channel: a channel with both an array and a start",
+            "rule": "uniform-channel",
+            "scene": {"trajectory_sets": {"poly": {"channels": {"t": {"array": "poly/t_array"}}}}},
+        },
+    ]
+    write("lagrange", doc, w, cases)
+    (OUT / "lagrange" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"lagrange: {len(rejections)} rejections")
+
+
+def pair_frame():
+    t0, n, a, tilt, mu = 10.0, 0.5, 2.0, np.pi / 6, 0.1
+    span = 2.5 * 2 * np.pi / n
+    m = 641
+    h = span / (m - 1)
+    frames = 100
+    times = t0 + h * np.arange(m)
+    kmu, e, inc, node, peri, kphase0, kphase_step = 0.2, 0.3, np.pi / 6, 0.4, 0.7, 0.2, 0.03
+    t_frozen = t0 + 7.3
+    since = t0 + 1.3
+    tau_count = 9
+    tau_start = 0.3
+    period = 2 * np.pi
+    loop_tau = np.linspace(0.0, period, tau_count)
+    loop = np.stack([1 - mu + 0.1 * np.cos(loop_tau), 0.15 * np.sin(loop_tau), 0.05 * np.sin(2 * loop_tau)], axis=-1)
+    loop[-1] = loop[0]
+    poly_t = t0 + span * np.array([0.0, 0.2, 0.45, 0.7, 1.0])
+    poly_angle = np.array([0.0, 1.0, 2.5, 3.5, 5.0])
+    poly_radius = np.array([1.0, 1.5, 0.8, 1.2, 1.0])
+    poly = np.stack([poly_radius * np.cos(poly_angle), poly_radius * np.sin(poly_angle), np.zeros(5)], axis=-1)
+
+    def circ(t):
+        f = n * (np.asarray(t) - t0)
+        return np.stack([a * np.cos(f), a * np.sin(f) * np.cos(tilt), a * np.sin(f) * np.sin(tilt)], axis=-1)
+
+    orbit_turn = rz(node) @ rx(inc) @ rz(peri)
+
+    def anomaly(t):
+        mean = n * (np.asarray(t, dtype=np.float64) - t0)
+        big = mean.copy()
+        for _ in range(60):
+            big = big - (big - e * np.sin(big) - mean) / (1 - e * np.cos(big))
+        return 2 * np.arctan2(np.sqrt(1 + e) * np.sin(big / 2), np.sqrt(1 - e) * np.cos(big / 2)), big
+
+    def kepler(t):
+        f, big = anomaly(t)
+        r = 1 - e * np.cos(big)
+        return (orbit_turn @ np.stack([r * np.cos(f), r * np.sin(f), np.zeros_like(f)], axis=0)).T
+
+    def unwrapped(t):
+        mean = n * (np.asarray(t, dtype=np.float64) - t0)
+        f, _ = anomaly(t)
+        return f + 2 * np.pi * np.round((mean - f) / (2 * np.pi))
+
+    kphase = kphase0 + kphase_step * np.arange(m)
+    rel = kepler(times)
+    stored = np.stack([rz(p) @ (r) for p, r in zip(kphase, rel, strict=True)])
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    for name, positions in (
+        ("still", np.zeros((m, 3))),
+        ("circ", circ(times)),
+        ("kprimary", -kmu * rel),
+        ("ksecondary", stored),
+    ):
+        w.add_array(f"{name}/offsets", np.array([0, m]), dtype="uint32")
+        w.add_array(f"{name}/positions", np.round(positions, 12) + 0.0, dtype="float64")
+    w.add_array("loop/offsets", np.array([0, tau_count]), dtype="uint32")
+    w.add_array("loop/positions", loop, dtype="float64")
+    w.add_array("poly/offsets", np.array([0, 5]), dtype="uint32")
+    w.add_array("poly/positions", poly, dtype="float64")
+    w.add_array("poly/t", poly_t, dtype="float64")
+    w.add_array("fixed/offsets", np.array([0, 2]), dtype="uint32")
+    w.add_array("fixed/positions", np.zeros((2, 3)), dtype="float64")
+    w.add_array("fixed/t", np.array([t0, t0 + span]), dtype="float64")
+    uniform_t = {"start": t0, "step": h}
+
+    def lagrange_set(name, frame, channels=None):
+        return {
+            "frame": frame,
+            "trajectories": 1,
+            "offsets": f"{name}/offsets",
+            "positions": f"{name}/positions",
+            "channels": {"t": uniform_t, **(channels or {})},
+            "interpolation": "lagrange-8",
+        }
+
+    def linear_set(name):
+        return {
+            "frame": "ecl",
+            "trajectories": 1,
+            "offsets": f"{name}/offsets",
+            "positions": f"{name}/positions",
+            "channels": {"t": {"array": f"{name}/t", "interp": "linear"}},
+        }
+
+    def loop_set(frame):
+        return {
+            "frame": frame,
+            "trajectories": 1,
+            "offsets": "loop/offsets",
+            "positions": "loop/positions",
+            "channels": {"tau": {"start": tau_start, "step": period / (tau_count - 1)}},
+            "periodic": True,
+        }
+
+    def angled(frame, set=None, **extra):
+        return {
+            "kind": "trajectories",
+            "sets": {"set": set or f"loop_{frame}"},
+            "members": "all",
+            "read_from": "reference",
+            "head": True,
+            "clock": {"channel": "tau", "frame": frame, **extra},
+        }
+
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": [
+            "bodies.trajectory",
+            "trajectory_sets.interpolation",
+            "channels.uniform",
+            "layers.read_from",
+            "layers.clock",
+            "frames.pair",
+        ],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "c": {"parent": "ecl", "pair": {"primary": "p0", "secondary": "s0", "mu": mu}},
+            "cf": {"parent": "ecl", "pair": {"primary": "p0", "secondary": "s0", "at": t_frozen}},
+            "kspin": {"parent": "ecl", "origin": {"body": "p1"}, "rotation": {"axis": "z", "angle": {"channel": "phase"}}},
+            "k": {"parent": "ecl", "pair": {"primary": "p1", "secondary": "s1", "mu": kmu}},
+            "kf": {"parent": "ecl", "pair": {"primary": "p1", "secondary": "s1", "at": t_frozen}},
+            "l": {"parent": "ecl", "pair": {"primary": "p2", "secondary": "s2", "mu": 0.0}},
+        },
+        "bodies": {
+            "p0": {"trajectory": {"set": "still", "member": 0}},
+            "s0": {"trajectory": {"set": "circ", "member": 0}},
+            "p1": {"trajectory": {"set": "kprimary", "member": 0}},
+            "s1": {"trajectory": {"set": "ksecondary", "member": 0}},
+            "p2": {"trajectory": {"set": "fixed", "member": 0}},
+            "s2": {"trajectory": {"set": "poly", "member": 0}},
+            "m0": {"frame": "c", "position": [1 - mu, 0.0, 0.0]},
+            "y0": {"frame": "c", "position": [0.0, 1.0, 0.0]},
+            "f0": {"frame": "cf", "position": [0.5, 0.2, 0.1]},
+            "m1": {"frame": "k", "position": [1 - kmu, 0.0, 0.0]},
+            "y1": {"frame": "k", "position": [0.0, 1.0, 0.0]},
+            "f1": {"frame": "kf", "position": [0.5, 0.2, 0.1]},
+            "m2": {"frame": "l", "position": [1.0, 0.0, 0.0]},
+            "y2": {"frame": "l", "position": [0.0, 1.0, 0.0]},
+        },
+        "trajectory_sets": {
+            "still": lagrange_set("still", "ecl"),
+            "circ": lagrange_set("circ", "ecl"),
+            "kprimary": lagrange_set("kprimary", "ecl"),
+            "ksecondary": lagrange_set("ksecondary", "kspin", {"phase": {"start": kphase0, "step": kphase_step}}),
+            "fixed": linear_set("fixed"),
+            "poly": linear_set("poly"),
+            "loop_c": loop_set("c"),
+            "loop_k": loop_set("k"),
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": frames, "range": [t0, t0 + span]},
+        "panels": {
+            "ecl": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "circ"}, "member": {"index": 0}},
+                "layers": [
+                    *({"kind": "body", "body": b} for b in ("m0", "y0", "f0", "m1", "y1", "f1", "m2", "y2")),
+                    angled("c"),
+                    angled("c", since=since),
+                    angled("k"),
+                ],
+            },
+        },
+        "initial": {"inputs": {}, "clock": {"channel": "t"}, "panels": {"p": {"panel": "ecl"}}, "layout": {"kind": "panel", "id": "p"}},
+    }
+
+    def V(p):
+        return [float(c) for c in p]
+
+    def axes(r, v):
+        x = r / np.linalg.norm(r)
+        z = np.cross(r, v)
+        z = z / np.linalg.norm(z)
+        return np.stack([x, np.cross(z, x), z]), np.linalg.norm(r)
+
+    def place(o, rows, d, q):
+        return o + d * rows.T @ np.asarray(q, dtype=np.float64)
+
+    def circ_frame(t):
+        r = circ(t)
+        f = n * (t - t0)
+        v = a * n * np.array([-np.sin(f), np.cos(f) * np.cos(tilt), np.cos(f) * np.sin(tilt)])
+        rows, d = axes(r, v)
+        return mu * r, rows, d
+
+    knormal = orbit_turn @ np.array([0.0, 0.0, 1.0])
+
+    def kepler_frame(t):
+        r = kepler(t)
+        x = r / np.linalg.norm(r)
+        rows = np.stack([x, np.cross(knormal, x), knormal])
+        return np.zeros(3), rows, np.linalg.norm(r)
+
+    def poly_at(t):
+        j = min(int(np.searchsorted(poly_t, t, side="right")) - 1, 3)
+        u = (t - poly_t[j]) / (poly_t[j + 1] - poly_t[j])
+        return j, (1 - u) * poly[j] + u * poly[j + 1]
+
+    def head(theta):
+        u = (theta - tau_start) / period
+        u -= np.floor(u)
+        x = u * (tau_count - 1)
+        k = min(int(np.floor(x)), tau_count - 2)
+        return (1 - (x - k)) * loop[k] + (x - k) * loop[k + 1]
+
+    cases = []
+    for i in (0, 13, 50, 87):
+        t = t0 + i / frames * span
+        o, rows, d = circ_frame(t)
+        _, frows, fd = circ_frame(t_frozen)
+        ko, krows, kd = kepler_frame(t)
+        _, kfrows, kfd = kepler_frame(t_frozen)
+        j, r2 = poly_at(t)
+        v2 = poly[j + 1] - poly[j]
+        lrows, ld = axes(r2, v2)
+        theta_c = n * (t - t0)
+        theta_k = float(unwrapped(t) - unwrapped(t0))
+        loop_c = [V(place(o, rows, d, q)) for q in loop]
+        loop_k = [V(place(ko, krows, kd, q)) for q in loop]
+        cases.append(
+            {
+                "name": (
+                    f"pair-frame, pair-frozen, and pair-angle, frame {i}: a body at (1 - mu, 0, 0) is the secondary,"
+                    " the axes follow r and r x v, the frozen frame keeps its axes and moves with the primary,"
+                    " and the head of a loop is moved by the angle of the pair"
+                ),
+                "source": "analytic",
+                "state": doc["initial"],
+                "frame_index": i,
+                "tolerance": 1e-8,
+                "expected": {
+                    "panels": {
+                        "p": {
+                            "frame": "ecl",
+                            "layers": [
+                                {"kind": "body", "body": "m0", "position": V(circ(t))},
+                                {"kind": "body", "body": "y0", "position": V(place(o, rows, d, [0.0, 1.0, 0.0]))},
+                                {"kind": "body", "body": "f0", "position": V(place(np.zeros(3), frows, fd, [0.5, 0.2, 0.1]))},
+                                {"kind": "body", "body": "m1", "position": V((1 - kmu) * kepler(t))},
+                                {"kind": "body", "body": "y1", "position": V(place(ko, krows, kd, [0.0, 1.0, 0.0]))},
+                                {"kind": "body", "body": "f1", "position": V(place(-kmu * kepler(t), kfrows, kfd, [0.5, 0.2, 0.1]))},
+                                {"kind": "body", "body": "m2", "position": V(r2)},
+                                {"kind": "body", "body": "y2", "position": V(place(np.zeros(3), lrows, ld, [0.0, 1.0, 0.0]))},
+                                {
+                                    "kind": "trajectories",
+                                    "set": "loop_c",
+                                    "members": [{"index": 0, "line": loop_c, "head": V(place(o, rows, d, head(theta_c)))}],
+                                },
+                                {
+                                    "kind": "trajectories",
+                                    "set": "loop_c",
+                                    "members": [
+                                        {"index": 0, "line": loop_c, "head": V(place(o, rows, d, head(theta_c - n * (since - t0))))}
+                                    ],
+                                },
+                                {
+                                    "kind": "trajectories",
+                                    "set": "loop_k",
+                                    "members": [{"index": 0, "line": loop_k, "head": V(place(ko, krows, kd, head(theta_k)))}],
+                                },
+                            ],
+                        }
+                    }
+                },
+            }
+        )
+    rejections = [
+        {"name": "pair-frame: a pair frame with an origin", "rule": "pair-frame", "scene": {"frames": {"c": {"origin": [0.0, 0.0, 0.0]}}}},
+        {
+            "name": "pair-frame: a pair on the root frame",
+            "rule": "pair-frame",
+            "scene": {"frames": {"ecl": {"pair": {"primary": "p0", "secondary": "s0", "mu": 0.5}}}},
+        },
+        {"name": "pair-frame: a mu of 1", "rule": "pair-frame", "scene": {"frames": {"c": {"pair": {"mu": 1.0}}}}},
+        {"name": "pair-frame: both mu and at", "rule": "pair-frame", "scene": {"frames": {"cf": {"pair": {"mu": 0.5}}}}},
+        {"name": "pair-frame: the primary is the secondary", "rule": "pair-frame", "scene": {"frames": {"c": {"pair": {"primary": "s0"}}}}},
+        {
+            "name": "pair-frame: a secondary without a trajectory",
+            "rule": "pair-frame",
+            "scene": {"frames": {"k": {"pair": {"secondary": "m0"}}}},
+        },
+        {
+            "name": "pair-frozen: a frozen frame at a date outside the span",
+            "rule": "pair-frozen",
+            "scene": {"frames": {"cf": {"pair": {"at": t0 - 1.0}}}},
+        },
+        {
+            "name": "layer-clock: a layer clock that reads a frame without a pair",
+            "rule": "layer-clock",
+            "scene": {
+                "panels": {
+                    "ecl": {"layers": [*doc["panels"]["ecl"]["layers"][:8], angled("ecl", "loop_c"), *doc["panels"]["ecl"]["layers"][9:]]}
+                }
+            },
+        },
+        {
+            "name": "layer-clock: a layer clock that reads a frozen pair frame",
+            "rule": "layer-clock",
+            "scene": {
+                "panels": {
+                    "ecl": {"layers": [*doc["panels"]["ecl"]["layers"][:8], angled("cf", "loop_c"), *doc["panels"]["ecl"]["layers"][9:]]}
+                }
+            },
+        },
+        {
+            "name": "layer-clock: a layer clock with both a pair frame and a range",
+            "rule": "layer-clock",
+            "scene": {
+                "panels": {
+                    "ecl": {
+                        "layers": [*doc["panels"]["ecl"]["layers"][:8], angled("c", range=[0.0, 1.0]), *doc["panels"]["ecl"]["layers"][9:]]
+                    }
+                }
+            },
+        },
+        {
+            "name": "pair-angle: an angle counted from a date outside the span",
+            "rule": "pair-angle",
+            "scene": {
+                "panels": {
+                    "ecl": {
+                        "layers": [
+                            *doc["panels"]["ecl"]["layers"][:8],
+                            angled("c", since=t0 + span + 1.0),
+                            *doc["panels"]["ecl"]["layers"][9:],
+                        ]
+                    }
+                }
+            },
+        },
+    ]
+    write("pair-frame", doc, w, cases)
+    (OUT / "pair-frame" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"pair-frame: {len(rejections)} rejections")
+
+
+def trail_start():
+    t = np.linspace(0.0, 1.0, 11)
+    first, frames, fraction = 0.4, 10, 0.5
+
+    def line(x):
+        return np.stack([x, 2 * x, np.zeros_like(x)], axis=-1)
+
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    w.add_array("line/offsets", np.array([0, len(t)]), dtype="uint32")
+    w.add_array("line/positions", line(t), dtype="float64")
+    w.add_array("line/t", t, dtype="float64")
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["bodies.trajectory"],
+        "generator": w.generator,
+        "frames": {"ecl": {}},
+        "bodies": {"b": {"trajectory": {"set": "line", "member": 0}}},
+        "trajectory_sets": {
+            "line": {
+                "frame": "ecl",
+                "trajectories": 1,
+                "offsets": "line/offsets",
+                "positions": "line/positions",
+                "channels": {"t": {"array": "line/t", "interp": "linear"}},
+                "periodic": False,
+            }
+        },
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": frames, "range": [first, 1.0]},
+        "panels": {
+            "ecl": {
+                "frame": "ecl",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "line"}, "member": {"index": 0}},
+                "layers": [{"kind": "body", "body": "b", "trail": {"fraction": fraction}}],
+            }
+        },
+        "initial": {"inputs": {}, "clock": {"channel": "t"}, "panels": {"p": {"panel": "ecl"}}, "layout": {"kind": "panel", "id": "p"}},
+    }
+    cases = []
+    frames_shown = ((0, "at the first frame"), (2, "while the trail would reach before the first frame"), (9, "once the trail is shorter"))
+    for i, where in frames_shown:
+        u = first + (1.0 - first) * i / frames
+        tail = max(0.0, u - fraction, first)
+        trail = line(tail + (u - tail) * np.arange(65) / 64)
+        cases.append(
+            {
+                "name": f"body-layer, frame {i}, {where}: "
+                "the trail of a body with a trajectory starts at the first value of an epoch clock",
+                "source": "analytic",
+                "state": doc["initial"],
+                "frame_index": i,
+                "tolerance": 1e-12,
+                "expected": {
+                    "panels": {
+                        "p": {
+                            "frame": "ecl",
+                            "layers": [
+                                {
+                                    "kind": "body",
+                                    "body": "b",
+                                    "position": [float(c) for c in line(np.array(u))],
+                                    "trail": [[float(c) for c in q] for q in trail],
+                                }
+                            ],
+                        }
+                    }
+                },
+            }
+        )
+    write("trail-start", doc, w, cases)
+
+
+def main():
     rotating_loop()
     epoch_clock()
     two_panels()
@@ -3452,3 +5228,19 @@ if __name__ == "__main__":
     complex_domains()
     parameter_panel()
     true_size()
+    body_trajectory()
+    views()
+    inner_views()
+    view_toggles()
+    view_values()
+    light()
+    stars()
+    date()
+    legend_toggles()
+    lagrange()
+    pair_frame()
+    trail_start()
+
+
+if __name__ == "__main__":
+    main()

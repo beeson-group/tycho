@@ -1,10 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -57,6 +56,12 @@ const integrate = (c) => ellipse(200, c);
 const dragged = ellipse(2000, 2)['orbit/positions'].data;
 const nearestMarker = (point) => point;
 const propagate = () => {};
+const corrected = (points) => ({ points });
+const departure = null;
+const arrival = null;
+const nearestOn = (orbit, point) => point;
+const xs = [-0.5, 0, 0.5];
+const ys = [0, 0.5, 0];
 let sceneText, dataBytes;
 window.ready = (async () => {
   sceneText = await fetch('scene.tys').then((r) => r.text());
@@ -68,7 +73,7 @@ window.ready = (async () => {
 const JS_PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
 tycho-viewer { display: block; width: 640px; height: 480px; }
 </style><script src="tycho.js"></script></head><body>
-<tycho-viewer theme="dark"></tycho-viewer><span id="rate"></span><button id="next">Next</button>
+<tycho-viewer theme="dark"></tycho-viewer><span id="rate"></span><button id="next">Next</button><button id="undo">Undo</button><button id="correct">Correct</button>
 <script>${FIXTURE}</script>
 </body></html>`;
 
@@ -97,14 +102,7 @@ describe.skipIf(chromePath === null)('the JavaScript and HTML snippets of the do
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-snippets-'));
-    await build({
-      entryPoints: [join(root, 'web/src/index.ts')],
-      bundle: true,
-      format: 'iife',
-      globalName: 'tycho',
-      outfile: join(dir, 'tycho.js'),
-      logLevel: 'error',
-    });
+    copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, 'scene.tys'), readFileSync(join(corpusCase, 'scene.tys')));
     writeFileSync(join(dir, 'data.tyd'), readFileSync(join(corpusCase, 'data.tyd')));
     writeFileSync(join(dir, 'js.html'), JS_PAGE);
@@ -165,11 +163,17 @@ describe.skipIf(chromePath === null)('the JavaScript and HTML snippets of the do
   });
 
   it.each(jsSnippets.map((s, i) => [i, s.split('\n').find((l) => l.trim() !== '' && !l.startsWith('import')) ?? s] as const))(
-    'js snippet %i runs without an error: %s',
+    'js snippet %i runs, and the buttons of the page are then clicked on a board with a sketch, without an error: %s',
     async (i) => {
       await open('js.html');
       await chrome.evaluate('window.ready');
       await chrome.evaluate(asScript(jsSnippets[i]!));
+      await chrome.evaluate(`(async () => {
+        while (viewer.panelView('p1') === null) await new Promise((r) => requestAnimationFrame(r));
+        viewer.addSketch('p1', [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0.5, 0.5, 0], { controlPoints: true });
+        for (const button of document.querySelectorAll('button')) button.click();
+        for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
+      })()`);
       expect(await chrome.evaluate<boolean>(`document.querySelector('tycho-viewer').state !== null`)).toBe(true);
       expect(await chrome.evaluate<string[]>('pageErrors')).toEqual([]);
     },
@@ -181,7 +185,9 @@ describe.skipIf(chromePath === null)('the JavaScript and HTML snippets of the do
     async (i) => {
       await open(`html-${i}.html`);
       const hasViewer = htmlSnippets[i]!.includes('tycho-viewer') || htmlSnippets[i]!.includes('<iframe');
+      const drawnSliders = `[...document.querySelectorAll('tycho-slider')].filter((s) => s.shadowRoot.querySelector('.rail').clientWidth > 0).length`;
       if (hasViewer) expect(await chrome.evaluate<number>(viewersReady)).toBeGreaterThan(0);
+      else if (htmlSnippets[i]!.includes('<tycho-slider')) expect(await chrome.evaluate<number>(drawnSliders)).toBeGreaterThan(0);
       else expect(await chrome.evaluate<number>(`document.querySelectorAll('svg').length`)).toBeGreaterThan(0);
       expect(await chrome.evaluate<string[]>('pageErrors')).toEqual([]);
     },

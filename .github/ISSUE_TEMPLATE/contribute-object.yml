@@ -1,0 +1,57 @@
+name: Contribute an object
+description: A periodic orbit, a family, or another object for the catalog of tycho.observer.
+title: "Object "
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Thank you for your contribution!
+        The form is filled with the object by `pytycho.contribute` in Python, and by `contribute` of the runtime in the browser.
+        An object is added to the catalog once it has been computed again from its recipe, it is not a duplicate, and a maintainer agrees.
+  - type: textarea
+    id: object
+    attributes:
+      label: Object
+      description: >-
+        The text of the `.tyo` file of the object.
+        Leave it empty when the text was too long for the link of the form, and drag the file into the field Files below.
+      render: json
+    validations:
+      required: false
+  - type: input
+    id: author
+    attributes:
+      label: Author
+      description: Your name, as it is to be credited in the catalog.
+    validations:
+      required: true
+  - type: textarea
+    id: credit
+    attributes:
+      label: Credit
+      description: How you want to be credited, e.g. an ORCID iD, an affiliation, or a paper to cite.
+    validations:
+      required: false
+  - type: textarea
+    id: method
+    attributes:
+      label: Method
+      description: How the object was computed, e.g. the corrector, the integrator, and the tolerances.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Files
+      description: >-
+        Drag in a figure (`.png`) or a video (`.mp4`) of the object, saved with the export of the viewer on the object tool of tycho.observer, `https://tycho.observer/o/`.
+        Drag in the `.json` or `.zip` file of the object as well, when the field Object is empty or when the object refers to arrays.
+    validations:
+      required: true
+  - type: checkboxes
+    id: license
+    attributes:
+      label: License
+      options:
+        - label: I agree to publish the data of this object under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+          required: true

@@ -628,7 +628,7 @@ function buildMenu() {
       const href = new URL(entry.querySelector('a').href);
       if (role !== null) href.searchParams.set('role', role);
       const label = role === null ? entry.dataset.send : `${entry.dataset.send}, ${role}`;
-      return { id: href.href, label, href: href.href, link: null };
+      return { id: href.href, label, href: href.href, link: null, ready: false };
     }),
   );
   const menu = document.createElement('tycho-object-menu');
@@ -647,11 +647,16 @@ function buildMenu() {
     );
   });
   menu.addEventListener('tycho-object-send', (event) => {
-    const link = event.detail.id === 'object' ? ui.objectLink : ui.sends.find((s) => s.id === event.detail.id)?.link;
-    if (!link) return;
-    const href = new URL(link, document.baseURI);
-    if (event.detail.newTab || href.origin !== location.origin) window.open(link, '_blank', 'noopener');
-    else tycho.session.navigate(href.href);
+    if (event.detail.id === 'object') {
+      if (event.detail.newTab) window.open(ui.objectLink, '_blank', 'noopener');
+      else tycho.session.navigate(new URL(ui.objectLink, document.baseURI).href);
+      return;
+    }
+    const tool = ui.sends.find((s) => s.id === event.detail.id);
+    if (!tool?.ready) return;
+    const sameOrigin = new URL(tool.href).origin === location.origin;
+    if (tool.link !== null && (event.detail.newTab || !sameOrigin)) window.open(tool.link, '_blank', 'noopener');
+    else if (sameOrigin) void tycho.session.send(tool.href, [event.detail.object]);
   });
   menu.addEventListener('tycho-object-copy-image', async () => {
     try {
@@ -686,15 +691,16 @@ function syncSend() {
   const object = catalog.object(slot.record.key, slot.member);
   ui.objectLink = `../o/#${catalog.address(slot.record.key, slot.member)}`;
   ui.menu.object = object;
-  for (const s of ui.sends) s.link = null;
-  const targets = () => [...ui.sends.map(({ id, label, link }) => ({ id, label, disabled: link === null })), { id: 'object', label: 'Object tool' }];
+  for (const s of ui.sends) Object.assign(s, { link: null, ready: false });
+  const targets = () => [...ui.sends.map(({ id, label, ready }) => ({ id, label, disabled: !ready })), { id: 'object', label: 'Object tool' }];
   ui.menu.targets = targets();
   const fragment = planar && ui.sends.length > 0 ? tycho.encodeLink([object]) : Promise.resolve(null);
   sent = fragment.then((encoded) => {
     if (ticket !== sends) return;
     for (const s of ui.sends) {
       const link = s.href + (encoded ?? '');
-      s.link = encoded !== null && link.length <= LINK_LIMIT ? link : null;
+      s.ready = encoded !== null;
+      s.link = s.ready && link.length <= LINK_LIMIT ? link : null;
     }
     ui.menu.targets = targets();
   });

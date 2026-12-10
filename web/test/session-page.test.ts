@@ -247,6 +247,27 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run(`return [await tycho.session.received('a'), (await tycho.session.load('a')).view]`)).toEqual([null, 'kept']);
   });
 
+  it('keeps sent objects that cannot be read, and gives them once they are readable', async () => {
+    await fresh();
+    await moved(`tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`);
+    const sent = await run<{
+      key: string;
+      entry: { text: string };
+    }>(`const db = await new Promise((resolve) => { const r = indexedDB.open('tycho-session', 1); r.onsuccess = () => resolve(r.result); });
+      const store = db.transaction('pages', 'readonly').objectStore('pages');
+      const keys = await new Promise((resolve) => { const r = store.getAllKeys(); r.onsuccess = () => resolve(r.result); });
+      const key = keys.find((k) => k.endsWith(':@sent'));
+      const entry = await new Promise((resolve) => { const r = db.transaction('pages', 'readonly').objectStore('pages').get(key); r.onsuccess = () => resolve(r.result); });
+      db.close();
+      return { key, entry };`);
+    await run(PUT({ [sent.key]: { ...sent.entry, text: 'not a tyo file' } }));
+    expect(await run(`return tycho.session.received('b').then(() => 'read', () => 'refused')`)).toBe('refused');
+    expect(await run(`return ${STORED}`)).toContain(sent.key);
+    await run(PUT({ [sent.key]: sent.entry }));
+    expect(await run(`return tycho.session.received('b')`)).toEqual([ORBIT]);
+    expect(await run(`return ${STORED}`)).not.toContain(sent.key);
+  });
+
   it('drops objects sent to another page when a page of the tab loads', async () => {
     await fresh();
     await moved(`tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`);

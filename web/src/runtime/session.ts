@@ -321,13 +321,18 @@ export const session = {
   async received(page?: string): Promise<TychoObject[] | null> {
     void page;
     await start();
-    const sent = await transact('readwrite', async (store) => {
+    const sent = await transact('readonly', async (store) => {
       const found = await request(store.get(key(SENT)) as IDBRequest<Sent | undefined>);
-      if (found?.path !== location.pathname) return null;
-      store.delete(key(SENT));
-      return found;
+      return found?.path === location.pathname ? found : null;
     });
-    return sent == null ? null : read(sent.text);
+    if (sent == null) return null;
+    const objects = await read(sent.text);
+    await transact('readwrite', async (store) => {
+      const now = await request(store.get(key(SENT)) as IDBRequest<Sent | undefined>);
+      if (now?.seen === sent.seen && now.path === sent.path) store.delete(key(SENT));
+      return true;
+    });
+    return objects;
   },
 
   /**

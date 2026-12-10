@@ -623,14 +623,14 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       expect(await errors()).toEqual([]);
     }, 60_000);
 
-    it('disable a tool whose link would be longer than LINK_LIMIT', async () => {
+    it('keep a tool enabled whose link would be longer than LINK_LIMIT, since a plain click sends through the tab store', async () => {
       await open();
       const seen = await run<unknown>(`
         catalogPage.ui.sends[0].href += 'x'.repeat(1800);
         await set(control('family'), 'lyapunov');
         await catalogPage.sent;
         return m.targets.map((t) => t.disabled === true);`);
-      expect(seen).toEqual([true, false, false, false, false]);
+      expect(seen).toEqual([false, false, false, false, false]);
       expect(await errors()).toEqual([]);
     }, 60_000);
 
@@ -661,7 +661,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           expect(await errors()).toEqual([]);
         });
 
-        it('send a planar member to the access page of each tool with the object that the object tool shows, in a new tab after a Cmd-click and in the same tab otherwise, and disable the tools in place for a spatial member', async () => {
+        it('send a planar member to each tool, with its link in a new tab after a Cmd-click and through the tab store in the same tab otherwise, also beyond the length of a link, and disable the tools in place for a spatial member', async () => {
           const seen = await run<{
             planar: boolean[];
             spatial: boolean[];
@@ -669,6 +669,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             same: boolean[];
             object: string[];
             here: unknown[];
+            overLimit: unknown[];
             moved: string[];
           }>(`
             await set(control('family'), 'lyapunov');
@@ -680,11 +681,25 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             opened.length = 0;
             for (const t of m.targets) m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: t.id, object: m.object, newTab: true } }));
             const links = opened.map(([url]) => url);
-            const navigate = tycho.session.navigate;
+            const first = opened[0];
+            const { send, navigate } = tycho.session;
             const here = [];
-            tycho.session.navigate = (to) => here.push(to);
+            tycho.session.send = async (to, objects) => void here.push(['send', to, objects.length === 1 && JSON.stringify(objects[0]) === JSON.stringify(found.object)]);
+            tycho.session.navigate = (to) => here.push(['navigate', to]);
             for (const t of m.targets) m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: t.id, object: m.object, newTab: false } }));
-            tycho.session.navigate = navigate;
+            const long = catalogPage.ui.sends[0];
+            long.href += '&padding=' + 'x'.repeat(1800);
+            const strip = document.querySelector('tycho-member-strip');
+            await set(strip, Number(strip.shadowRoot.querySelector('tycho-slider').value) + 1);
+            await catalogPage.sent;
+            const enabled = m.targets.map((t) => t.disabled === true);
+            opened.length = 0;
+            const sentLong = here.length;
+            m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: long.id, object: m.object, newTab: false } }));
+            m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: long.id, object: m.object, newTab: true } }));
+            const overLimit = [enabled, long.link, opened.length, here.slice(sentLong).map(([how, to]) => [how, to === long.href])];
+            long.href = long.id;
+            Object.assign(tycho.session, { send, navigate });
             const before = places();
             await set(control('family'), 'halo');
             await catalogPage.sent;
@@ -693,8 +708,11 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
               spatial: m.targets.map((t) => t.disabled === true),
               links: links.map((l) => (l.includes('#tyo=') ? l.slice(0, l.indexOf('#tyo=') + 5) : l)),
               same: await Promise.all(links.slice(0, 4).map(async (l) => JSON.stringify((await tycho.decodeLink(l))[0]) === JSON.stringify(found.object))),
-              object: [links[4], '../o/#' + address, opened[0][1], opened[0][2]],
-              here: [opened.length, here.map((to) => to === new URL(links[here.indexOf(to)], document.baseURI).href)],
+              object: [links[4], '../o/#' + address, first[1], first[2]],
+              here: here
+                .slice(0, 5)
+                .map(([how, to, same], i) => [how, to === new URL(i < 4 ? links[i].slice(0, links[i].indexOf('#')) : links[i], document.baseURI).href, same ?? true]),
+              overLimit,
               moved: moved(before),
             };`);
           const access = `${origin}${PREFIX}access/?for=`;
@@ -707,7 +725,22 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           ]);
           expect(seen.same).toEqual([true, true, true, true]);
           expect(seen.object).toEqual([seen.object[1], seen.object[1], '_blank', 'noopener']);
-          expect(seen.here).toEqual([5, [true, true, true, true, true]]);
+          expect(seen.here).toEqual([
+            ['send', true, true],
+            ['send', true, true],
+            ['send', true, true],
+            ['send', true, true],
+            ['navigate', true, true],
+          ]);
+          expect(seen.overLimit).toEqual([
+            [false, false, false, false, false],
+            null,
+            0,
+            [
+              ['send', true],
+              ['send', true],
+            ],
+          ]);
           expect(seen.spatial).toEqual([true, true, true, true, false]);
           expect(seen.moved).toEqual([]);
           expect(await errors()).toEqual([]);

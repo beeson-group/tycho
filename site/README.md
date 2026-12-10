@@ -749,11 +749,13 @@ The Object menu of the catalog tool is the `<tycho-object-menu>` of the runtime,
 Under Save, Member .tyo writes the member as a `.tyo` file, and Family .tyo writes the object of kind `family` of its branch, i.e. the file `object/<identifier>.tyo` of the release, which `tycho.get` reads.
 The catalog saved as HTML holds the family objects of its branches, hence Family .tyo works offline too.
 Under Send to, the menu has one entry for each tool of the header that takes an Object, and one for the Object tool.
-On a plain click on an entry, the current member is opened in the same tab with `tycho.session.navigate`.
-On a Cmd-click, a Ctrl-click, or a middle click, the member is opened in a new tab.
 The address of an entry is the one of the entry of the header, i.e. the tool itself in a build with `--tools`, and otherwise `access/?for=<folder>`.
-The member is appended as `#tyo=`, written with `encodeLink` of the runtime, and the Object tool is opened at `o/#<address>`.
-The tools of the header take planar orbits only, hence their entries are disabled in place for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
+On a plain click on an entry of a tool, the member is kept in the tab store with `tycho.session.send`, and the tool is opened at this address in the same tab.
+The member is not limited in size there.
+On a Cmd-click, a Ctrl-click, or a middle click, the tool is opened in a new tab, with the member appended as `#tyo=` and written with `encodeLink` of the runtime.
+A link longer than `LINK_LIMIT` of `page.js` is not opened in a new tab, and the member is then sent in the same tab.
+The Object tool is opened at `o/#<address>`, in the same tab on a plain click and in a new tab otherwise.
+The tools of the header take planar orbits only, hence their entries are disabled in place for a member of a family that leaves the plane z = 0.
 In the catalog saved as HTML, the addresses lead to `https://tycho.observer/` through the `<base>` element of the Page.
 The menu ends with Copy image and Contribute.
 

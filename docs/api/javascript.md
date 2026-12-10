@@ -99,11 +99,11 @@ The keys used by the viewer do not reach the page, so that a deck does not also 
 | Custom property of the host | Effect |
 |---|---|
 | `--tycho-background`, `--tycho-foreground`, `--tycho-grid` | Override the theme |
-| `--tycho-accent` | The color of the page, e.g. of the main button, of the filled track of a slider, and of a switched-on toggle of the legend, by default orange |
+| `--tycho-accent` | The color of the page, e.g. of the main button and of the filled track of a slider, by default orange. Pressed, open, hovered, and focused controls are drawn in the foreground |
 | `--tycho-accent-text` | The color of the text on the accent, e.g. on the main button, by default black or white, whichever contrasts more with the accent |
 | `--tycho-interaction` | The color of interaction, i.e. of the active tool and the focus of the tool strip, and of the sketches, by default blue. Every other pressed, open, selected, hovered, or focused part is drawn in the foreground |
 | `--tycho-sketch` | The color of the sketches and pulls of [a board](#the-board), by default the color of interaction |
-| `--tycho-accent-2` | The color of what the pointer or the keyboard touches, e.g. a dragged frame handle, by default violet |
+| `--tycho-accent-2` | The color of the area on which a dragged file is dropped, by default violet |
 | `--tycho-font` | The font of the text drawn on a canvas, by default the font of the host |
 
 The properties are read again when `theme` changes, hence a page may set them per theme, e.g. under `tycho-viewer[theme="light"]`.

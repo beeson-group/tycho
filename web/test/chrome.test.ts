@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { controlsTokens, chosenColormap, cssColorHex, DEFAULT_THEME, hostTheme, INTERACTION, PALETTES, themed } from '../src/runtime/colors';
 import { buildHandle, buildReadout, dropText, fillReadout, oncePerFrame, TychoViewerElement } from '../src/runtime/element';
@@ -196,7 +196,9 @@ describe('keys', () => {
 
 describe('chrome tokens', () => {
   const runtimeSource = (name: string) => readFileSync(new URL(`../src/runtime/${name}.ts`, import.meta.url), 'utf8');
-  const RUNTIME_PARTS = ['board', 'clock', 'divider', 'element', 'info', 'legend', 'member-strip', 'object-menu', 'slider', 'table', 'tool-strip'];
+  const RUNTIME_PARTS = readdirSync(new URL('../src/runtime/', import.meta.url))
+    .filter((f) => f.endsWith('.ts'))
+    .map((f) => f.slice(0, -3));
   const HIGHLIGHTS: [string, string][] = [
     ['element', '.pheader .sun[aria-pressed="true"]'],
     ['element', '.zoombox'],
@@ -214,7 +216,21 @@ describe('chrome tokens', () => {
     ['clock', 'button:focus-visible, input:focus-visible'],
     ['slider', '.box:focus-visible'],
     ['slider', '.thumb:focus-visible'],
+    ['element', ':focus-visible'],
+    ['element', '.views button[aria-pressed="true"]::after'],
+    ['element', '.views button[aria-pressed="mixed"]::after'],
+    ['element', '.seg button[aria-pressed="true"]'],
+    ['element', '.btn[aria-expanded="true"] .chev'],
+    ['element', '.sel:has(select:open) > .chev'],
+    ['element', '.handle .caret:has(select:open)'],
+    ['element', '.handle .caret:has(select:focus-visible)'],
+    ['element', '.menu button:hover'],
+    ['element', '.pheader .cam:has(select:open) .chev'],
+    ['element', '.pheader .cam:has(select:focus-visible)'],
+    ['element', '.disclose[aria-expanded="true"]'],
   ];
+  const STATE = /:hover|:focus|:open|aria-pressed="(true|mixed)"|aria-expanded="true"|\[dragged\]/;
+  const FILLS_OF_THE_ACCENT = ['.btn.primary:hover', '.btn.primary:active'];
   const rule = (source: string, selector: string) => {
     const at = source.indexOf(`\n${selector} {`);
     expect(at, `the rule ${selector}`).toBeGreaterThanOrEqual(0);
@@ -227,7 +243,14 @@ describe('chrome tokens', () => {
       expect(body, `${part}: ${selector}`).toContain('var(--highlight)');
       expect(body, `${part}: ${selector}`).not.toContain('--interaction');
     }
-    for (const part of RUNTIME_PARTS.filter((p) => p !== 'tool-strip')) expect(runtimeSource(part), part).not.toContain('var(--interaction)');
+    for (const part of RUNTIME_PARTS.filter((p) => p !== 'tool-strip')) {
+      expect(runtimeSource(part), part).not.toContain('var(--interaction)');
+      for (const line of runtimeSource(part).split('\n')) {
+        const selector = line.split('{')[0]!;
+        if (!line.includes('{') || !STATE.test(selector) || FILLS_OF_THE_ACCENT.some((f) => selector.startsWith(f))) continue;
+        expect(line, `${part}: ${selector}`).not.toMatch(/var\(--accent/);
+      }
+    }
     for (const scheme of ['dark', 'light'] as const) {
       const t = controlsTokens(PALETTES[scheme]);
       expect(t['--highlight']).toBe(t['--fg']);

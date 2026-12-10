@@ -109,7 +109,8 @@ function permitted(wish) {
   const record = catalog.find(wish);
   if (!planarOnly || planar(record.family)) return wish;
   const inSystem = catalog.branches(record.system);
-  const other = inSystem.find((r) => r.family === 'lyapunov') ?? inSystem.find((r) => planar(r.family));
+  const lyapunov = inSystem.filter((r) => r.family === 'lyapunov');
+  const other = lyapunov.find((r) => r.libr === record.libr) ?? lyapunov[0] ?? inSystem.find((r) => planar(r.family));
   return other === undefined ? wish : { system: other.system, family: other.family, libr: other.libr, branch: other.branch };
 }
 

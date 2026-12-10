@@ -71,6 +71,10 @@ On `<html>` of `index.html`, `data-catalog="./"` names the root of the catalog, 
 The drawn members of a branch are fetched with `members` of the runtime only when the branch is first shown.
 The maps of the bodies of a system are fetched with the drawn members of its first branch that is shown.
 The builder of a tool is expected to write `<folder>/index.html` into the output.
+The choice of the system, family, libration point, and branch, the member, the drawn members, the filters, the settings, and the axes and the window of the parameter panel are kept in the tab store of the runtime under the page `catalog`.
+They are written with `tycho.session.save` and read back when the tool loads in the same tab, e.g. after a reload or after Back without the back-forward cache.
+The tool does not have work to lose, hence its `tyo` is empty, and the browser does not show its leave dialog for it.
+The preview and the tiles of the landing page do not use the tab store.
 
 ### Input
 
@@ -746,10 +750,14 @@ The three texts of the status line and the button have reserved places, hence th
 The Object menu of the catalog tool is the `<tycho-object-menu>` of the runtime, in the title row, and it acts on the current member.
 Under Save, Member .tyo writes the member as a `.tyo` file, and Family .tyo writes the object of kind `family` of its branch, i.e. the file `object/<identifier>.tyo` of the release, which `tycho.get` reads.
 The catalog saved as HTML holds the family objects of its branches, hence Family .tyo works offline too.
-Under Send to, the menu has one entry for each tool of the header that takes an Object, and one for the Object tool, and each entry opens the current member in that tool in a new tab.
+Under Send to, the menu has one entry for each tool of the header that takes an Object, and one for the Object tool.
 The address of an entry is the one of the entry of the header, i.e. the tool itself in a build with `--tools`, and otherwise `access/?for=<folder>`.
-The member is appended as `#tyo=`, written with `encodeLink` of the runtime, and the Object tool is opened at `o/#<address>`.
-The tools of the header take planar orbits only, hence their entries are disabled in place for a member of a family that leaves the plane z = 0, and for a link longer than `LINK_LIMIT` of `page.js`.
+On a plain click on an entry of a tool, the member is kept in the tab store with `tycho.session.send`, and the tool is opened at this address in the same tab.
+The member is not limited in size there.
+On a Cmd-click, a Ctrl-click, or a middle click, the tool is opened in a new tab, with the member appended as `#tyo=` and written with `encodeLink` of the runtime.
+A link longer than `LINK_LIMIT` of `page.js` is not opened in a new tab, and the member is then sent in the same tab.
+The Object tool is opened at `o/#<address>`, in the same tab on a plain click and in a new tab otherwise.
+The tools of the header take planar orbits only, hence their entries are disabled in place for a member of a family that leaves the plane z = 0.
 In the catalog saved as HTML, the addresses lead to `https://tycho.observer/` through the `<base>` element of the Page.
 The menu ends with Copy image and Contribute.
 

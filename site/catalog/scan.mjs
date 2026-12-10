@@ -23,8 +23,11 @@ globalThis.fetch = async (input, init) => {
   }
 };
 
+const loaded = new Map();
+
 async function scanRows({ catalog, release }, { path, start, end }) {
-  const { state, period, massRatio } = await runtime.members(path, { catalog, release });
+  if (!loaded.has(path)) loaded.set(path, runtime.members(path, { catalog, release }));
+  const { state, period, massRatio } = await loaded.get(path);
   const rows = [];
   for (let i = start; i < end; i++) if (runtime.isCandidate([state.subarray(6 * i, 6 * i + 6), period[i], massRatio])) rows.push(i);
   return rows;

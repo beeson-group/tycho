@@ -60,8 +60,20 @@ jobs:
         with:
           name: solar-system-record
           path: ${{ runner.temp }}/record/record.json
+      - name: Find whether the push changes the release of the catalog or the rule of a candidate
+        id: release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git fetch --no-tags --depth 1 origin "$BEFORE"
+          if git diff --quiet "$BEFORE" HEAD -- site/catalog/releases.json site/catalog/excluded.json site/catalog/corrected.json site/catalog/build.py site/catalog/scan.mjs web/src/cr3bp.ts web/src/catalog.ts; then
+            echo changed=false >> "$GITHUB_OUTPUT"
+          else
+            echo changed=true >> "$GITHUB_OUTPUT"
+          fi
       - name: No member of the release of the catalog, mirrored branches included, is a candidate
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || steps.release.outputs.changed == 'true')
         run: node site/catalog/scan.mjs
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

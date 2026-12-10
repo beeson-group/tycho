@@ -382,6 +382,33 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     expect(both.center.slice(0, 3)).toEqual([255, 255, 255]);
   }, 30000);
 
+  it('draws a line with band as a round-capped band 8 px wide, and a line with heads with that many arrowheads at its middle', async () => {
+    await open(SIZES[0]);
+    await chrome.evaluate(`viewer.setLegend('p1', [
+      { id: 'band', label: 'Band', line: { color: '#ffffff', width: 2, opacity: 0.4, band: true } },
+      { id: 'one', label: 'One', line: { color: '#ffffff', width: 2, heads: 1 } },
+      { id: 'two', label: 'Two', line: { color: '#ffffff', width: 2, heads: 2 } },
+      { id: 'plain', label: 'Plain', line: { color: '#ffffff', width: 2 } },
+    ])`);
+    await frames();
+    const columns = await chrome.evaluate<
+      { tall: number; alpha: number; ends: number[] }[]
+    >(`[...panelLegend().shadowRoot.querySelectorAll('.row canvas')].map((c) => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, k = c.width / parseFloat(c.style.width);
+      const tall = (x) => Array.from({ length: c.height }, (_, y) => d[4 * (y * c.width + x) + 3]).filter((a) => a > 0).length / k;
+      return { tall: Array.from({ length: c.width }, (_, x) => tall(x)).filter((t) => t > 4).length / k, alpha: d[4 * (Math.floor(c.height / 2) * c.width + Math.floor(c.width / 2)) + 3],
+        ends: [tall(Math.round(1 * k)), tall(Math.round(c.width / 2))] };
+    })`);
+    const [band, one, two, plain] = columns;
+    expect(band!.ends[1]).toBeGreaterThanOrEqual(7.5);
+    expect(band!.ends[0]).toBeLessThan(band!.ends[1] - 1);
+    expect(band!.alpha).toBeGreaterThan(90);
+    expect(band!.alpha).toBeLessThan(115);
+    expect(plain!.tall).toBe(0);
+    expect(one!.tall).toBeGreaterThan(2);
+    expect(two!.tall).toBeGreaterThanOrEqual(2 * one!.tall);
+  }, 30000);
+
   it('keeps the camera that the person turned when an entry hides and shows a layer', async () => {
     await open(SIZES[0]!);
     const path = [

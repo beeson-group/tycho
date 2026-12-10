@@ -290,6 +290,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pbody > canvas.plot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
 .pbody > canvas.plot:focus-visible { outline-offset: -2px; }
 .root:not(.dragging) .pbody.board { cursor: crosshair !important; }
+.root:not(.dragging) .pbody.board.nostart { cursor: default !important; }
 .pheader { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
   padding: 3px 3px 3px 6px; background: var(--header); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none;
   font-size: 12px; white-space: nowrap; min-width: 0; }

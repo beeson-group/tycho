@@ -716,6 +716,95 @@ describe('the options of a board, and the calls that replace and sample a sketch
     expect(board.sketches.flat).toHaveLength(1);
   });
 
+  it('start a stroke only where the option canStart allows it, and leave the board as it was after a press elsewhere', () => {
+    const { board, events, stroke, dragPoint } = drawing();
+    const asked: [number[], string][] = [];
+    const canStart = (point: Float64Array, pointerType: string): boolean => {
+      asked.push([Array.from(point), pointerType]);
+      return point[1]! > 0;
+    };
+    board.setMode('flat', 'sketch', { single: true, canStart });
+    stroke(line(0.5));
+    const kept = board.sketches.flat!;
+    expect(kept).toHaveLength(1);
+    expect(asked[0]).toEqual([[-1.5, 0.5, 0], 'mouse']);
+    const history = board.history('flat');
+    events.length = 0;
+    stroke(line(-0.5));
+    expect(board.sketches.flat).toEqual(kept);
+    expect(board.history('flat')).toEqual(history);
+    expect(events).toEqual([]);
+    dragPoint(0, [0, -0.8]);
+    expect(board.sketches.flat![0]!.controlPoints[1]).toBeCloseTo(-0.3, 6);
+    stroke(line(0.4), 'up', 'flat', { pointerType: 'touch' } as Partial<PointerEvent>);
+    expect(asked.at(-1)![1]).toBe('touch');
+    expect(board.sketches.flat![0]!.id).not.toBe(kept[0]!.id);
+    board.setMode('flat', 'sketch', {});
+    stroke(line(-0.6));
+    expect(board.sketches.flat![0]!.controlPoints[1]).toBeCloseTo(0.4, 6);
+    board.setMode('flat', 'sketch', { canStart: null });
+    stroke(line(-0.6));
+    expect(board.sketches.flat![0]!.controlPoints[1]).toBeCloseTo(-0.6, 6);
+    expect(() => board.setMode('flat', 'sketch', { canStart: true } as never)).toThrow(/canStart/);
+  });
+
+  it('show the default cursor while canStart is set, over a place where a press neither starts a stroke nor drags', () => {
+    const { board, pointer } = drawing();
+    const classes = new Set<string>();
+    board.attach('flat', {
+      classList: { toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)), remove: (c: string) => classes.delete(c) },
+    } as never);
+    board.add('flat', [-1, -0.5, 0, -0.5, -0.5, 0, 0, -0.5, 0, 0.5, -0.5, 0], { controlPoints: true });
+    pointer('move', [0, -0.2]);
+    expect(classes.has('nostart')).toBe(false);
+    board.setMode('flat', 'sketch', { canStart: (point) => point[1]! > 0 });
+    pointer('move', [0, 0.2]);
+    expect(classes.has('nostart')).toBe(false);
+    pointer('move', [0, -0.2]);
+    expect(classes.has('nostart')).toBe(true);
+    pointer('move', [-0.5, -0.5]);
+    expect(classes.has('nostart')).toBe(false);
+    pointer('move', [0, -0.2]);
+    board.setMode('flat', 'show');
+    expect(classes.has('nostart')).toBe(false);
+  });
+
+  it('draw the curve of a sketch as a translucent band of 10 px with the option sketchStyle band, and as a line of 2.75 px by default', () => {
+    const { board, stroke } = drawing();
+    stroke(line(0.5));
+    const strokes = (theme: (typeof PALETTES)['dark' | 'light']): { width: number; style: string; dash: number }[] => {
+      const out: { width: number; style: string; dash: number }[] = [];
+      let dash: number[] = [];
+      const g = new Proxy({ lineWidth: 1, strokeStyle: '', fillStyle: '' } as Record<string, unknown>, {
+        get: (t, key: string) =>
+          key in t
+            ? t[key]
+            : key === 'setLineDash'
+              ? (d: number[]) => (dash = d)
+              : key === 'stroke'
+                ? () => out.push({ width: t.lineWidth as number, style: String(t.strokeStyle), dash: dash.length })
+                : () => undefined,
+        set: (t, key: string, v) => ((t[key] = v), true),
+      });
+      board.paint(g as unknown as CanvasRenderingContext2D, { ...theme, sketch: '#60a5fa' });
+      return out.filter((s) => s.dash === 0 && s.width > 1.5);
+    };
+    expect(strokes(PALETTES.dark).map((s) => s.width)).toEqual(expect.arrayContaining([2.75]));
+    board.setMode('flat', 'sketch', { sketchStyle: 'band' });
+    const dark = strokes(PALETTES.dark).filter((s) => s.width === 10);
+    expect(dark).toHaveLength(1);
+    expect(dark[0]!.style.replace(/\s/g, '')).toBe('rgba(96,165,250,0.35)');
+    expect(strokes(PALETTES.dark).some((s) => s.width === 2.75)).toBe(false);
+    expect(
+      strokes(PALETTES.light)
+        .find((s) => s.width === 10)!
+        .style.replace(/\s/g, ''),
+    ).toBe('rgba(96,165,250,0.25)');
+    board.setMode('flat', 'sketch', {});
+    expect(strokes(PALETTES.dark).some((s) => s.width === 10)).toBe(true);
+    expect(() => board.setMode('flat', 'sketch', { sketchStyle: 'dots' } as never)).toThrow(/sketchStyle/);
+  });
+
   it('replace the points of a sketch with setSketch, which keeps its id, its place among the sketches, and the active sketch', () => {
     const { board, events, stroke } = drawing();
     stroke(line(0.5));

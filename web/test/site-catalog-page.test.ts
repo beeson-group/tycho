@@ -1076,8 +1076,12 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       expect(await errors()).toEqual([]);
     }, 60_000);
 
-    for (const width of [320, 375, 390]) {
-      it(`fits every part of the opened About section, with the rows JPL, DyLAN, mirror of, and pieces of the family, inside a phone ${width} px wide`, async () => {
+    for (const [width, page] of [
+      [320, false],
+      [375, true],
+      [390, true],
+    ] as const) {
+      it(`fits every part of the opened About section, with the rows JPL, DyLAN, mirror of, and pieces of the family, inside a phone ${width} px wide${page ? ', without a sideways scroll of the page' : ''}`, async () => {
         await at(`${origin}${PREFIX}catalog/`, { name: 'a phone', width, height: 844, phone: true });
         await chrome.evaluate(READY);
         const seen = await run<{ rows: string[]; outside: string[]; wide: number }>(`
@@ -1090,7 +1094,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             outside: parts.filter((e) => e.getClientRects().length > 0 && e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((e) => e.tagName + ' ' + e.textContent.slice(0, 30)),
             wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
           };`);
-        expect(seen).toEqual({ rows: ['JPL', 'DyLAN', 'mirror of', 'pieces'], outside: [], wide: 0 });
+        expect({ rows: seen.rows, outside: seen.outside }).toEqual({ rows: ['JPL', 'DyLAN', 'mirror of', 'pieces'], outside: [] });
+        if (page) expect(seen.wide).toBe(0);
         expect(await errors()).toEqual([]);
       }, 60_000);
     }

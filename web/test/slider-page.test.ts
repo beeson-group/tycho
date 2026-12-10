@@ -256,6 +256,25 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(events.some(([id, t]) => id === 'mass' && t === 'change')).toBe(true);
       }, 60000);
 
+      it('emits one change on release after a drag away from its value and back, and none after a press that does not move it', async () => {
+        await open(s);
+        await chrome.evaluate(`scrub.value = 0; events.length = 0;`);
+        const b = await rail('scrub');
+        const mouse = (t: string, x: number, buttons: number) =>
+          chrome.send('Input.dispatchMouseEvent', { type: t, x, y: b.y, button: 'left', buttons, clickCount: 1 });
+        await drag(b.left + b.r, b.left - 20, b.y);
+        expect(await chrome.evaluate('events')).toEqual([]);
+        const mid = (b.left + b.right) / 2;
+        await mouse('mousePressed', b.left + b.r, 1);
+        await mouse('mouseMoved', mid, 1);
+        await mouse('mouseMoved', b.left - 20, 1);
+        await mouse('mouseReleased', b.left - 20, 0);
+        const events = await chrome.evaluate<[string, string, number][]>('events');
+        expect(await chrome.evaluate('scrub.value')).toBe(0);
+        expect(events.filter(([, t]) => t === 'input').length).toBeGreaterThan(0);
+        expect(events.filter(([, t]) => t === 'change')).toEqual([['scrub', 'change', 0, null]]);
+      }, 60000);
+
       it('snaps onto a stop within the snap distance, without moving another part', async () => {
         await open(s);
         const b = await rail('mass');

@@ -13,7 +13,7 @@ const CSS = `
 .hit { position: absolute; touch-action: none; }
 :host(:not([orientation=horizontal])) .hit { top: 0; bottom: 0; left: ${-HIT / 2}px; width: ${HIT}px; cursor: col-resize; }
 :host([orientation=horizontal]) .hit { left: 0; right: 0; top: ${-HIT / 2}px; height: ${HIT}px; cursor: row-resize; }
-.line { position: absolute; inset: 0; margin: auto; background: var(--interaction); opacity: 0; }
+.line { position: absolute; inset: 0; margin: auto; background: var(--highlight); opacity: 0; }
 :host(:not([orientation=horizontal])) .line { width: 2px; }
 :host([orientation=horizontal]) .line { height: 2px; }
 @media (hover: hover) { .hit:hover .line { opacity: 1; } }

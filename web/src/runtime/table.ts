@@ -167,7 +167,7 @@ tbody tr.off.sub > * { color: var(--dim); }
 .chev svg.i { width: 14px; height: 14px; transition: transform 120ms; }
 .chev[aria-expanded="true"] svg.i { transform: rotate(90deg); }
 .chev:hover { color: var(--fg); background: var(--surface); }
-.chev:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
+.chev:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 .chev.none { visibility: hidden; }
 tr.spacer > td { height: auto; padding: 0; border: 0; background: none; }
 `;

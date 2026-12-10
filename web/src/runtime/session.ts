@@ -31,6 +31,7 @@ const written: (() => void)[] = [];
 let elsewhere: string[] = [];
 let tabId: string | null | undefined;
 let connection: Promise<IDBDatabase | null> | null = null;
+let opened = false;
 let started: Promise<void> | null = null;
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let leaving = false;
@@ -72,7 +73,9 @@ function database(): Promise<IDBDatabase | null> {
         db.onversionchange = () => {
           db.close();
           connection = null;
+          opened = false;
         };
+        opened = true;
         resolve(db);
       };
       opening.onerror = () => resolve(null);
@@ -176,6 +179,7 @@ function start(): Promise<void> {
     void flush();
     connection?.then((db) => db?.close());
     connection = null;
+    opened = false;
   });
   addEventListener('pageshow', (event) => {
     leaving = false;
@@ -323,6 +327,7 @@ export const session = {
   /**
    * Resolves once with the objects sent to this page in this tab by `session.send`, and with null after that or when none were sent.
    * The objects are matched to the page by the path of its address, hence `page` is not read.
+   * Sent objects that cannot be read are dropped as well, and the promise rejects once.
    */
   async received(page?: string): Promise<TychoObject[] | null> {
     void page;
@@ -332,13 +337,22 @@ export const session = {
       return found?.path === location.pathname ? found : null;
     });
     if (sent == null) return null;
-    const objects = await read(sent.text);
     await transact('readwrite', async (store) => {
       const now = await request(store.get(key(SENT)) as IDBRequest<Sent | undefined>);
       if (now?.seen === sent.seen && now.path === sent.path) store.delete(key(SENT));
       return true;
     });
-    return objects;
+    return read(sent.text);
+  },
+
+  /**
+   * Tells at once, without a promise, whether the tab store of this tab is open, i.e. whether `session.send` can keep objects. It is false
+   * before the first use of `session` in the page, and it starts that use, hence a page that sends calls it when it loads. A page decides
+   * with it, within the click that sends, whether to open a new tab, since a new tab opened after a promise may be blocked as a popup.
+   */
+  usable(): boolean {
+    void start();
+    return opened;
   },
 
   /**

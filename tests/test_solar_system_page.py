@@ -825,7 +825,7 @@ def test_every_flyby_has_one_hidden_body_and_one_member_in_a_set_of_passages_in_
         assert doc["trajectory_sets"][f"{planet}-passages"]["frame"] == planet
         assert (body["label"], body["color"], body["before"], body["after"]) == (label, colors[name], "hidden", "hidden")
         layers = doc["panels"][planet]["layers"]
-        assert {"kind": "body", "body": flyby["passage"], "size": build.DOT_SIZE} in layers
+        assert {"kind": "body", "body": flyby["passage"], "size": build.DOT_SIZE, "visible": {"input": "show-spacecraft"}} in layers
         (path,) = [layer for layer in layers if layer["kind"] == "trajectories" and layer["sets"] == {"set": f"{planet}-passages"}]
         assert (path["reveal"], path["before"], path.get("after"), path["fit"]) == ("grow", "hidden", "hidden", False)
         t = source.array(f"{flyby['passage']}/time")

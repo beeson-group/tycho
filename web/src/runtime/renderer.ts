@@ -581,7 +581,7 @@ export function shownCameraSpec(declared: Panel, shown: ShownPanel): Camera {
 export function planPanel(scene: Scene, geometry: GeometryCache, state: State, pid: string): PanelPlan {
   const panel = state.panels[pid]!;
   const declared = scene.panels[panel.panel]!;
-  if (isParameterPanel(declared)) fail('parameter-panel', `panel ${panel.panel} is a parameter panel, which is drawn without a camera`);
+  if (isParameterPanel(declared)) fail('parameter-panel', `panel ${panel.panel} is a parameter panel, which is displayed without a camera`);
   const scope: PanelScope = { scene, state, panel };
   const display = displayFrame(scope, declared);
   const revolutions = clockRevolutions(scene.clock);

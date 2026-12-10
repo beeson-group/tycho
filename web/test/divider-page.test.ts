@@ -227,6 +227,47 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
   });
 
   for (const s of SIZES)
+    it(`draws the border between the panels of a viewer on a ${s.name} as a 1 px line in the color of lines, and its grip only on hover and focus`, async () => {
+      await open('viewer', s);
+      for (const theme of ['dark', 'light']) {
+        const look = await call<{ width: number; band: string; line: string; hit: number; centered: boolean; grip: string }>(`
+          const v = document.querySelector('tycho-viewer');
+          v.setAttribute('theme', '${theme}');
+          await frames();
+          const band = v.shadowRoot.querySelector('.gutter');
+          const d = band.querySelector('tycho-divider');
+          const probe = document.createElement('i');
+          probe.style.color = getComputedStyle(band).getPropertyValue('--line');
+          band.append(probe);
+          const line = getComputedStyle(probe).color;
+          probe.remove();
+          const b = band.getBoundingClientRect();
+          const h = d.shadowRoot.querySelector('.hit').getBoundingClientRect();
+          return { width: b.width, band: getComputedStyle(band).backgroundColor, line, hit: Math.round(h.width),
+            centered: Math.abs(h.left + h.width / 2 - (b.left + b.width / 2)) <= 0.5, grip: getComputedStyle(d.shadowRoot.querySelector('.line')).opacity };`);
+        expect(look).toMatchObject({ width: 1, band: look.line, centered: true, grip: '0' });
+        expect(look.hit).toBeGreaterThanOrEqual(s.mobile ? 24 : 12);
+      }
+      const grip = () =>
+        call<string>(
+          `return getComputedStyle(document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').shadowRoot.querySelector('.line')).opacity;`,
+        );
+      if (!s.mobile) {
+        const x = await call<number>(
+          `const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter').getBoundingClientRect(); return r.left + r.width / 2;`,
+        );
+        await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 4, y: s.height / 2 });
+        await call('await frames();');
+        expect(await grip()).toBe('1');
+        await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 10, y: 10 });
+        await call('await frames();');
+        expect(await grip()).toBe('0');
+      }
+      await call(`document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').focus({ focusVisible: true }); await frames();`);
+      expect(await grip()).toBe('1');
+    }, 60000);
+
+  for (const s of SIZES)
     it(`resizes the two panels of a viewer on a ${s.name} by a drag of the border between them and by the keys, and keeps every other part, the camera, and the clock`, async () => {
       await open('viewer', s);
       await call(`
@@ -242,7 +283,9 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
           .filter((e) => !e.closest('.panels') && e.tagName !== 'CANVAS')
           .map((e) => { const r = e.getBoundingClientRect(); return e.tagName + '.' + e.className + ' ' + [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });
         window.before = parts();`);
-      const p1 = await call<{ x: number; width: number }>(`const r = panel('p1'); return { x: Math.round(r.right), width: Math.round(r.width) };`);
+      const p1 = await call<{ x: number; width: number; both: number }>(
+        `const r = panel('p1'); return { x: Math.round(r.right), width: Math.round(r.width), both: Math.round(r.width + panel('p2').width) };`,
+      );
       const y = s.height / 2;
       await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: p1.x / 2, y, deltaX: 0, deltaY: -240 });
       await call('await frames(10);');
@@ -262,7 +305,7 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
       const after = await call<{ p1: number; p2: number; moved: string[]; time: number }>(`
         return { p1: Math.round(panel('p1').width), p2: Math.round(panel('p2').width), moved: parts().filter((p, k) => p !== before[k]), time: v.time };`);
       expect(after.p1).toBe(p1.width - 60);
-      expect(after.p1 + after.p2).toBe(2 * p1.width);
+      expect(after.p1 + after.p2).toBe(p1.both);
       expect(after.moved).toEqual([]);
       expect(after.time).toBeCloseTo(1.5, 6);
       const moved = await view();
@@ -275,6 +318,6 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
       expect(await call(`return [Math.round(panel('p1').width), v.time];`)).toEqual([p1.width, 1.5]);
       await mouse([divider.x, y], [0, y]);
       const least = await call<number>(`return Math.round(panel('p1').width);`);
-      expect(least).toBeGreaterThanOrEqual(Math.floor(0.1 * 2 * p1.width));
+      expect(least).toBeGreaterThanOrEqual(Math.floor(0.1 * p1.both));
     }, 60000);
 });

@@ -1002,9 +1002,9 @@ def test_a_moon_view_draws_the_path_of_the_moon_about_its_planet_over_about_one_
 @pytest.mark.skipif(not (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file(), reason="needs the built runtime")
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
 @pytest.mark.parametrize("playing", [False, True], ids=["stepped", "playing"])
-@pytest.mark.parametrize(("planet", "moon"), [("Earth", "moon"), ("Pluto", "charon")])
+@pytest.mark.parametrize(("planet", "moon", "day"), [("Earth", "moon", 4995.0), ("Pluto", "charon", 5000.0)])
 def test_the_path_of_a_moon_about_its_planet_runs_from_the_center_of_its_globe_without_jitter_while_the_view_plays(
-    solar, tmp_path, planet, moon, playing
+    solar, tmp_path, planet, moon, day, playing
 ):
     scene = solar[0]
     doc = scene.to_document()
@@ -1015,7 +1015,7 @@ def test_the_path_of_a_moon_about_its_planet_runs_from_the_center_of_its_globe_w
         "size": [1280, 720],
         "via": planet,
         "view": doc["panels"][moon]["label"],
-        "seconds": (5000.0 - start) / (stop - start) * seconds,
+        "seconds": (day - start) / (stop - start) * seconds,
         "step": doc["panels"][moon]["speed"] / 60.0,
         "frames": 12,
         "reach": 60,

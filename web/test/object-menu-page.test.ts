@@ -342,23 +342,30 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
   });
 
   it.each([320, 390])(
-    'keeps the menu inside a phone of %i px when a long label under Save arrives while it is open, and cuts the label with an ellipsis, on one line',
+    'keeps the menu inside a phone of %i px and in place when a long label under Save arrives while it is open, cut with an ellipsis',
     async (width) => {
       await open({ name: 'a phone', width, height: 844, mobile: true });
       const long = 'Earth–Moon departure to distant circular orbit with a 30 degree phase offset';
+      const shape = `(() => { const r = q('.menu').getBoundingClientRect(), b = qa('.menu button'), text = b[0].querySelector('span');
+      return { left: r.left, right: r.right, rows: b.slice(1).map((x) => Math.round(x.getBoundingClientRect().left) + ' ' + Math.round(x.getBoundingClientRect().top)),
+        heights: b.map((x) => x.getBoundingClientRect().height), cut: text.scrollWidth > text.clientWidth && getComputedStyle(text).textOverflow === 'ellipsis', label: b[0].getAttribute('aria-label') }; })()`;
+      type Shape = { left: number; right: number; rows: string[]; heights: number[]; cut: boolean; label: string | null };
       await chrome.evaluate(`m.saves = [{ id: 'transfer', label: 'Transfer' }, { id: 'departure', label: 'Departure orbit' }]`);
       await tap(await center(`q('button.open')`));
+      const before = await chrome.evaluate<Shape>(shape);
       await chrome.evaluate(`m.saves = [{ id: 'transfer', label: ${JSON.stringify(long)} }, { id: 'departure', label: 'Departure orbit' }]`);
       await frames();
-      const shown = await chrome.evaluate<{ left: number; right: number; heights: number[]; cut: boolean; label: string | null }>(`(() => {
-      const r = q('.menu').getBoundingClientRect(), b = qa('.menu button')[0], text = b.querySelector('span');
-      return { left: r.left, right: r.right, heights: qa('.menu button').map((x) => x.getBoundingClientRect().height), cut: text.scrollWidth > text.clientWidth && getComputedStyle(text).textOverflow === 'ellipsis', label: b.getAttribute('aria-label') };
-    })()`);
-      expect(shown.left).toBeGreaterThanOrEqual(8);
-      expect(shown.right).toBeLessThanOrEqual(width - 8);
-      expect(new Set(shown.heights)).toEqual(new Set([32]));
-      expect(shown.cut).toBe(true);
-      expect(shown.label).toBe(`Save ${long}`);
+      const late = await chrome.evaluate<Shape>(shape);
+      expect([late.left, late.right, late.rows]).toEqual([before.left, before.right, before.rows]);
+      expect(late.cut).toBe(true);
+      expect(late.label).toBe(`Save ${long}`);
+      await tap(await center(`q('button.open')`));
+      await tap(await center(`q('button.open')`));
+      const reopened = await chrome.evaluate<Shape>(shape);
+      expect(reopened.left).toBeGreaterThanOrEqual(8);
+      expect(reopened.right).toBeLessThanOrEqual(width - 8);
+      expect(new Set(reopened.heights)).toEqual(new Set([32]));
+      expect(reopened.cut).toBe(true);
       await tap(await center(`q('button.open')`));
       await chrome.evaluate(`m.saves = []`);
     },

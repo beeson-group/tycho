@@ -31,6 +31,8 @@ SITE = Path(__file__).resolve().parent
 ROOT = SITE.parent
 OUT = SITE / "_build"
 RUNTIME = ROOT / "web" / "dist" / "tycho.js"
+RUNTIME_COLORS = ROOT / "web" / "src" / "runtime" / "colors.ts"
+INTERACTION = re.compile(r"^export const INTERACTION = \{ dark: '(#[0-9a-f]{6})', light: '(#[0-9a-f]{6})' \} as const;$", re.MULTILINE)
 BRAND = ROOT / "talk" / "brand"
 ICONS = ("favicon-32x32.png", "favicon-192x192.png", "apple-touch-icon-180x180.png")
 CATALOG = SITE / "catalog"
@@ -228,8 +230,18 @@ def load(name: str, path: Path):
     return module
 
 
+def interaction_of_runtime() -> str:
+    match = INTERACTION.search(RUNTIME_COLORS.read_text(encoding="utf-8"))
+    if match is None:
+        raise SystemExit(f"{RUNTIME_COLORS.relative_to(ROOT)} does not declare INTERACTION as {{ dark: '#rrggbb', light: '#rrggbb' }}")
+    return f"light-dark({match[2]}, {match[1]})"
+
+
 def sources(out: Path) -> None:
     shutil.copytree(SITE, out, ignore=shutil.ignore_patterns(*NOT_COPIED), dirs_exist_ok=True)
+    tokens = out / "tokens.css"
+    text = tokens.read_text(encoding="utf-8")
+    tokens.write_text(text.replace(":root {\n", f":root {{\n  --tycho-interaction: {interaction_of_runtime()};\n", 1), encoding="utf-8")
 
 
 def icons(out: Path) -> None:

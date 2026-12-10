@@ -64,7 +64,10 @@ const READY = `(async () => {
   window.readout = (term) => {
     const cells = [...document.querySelectorAll('#details tycho-readouts')].flatMap((g) => [...g.shadowRoot.querySelectorAll('div')]);
     const cell = cells.find((c) => c.querySelector('dt span')?.textContent === term);
-    return { value: cell.querySelector('dd').textContent.trim(), tip: cell.querySelector('tycho-info')?.getAttribute('text') ?? null };
+    const info = cell.querySelector('tycho-info');
+    const tip = info && getComputedStyle(info).visibility !== 'hidden' ? info.getAttribute('text') : null;
+    const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); };
+    return { value: cell.querySelector('dd').textContent.trim(), tip, place: box(cell.querySelector('dt')) + ' / ' + box(cell.querySelector('dd')) };
   };
   await settle();
 })()`;
@@ -192,8 +195,8 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           expect(await errors()).toEqual([]);
         });
 
-        it('shows how a branch ends, with an explanation, and a dash for an end that is not known', async () => {
-          const seen = await run<Record<string, { value: string; tip: string | null }[]>>(`
+        it('shows how a branch ends, with its explanation when the data give one, and keeps the place of the info icon when they do not', async () => {
+          const seen = await run<Record<string, { value: string; tip: string | null; place: string }[]>>(`
             await show('halo', '1', 'N');
             const halo = [readout('first end'), readout('last end')];
             await show('axial', '1');
@@ -202,10 +205,11 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           expect(seen.halo![0]!.value).toBe('surface of the secondary');
           expect(seen.halo![0]!.tip).toMatch(/\.$/);
           expect(seen.halo![1]!.value).toBe('returned to the family');
-          expect(seen.axial).toEqual([
-            { value: '', tip: 'How the branch ends at its first member, when it is known.' },
-            { value: '', tip: 'How the branch ends at its last member, when it is known.' },
+          expect(seen.axial!.map(({ value, tip }) => ({ value, tip }))).toEqual([
+            { value: '', tip: null },
+            { value: '', tip: null },
           ]);
+          expect(seen.axial!.map((x) => x.place)).toEqual(seen.halo!.map((x) => x.place));
           expect(await errors()).toEqual([]);
         });
 

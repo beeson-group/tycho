@@ -172,7 +172,7 @@ const INFO_CSS = `
 button { position: relative; display: grid; place-items: center; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--dim); font: inherit; cursor: help; }
 button:hover, button:focus-visible { color: var(--fg); }
-button:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
+button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 svg { width: 15px; height: 15px; }
 @media (pointer: coarse) { button::after { content: ""; position: absolute; inset: -6px; } }
 `;

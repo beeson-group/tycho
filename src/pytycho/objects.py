@@ -27,7 +27,7 @@ from .container import DTYPES, Container, ContainerError, stored_array
 FORMAT = "tycho-objects"
 VERSION = "1.0"
 MODEL = "cr3bp/1"
-FROZEN_KINDS = ("system", "equilibrium-point", "periodic-orbit", "family", "trajectory", "transfer")
+FROZEN_KINDS = ("system", "equilibrium-point", "periodic-orbit", "family", "trajectory", "transfer", "low-thrust-transfer")
 LINK = "#tyo="
 LINK_TEXT_LIMIT = 16 * 2**20
 """The largest length in bytes of the inflated text of a link, 16 MiB, above which :func:`decode_link` refuses the link."""
@@ -65,6 +65,7 @@ _KIND_KEYS = {
     "family": {"state", "period"},
     "trajectory": {"state", "duration"},
     "transfer": {"departure", "arrival", "burns", "time_of_flight"},
+    "low-thrust-transfer": {"departure", "arrival", "thrust_acceleration", "exhaust_velocity", "thrust", "time_of_flight"},
 }
 _TIMED_KINDS = ("periodic-orbit", "family", "trajectory")
 _BOUNDARY_KINDS = ("periodic-orbit",)
@@ -244,16 +245,16 @@ def _is_state(v: Any) -> bool:
     return isinstance(v, list) and len(v) == 6 and all(map(_is_number, v))
 
 
-def _check_boundary(end: Any, role: str, outer: Mapping[str, Any]) -> None:
+def _check_boundary(end: Any, role: str, outer: Mapping[str, Any], whole: str = "transfer") -> None:
     if not isinstance(end, Mapping) or set(end) != {"kind", "recipe"} or not isinstance(end["recipe"], Mapping):
-        _fail("object-recipe", f"the {role} of a transfer is not an object with the keys kind and recipe")
+        _fail("object-recipe", f"the {role} of a {whole} is not an object with the keys kind and recipe")
     if end["kind"] not in _BOUNDARY_KINDS:
-        _fail("object-recipe", f"the {role} of a transfer is of the kind {_shown(end['kind'])}, not one of {', '.join(_BOUNDARY_KINDS)}")
+        _fail("object-recipe", f"the {role} of a {whole} is of the kind {_shown(end['kind'])}, not one of {', '.join(_BOUNDARY_KINDS)}")
     recipe = end["recipe"]
     _check_recipe(end["kind"], recipe)
     for key in ("model", *_MODELS[outer["model"]][0]):
         if recipe[key] != outer[key]:
-            _fail("object-recipe", f"the {key} of the {role} of a transfer differs from the {key} of the transfer")
+            _fail("object-recipe", f"the {key} of the {role} of a {whole} differs from the {key} of the {whole}")
 
 
 def _check_burns(burns: Any, flight: Any) -> None:
@@ -273,6 +274,31 @@ def _check_burns(burns: Any, flight: Any) -> None:
         _fail("object-recipe", f"the time of flight {_shown(flight)} is not a positive number")
     if last - burns[0]["time"] > flight:
         _fail("object-recipe", f"the burns of a transfer span {last - burns[0]['time']}, more than its time of flight {flight}")
+
+
+def _check_thrust(thrust: Any, flight: Any) -> None:
+    if not isinstance(thrust, list) or not thrust:
+        _fail("object-recipe", "the thrust of a low-thrust transfer is not a nonempty list")
+    last = -math.inf
+    for setting in thrust:
+        if not isinstance(setting, Mapping) or set(setting) != {"time", "throttle", "direction"}:
+            _fail("object-recipe", "a setting of the thrust is not an object with the keys time, throttle, and direction")
+        time, throttle, direction = setting["time"], setting["throttle"], setting["direction"]
+        if not _is_number(time) or not time > last:
+            _fail(
+                "object-recipe", f"the time {_shown(time)} of a setting of the thrust is not a number after the time of the setting before"
+            )
+        if not _is_number(throttle) or not 0 <= throttle <= 1:
+            _fail("object-recipe", f"the throttle {_shown(throttle)} is not a number in [0, 1]")
+        if not isinstance(direction, list) or len(direction) != 3 or not all(map(_is_number, direction)):
+            _fail("object-recipe", "the direction of the thrust is not a list of 3 numbers")
+        if throttle > 0 and not any(direction):
+            _fail("object-recipe", "the direction of a setting that thrusts is zero")
+        last = time
+    if not _is_number(flight) or not flight > 0:
+        _fail("object-recipe", f"the time of flight {_shown(flight)} is not a positive number")
+    if last - thrust[0]["time"] > flight:
+        _fail("object-recipe", f"the settings of the thrust span {last - thrust[0]['time']}, more than the time of flight {flight}")
 
 
 def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
@@ -325,6 +351,13 @@ def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
         _check_boundary(recipe["departure"], "departure", recipe)
         _check_boundary(recipe["arrival"], "arrival", recipe)
         _check_burns(recipe["burns"], recipe["time_of_flight"])
+    elif kind == "low-thrust-transfer":
+        _check_boundary(recipe["departure"], "departure", recipe, "low-thrust transfer")
+        _check_boundary(recipe["arrival"], "arrival", recipe, "low-thrust transfer")
+        for name in ("thrust_acceleration", "exhaust_velocity"):
+            if not _is_number(recipe[name]) or not recipe[name] > 0:
+                _fail("object-recipe", f"the {name} {_shown(recipe[name])} is not a positive number")
+        _check_thrust(recipe["thrust"], recipe["time_of_flight"])
 
 
 def _check_tree(v: Any, where: str, level: int) -> None:

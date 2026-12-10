@@ -507,6 +507,127 @@
       "canonical": "{\"kind\":\"trajectory\",\"recipe\":{\"bodies\":[\"=3ff0000000000000\",\"=4000000000000000\",\"=4010000000000000\",\"=4014000000000000\",\"=4018000000000000\",\"=401c000000000000\",\"=4020000000000000\",\"=4022000000000000\",\"=4024000000000000\",\"=4072d00000000000\",\"=4078f00000000000\"],\"center\":\"=4078f00000000000\",\"duration\":\"=41507ac000000000\",\"epoch\":\"=41c8641460000000\",\"frame\":\"ECLIPJ2000\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"model\":\"ephemeris/1\",\"state\":[\"=4113ebeb33333333\",\"=4097c1999999999a\",\"=40d5542ccccccccd\",\"=bfa020c49ba5e354\",\"=3fec09d495182a99\",\"=3fc8c154c985f06f\"]}}",
       "sha256": "11a51c3e62e2d82045e0d372ac216d173095c91b6c9522c2dc8228038282bf29",
       "identifier": "26jhrfk2wbc20hf0tdsar8bd2wr9bj8v"
+    },
+    {
+      "name": "a low-thrust transfer of the S2BP about the Earth, thrusting along the velocity from radius 0.5",
+      "object": {
+        "kind": "low-thrust-transfer",
+        "recipe": {
+          "model": "s2bp/1",
+          "mass_ratio": 0.01215058560962404,
+          "departure": {
+            "kind": "periodic-orbit",
+            "recipe": {
+              "model": "s2bp/1",
+              "mass_ratio": 0.01215058560962404,
+              "state": [
+                0.5,
+                0.0,
+                0.0,
+                0.0,
+                1.405595542387906,
+                0.0
+              ],
+              "period": 2.2350616225295337
+            }
+          },
+          "arrival": {
+            "kind": "periodic-orbit",
+            "recipe": {
+              "model": "s2bp/1",
+              "mass_ratio": 0.01215058560962404,
+              "state": [
+                -1.0123798035614877,
+                0.020827483837126477,
+                0.0,
+                -0.5760657822217374,
+                -0.9206311705285789,
+                0.0
+              ],
+              "period": 9.155605852238486
+            }
+          },
+          "thrust_acceleration": 0.36,
+          "exhaust_velocity": 9.6,
+          "thrust": [
+            {
+              "time": 0.0,
+              "throttle": 1.0,
+              "direction": [
+                0.0,
+                1.0,
+                0.0
+              ]
+            },
+            {
+              "time": 0.2,
+              "throttle": 1.0,
+              "direction": [
+                -0.5090773978809261,
+                0.8607207462160914,
+                0.0
+              ]
+            },
+            {
+              "time": 0.4,
+              "throttle": 1.0,
+              "direction": [
+                -0.8568665634362967,
+                0.5155382550935197,
+                0.0
+              ]
+            },
+            {
+              "time": 0.6000000000000001,
+              "throttle": 1.0,
+              "direction": [
+                -0.9941521446867488,
+                0.10798848649155779,
+                0.0
+              ]
+            },
+            {
+              "time": 0.8,
+              "throttle": 1.0,
+              "direction": [
+                -0.9690780607841205,
+                -0.24675435580124686,
+                0.0
+              ]
+            },
+            {
+              "time": 1.0,
+              "throttle": 1.0,
+              "direction": [
+                -0.8615178539773888,
+                -0.5077272764764513,
+                0.0
+              ]
+            },
+            {
+              "time": 1.2000000000000002,
+              "throttle": 0.0,
+              "direction": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          ],
+          "time_of_flight": 1.5
+        },
+        "parameters": {
+          "total_dv": 0.44202180967673427,
+          "final_mass": 0.95499999999371
+        },
+        "source": {
+          "name": "Tangential thrust"
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"s2bp/1\",\"period\":\"=40224fab91fcdc6b\",\"state\":[\"=bff032b52a36d704\",\"=3f9553ccc7c0f2f5\",\"=0000000000000000\",\"=bfe26f2181df95ac\",\"=bfed75cf80232677\",\"=0000000000000000\"]}},\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"s2bp/1\",\"period\":\"=4001e167fcea78ec\",\"state\":[\"=3fe0000000000000\",\"=0000000000000000\",\"=0000000000000000\",\"=0000000000000000\",\"=3ff67d51c05f59dc\",\"=0000000000000000\"]}},\"exhaust_velocity\":\"=4023333333333333\",\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"s2bp/1\",\"thrust\":[{\"direction\":[\"=0000000000000000\",\"=3ff0000000000000\",\"=0000000000000000\"],\"throttle\":\"=3ff0000000000000\",\"time\":\"=0000000000000000\"},{\"direction\":[\"=bfe04a5caee100e1\",\"=3feb8b063bff9419\",\"=0000000000000000\"],\"throttle\":\"=3ff0000000000000\",\"time\":\"=3fc999999999999a\"},{\"direction\":[\"=bfeb6b736d5fd56f\",\"=3fe07f4a152ed596\",\"=0000000000000000\"],\"throttle\":\"=3ff0000000000000\",\"time\":\"=3fd999999999999a\"},{\"direction\":[\"=bfefd0182895b0eb\",\"=3fbba52229d36638\",\"=0000000000000000\"],\"throttle\":\"=3ff0000000000000\",\"time\":\"=3fe3333333333334\"},{\"direction\":[\"=bfef02affe4ad840\",\"=bfcf95a59027ec71\",\"=0000000000000000\"],\"throttle\":\"=3ff0000000000000\",\"time\":\"=3fe999999999999a\"},{\"direction\":[\"=bfeb918de3f8187b\",\"=bfe03f4d45f81cbe\",\"=0000000000000000\"],\"throttle\":\"=3ff0000000000000\",\"time\":\"=3ff0000000000000\"},{\"direction\":[\"=0000000000000000\",\"=0000000000000000\",\"=0000000000000000\"],\"throttle\":\"=0000000000000000\",\"time\":\"=3ff3333333333334\"}],\"thrust_acceleration\":\"=3fd70a3d70a3d70a\",\"time_of_flight\":\"=3ff8000000000000\"}}",
+      "sha256": "56640496af71dc2011a4a09938aa00a106e896f20de2a360db6f6bcc7c2c92dd",
+      "identifier": "asj095nfe7e204d4m2ckhag0m43eh5qj"
     }
   ],
   "arrays": [
@@ -975,6 +1096,76 @@
       "name": "an ephemeris trajectory of one sample",
       "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"frame\":\"ECLIPJ2000\",\"center\":399,\"bodies\":[1,2,4,5,6,7,8,9,10,301,399],\"epoch\":818424000.0,\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"duration\":4320000.0},\"samples\":{\"time\":{\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"dtype\":\"float64\",\"shape\":[1]},\"state\":{\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"dtype\":\"float64\",\"shape\":[1,6]}},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
       "rule": "object-envelope"
+    },
+    {
+      "name": "a low-thrust transfer without a setting of its thrust",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a low-thrust transfer whose thrust is out of order",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,1.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a low-thrust transfer whose thrust spans more than its time of flight",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,1.0,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.0}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a low-thrust transfer without a thrust acceleration",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,1.0,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a low-thrust transfer with a thrust acceleration of zero",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,1.0,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a low-thrust transfer with a negative exhaust velocity",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":-9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,1.0,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a low-thrust transfer with burns",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,1.0,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5,\"burns\":[{\"time\":0.0,\"dv\":[0.0,0.1,0.0]}]}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a low-thrust transfer whose departure has another mass ratio",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.02,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,1.0,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a low-thrust transfer whose arrival is a trajectory",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"duration\":1.0}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,1.0,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a throttle above 1",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.5,\"direction\":[0.0,1.0,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a negative throttle",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":-0.1,\"direction\":[0.0,1.0,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a direction of the thrust with 2 numbers",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,1.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a setting that thrusts in the direction zero",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,0.0,0.0]},{\"time\":0.2,\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "a setting of the thrust without a time",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"low-thrust-transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[-1.0123798035614877,0.020827483837126477,0.0,-0.5760657822217374,-0.9206311705285789,0.0],\"period\":9.155605852238486}},\"thrust_acceleration\":0.36,\"exhaust_velocity\":9.6,\"thrust\":[{\"time\":0.0,\"throttle\":1.0,\"direction\":[0.0,1.0,0.0]},{\"throttle\":1.0,\"direction\":[-0.5090773978809261,0.8607207462160914,0.0]},{\"time\":0.4,\"throttle\":1.0,\"direction\":[-0.8568665634362967,0.5155382550935197,0.0]},{\"time\":0.6000000000000001,\"throttle\":1.0,\"direction\":[-0.9941521446867488,0.10798848649155779,0.0]},{\"time\":0.8,\"throttle\":1.0,\"direction\":[-0.9690780607841205,-0.24675435580124686,0.0]},{\"time\":1.0,\"throttle\":1.0,\"direction\":[-0.8615178539773888,-0.5077272764764513,0.0]},{\"time\":1.2000000000000002,\"throttle\":0.0,\"direction\":[0.0,0.0,0.0]}],\"time_of_flight\":1.5}}]}",
+      "rule": "object-recipe"
     }
   ],
   "links": [

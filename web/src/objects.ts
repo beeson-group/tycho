@@ -33,7 +33,7 @@ export interface TychoObject {
 
 const FORMAT = 'tycho-objects';
 const VERSION = '1.0';
-const FROZEN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
+const FROZEN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer', 'low-thrust-transfer'];
 const LINK = '#tyo=';
 /** The sentence that a page shows when a link of objects cannot be read. */
 export const LINK_REFUSAL = 'The link could not be read, since the text after #tyo= is not a link of objects.';
@@ -67,6 +67,7 @@ const KIND_KEYS: Record<string, string[]> = {
   family: ['period', 'state'],
   trajectory: ['duration', 'state'],
   transfer: ['arrival', 'burns', 'departure', 'time_of_flight'],
+  'low-thrust-transfer': ['arrival', 'departure', 'exhaust_velocity', 'thrust', 'thrust_acceleration', 'time_of_flight'],
 };
 const TIMED_KINDS = ['periodic-orbit', 'family', 'trajectory'];
 const BOUNDARY_KINDS = ['periodic-orbit'];
@@ -241,18 +242,18 @@ function isState(x: unknown): boolean {
   return Array.isArray(x) && x.length === 6 && Array.from(x).every(isNumber);
 }
 
-function checkBoundary(end: unknown, role: string, outer: Record<string, unknown>): void {
+function checkBoundary(end: unknown, role: string, outer: Record<string, unknown>, whole = 'transfer'): void {
   if (!isObject(end) || !sameKeys(end, ['kind', 'recipe']) || !isObject(end.recipe)) {
-    fail('object-recipe', `the ${role} of a transfer is not an object with the keys kind and recipe`);
+    fail('object-recipe', `the ${role} of a ${whole} is not an object with the keys kind and recipe`);
   }
   if (typeof end.kind !== 'string' || !BOUNDARY_KINDS.includes(end.kind)) {
-    fail('object-recipe', `the ${role} of a transfer is of the kind ${JSON.stringify(end.kind)}, not one of ${BOUNDARY_KINDS.join(', ')}`);
+    fail('object-recipe', `the ${role} of a ${whole} is of the kind ${JSON.stringify(end.kind)}, not one of ${BOUNDARY_KINDS.join(', ')}`);
   }
   const recipe = end.recipe as Record<string, unknown>;
   checkRecipe(end.kind, recipe);
   const shared = ['model', ...Object.keys(MODELS[outer.model as string]!.parameters)];
   const other = shared.find((key) => recipe[key] !== outer[key]);
-  if (other !== undefined) fail('object-recipe', `the ${other} of the ${role} of a transfer differs from the ${other} of the transfer`);
+  if (other !== undefined) fail('object-recipe', `the ${other} of the ${role} of a ${whole} differs from the ${other} of the ${whole}`);
 }
 
 function checkBurns(burns: unknown, flight: unknown): void {
@@ -269,6 +270,29 @@ function checkBurns(burns: unknown, flight: unknown): void {
   if (!isNumber(flight) || !(flight > 0)) fail('object-recipe', `the time of flight ${JSON.stringify(flight)} is not a positive number`);
   const first = (burns[0] as { time: number }).time;
   if (last - first > flight) fail('object-recipe', `the burns of a transfer span ${last - first}, more than its time of flight ${flight}`);
+}
+
+function checkThrust(thrust: unknown, flight: unknown): void {
+  if (!Array.isArray(thrust) || thrust.length === 0) fail('object-recipe', 'the thrust of a low-thrust transfer is not a nonempty list');
+  let last = -Infinity;
+  for (const setting of thrust as unknown[]) {
+    if (!isObject(setting) || !sameKeys(setting, ['time', 'throttle', 'direction'])) {
+      fail('object-recipe', 'a setting of the thrust is not an object with the keys time, throttle, and direction');
+    }
+    const { time, throttle, direction } = setting;
+    if (!isNumber(time) || !(time > last)) {
+      fail('object-recipe', `the time ${JSON.stringify(time)} of a setting of the thrust is not a number after the time of the setting before`);
+    }
+    if (!isNumber(throttle) || !(throttle >= 0 && throttle <= 1)) fail('object-recipe', `the throttle ${JSON.stringify(throttle)} is not a number in [0, 1]`);
+    if (!Array.isArray(direction) || direction.length !== 3 || !Array.from(direction).every(isNumber)) {
+      fail('object-recipe', 'the direction of the thrust is not a list of 3 numbers');
+    }
+    if (throttle > 0 && (direction as number[]).every((x) => x === 0)) fail('object-recipe', 'the direction of a setting that thrusts is zero');
+    last = time;
+  }
+  if (!isNumber(flight) || !(flight > 0)) fail('object-recipe', `the time of flight ${JSON.stringify(flight)} is not a positive number`);
+  const first = (thrust[0] as { time: number }).time;
+  if (last - first > flight) fail('object-recipe', `the settings of the thrust span ${last - first}, more than the time of flight ${flight}`);
 }
 
 function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
@@ -319,6 +343,14 @@ function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
     checkBoundary(recipe.departure, 'departure', recipe);
     checkBoundary(recipe.arrival, 'arrival', recipe);
     checkBurns(recipe.burns, recipe.time_of_flight);
+  } else if (kind === 'low-thrust-transfer') {
+    checkBoundary(recipe.departure, 'departure', recipe, 'low-thrust transfer');
+    checkBoundary(recipe.arrival, 'arrival', recipe, 'low-thrust transfer');
+    for (const name of ['thrust_acceleration', 'exhaust_velocity']) {
+      const v = recipe[name];
+      if (!isNumber(v) || !(v > 0)) fail('object-recipe', `the ${name} ${JSON.stringify(v)} is not a positive number`);
+    }
+    checkThrust(recipe.thrust, recipe.time_of_flight);
   }
 }
 
@@ -377,7 +409,7 @@ function checkBlocks(object: Record<string, unknown>): void {
 
 /**
  * Throws a TychoError when `object` is not an object that a `.tyo` file may hold. The kind must be one of the frozen kinds `system`,
- * `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, and `transfer` (rule `object-kind`), and the recipe must be the frozen recipe of its
+ * `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, `transfer`, and `low-thrust-transfer` (rule `object-kind`), and the recipe must be the frozen recipe of its
  * kind for one of the models `cr3bp/1`, `cr3bp/2`, `s2bp/1`, `er3bp/1`, `bcr4bp/1`, `hr4bp/1`, and `ephemeris/1` (rule `object-recipe`).
  */
 export function validateObject(object: unknown): asserts object is TychoObject {

@@ -1,6 +1,6 @@
 # Objects
 
-An object is one astrodynamics result, e.g. a system, an equilibrium point, a periodic orbit, a family of periodic orbits, a trajectory, or a transfer.
+An object is one astrodynamics result, e.g. a system, an equilibrium point, a periodic orbit, a family of periodic orbits, a trajectory, a transfer, or a low-thrust transfer.
 It is made of a kind and a recipe, i.e. what is needed to compute it again.
 Its identifier is computed from the kind and the recipe alone, hence two people who compute the same orbit get the same identifier.
 Objects are exchanged between scripts and pages as `.tyo` files and as links, and their arrays are kept in a [data container](format.md#the-data-container), `.tyd`.
@@ -44,7 +44,7 @@ The unit of length is given in km, and the unit of time in s.
 
 ## Frozen recipes
 
-The recipes of the kinds `system`, `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, and `transfer` are frozen for the models below.
+The recipes of the kinds `system`, `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, `transfer`, and `low-thrust-transfer` are frozen for the models below.
 An object of any other kind is refused until the recipe of its kind is frozen.
 Every recipe holds its model and the parameters of its model inline.
 
@@ -56,6 +56,7 @@ Every recipe holds its model and the parameters of its model inline.
 | `family` | `model`, the parameters of the model, `state`, `period`, and `epoch` in a forced model, with the values of every member in array references |
 | `trajectory` | `model`, the parameters of the model, `state`, `duration`, and `epoch` in a forced model |
 | `transfer` | `model`, the parameters of the model, `departure`, `arrival`, `burns`, `time_of_flight` |
+| `low-thrust-transfer` | `model`, the parameters of the model, `departure`, `arrival`, `thrust_acceleration`, `exhaust_velocity`, `thrust`, `time_of_flight` |
 
 ### Models
 
@@ -242,6 +243,151 @@ The transfer below is the Hohmann transfer of the two-body problem about the Ear
 
 Its identifier is `fygmb1dh8xsr67z3m4jejdmm0g58cv70`.
 
+### Low-thrust transfers
+
+A low-thrust transfer is the path from a departure orbit to an arrival orbit under the thrust of one engine.
+Its `departure`, its `arrival`, and its clock are those of [a transfer](#transfers).
+
+Its `thrust_acceleration` is the acceleration that the full thrust of the engine gives the spacecraft at the mass it has on the departure orbit.
+It is a positive number, in normalized units of acceleration.
+Its `exhaust_velocity` is the effective exhaust velocity of the engine, a positive number in normalized units of velocity.
+The mass of the spacecraft is counted in units of its mass on the departure orbit, hence the recipe holds no mass.
+At the throttle `u` and the mass `m`, the engine accelerates the spacecraft by `thrust_acceleration * u / m`, and the mass falls at the rate `thrust_acceleration * u / exhaust_velocity`.
+
+Its `thrust` is a nonempty list of settings `{"time": number, "throttle": number, "direction": [x, y, z]}`, in the order of their times, each later than the one before.
+The time of a setting is a value of the independent variable on the clock of the transfer.
+A setting holds from its time to the time of the next setting, and the last setting holds to the arrival.
+Before the first setting, the spacecraft coasts on the departure orbit.
+The `throttle` is the share of the full thrust, from 0 to 1, and the `direction` is the direction of the thrust in the frame of the model.
+Both are constant while the setting holds.
+The direction need not have unit length.
+It is not zero in a setting that thrusts, and it is not read in a setting with a throttle of 0, which is a coast.
+The `time_of_flight` is a positive number, from the first setting to the arrival on the arrival orbit, and the settings span at most the time of flight.
+The path is computed again from the departure orbit, the engine, and the settings, hence the recipe does not hold it.
+Its states may be given in `samples`, as for a trajectory, and the total Δv and the final mass in `parameters`.
+
+The low-thrust transfer below leaves a circular orbit of radius 0.5 about the Earth, in the units of the Earth–Moon system.
+It holds the full thrust for six settings of 0.2 each, along the velocity at the start of each setting, and then coasts for 0.3 to its arrival orbit.
+
+```json
+{
+  "kind": "low-thrust-transfer",
+  "recipe": {
+    "model": "s2bp/1",
+    "mass_ratio": 0.01215058560962404,
+    "departure": {
+      "kind": "periodic-orbit",
+      "recipe": {
+        "model": "s2bp/1",
+        "mass_ratio": 0.01215058560962404,
+        "state": [
+          0.5,
+          0.0,
+          0.0,
+          0.0,
+          1.405595542387906,
+          0.0
+        ],
+        "period": 2.2350616225295337
+      }
+    },
+    "arrival": {
+      "kind": "periodic-orbit",
+      "recipe": {
+        "model": "s2bp/1",
+        "mass_ratio": 0.01215058560962404,
+        "state": [
+          -1.0123798035614877,
+          0.020827483837126477,
+          0.0,
+          -0.5760657822217374,
+          -0.9206311705285789,
+          0.0
+        ],
+        "period": 9.155605852238486
+      }
+    },
+    "thrust_acceleration": 0.36,
+    "exhaust_velocity": 9.6,
+    "thrust": [
+      {
+        "time": 0.0,
+        "throttle": 1.0,
+        "direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      {
+        "time": 0.2,
+        "throttle": 1.0,
+        "direction": [
+          -0.5090773978809261,
+          0.8607207462160914,
+          0.0
+        ]
+      },
+      {
+        "time": 0.4,
+        "throttle": 1.0,
+        "direction": [
+          -0.8568665634362967,
+          0.5155382550935197,
+          0.0
+        ]
+      },
+      {
+        "time": 0.6000000000000001,
+        "throttle": 1.0,
+        "direction": [
+          -0.9941521446867488,
+          0.10798848649155779,
+          0.0
+        ]
+      },
+      {
+        "time": 0.8,
+        "throttle": 1.0,
+        "direction": [
+          -0.9690780607841205,
+          -0.24675435580124686,
+          0.0
+        ]
+      },
+      {
+        "time": 1.0,
+        "throttle": 1.0,
+        "direction": [
+          -0.8615178539773888,
+          -0.5077272764764513,
+          0.0
+        ]
+      },
+      {
+        "time": 1.2000000000000002,
+        "throttle": 0.0,
+        "direction": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      }
+    ],
+    "time_of_flight": 1.5
+  },
+  "parameters": {
+    "total_dv": 0.44202180967673427,
+    "final_mass": 0.95499999999371
+  },
+  "source": {
+    "name": "Tangential thrust"
+  }
+}
+```
+
+Its identifier is `asj095nfe7e204d4m2ckhag0m43eh5qj`.
+
 ## Array references
 
 An array reference is `{"sha256": string, "dtype": string, "shape": [int, ...]}`.
@@ -297,9 +443,10 @@ Each is read as a binary64, rounded to nearest with ties to even.
   A system is also refused when `primary_naif` or `secondary_naif` of its block `system` differs from `primary` or `secondary` of its recipe, or is given while its recipe lacks them.
   It is also refused when its arrays and objects would nest deeper than the limit of rule `object-json` in a file, or when a key or a string of it holds a lone surrogate, i.e. a code point from U+D800 to U+DFFF, which UTF-8 does not encode.
   In pytycho, an integer that is beyond the range of binary64 is refused there as the runtime refuses an infinity.
-- `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, and `transfer`.
+- `object-kind`. An object is refused when its kind is not one of the frozen kinds `system`, `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, `transfer`, and `low-thrust-transfer`.
 - `object-recipe`. An object is refused when its model is not one of [the frozen models](#models), when its recipe does not have the keys of its kind and of its model, or when a value of the recipe is not as [the frozen recipes](#frozen-recipes) give it.
   A transfer is also refused when its departure or its arrival is not a periodic orbit of its model with the same values of the parameters, or when its burns are not in the order of their times.
+  A low-thrust transfer is refused for its departure and its arrival as a transfer is, and when the settings of its thrust are not in the order of their times, when a throttle is outside 0 to 1, or when the direction of a setting that thrusts is zero.
   An object of the model `ephemeris/1` is refused when it is not a trajectory, when its kernels are not 64 lowercase hexadecimal digits, when its frame is not `"ECLIPJ2000"`, or when its bodies are not integers in increasing order with its center among them.
 - `object-array`. An array of a floating dtype is refused as the array of a reference when it holds NaN or an infinity.
   An array reference is refused when it does not have the keys `sha256`, `dtype`, and `shape`, when its SHA-256 is not 64 lowercase hexadecimal digits, when its dtype is not one of rule `array-dtype`, or when its shape is not a nonempty list of counts.

@@ -210,7 +210,7 @@ Avoid "animation frame", "step", and "tick".
 
 ## Frozen recipe
 
-The recipe of a kind of object whose keys and their meaning are fixed for a model, so that the identifiers computed from it stay valid. The recipes of the kinds system, periodic orbit, family, trajectory, and transfer are frozen for the models listed on the Objects page of the docs.
+The recipe of a kind of object whose keys and their meaning are fixed for a model, so that the identifiers computed from it stay valid. The recipes of the kinds system, periodic orbit, family, trajectory, transfer, and low-thrust transfer are frozen for the models listed on the Objects page of the docs.
 
 ## Ghost
 
@@ -544,6 +544,10 @@ A string that labels a whole trajectory set, by which a set is found among other
 The equirectangular map of the surface of a body, or the radial strip of its rings, stored as a PNG, JPEG, or WebP file in a `uint8` array.
 
 Avoid "skin", and avoid "image", which is the picture drawn in place of the dot of a body.
+
+## Thrust setting
+
+One entry of the thrust of a low-thrust transfer, i.e. a throttle and a direction of the thrust that hold from the time of the setting to the time of the next one, or to the arrival for the last one.
 
 ## Toggle
 

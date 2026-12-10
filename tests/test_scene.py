@@ -483,6 +483,20 @@ def test_a_channel_scale_that_is_zero_or_changes_sign_for_a_drawn_set_fails_at_t
         scene.to_document()
 
 
+def test_a_channel_scale_that_is_zero_on_a_later_trajectory_fails_at_the_write():
+    scene = ty.Scene()
+    root = scene.frame("root")
+    scene.frame("z", parent=root, scale=ty.channel("s"))
+    ts = scene.trajectory_set("arc", frame="z", dtype="float64")
+    ts.add(np.zeros((3, 2)), channels={"t": [0.0, 1.0, 2.0], "s": [1.0, 2.0, 3.0]})
+    ts.add(np.zeros((3, 2)), channels={"t": [0.0, 1.0, 2.0], "s": [1.0, 0.0, 1.0]})
+    scene.clock("epoch", channels=["t"], frame_count=5, range=[0.0, 2.0])
+    scene.panel("v", frame=root, reference=ty.reference(ts, 0), layers=[ty.trajectories(ts)])
+    scene.show("p", panel="v")
+    with pytest.raises(ty.SceneError, match="changes sign on trajectory 1 of trajectory set 'arc'"):
+        scene.to_document()
+
+
 def test_add_copies_its_arrays_and_the_document_shares_nothing():
     scene, moving, _ = small()
     buf = np.zeros((3, 2))

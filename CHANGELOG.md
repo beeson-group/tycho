@@ -19,6 +19,11 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On the Corrector, Step size Δs is in a new Corrector menu and sets the first step of each continuation.
 - `node site/catalog/scan.mjs` checks every member of a built release of the catalog with `isCandidate` of the runtime, prints each candidate, and exits with status 1 when there is one (#241). The workflow `pages` runs it before the site is deployed from `main`, when the release or the scan changes.
 - The legend of the Solar system page has the entries Spacecraft, Halley, and Ceres, which hide and show these bodies with their labels, trails, paths, and orbits (#431).
+- On the catalog tool, the keys of the clock, Space and `k`, the arrows, Home, and the digits, play, step, and seek its clock while the focus is in the viewer or on its clock bar (#365).
+- `ignoreAutofill` of the runtime marks a field so that password managers do not offer to fill it (#397).
+- On the catalog tool, a change is undone by Cmd+Z or Ctrl+Z, by Back of the browser, and by the button Undo (#400). It is redone by Cmd+Shift+Z, Ctrl+Shift+Z, or Ctrl+Y, by Forward of the browser, and by the button Redo.
+- `tycho.history.create` and the element `<tycho-history-buttons>` of the runtime give a page an undo history (#400).
+- A panel of a split viewer is removed by a drag of its divider to the edge, and the button Add panel at the top right of the panels adds it back (#428). A divider with `collapsible="end"` has the property `removed`, and fires the events `tycho-panel-removed` and `tycho-panel-added`, so that a page hides and shows its part.
 
 ### Changed
 
@@ -35,6 +40,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The Surface maps page labels each map Real, Enhanced, or Artwork, in place of five kinds, and the info icon of each card names the finer imagery and its source (#432).
 - The Solar system page places the libration points L1 to L5 of each moon in the pulsating frame of the planet and the moon, the frame in which an Object of the same pair is drawn (#375).
 - The action of a split viewer sits at the bottom right of its first panel (#429).
+- The colormap is drawn only on the sliders whose value it shows. These are Duration on the Propagator, the member strip on the Corrector, and Phase, a, e, ω, and θ of each orbit on the Optimizer. Every other slider of the tools is drawn in one color of its tool.
+- On the catalog tool, the menu Color by is named Colormap variable.
+- The focus, pressed, and open states of the controls are drawn in the highlight, white on the dark theme, in place of the accent (#351).
+- Each tooltip of the catalog tool and of the Solar system page holds at most 80 characters (#427).
 
 ### Removed
 
@@ -55,6 +64,9 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A box zoom in a 3D panel keeps the wheel zooming toward the body in the box, and the stars of a light theme no longer log a warning of three.js (#430).
 - The limb of a sphere is smooth, and the near plane keeps the sphere whole from any height above its surface (#303).
 - When the labels of two bodies would overlap, the label of lower rank, i.e. a moon before a planet before a spacecraft, is hidden while they overlap, and no label is moved (#349).
+- The sliders of the Corrector are no longer all drawn in the colormap acton.
+- In the light color scheme, the member strip of the Corrector keeps a contrast of at least 3:1 with the background.
+- Password managers, such as NordPass, 1Password, LastPass, Bitwarden, Dashlane, and Proton Pass, no longer offer to fill the value boxes of the sliders, the filters of the catalog tool, or the fields of the Single object page (#397).
 
 ## [0.6.0] - 2026-12-09
 

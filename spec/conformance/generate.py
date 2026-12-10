@@ -993,7 +993,14 @@ def edge_epoch():
             },
         },
     ]
-    _write_scene("edge-epoch", scene, cases)
+    rejections = [
+        {
+            "name": "origin: a scale taken from a channel with a sample of zero",
+            "rule": "origin",
+            "scene": {"frames": {"th": {"scale": {"channel": "th"}}}},
+        }
+    ]
+    _write_scene("edge-epoch", scene, cases, rejections)
     for channel in ("t", "@index"):
         for i in range(-1, 9):
             st = {**initial, "clock": {"channel": channel}}

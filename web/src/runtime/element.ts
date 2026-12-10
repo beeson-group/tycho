@@ -85,7 +85,7 @@ import {
   type ReadoutTile,
   sliderDecimals,
 } from './readouts.js';
-import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
+import { FLIGHT_MS, GUTTER, HALF_LINE_HEIGHT, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea, staticRuns } from './paint.js';
@@ -113,6 +113,7 @@ import { defineDivider, type TychoDividerElement } from './divider.js';
 import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js';
 import { TychoTableElement } from './table.js';
 import { TychoMemberStripElement } from './member-strip.js';
+import { defineHistoryButtons, pageHistory, type PageHistory } from './history.js';
 
 const PARAMETER_BOX_CHARS = '−1.23457e−10'.length;
 const MAX_PANELS = 8;
@@ -153,8 +154,8 @@ export const HOLD_SHOWN_AFTER_MS = 120;
 const HOLD_RING_RADIUS = 14.5;
 const HOLD_RING_LENGTH = 2 * Math.PI * HOLD_RING_RADIUS;
 const RELEASED_BY = ['pointerdown', 'keydown', 'scroll'] as const;
-const PRESS_SHOWS = 'Press, or press Enter, to show this view.';
-const HOLD_FLIPS = 'Hold, or press Space, to show or hide this body.';
+const PRESS_SHOWS = 'Press or Enter: show this view.';
+const HOLD_FLIPS = 'Hold or Space: show or hide this body.';
 
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
@@ -165,7 +166,7 @@ const STYLE = `
 [hidden] { display: none !important; }
 .out { visibility: hidden; }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
 button, select, input { font: inherit; color: inherit; margin: 0; }
 .root { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
 .root.kiosk { grid-template-rows: 1fr; }
@@ -208,9 +209,9 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .views button { position: relative; width: ${VIEW_BUTTON}px; height: ${VIEW_BUTTON}px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); cursor: pointer; touch-action: manipulation; }
 .views button, .views button * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .views img { display: block; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; }
-.views button[aria-pressed="true"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--accent); }
+.views button[aria-pressed="true"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--highlight); }
 .views button:hover img { filter: brightness(1.2); }
-.views button[aria-pressed="mixed"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px dashed var(--accent); }
+.views button[aria-pressed="mixed"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px dashed var(--highlight); }
 .viewrows { display: flex; flex-wrap: wrap; align-items: flex-start; gap: ${VIEW_GAP}px ${INNER_GAP}px; min-width: 0; }
 .inner { display: grid; }
 .inner > .views { grid-area: 1 / 1; }
@@ -229,7 +230,7 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .seg button { flex: 1 1 auto; background: var(--surface); color: var(--dim); border: 0; padding: 4px 10px; cursor: pointer; white-space: normal;
   overflow-wrap: anywhere; }
 .seg button:hover { background: var(--raised); color: var(--fg); }
-.seg button[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
+.seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--highlight) 18%, transparent); color: var(--highlight); box-shadow: inset 0 -2px var(--highlight); }
 .seg button:focus-visible { outline-offset: -2px; }
 .mini .seg button { padding: 1px 7px; font-size: 11px; }
 .icon { width: 28px; height: 28px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
@@ -246,12 +247,12 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .btn.primary:active { background: var(--accent-press); border-color: var(--accent-press); }
 .btn:disabled { opacity: 0.45; cursor: default; }
 .chev { transition: transform 0.15s; }
-.btn[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--accent-2); }
+.btn[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--highlight); }
 select { -webkit-appearance: none; appearance: none; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 6px;
   padding: 3px 26px 3px 6px; cursor: pointer; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .sel { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
 .sel > .chev { position: absolute; right: 8px; width: 12px; height: 12px; color: var(--dim); pointer-events: none; }
-.sel:has(select:open) > .chev { transform: rotate(90deg); color: var(--accent-2); }
+.sel:has(select:open) > .chev { transform: rotate(90deg); color: var(--highlight); }
 select option { background: var(--raised); color: var(--fg); }
 input[type=checkbox] { accent-color: var(--accent); }
 
@@ -265,18 +266,18 @@ input[type=checkbox] { accent-color: var(--accent); }
 .handle .caret { position: relative; display: inline-grid; place-items: center; min-width: 24px; padding: 0 4px; border: 0;
   border-left: 1px solid var(--line); border-radius: 0 5px 5px 0; background: none; color: var(--dim); cursor: pointer; }
 .handle .caret svg { width: 14px; height: 14px; transition: transform 0.15s; }
-.handle .caret:has(select:open) { color: var(--accent-2); }
+.handle .caret:has(select:open) { color: var(--highlight); }
 .handle .caret:has(select:open) svg { transform: rotate(90deg); }
 .handle .caret select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
-.handle .caret:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; color: var(--accent-2); }
+.handle .caret:has(select:focus-visible) { outline: 2px solid var(--highlight); outline-offset: 2px; color: var(--highlight); }
 .handle.source { opacity: 0.4; }
 .ghost { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; transform: translate(12px, 12px);
-  border-color: var(--accent-2); background: var(--raised); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
+  border-color: var(--highlight); background: var(--raised); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
 
 .menu { position: fixed; z-index: 40; min-width: 180px; max-height: 70vh; overflow: auto; display: flex; flex-direction: column; padding: 4px;
   background: var(--raised); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
 .menu button { text-align: left; background: none; border: 0; border-radius: 4px; padding: 5px 10px; color: var(--fg); cursor: pointer; white-space: nowrap; }
-.menu button:hover { background: var(--accent-tint); }
+.menu button:hover { background: color-mix(in srgb, var(--highlight) 16%, transparent); }
 .menu button:focus-visible { outline-offset: -2px; }
 
 .panel-area { position: relative; min-height: 120px; overflow: hidden; background: var(--gutter); }
@@ -303,7 +304,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .sp { flex: 1 0 0; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
-.pheader .sun[aria-pressed="true"] { background: color-mix(in srgb, var(--interaction) 18%, transparent); color: var(--interaction); box-shadow: inset 0 -2px var(--interaction); }
+.pheader .sun[aria-pressed="true"] { background: color-mix(in srgb, var(--highlight) 18%, transparent); color: var(--highlight); box-shadow: inset 0 -2px var(--highlight); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
@@ -313,21 +314,21 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .cam .slot { overflow: hidden; }
 .pheader .cam .slot > :not(:first-child) { visibility: hidden; }
 .pheader .cam .chev { width: 10px; height: 10px; color: var(--dim); }
-.pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--accent-2); }
+.pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--highlight); }
 .pheader .cam select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
-.pheader .cam:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.pheader .cam:has(select:focus-visible) { outline: 2px solid var(--highlight); outline-offset: 2px; }
 @media (pointer: coarse) { .pheader .cam select { left: -1px; top: -4px; width: calc(100% + 2px); max-width: none; height: calc(100% + 14px); } }
 .slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
 .slot > * { grid-area: 1 / 1; }
 .handle .slot > :not(:first-child) { visibility: hidden; }
 .zoomveil { position: absolute; inset: 0; z-index: 6; cursor: crosshair; touch-action: none; }
-.zoombox { position: absolute; box-sizing: border-box; border: 1px solid var(--interaction); background: color-mix(in srgb, var(--interaction) 12%, transparent);
+.zoombox { position: absolute; box-sizing: border-box; border: 1px solid var(--highlight); background: color-mix(in srgb, var(--highlight) 12%, transparent);
   pointer-events: none; }
 .panel > tycho-tool-strip { position: absolute; left: 6px; top: calc(var(--header-height, 30px) + 6px); z-index: 7;
   max-height: calc(100% - var(--header-height, 30px) - 12px); }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
-.labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
+.labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; line-height: ${2 * HALF_LINE_HEIGHT}px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
 .cbars.tight > .cbar { display: none; }
 .cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }
@@ -343,7 +344,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
-.panel-area > .end { position: absolute; right: 8px; bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
+.panel-area > .end { position: absolute; right: var(--end-right, 8px); bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
   gap: 6px; width: min(var(--end-width, calc(100% - 16px)), 360px); white-space: nowrap; pointer-events: none; }
 .panel-area > .end > slot::slotted(*) { pointer-events: auto; }
 .panel-area > .end > slot[name="status"]::slotted(*) { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 6px; line-height: 20px; overflow: hidden; text-overflow: ellipsis;
@@ -374,6 +375,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .drop span { font-size: 11px; color: var(--fg); background: var(--raised); border-radius: 4px; padding: 1px 6px; }
 .gutter { position: absolute; z-index: 2; background: var(--gutter); }
 .gutter tycho-divider { position: absolute; }
+.root .add.restore { display: inline-grid !important; }
 .gutter.row tycho-divider { top: 0; bottom: 0; left: 50%; }
 .gutter.col tycho-divider { left: 0; right: 0; top: 50%; }
 
@@ -447,7 +449,7 @@ footer { position: relative; }
 .disclose:hover { background: var(--raised); }
 .disclose svg { width: 16px; height: 16px; }
 .disclose .chev { width: 14px; height: 14px; color: var(--dim); }
-.disclose[aria-expanded="true"] { background: var(--accent-tint); box-shadow: inset 0 -2px var(--accent); }
+.disclose[aria-expanded="true"] { background: color-mix(in srgb, var(--highlight) 18%, transparent); box-shadow: inset 0 -2px var(--highlight); }
 .disclose[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .disclose:disabled { color: var(--dim); cursor: default; background: none; }
 .disclose .xprog { position: absolute; left: 0; top: 0; height: 2px; width: 0; background: var(--accent); }
@@ -881,7 +883,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * broken rule, in place of the panels.
  *
  * A child with `slot="title"` is shown beside the title. Children with `slot="status"` and `slot="action"` are shown at the right end of the
- * footer, or at the bottom right corner of the last panel when nothing else would be shown in the footer, which is then left out.
+ * footer, or at the bottom right corner of the first panel of the bottom row when nothing else would be shown in the footer, which is then left out.
  */
 export class TychoViewerElement extends Base {
   static readonly observedAttributes = ['theme', 'noexport', 'status', 'tools'];
@@ -902,7 +904,10 @@ export class TychoViewerElement extends Base {
       if (type === 'tycho-sketch' || type === 'tycho-board') this.syncStrip();
       this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
     },
+    kept: (pid) => this.keptSketch(pid),
   });
+  private undoHistory: PageHistory | null = null;
+  private readonly undoChanged = () => this.syncStrip();
   private theme: Theme | null = null;
   private kiosk = false;
   private outsideClock: TychoClockElement | null = null;
@@ -983,6 +988,8 @@ export class TychoViewerElement extends Base {
   } | null = null;
   private strip: TychoToolStripElement | null = null;
   private addButton!: HTMLButtonElement;
+  private asideBar: TychoDividerElement | null = null;
+  private restoreRatio = NaN;
   private footerEnd!: HTMLDivElement;
   private zoomVeil: HTMLDivElement | null = null;
   private stripPanel: string | null = null;
@@ -1828,7 +1835,9 @@ export class TychoViewerElement extends Base {
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   undoSketch(panel: string): void {
-    this.board.undo(panel);
+    const h = this.pageUndo();
+    if (h !== null && this.board.history(panel).undo > 0) h.undo('sketch');
+    else this.board.undo(panel);
   }
 
   /**
@@ -1838,7 +1847,9 @@ export class TychoViewerElement extends Base {
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   redoSketch(panel: string): void {
-    this.board.redo(panel);
+    const h = this.pageUndo();
+    if (h !== null && this.board.history(panel).redo > 0) h.redo('sketch');
+    else this.board.redo(panel);
   }
 
   /**
@@ -2603,7 +2614,22 @@ export class TychoViewerElement extends Base {
     if (this.useKey(ev)) ev.stopPropagation();
   }
 
+  private pageUndo(): PageHistory | null {
+    const h = this.isConnected ? pageHistory(this) : null;
+    if (h !== this.undoHistory) {
+      this.undoHistory?.removeEventListener('change', this.undoChanged);
+      h?.addEventListener('change', this.undoChanged);
+      this.undoHistory = h;
+    }
+    return h;
+  }
+
+  private keptSketch(pid: string): void {
+    this.pageUndo()?.record({ scope: 'sketch', label: 'Sketch', undo: () => this.board.undo(pid), redo: () => this.board.redo(pid) });
+  }
+
   private useHistoryKey(ev: KeyboardEvent, change: 'undo' | 'redo'): boolean {
+    if (this.pageUndo() !== null) return false;
     const target = ev.composedPath()[0] as HTMLElement | undefined;
     if (target !== undefined && (target.isContentEditable || controlUsesKey(target.tagName, (target as Partial<HTMLInputElement>).type ?? '', 'z')))
       return false;
@@ -2818,7 +2844,7 @@ export class TychoViewerElement extends Base {
     const focused = active?.assignedSlot?.parentElement === this.footerEnd ? active : null;
     to.append(this.footerEnd);
     focused?.focus();
-    if (from === this.panelArea) for (const name of ['--end-bottom', '--end-width']) this.footerEnd.style.removeProperty(name);
+    if (from === this.panelArea) for (const name of ['--end-bottom', '--end-width', '--end-right']) this.footerEnd.style.removeProperty(name);
     const dom = this.endPanel === null ? undefined : this.panelDom.get(this.endPanel);
     if (dom !== undefined) this.measureOverlay(this.endPanel!, dom);
   }
@@ -3495,6 +3521,43 @@ export class TychoViewerElement extends Base {
     for (const r of readouts) reserveTiles(r, (p) => (arraysOnly && !readsArrays(scene, p) ? null : partChars(scene, sets, p)));
   }
 
+  get aside(): TychoDividerElement | null {
+    return this.asideBar;
+  }
+
+  /**
+   * A `<tycho-divider collapsible="end">` of the page that sizes a part beside the viewer, or null. While the part after this divider is
+   * removed, the + of the viewer is shown at the top right of its top right panel, also under `minimal`, and brings the part back.
+   * With the attribute `collapsible`, the second panel of the split at the root of the layout is removed in the same way by its divider,
+   * and the layout of the state, which is saved, then gives this split a ratio of 1.
+   */
+  set aside(bar: TychoDividerElement | null) {
+    for (const type of ['tycho-panel-removed', 'tycho-panel-added']) {
+      this.asideBar?.removeEventListener(type, this.asideChanged);
+      bar?.addEventListener(type, this.asideChanged);
+    }
+    this.asideBar = bar;
+    this.asideChanged();
+  }
+
+  private readonly asideChanged = (): void => {
+    if (this.addButton !== undefined) this.addButton.classList.toggle('restore', this.restorable());
+  };
+
+  private squeezed(r: Rect): boolean {
+    const { w, h } = this.panelAreaSize;
+    return w >= 1 && h >= 1 && (r.w < 1 || r.h < 1);
+  }
+
+  private rootRemoved(): boolean {
+    const layout = this.store?.state.layout;
+    return this.hasAttribute('collapsible') && layout?.kind === 'split' && layout.ratio >= 1;
+  }
+
+  private restorable(): boolean {
+    return this.asideBar?.removed === true || this.rootRemoved();
+  }
+
   /**
    * The tool strip of the viewer, a `<tycho-tool-strip>` placed in its top left panel, or null before the viewer is connected. A page adds
    * tools of its own with its method `addTool`. The built-in tools are named by the attribute `tools`, as described in the JavaScript guide.
@@ -3561,12 +3624,19 @@ export class TychoViewerElement extends Base {
     const pid = this.stripBoard();
     const sketching = pid !== null && this.board.mode(pid) === 'sketch';
     const history = pid === null ? null : this.board.history(pid);
+    const h = this.pageUndo();
+    for (const panel of this.root.querySelectorAll<HTMLElement>('.panel[data-id]')) {
+      const scope = h !== null && this.board.mode(panel.dataset.id!) !== 'off' ? 'sketch' : null;
+      if (panel.getAttribute('data-undo-scope') === scope) continue;
+      if (scope === null) panel.removeAttribute('data-undo-scope');
+      else panel.setAttribute('data-undo-scope', scope);
+    }
     setDisabledByViewer(strip, 'pencil', pid === null || !this.board.pencil(pid));
     strip.setPressed('pencil', sketching);
     setDisabledByViewer(strip, 'select', !sketching);
     strip.setPressed('select', sketching && this.board.selecting(pid));
-    setDisabledByViewer(strip, 'undo', history === null || history.undo === 0);
-    setDisabledByViewer(strip, 'redo', history === null || history.redo === 0);
+    setDisabledByViewer(strip, 'undo', history === null || (h === null ? history.undo === 0 : !h.can('undo', 'sketch')));
+    setDisabledByViewer(strip, 'redo', history === null || (h === null ? history.redo === 0 : !h.can('redo', 'sketch')));
     setDisabledByViewer(strip, 'clear', pid === null || this.board.count(pid) === 0);
     strip.setPressed(
       'table',
@@ -3584,8 +3654,8 @@ export class TychoViewerElement extends Base {
     else if (id === 'reset') this.fitAll();
     else if (pid !== null && id === 'pencil') this.pressPencil(pid);
     else if (pid !== null && id === 'select') this.board.setSelecting(pid, !this.board.selecting(pid));
-    else if (pid !== null && id === 'undo') this.board.undo(pid);
-    else if (pid !== null && id === 'redo') this.board.redo(pid);
+    else if (pid !== null && id === 'undo') this.undoSketch(pid);
+    else if (pid !== null && id === 'redo') this.redoSketch(pid);
     else if (pid !== null && id === 'clear') this.board.clear(pid);
     this.syncStrip();
   }
@@ -3674,7 +3744,7 @@ export class TychoViewerElement extends Base {
     let left: [string, Rect] | null = null;
     let right: [string, Rect] | null = null;
     for (const [pid, r] of panels) {
-      if (!this.panelDom.has(pid)) continue;
+      if (!this.panelDom.has(pid) || this.squeezed(r)) continue;
       const higher = (than: Rect) => r.y < than.y - 0.5;
       const level = (than: Rect) => Math.abs(r.y - than.y) <= 0.5;
       if (left === null || higher(left[1]) || (level(left[1]) && r.x < left[1].x)) left = [pid, r];
@@ -3692,10 +3762,10 @@ export class TychoViewerElement extends Base {
     }
     let low: [string, Rect] | null = null;
     for (const [pid, r] of panels) {
-      if (!this.panelDom.has(pid)) continue;
+      if (!this.panelDom.has(pid) || this.squeezed(r)) continue;
       const below = (than: Rect) => r.y + r.h > than.y + than.h + 0.5;
       const level = (than: Rect) => Math.abs(r.y + r.h - (than.y + than.h)) <= 0.5;
-      if (low === null || below(low[1]) || (level(low[1]) && r.x + r.w > low[1].x + low[1].w)) low = [pid, r];
+      if (low === null || below(low[1]) || (level(low[1]) && r.x < low[1].x)) low = [pid, r];
     }
     const before = this.endPanel;
     this.endPanel = low === null ? null : low[0];
@@ -3722,13 +3792,22 @@ export class TychoViewerElement extends Base {
     button.append(icon('plus'));
     attachTip(button, 'Add panel');
     button.addEventListener('pointerdown', stop);
-    button.addEventListener('click', () =>
-      this.openMenu(
-        button,
-        this.templates().map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
-      ),
-    );
+    button.addEventListener('click', () => {
+      if (this.asideBar?.removed === true) this.asideBar.removed = false;
+      else if (this.rootRemoved()) this.restoreRoot();
+      else
+        this.openMenu(
+          button,
+          this.templates().map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
+        );
+    });
     return button;
+  }
+
+  private restoreRoot(): void {
+    const ratio = Number.isFinite(this.restoreRatio) ? this.restoreRatio : this.scene!.initial.layout.kind === 'split' ? this.scene!.initial.layout.ratio : 0.5;
+    this.store!.update((s) => withLayout(s, withRatio(s.layout, '', ratio > 0 && ratio < 1 ? ratio : 0.5)));
+    this.dispatchEvent(new CustomEvent('tycho-panel-added', { bubbles: true, composed: true }));
   }
 
   private addPanel(t: Template): void {
@@ -3943,7 +4022,7 @@ export class TychoViewerElement extends Base {
     const title = el('span', 't');
     const choice = plotted !== null ? null : this.choice;
     const handle = buildHandle('', choice !== null, choice === null ? [] : choice.def.values.map((value, i) => choice.def.labels?.[i] ?? value));
-    handle.body.title = 'Drag to move the panel: onto an edge of another to place it there, onto its center to swap';
+    handle.body.title = 'Drag onto an edge of another panel to place it, onto its center to swap';
     if (choice !== null && handle.select !== null) {
       const select = handle.select;
       select.setAttribute('aria-label', choice.label);
@@ -3997,7 +4076,7 @@ export class TychoViewerElement extends Base {
     camera?.select.addEventListener('change', () => this.store!.update((s) => withCamera(scene, s, pid, camera.select.value as CameraName)));
     const sun =
       plotted === null && scene.light !== undefined
-        ? iconButton('sun', 'Toward the light', 'Toward the light: turn the camera to show the light and follow it, press again to turn back', 'icon sun')
+        ? iconButton('sun', 'Toward the light', 'Turn the camera to the light and follow it. Press again to turn back', 'icon sun')
         : null;
     sun?.setAttribute('aria-pressed', 'false');
     sun?.addEventListener('click', () => {
@@ -4125,6 +4204,10 @@ export class TychoViewerElement extends Base {
       const width = `${lifted ? dom.body.clientWidth - 16 : beside}px`;
       if (end.style.getPropertyValue('--end-bottom') !== `${bottom}px`) end.style.setProperty('--end-bottom', `${bottom}px`);
       if (end.style.getPropertyValue('--end-width') !== width) end.style.setProperty('--end-width', width);
+      const area = this.panelArea.getBoundingClientRect();
+      const scale = area.width > 0 ? this.panelArea.offsetWidth / area.width : 1;
+      const right = `${Math.round((area.right - dom.body.getBoundingClientRect().right) * scale) + 8}px`;
+      if (end.style.getPropertyValue('--end-right') !== right) end.style.setProperty('--end-right', right);
       endRoom = bottom + end.offsetHeight + 6;
       const body = dom.body.getBoundingClientRect();
       for (const shown of [...end.children].flatMap((slot) => (slot as HTMLSlotElement).assignedElements())) {
@@ -4322,9 +4405,10 @@ export class TychoViewerElement extends Base {
     for (const [pid, r] of tiles.panels) {
       const dom = this.panelDom.get(pid);
       if (!dom) continue;
-      Object.assign(dom.host.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+      Object.assign(dom.host.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, display: this.squeezed(r) ? 'none' : '' });
     }
     this.placeCorners(tiles.panels);
+    this.asideChanged();
     const seconds = at * timelineSeconds(this.scene!.clock);
     const written = new Map(tile(layoutAt(this.scene!.initial.layout, seconds), { x: 0, y: 0, w, h }, GUTTER).gutters.map((g) => [g.path, g]));
     const seen = new Set<string>();
@@ -4339,6 +4423,11 @@ export class TychoViewerElement extends Base {
           const extent = Number(divider.dataset.extent);
           if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));
         });
+        divider.addEventListener('tycho-panel-removed', () => {
+          const layout = this.store!.state.layout;
+          this.restoreRatio = layout.kind === 'split' ? layout.ratio : NaN;
+          this.store!.update((s) => withLayout(s, withRatio(s.layout, path, 1)));
+        });
         gutter = { band: el('div', 'gutter'), divider };
         gutter.band.appendChild(divider);
         this.gutterDom.set(g.path, gutter);
@@ -4351,6 +4440,10 @@ export class TychoViewerElement extends Base {
       const extent = Math.max(1, (row ? g.outer.w : g.outer.h) - GUTTER);
       divider.dataset.extent = String(extent);
       divider.setAttribute('orientation', row ? 'vertical' : 'horizontal');
+      if (g.path === '' && this.hasAttribute('collapsible')) {
+        divider.setAttribute('collapsible', 'end');
+        divider.extent = extent;
+      } else divider.removeAttribute('collapsible');
       if (divider.tabIndex !== (this.kiosk ? -1 : 0)) divider.tabIndex = this.kiosk ? -1 : 0;
       const start = written.get(g.path);
       const before = (r: Rect, o: Rect) => (row ? r.x - o.x : r.y - o.y);
@@ -4552,6 +4645,7 @@ export function define(tag = 'tycho-viewer'): void {
   defineSlider();
   defineClock();
   defineDivider();
+  defineHistoryButtons();
   if (typeof customElements === 'undefined') return;
   if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
   if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);

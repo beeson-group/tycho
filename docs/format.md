@@ -140,6 +140,7 @@ The frames are arranged in a tree, and every frame but the root is defined again
 - `origin`. An `origin` is three scalars, the coordinates of the origin of the child in the parent, or `{"body": id}`, the position of the body in the parent.
   An angle and a scale are each a number, an attribute, or a channel.
   A scale is never zero, in any context of the page, the other revolutions of rules `revolutions` and `trail-wrap` included.
+  A scale taken from a channel thus has one sign over all the samples of each trajectory and over their other revolutions.
 - `frame-path`. A position is taken from frame A to frame B through the inverse transforms from A up to the lowest common ancestor of A and B, then through the transforms down to B, all in one context.
 - `transform-channels`. Every channel and every attribute in the transforms on the path from the frame of a set to the display frame is stored in the set.
   The channels and the attributes of the paths of the bodies of a panel, of its layers with `read_from: reference`, and of the target frame of an `inset_box` layer are stored in the set of the reference trajectory.

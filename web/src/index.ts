@@ -50,8 +50,8 @@ export { TychoObjectMenuElement } from './runtime/object-menu.js';
 export type { ObjectLoadDetail, ObjectMenuEntry, ObjectMenuTarget } from './runtime/object-menu.js';
 export { TychoLegendElement } from './runtime/legend.js';
 export type { LegendEntry, LegendMarkerShape, LegendRemoveDetail, LegendToggleDetail } from './runtime/legend.js';
-export { pickFromCatalog, pickRequest, returnPick } from './runtime/pick.js';
-export type { PickOptions, PickRequest } from './runtime/pick.js';
+export { catalogRef, pickFromCatalog, pickedRef, pickRequest, returnPick } from './runtime/pick.js';
+export type { CatalogRef, PickOptions, PickRequest } from './runtime/pick.js';
 export { TychoReadoutsElement } from './runtime/readout-grid.js';
 export type { ReadoutItem } from './runtime/readout-grid.js';
 export { attachTip, TychoInfoElement } from './runtime/info.js';
@@ -73,6 +73,8 @@ export type {
   TableVisibilityDetail,
 } from './runtime/table.js';
 export { TychoMemberStripElement } from './runtime/member-strip.js';
+export { PageHistory, TychoHistoryButtonsElement } from './runtime/history.js';
+export type { BrowserWindow, Gesture, HistoryEntry, HistoryOptions } from './runtime/history.js';
 export type { MemberDetail } from './runtime/member-strip.js';
 export type { SliderColormap, SliderDetail, SliderScale, SliderStop } from './runtime/slider.js';
 export type {
@@ -104,8 +106,10 @@ export type { IconName } from './runtime/icons.js';
 export * as THREE from 'three';
 
 import { define, type TychoViewerElement } from './runtime/element.js';
+import { ignoreAutofill as skipAutofill } from './runtime/autofill.js';
 import type { ExportOptions } from './runtime/export.js';
 import { icon as viewerIcon, type IconName } from './runtime/icons.js';
+import { create as createHistory } from './runtime/history.js';
 
 /** Exports a video of the current state of a viewer, the same as {@link TychoViewerElement.exportVideo}. */
 export function exportVideo(element: TychoViewerElement, options?: ExportOptions): Promise<Blob> {
@@ -118,6 +122,21 @@ export function exportVideo(element: TychoViewerElement, options?: ExportOptions
  */
 export function icon(name: IconName): SVGSVGElement {
   return viewerIcon(name);
+}
+
+/**
+ * The undo history of a page. `tycho.history.create({ root, depth, backDepth })` makes the one {@link PageHistory} of a page, whose actions are
+ * undone by Cmd+Z, by Back, and by the buttons of `<tycho-history-buttons>`, and redone by Cmd+Shift+Z, by Forward, and by the same buttons.
+ */
+export const history = { create: createHistory };
+
+/**
+ * Marks a text field of a page so that password managers do not offer to fill it, and returns the field. It sets `autocomplete="off"` and
+ * the attributes with which NordPass, 1Password, LastPass, Bitwarden, Dashlane, and Proton Pass skip a field. Call it when the field is
+ * created, before it is shown, since a password manager keeps what it has read of a field.
+ */
+export function ignoreAutofill<T extends HTMLInputElement | HTMLTextAreaElement>(field: T): T {
+  return skipAutofill(field);
 }
 
 define();

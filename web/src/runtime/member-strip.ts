@@ -17,7 +17,7 @@ button, ::slotted(button) { display: grid; place-items: center; flex: none; box-
   border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--fg); cursor: pointer; font: inherit; }
 button:hover:enabled, ::slotted(button:hover:enabled) { background: var(--raised); }
 button:disabled, ::slotted(button:disabled) { color: var(--dim); cursor: default; opacity: 0.55; }
-button:focus-visible, ::slotted(button:focus-visible) { outline: 2px solid var(--interaction); outline-offset: -2px; }
+button:focus-visible, ::slotted(button:focus-visible) { outline: 2px solid var(--highlight); outline-offset: -2px; }
 svg.i { width: 16px; height: 16px; }
 tycho-slider { flex: 1; min-width: 56px; }
 .count { flex: none; width: calc((2 * var(--digits) + 11) * 1ch); color: var(--dim); white-space: pre; text-align: right;

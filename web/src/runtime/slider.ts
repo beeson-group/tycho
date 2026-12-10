@@ -1,3 +1,4 @@
+import { ignoreAutofill } from './autofill.js';
 import { colormapCss, isColormap, type ColormapId } from './colormaps.js';
 import { formatNumber, sliderDecimals } from './readouts.js';
 import { partStyle } from './tokens.js';
@@ -70,7 +71,7 @@ const SLIDER_CSS = `
   font-variant-numeric: lining-nums tabular-nums; color: var(--fg); text-align: right; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
 .box:hover:enabled { border-color: var(--dim); }
 .box:focus { outline: none; }
-.box:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+.box:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
 .rail { grid-column: 2; grid-row: 1; position: relative; height: var(--rail); min-width: 0; cursor: pointer; touch-action: pan-y; -webkit-user-select: none;
   user-select: none; --c: var(--tint, var(--tone, var(--accent))); --map: var(--ramp, var(--c)); }
 .rail > * { position: absolute; pointer-events: none; }
@@ -81,7 +82,7 @@ const SLIDER_CSS = `
 .thumb { width: var(--thumb); height: var(--thumb); border-radius: 50%; background: var(--bg); border: 2px solid var(--c);
   pointer-events: auto; z-index: 3; transform: translate(-50%, -50%) translateX(calc(var(--td, 0) * var(--ts, 0) * -1px)); }
 .thumb:focus { outline: none; }
-.thumb:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+.thumb:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
 .dk { width: 0; height: 0; z-index: 4; }
 .dk b { position: absolute; left: 0; top: 0; width: var(--dot); height: var(--dot); border-radius: 50%; border: 1.5px solid var(--dim); background: var(--bg);
   transform: translate(-50%, -50%) scale(calc(1 + 0.2 * var(--s, 0))); }
@@ -276,9 +277,8 @@ export class TychoSliderElement extends Base {
     info.name = 'info';
     this.ruler = make('span', 'ruler');
     this.nameEl.append(this.labelEl, info, this.ruler);
-    this.box = make('input', 'box');
+    this.box = ignoreAutofill(make('input', 'box'));
     this.box.inputMode = 'decimal';
-    this.box.autocomplete = 'off';
     this.box.spellcheck = false;
     this.rail = make('div', 'rail');
     const line = make('span', 'track');

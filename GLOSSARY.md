@@ -524,6 +524,13 @@ One pair of bodies with one model and one mass ratio, which is the value that JP
 
 Avoid "mass parameter" for the mass ratio.
 
+## Tab store
+
+The saved state of the pages of the site and of its tools, kept per browser tab by `tycho.session` of the runtime, in IndexedDB under an id of the tab held in sessionStorage.
+A page written by pytycho does not use it.
+
+Avoid "session", which is the name of the module only.
+
 ## Tabs
 
 The control that sets a choice, with one tab per value.

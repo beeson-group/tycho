@@ -109,7 +109,7 @@ void main() {
   float d = uPerTangent > 0.0 ? (along > 0.0 ? uPerTangent * length(cross(sight, uToward)) / along : 2.0 * uReach) : length(vAt - uLight);
   float r = max(uRadius, uLeast);
   float pixels = (d - r) / (uPerTangent > 0.0 ? max(length(vec2(dFdx(d), dFdy(d))), 1e-6) : 1.0);
-  float core = uCore * (1.0 - smoothstep(-0.5, 1.0, pixels));
+  float core = uCore * (1.0 - smoothstep(-0.5, 1.0, pixels)) * step(d, uReach);
   float rim = smoothstep(-1.5, 0.0, pixels);
   float halo = ${HALO} * pow(r / max(d, r), ${HALO_POWER});
   float wide = ${WIDE} * exp(-max(d - r, 0.0) / (${WIDE_LENGTH_RADII.toFixed(1)} * r));

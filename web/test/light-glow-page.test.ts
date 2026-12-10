@@ -405,6 +405,25 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(await warmOutside(m!, [[m!.mark![0], m!.mark![1], 10]]), warm).toBe(0);
   }, 90000);
 
+  it('draws no line across the panel while the light straddles the plane of the camera off the panel', async () => {
+    const camera = [10, -2, 0.5];
+    const target = [12.1, 8, 0.5];
+    const m = await chrome.evaluate<Measure>(
+      `(async () => { await show(${JSON.stringify(near)}); await pose(${JSON.stringify(camera)}, ${JSON.stringify(target)}); await hideText(); return measure(); })()`,
+    );
+    expect(m.sunBehind, JSON.stringify(m)).toBe(true);
+    expect(m.radius, JSON.stringify(m)).toBeGreaterThan(m.least!);
+    const bright = await chrome.evaluate<number>(
+      `(async () => { const { data: d } = await pixels('${await shot()}'); const p = ${JSON.stringify(m.panel)}; const k = ${JSON.stringify(m.mark ?? [-99, -99])}; let n = 0;
+      for (let j = Math.ceil(p[1]); j < Math.floor(p[3]); j++) for (let i = Math.ceil(p[0]); i < Math.floor(p[2]); i++) {
+        if (Math.abs(i - k[0]) <= 10 && Math.abs(j - k[1]) <= 10) continue;
+        if (Math.abs(i - ${m.planet[0]}) <= 20 && Math.abs(j - ${m.planet[1]}) <= 20) continue;
+        const q = 4 * (j * ${W} + i); if (Math.min(d[q], d[q + 1], d[q + 2]) > 80) n++; }
+      return n; })()`,
+    );
+    expect(bright, JSON.stringify(m)).toBe(0);
+  }, 90000);
+
   it('is not drawn while a nearer body covers the light', async () => {
     let m: Measure | null = null;
     for (const azimuth of [0, 90, 180, -90]) {

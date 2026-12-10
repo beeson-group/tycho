@@ -112,6 +112,8 @@
   min-width: 0;
   display: flex;
   justify-content: flex-end;
+  align-self: stretch;
+  align-items: center;
   padding: 0 22px;
 }
 

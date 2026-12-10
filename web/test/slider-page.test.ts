@@ -265,6 +265,31 @@ describe.skipIf(chromePath === null)('the slider', () => {
     expect(painted.names[1]).toBeGreaterThan(painted.rail[1] - 60);
   }, 60000);
 
+  it('lays out a slider that was set up before it was connected in the first frame after it is connected, as it is once settled', async () => {
+    await open(SIZES[0]!);
+    const shape = `(() => { const r = (sel) => mu.shadowRoot.querySelector(sel).getBoundingClientRect();
+      return { narrow: mu.hasAttribute('narrow'), height: Math.round(mu.getBoundingClientRect().height), below: Math.round(r('.below').height),
+        names: [...mu.shadowRoot.querySelectorAll('.below > span')].map((e) => [Math.round(e.getBoundingClientRect().left - r('.rail').left), Math.round(e.getBoundingClientRect().top - r('.rail').top)]) }; })()`;
+    const [first, settled] = await chrome.evaluate<unknown[]>(`(async () => {
+      const box = document.createElement('div');
+      box.style.cssText = 'width: 520px;';
+      window.mu = document.createElement('tycho-slider');
+      Object.assign(mu, { label: 'Mass ratio, μ', min: 1e-9, max: 0.5, scale: 'log', stacked: true, stops: [
+        { value: 2.7e-8, label: 'Mars–Phobos' }, { value: 1.9e-7, label: 'Saturn–Enceladus' }, { value: 2.5e-5, label: 'Jupiter–Europa' },
+        { value: 2.366e-4, label: 'Saturn–Titan' }, { value: 0.01215, label: 'Earth–Moon' }, { value: 0.10878, label: 'Pluto–Charon' },
+      ] });
+      mu.value = 0.01215;
+      box.append(mu);
+      document.body.prepend(box);
+      const first = await new Promise((done) => requestAnimationFrame(() => done(${shape})));
+      ${frames}
+      const settled = ${shape};
+      box.remove();
+      return [first, settled];
+    })()`);
+    expect(first).toEqual(settled);
+  }, 60000);
+
   for (const s of SIZES) {
     describe(`at the size of a ${s.size}`, () => {
       it('moves no other part when the thumb is dragged across a stop', async () => {

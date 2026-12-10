@@ -251,7 +251,7 @@ describe('the calls of the board', () => {
     for (const bad of [0, -200, NaN, Infinity, [200], [200, 0], [200, 200, 200], '200']) {
       expect(() => board.add('flat', small, { pixelsPerUnit: bad as number })).toThrow(RangeError);
     }
-    expect(() => board.add('flat', small)).toThrow(/has not been drawn yet/);
+    expect(() => board.add('flat', small)).toThrow(/has not been displayed yet/);
   });
 
   it('take points as the control points of a sketch, without a fit and without the closing rule, so that a sketch that was read is restored to the last bit', () => {
@@ -288,7 +288,7 @@ describe('the calls of the board', () => {
     expect(() => board.add('flat', [...ring.slice(0, 10), NaN, 0], { controlPoints: true })).toThrow(/finite numbers/);
     expect(() => board.add('solid', ring, { controlPoints: true })).toThrow(RangeError);
     const small = board.add('flat', circle(0.5, 3, 4), { controlPoints: true });
-    expect(() => board.close('flat', small.id)).toThrow(/has not been drawn yet/);
+    expect(() => board.close('flat', small.id)).toThrow(/has not been displayed yet/);
   });
 
   it('fit a sketch at the scale of its panel, hence with more control points where a wobble is larger on the screen', () => {

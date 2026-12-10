@@ -247,7 +247,7 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run(`return [await tycho.session.received('a'), (await tycho.session.load('a')).view]`)).toEqual([null, 'kept']);
   });
 
-  it('keeps sent objects that cannot be read, and gives them once they are readable', async () => {
+  it('drops sent objects that cannot be read, so that they are refused once', async () => {
     await fresh();
     await moved(`tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`);
     const sent = await run<{
@@ -262,10 +262,8 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
       return { key, entry };`);
     await run(PUT({ [sent.key]: { ...sent.entry, text: 'not a tyo file' } }));
     expect(await run(`return tycho.session.received('b').then(() => 'read', () => 'refused')`)).toBe('refused');
-    expect(await run(`return ${STORED}`)).toContain(sent.key);
-    await run(PUT({ [sent.key]: sent.entry }));
-    expect(await run(`return tycho.session.received('b')`)).toEqual([ORBIT]);
     expect(await run(`return ${STORED}`)).not.toContain(sent.key);
+    expect(await run(`return tycho.session.received('b')`)).toBeNull();
   });
 
   it('sends nothing and stays on the page when the tab store cannot keep the objects', async () => {
@@ -274,6 +272,14 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run(`indexedDB.open = () => { throw new Error('refused'); }; return tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`)).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(await run<string>(`return location.pathname`)).toBe(before);
+  });
+
+  it('tells at once whether the tab store can keep objects, after the first use of the tab store', async () => {
+    await fresh();
+    await run(`await tycho.session.unsaved()`);
+    expect(await run(`return tycho.session.usable()`)).toBe(true);
+    await fresh();
+    expect(await run(`indexedDB.open = () => { throw new Error('refused'); }; await tycho.session.unsaved(); return tycho.session.usable()`)).toBe(false);
   });
 
   it('drops objects sent to another page when a page of the tab loads', async () => {

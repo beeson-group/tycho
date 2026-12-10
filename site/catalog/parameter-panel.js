@@ -530,7 +530,8 @@ export class ChartGestures {
     });
     keys.addEventListener('keydown', (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
-      if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
+      const target = event.composedPath()[0];
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]')) return;
       if (event.key === 'Escape' && pressed()) strip.setPressed('zoom', false);
       else if (event.key === 'Escape' && selecting()) {
         if (select.any()) select.clear();
@@ -559,7 +560,7 @@ export class ChartGestures {
     this.#strip?.setDisabled('reset', this.atHome);
   }
 
-  reset() {
+  reset(ease = this.#ease) {
     cancelAnimationFrame(this.#easing);
     this.#easing = 0;
     this.#moved = false;
@@ -567,7 +568,7 @@ export class ChartGestures {
     const end = this.limits;
     const begun = performance.now();
     const step = (now) => {
-      const t = this.#ease > 0 ? Math.min(1, (now - begun) / this.#ease) : 1;
+      const t = ease > 0 ? Math.min(1, (now - begun) / ease) : 1;
       const eased = t < 1 ? 1 - (1 - t) ** 3 : 1;
       for (const key of ['x', 'y']) this.window[key] = t < 1 ? start[key].map((v, k) => v + (end[key][k] - v) * eased) : [...end[key]];
       this.#changed();

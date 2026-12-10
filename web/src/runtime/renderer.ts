@@ -2374,6 +2374,13 @@ export class BodyDraw implements Draw {
     box.expandByPoint(this.at.clone().addScalar(r)).expandByPoint(this.at.clone().addScalar(-r));
   }
 
+  heightAbove(point: THREE.Vector3, stretch: THREE.Vector3): number | null {
+    if (this.sphere === null || this.at === null || this.axes === null || this.opacity <= 0) return null;
+    const [a, b, c] = this.axes;
+    const away = Math.hypot(point.x - this.at.x * stretch.x, point.y - this.at.y * stretch.y, point.z - this.at.z * stretch.z);
+    return away - Math.max(Math.hypot(...a), Math.hypot(...b), Math.hypot(...c));
+  }
+
   place(camera: AnyCamera, spec: Camera, rect: Rect, stretch: THREE.Vector3): void {
     this.extent = this.size / 2;
     this.covers = false;
@@ -2452,7 +2459,8 @@ export class BodyDraw implements Draw {
       .copy(toViewer)
       .multiplyScalar(DOT_BEFORE_SPHERE_RADII * r)
       .divide(stretch);
-    sphere.show(linear, this.at, stretch, toViewer, rs, this.opacity, spec.kind === '3d' && this.lit ? this.lightAt : null, spec.kind === '3d' && this.isLight);
+    const viewer = perspective ? new THREE.Vector4(...camera.position.clone().sub(center).toArray(), 1) : new THREE.Vector4(back.x, back.y, back.z, 0);
+    sphere.show(linear, this.at, stretch, viewer, rs, this.opacity, spec.kind === '3d' && this.lit ? this.lightAt : null, spec.kind === '3d' && this.isLight);
     this.extent = Math.max(this.size / 2, rs);
     const cx = ((c.x + 1) / 2) * rect.w;
     const cy = ((1 - c.y) / 2) * rect.h;
@@ -3094,7 +3102,10 @@ function depthRange(p: PanelRender): void {
   const k = stretchOf(p.cameraSpec).toArray();
   const corner =
     box === null || box.isEmpty() ? 0 : Math.hypot(...k.map((s, i) => s * Math.max(Math.abs(box.min.getComponent(i)), Math.abs(box.max.getComponent(i)))));
-  const near = dist / 1000;
+  const stretch = stretchOf(p.cameraSpec);
+  let height = Infinity;
+  for (const d of p.draws.values()) if (d instanceof BodyDraw) height = Math.min(height, d.heightAbove(cam.position, stretch) ?? Infinity);
+  const near = Math.min(dist / 1000, height > 0 ? height / 2 : Infinity);
   const far = Math.max(1000 * dist + target.length() + corner, p.light === null ? 0 : 2 * p.light.distanceTo(cam.position));
   if (cam.near === near && cam.far === far) return;
   cam.near = near;

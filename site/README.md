@@ -590,7 +590,7 @@ gh run download <run id> --name solar-system-record --dir site
 On the page `maps/`, Surface maps, each map of `src/pytycho/_maps/` is shown as it is stored, i.e. at the size at which pytycho draws it.
 The map of a body is in the equirectangular projection, and the map of the rings of Saturn runs from their inner edge to their outer edge.
 In the step `maps`, each file is copied into `maps/`, and one card is written for it from the entry of the map in [`maps/maps.json`](maps/maps.json).
-An entry gives the body, the source and its website, the dates of the images, the kind, and a note.
+An entry gives the body, the source and its website, the dates of the images, the kind, the imagery, and a note.
 The size of a map is read from the header of its file, and its scale is the circumference of the body divided by the width of the map.
 The credit of a map is taken from its row in `THIRD_PARTY_NOTICES.md`.
 The resolution, the scale, and the dates of the images are shown in a `<tycho-readouts>` of the runtime, which `maps/page.js` fills from the attributes `data-items` of the list and `data-values` of each card.
@@ -598,11 +598,17 @@ Each fact is given the width of its longest value over all maps, hence the facts
 The source and the credit are written below them, as text that may be wrapped.
 The step fails when a shipped map is missing from the list, when the list has a map that is not shipped, when a kind is not one of `KINDS` of `build.py`, or when a map does not have a row in the notices.
 
-The kind of a map tells how close its colors are to the colors that an eye would see.
-Real color is a mosaic in natural color, and Enhanced color is a mosaic whose colors were stretched or taken from filters beyond the visible.
+The kind of a map is a measure of how close its colors are to the colors that an eye would see, and it is shown as a pill on each card.
+A Real map is a mosaic of photographs in natural color, and an Artwork map is painted by hand.
+An Enhanced map is any other mosaic or picture made from measurements.
+The imagery of each map is also listed in its entry, and it is finer than its kind.
+The imagery of a Real map is Real color, and the imagery of an Artwork map is Artistic.
+The imagery of an Enhanced map is Enhanced color, Tinted, or Simulated.
+Enhanced color is a mosaic whose colors were stretched or taken from filters beyond the visible.
 Tinted is a gray mosaic given one color.
-Simulated is drawn from data other than images, such as radar, and Artistic is painted by hand.
-The note of each map is shown in the tooltip of its info icon, a `<tycho-info>` of the runtime, and tells what its kind means for this map.
+Simulated is drawn from data other than images, such as radar.
+The imagery and the source of each map are named in the tooltip of the info icon of its card, a `<tycho-info>` of the runtime, followed by its note.
+In the note, the meaning of the imagery for this map is explained.
 
 ## Single object
 
@@ -748,9 +754,14 @@ The menu ends with Copy image and Contribute.
 ## The pick mode of the catalog tool
 
 A tool opens the catalog in its pick mode with `pickFromCatalog` of the runtime, at `catalog/?pick=<role>&tool=<folder>`.
+The keys `system`, `family`, `point`, `branch`, and `member` of the address name the member on which the catalog is opened, where `member` is the index among the drawn members of the branch.
+Without them, the catalog is opened on the Lyapunov family of L1 for the role `departure` and of L2 for the role `arrival`, in the system given by `system` or in Earth-Moon, at the middle member of the branch.
+For the tool `optimizer`, the families that leave the plane z = 0 are kept in the Family menu, disabled, with a lock before their name and the tooltip "The optimizer fits planar orbits only.".
 In the pick mode, the footer of the viewer ends with the button Use as <role>, in the slot `action`, which sends the current member with `returnPick` of the runtime.
-The member goes to the window that opened the catalog, and the catalog is closed, when that window is of the same origin.
-Otherwise, the catalog is left for `../<folder>/?role=<role>#tyo=...`.
+The member is sent as an Object together with its system, family, point, branch, and index, which the tool reads with `pickedRef`.
+Both are public data of the catalog, hence they are posted to the window that opened the catalog, of any origin, and the catalog is closed.
+A tool takes them only from the origin of the catalog, from the window it opened, and in the shape that `returnPick` gives them, so that a tool saved as HTML can pick from the catalog of the site.
+Without such a window, the catalog is left for `../<folder>/?role=<role>&system=...&member=...#tyo=...`, where the tool reads the member with `catalogRef`.
 
 ## The viewer of the landing page
 
@@ -810,5 +821,14 @@ There, it is also opened with `?preview=<branch>` as the tile of the landing pag
 In `web/test/preview-page.test.ts`, the saved catalog tool is opened with `?preview`, also in an iframe of a page of the same origin.
 In `web/test/catalog-scan.test.ts`, a release is built from the sample with a candidate planted in `earth-moon/lyapunov/L1` and one in `earth-moon/halo/L1/N`, whose mirror image is then a member of `earth-moon/halo/L1/S`.
 In the scan of this release, the three members must be printed and the command must fail, and the scan of `spec/catalog/fixture/` must pass.
+The catalog tool, the Single object tool, the solar system, and the surface maps of `site/_build/` are fuzzed with Bombadil at a desktop and a phone size, for 30 s each, with the command below.
+
+```sh
+npm --prefix web run fuzz -- 30s site
+```
+
+The Single object tool is opened with the member `EXAMPLE` of `web/test/site-page.test.ts`.
+The properties that hold on every page are kept in `web/scripts/fuzz-spec.mjs`, and those of the solar system in `web/scripts/fuzz-spec-solar-system.mjs`.
+The fuzz run is not part of the workflow.
 In the workflow `.github/workflows/pages.yml`, the site is built with `--fetch`, and the page tests of the landing page, the catalog tool, and the Single object tool are run on every pull request.
 At every push to `main`, the site is also deployed with GitHub Pages, after the scan of the release of the catalog for candidates when the push changes the release or the rule of a candidate.

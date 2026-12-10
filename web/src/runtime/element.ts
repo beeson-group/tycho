@@ -85,7 +85,7 @@ import {
   type ReadoutTile,
   sliderDecimals,
 } from './readouts.js';
-import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
+import { FLIGHT_MS, GUTTER, HALF_LINE_HEIGHT, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea, staticRuns } from './paint.js';
@@ -113,6 +113,7 @@ import { defineDivider, type TychoDividerElement } from './divider.js';
 import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js';
 import { TychoTableElement } from './table.js';
 import { TychoMemberStripElement } from './member-strip.js';
+import { defineHistoryButtons, pageHistory, type PageHistory } from './history.js';
 
 const PARAMETER_BOX_CHARS = '−1.23457e−10'.length;
 const MAX_PANELS = 8;
@@ -153,8 +154,8 @@ export const HOLD_SHOWN_AFTER_MS = 120;
 const HOLD_RING_RADIUS = 14.5;
 const HOLD_RING_LENGTH = 2 * Math.PI * HOLD_RING_RADIUS;
 const RELEASED_BY = ['pointerdown', 'keydown', 'scroll'] as const;
-const PRESS_SHOWS = 'Press, or press Enter, to show this view.';
-const HOLD_FLIPS = 'Hold, or press Space, to show or hide this body.';
+const PRESS_SHOWS = 'Press or Enter: show this view.';
+const HOLD_FLIPS = 'Hold or Space: show or hide this body.';
 
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
@@ -290,6 +291,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pbody > canvas.plot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
 .pbody > canvas.plot:focus-visible { outline-offset: -2px; }
 .root:not(.dragging) .pbody.board { cursor: crosshair !important; }
+.root:not(.dragging) .pbody.board.nostart { cursor: default !important; }
 .pheader { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px;
   padding: 3px 3px 3px 6px; background: var(--header); cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none;
   font-size: 12px; white-space: nowrap; min-width: 0; }
@@ -326,7 +328,7 @@ input[type=checkbox] { accent-color: var(--accent); }
   max-height: calc(100% - var(--header-height, 30px) - 12px); }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
-.labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
+.labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; line-height: ${2 * HALF_LINE_HEIGHT}px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
 .cbars.tight > .cbar { display: none; }
 .cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }
@@ -342,7 +344,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
-.panel-area > .end { position: absolute; right: 8px; bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
+.panel-area > .end { position: absolute; right: var(--end-right, 8px); bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
   gap: 6px; width: min(var(--end-width, calc(100% - 16px)), 360px); white-space: nowrap; pointer-events: none; }
 .panel-area > .end > slot::slotted(*) { pointer-events: auto; }
 .panel-area > .end > slot[name="status"]::slotted(*) { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 6px; line-height: 20px; overflow: hidden; text-overflow: ellipsis;
@@ -880,7 +882,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * broken rule, in place of the panels.
  *
  * A child with `slot="title"` is shown beside the title. Children with `slot="status"` and `slot="action"` are shown at the right end of the
- * footer, or at the bottom right corner of the last panel when nothing else would be shown in the footer, which is then left out.
+ * footer, or at the bottom right corner of the first panel of the bottom row when nothing else would be shown in the footer, which is then left out.
  */
 export class TychoViewerElement extends Base {
   static readonly observedAttributes = ['theme', 'noexport', 'status', 'tools'];
@@ -901,7 +903,10 @@ export class TychoViewerElement extends Base {
       if (type === 'tycho-sketch' || type === 'tycho-board') this.syncStrip();
       this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
     },
+    kept: (pid) => this.keptSketch(pid),
   });
+  private undoHistory: PageHistory | null = null;
+  private readonly undoChanged = () => this.syncStrip();
   private theme: Theme | null = null;
   private kiosk = false;
   private outsideClock: TychoClockElement | null = null;
@@ -1827,7 +1832,9 @@ export class TychoViewerElement extends Base {
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   undoSketch(panel: string): void {
-    this.board.undo(panel);
+    const h = this.pageUndo();
+    if (h !== null && this.board.history(panel).undo > 0) h.undo('sketch');
+    else this.board.undo(panel);
   }
 
   /**
@@ -1837,7 +1844,9 @@ export class TychoViewerElement extends Base {
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   redoSketch(panel: string): void {
-    this.board.redo(panel);
+    const h = this.pageUndo();
+    if (h !== null && this.board.history(panel).redo > 0) h.redo('sketch');
+    else this.board.redo(panel);
   }
 
   /**
@@ -2602,7 +2611,22 @@ export class TychoViewerElement extends Base {
     if (this.useKey(ev)) ev.stopPropagation();
   }
 
+  private pageUndo(): PageHistory | null {
+    const h = this.isConnected ? pageHistory(this) : null;
+    if (h !== this.undoHistory) {
+      this.undoHistory?.removeEventListener('change', this.undoChanged);
+      h?.addEventListener('change', this.undoChanged);
+      this.undoHistory = h;
+    }
+    return h;
+  }
+
+  private keptSketch(pid: string): void {
+    this.pageUndo()?.record({ scope: 'sketch', label: 'Sketch', undo: () => this.board.undo(pid), redo: () => this.board.redo(pid) });
+  }
+
   private useHistoryKey(ev: KeyboardEvent, change: 'undo' | 'redo'): boolean {
+    if (this.pageUndo() !== null) return false;
     const target = ev.composedPath()[0] as HTMLElement | undefined;
     if (target !== undefined && (target.isContentEditable || controlUsesKey(target.tagName, (target as Partial<HTMLInputElement>).type ?? '', 'z')))
       return false;
@@ -2817,7 +2841,7 @@ export class TychoViewerElement extends Base {
     const focused = active?.assignedSlot?.parentElement === this.footerEnd ? active : null;
     to.append(this.footerEnd);
     focused?.focus();
-    if (from === this.panelArea) for (const name of ['--end-bottom', '--end-width']) this.footerEnd.style.removeProperty(name);
+    if (from === this.panelArea) for (const name of ['--end-bottom', '--end-width', '--end-right']) this.footerEnd.style.removeProperty(name);
     const dom = this.endPanel === null ? undefined : this.panelDom.get(this.endPanel);
     if (dom !== undefined) this.measureOverlay(this.endPanel!, dom);
   }
@@ -3560,12 +3584,19 @@ export class TychoViewerElement extends Base {
     const pid = this.stripBoard();
     const sketching = pid !== null && this.board.mode(pid) === 'sketch';
     const history = pid === null ? null : this.board.history(pid);
+    const h = this.pageUndo();
+    for (const panel of this.root.querySelectorAll<HTMLElement>('.panel[data-id]')) {
+      const scope = h !== null && this.board.mode(panel.dataset.id!) !== 'off' ? 'sketch' : null;
+      if (panel.getAttribute('data-undo-scope') === scope) continue;
+      if (scope === null) panel.removeAttribute('data-undo-scope');
+      else panel.setAttribute('data-undo-scope', scope);
+    }
     setDisabledByViewer(strip, 'pencil', pid === null || !this.board.pencil(pid));
     strip.setPressed('pencil', sketching);
     setDisabledByViewer(strip, 'select', !sketching);
     strip.setPressed('select', sketching && this.board.selecting(pid));
-    setDisabledByViewer(strip, 'undo', history === null || history.undo === 0);
-    setDisabledByViewer(strip, 'redo', history === null || history.redo === 0);
+    setDisabledByViewer(strip, 'undo', history === null || (h === null ? history.undo === 0 : !h.can('undo', 'sketch')));
+    setDisabledByViewer(strip, 'redo', history === null || (h === null ? history.redo === 0 : !h.can('redo', 'sketch')));
     setDisabledByViewer(strip, 'clear', pid === null || this.board.count(pid) === 0);
     strip.setPressed(
       'table',
@@ -3583,8 +3614,8 @@ export class TychoViewerElement extends Base {
     else if (id === 'reset') this.fitAll();
     else if (pid !== null && id === 'pencil') this.pressPencil(pid);
     else if (pid !== null && id === 'select') this.board.setSelecting(pid, !this.board.selecting(pid));
-    else if (pid !== null && id === 'undo') this.board.undo(pid);
-    else if (pid !== null && id === 'redo') this.board.redo(pid);
+    else if (pid !== null && id === 'undo') this.undoSketch(pid);
+    else if (pid !== null && id === 'redo') this.redoSketch(pid);
     else if (pid !== null && id === 'clear') this.board.clear(pid);
     this.syncStrip();
   }
@@ -3694,7 +3725,7 @@ export class TychoViewerElement extends Base {
       if (!this.panelDom.has(pid)) continue;
       const below = (than: Rect) => r.y + r.h > than.y + than.h + 0.5;
       const level = (than: Rect) => Math.abs(r.y + r.h - (than.y + than.h)) <= 0.5;
-      if (low === null || below(low[1]) || (level(low[1]) && r.x + r.w > low[1].x + low[1].w)) low = [pid, r];
+      if (low === null || below(low[1]) || (level(low[1]) && r.x < low[1].x)) low = [pid, r];
     }
     const before = this.endPanel;
     this.endPanel = low === null ? null : low[0];
@@ -3942,7 +3973,7 @@ export class TychoViewerElement extends Base {
     const title = el('span', 't');
     const choice = plotted !== null ? null : this.choice;
     const handle = buildHandle('', choice !== null, choice === null ? [] : choice.def.values.map((value, i) => choice.def.labels?.[i] ?? value));
-    handle.body.title = 'Drag to move the panel: onto an edge of another to place it there, onto its center to swap';
+    handle.body.title = 'Drag onto an edge of another panel to place it, onto its center to swap';
     if (choice !== null && handle.select !== null) {
       const select = handle.select;
       select.setAttribute('aria-label', choice.label);
@@ -3996,7 +4027,7 @@ export class TychoViewerElement extends Base {
     camera?.select.addEventListener('change', () => this.store!.update((s) => withCamera(scene, s, pid, camera.select.value as CameraName)));
     const sun =
       plotted === null && scene.light !== undefined
-        ? iconButton('sun', 'Toward the light', 'Toward the light: turn the camera to show the light and follow it, press again to turn back', 'icon sun')
+        ? iconButton('sun', 'Toward the light', 'Turn the camera to the light and follow it. Press again to turn back', 'icon sun')
         : null;
     sun?.setAttribute('aria-pressed', 'false');
     sun?.addEventListener('click', () => {
@@ -4124,6 +4155,10 @@ export class TychoViewerElement extends Base {
       const width = `${lifted ? dom.body.clientWidth - 16 : beside}px`;
       if (end.style.getPropertyValue('--end-bottom') !== `${bottom}px`) end.style.setProperty('--end-bottom', `${bottom}px`);
       if (end.style.getPropertyValue('--end-width') !== width) end.style.setProperty('--end-width', width);
+      const area = this.panelArea.getBoundingClientRect();
+      const scale = area.width > 0 ? this.panelArea.offsetWidth / area.width : 1;
+      const right = `${Math.round((area.right - dom.body.getBoundingClientRect().right) * scale) + 8}px`;
+      if (end.style.getPropertyValue('--end-right') !== right) end.style.setProperty('--end-right', right);
       endRoom = bottom + end.offsetHeight + 6;
       const body = dom.body.getBoundingClientRect();
       for (const shown of [...end.children].flatMap((slot) => (slot as HTMLSlotElement).assignedElements())) {
@@ -4551,6 +4586,7 @@ export function define(tag = 'tycho-viewer'): void {
   defineSlider();
   defineClock();
   defineDivider();
+  defineHistoryButtons();
   if (typeof customElements === 'undefined') return;
   if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
   if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);

@@ -332,6 +332,47 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     60000,
   );
 
+  const SUN_AU = 0.00465047;
+  const fromAu = (x: number[]): number[] => x.map((c) => (c * 0.3) / SUN_AU);
+  const closeUp = async (target: number[]): Promise<Measure> => {
+    await at(near);
+    return chrome.evaluate<Measure>(
+      `(async () => { await pose(${JSON.stringify(fromAu([0.004651, 0, 0]))}, ${JSON.stringify(fromAu(target))}); return measure(); })()`,
+    );
+  };
+
+  it('draws a smooth limb of the light, with no dark pixel between it and the glow, from 1.0001 radii from its center', async () => {
+    const m = await closeUp([0.00465435035168344, 0.0000959415193938332, 0]);
+    const belowTheReadout = [m.panel[0], m.panel[1] + 30, m.panel[2], m.panel[3]];
+    await chrome.evaluate('hideText()');
+    const glowing = await shot();
+    await chrome.evaluate('withoutGlow()');
+    const found = await chrome.evaluate<{ inside: number; beside: number; dark: number }>(`(async () => {
+      const [{ data: glowing }, { data: bare }] = [await pixels('${glowing}'), await pixels('${await shot()}')];
+      return limb(glowing, bare, ${W}, ${JSON.stringify(belowTheReadout)});
+    })()`);
+    expect(found.inside, JSON.stringify({ m, found })).toBeGreaterThan(2000);
+    expect(found.beside, JSON.stringify({ m, found })).toBeGreaterThan(200);
+    expect(found.dark, JSON.stringify({ m, found })).toBe(0);
+  }, 60000);
+
+  it('draws the sphere of the light whole, uncut by the near plane, from 1.0001 radii from its center with a far target', async () => {
+    const m = await closeUp([0.004818517584172003, 0.00479707596969166, 0]);
+    await chrome.evaluate('hideText()');
+    const dark = await chrome.evaluate<number[][]>(`(async () => {
+      const { data: d } = await pixels('${await shot()}');
+      const [x0, y0, x1, y1] = ${JSON.stringify(m.panel)};
+      const out = [];
+      for (let j = Math.ceil(y0) + 40; j < y1 - 4; j += 4)
+        for (let i = Math.ceil(x0) + 4; i < x0 + 0.3 * (x1 - x0); i += 4) {
+          const q = 4 * (j * ${W} + i);
+          if (d[q] + d[q + 1] + d[q + 2] <= 24) out.push([i, j]);
+        }
+      return out;
+    })()`);
+    expect(dark.slice(0, 5), JSON.stringify({ m, dark: dark.length })).toEqual([]);
+  }, 60000);
+
   it('is dimmer from far away than from within 215.03 radii, and the light is still a bright disc there', async () => {
     const close = await at(near);
     const full = await red(close, 1.5 * close.radius!);

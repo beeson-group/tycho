@@ -12,6 +12,10 @@ One number of a whole trajectory set, such as the mass ratio of the system in wh
 
 Avoid "parameter", which is one number per trajectory.
 
+## Artwork
+
+The kind of a surface map that is painted by hand, such as the maps of Phobos and Deimos.
+
 ## Blob
 
 The data container of the catalog in which the members of one branch are stored, named by its own SHA-256.
@@ -84,6 +88,12 @@ Avoid "value" for the mode "epoch".
 
 The rule by which the viewer decides on the release of a stroke whether its sketch is closed, from where the stroke crosses itself and from how near it ends to its start.
 
+## Colormap variable
+
+The quantity that the colormap of a page maps to colors, e.g. the Jacobi constant of each member on the catalog page.
+
+Avoid "color by".
+
 ## Context
 
 The trajectory set, the trajectory, and the sample in which an attribute or a channel has a value. A body with a trajectory has a context between two samples, with the weight of the second one, in which every channel is interpolated.
@@ -139,6 +149,10 @@ The page of tycho.observer at `access/` on which a holder of a DyLAN license is 
 Said of a tool of the site, i.e. Propagator, Corrector, and Optimizer, that only holders of a DyLAN license may use. Its folder is kept outside this repository, and its entry is shown locked in a build of the site without it.
 
 Avoid "gated".
+
+## Enhanced
+
+The kind of a surface map that is made from measurements but whose colors are not the natural ones, e.g. stretched, tinted, or simulated from radar.
 
 ## Ephemeris trajectory
 
@@ -237,6 +251,8 @@ Avoid "key", "tween", "shot", and "camera key".
 ## Kind
 
 What an object is, such as a system, a periodic orbit, or a family. The fields of a recipe are fixed by the kind of its object.
+
+The kind of a surface map on the page Surface maps of the site is Real, Enhanced, or Artwork.
 
 ## Layer clock
 
@@ -378,6 +394,10 @@ One lighting of a network diagram, which starts at a time of the timeline and ru
 
 A text that shows current values, such as the time or the Jacobi constant of the member shown.
 
+## Real
+
+The kind of a surface map that is a mosaic of photographs in natural color, such as the map of the Earth.
+
 ## Recipe
 
 What is needed to recompute an object, e.g. the model, the mass ratio, the initial state, and the period of a periodic orbit. Only the kind and the recipe of an object are hashed into its identifier.
@@ -426,7 +446,7 @@ Avoid "lasso" and "selection mode".
 
 ## Selected member
 
-A member that the person at the catalog page has added to the drawn members with Command or Control, e.g. by a click on its row of the Table or on its point in the chart. The selected members are drawn together with the current member, each in its color under Color by, and they are marked in the chart and the Table. At most nine members are selected at once.
+A member that the person at the catalog page has added to the drawn members with Command or Control, e.g. by a click on its row of the Table or on its point in the chart. The selected members are drawn together with the current member, each in its color under Colormap variable, and they are marked in the chart and the Table. At most nine members are selected at once.
 
 ## Selection box
 

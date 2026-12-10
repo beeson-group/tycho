@@ -447,9 +447,9 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           return { marks, spot: [r.left + r.width / 2, r.top + r.height / 2], tip: document.querySelector('#tycho-tip')?.hidden ?? true };`);
         expect(seen.marks.map((m) => m.classes)).toEqual(['mark', 'mark hollow', 'mark collision']);
         expect(seen.marks.map((m) => m.tip)).toEqual([
-          'Period-doubling bifurcation: a family with twice this period starts here.',
-          'Period-quadrupling bifurcation: a family with four times this period starts here.',
-          'Collision of two hyperbolic pairs into Halo L1 and Axial L1, drawn dashed: two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side.',
+          'Period-doubling bifurcation: a family of period 2T starts here.',
+          'Period-quadrupling bifurcation: a family of period 4T starts here.',
+          'Collision of two hyperbolic pairs into Halo L1 and Axial L1, drawn dashed: complex unstable on one side.',
         ]);
         expect(seen.marks.map((m) => m.label)).toEqual(seen.marks.map((m) => m.tip));
         for (const mark of seen.marks) {

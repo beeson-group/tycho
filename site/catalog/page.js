@@ -11,16 +11,16 @@ const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds:
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
 
 const TIP = {
-  jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
-  source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with pydylan past an end of JPL's family.",
-  drawn: 'The members of the branch that this page draws. A branch with many members is drawn with some of them, at equal steps of arc length.',
-  jpl: "The members that this page draws from JPL's catalog.",
-  added: "The members that this page draws from those computed with pydylan past the ends of JPL's family.",
-  pieces: 'A piece is a stretch of the family between two gaps.',
-  end: ['How the branch ends at its first member, when it is known.', 'How the branch ends at its last member, when it is known.'],
+  jacobi: 'C = x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v² [DU²/TU²]',
+  source: "DyLAN: continued past the ends of JPL's family",
+  drawn: 'Members drawn, at equal steps of arc length on a long branch',
+  jpl: "Members drawn from JPL's catalog",
+  added: "Members drawn from those continued past the ends of JPL's family",
+  pieces: 'Stretches of the family between two gaps',
 };
 const SIDE = { min: 360, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
+const PLANAR_ONLY = 'The optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
@@ -89,7 +89,7 @@ const themeNow = () => pinnedTheme ?? (preview || darkScheme.matches ? 'dark' : 
 
 const view = {
   dimensional: false,
-  colorBy: 'jacobi',
+  colormapVariable: 'jacobi',
   count: 30,
   chart: { x: 'jacobi', y: 'x' },
   window: { x: [0, 1], y: [0, 1] },
@@ -99,14 +99,31 @@ const view = {
 };
 const LEGEND = { member: 'Member', family: 'Family', points: 'Libration points' };
 
-const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) || {
-  system: catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id,
-  family: 'halo',
-  libr: 1,
-  branch: 'N',
-};
+const request = tycho.pickRequest();
+const planarOnly = request?.tool === 'optimizer';
+const planar = (family) => catalog.families.find((f) => f.id === family)?.planar === true;
+const homeSystem = catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id;
+
+function permitted(wish) {
+  const record = catalog.find(wish);
+  if (!planarOnly || planar(record.family)) return wish;
+  const inSystem = catalog.branches(record.system);
+  const lyapunov = inSystem.filter((r) => r.family === 'lyapunov');
+  const other = lyapunov.find((r) => r.libr === record.libr) ?? lyapunov[0] ?? inSystem.find((r) => planar(r.family));
+  return other === undefined ? wish : { system: other.system, family: other.family, libr: other.libr, branch: other.branch };
+}
+
+function pickedFirst({ role, ref }) {
+  const system = catalog.systems.some((s) => s.id === ref.system) ? ref.system : homeSystem;
+  if (ref.family === undefined) return permitted({ system, family: 'lyapunov', libr: role === 'arrival' ? 2 : 1, branch: null });
+  return permitted({ system, family: ref.family, libr: ref.point ?? null, branch: ref.branch ?? null });
+}
+
+const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) ||
+  (request !== null && pickedFirst(request)) || { system: homeSystem, family: 'halo', libr: 1, branch: 'N' };
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
+if (request?.ref.member !== undefined && request.ref.family !== undefined && slot.record.family === request.ref.family) slot.pick(request.ref.member);
 
 const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
 let selectedMembers = [];
@@ -129,7 +146,7 @@ function extentOf(parameter) {
 
 function coloring() {
   const u = unit();
-  const parameter = view.colorBy;
+  const parameter = view.colormapVariable;
   const factor = PARAMETER[parameter].factor?.(u) ?? 1;
   const [lo, hi] = extentOf(parameter);
   const log = scaleOf(PARAMETER[parameter].log, lo, hi).log;
@@ -162,8 +179,20 @@ function selectedOrbit(i) {
 }
 
 function boldOrbit() {
-  if (drawn.bold?.member !== slot.member) drawn.bold = { member: slot.member, orbit: drawn.selected.get(slot.member) ?? slot.branch.orbit(slot.member, BOLD) };
+  if (drawn.bold?.member !== slot.member) {
+    const orbit = drawn.selected.get(slot.member) ?? slot.branch.orbit(slot.member, BOLD);
+    drawn.selected.set(slot.member, orbit);
+    drawn.bold = { member: slot.member, orbit };
+  }
   return drawn.bold.orbit;
+}
+
+let drawnBranch = { key: slot.record.key, faint: drawn.faint, bold: drawn.bold, selected: drawn.selected, extents: drawn.extents };
+
+function switchBranch(to, kept = null) {
+  Object.assign(drawnBranch, { faint: drawn.faint, bold: drawn.bold, selected: drawn.selected, extents: drawn.extents });
+  drawnBranch = kept?.key === to.key ? kept : { key: to.key, faint: new Map(), bold: null, selected: new Map(), extents: {} };
+  Object.assign(drawn, { faint: drawnBranch.faint, bold: drawnBranch.bold, selected: drawnBranch.selected, extents: drawnBranch.extents });
 }
 
 function packSet(name, orbits, length) {
@@ -385,6 +414,7 @@ let loaded = false;
 let following = false;
 
 function mark(level) {
+  committed();
   stale.level = Math.max(stale.level, level);
   if (stale.frame === 0) stale.frame = requestAnimationFrame(flush);
 }
@@ -468,7 +498,7 @@ function select(name, label, onchange) {
 function fill(control, options, value) {
   control.disabled = options.length === 0;
   const shown = options.length === 0 ? [['', '–']] : options;
-  control.replaceChildren(...shown.map(([id, text]) => el('option', { value: String(id), text, selected: String(id) === String(value) })));
+  control.replaceChildren(...shown.map(([id, text, more = {}]) => el('option', { value: String(id), text, selected: String(id) === String(value), ...more })));
 }
 
 function segmented(name, label, options, value, onchange) {
@@ -521,15 +551,15 @@ function buildMenus() {
 }
 
 function buildSettings() {
-  const color = select('color', 'Color by', (id) => {
-    view.colorBy = id;
+  const color = select('color', 'Colormap variable', (id) => {
+    view.colormapVariable = id;
     syncTable(true);
     mark(SCENE);
   });
   fill(
     color.control,
     ['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]),
-    view.colorBy,
+    view.colormapVariable,
   );
   const count = select('preview', 'Number of orbits', (n) => {
     view.count = Number(n);
@@ -586,7 +616,8 @@ function buildSettings() {
     tycho.icon('settings'),
   );
   popup(toggle, panel);
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), buildMenu(), toggle, panel);
+  ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies };
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), el('tycho-history-buttons'), buildMenu(), toggle, panel);
 }
 
 function download(blob, name) {
@@ -695,18 +726,19 @@ function buildFilters() {
   const rows = ['period', 'jacobi', 'stability'].map((parameter) => {
     const named = (word) => ({ name: `${parameter}-${word}`, 'aria-label': `${PARAMETER[parameter].long}, ${word}` });
     const field = (word, side) =>
-      el('input', {
-        type: 'text',
-        autocomplete: 'off',
-        ...named(word),
-        onchange: (event) => bounded(parameter, side, event.target.value),
-        onkeydown: (event) => {
-          const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
-          if (by === undefined) return;
-          event.preventDefault();
-          stepped(parameter, side, by);
-        },
-      });
+      tycho.ignoreAutofill(
+        el('input', {
+          type: 'text',
+          ...named(word),
+          onchange: (event) => bounded(parameter, side, event.target.value),
+          onkeydown: (event) => {
+            const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+            if (by === undefined) return;
+            event.preventDefault();
+            stepped(parameter, side, by);
+          },
+        }),
+      );
     const thumb = (word, side) =>
       el('input', {
         type: 'range',
@@ -763,7 +795,6 @@ function buildClock() {
     syncPlay();
   });
   ui.time = el('span', { class: 'time' });
-  const request = tycho.pickRequest();
   ui.use =
     request === null
       ? null
@@ -773,7 +804,11 @@ function buildClock() {
           class: 'main',
           slot: 'action',
           text: `Use as ${request.role}`,
-          onclick: () => tycho.returnPick(catalog.object(slot.record.key, slot.member), request).catch((error) => say(error.message)),
+          onclick: () => {
+            const { system, family, libr, branch } = slot.record;
+            const ref = { system, family, point: libr, branch, member: slot.member };
+            tycho.returnPick(catalog.object(slot.record.key, slot.member), request, ref).catch((error) => say(error.message));
+          },
         });
   ui.clock = el('div', { id: 'clock' }, ui.scrub, ui.time);
   if (ui.use) viewer.append(ui.use);
@@ -850,9 +885,10 @@ function readoutItems(u) {
 let moving = 0;
 let loading = Promise.resolve();
 
-async function moved(wish) {
+async function moved(asked) {
   const ticket = ++moving;
-  const key = catalog.find({ ...slot.record, ...wish }).key;
+  const wish = permitted({ ...slot.record, ...asked });
+  const key = catalog.find(wish).key;
   if (!catalog.ready(key)) {
     say('Loading the branch…');
     const load = catalog.load(key);
@@ -869,11 +905,8 @@ async function moved(wish) {
   const before = slot.record;
   slot.choose(wish);
   if (slot.record !== before) {
-    drawn.faint.clear();
-    drawn.bold = null;
-    drawn.selected.clear();
+    switchBranch(slot.record);
     selectedMembers = [];
-    drawn.extents = {};
     Object.assign(view.window, { x: [0, 1], y: [0, 1] });
   }
   syncChoice();
@@ -932,7 +965,10 @@ function pickedOnBar(event) {
     if (event.detail.value === true) viewer.setInput(event.detail.id, false);
     return;
   }
-  if (part !== null && part in view.shown) view.shown[part] = event.detail.value === true;
+  if (part !== null && part in view.shown) {
+    view.shown[part] = event.detail.value === true;
+    return committed();
+  }
   if (event.detail.id !== 'member') return;
   const { value } = coloring();
   const distance = (i) => Math.abs(value(i) - event.detail.value);
@@ -969,7 +1005,7 @@ function syncChoice() {
   );
   fill(
     ui.family,
-    families.map((f) => [f.id, f.name]),
+    families.map((f) => (planarOnly && !f.planar ? [f.id, `🔒 ${f.name}`, { disabled: true, title: PLANAR_ONLY }] : [f.id, f.name])),
     family,
   );
   fill(
@@ -1038,7 +1074,11 @@ function syncMember() {
 
 function buildChart() {
   const section = el('section', { id: 'chart', 'aria-label': 'Parameters' });
-  const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes: drawChart });
+  const onaxes = () => {
+    drawChart();
+    committed();
+  };
+  const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes });
   Object.assign(ui, { panel, chart: panel.canvas, chartBox: panel.box, marks: panel.marks, home: panel.home, plot: panel.plot, hits: panel.hits });
   view.chart = panel.axes;
   view.window = panel.window;
@@ -1069,7 +1109,7 @@ function drawChart() {
     shown: slot.members,
     pieces: branch.pieces,
     ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),
-    color: { parameter: view.colorBy, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
+    color: { parameter: view.colormapVariable, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
     current: currentMember() ?? -1,
     selected: selectedMembers,
@@ -1243,7 +1283,7 @@ function syncAbout() {
   };
   const end = (k) => {
     const given = r.ends[k];
-    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: given?.detail || TIP.end[k] };
+    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: given?.detail || '' };
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
   ui.familyName.textContent = nameOf(r);
@@ -1266,6 +1306,13 @@ function syncAbout() {
   ui.aboutFamily.set('pieces', r.pieces.length + 1);
   for (const parameter of ['period', 'jacobi', 'stability']) ui.aboutFamily.set(parameter, range(parameter));
   r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '' : endText(given)));
+  r.ends.forEach((given, k) => {
+    const icon = ui.aboutFamily.shadowRoot?.querySelector(`[data-key=end-${k}] tycho-info`);
+    if (!icon) return;
+    const unexplained = !given?.detail;
+    icon.style.visibility = unexplained ? 'hidden' : '';
+    icon.inert = unexplained;
+  });
 }
 
 function applyTheme() {
@@ -1312,6 +1359,61 @@ function makeViewer() {
   return made;
 }
 
+const undo = { history: null, present: null, branch: null, restoring: false };
+
+function pageState() {
+  const { system: systemId, family, libr, branch } = slot.record;
+  return {
+    wish: { system: systemId, family, libr, branch },
+    ranges: structuredClone(slot.ranges),
+    member: slot.member,
+    selected: [...selectedMembers],
+    notice,
+    view: { dimensional: view.dimensional, colorBy: view.colorBy, count: view.count, bodies: view.bodies, shown: { ...view.shown } },
+    chart: { ...ui.panel.axes },
+    hidden: [...ui.panel.hidden],
+  };
+}
+
+function committed() {
+  if (undo.history === null || undo.restoring) return;
+  const before = undo.present;
+  const after = pageState();
+  if (JSON.stringify(before) === JSON.stringify(after)) return;
+  const [left, entered] = [undo.branch, drawnBranch];
+  undo.present = after;
+  undo.branch = entered;
+  undo.history.record({ label: 'catalog', undo: () => restore(before, left), redo: () => restore(after, entered) });
+}
+
+function restore(state, kept) {
+  undo.restoring = true;
+  undo.present = state;
+  const before = slot.record;
+  const units = view.dimensional !== state.view.dimensional;
+  slot.choose(state.wish);
+  if (slot.record !== before) switchBranch(slot.record, kept);
+  undo.branch = drawnBranch;
+  slot.filter(structuredClone(state.ranges));
+  slot.pick(state.member);
+  selectedMembers = [...state.selected];
+  notice = state.notice;
+  Object.assign(view, { ...state.view, shown: { ...state.view.shown } });
+  Object.assign(ui.panel.axes, state.chart);
+  ui.panel.hidden.clear();
+  for (const id of state.hidden) ui.panel.hidden.add(id);
+  ui.settings.units.querySelector(`input[value=${view.dimensional ? 'km' : 'du'}]`).checked = true;
+  ui.settings.color.value = view.colorBy;
+  ui.settings.count.value = String(view.count);
+  ui.settings.bodies.checked = view.bodies;
+  syncChoice();
+  syncTable(true);
+  syncAbout();
+  mark(slot.record !== before || units ? FIT : SCENE);
+  for (const [part, shown] of Object.entries(view.shown)) viewer.setInput(`show-${part}`, shown && (part === 'points' || currentMember() !== null));
+  undo.restoring = false;
+}
+
 buildTable();
 ui.status = el('p', { id: 'status', role: 'status', slot: 'status' });
 document.body.append(
@@ -1329,6 +1431,11 @@ syncChoice();
 syncTable(true);
 syncAbout();
 applyTheme();
+if (!preview) {
+  undo.present = pageState();
+  undo.branch = drawnBranch;
+  undo.history = tycho.history.create({ root: document.querySelector('#first') });
+}
 darkScheme.addEventListener('change', applyTheme);
 new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
 document.querySelector('#stage').addEventListener('keydown', () => requestAnimationFrame(() => (syncPlay(), syncClock())), true);
@@ -1340,10 +1447,12 @@ phone.addEventListener('change', () => {
 
 globalThis.catalogPage = {
   catalog,
+  syncAbout,
   slot,
   drawn,
   view,
   ui,
+  undo,
   idle,
   coloring,
   bodyColor,

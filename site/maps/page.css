@@ -77,15 +77,7 @@
   --kind: #6cc8e0;
 }
 
-.kind[data-kind='tinted'] {
-  --kind: #e0c070;
-}
-
-.kind[data-kind='simulated'] {
-  --kind: #f0a070;
-}
-
-.kind[data-kind='artistic'] {
+.kind[data-kind='artwork'] {
   --kind: #f08080;
 }
 

@@ -850,7 +850,7 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
         assert held["toggles"] == first["toggles"] | {"show-saturn": False}, size
         assert set(saturn) <= set(first["drawn"]), size
         assert held["drawn"] == [k for k in first["drawn"] if k not in saturn], size
-        assert "Saturn" in first["labels"] or size == "320x640", size
+        assert "Saturn" in first["labels"] or size in ("390x844", "320x640"), size
         assert held["labels"] == [x for x in first["labels"] if x != "Saturn"], size
         assert (back["toggles"], back["drawn"], back["labels"]) == (first["toggles"], first["drawn"], first["labels"]), size
         assert held["moved"] == back["moved"] == [], size

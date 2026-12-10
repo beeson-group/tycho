@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
-import { pathToFileURL } from "node:url";
-import { Chrome, findChrome } from "../../../web/test/chrome-driver.ts";
+import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { Chrome, findChrome } from '../../../web/test/chrome-driver.ts';
 
 type Job = {
   page: string;
@@ -12,14 +12,14 @@ type Job = {
   frames: number;
   reach: number;
   zoomOut?: number;
-  trail?: "read_from" | "trail_origins";
+  trail?: 'read_from' | 'trail_origins';
   playing?: boolean;
 };
 
-const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Job;
+const job = JSON.parse(readFileSync(process.argv[2]!, 'utf8')) as Job;
 const path = findChrome();
 if (path === null) {
-  console.log(JSON.stringify({ skip: "no Chrome" }));
+  console.log(JSON.stringify({ skip: 'no Chrome' }));
   process.exit(0);
 }
 
@@ -101,20 +101,20 @@ type Frame =
     }
   | { error: string };
 const frames: Frame[] = [];
-const chrome = await Chrome.launch(path, ["--use-angle=swiftshader"]);
+const chrome = await Chrome.launch(path, ['--use-angle=swiftshader']);
 try {
   const [w, h] = job.size;
-  await chrome.send("Page.enable");
-  await chrome.send("Emulation.setEmulatedMedia", {
-    features: [{ name: "prefers-reduced-motion", value: "reduce" }],
+  await chrome.send('Page.enable');
+  await chrome.send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
   });
-  await chrome.send("Emulation.setDeviceMetricsOverride", {
+  await chrome.send('Emulation.setDeviceMetricsOverride', {
     width: w,
     height: h,
     deviceScaleFactor: 1,
     mobile: w < 600,
   });
-  await chrome.send("Page.navigate", { url: pathToFileURL(job.page).href });
+  await chrome.send('Page.navigate', { url: pathToFileURL(job.page).href });
   await chrome.evaluate(`(async () => {
     const t0 = Date.now();
     while (!document.querySelector('tycho-viewer')?.renderer?.canvas) {
@@ -122,43 +122,35 @@ try {
       await new Promise((r) => setTimeout(r, 50));
     }
   })()`);
-  await chrome.evaluate(
-    `${SETUP}(${JSON.stringify([...(job.via === undefined ? [] : [job.via]), job.view])})`,
-  );
+  await chrome.evaluate(`${SETUP}(${JSON.stringify([...(job.via === undefined ? [] : [job.via]), job.view])})`);
   if (job.zoomOut !== undefined) {
     const [x, y] = await chrome.evaluate<[number, number]>(`${PANEL_CENTER}()`);
     for (let k = 0; k < job.zoomOut; k++)
-      await chrome.send("Input.dispatchMouseEvent", {
-        type: "mouseWheel",
+      await chrome.send('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
         x,
         y,
         deltaX: 0,
         deltaY: 100,
       });
   }
-  const kind = JSON.stringify(job.trail ?? "read_from");
+  const kind = JSON.stringify(job.trail ?? 'read_from');
   await chrome.evaluate(`${ISOLATE}(${job.seconds - job.step}, ${kind})`);
-  if (job.playing)
-    await chrome.evaluate(`document.querySelector('tycho-viewer').play()`);
+  if (job.playing) await chrome.evaluate(`document.querySelector('tycho-viewer').play()`);
   for (let k = 0; k < job.frames; k++) {
-    const placed = await chrome.evaluate<
-      | { center: [number, number]; rect: number[]; date: string }
-      | { error: string }
-    >(
+    const placed = await chrome.evaluate<{ center: [number, number]; rect: number[]; date: string } | { error: string }>(
       `${ISOLATE}(${job.playing ? null : job.seconds + k * job.step}, ${kind})`,
     );
-    if ("error" in placed) {
+    if ('error' in placed) {
       frames.push(placed);
       break;
     }
-    const { data } = (await chrome.send("Page.captureScreenshot", {
-      format: "png",
+    const { data } = (await chrome.send('Page.captureScreenshot', {
+      format: 'png',
       clip: { x: 0, y: 0, width: w, height: h, scale: 1 },
     })) as { data: string };
-    const m = await chrome.evaluate<Frame>(
-      `${MEASURE}(${JSON.stringify(data)}, ${placed.center[0]}, ${placed.center[1]}, ${job.reach})`,
-    );
-    frames.push("error" in m ? m : { ...m, date: placed.date });
+    const m = await chrome.evaluate<Frame>(`${MEASURE}(${JSON.stringify(data)}, ${placed.center[0]}, ${placed.center[1]}, ${job.reach})`);
+    frames.push('error' in m ? m : { ...m, date: placed.date });
   }
 } finally {
   await chrome.close();

@@ -83,6 +83,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The glow of the Sun no longer draws a line across the panel for a frame while the Sun is beside the camera, e.g. on the Mercury and Venus views of the Solar system page (#501).
 - The part after a divider with `collapsible="end"`, e.g. Global search or the second panel of a collapsible viewer, can be dragged below its least width down to nothing, and is removed on a release when it is narrow enough ([#494](https://github.com/beeson-group/tycho/issues/494)).
 - A page of the site in a frame, e.g. a live preview of the landing page, no longer writes over the kept state of the tab and no longer shows the leave dialog (#496).
 - Back from a page of the site with unsaved changes leaves for the previous page with one press and no leave dialog, after the undo steps of the page are undone. A reload and the close of the tab still show the dialog (#496).

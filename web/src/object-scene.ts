@@ -53,7 +53,7 @@ export interface ObjectScene {
 
 const MODEL = 'cr3bp/1';
 const EPHEMERIS = 'ephemeris/1';
-const DRAWN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family'];
+const DRAWN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
 const NOUNS: Record<string, [string, string]> = {
   system: ['system', 'systems'],
   'equilibrium-point': ['equilibrium point', 'equilibrium points'],
@@ -103,6 +103,9 @@ const BODY_COLOR: Record<string, string> = {
 const BOLD: PropagateOptions = { minSamples: 400, maxSamples: 1200 };
 const FAINT: PropagateOptions = { rtol: 1e-9, atol: 1e-9, minSamples: 96, maxSamples: 160 };
 const FAMILY_SHOWN = 40;
+const RING = 11;
+const DOT = 4;
+const ARROW_SHARE = 0.15;
 const NEARBY = 0.5;
 
 const kindName = (object: TychoObject) => KINDS[object.kind] ?? object.kind;
@@ -123,8 +126,8 @@ const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `$
 
 /**
  * Returns null for an object that a page draws, and otherwise the reason why it is not drawn, as a sentence for the reader of the page.
- * `drawn` lists the kinds that the page draws, by default the kinds that {@link objectScene} draws: systems, equilibrium points, periodic orbits, and
- * periodic orbit families. Objects of the CR3BP alone are drawn.
+ * `drawn` lists the kinds that the page draws, by default the kinds that {@link objectScene} draws: systems, equilibrium points, periodic orbits,
+ * periodic orbit families, trajectories, and transfers. Objects of the CR3BP alone are drawn.
  */
 export function objectRefusal(object: TychoObject, drawn: string[] = DRAWN_KINDS): string | null {
   if (!drawn.includes(object.kind)) return `This page supports ${listed(drawn.map((kind) => kindNoun(kind, true)))}, but not ${kindNoun(object.kind, true)}.`;
@@ -183,6 +186,55 @@ function nearbyPoints(points: number[][], libration: number[][]): number[] {
   const reach = libration.map((p) => Math.max(...p.map((v, c) => Math.abs(v - center[c]!) - (hi[c]! - lo[c]!) / 2)));
   const near = reach.flatMap((r, k) => (r <= NEARBY * size ? [k] : []));
   return near.length > 0 ? near : [reach.indexOf(Math.min(...reach))];
+}
+
+interface Burn {
+  time: number;
+  dv: number[];
+}
+
+const last = (p: Propagation) => p.states.slice(-6);
+
+function joined(pieces: { start: number; arc: Propagation }[]): Propagation {
+  const time: number[] = [];
+  const states: number[] = [];
+  pieces.forEach(({ start, arc }, k) => {
+    for (let r = k === 0 ? 0 : 1; r < arc.time.length; r++) {
+      time.push(start + arc.time[r]!);
+      for (let c = 0; c < 6; c++) states.push(arc.states[6 * r + c]!);
+    }
+  });
+  return { ...pieces[0]!.arc, time: Float64Array.from(time), states: Float64Array.from(states) };
+}
+
+function transferPath(recipe: Record<string, unknown>, mu: number): { arcs: Propagation; burns: { position: number[]; dv: number[] }[] } | null {
+  const burns = recipe.burns as Burn[];
+  const end = burns[0]!.time + (recipe.time_of_flight as number);
+  let state = Float64Array.from((recipe.departure as { recipe: { state: number[] } }).recipe.state);
+  if (burns[0]!.time !== 0) {
+    const coast = trace(state, burns[0]!.time, mu, FAINT);
+    if (coast === null) return null;
+    state = last(coast);
+  }
+  const pieces: { start: number; arc: Propagation }[] = [];
+  const marks: { position: number[]; dv: number[] }[] = [];
+  for (const [k, burn] of burns.entries()) {
+    marks.push({ position: Array.from(state.subarray(0, 3)), dv: burn.dv });
+    for (let c = 0; c < 3; c++) state[3 + c]! += burn.dv[c]!;
+    const until = burns[k + 1]?.time ?? end;
+    if (!(until > burn.time)) continue;
+    const arc = trace(state, until - burn.time, mu, BOLD);
+    if (arc === null) return null;
+    pieces.push({ start: burn.time, arc });
+    state = last(arc);
+  }
+  return pieces.length === 0 ? null : { arcs: joined(pieces), burns: marks };
+}
+
+function pathOf(object: TychoObject, mu: number): Propagation | null {
+  const { recipe } = object;
+  if (object.kind === 'periodic-orbit') return trace(recipe.state as number[], recipe.period as number, mu, BOLD);
+  return trace(recipe.state as number[], recipe.duration as number, mu, BOLD);
 }
 
 const isEphemeris = (object: TychoObject) => object.kind === 'trajectory' && object.recipe?.model === EPHEMERIS;
@@ -327,8 +379,10 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     });
     for (const o of orbits) sampled(points, o);
   });
-  const orbits = objects.filter((s) => s.object.kind === 'periodic-orbit');
-  const bold = orbits.map((s) => trace(s.object.recipe.state as number[], s.object.recipe.period as number, mu, BOLD));
+  const orbits = objects.filter((s) => ['periodic-orbit', 'trajectory', 'transfer'].includes(s.object.kind));
+  const transfers = new Map(orbits.filter((s) => s.object.kind === 'transfer').map((s) => [s, transferPath(s.object.recipe, mu)]));
+  const bold = orbits.map((s) => (transfers.has(s) ? (transfers.get(s)?.arcs ?? null) : pathOf(s.object, mu)));
+  const shownWith = new Map<SceneObject, Layer['visible']>();
   const drawn = orbits.filter((_, k) => bold[k] !== null);
   const drawnOrbits = bold.filter((o): o is Propagation => o !== null);
   if (drawnOrbits.length > 0) {
@@ -340,6 +394,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       const color = drawn[k]!.color ?? (main ? undefined : DIM);
       const look = { ...(color === undefined ? {} : { color }), ...(main && !pair ? {} : { dash: DASH }) };
       const visible = shownBy(drawn[k]!, { line: look });
+      shownWith.set(drawn[k]!, visible);
       layers.push({
         kind: 'trajectories',
         sets: { set: 'orbit' },
@@ -366,6 +421,60 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       sampled(points, o);
     });
   }
+  objects.forEach((shown, n) => {
+    const visible = shownWith.get(shown);
+    const path = transfers.get(shown);
+    if (visible === undefined || !path) return;
+    const { recipe } = shown.object;
+    const ends = (['departure', 'arrival'] as const).map((role) => {
+      const end = (recipe[role] as { recipe: Record<string, unknown> }).recipe;
+      return trace(end.state as number[], end.period as number, mu, FAINT);
+    });
+    const endOrbits = ends.filter((o): o is Propagation => o !== null);
+    if (endOrbits.length > 0) {
+      const id = `ends-${n}`;
+      Object.assign(arrays, pack(id, endOrbits));
+      trajectory_sets[id] = set(id, endOrbits.length);
+      layers.push({ kind: 'trajectories', sets: { set: id }, members: 'all', color: DIM, dash: DASH, width: 1.25, ...onPair, visible });
+      for (const o of endOrbits) sampled(points, o);
+    }
+    const id = `burns-${n}`;
+    const count = path.burns.length;
+    const positions = new Float64Array(6 * count);
+    const vectors = [0, 1, 2].map(() => new Float64Array(2 * count));
+    path.burns.forEach(({ position, dv }, k) => {
+      positions.set(position, 6 * k);
+      positions.set(position, 6 * k + 3);
+      for (let c = 0; c < 3; c++) vectors[c]!.fill(dv[c]!, 2 * k, 2 * k + 2);
+    });
+    const largest = Math.max(...path.burns.map(({ dv }) => Math.hypot(...dv)));
+    const extent = Math.max(...[0, 1, 2].map((c) => Math.max(...points.map((p) => p[c]!)) - Math.min(...points.map((p) => p[c]!))));
+    Object.assign(arrays, {
+      [`${id}/offsets`]: Uint32Array.from({ length: count + 1 }, (_, k) => 2 * k),
+      [`${id}/positions`]: { data: positions, shape: [2 * count, 3] },
+      [`${id}/time`]: Float64Array.from({ length: 2 * count }, (_, k) => k % 2),
+      ...Object.fromEntries(['vx', 'vy', 'vz'].map((c, k) => [`${id}/${c}`, vectors[k]!])),
+    });
+    trajectory_sets[id] = {
+      ...set(id, count),
+      channels: Object.fromEntries(['time', 'vx', 'vy', 'vz'].map((c) => [c, { array: `${id}/${c}` }])),
+    };
+    const color = shown.color ?? INK;
+    const burnSet = { sets: { set: id }, members: 'all' as const, fit: false, ...onPair, visible };
+    layers.push(
+      { kind: 'points', ...burnSet, marker: { shape: 'ring', size: RING, color } },
+      { kind: 'points', ...burnSet, marker: { size: DOT, color } },
+      {
+        kind: 'arrow',
+        ...burnSet,
+        vector: ['vx', 'vy', 'vz'],
+        scale: largest > 0 ? (ARROW_SHARE * extent) / largest : 1,
+        color,
+        width: 2.5,
+        head: { size: 12 },
+      },
+    );
+  });
   const followed = trajectory_sets.orbit ? 'orbit' : trajectory_sets['family-0'] ? 'family-0' : 'anchor';
   if (followed === 'anchor') {
     trajectory_sets.anchor = set('anchor', 1);

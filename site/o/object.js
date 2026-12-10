@@ -27,6 +27,8 @@ const FORMATS = {
   jacobi: { decimals: 6, integers: 2, signed: true },
   stability: { digits: 4 },
   closure: { digits: 4 },
+  timeOfFlight: { decimals: 6, integers: 3 },
+  dv: { decimals: 6, integers: 2 },
 };
 const RANGE = " – ";
 const rangeChars = (format) => 2 * tycho.fixedChars(format) + RANGE.length;
@@ -62,6 +64,18 @@ const FACTS = [
     key: "stability",
     label: "Stability index",
     chars: rangeChars(FORMATS.stability),
+  },
+  {
+    key: "time-of-flight",
+    label: "Time of flight, TOF",
+    unit: "TU",
+    chars: tycho.fixedChars(FORMATS.timeOfFlight),
+  },
+  {
+    key: "dv",
+    label: "Total Δv",
+    unit: "VU",
+    chars: tycho.fixedChars(FORMATS.dv),
   },
   { key: "source", label: "Source", chars: 16 },
   { key: "release", label: "Release", chars: 7 },
@@ -286,6 +300,18 @@ function facts(shown) {
     set("stability", range(m.stability, FORMATS.stability));
   } else if (object.kind === "family" && isReference(object.recipe.period)) {
     set("members", String(object.recipe.period.shape[0]));
+  } else if (object.kind === "transfer") {
+    const { burns, time_of_flight } = object.recipe;
+    set("time-of-flight", fixed(time_of_flight, FORMATS.timeOfFlight));
+    set(
+      "dv",
+      fixed(
+        typeof parameters.total_dv === "number"
+          ? parameters.total_dv
+          : burns.reduce((sum, burn) => sum + Math.hypot(...burn.dv), 0),
+        FORMATS.dv,
+      ),
+    );
   }
 }
 

@@ -456,11 +456,11 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       'This periodic orbit was computed in the CR3BP with the secondary parameter σ, but this page only supports the CR3BP.',
     ],
     [
-      'a trajectory of the model cr3bp/1',
-      `(async () => { const o = ${member}; return { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: o.recipe.mass_ratio, state: o.recipe.state, duration: 1 } }; })()`,
-      'trajectory',
-      'CR3BP',
-      'This page supports systems, equilibrium points, periodic orbits, and periodic orbit families, but not trajectory arcs.',
+      'a periodic orbit of the model s2bp/1',
+      `(async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 's2bp/1' } }; })()`,
+      'periodic orbit',
+      'S2BP',
+      'This periodic orbit was computed in the S2BP, but this page only supports the CR3BP.',
     ],
   ])(
     'lists %s with its identifier and refuses to draw it, with a note below the Object menu that says why',
@@ -484,6 +484,61 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     },
     60_000,
   );
+
+  const TRANSFER = `await (async () => {
+    const o = ${member};
+    const arrival = { kind: 'periodic-orbit', recipe: { ...o.recipe, state: o.recipe.state.map((v, i) => (i === 0 ? v + 0.02 : v)) } };
+    return {
+      kind: 'transfer',
+      recipe: {
+        model: 'cr3bp/1',
+        mass_ratio: o.recipe.mass_ratio,
+        departure: { kind: 'periodic-orbit', recipe: o.recipe },
+        arrival,
+        burns: [{ time: 0.5, dv: [0, 0.05, 0] }, { time: 1.5, dv: [0.02, -0.03, 0] }],
+        time_of_flight: 2,
+      },
+    };
+  })()`;
+  const TRAJECTORY = `await (async () => {
+    const o = ${member};
+    return { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: o.recipe.mass_ratio, state: o.recipe.state, duration: 1.5 } };
+  })()`;
+  const fact = (key: string) => chrome.evaluate<string>(`document.getElementById('facts').shadowRoot.querySelector('[data-key="${key}"] b').textContent`);
+
+  it('draws a transfer of the CR3BP with its arcs, its orbits, and its burns, and shows its time of flight and its total Δv', async () => {
+    await open('');
+    const at = await go(await linkOf(TRANSFER));
+    expect(at.refusal).toBeNull();
+    expect(at.viewer).toBe(true);
+    expect([at.kind, at.model]).toEqual(['transfer', 'CR3BP']);
+    expect(await fact('time-of-flight')).toBe('\u2007\u20072.000000');
+    expect(await fact('dv')).toBe('\u20070.086056');
+    expect([await fact('period'), await fact('jacobi')]).toEqual(['', '']);
+    const layers = await chrome.evaluate<string[]>(`globalThis.objectPage.scene.panels.rotating.layers.map((l) => l.kind + ':' + (l.sets?.set ?? l.body))`);
+    expect(layers).toEqual(expect.arrayContaining(['trajectories:orbit', 'trajectories:ends-0', 'points:burns-0', 'arrow:burns-0']));
+    expect(at.errors).toEqual([]);
+  }, 60_000);
+
+  it('draws a trajectory of the CR3BP propagated from its state, and shows its kind and its model', async () => {
+    await open('');
+    const at = await go(await linkOf(TRAJECTORY));
+    expect(at.refusal).toBeNull();
+    expect([at.kind, at.model, at.viewer]).toEqual(['trajectory', 'CR3BP', true]);
+    expect(at.drawn).toBeGreaterThan(0);
+    expect(at.errors).toEqual([]);
+  }, 60_000);
+
+  for (const size of SIZES)
+    it(`keeps the other parts in place on ${size.name} when a periodic orbit is switched to a transfer and back`, async () => {
+      await open('', size);
+      await go(`#${ADDRESS}`);
+      const orbit = await places();
+      await go(await linkOf(TRANSFER));
+      expect(await places()).toEqual(orbit);
+      await go(`#${ADDRESS}`);
+      expect(await places()).toEqual(orbit);
+    }, 60_000);
 
   for (const size of SIZES)
     it(`keeps the other parts, the footer included, in place on ${size.name} when an orbit of cr3bp/2 opened with a system is refused`, async () => {

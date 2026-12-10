@@ -395,7 +395,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           r.ends = [null, null];
           catalogPage.syncAbout();
           const before = places();
-          r.ends = [{ reason: 'natural: collision', detail: 'An explanation.' }, null];
+          r.ends = [{ reason: 'member cap', detail: 'An explanation.' }, null];
           catalogPage.syncAbout();
           const after = places();
           const shown = [0, 1].map((k) => { const i = g.querySelector('[data-key=end-' + k + '] tycho-info'); return getComputedStyle(i).visibility === 'hidden' ? null : i.getAttribute('text'); });
@@ -403,7 +403,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           catalogPage.syncAbout();
           return { before, after, shown };`);
         expect(seen.after).toEqual(seen.before);
-        expect(seen.shown).toEqual(['An explanation.', null]);
+        expect(seen.shown).toEqual(['The continuation stopped at its cap of new members', null]);
       });
 
       it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {

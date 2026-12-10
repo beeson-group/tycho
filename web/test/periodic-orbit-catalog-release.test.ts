@@ -203,7 +203,7 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
             const axial = [readout('first end'), readout('last end')];
             return { halo, axial };`);
           expect(seen.halo![0]!.value).toBe('surface of the secondary');
-          expect(seen.halo![0]!.tip).toMatch(/\.$/);
+          expect(seen.halo![0]!.tip).toBe("JPL's end member passes below the surface of the secondary");
           expect(seen.halo![1]!.value).toBe('returned to the family');
           expect(seen.axial!.map(({ value, tip }) => ({ value, tip }))).toEqual([
             { value: '', tip: null },

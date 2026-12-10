@@ -14,6 +14,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The Solar system page draws the ephemeris trajectory of Send to ephemeris as a solid line beside the dashed orbit of its object, in the color of the object (#360). It shows the view of the primary and sets the clock to the epoch. The legend names the object with "CR3BP" and the trajectory with "ephemeris" below the name, and each is hidden, shown, and removed on its own. Both stay in the browser until they are removed. A trajectory computed on other SPICE kernels, or from another object, is refused with a message.
 - Objects of the model `ephemeris/1`, trajectories propagated in the ephemeris model of the Solar system page with samples of time and state, are validated by pytycho and the runtime (#360). The [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs describes the model. `objectScene` draws them on the clock of a page, given with the option `clock`.
 - A `LegendEntry` of the runtime may have a `detail`, which the legend writes dimmed on a second line below its label (#360).
+- The legend of the Solar system page has the entries Spacecraft, Halley, and Ceres, which hide and show these bodies with their labels, trails, paths, and orbits (#431).
 
 ### Changed
 
@@ -23,6 +24,9 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The panels of a split layout are separated by a line of 1 px in the line color in place of a band of 6 px, and the divider is still dragged (#399).
 - In the CR3BP with σ below 1, the Propagator and the Corrector draw L1 to L5 at the current σ, and hide them only at σ = 0.
 - On the Propagator and the Optimizer, the parts below the panels scroll inside the bottom panel when they are taller than it.
+- The Surface maps page labels each map Real, Enhanced, or Artwork, in place of five kinds, and the info icon of each card names the finer imagery and its source (#432).
+- The Solar system page places the libration points L1 to L5 of each moon in the pulsating frame of the planet and the moon, the frame in which an Object of the same pair is drawn (#375).
+- The action of a split viewer sits at the bottom right of its first panel (#429).
 
 ### Removed
 
@@ -36,6 +40,12 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A slider emits `change` on release after a drag that ends at the value it started from (#398).
 - On the Propagator, the bodies of the inertial panel stay at the instant shown while σ or the mass ratio is dragged, and after the release.
 - On the Propagator and the Optimizer, the bar below the panels sets the height of the bottom panel, and the panels fill the rest of the window, so that no blank band is left below the page.
+- In the view of Pluto on the Solar system page, the path of Pluto about the Sun runs through the center of its globe, also while the clock plays (#405).
+- On the Solar system page, Pluto is drawn at its own center, with Charon about it (#411).
+- `validate` of the runtime and of pytycho refuses a frame whose scale is taken from a channel with a sample of zero or a change of sign, in place of failing when the page is evaluated (#264).
+- A box zoom in a 3D panel keeps the wheel zooming toward the body in the box, and the stars of a light theme no longer log a warning of three.js (#430).
+- The limb of a sphere is smooth, and the near plane keeps the sphere whole from any height above its surface (#303).
+- When the labels of two bodies would overlap, the label of lower rank, i.e. a moon before a planet before a spacecraft, is hidden while they overlap, and no label is moved (#349).
 
 ## [0.6.0] - 2026-12-09
 

@@ -1131,6 +1131,39 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       }, 60_000);
     }
 
+    for (const [width, height, phone, beside] of [
+      [1280, 800, false, true],
+      [1440, 900, false, true],
+      [390, 844, true, false],
+      [844, 390, true, true],
+    ] as const) {
+      it(`places each label of the opened About section ${beside ? 'beside' : 'above'} its value at ${width}×${height}`, async () => {
+        await at(`${origin}${PREFIX}catalog/`, { name: 'a size', width, height, phone });
+        await chrome.evaluate(READY);
+        const seen = await run<{ section: number; rows: { label: string; beside: boolean; cut: boolean }[] }>(`
+          document.querySelector('button[name=about]').click();
+          await settle();
+          const readouts = [catalogPage.ui.aboutSystem, catalogPage.ui.aboutFamily];
+          return {
+            section: Math.round(readouts[1].parentElement.getBoundingClientRect().width),
+            rows: readouts.flatMap((r) => [...r.shadowRoot.querySelectorAll('div')]).filter((d) => d.getClientRects().length > 0).map((d) => ({
+              label: d.querySelector('dt').textContent,
+              beside: Math.abs(d.querySelector('dt').getBoundingClientRect().top - d.querySelector('dd').getBoundingClientRect().top) < 4,
+              cut:
+                d.querySelector('dt > span').scrollWidth > d.querySelector('dt > span').clientWidth ||
+                d.querySelector('dd').getBoundingClientRect().right > d.getRootNode().host.parentElement.getBoundingClientRect().right + 0.5,
+            })),
+          };`);
+        expect({
+          section: seen.section,
+          misplaced: seen.rows.filter((r) => r.beside !== beside).map((r) => r.label),
+          cut: seen.rows.filter((r) => r.cut).map((r) => r.label),
+        }).toEqual({ section: seen.section, misplaced: [], cut: [] });
+        expect(seen.rows.length).toBeGreaterThan(4);
+        expect(await errors()).toEqual([]);
+      }, 60_000);
+    }
+
     it('sends the current member to the opener as an Object and closes its window', async () => {
       await at(`${origin}${PREFIX}opener/`);
       const seen = await run<{ kind: string; same: boolean; closed: boolean; ref: boolean }>(`

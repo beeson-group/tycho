@@ -426,8 +426,8 @@ ${GRID_CSS}
 footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 14px 10px; }
 .cap { display: flex; align-items: center; gap: 4px; padding: 3px; min-height: 36px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .cap.playback { flex: 1 1 520px; flex-wrap: wrap; }
-footer > .end { order: 1; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
-footer > .end > slot[name="status"]::slotted(*) { flex: 1 1 0; width: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+footer > .end { order: 1; flex: 0 1 auto; margin-left: auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+footer > .end > slot[name="status"]::slotted(*) { flex: 0 1 auto; width: 24ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 footer > .end > slot[name="action"]::slotted(*) { flex: none; }
 .cap.steps { gap: 2px; }
 .cap.steps select { max-width: 220px; font-size: 12px; }

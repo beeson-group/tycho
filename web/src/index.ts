@@ -62,7 +62,16 @@ export { TychoClockElement } from './runtime/clock.js';
 export { TychoDividerElement } from './runtime/divider.js';
 export type { PlayDetail } from './runtime/clock.js';
 export { TychoTableElement } from './runtime/table.js';
-export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail, TableVisibilityDetail } from './runtime/table.js';
+export type {
+  TableAction,
+  TableClearance,
+  TableColumn,
+  TableColumnsDetail,
+  TableRow,
+  TableRowDetail,
+  TableSubRow,
+  TableVisibilityDetail,
+} from './runtime/table.js';
 export { TychoMemberStripElement } from './runtime/member-strip.js';
 export { session } from './runtime/session.js';
 export type { SessionState } from './runtime/session.js';

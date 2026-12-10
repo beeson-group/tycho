@@ -12,6 +12,10 @@ One number of a whole trajectory set, such as the mass ratio of the system in wh
 
 Avoid "parameter", which is one number per trajectory.
 
+## Artwork
+
+The kind of a surface map that is painted by hand, such as the maps of Phobos and Deimos.
+
 ## Blob
 
 The data container of the catalog in which the members of one branch are stored, named by its own SHA-256.
@@ -140,6 +144,10 @@ Said of a tool of the site, i.e. Propagator, Corrector, and Optimizer, that only
 
 Avoid "gated".
 
+## Enhanced
+
+The kind of a surface map that is made from measurements but whose colors are not the natural ones, e.g. stretched, tinted, or simulated from radar.
+
 ## Ephemeris trajectory
 
 The path from a dated state, propagated in the ephemeris model on the SPICE kernels of the Solar system page. It is an object of the kind `trajectory` in the model `ephemeris/1`, and it is computed only by a worker of the licensed site, as #360 describes.
@@ -237,6 +245,8 @@ Avoid "key", "tween", "shot", and "camera key".
 ## Kind
 
 What an object is, such as a system, a periodic orbit, or a family. The fields of a recipe are fixed by the kind of its object.
+
+The kind of a surface map on the page Surface maps of the site is Real, Enhanced, or Artwork.
 
 ## Layer clock
 
@@ -377,6 +387,10 @@ One lighting of a network diagram, which starts at a time of the timeline and ru
 ## Readout
 
 A text that shows current values, such as the time or the Jacobi constant of the member shown.
+
+## Real
+
+The kind of a surface map that is a mosaic of photographs in natural color, such as the map of the Earth.
 
 ## Recipe
 

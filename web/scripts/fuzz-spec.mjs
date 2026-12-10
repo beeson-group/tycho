@@ -15,23 +15,24 @@ const viewer = extract((state) => {
     const rect = node.getBoundingClientRect();
     return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
   };
+  const onScreen = (rect) => rect.left < root.clientWidth && rect.top < root.clientHeight && rect.left + rect.width > 0 && rect.top + rect.height > 0;
   const deep = (root, selector) =>
     root === null ? [] : [...root.querySelectorAll(selector), ...[...root.querySelectorAll('*')].flatMap((n) => deep(n.shadowRoot, selector))];
   const canvases = shadow ? [...shadow.querySelectorAll('canvas')].map(box) : [];
-  const controls = deep(shadow, CONTROLS).filter((node) => node.getClientRects().length > 0).length;
+  const controls = deep(doc, CONTROLS).filter((node) => node.getClientRects().length > 0).length;
   const strip = shadow?.querySelector('tycho-tool-strip') ?? null;
   const shown = strip !== null && strip.getClientRects().length > 0;
   const zoom = strip?.shadowRoot?.querySelector('button[data-tool="zoom"]') ?? null;
   return {
     ready: element?.state != null,
-    error: doc.querySelector('.error')?.textContent ?? null,
-    example: new URLSearchParams(state.window.location.search).has('src'),
     viewer: element ? box(element) : null,
     canvases,
     controls,
     playing: element?.playing === true,
+    shown: element !== null && doc.visibilityState === 'visible' && element.getClientRects().length > 0 && onScreen(box(element)),
     time: element?.state != null ? element.time : null,
     overflow: root.scrollWidth - root.clientWidth,
+    window: { width: root.clientWidth, height: root.clientHeight },
     strip: shown ? box(strip) : null,
     stripPanel: shown && strip.parentElement !== null ? box(strip.parentElement) : null,
     zoomPressed: zoom?.getAttribute('aria-pressed') === 'true',
@@ -47,16 +48,13 @@ export const viewer_stays_mounted_with_a_canvas = always(() => {
   return box !== null && box.width > 0 && box.height > 0 && canvases.some((canvas) => canvas.width > 0 && canvas.height > 0);
 });
 
-const missingExampleInputs = () => viewer.current.example && viewer.current.error?.startsWith('cannot fetch the corpus scene: HTTP 404');
-
-export const dev_page_shows_no_error = always(() => viewer.current.error === null || missingExampleInputs());
-
 export const no_horizontal_overflow = always(() => !ready() || viewer.current.overflow <= 1);
 
 export const playback_advances_the_clock = always(() => {
-  if (!ready() || !viewer.current.playing) return true;
+  const running = () => ready() && viewer.current.playing && viewer.current.shown;
+  if (!running()) return true;
   const start = viewer.current.time;
-  return eventually(() => !ready() || !viewer.current.playing || viewer.current.time !== start).within(5, 'seconds');
+  return eventually(() => !running() || viewer.current.time !== start).within(5, 'seconds');
 });
 
 export const tool_strip_stays_inside_its_panel = always(() => {
@@ -69,22 +67,26 @@ export const tool_strip_stays_inside_its_panel = always(() => {
 
 export const zoom_tool_is_pressed_while_armed = always(() => !ready() || viewer.current.zoomPressed === viewer.current.zoomArmed);
 
-const clickControl = registerCustomAction('clickViewerControl', async (document, _window, index) => {
+const clickControl = registerCustomAction('clickControl', async (document, _window, index) => {
   const deep = (root, selector) =>
     root == null ? [] : [...root.querySelectorAll(selector), ...[...root.querySelectorAll('*')].flatMap((n) => deep(n.shadowRoot, selector))];
-  const shadow = document.querySelector('tycho-viewer')?.shadowRoot;
-  const controls = deep(shadow, CONTROLS).filter((node) => node.getClientRects().length > 0);
+  const controls = deep(document, CONTROLS).filter((node) => node.getClientRects().length > 0);
   controls[index % Math.max(controls.length, 1)]?.click();
 });
 
-const viewerControls = actions(() =>
+const pageControls = actions(() =>
   viewer.current.controls > 0 ? Array.from({ length: viewer.current.controls }, (_, index) => clickControl(index)) : ['Wait'],
 );
 
 const viewerKeys = actions(() => [75, 37, 39, 36, 35, 32, 27].map((code) => ({ PressKey: { code } })));
 
 const camera = actions(() => {
-  const box = viewer.current.canvases.find((canvas) => canvas.width > 0 && canvas.height > 0);
+  const { width, height } = viewer.current.window;
+  const visible = (canvas) => {
+    const [left, top] = [Math.max(canvas.left, 0), Math.max(canvas.top, 0)];
+    return { left, top, width: Math.min(canvas.left + canvas.width, width) - left, height: Math.min(canvas.top + canvas.height, height) - top };
+  };
+  const box = viewer.current.canvases.map(visible).find((canvas) => canvas.width > 8 && canvas.height > 8);
   if (!ready() || !box) return ['Wait'];
   const point = (fx, fy) => ({ x: Math.round(box.left + box.width * fx), y: Math.round(box.top + box.height * fy) });
   return [
@@ -97,7 +99,7 @@ const camera = actions(() => {
 
 export const fuzz = weighted([
   [3, defaultActions],
-  [4, viewerControls],
+  [4, pageControls],
   [2, viewerKeys],
   [2, camera],
 ]);

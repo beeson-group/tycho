@@ -69,6 +69,21 @@ if (dock === 'bottom') {
   table.rows = Array.from({ length: 6 }, (_, k) => ({ id: 't' + k, color: 'hsl(' + (40 + k * 30) + ' 70% 55%)',
     values: { name: 'Transfer 0' + (k + 1), tof: 3 + k * 1.25, dv: 0.5 + k * 0.125, rev: k } }));
   table.addEventListener('tycho-action', (e) => { table.rows = table.rows.filter((r) => !e.detail.ids.includes(r.id)); });
+  if (dock === 'tree') {
+    table.multiple = true;
+    table.setAttribute('hideable', '');
+    table.columns = [
+      { key: 'name', label: 'Transfer', chars: 11 },
+      { key: 'dv', label: 'Δv [km/s]', format: { decimals: 4 } },
+      { key: 'tof', label: 'TOF [TU]', format: { decimals: 4 } },
+      { key: 'burns', label: 'Burns', format: { decimals: 0 } },
+    ];
+    const burns = (k, n) => Array.from({ length: n }, (_, j) => ({ values: { name: 'Burn ' + (j + 1) + ' · t ' + (j * 12.5).toFixed(4), dv: 0.25 + j / 8,
+      ...(j < n - 1 ? { tof: 'coast ' + (12.5 + k).toFixed(4) } : {}) } }));
+    table.rows = [{ id: 'fit', color: '#5aa2ff', action: false, values: { name: 'Fit', dv: 0.7, tof: 1.05, burns: 3 }, children: burns(0, 3) }]
+      .concat(Array.from({ length: 6 }, (_, k) => ({ id: 't' + k, color: 'hsl(' + (40 + k * 30) + ' 70% 55%)',
+        values: { name: 'Transfer 0' + (k + 1), dv: 0.5 + k * 0.125, tof: 3 + k * 1.25, burns: 2 + (k % 3) }, children: burns(k, 2 + (k % 3)) })));
+  }
 }
 for (const t of ['tycho-select', 'tycho-action', 'tycho-columns']) table.addEventListener(t, (e) => events.push([t, e.detail.id ?? e.detail.shown]));
 for (const t of ['tycho-select', 'tycho-action']) table.addEventListener(t, (e) => events.push([t + ' ids', e.detail.ids]));
@@ -430,6 +445,65 @@ describe.skipIf(chromePath === null)('the table', () => {
     await chrome.touchTap(...(await center('t5')));
     expect(await chrome.evaluate('table.selection')).toEqual(['t5']);
   }, 60000);
+
+  for (const s of [...SIZES, { size: 'narrow', width: 1440, height: 900, mobile: false, most: 240 }]) {
+    it(`unfolds rows into their sub-rows by the chevron and the arrow keys, moving only the rows below, at the size of a ${s.size}`, async () => {
+      await open('viewer.html#tree', s);
+      if ('most' in s) await chrome.evaluate(`(async () => { table.maxWidth = ${s.most}; ${frames} })()`);
+      const tops = `Object.fromEntries([...${inTable('tbody')}.querySelectorAll('tr[data-id]')].map((r) => [r.dataset.id, r.getBoundingClientRect().top]))`;
+      const width = await chrome.evaluate<number>(`${inTable('table')}.getBoundingClientRect().width`);
+      const before = await chrome.evaluate<Record<string, number>>(tops);
+      const row = await chrome.evaluate<number>(`${inTable('tr[data-id="t0"]')}.getBoundingClientRect().height`);
+      const chevron = (id: string) => inTable(`tr[data-id="${id}"] .chev`);
+      expect(await chrome.evaluate(`[${chevron('t1')}.getAttribute('aria-expanded'), ${chevron('t1')}.getAttribute('aria-label')]`)).toEqual([
+        'false',
+        'Unfold Transfer 02',
+      ]);
+      await chrome.evaluate(`(async () => { ${click(chevron('t1'))} ${frames} })()`);
+      const after = await chrome.evaluate<Record<string, number>>(tops);
+      for (const id of ['fit', 't0', 't1']) expect(after[id]).toBe(before[id]);
+      for (const id of ['t2', 't3']) expect(after[id]! - before[id]!).toBeCloseTo(3 * row, 0);
+      expect(await chrome.evaluate(`${inTable('table')}.getBoundingClientRect().width`)).toBe(width);
+      expect(await chrome.evaluate('table.unfolded')).toEqual(['t1']);
+      expect(await chrome.evaluate('table.selection')).toEqual([]);
+      const subs = await chrome.evaluate<string[][]>(
+        `[...${inTable('tbody')}.querySelectorAll('tr.sub[data-of="t1"]')].map((r) => [...r.children].filter((c) => !c.matches('.ey, .ac')).map((c) => c.textContent + (c.colSpan > 1 ? ' /' + c.colSpan : '')))`,
+      );
+      expect(subs).toEqual([
+        ['Burn 1 · t 0.0000', '0.2500', 'coast 13.5000 /3'],
+        ['Burn 2 · t 12.5000', '0.3750', 'coast 13.5000 /3'],
+        ['Burn 3 · t 25.0000', '0.5000', '', ''],
+      ]);
+      expect(await chrome.evaluate(`[${chevron('t1')}.getAttribute('aria-expanded'), ${inTable('tr[data-id="t1"]')}.getAttribute('aria-expanded')]`)).toEqual([
+        'true',
+        'true',
+      ]);
+      await chrome.evaluate(`(async () => { ${click(chevron('fit'))} ${frames} })()`);
+      expect(await chrome.evaluate('table.unfolded')).toEqual(['t1', 'fit']);
+      const clipped = await chrome.evaluate<string[]>(
+        `[...${inTable('tbody')}.querySelectorAll('th, td')].filter((c) => c.scrollWidth > c.clientWidth).map((c) => c.textContent)`,
+      );
+      expect(clipped).toEqual([]);
+      expect(await chrome.evaluate(`[${inTable('tr[data-id="fit"] .ac')}.childElementCount, ${inTable('tr[data-id="t0"] .ac')}.childElementCount]`)).toEqual([
+        0, 1,
+      ]);
+      await chrome.evaluate(`(async () => { ${click(inTable('tr[data-id="t3"] td:not(.ey)'))} ${frames} })()`);
+      const key = (k: string) =>
+        chrome.evaluate(
+          `(async () => { ${inTable('.sc')}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true })); ${frames} })()`,
+        );
+      await key('ArrowRight');
+      expect(await chrome.evaluate('table.unfolded')).toEqual(['t1', 'fit', 't3']);
+      await key('ArrowLeft');
+      await key('ArrowUp');
+      expect(await chrome.evaluate('[table.selected, table.unfolded]')).toEqual(['t2', ['t1', 'fit']]);
+      await chrome.evaluate(`(async () => { table.unfolded = ['t1', 'gone']; ${frames} })()`);
+      expect(await chrome.evaluate('table.unfolded')).toEqual(['t1']);
+      await chrome.evaluate(`(async () => { table.unfolded = []; ${frames} })()`);
+      expect(await chrome.evaluate(tops)).toEqual(before);
+      expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-select").map((e) => e[1])')).toEqual(['t3', 't2']);
+    }, 60000);
+  }
 
   it('passes under the tool strip with a gutter where fewer than three rows fit below it', async () => {
     await open('viewer.html#bottom-330', { width: 844, height: 390, mobile: true });

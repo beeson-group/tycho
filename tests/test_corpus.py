@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -90,3 +91,16 @@ def test_pytycho_writes_the_committed_corpus_that_the_runtime_reads(tmp_path, mo
                 _assert_close_across_platforms(a, b, f"{path}[{i}]", b["tolerance"])
         else:
             _assert_close_across_platforms(json.loads(mine.read_text()), json.loads(theirs.read_text()), path)
+
+
+def test_the_generator_run_in_place_keeps_every_recorded_answer(tmp_path, monkeypatch):
+    shutil.copytree(CORPUS, tmp_path, dirs_exist_ok=True)
+    generate = _generate()
+    monkeypatch.setattr(generate, "CORPUS", tmp_path)
+    monkeypatch.setattr(generate, "OUT", tmp_path)
+    generate.main()
+    for path in sorted(CORPUS.glob("*/cases.json")):
+        mine, theirs = json.loads((tmp_path / path.relative_to(CORPUS)).read_text()), json.loads(path.read_text())
+        assert [c["name"] for c in mine] == [c["name"] for c in theirs], path.parent.name
+        for i, (a, b) in enumerate(zip(mine, theirs, strict=True)):
+            _assert_close_across_platforms(a, b, f"{path.parent.name}[{i}]", b["tolerance"])

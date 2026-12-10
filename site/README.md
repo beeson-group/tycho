@@ -810,5 +810,14 @@ There, it is also opened with `?preview=<branch>` as the tile of the landing pag
 In `web/test/preview-page.test.ts`, the saved catalog tool is opened with `?preview`, also in an iframe of a page of the same origin.
 In `web/test/catalog-scan.test.ts`, a release is built from the sample with a candidate planted in `earth-moon/lyapunov/L1` and one in `earth-moon/halo/L1/N`, whose mirror image is then a member of `earth-moon/halo/L1/S`.
 In the scan of this release, the three members must be printed and the command must fail, and the scan of `spec/catalog/fixture/` must pass.
+The catalog tool, the Single object tool, the solar system, and the surface maps of `site/_build/` are fuzzed with Bombadil at a desktop and a phone size, for 30 s each, with the command below.
+
+```sh
+npm --prefix web run fuzz -- 30s site
+```
+
+The Single object tool is opened with the member `EXAMPLE` of `web/test/site-page.test.ts`.
+The properties that hold on every page are kept in `web/scripts/fuzz-spec.mjs`, and those of the solar system in `web/scripts/fuzz-spec-solar-system.mjs`.
+The fuzz run is not part of the workflow.
 In the workflow `.github/workflows/pages.yml`, the site is built with `--fetch`, and the page tests of the landing page, the catalog tool, and the Single object tool are run on every pull request.
 At every push to `main`, the site is also deployed with GitHub Pages, after the scan of the release of the catalog for candidates when the push changes the release or the rule of a candidate.

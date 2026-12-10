@@ -58,6 +58,19 @@ export interface BoardOptions {
    * `sketch` is put in `show`, and `sketch` is taken as `show` until the option is true again. True by default.
    */
   pencil?: boolean;
+  /**
+   * Where a new stroke may start. The function gets x, y, and z of a press in the display frame, and the `pointerType` of the press, i.e.
+   * `mouse`, `touch`, or `pen`. A press that misses every control point and the selection box, and for which the function returns false,
+   * does not start a stroke and does not change the board. While the function is set, the cursor is a crosshair over the places where it
+   * returns true or where a press would drag, and the default cursor elsewhere. Null, the default, lets a stroke start anywhere.
+   */
+  canStart?: ((point: Float64Array, pointerType: string) => boolean) | null;
+  /**
+   * How the curve of each sketch is drawn. `line`, the default, draws a line of 2 px, or 2.75 px for the active sketch. `band` draws a
+   * round-capped sketch band of 10 px in the sketch color, at 35 % opacity in a dark theme and 25 % in a light one. The control points and
+   * the dashed control polygon are drawn in both styles.
+   */
+  sketchStyle?: 'line' | 'band';
 }
 
 /**
@@ -289,6 +302,8 @@ interface PanelBoard {
   single: boolean;
   closingRule: boolean;
   pencil: boolean;
+  canStart: ((point: Float64Array, pointerType: string) => boolean) | null;
+  sketchStyle: 'line' | 'band';
   selection: { id: number; points: Set<number>; angle: number } | null;
   selecting: boolean;
   snap: SketchSnap | null;
@@ -367,6 +382,8 @@ const SELECTED_POINT_RADIUS_PX = 9;
 const SELECTION_BOX_MARGIN_PX = 12;
 const LEAST_TURNING_SIDE_PX = 66;
 const BOX_CORNER_PX = 7;
+const SKETCH_BAND_PX = 10;
+const SKETCH_BAND_OPACITY = { dark: 0.35, light: 0.25 } as const;
 
 interface Mapping {
   view: Pick<PanelPlane['view'], 'x0' | 'x1' | 'y0' | 'y1'>;
@@ -479,7 +496,7 @@ export class Board {
     let b = this.boards.get(pid);
     if (b === undefined) {
       const present = { at: 0, sketches: [], active: null };
-      const options = { single: false, closingRule: true, pencil: true };
+      const options = { single: false, closingRule: true, pencil: true, canStart: null, sketchStyle: 'line' as const };
       b = {
         declared: this.host.shown(pid)!.declared,
         axes: this.axes(pid),
@@ -514,6 +531,7 @@ export class Board {
     const on = (b.mode === 'sketch' || b.mode === 'pull') && !this.host.inert();
     this.host.renderer()?.setBoard(pid, on);
     this.bodies.get(pid)?.classList.toggle('board', on);
+    if (b.mode !== 'sketch' || !on) this.bodies.get(pid)?.classList.remove('nostart');
   }
 
   mode(pid: string): BoardMode {
@@ -526,8 +544,19 @@ export class Board {
     for (const key of OPTIONS) {
       if (options[key] !== undefined && typeof options[key] !== 'boolean') throw new RangeError(`the option "${key}" of a board is true or false`);
     }
+    const { canStart, sketchStyle } = options;
+    if (canStart !== undefined && canStart !== null && typeof canStart !== 'function')
+      throw new RangeError('the option "canStart" of a board is a function or null');
+    if (sketchStyle !== undefined && sketchStyle !== 'line' && sketchStyle !== 'band')
+      throw new RangeError('the option "sketchStyle" of a board is "line" or "band"');
     const b = this.board(pid);
     for (const key of OPTIONS) b[key] = options[key] ?? b[key];
+    if (canStart !== undefined) b.canStart = canStart;
+    if (sketchStyle !== undefined && sketchStyle !== b.sketchStyle) {
+      b.sketchStyle = sketchStyle;
+      this.host.invalidate();
+    }
+    if (b.canStart === null) this.bodies.get(pid)?.classList.remove('nostart');
     if (mode === 'sketch' && !b.pencil) mode = 'show';
     if (b.mode === mode) return;
     this.batch(() => {
@@ -923,14 +952,45 @@ export class Board {
       this.gesture = { kind: 'rectangle', ...held, hit, corner: [x, y], from: [a!, c!], at: [a!, c!], moved: false };
     } else {
       b.selection = null;
+      if (!this.starts(b, a!, c!, ev.pointerType)) return;
       const sketch: Stored = { id: this.nextId++, closed: false, join: null, ...EMPTY };
       this.gesture = { kind: 'stroke', ...held, sketch, samples: [a!, c!], x, y, ring: null };
     }
   }
 
+  private starts(b: PanelBoard, a: number, c: number, pointerType: string): boolean {
+    return b.canStart === null || b.canStart(lifted(b.axes, [a, c]), pointerType);
+  }
+
+  private hover(ev: PointerEvent): void {
+    if (ev.pointerType === 'touch' || this.host.inert()) return;
+    const body = (ev.target as Element | null)?.closest?.('.pbody') ?? null;
+    const pid = (body?.parentElement as HTMLElement | null | undefined)?.dataset.id;
+    const b = pid === undefined ? undefined : this.boards.get(pid);
+    if (pid === undefined || b === undefined || b.canStart === null || b.mode !== 'sketch') return;
+    const p = this.host.renderer()?.plane(pid) ?? null;
+    if (p === null) return;
+    const [x, y] = this.where(ev);
+    const [a, c] = planar(p, [x, y]);
+    const reach = ev.pointerType === 'mouse' ? CONTROL_POINT_REACH_PX.mouse : CONTROL_POINT_REACH_PX.coarse;
+    const grabs = b.sketches.some((s) => {
+      const px = pixels(p, s.points);
+      for (let i = 0; i < px.length; i += 2) if (Math.hypot(px[i]! - x, px[i + 1]! - y) <= reach) return true;
+      return false;
+    });
+    const box = framed(b, p);
+    const boxed = box !== null && hitSelectionBox(box.outer, x, y, box.turns ? { corner: reach, rotation: 2 * reach, leastHalfSide: 0 } : NO_TURNS) !== null;
+    const can = grabs || boxed || ev.shiftKey || b.selecting || this.starts(b, a!, c!, ev.pointerType);
+    this.bodies.get(pid)?.classList.toggle('nostart', !can);
+  }
+
   private move(ev: PointerEvent): void {
     const g = this.gesture;
-    if (g === null || ev.pointerId !== g.pointer) return;
+    if (g === null) {
+      this.hover(ev);
+      return;
+    }
+    if (ev.pointerId !== g.pointer) return;
     g.client = [ev.clientX, ev.clientY];
     const p = this.shows(g);
     const [x, y] = this.where(ev);
@@ -1151,8 +1211,8 @@ export class Board {
         const drawn = gesture?.kind === 'stroke' ? gesture : null;
         const active = drawn === null ? b.active : drawn.sketch.id;
         const bare = b.mode === 'show';
-        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, mixHex(color, theme.background, 0.3), false, bare, theme, muted);
-        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, color, true, bare, theme, muted);
+        for (const s of b.sketches) if (s.id !== active) paintSketch(g, p, s, mixHex(color, theme.background, 0.3), false, bare, theme, muted, b.sketchStyle);
+        for (const s of drawn === null ? b.sketches : [drawn.sketch]) if (s.id === active) paintSketch(g, p, s, color, true, bare, theme, muted, b.sketchStyle);
         const dragged = gesture?.kind === 'rectangle' && gesture.moved ? gesture : null;
         const chosen = bare ? null : selected(b);
         const box = bare || drawn !== null ? null : framed(b, p);
@@ -1333,11 +1393,22 @@ function publish(axes: [number, number], s: Stored): Sketch {
   return { id: s.id, closed: s.closed, degree: DEGREE, controlPoints: lifted(axes, s.points), knots: n > DEGREE ? knots(n, s.closed) : new Float64Array(0) };
 }
 
-function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, color: string, active: boolean, bare: boolean, theme: Theme, muted: string): void {
+function paintSketch(
+  g: CanvasRenderingContext2D,
+  p: PanelPlane,
+  s: Stored,
+  color: string,
+  active: boolean,
+  bare: boolean,
+  theme: Theme,
+  muted: string,
+  style: PanelBoard['sketchStyle'],
+): void {
   const px = pixels(p, s.points);
   if (px.length < 2 * (DEGREE + 1)) return;
   const b = beziers(px, s.closed);
   const width = active ? 2.75 : 2;
+  const band = style === 'band';
   if (!bare) {
     g.beginPath();
     g.moveTo(px[0]!, px[1]!);
@@ -1353,12 +1424,18 @@ function paintSketch(g: CanvasRenderingContext2D, p: PanelPlane, s: Stored, colo
   g.moveTo(b[0]!, b[1]!);
   for (let i = 2; i < b.length; i += 6) g.bezierCurveTo(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!, b[i + 4]!, b[i + 5]!);
   if (s.closed) g.closePath();
-  g.strokeStyle = rgba(theme.background, 0.7);
-  g.lineWidth = width + 2.5;
-  g.stroke();
-  g.strokeStyle = color;
-  g.lineWidth = width;
-  g.stroke();
+  if (band) {
+    g.strokeStyle = rgba(color, isDark(theme.background) ? SKETCH_BAND_OPACITY.dark : SKETCH_BAND_OPACITY.light);
+    g.lineWidth = SKETCH_BAND_PX;
+    g.stroke();
+  } else {
+    g.strokeStyle = rgba(theme.background, 0.7);
+    g.lineWidth = width + 2.5;
+    g.stroke();
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.stroke();
+  }
   if (bare) return;
   for (let i = 0; i < px.length; i += 2) {
     g.beginPath();

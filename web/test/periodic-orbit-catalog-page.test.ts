@@ -1097,7 +1097,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(seen.icon).toEqual([1, '', 'Reset view']);
         expect(seen.first.home).toBe(true);
-        expect(seen.scrolls).toBe(true);
+        expect(seen.scrolls).toBe(false);
         expect(seen.caught).toBe(true);
         expect(seen.zoomed.home).toBe(false);
         for (const k of [0, 1]) expect(seen.zoomed.spot[k]! - seen.pointer[k]!).toBeCloseTo(Math.exp(0.8) * (seen.first.spot[k]! - seen.pointer[k]!), 1);

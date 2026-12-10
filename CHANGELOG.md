@@ -80,6 +80,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The browser no longer asks to leave the page when an Object picked in the catalog is sent back to its tool, or when a tool opens the catalog in its own tab.
 - The table takes the width it needs and shows no horizontal scrollbar beside its vertical scrollbar where every column fits.
 - On a phone, a Table docked to the right of a panel keeps to the right of the tool strip and inside the panel, also where the panel is narrower than the Table, as on the board of the Transfer optimizer in landscape (#483).
 - In a short window, an open legend stays below the header of its panel and beside the tool strip, and its entries that do not fit scroll inside it (#480).

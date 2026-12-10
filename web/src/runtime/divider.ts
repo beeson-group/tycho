@@ -183,7 +183,7 @@ export class TychoDividerElement extends Base {
     return Math.round(Math.min(Math.max(v, lo), hi));
   }
 
-  private part(length: number): number {
+  private endLength(length: number): number {
     return this.sign > 0 ? this.extent - length : length;
   }
 
@@ -251,8 +251,8 @@ export class TychoDividerElement extends Base {
       this.removeAttribute('dragged');
       this.dragging = false;
       if (e.type === 'pointercancel') return this.settle(from);
-      const least = this.part(this.sign > 0 ? this.max : this.min);
-      if (!this.collapsible || this.part(wanted) >= Math.max(SNAP, least / 2)) return this.settle(wanted);
+      const least = this.endLength(this.sign > 0 ? this.max : this.min);
+      if (!this.collapsible || this.endLength(wanted) >= Math.max(SNAP, least / 2)) return this.settle(wanted);
       const dragged = this.value;
       this.value = from;
       if (this.value !== dragged) this.fire('input');

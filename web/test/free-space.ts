@@ -41,7 +41,7 @@ export const FREE_SPACE = `(() => {
     const el = deepest(x, y), k = j * cols + i;
     hit[k] = el;
     const chain = el ? [...ancestors(el)] : [];
-    if (chain.some((e) => CONTROL.has(e.localName) || ROLES.has(e.getAttribute?.('role'))) || el?.parentElement?.querySelector(':scope > [role=slider]')) control[k] = 1;
+    if (chain.some((e) => CONTROL.has(e.localName) || ROLES.has(e.getAttribute?.('role'))) || chain.slice(0, 2).some((e) => e.querySelector?.(':scope > [role=slider]'))) control[k] = 1;
     if (chain.some((e) => (e.getAttribute?.('data-gap') ?? '').trim())) continue;
     if (!el || el === document.documentElement || el === document.body) { empty[k] = 1; continue; }
     if (chain.some((e) => FILLED.has(e.localName)) || control[k] || onGlyphs(el, x, y) || beneath(x, y)) continue;

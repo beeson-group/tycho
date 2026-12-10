@@ -718,6 +718,7 @@ describe('the options of a board, and the calls that replace and sample a sketch
 
   it('start a stroke only where the option canStart allows it, and leave the board as it was after a press elsewhere', () => {
     const { board, events, stroke, dragPoint } = drawing();
+    const pointOf = (i: number): [number, number] => [board.sketches.flat![0]!.controlPoints[3 * i]!, board.sketches.flat![0]!.controlPoints[3 * i + 1]!];
     const asked: [number[], string][] = [];
     const canStart = (point: Float64Array, pointerType: string): boolean => {
       asked.push([Array.from(point), pointerType]);
@@ -745,6 +746,11 @@ describe('the options of a board, and the calls that replace and sample a sketch
     board.setMode('flat', 'sketch', { canStart: null });
     stroke(line(-0.6));
     expect(board.sketches.flat![0]!.controlPoints[1]).toBeCloseTo(-0.6, 6);
+    board.setMode('flat', 'sketch', { canStart: () => false });
+    stroke([pointOf(0)], 'up', 'flat', { shiftKey: true } as Partial<PointerEvent>);
+    expect(board.selection('flat')).not.toBeNull();
+    stroke(line(-0.9));
+    expect(board.selection('flat')).toBeNull();
     expect(() => board.setMode('flat', 'sketch', { canStart: true } as never)).toThrow(/canStart/);
   });
 

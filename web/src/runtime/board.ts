@@ -531,7 +531,7 @@ export class Board {
     const on = (b.mode === 'sketch' || b.mode === 'pull') && !this.host.inert();
     this.host.renderer()?.setBoard(pid, on);
     this.bodies.get(pid)?.classList.toggle('board', on);
-    if (!on) this.bodies.get(pid)?.classList.remove('nostart');
+    if (b.mode !== 'sketch' || !on) this.bodies.get(pid)?.classList.remove('nostart');
   }
 
   mode(pid: string): BoardMode {
@@ -951,8 +951,8 @@ export class Board {
     } else if (picks) {
       this.gesture = { kind: 'rectangle', ...held, hit, corner: [x, y], from: [a!, c!], at: [a!, c!], moved: false };
     } else {
-      if (!this.starts(b, a!, c!, ev.pointerType)) return;
       b.selection = null;
+      if (!this.starts(b, a!, c!, ev.pointerType)) return;
       const sketch: Stored = { id: this.nextId++, closed: false, join: null, ...EMPTY };
       this.gesture = { kind: 'stroke', ...held, sketch, samples: [a!, c!], x, y, ring: null };
     }
@@ -978,7 +978,9 @@ export class Board {
       for (let i = 0; i < px.length; i += 2) if (Math.hypot(px[i]! - x, px[i + 1]! - y) <= reach) return true;
       return false;
     });
-    const can = grabs || framed(b, p) !== null || ev.shiftKey || b.selecting || this.starts(b, a!, c!, ev.pointerType);
+    const box = framed(b, p);
+    const boxed = box !== null && hitSelectionBox(box.outer, x, y, box.turns ? { corner: reach, rotation: 2 * reach, leastHalfSide: 0 } : NO_TURNS) !== null;
+    const can = grabs || boxed || ev.shiftKey || b.selecting || this.starts(b, a!, c!, ev.pointerType);
     this.bodies.get(pid)?.classList.toggle('nostart', !can);
   }
 

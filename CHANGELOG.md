@@ -79,6 +79,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- On the DyLAN access verification page, the poster of each recording is its first frame, hence the picture is not changed when the recording starts, and a recording is played once and rests on its last frame.
 - The Object menu stays inside the window of a phone, and a long label in it is cut with an ellipsis in place of running past the right edge.
 - The box of a slider whose lower bound is negative opens a keypad with a minus sign on phones.
 - On a phone, the About section of the catalog tool fits the width of the window, and a stacked `tycho-readouts` in a container narrower than 400 px puts each label on its own line above its value (#434).

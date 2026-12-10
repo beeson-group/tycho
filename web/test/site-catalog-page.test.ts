@@ -542,7 +542,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.steps.filter((s) => s.drawn > 0).every((s) => s.colored)).toBe(true);
         expect(seen.steps.slice(0, 6).every((s) => s.top === seen.steps[0]!.top)).toBe(true);
         expect(seen.steps.flatMap((s) => s.moved.map((m) => s.what + ': ' + m))).toEqual([]);
-        expect(seen.capped).toBe('10 members are drawn at most');
+        expect(seen.capped).toBe('max 10 members');
         const [x, y, member, current] = seen.chart as [number, number, number, number];
         for (const type of ['mousePressed', 'mouseReleased'])
           await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, modifiers: 4 });
@@ -1091,7 +1091,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       [375, true],
       [390, true],
     ] as const) {
-      it(`fits every part of the opened About section, with the rows JPL, DyLAN, mirror of, and pieces of the family, inside a phone ${width} px wide${page ? ', without a sideways scroll of the page' : ''}`, async () => {
+      it(`fits every part of the opened About section, with the rows JPL, DyLAN, and mirror of of the family and no row of pieces, inside a phone ${width} px wide${page ? ', without a sideways scroll of the page' : ''}`, async () => {
         await at(`${origin}${PREFIX}catalog/`, { name: 'a phone', width, height: 844, phone: true });
         await chrome.evaluate(READY);
         const seen = await run<{ rows: string[]; outside: string[]; wide: number; clipped: string[]; moved: string[] }>(`
@@ -1100,7 +1100,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           const family = catalogPage.ui.aboutFamily;
           const parts = [...document.querySelectorAll('#details *'), ...[family, catalogPage.ui.aboutSystem].flatMap((r) => [...r.shadowRoot.querySelectorAll('div, dt, dd')])];
           return {
-            rows: [...family.shadowRoot.querySelectorAll('dt')].map((dt) => dt.textContent).filter((t) => ['JPL', 'DyLAN', 'mirror of', 'pieces'].includes(t)),
+            rows: [...family.shadowRoot.querySelectorAll('dt')].map((dt) => dt.textContent).filter((t) => ['JPL', 'DyLAN', 'mirror of', 'gaps', 'pieces'].includes(t)),
             outside: parts.filter((e) => e.getClientRects().length > 0 && e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((e) => e.tagName + ' ' + e.textContent.slice(0, 30)),
             wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             clipped: [...family.shadowRoot.querySelectorAll('dt > span'), ...catalogPage.ui.aboutSystem.shadowRoot.querySelectorAll('dt > span')]
@@ -1121,12 +1121,45 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             })(),
           };`);
         expect({ rows: seen.rows, outside: seen.outside, clipped: seen.clipped, moved: seen.moved }).toEqual({
-          rows: ['JPL', 'DyLAN', 'mirror of', 'pieces'],
+          rows: ['JPL', 'DyLAN', 'mirror of'],
           outside: [],
           clipped: [],
           moved: [],
         });
         if (page) expect(seen.wide).toBe(0);
+        expect(await errors()).toEqual([]);
+      }, 60_000);
+    }
+
+    for (const [width, height, phone, beside] of [
+      [1280, 800, false, true],
+      [1440, 900, false, true],
+      [390, 844, true, false],
+      [844, 390, true, true],
+    ] as const) {
+      it(`places each label of the opened About section ${beside ? 'beside' : 'above'} its value at ${width}×${height}`, async () => {
+        await at(`${origin}${PREFIX}catalog/`, { name: 'a size', width, height, phone });
+        await chrome.evaluate(READY);
+        const seen = await run<{ section: number; rows: { label: string; beside: boolean; cut: boolean }[] }>(`
+          document.querySelector('button[name=about]').click();
+          await settle();
+          const readouts = [catalogPage.ui.aboutSystem, catalogPage.ui.aboutFamily];
+          return {
+            section: Math.round(readouts[1].parentElement.getBoundingClientRect().width),
+            rows: readouts.flatMap((r) => [...r.shadowRoot.querySelectorAll('div')]).filter((d) => d.getClientRects().length > 0).map((d) => ({
+              label: d.querySelector('dt').textContent,
+              beside: Math.abs(d.querySelector('dt').getBoundingClientRect().top - d.querySelector('dd').getBoundingClientRect().top) < 4,
+              cut:
+                d.querySelector('dt > span').scrollWidth > d.querySelector('dt > span').clientWidth ||
+                d.querySelector('dd').getBoundingClientRect().right > d.getRootNode().host.parentElement.getBoundingClientRect().right + 0.5,
+            })),
+          };`);
+        expect({
+          section: seen.section,
+          misplaced: seen.rows.filter((r) => r.beside !== beside).map((r) => r.label),
+          cut: seen.rows.filter((r) => r.cut).map((r) => r.label),
+        }).toEqual({ section: seen.section, misplaced: [], cut: [] });
+        expect(seen.rows.length).toBeGreaterThan(4);
         expect(await errors()).toEqual([]);
       }, 60_000);
     }

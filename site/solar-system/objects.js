@@ -7,10 +7,10 @@ export const AU_KM = 1.495978707e8;
 export const EPHEMERIS = 'ephemeris/1';
 export const TEXT = {
   missing: 'The ephemeris trajectory of this link is not kept in this browser, hence nothing is shown.',
-  kernels: 'This ephemeris trajectory was computed on other SPICE kernels than those of this page, hence it is not drawn.',
-  from: 'This ephemeris trajectory was not propagated from its object, hence it is not drawn.',
-  center: 'This ephemeris trajectory is not centered on the primary of the pair of bodies of its object, hence it is not drawn.',
-  samples: 'The samples of this ephemeris trajectory could not be read, hence it is not drawn.',
+  kernels: 'This ephemeris trajectory was computed on other SPICE kernels than those of this page, hence it is not displayed.',
+  from: 'This ephemeris trajectory was not propagated from its object, hence it is not displayed.',
+  center: 'This ephemeris trajectory is not centered on the primary of the pair of bodies of its object, hence it is not displayed.',
+  samples: 'The samples of this ephemeris trajectory could not be read, hence it is not displayed.',
 };
 export const COLORS = ['#ff8a3d', '#4fc3f7', '#c792ea', '#9ccc65', '#ffd54f', '#f06292'];
 const MARGIN = 1.2;

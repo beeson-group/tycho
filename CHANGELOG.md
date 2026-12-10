@@ -82,7 +82,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On the DyLAN access verification page, the poster of each recording is its first frame, hence the picture is not changed when the recording starts, and a recording is played once and rests on its last frame.
 - The Object menu stays inside the window of a phone, and a long label in it is cut with an ellipsis in place of running past the right edge.
 - The box of a slider whose lower bound is negative opens a keypad with a minus sign on phones.
-- On a phone, the About section of the catalog tool fits the width of the window, and a stacked `tycho-readouts` in a container narrower than 400 px puts each label on its own line above its value (#434).
+- On a phone, the About section of the catalog tool fits the width of the window, and a stacked `tycho-readouts` in a container narrower than 380 px puts each label on its own line above its value (#434). On a desktop 1280 px wide, each label of the About section stays beside its value.
 - On a phone 320 px wide, the cog of the catalog tool stays inside the window, since the title row is set in a smaller title with smaller gaps below 360 px (#465).
 - A long trajectory is thinned by `TrajectorySet.thin(tolerance=...)` without a `RuntimeWarning` from `matmul` on Apple M4 and later chips with NumPy 2.0 to 2.2 (#182). The warning was a false alarm of Apple's Accelerate library, and the kept samples are unchanged.
 - On the Single object page in Safari on phones, the boxes of Start date and Duration [days] no longer overlap, and they and their labels share a top.

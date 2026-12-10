@@ -563,6 +563,24 @@ table.addEventListener('tycho-visibility', (event) => {
 viewer.setTable(table);
 ```
 
+## The member strip
+
+The member strip, the element `<tycho-member-strip>`, chooses a member of a family, as described in the reference of `TychoMemberStripElement`.
+Its count, `member n of N`, is drawn at its right end.
+A page that places the count elsewhere, e.g. on a line of its own on a phone, adds a `<tycho-member-count>` whose attribute `for` is the `id` of the strip.
+This element shows the count of the strip with the same text, digits, and width, and the strip then leaves its own count out.
+The page lays the element out in its own grid and may set its `text-align`.
+
+```html
+<div class="bar">
+  <tycho-member-strip id="member"></tycho-member-strip>
+  <tycho-member-count for="member"></tycho-member-count>
+</div>
+<style>
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "strip strip" "count status"; }
+</style>
+```
+
 ## Icons
 
 `icon` returns an icon of the viewer for a page around it, here the cog of the settings at the right end of the header.

@@ -111,7 +111,7 @@ import { defineSlider } from './slider.js';
 import { defineDivider, type TychoDividerElement } from './divider.js';
 import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js';
 import { TychoTableElement } from './table.js';
-import { TychoMemberStripElement } from './member-strip.js';
+import { defineMemberCount, TychoMemberStripElement } from './member-strip.js';
 import { defineHistoryButtons, pageHistory, type PageHistory } from './history.js';
 
 const PARAMETER_BOX_CHARS = '−1.23457e−10'.length;
@@ -4704,6 +4704,7 @@ export function define(tag = 'tycho-viewer'): void {
   defineClock();
   defineDivider();
   defineHistoryButtons();
+  defineMemberCount();
   if (typeof customElements === 'undefined') return;
   if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
   if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);

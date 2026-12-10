@@ -35,6 +35,8 @@ add('pageshow', (event) => {
 
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"></head><body><a id="next" href="../b/">next</a><script src="/tycho.js"></script></body></html>`;
 
+const FRAMED = `<!doctype html><html><head><meta charset="utf-8"></head><body><a id="next" href="../a/">next</a><iframe id="live" src="../b/"></iframe><script src="/tycho.js"></script></body></html>`;
+
 const STORED = `(async () => {
   const db = await new Promise((resolve, reject) => {
     const r = indexedDB.open('tycho-session', 1);
@@ -75,6 +77,7 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
       const path = new URL(req.url ?? '/', 'http://localhost').pathname;
       if (path === '/tycho.js') res.writeHead(200, { 'content-type': 'text/javascript' }).end(bundle);
       else if (path === '/a/' || path === '/b/') res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE);
+      else if (path === '/framed/') res.writeHead(200, { 'content-type': 'text/html' }).end(FRAMED);
       else res.writeHead(404).end();
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -233,6 +236,37 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     off();
     expect(dialogs).toEqual(['beforeunload']);
     await run(`await tycho.session.load('a'); tycho.session.markSaved('a'); return tycho.session.unsaved();`);
+  });
+
+  it('keeps nothing and attaches no guard in a page in a frame, and a link of the page around it opens no dialog', async () => {
+    await fresh();
+    await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
+    await moved(`location.assign('../framed/')`);
+    await run(`const f = document.getElementById('live').contentWindow; while (!f.tycho) await new Promise((r) => setTimeout(r, 20));`);
+    const framed = await run<unknown[]>(`
+      const f = document.getElementById('live').contentWindow;
+      const loaded = await f.tycho.session.load('a');
+      f.tycho.session.save('b', { tyo: 'demo', view: null });
+      await f.tycho.session.save('b', { tyo: 'demo changed', view: null });
+      return [loaded, await f.tycho.session.unsaved(), f.__beforeunload];`);
+    expect(framed).toEqual([null, [], 0]);
+    expect((await chrome.evaluate<string[]>(STORED)).filter((k) => k.endsWith(':b'))).toEqual([]);
+    const dialogs: string[] = [];
+    const off = chrome.on('Page.javascriptDialogOpening', (params) => {
+      dialogs.push(String(params.type));
+      void chrome.send('Page.handleJavaScriptDialog', { accept: true });
+    });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 5, y: 300, button: 'left', buttons: 1, clickCount: 1 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 5, y: 300, button: 'left', buttons: 0, clickCount: 1 });
+    await moved(`document.getElementById('next').click()`);
+    off();
+    expect(dialogs).toEqual([]);
+    expect(await run(`return [location.pathname, await tycho.session.load('a'), await tycho.session.unsaved()]`)).toEqual([
+      '/a/',
+      { tyo: 'changed', view: null },
+      ['a'],
+    ]);
+    await run(`tycho.session.markSaved('a')`);
   });
 
   it('sends objects to the page at the target in the same tab, which receives them once', async () => {

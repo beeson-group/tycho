@@ -75,6 +75,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- A page of the site in a frame, e.g. a live preview of the landing page, no longer writes over the kept state of the tab and no longer shows the leave dialog (#496).
 - The box of a slider whose lower bound is negative opens a keypad with a minus sign on phones.
 - On a phone, the About section of the catalog tool fits the width of the window, and a stacked `tycho-readouts` in a container narrower than 400 px puts each label on its own line above its value (#434).
 - On a phone 320 px wide, the cog of the catalog tool stays inside the window, since the title row is set in a smaller title with smaller gaps below 360 px (#465).

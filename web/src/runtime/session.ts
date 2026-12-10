@@ -40,6 +40,7 @@ function tab(): string | null {
   if (tabId !== undefined) return tabId;
   try {
     if (typeof indexedDB === 'undefined' || typeof addEventListener !== 'function') throw new Error('this page cannot keep a state per tab');
+    if (window.top !== window) throw new Error('a page in a frame shares the tab id of the page around it');
     let id = sessionStorage.getItem(TAB_KEY);
     if (id === null) {
       id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -257,7 +258,8 @@ function navigateTo(to: string | number): void {
  * values that JSON keeps.
  *
  * Where IndexedDB or sessionStorage cannot be used, e.g. in a page opened from a file in some browsers, nothing is kept, and each load
- * resolves with null.
+ * resolves with null. A page in a frame keeps nothing either, since it shares the tab id of the page around it. It loads null, saves nothing, and
+ * does not attach the `beforeunload` listener.
  */
 export const session = {
   /**

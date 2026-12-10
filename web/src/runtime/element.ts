@@ -373,6 +373,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .drop span { font-size: 11px; color: var(--fg); background: var(--raised); border-radius: 4px; padding: 1px 6px; }
 .gutter { position: absolute; z-index: 2; background: var(--gutter); }
 .gutter tycho-divider { position: absolute; }
+.root .add.restore { display: inline-grid !important; }
 .gutter.row tycho-divider { top: 0; bottom: 0; left: 50%; }
 .gutter.col tycho-divider { left: 0; right: 0; top: 50%; }
 
@@ -982,6 +983,8 @@ export class TychoViewerElement extends Base {
   } | null = null;
   private strip: TychoToolStripElement | null = null;
   private addButton!: HTMLButtonElement;
+  private asideBar: TychoDividerElement | null = null;
+  private restoreRatio = NaN;
   private footerEnd!: HTMLDivElement;
   private zoomVeil: HTMLDivElement | null = null;
   private stripPanel: string | null = null;
@@ -3494,6 +3497,43 @@ export class TychoViewerElement extends Base {
     for (const r of readouts) reserveTiles(r, (p) => (arraysOnly && !readsArrays(scene, p) ? null : partChars(scene, sets, p)));
   }
 
+  get aside(): TychoDividerElement | null {
+    return this.asideBar;
+  }
+
+  /**
+   * A `<tycho-divider collapsible="end">` of the page that sizes a part beside the viewer, or null. While the part after this divider is
+   * removed, the + of the viewer is shown at the top right of its top right panel, also under `minimal`, and brings the part back.
+   * With the attribute `collapsible`, the second panel of the split at the root of the layout is removed in the same way by its divider,
+   * and the layout of the state, which is saved, then gives this split a ratio of 1.
+   */
+  set aside(bar: TychoDividerElement | null) {
+    for (const type of ['tycho-panel-removed', 'tycho-panel-added']) {
+      this.asideBar?.removeEventListener(type, this.asideChanged);
+      bar?.addEventListener(type, this.asideChanged);
+    }
+    this.asideBar = bar;
+    this.asideChanged();
+  }
+
+  private readonly asideChanged = (): void => {
+    if (this.addButton !== undefined) this.addButton.classList.toggle('restore', this.restorable());
+  };
+
+  private squeezed(r: Rect): boolean {
+    const { w, h } = this.panelAreaSize;
+    return w >= 1 && h >= 1 && (r.w < 1 || r.h < 1);
+  }
+
+  private rootRemoved(): boolean {
+    const layout = this.store?.state.layout;
+    return this.hasAttribute('collapsible') && layout?.kind === 'split' && layout.ratio >= 1;
+  }
+
+  private restorable(): boolean {
+    return this.asideBar?.removed === true || this.rootRemoved();
+  }
+
   /**
    * The tool strip of the viewer, a `<tycho-tool-strip>` placed in its top left panel, or null before the viewer is connected. A page adds
    * tools of its own with its method `addTool`. The built-in tools are named by the attribute `tools`, as described in the JavaScript guide.
@@ -3673,7 +3713,7 @@ export class TychoViewerElement extends Base {
     let left: [string, Rect] | null = null;
     let right: [string, Rect] | null = null;
     for (const [pid, r] of panels) {
-      if (!this.panelDom.has(pid)) continue;
+      if (!this.panelDom.has(pid) || this.squeezed(r)) continue;
       const higher = (than: Rect) => r.y < than.y - 0.5;
       const level = (than: Rect) => Math.abs(r.y - than.y) <= 0.5;
       if (left === null || higher(left[1]) || (level(left[1]) && r.x < left[1].x)) left = [pid, r];
@@ -3691,7 +3731,7 @@ export class TychoViewerElement extends Base {
     }
     let low: [string, Rect] | null = null;
     for (const [pid, r] of panels) {
-      if (!this.panelDom.has(pid)) continue;
+      if (!this.panelDom.has(pid) || this.squeezed(r)) continue;
       const below = (than: Rect) => r.y + r.h > than.y + than.h + 0.5;
       const level = (than: Rect) => Math.abs(r.y + r.h - (than.y + than.h)) <= 0.5;
       if (low === null || below(low[1]) || (level(low[1]) && r.x + r.w > low[1].x + low[1].w)) low = [pid, r];
@@ -3721,13 +3761,22 @@ export class TychoViewerElement extends Base {
     button.append(icon('plus'));
     attachTip(button, 'Add panel');
     button.addEventListener('pointerdown', stop);
-    button.addEventListener('click', () =>
-      this.openMenu(
-        button,
-        this.templates().map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
-      ),
-    );
+    button.addEventListener('click', () => {
+      if (this.asideBar?.removed === true) this.asideBar.removed = false;
+      else if (this.rootRemoved()) this.restoreRoot();
+      else
+        this.openMenu(
+          button,
+          this.templates().map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
+        );
+    });
     return button;
+  }
+
+  private restoreRoot(): void {
+    const ratio = Number.isFinite(this.restoreRatio) ? this.restoreRatio : this.scene!.initial.layout.kind === 'split' ? this.scene!.initial.layout.ratio : 0.5;
+    this.store!.update((s) => withLayout(s, withRatio(s.layout, '', ratio > 0 && ratio < 1 ? ratio : 0.5)));
+    this.dispatchEvent(new CustomEvent('tycho-panel-added', { bubbles: true, composed: true }));
   }
 
   private addPanel(t: Template): void {
@@ -4321,9 +4370,10 @@ export class TychoViewerElement extends Base {
     for (const [pid, r] of tiles.panels) {
       const dom = this.panelDom.get(pid);
       if (!dom) continue;
-      Object.assign(dom.host.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+      Object.assign(dom.host.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, display: this.squeezed(r) ? 'none' : '' });
     }
     this.placeCorners(tiles.panels);
+    this.asideChanged();
     const seconds = at * timelineSeconds(this.scene!.clock);
     const written = new Map(tile(layoutAt(this.scene!.initial.layout, seconds), { x: 0, y: 0, w, h }, GUTTER).gutters.map((g) => [g.path, g]));
     const seen = new Set<string>();
@@ -4338,6 +4388,11 @@ export class TychoViewerElement extends Base {
           const extent = Number(divider.dataset.extent);
           if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));
         });
+        divider.addEventListener('tycho-panel-removed', () => {
+          const layout = this.store!.state.layout;
+          this.restoreRatio = layout.kind === 'split' ? layout.ratio : NaN;
+          this.store!.update((s) => withLayout(s, withRatio(s.layout, path, 1)));
+        });
         gutter = { band: el('div', 'gutter'), divider };
         gutter.band.appendChild(divider);
         this.gutterDom.set(g.path, gutter);
@@ -4350,6 +4405,10 @@ export class TychoViewerElement extends Base {
       const extent = Math.max(1, (row ? g.outer.w : g.outer.h) - GUTTER);
       divider.dataset.extent = String(extent);
       divider.setAttribute('orientation', row ? 'vertical' : 'horizontal');
+      if (g.path === '' && this.hasAttribute('collapsible')) {
+        divider.setAttribute('collapsible', 'end');
+        divider.extent = extent;
+      } else divider.removeAttribute('collapsible');
       if (divider.tabIndex !== (this.kiosk ? -1 : 0)) divider.tabIndex = this.kiosk ? -1 : 0;
       const start = written.get(g.path);
       const before = (r: Rect, o: Rect) => (row ? r.x - o.x : r.y - o.y);

@@ -38,14 +38,14 @@ window.box = (s) => { const r = document.querySelector(s).getBoundingClientRect(
 </script>
 </body></html>`;
 
-function viewer(): string {
+function viewer(dir: 'row' | 'col' = 'row', attributes = ''): string {
   const corpus = join(root, 'spec/conformance/broucke-mini');
   const scene = JSON.parse(readFileSync(join(corpus, 'scene.tys'), 'utf-8')) as Scene;
   if (!(scene.controls ?? []).some((c) => c.kind === 'playback')) scene.controls = [...(scene.controls ?? []), { kind: 'playback' }];
   scene.initial = {
     ...scene.initial,
     panels: { p1: { panel: 'main', inputs: { frame: 'rotating-pulsating' } }, p2: { panel: 'main', inputs: { frame: 'barycentric-inertial' } } },
-    layout: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } },
+    layout: { kind: 'split', dir, ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } },
   };
   const block = (kind: string, bytes: Uint8Array) =>
     `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
@@ -55,7 +55,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
 </style><script src="tycho.js"></script><script>
 window.frames = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)); };
 </script></head><body>
-<tycho-viewer theme="dark">${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', readFileSync(join(corpus, 'data.tyd')))}</tycho-viewer>
+<tycho-viewer theme="dark"${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', readFileSync(join(corpus, 'data.tyd')))}</tycho-viewer>
 </body></html>`;
 }
 
@@ -68,6 +68,8 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, 'alone.html'), ALONE);
     writeFileSync(join(dir, 'viewer.html'), viewer());
+    writeFileSync(join(dir, 'collapsible-row.html'), viewer('row', ' collapsible minimal'));
+    writeFileSync(join(dir, 'collapsible-col.html'), viewer('col', ' collapsible minimal'));
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -325,5 +327,69 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
       await mouse([divider.x, y], [0, y]);
       const least = await call<number>(`return Math.round(panel('p1').width);`);
       expect(least).toBeGreaterThanOrEqual(Math.floor(0.1 * p1.both));
+    }, 60000);
+
+  it('removes the part after it with collapsible="end" on a release within 48 px of the end, and shows it again at the length before the drag', async () => {
+    await open('alone');
+    await call(`const d = document.getElementById('v'); d.setAttribute('collapsible', 'end'); d.extent = 330;
+      for (const type of ['tycho-panel-removed', 'tycho-panel-added']) document.addEventListener(type, (e) => events.push(type + ' ' + e.detail));`);
+    await mouse([200, 150], [250, 150]);
+    expect(await call(`return [document.getElementById('v').removed, box('#left')[2]];`)).toEqual([false, 250]);
+    await mouse([250, 150], [300, 150]);
+    expect(
+      await call(`const d = document.getElementById('v'); return [d.removed, d.value, box('#left')[2], getComputedStyle(d).display, events.at(-1)];`),
+    ).toEqual([true, 250, 250, 'none', 'tycho-panel-removed 250']);
+    await call(`document.getElementById('v').removed = false;`);
+    expect(await call(`const d = document.getElementById('v'); return [d.removed, d.value, getComputedStyle(d).display, events.at(-1)];`)).toEqual([
+      false,
+      250,
+      'block',
+      'tycho-panel-added 250',
+    ]);
+  });
+
+  for (const [s, dir] of [
+    [SIZES[0], 'row'],
+    [SIZES[1], 'col'],
+  ] as const)
+    it(`removes the second panel of a collapsible viewer on a ${s.name} by a drag of its border to the end, and + brings it back at its size`, async () => {
+      await open(`collapsible-${dir}`, s);
+      await call(`
+        window.v = document.querySelector('tycho-viewer');
+        localStorage.clear();
+        v.shadowRoot.querySelector('[aria-label="Reset scene"]')?.click();
+        await frames();
+        window.heard = [];
+        for (const type of ['tycho-panel-removed', 'tycho-panel-added']) v.addEventListener(type, () => heard.push(type));
+        window.panel = (id) => v.shadowRoot.querySelector('.panel[data-id=' + id + ']').getBoundingClientRect();
+        window.add = () => v.shadowRoot.querySelector('[aria-label="Add panel"]');
+        window.parts = () => [...v.shadowRoot.querySelectorAll('*')]
+          .filter((e) => !e.closest('.panels') && e.tagName !== 'CANVAS')
+          .map((e) => { const r = e.getBoundingClientRect(); return e.tagName + '.' + e.className + ' ' + [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });
+        window.before = parts();`);
+      const row = dir === 'row';
+      const first = await call<{ p1: number; both: number; at: number; last: number }>(`
+        const a = panel('p1'), b = panel('p2'), d = v.shadowRoot.querySelector('.gutter tycho-divider').getBoundingClientRect();
+        return ${row} ? { p1: Math.round(a.width), both: Math.round(b.right - a.left), at: Math.round(d.left), last: b.right } : { p1: Math.round(a.height), both: Math.round(b.bottom - a.top), at: Math.round(d.top), last: b.bottom };`);
+      expect(await call(`return getComputedStyle(add()).display;`)).toBe('none');
+      const end = first.last - 20;
+      const from: [number, number] = row ? [first.at, s.height / 2] : [s.width / 2, first.at];
+      const to: [number, number] = row ? [end, s.height / 2] : [s.width / 2, end];
+      if (s.mobile) await finger(from, to);
+      else await mouse(from, to);
+      await call('await frames(5);');
+      const removed = await call<{ p1: number; p2: string; heard: string[]; ratio: number; gutters: number; add: string; inP1: boolean; moved: string[] }>(`
+        const a = panel('p1'), plus = add(), r = plus.getBoundingClientRect();
+        return { p1: Math.round(${row} ? a.width : a.height), p2: getComputedStyle(v.shadowRoot.querySelector('.panel[data-id=p2]')).display, heard,
+          ratio: v.state.layout.ratio, gutters: v.shadowRoot.querySelectorAll('.gutter').length, add: getComputedStyle(plus).display,
+          inP1: plus.closest('.panel').dataset.id === 'p1' && r.right <= a.right && r.top >= a.top && r.top < a.top + 60, moved: parts().filter((p, k) => p !== before[k]) };`);
+      expect(removed).toMatchObject({ p1: first.both, p2: 'none', heard: ['tycho-panel-removed'], ratio: 1, gutters: 0, inP1: true, moved: [] });
+      expect(removed.add).not.toBe('none');
+      await call(`add().click(); await frames(5);`);
+      const back = await call<{ p1: number; heard: string[]; add: string; gutters: number; moved: string[] }>(`
+        const a = panel('p1');
+        return { p1: Math.round(${row} ? a.width : a.height), heard, add: getComputedStyle(add()).display, gutters: v.shadowRoot.querySelectorAll('.gutter').length,
+          moved: parts().filter((p, k) => p !== before[k]) };`);
+      expect(back).toEqual({ p1: first.p1, heard: ['tycho-panel-removed', 'tycho-panel-added'], add: 'none', gutters: 1, moved: [] });
     }, 60000);
 });

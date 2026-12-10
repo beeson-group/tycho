@@ -152,7 +152,7 @@ TOOLS = (
         "Corrector",
         "Differential corrector",
         "4 models, 1 periodic orbit",
-        "Draw a loop. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
+        "Sketch an orbit. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
         "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
         True,
         True,
@@ -163,7 +163,7 @@ TOOLS = (
         "Optimizer",
         "Transfer optimizer",
         "2 models, 1 impulsive transfer",
-        "Draw a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
+        "Sketch a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
         "and the burns are optimized with DyLAN for the least Δv or the shortest time of flight.",
         True,
         True,
@@ -174,7 +174,7 @@ TOOLS = (
         MAPS,
         "Surface maps",
         "Surface maps",
-        "Every map that pytycho draws on a body",
+        "Every map that pytycho displays on a body",
         "The maps of the Sun, the planets, Pluto, Ceres, their moons, and the rings of Saturn, as pytycho ships them.",
         False,
         header="more",
@@ -1021,7 +1021,7 @@ def recording(tool: Tool) -> str:
     width, height = RECORDING
     return (
         f'<li data-tool="{tool.folder}">\n<video src="{tool.folder}.mp4" poster="{tool.folder}.webp" width="{width}" height="{height}" '
-        f'muted playsinline loop controls preload="none"></video>\n<h2>{tool.name}</h2>\n<p>{escape(tool.tip)}</p>\n</li>\n'
+        f'muted playsinline controls preload="none"></video>\n<h2>{tool.name}</h2>\n<p>{escape(tool.tip)}</p>\n</li>\n'
     )
 
 

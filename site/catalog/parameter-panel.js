@@ -1259,7 +1259,7 @@ export class ParameterPanel {
             into.length < 3
               ? into.join(" and ")
               : `${into.slice(0, -1).join(", ")}, and ${into.at(-1)}`;
-          const tip = `${name}${into.length ? ` into ${list}, drawn dashed` : ""}${detail ? `: ${detail}` : ""}.`;
+          const tip = into.length ? `${name} into ${list}, displayed dashed` : `${name}${detail ? `: ${detail}` : ""}.`;
           return { x, y, tip, marker, hollow, collision, shown };
         }),
     );

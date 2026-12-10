@@ -88,6 +88,7 @@ const MOST_ROWS = 7;
 const FEWEST_ROWS = 3;
 const FEWEST_PX_BESIDE_LEGEND = 320;
 const PAD_PX = 10;
+const DOCK_RIGHT_PX = 6;
 const ACTION_PX = 30;
 const EYE_PX = 30;
 const LONG_PRESS_MS = 500;
@@ -97,12 +98,12 @@ const CHEVRON_PX = 18;
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
 const CSS = `
-:host { --row: 22px; --gutter: 0px; position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-width: min(100%, 220px);
+:host { --row: 22px; --gutter: 0px; position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-width: min(var(--room, 100%), 220px);
   max-height: var(--tycho-table-height, 320px); border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 12px;
   line-height: 1.4; -webkit-tap-highlight-color: transparent; }
 @media (pointer: coarse) { :host { --row: 28px; } }
 :host([hidden]) { display: none; }
-:host([dock="right"]) { position: absolute; right: 6px; top: calc(var(--header-height, 30px) + 6px); z-index: 3; max-height: calc(100% - var(--header-height, 30px) - 12px); }
+:host([dock="right"]) { position: absolute; right: ${DOCK_RIGHT_PX}px; top: calc(var(--header-height, 30px) + 6px); z-index: 3; max-height: calc(100% - var(--header-height, 30px) - 12px); }
 :host([dock="bottom"]) { position: absolute; right: 0; bottom: var(--end, 0px); z-index: 3; max-height: none; border-width: 1px 0 0 1px; border-radius: 6px 0 0 0; }
 :host([dock="bottom"][above-end]) { border-width: 1px 0 1px 1px; border-radius: 6px 0 0 6px; }
 :host([gutter]) { border: 0; background: none; pointer-events: none; }
@@ -169,6 +170,17 @@ tbody tr.off.sub > * { color: var(--dim); }
 .chev:hover { color: var(--fg); background: var(--surface); }
 .chev:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 .chev.none { visibility: hidden; }
+thead .act { height: 20px; }
+dialog { max-width: min(320px, calc(100vw - 32px)); padding: 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg);
+  font-size: 13px; box-shadow: 0 4px 12px light-dark(#0002, #0006); }
+dialog::backdrop { background: light-dark(#0003, #0006); }
+dialog p { margin: 0 0 12px; }
+dialog .row { display: flex; justify-content: flex-end; gap: 8px; }
+dialog button { height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); cursor: pointer; }
+@media (pointer: coarse) { dialog button { height: 36px; } }
+dialog button:hover { border-color: var(--dim); }
+dialog button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
+dialog .go { border-color: var(--highlight); color: var(--highlight); }
 tr.spacer > td { height: auto; padding: 0; border: 0; background: none; }
 `;
 
@@ -232,10 +244,13 @@ function textChars(text: string, font: string): number {
  * second adds a row or takes it out. While the table has the focus, Shift with an arrow key extends the selection, Command or Control
  * with A selects every row, and Escape keeps only the primary row. The primary row is the selected row that was clicked last, and it is
  * drawn with a thin line above and below it. The action of a selected row acts on every selected row.
+ * When the action has the icon `bin`, a bin in the header opens a dialog that asks for a confirmation, and only on confirmation fires
+ * `tycho-action` with the identifiers of every row that has the action. Cancel, Escape, and a click outside the dialog close it.
  *
  * With the attribute `hideable`, each row has an eye at its left end, drawn as the eye of an entry of `<tycho-legend>`. A click on the eye
  * hides or shows the row, or every selected row when the row is selected. The event `tycho-visibility` is then fired with a
- * {@link TableVisibilityDetail}, and the rows are kept as they were when the page calls `preventDefault` on it. The page keeps the
+ * {@link TableVisibilityDetail}, and the rows are kept as they were when the page calls `preventDefault` on it. The eye in the header hides every row while
+ * one is shown, and shows every row otherwise, through the same event with the identifiers of every row. The page keeps the
  * `hidden` of its rows, since setting {@link TychoTableElement.rows} draws each row as its `hidden` says.
  *
  * A row with `children` has a chevron in its first cell. A click on the chevron unfolds the sub-rows of the row below it, or folds them,
@@ -245,7 +260,7 @@ function textChars(text: string, font: string): number {
  * does not widen the table.
  *
  * A table is placed in a panel of a `<tycho-viewer>` with {@link TychoViewerElement.setTable}, and its attribute `dock` gives its place.
- * With `right`, the table is placed at the right edge of the panel, below its header. With `bottom`, the table is docked to the bottom
+ * With `right`, the table is placed at the right edge of the panel, below its header, and it is narrowed to keep to the right of the tool strip. With `bottom`, the table is docked to the bottom
  * right corner of the panel, it grows to the left as columns are shown, and it is as wide as the panel when its shown columns fill it. It then has as many rows as fit below
  * the tool strip of the panel, the element with the attribute `data-tool-strip`, at most seven. Where fewer than three rows fit, e.g. on
  * a phone, the table passes under the tool strip, with a gutter as wide as the strip.
@@ -314,6 +329,8 @@ export class TychoTableElement extends Base {
   private readonly headRow: HTMLTableRowElement;
   private readonly body: HTMLTableSectionElement;
   private readonly resize: ResizeObserver | null;
+  private readonly ask: HTMLDialogElement;
+  private readonly askText: HTMLParagraphElement;
   private readonly outside = (e: Event) => {
     if (!e.composedPath().includes(this)) this.openMenu(false);
   };
@@ -371,7 +388,36 @@ export class TychoTableElement extends Base {
     this.body.addEventListener('contextmenu', (e) => {
       if (this.pressed !== null) e.preventDefault();
     });
-    this.root.append(partStyle(CSS), hd, this.menu, this.sc);
+    this.headRow.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest<HTMLButtonElement>('.act');
+      if (b?.closest('.ey') != null) this.flipAll();
+      else if (b?.closest('.ac') != null) this.confirmAll();
+    });
+    this.ask = document.createElement('dialog');
+    this.askText = document.createElement('p');
+    const buttons = document.createElement('div');
+    buttons.className = 'row';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.value = 'cancel';
+    cancel.textContent = 'Cancel';
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'go';
+    go.value = 'all';
+    buttons.append(cancel, go);
+    this.ask.append(this.askText, buttons);
+    this.ask.addEventListener('click', (e) => {
+      const target = e.target as Element;
+      if (target === this.ask) {
+        const r = this.ask.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
+      } else if (target.closest('button') === null) return;
+      const all = target.closest('button')?.value === 'all';
+      this.ask.close();
+      if (all) this.actOnAll();
+    });
+    this.root.append(partStyle(CSS), hd, this.menu, this.sc, this.ask);
     this.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || this.menu.hidden) return;
       this.openMenu(false);
@@ -390,6 +436,7 @@ export class TychoTableElement extends Base {
   disconnectedCallback(): void {
     this.resize?.disconnect();
     this.openMenu(false);
+    if (this.ask.open) this.ask.close();
     this.cancelPress();
   }
 
@@ -571,7 +618,7 @@ export class TychoTableElement extends Base {
     this.layout();
   }
 
-  /** The regions of the panel taken by the tool strip, the legend, and the status and the action of the page, for a table docked to the bottom. It is set by {@link TychoViewerElement.setTable}. */
+  /** The regions of the panel taken by the tool strip, the legend, and the status and the action of the page, for a docked table. It is set by {@link TychoViewerElement.setTable}. */
   get clearance(): TableClearance {
     return this._clearance;
   }
@@ -605,6 +652,8 @@ export class TychoTableElement extends Base {
     return this._columns.filter((c) => !this.hiddenKeys.has(c.key));
   }
 
+  private barPx = 0;
+
   private build(): void {
     const columns = this.visible();
     const eye = this.hideable;
@@ -632,6 +681,7 @@ export class TychoTableElement extends Base {
       const th = document.createElement('th');
       th.className = 'ey';
       th.setAttribute('aria-label', 'Shown');
+      th.appendChild(this.headButton());
       heads.unshift(th);
     }
     if (this._action !== null) {
@@ -641,6 +691,14 @@ export class TychoTableElement extends Base {
       const th = document.createElement('th');
       th.className = 'ac';
       th.setAttribute('aria-label', this._action.label);
+      if (this._action.icon === 'bin') {
+        const b = this.headButton();
+        b.title = `${this._action.label} all`;
+        b.setAttribute('aria-label', b.title);
+        b.setAttribute('aria-haspopup', 'dialog');
+        b.appendChild(icon('bin'));
+        th.appendChild(b);
+      }
       heads.push(th);
     }
     this.headRow.replaceChildren(...heads);
@@ -669,15 +727,17 @@ export class TychoTableElement extends Base {
     this.renderRows(true);
   }
 
-  private layout(): void {
-    const wide = this.table.dataset.chars === undefined ? '100%' : `calc(${this.table.dataset.chars}ch + ${this.table.dataset.px}px)`;
+  private layout(again = true): void {
+    const bar = this.barPx;
+    const wide = this.table.dataset.chars === undefined ? '100%' : `calc(${this.table.dataset.chars}ch + ${Number(this.table.dataset.px) + bar}px)`;
     const most = Number.isFinite(this._maxWidth) ? `${this._maxWidth}px` : '100%';
     const row = this.isConnected ? parseFloat(getComputedStyle(this).getPropertyValue('--row')) : NaN;
     if (row > 0) this.rowPx = row;
     let gutter = 0;
-    let width = `min(${most}, 100%, ${wide})`;
-    let height = '';
     const parent = this.parentElement;
+    const room = this.getAttribute('dock') === 'right' ? `calc(100% - ${this._clearance.left + DOCK_RIGHT_PX}px)` : '100%';
+    let width = `min(${most}, ${room}, ${wide})`;
+    let height = '';
     if (this.getAttribute('dock') === 'bottom' && parent !== null && parent.clientHeight > 0) {
       const chrome = HEAD_PX + THEAD_PX + 2;
       const fit = Math.floor((parent.clientHeight - this._clearance.top - this._clearance.end - chrome) / this.rowPx);
@@ -693,12 +753,18 @@ export class TychoTableElement extends Base {
       const beside = parent.clientWidth - this._clearance.legend;
       if (gutter === 0 && this._clearance.legend > 0 && beside >= FEWEST_PX_BESIDE_LEGEND) width = `min(${most}, ${beside}px, ${wide})`;
     }
+    this.style.setProperty('--room', room);
     this.style.setProperty('--gutter', `${gutter}px`);
     this.style.setProperty('--end', `${this._clearance.end}px`);
     this.toggleAttribute('above-end', this._clearance.end > 0);
     this.toggleAttribute('gutter', gutter > 0);
     if (this.style.width !== width) this.style.width = width;
     if (this.style.height !== height) this.style.height = height;
+    const measured = this.isConnected ? this.sc.offsetWidth - this.sc.clientWidth - (parseFloat(getComputedStyle(this.sc).borderLeftWidth) || 0) : 0;
+    if (again && measured !== bar) {
+      this.barPx = measured;
+      return this.layout(false);
+    }
     this.keepScroll();
     this.renderRows(false);
   }
@@ -730,6 +796,61 @@ export class TychoTableElement extends Base {
     }
     out.push(spacer(n - last));
     this.body.replaceChildren(...out);
+    this.markHead();
+  }
+
+  private headButton(): HTMLButtonElement {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'act';
+    return b;
+  }
+
+  private markHead(): void {
+    const eye = this.headRow.querySelector<HTMLButtonElement>('.ey .act');
+    if (eye !== null) {
+      const shown = this._rows.some((r) => !this.hiddenRows.has(r.id));
+      const label = shown ? 'Hide all' : 'Show all';
+      if (eye.title !== label) {
+        eye.title = label;
+        eye.setAttribute('aria-label', label);
+        eye.setAttribute('aria-pressed', String(shown));
+        eye.replaceChildren(icon(shown ? 'eye' : 'eyeOff'));
+      }
+      eye.disabled = this._rows.length === 0;
+    }
+    const bin = this.headRow.querySelector<HTMLButtonElement>('.ac .act');
+    if (bin !== null) bin.disabled = !this._rows.some((r) => r.action !== false);
+  }
+
+  private flipAll(): void {
+    const ids = this._rows.map((r) => r.id);
+    if (ids.length === 0) return;
+    const hidden = ids.some((id) => !this.hiddenRows.has(id));
+    const detail: TableVisibilityDetail = { ids, hidden };
+    if (!this.dispatchEvent(new CustomEvent('tycho-visibility', { detail, bubbles: true, composed: true, cancelable: true }))) return;
+    for (const r of ids) {
+      if (hidden) this.hiddenRows.add(r);
+      else this.hiddenRows.delete(r);
+    }
+    this.renderRows(true);
+  }
+
+  private confirmAll(): void {
+    const n = this._rows.filter((r) => r.action !== false).length;
+    if (this._action === null || n === 0) return;
+    this.askText.textContent = `${this._action.label} all ${n} ${n === 1 ? 'row' : 'rows'}?`;
+    this.ask.querySelector<HTMLButtonElement>('.go')!.textContent = `${this._action.label} all`;
+    this.ask.showModal();
+    this.ask.querySelector<HTMLButtonElement>('button')!.focus();
+  }
+
+  private actOnAll(): void {
+    const rows = this._rows.filter((r) => r.action !== false);
+    const row = rows.at(-1);
+    if (row === undefined) return;
+    const ids = rows.map((r) => r.id);
+    this.dispatchEvent(new CustomEvent<TableRowDetail>('tycho-action', { detail: { id: row.id, row, ids }, bubbles: true, composed: true }));
   }
 
   private rowLine(row: TableRow, columns: readonly TableColumn[]): HTMLTableRowElement {

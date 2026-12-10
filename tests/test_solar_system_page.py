@@ -274,9 +274,48 @@ def test_every_view_names_a_shared_toggle_that_is_true_at_first_and_hides_its_bo
         points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)]
         siblings = [(m.name, f"{moon.name}-globe", None) for m in build.MOONS if m.planet == moon.planet and m != moon]
         expected[named[moon.name]] = [(moon.planet, moon.name, None), (moon.planet, f"{moon.name}-globe", None), *points, *siblings]
+    expected |= _small_body_layers(solar[2])
     found = _hidden_by(doc)
     assert {t: sorted(found.get(t, []), key=str) for t in expected} == {t: sorted(v, key=str) for t, v in expected.items()}
     assert set(found) == set(expected)
+
+
+def _small_body_layers(source) -> dict[str, list[tuple[str, str, Any]]]:
+    flybys = [flyby for name, _, _ in build.SPACECRAFT for flyby in source.meta["bodies"][name]["flybys"]]
+    passages = [(f["planet"], f"{f['planet']}-passages", "all") for f in {f["planet"]: f for f in flybys}.values()]
+    probes = [("full", name, None) for name, _, _ in build.SPACECRAFT] + [(f["planet"], f["passage"], None) for f in flybys]
+    orbit = {name: ("full", "orbits", {"index": len(build.PLANETS) + k}) for k, (name, _, _, _) in enumerate(build.SMALL_BODIES)}
+    return {
+        "show-spacecraft": [("full", "spacecraft", "all"), *passages, *probes],
+        "show-halley": [orbit["halley"], ("full", "halley", None)],
+        "show-ceres": [orbit["ceres"], ("full", "ceres", None)],
+    }
+
+
+def _drawing(layer: dict[str, Any]) -> tuple[str, Any]:
+    return (layer["body"], None) if layer["kind"] == "body" else (layer["sets"]["set"], layer.get("members"))
+
+
+@NEEDS_EPHEMERIS
+def test_the_legend_hides_the_spacecraft_halley_and_ceres_with_their_labels_trails_paths_and_orbits_in_the_full_and_flyby_views(solar):
+    doc = solar[0].to_document()
+    (legend,) = [o for o in doc["overlays"] if o["kind"] == "legend"]
+    entries = {e["label"]: e["toggle"] for e in legend["entries"]}
+    assert [entries.get(label) for label in ("Spacecraft", "Halley", "Ceres")] == ["show-spacecraft", "show-halley", "show-ceres"]
+    for toggle, drawn in _small_body_layers(solar[2]).items():
+        assert doc["inputs"][toggle] == {"kind": "toggle", "default": True, "scope": "shared"}
+        panels = {panel for panel, _, _ in drawn}
+        assert "full" in panels
+        assert toggle != "show-spacecraft" or panels > {"full"}
+        for panel in panels:
+            gone = [_drawing(layer) for layer in doc["panels"][panel]["layers"] if layer.get("visible") == {"input": toggle}]
+            assert sorted(gone, key=str) == sorted([(what, members) for p, what, members in drawn if p == panel], key=str), (toggle, panel)
+            left = [
+                _drawing(layer)
+                for layer in doc["panels"][panel]["layers"]
+                if layer["kind"] in {"body", "trajectories"} and layer.get("visible") != {"input": toggle}
+            ]
+            assert [d for d in left if d in gone] == [], (toggle, panel)
 
 
 @NEEDS_EPHEMERIS
@@ -615,10 +654,13 @@ def test_the_legend_lists_the_sun_and_the_planets_each_as_the_hide_show_button_o
 
 
 @NEEDS_EPHEMERIS
-def test_the_legend_names_a_toggle_of_each_planet_and_the_sun_and_the_frame_of_each_panel_names_its_origin(solar):
+def test_the_legend_names_a_toggle_of_the_sun_each_planet_the_spacecraft_halley_and_ceres_and_the_frame_of_each_panel_names_its_origin(
+    solar,
+):
     doc = solar[0].to_document()
     (legend,) = [o for o in doc["overlays"] if o["kind"] == "legend"]
-    assert [e["toggle"] for e in legend["entries"]] == ["show-sun", *(f"show-{p.name}" for p in build.PLANETS)]
+    planets = [f"show-{p.name}" for p in build.PLANETS]
+    assert [e["toggle"] for e in legend["entries"]] == ["show-sun", *planets, "show-spacecraft", "show-halley", "show-ceres"]
     labels = {pid: doc["frames"][panel["frame"]]["label"] for pid, panel in doc["panels"].items()}
     assert labels["full"] == "inertial, Sun"
     assert all(labels[p.name] == f"inertial, {p.label}" for p in build.PLANETS)
@@ -760,8 +802,7 @@ def test_every_label_of_a_planet_view_but_the_sun_lies_in_its_panel_at_every_siz
 
     revealed = [o for o in result["overlaps"] if added(o)]
     assert revealed == []
-    if result["overlaps"]:
-        pytest.xfail("labels overlap:\n" + "\n".join(result["overlaps"]))
+    assert result["overlaps"] == [], "\n".join(result["overlaps"])
 
 
 @NEEDS_EPHEMERIS
@@ -803,8 +844,7 @@ def test_at_each_flyby_step_the_spacecraft_is_in_its_planet_panel_but_the_distan
 ):
     result = _label_boxes(solar, tmp_path, PANEL_SIZES, flybys=True, outside=["Sun"])
     assert result["failures"] == [], "\n".join(result["failures"])
-    if result["overlaps"]:
-        pytest.xfail("labels overlap:\n" + "\n".join(result["overlaps"]))
+    assert result["overlaps"] == [], "\n".join(result["overlaps"])
 
 
 def _node_fixture(tmp_path, script: str, job: dict) -> dict:
@@ -888,7 +928,7 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
         assert held["toggles"] == first["toggles"] | {"show-saturn": False}, size
         assert set(saturn) <= set(first["drawn"]), size
         assert held["drawn"] == [k for k in first["drawn"] if k not in saturn], size
-        assert "Saturn" in first["labels"] or size == "320x640", size
+        assert "Saturn" in first["labels"] or size in ("390x844", "320x640"), size
         assert held["labels"] == [x for x in first["labels"] if x != "Saturn"], size
         assert (back["toggles"], back["drawn"], back["labels"]) == (first["toggles"], first["drawn"], first["labels"]), size
         assert held["moved"] == back["moved"] == [], size

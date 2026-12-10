@@ -21,6 +21,7 @@ const TIP = {
 };
 const SIDE = { min: 360, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
+const PLANAR_ONLY = 'The optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
@@ -89,7 +90,7 @@ const themeNow = () => pinnedTheme ?? (preview || darkScheme.matches ? 'dark' : 
 
 const view = {
   dimensional: false,
-  colorBy: 'jacobi',
+  colormapVariable: 'jacobi',
   count: 30,
   chart: { x: 'jacobi', y: 'x' },
   window: { x: [0, 1], y: [0, 1] },
@@ -99,14 +100,31 @@ const view = {
 };
 const LEGEND = { member: 'Member', family: 'Family', points: 'Libration points' };
 
-const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) || {
-  system: catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id,
-  family: 'halo',
-  libr: 1,
-  branch: 'N',
-};
+const request = tycho.pickRequest();
+const planarOnly = request?.tool === 'optimizer';
+const planar = (family) => catalog.families.find((f) => f.id === family)?.planar === true;
+const homeSystem = catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id;
+
+function permitted(wish) {
+  const record = catalog.find(wish);
+  if (!planarOnly || planar(record.family)) return wish;
+  const inSystem = catalog.branches(record.system);
+  const lyapunov = inSystem.filter((r) => r.family === 'lyapunov');
+  const other = lyapunov.find((r) => r.libr === record.libr) ?? lyapunov[0] ?? inSystem.find((r) => planar(r.family));
+  return other === undefined ? wish : { system: other.system, family: other.family, libr: other.libr, branch: other.branch };
+}
+
+function pickedFirst({ role, ref }) {
+  const system = catalog.systems.some((s) => s.id === ref.system) ? ref.system : homeSystem;
+  if (ref.family === undefined) return permitted({ system, family: 'lyapunov', libr: role === 'arrival' ? 2 : 1, branch: null });
+  return permitted({ system, family: ref.family, libr: ref.point ?? null, branch: ref.branch ?? null });
+}
+
+const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) ||
+  (request !== null && pickedFirst(request)) || { system: homeSystem, family: 'halo', libr: 1, branch: 'N' };
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
+if (request?.ref.member !== undefined && request.ref.family !== undefined && slot.record.family === request.ref.family) slot.pick(request.ref.member);
 
 const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
 let selectedMembers = [];
@@ -129,7 +147,7 @@ function extentOf(parameter) {
 
 function coloring() {
   const u = unit();
-  const parameter = view.colorBy;
+  const parameter = view.colormapVariable;
   const factor = PARAMETER[parameter].factor?.(u) ?? 1;
   const [lo, hi] = extentOf(parameter);
   const log = scaleOf(PARAMETER[parameter].log, lo, hi).log;
@@ -468,7 +486,7 @@ function select(name, label, onchange) {
 function fill(control, options, value) {
   control.disabled = options.length === 0;
   const shown = options.length === 0 ? [['', '–']] : options;
-  control.replaceChildren(...shown.map(([id, text]) => el('option', { value: String(id), text, selected: String(id) === String(value) })));
+  control.replaceChildren(...shown.map(([id, text, more = {}]) => el('option', { value: String(id), text, selected: String(id) === String(value), ...more })));
 }
 
 function segmented(name, label, options, value, onchange) {
@@ -521,15 +539,15 @@ function buildMenus() {
 }
 
 function buildSettings() {
-  const color = select('color', 'Color by', (id) => {
-    view.colorBy = id;
+  const color = select('color', 'Colormap variable', (id) => {
+    view.colormapVariable = id;
     syncTable(true);
     mark(SCENE);
   });
   fill(
     color.control,
     ['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]),
-    view.colorBy,
+    view.colormapVariable,
   );
   const count = select('preview', 'Number of orbits', (n) => {
     view.count = Number(n);
@@ -764,7 +782,6 @@ function buildClock() {
     syncPlay();
   });
   ui.time = el('span', { class: 'time' });
-  const request = tycho.pickRequest();
   ui.use =
     request === null
       ? null
@@ -774,7 +791,11 @@ function buildClock() {
           class: 'main',
           slot: 'action',
           text: `Use as ${request.role}`,
-          onclick: () => tycho.returnPick(catalog.object(slot.record.key, slot.member), request).catch((error) => say(error.message)),
+          onclick: () => {
+            const { system, family, libr, branch } = slot.record;
+            const ref = { system, family, point: libr, branch, member: slot.member };
+            tycho.returnPick(catalog.object(slot.record.key, slot.member), request, ref).catch((error) => say(error.message));
+          },
         });
   ui.clock = el('div', { id: 'clock' }, ui.scrub, ui.time);
   if (ui.use) viewer.append(ui.use);
@@ -851,9 +872,10 @@ function readoutItems(u) {
 let moving = 0;
 let loading = Promise.resolve();
 
-async function moved(wish) {
+async function moved(asked) {
   const ticket = ++moving;
-  const key = catalog.find({ ...slot.record, ...wish }).key;
+  const wish = permitted({ ...slot.record, ...asked });
+  const key = catalog.find(wish).key;
   if (!catalog.ready(key)) {
     say('Loading the branch…');
     const load = catalog.load(key);
@@ -970,7 +992,7 @@ function syncChoice() {
   );
   fill(
     ui.family,
-    families.map((f) => [f.id, f.name]),
+    families.map((f) => (planarOnly && !f.planar ? [f.id, `🔒 ${f.name}`, { disabled: true, title: PLANAR_ONLY }] : [f.id, f.name])),
     family,
   );
   fill(
@@ -1070,7 +1092,7 @@ function drawChart() {
     shown: slot.members,
     pieces: branch.pieces,
     ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),
-    color: { parameter: view.colorBy, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
+    color: { parameter: view.colormapVariable, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
     current: currentMember() ?? -1,
     selected: selectedMembers,

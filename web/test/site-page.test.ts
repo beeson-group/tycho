@@ -945,7 +945,9 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       const widths = `
         const root = ${legend}.shadowRoot;
         const own = (entry) => entry.querySelector('.lb').getBoundingClientRect().right - entry.getBoundingClientRect().left + (entry.querySelector('.rm')?.getBoundingClientRect().width ?? 0);
-        return { legend: ${legend}.getBoundingClientRect().width, scene: Math.max(...[...root.querySelectorAll('.rows .row')].map(own)),
+        const rows = [...root.querySelectorAll('.rows .row')];
+        return { legend: ${legend}.getBoundingClientRect().width,
+          scene: Math.max(...rows.map((r) => r.querySelector('.lb').getBoundingClientRect().right)) - Math.min(...rows.map((r) => r.getBoundingClientRect().left)),
           objects: [...root.querySelectorAll('.item')].map(own), labels: [...root.querySelectorAll('.item .row')].map((r) => [...r.querySelectorAll('.lb')].map((l) => l.textContent)),
           cut: [...root.querySelectorAll('.item .lb')].map((l) => [l.scrollWidth > l.clientWidth, l.getClientRects().length]) };`;
       const without = await run<{ legend: number; scene: number }>(widths);

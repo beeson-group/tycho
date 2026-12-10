@@ -200,6 +200,42 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     expect(await errors()).toEqual([]);
   });
 
+  it.each([
+    [390, 844],
+    [320, 700],
+  ])('at %i by %i px lays out the labels of the settings on one line each, apart from each other and from the controls', async (width, height) => {
+    await open(width, height, true);
+    const seen = await run<{ overlaps: string[]; wrapped: string[]; inside: boolean; covered: string[] }>(`
+      control('settings').click();
+      await settle();
+      const panel = document.querySelector('#settings');
+      const box = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+      const lines = (e) => {
+        const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        const rects = [];
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+          const r = document.createRange();
+          r.selectNodeContents(t);
+          rects.push(...[...r.getClientRects()].filter((q) => q.width > 0));
+        }
+        const tops = [];
+        for (const q of rects) if (!tops.some((top) => Math.abs(top - q.top) < q.height / 2)) tops.push(q.top);
+        return tops.length;
+      };
+      const names = [...panel.querySelectorAll('.name')].map((e) => ({ text: e.textContent, r: box(e), lines: lines(e) }));
+      const controls = [...panel.querySelectorAll('select, .segmented, .check, input')].map((e) => ({ text: e.getAttribute('name') ?? e.id ?? e.className, r: e.getBoundingClientRect() }));
+      const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const overlaps = [];
+      names.forEach((a, i) => [...names.slice(i + 1), ...controls].forEach((b) => { if (hit(a.r, b.r)) overlaps.push(a.text + ' / ' + b.text); }));
+      const p = panel.getBoundingClientRect();
+      const inside = names.every(({ r }) => r.left >= p.left && r.right <= p.right);
+      const covered = [...names, ...controls].filter(({ r }) => !panel.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2))).map((n) => n.text);
+      control('settings').click();
+      return { overlaps, wrapped: names.filter((n) => n.lines > 1).map((n) => n.text), inside, covered };`);
+    expect(await errors()).toEqual([]);
+    expect(seen).toEqual({ overlaps: [], wrapped: [], inside: true, covered: [] });
+  });
+
   for (const { name, width, height, phone } of DEVICES) {
     describe(`on ${name}`, () => {
       beforeAll(() => open(width, height, phone));
@@ -1600,7 +1636,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           escaped: true,
           expanded: ['false', 'true'],
           cog: [1, '', 'Settings'],
-          labels: ['Units', 'Color by', 'Number of orbits', 'Bodies'],
+          labels: ['Units', 'Colormap variable', 'Number of orbits', 'Bodies'],
         });
       });
 

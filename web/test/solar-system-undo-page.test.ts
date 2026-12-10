@@ -18,8 +18,7 @@ const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css'
 
 const READY = `(async () => {
   const t0 = Date.now();
-  window.v = document.querySelector('tycho-viewer[data-arrays]');
-  while (!window.solarSystemPage?.history || !v.state || v.dataset.shown === undefined) {
+  while (!(window.v = document.querySelector('tycho-viewer[data-arrays]'))?.state || !window.solarSystemPage?.history || v.dataset.shown === undefined) {
     if (Date.now() - t0 > 30000) throw new Error('the page did not load');
     await new Promise((r) => setTimeout(r, 50));
   }

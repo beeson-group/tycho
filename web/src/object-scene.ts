@@ -1,29 +1,39 @@
 import type { Members } from './catalog.js';
-import type { ArrayInput } from './container.js';
+import { MemoryArrays, type ArrayInput } from './container.js';
 import { librationPoints, propagate, type PropagateOptions, type Propagation } from './cr3bp.js';
 import { TychoError } from './errors.js';
-import { identifier, type TychoObject } from './objects.js';
+import { identifier, resolveArray, type ArrayReference, type TychoObject } from './objects.js';
 import type { LegendEntry } from './runtime/legend.js';
 import type { Body, Input, Layer, Reference, TrajectorySet } from './scene.js';
 
-/** An object to draw, with the members of a family when they are known, whether its legend entry starts hidden, and the color of its periodic orbit. */
+/**
+ * An object to draw, with the members of a family when they are known, whether its legend entry starts hidden, and the color of its periodic orbit.
+ * The `arrays` of an ephemeris trajectory hold the bytes of its samples under their SHA-256.
+ */
 export interface SceneObject {
   object: TychoObject;
   members?: Members | null;
   hidden?: boolean;
   color?: string;
+  arrays?: Readonly<Record<string, ArrayBuffer>>;
 }
 
 /**
  * The id of the frame in which every part is placed, and the number of the object whose periodic orbit is drawn bold with a head. Every id of
  * the parts starts with `prefix`. With `pair`, the frame is a pair frame of the page, whose bodies are drawn by the page: the orbits are read
- * at the reference of the panel and dashed, the head follows the clock of the pair, no body is drawn, and each label is the first eight characters of the identifier of its object alone.
+ * at the reference of the panel and dashed, the head follows the clock of the pair, no body is drawn, and each label is the first eight characters
+ * of the identifier of its object, with the detail `CR3BP`.
+ *
+ * An ephemeris trajectory is drawn only with `clock`, the channel of the epoch clock of the page and the seconds of TDB in one of its units, counted
+ * from J2000. Its frame is then the frame of the page in km about its center, with the axes of ECLIPJ2000. Its label is the first eight characters of the
+ * identifier of the object from which it was propagated, with the detail `ephemeris`.
  */
 export interface ObjectSceneOptions {
   frame: string;
   selected?: number;
   prefix?: string;
   pair?: boolean;
+  clock?: { channel: string; seconds: number };
 }
 
 /**
@@ -42,6 +52,7 @@ export interface ObjectScene {
 }
 
 const MODEL = 'cr3bp/1';
+const EPHEMERIS = 'ephemeris/1';
 const DRAWN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family'];
 const NOUNS: Record<string, [string, string]> = {
   system: ['system', 'systems'],
@@ -57,6 +68,7 @@ const MODEL_NAMES: Record<string, string> = {
   'er3bp/1': 'the ER3BP',
   'bcr4bp/1': 'the BCR4BP',
   'hr4bp/1': 'the HR4BP',
+  [EPHEMERIS]: 'the ephemeris model on the SPICE kernels of the Solar system page',
 };
 const KINDS: Record<string, string> = {
   'equilibrium-point': 'equilibrium point',
@@ -161,11 +173,80 @@ function nearbyPoints(points: number[][], libration: number[][]): number[] {
   return near.length > 0 ? near : [reach.indexOf(Math.min(...reach))];
 }
 
+const isEphemeris = (object: TychoObject) => object.kind === 'trajectory' && object.recipe?.model === EPHEMERIS;
+
+function ephemerisSamples(shown: SceneObject): { time: Float64Array; state: Float64Array } {
+  const { time, state } = shown.object.samples as Record<'time' | 'state', ArrayReference>;
+  const read = (reference: ArrayReference) => {
+    const buffer = shown.arrays?.[reference.sha256];
+    if (buffer === undefined || buffer.byteLength % 8 !== 0) throw new TychoError('object-array', `the array ${reference.sha256} is not given`);
+    const data = new Float64Array(buffer);
+    return resolveArray(reference, new MemoryArrays({ [reference.sha256]: { data, shape: reference.shape } })).data as Float64Array;
+  };
+  const samples = { time: read(time), state: read(state) };
+  if (samples.time.some((t, k) => k > 0 && !(t > samples.time[k - 1]!)))
+    throw new TychoError('object-drawn', 'The times of the samples of this ephemeris trajectory do not increase.');
+  return samples;
+}
+
+function ephemerisScene(objects: readonly SceneObject[], options: ObjectSceneOptions): ObjectScene {
+  const { frame, clock } = options;
+  if (clock === undefined) throw new TychoError('object-drawn', 'This page does not draw ephemeris trajectories.');
+  const trajectory_sets: Record<string, TrajectorySet> = {};
+  const arrays: Record<string, ArrayInput> = {};
+  const bodies: Record<string, Body> = {};
+  const layers: Layer[] = [];
+  const inputs: Record<string, Input> = {};
+  const entries: LegendEntry[] = [];
+  const points: number[][] = [];
+  objects.forEach((shown, n) => {
+    const { time, state } = ephemerisSamples(shown);
+    const id = `ephemeris-${n}`;
+    const positions = new Float64Array(3 * time.length);
+    for (let k = 0; k < time.length; k++) for (let c = 0; c < 3; c++) positions[3 * k + c] = state[6 * k + c]!;
+    for (let k = 0; k < time.length; k += 8) points.push([positions[3 * k]!, positions[3 * k + 1]!, positions[3 * k + 2]!]);
+    Object.assign(arrays, {
+      [`${id}/offsets`]: Uint32Array.of(0, time.length),
+      [`${id}/positions`]: { data: positions, shape: [time.length, 3] },
+      [`${id}/time`]: time.map((t) => t / clock.seconds),
+    });
+    trajectory_sets[id] = {
+      frame,
+      trajectories: 1,
+      offsets: `${id}/offsets`,
+      positions: `${id}/positions`,
+      channels: { [clock.channel]: { array: `${id}/time` } },
+    };
+    const look = shown.color === undefined ? {} : { color: shown.color };
+    const from = String(shown.object.source?.from ?? identifier(shown.object)).slice(0, 8);
+    const input = `show-${n}`;
+    inputs[input] = { kind: 'toggle', default: !shown.hidden, scope: 'shared' };
+    entries.push({ id: input, label: from, detail: 'ephemeris', hidden: !!shown.hidden, line: look });
+    const visible = { input };
+    layers.push({ kind: 'trajectories', sets: { set: id }, members: { index: 0 }, ...look, width: 1.25, read_from: 'reference', fit: false, visible });
+    bodies[id] = { trajectory: { set: id, member: 0 }, before: 'hidden', after: 'hidden', ...look };
+    layers.push({ kind: 'body', body: id, size: 7, visible });
+  });
+  return prefixed(options.prefix ?? '', {
+    bodies,
+    trajectory_sets,
+    layers,
+    inputs,
+    arrays,
+    entries,
+    reference: { sets: { set: 'ephemeris-0' }, member: { index: 0 } },
+    points,
+  });
+}
+
 /**
  * Returns the bodies, the trajectory sets, the layers, and the legend entries of one or more valid objects of one mass ratio, all placed in the frame
  * `options.frame`. A `TychoError` of the rule `object-drawn`, with the message of {@link objectRefusal}, is thrown for an object that is not drawn.
+ * Ephemeris trajectories are drawn together, without objects of the CR3BP, on the clock of `options.clock`. The path of each is drawn whole, and its
+ * dot follows the clock within the span of its samples and is hidden outside it.
  */
 export function objectScene(objects: readonly SceneObject[], options: ObjectSceneOptions): ObjectScene {
+  if (objects.length > 0 && objects.every((s) => isEphemeris(s.object))) return ephemerisScene(objects, options);
   for (const { object } of objects) {
     const refusal = objectRefusal(object);
     if (refusal !== null) throw new TychoError('object-drawn', refusal);
@@ -184,14 +265,13 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   const entries: LegendEntry[] = [];
   const label = (s: SceneObject) => {
     const id = identifier(s.object).slice(0, 8);
-    if (pair) return id;
     const kind = kindName(s.object);
-    return `${kind[0]!.toUpperCase()}${kind.slice(1)} ${id}`;
+    return pair ? id : `${kind[0]!.toUpperCase()}${kind.slice(1)} ${id}`;
   };
   const shownBy = (shown: SceneObject, sample: Partial<LegendEntry>) => {
     const id = `show-${objects.indexOf(shown)}`;
     inputs[id] = { kind: 'toggle', default: !shown.hidden, scope: 'shared' };
-    entries.push({ id, label: label(shown), hidden: !!shown.hidden, ...sample });
+    entries.push({ id, label: label(shown), ...(pair ? { detail: 'CR3BP' } : {}), hidden: !!shown.hidden, ...sample });
     return { input: id };
   };
   const set = (id: string, count: number, extra: Partial<TrajectorySet> = {}): TrajectorySet => ({
@@ -338,7 +418,7 @@ function prefixed(prefix: string, drawn: ObjectScene): ObjectScene {
   };
   return {
     ...drawn,
-    bodies: named(drawn.bodies),
+    bodies: named(drawn.bodies, (b) => (b.trajectory === undefined ? b : { ...b, trajectory: { ...b.trajectory, set: prefix + b.trajectory.set } })),
     trajectory_sets: named(drawn.trajectory_sets, set),
     layers: drawn.layers.map(layer),
     inputs: named(drawn.inputs),

@@ -4240,7 +4240,8 @@ export class TychoViewerElement extends Base {
     const header = dom.header.offsetHeight;
     const value = `${header}px`;
     const strip = this.strip !== null && this.strip.parentElement === dom.host ? this.strip : null;
-    strip?.fit(dom.host.clientHeight - header - 12);
+    const readouts = dom.preadout.offsetHeight > 0 ? dom.body.offsetTop + dom.preadout.offsetTop - 6 : dom.host.clientHeight;
+    strip?.fit(Math.min(dom.host.clientHeight, readouts) - header - 12);
     const inset = strip === null || strip.offsetWidth === 0 ? 0 : strip.offsetLeft + strip.offsetWidth - dom.body.offsetLeft;
     if (dom.host.style.getPropertyValue('--header-height') !== value) dom.host.style.setProperty('--header-height', value);
     const bars = dom.bars;

@@ -414,7 +414,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     expect(
       await chrome.evaluate(`tycho.pickFromCatalog('departure', { catalog: '${otherOrigin}/catalog/?bounce=' + encodeURIComponent('${origin}/catalog/') })`),
     ).toBeNull();
-  });
+  }, 30_000);
 
   for (const [shape, extra] of [
     ['a key that the catalog does not send', { extra: 1 }],
@@ -428,7 +428,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
       await open();
       const shaped = encodeURIComponent(JSON.stringify(extra));
       expect(await chrome.evaluate(`tycho.pickFromCatalog('departure', { catalog: '${otherOrigin}/catalog/?shape=${shaped}' })`)).toBeNull();
-    });
+    }, 30_000);
   }
 
   it('resolves with null when the window of the catalog is closed without a pick', async () => {

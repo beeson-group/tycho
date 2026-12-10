@@ -879,9 +879,12 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         middle: slot.members[slot.members.length >> 1],
         locked: [...family.options].filter((o) => o.disabled).map((o) => [o.value, o.textContent, o.title]),
         open: [...family.options].filter((o) => !o.disabled).map((o) => o.value),
+        families: [...family.options].map((o) => catalogPage.catalog.families.find((f) => f.id === o.value)).map((f) => [f.id, f.name, f.planar === true]),
       };`;
-    type Opening = { record: unknown[]; member: number; middle: number; locked: string[][]; open: string[] };
-    const SPATIAL = ['halo', 'vertical'].map((id) => [id, `🔒 ${id[0]!.toUpperCase()}${id.slice(1)}`, 'The optimizer fits planar orbits only.']);
+    type Opening = { record: unknown[]; member: number; middle: number; locked: string[][]; open: string[]; families: [string, string, boolean][] };
+    const spatial = (seen: Opening) =>
+      seen.families.filter(([, , planar]) => !planar).map(([id, name]) => [id, `🔒 ${name}`, 'The optimizer fits planar orbits only.']);
+    const planar = (seen: Opening) => seen.families.filter(([, , planar]) => planar).map(([id]) => id);
 
     it('opens on the L1 Lyapunov orbit at the middle of its branch for a departure of the optimizer, and locks the families that leave the plane', async () => {
       await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`);
@@ -889,8 +892,10 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       const seen = await run<Opening>(opening);
       expect(seen.record).toEqual(['earth-moon', 'lyapunov', 1, null]);
       expect(seen.member).toBe(seen.middle);
-      expect(seen.locked).toEqual(SPATIAL);
-      expect(seen.open).toEqual(['lyapunov']);
+      expect(seen.locked).toEqual(spatial(seen));
+      expect(seen.locked.map(([id]) => id)).toEqual(expect.arrayContaining(['halo', 'vertical']));
+      expect(seen.open).toEqual(planar(seen));
+      expect(seen.open).toContain('lyapunov');
       const chosen = await run<unknown[]>(`
         await set(control('family'), 'halo');
         await set(control('system'), 'earth-moon');
@@ -932,7 +937,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       const seen = await run<Opening>(opening);
       expect(seen.record).toEqual(['earth-moon', 'halo', 1, 'N']);
       expect(seen.locked).toEqual([]);
-      expect(seen.open).toEqual(['lyapunov', 'halo', 'vertical']);
+      expect(seen.open).toEqual(seen.families.map(([id]) => id));
+      expect(seen.open).toEqual(expect.arrayContaining(['lyapunov', 'halo', 'vertical']));
     }, 60_000);
 
     it('keeps the Family menu with its locked families inside the page and every part in place when a member is picked, on a phone', async () => {

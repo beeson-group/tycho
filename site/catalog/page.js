@@ -946,7 +946,7 @@ function pickedOnBar(event) {
   }
   if (part !== null && part in view.shown) {
     view.shown[part] = event.detail.value === true;
-    committed();
+    return committed();
   }
   if (event.detail.id !== 'member') return;
   const { value } = coloring();

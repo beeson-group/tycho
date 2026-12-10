@@ -65,7 +65,7 @@ export { TychoTableElement } from './runtime/table.js';
 export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail, TableVisibilityDetail } from './runtime/table.js';
 export { TychoMemberStripElement } from './runtime/member-strip.js';
 export { PageHistory, TychoHistoryButtonsElement } from './runtime/history.js';
-export type { Gesture, HistoryEntry, HistoryOptions } from './runtime/history.js';
+export type { BrowserWindow, Gesture, HistoryEntry, HistoryOptions } from './runtime/history.js';
 export type { MemberDetail } from './runtime/member-strip.js';
 export type { SliderColormap, SliderDetail, SliderScale, SliderStop } from './runtime/slider.js';
 export type {

@@ -30,6 +30,7 @@ export interface Gesture {
   end(entry?: Pick<HistoryEntry, 'undo' | 'redo'>): void;
 }
 
+/** The parts of `window` that a {@link PageHistory} uses to tie its actions to the Back and Forward buttons of the browser. */
 export interface BrowserWindow {
   history: {
     state: unknown;
@@ -277,16 +278,17 @@ export class PageHistory extends EventTarget {
     const n = (state as { tychoUndo?: unknown } | null)?.tychoUndo;
     if (typeof n !== 'number' || this.win === null) return;
     if (this.going) this.flushGo();
-    let delta = n - this.at;
-    this.at = this.wanted = n;
     this.ahead = Math.max(this.ahead, n);
-    for (; delta < 0; delta++) {
+    for (; this.at > n; this.at--) {
       if (!this.step('undo', null, false)) {
+        this.at = this.wanted = n;
         this.win.history.go(-1);
         return;
       }
     }
-    for (; delta > 0; delta--) if (!this.step('redo', null, false)) return;
+    for (; this.at < n; this.at++) if (!this.step('redo', null, false)) break;
+    this.wanted = this.at;
+    if (this.at !== n) this.win.history.go(this.at - n);
   }
 
   private listen(target: EventTarget, type: string, listener: (ev: Event) => void, capture = false): void {

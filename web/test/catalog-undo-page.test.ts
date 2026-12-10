@@ -157,6 +157,18 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the page of
     expect(await snap()).toEqual(dragged);
   });
 
+  it('undoes a toggle of a part on the bar of the viewer in one step, back to the page state before it', async () => {
+    await open(MAC);
+    const state = `return [JSON.stringify(catalogPage.view.shown), catalogPage.slot.member, catalogPage.undo.history.can('undo')];`;
+    const first = await run<[string, number, boolean]>(state);
+    await run(
+      `document.querySelector('tycho-viewer').dispatchEvent(new CustomEvent('tycho-input', { detail: { id: 'show-family', value: false } })); await settle();`,
+    );
+    expect((await run<[string, number, boolean]>(state))[0]).not.toBe(first[0]);
+    await run(`catalogPage.undo.history.undo(); await settle();`);
+    expect(await run(state)).toEqual(first);
+  });
+
   it('undoes with Back until nothing is left, redoes with Forward, and then leaves the page with Back', async () => {
     await open(MAC);
     const choose = (name: string, value: string) =>

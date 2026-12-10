@@ -188,6 +188,27 @@ describe('the undo history of a page', () => {
     expect(page.value.at).toBe(2);
   });
 
+  it('returns the browser to the entry of the page state when Forward reaches entries without an action to redo', async () => {
+    const b = browser();
+    const first = new PageHistory({}, b.win);
+    const page = counter(first);
+    page.set(1);
+    page.set(2);
+    page.set(3);
+    b.win.history.go(-3);
+    await b.settle();
+    first.dispose();
+    const h = new PageHistory({}, b.win);
+    const again = counter(h);
+    b.win.history.go(2);
+    await b.settle();
+    expect(b.index()).toBe(1);
+    again.set(7);
+    await b.back();
+    expect(again.value.at).toBe(0);
+    expect(b.left()).toBe(0);
+  });
+
   it('skips the entries of the browser left by an earlier load of the page with Back, since it has nothing to undo', async () => {
     const b = browser();
     const first = new PageHistory({}, b.win);

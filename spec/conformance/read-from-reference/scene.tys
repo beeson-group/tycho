@@ -4,7 +4,7 @@
  "requires": [
   "layers.read_from"
  ],
- "generator": "pytycho 0.3.1",
+ "generator": "pytycho 0.6.0",
  "title": "a grid of the pulsating frame in the reference trajectory's context",
  "frames": {
   "pulsating": {

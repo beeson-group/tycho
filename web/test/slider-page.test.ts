@@ -115,6 +115,22 @@ describe.skipIf(chromePath === null)('the slider', () => {
     return chrome.evaluate(`(async () => { ${frames} return audit.diff(); })()`);
   }
 
+  it('carries the attributes with which password managers skip its box, the same that tycho.ignoreAutofill sets on a field', async () => {
+    await open(SIZES[0]!);
+    const IGNORED = {
+      autocomplete: 'off',
+      'data-np-skip': '',
+      'data-1p-ignore': '',
+      'data-lpignore': 'true',
+      'data-bwignore': '',
+      'data-form-type': 'other',
+      'data-protonpass-ignore': 'true',
+    };
+    const read = (field: string) => `Object.fromEntries(${JSON.stringify(Object.keys(IGNORED))}.map((k) => [k, ${field}.getAttribute(k)]))`;
+    for (const id of ['mass', 'a', 'scrub']) expect(await chrome.evaluate(read(part(id, '.box')))).toEqual(IGNORED);
+    expect(await chrome.evaluate(`(() => { const f = tycho.ignoreAutofill(document.createElement('input')); return ${read('f')}; })()`)).toEqual(IGNORED);
+  }, 60000);
+
   it('reaches both bounds with End and Home, and rounds to the step, when the step is finer than 12 significant digits', async () => {
     await open(SIZES[0]!);
     await chrome.evaluate(`(() => {
@@ -254,6 +270,25 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(shifts).toEqual([]);
         const events = await chrome.evaluate<[string, string, number][]>('events');
         expect(events.some(([id, t]) => id === 'mass' && t === 'change')).toBe(true);
+      }, 60000);
+
+      it('emits one change on release after a drag away from its value and back, and none after a press that does not move it', async () => {
+        await open(s);
+        await chrome.evaluate(`scrub.value = 0; events.length = 0;`);
+        const b = await rail('scrub');
+        const mouse = (t: string, x: number, buttons: number) =>
+          chrome.send('Input.dispatchMouseEvent', { type: t, x, y: b.y, button: 'left', buttons, clickCount: 1 });
+        await drag(b.left + b.r, b.left - 20, b.y);
+        expect(await chrome.evaluate('events')).toEqual([]);
+        const mid = (b.left + b.right) / 2;
+        await mouse('mousePressed', b.left + b.r, 1);
+        await mouse('mouseMoved', mid, 1);
+        await mouse('mouseMoved', b.left - 20, 1);
+        await mouse('mouseReleased', b.left - 20, 0);
+        const events = await chrome.evaluate<[string, string, number][]>('events');
+        expect(await chrome.evaluate('scrub.value')).toBe(0);
+        expect(events.filter(([, t]) => t === 'input').length).toBeGreaterThan(0);
+        expect(events.filter(([, t]) => t === 'change')).toEqual([['scrub', 'change', 0, null]]);
       }, 60000);
 
       it('snaps onto a stop within the snap distance, without moving another part', async () => {

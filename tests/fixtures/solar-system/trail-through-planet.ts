@@ -11,6 +11,7 @@ type Job = {
   frames: number;
   reach: number;
   zoomOut?: number;
+  playing?: boolean;
 };
 
 const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Job;
@@ -38,7 +39,7 @@ const PANEL_CENTER = `(async () => {
 
 const ISOLATE = `(async (seconds) => {
   const v = document.querySelector('tycho-viewer');
-  v.seek(seconds);
+  if (seconds !== null) v.seek(seconds);
   for (let k = 0; k < 3; k++) await new Promise((r) => requestAnimationFrame(r));
   const host = [...v.shadowRoot.querySelectorAll('.panel')].find((h) => h.getBoundingClientRect().width > 0);
   const p = [...v.renderer.panels.values()].find((q) => q.element !== null && host.contains(q.element));
@@ -128,11 +129,12 @@ try {
       });
   }
   await chrome.evaluate(`${ISOLATE}(${job.seconds - job.step})`);
+  if (job.playing) await chrome.evaluate(`document.querySelector('tycho-viewer').play()`);
   for (let k = 0; k < job.frames; k++) {
     const placed = await chrome.evaluate<
       | { center: [number, number]; rect: number[]; date: string }
       | { error: string }
-    >(`${ISOLATE}(${job.seconds + k * job.step})`);
+    >(`${ISOLATE}(${job.playing ? null : job.seconds + k * job.step})`);
     if ("error" in placed) {
       frames.push(placed);
       break;

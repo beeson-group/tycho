@@ -1,3 +1,4 @@
+import { ignoreAutofill } from './autofill.js';
 import { colormapCss, isColormap, type ColormapId } from './colormaps.js';
 import { formatNumber, sliderDecimals } from './readouts.js';
 import { partStyle } from './tokens.js';
@@ -242,7 +243,7 @@ export class TychoSliderElement extends Base {
   private q = 0;
   private dirty = true;
   private editing = false;
-  private grabbed: number | null = null;
+  private dragged: boolean | null = null;
   private docks: Dock[] = [];
   private names: (HTMLSpanElement | null)[] = [];
   private docked = -1;
@@ -276,9 +277,8 @@ export class TychoSliderElement extends Base {
     info.name = 'info';
     this.ruler = make('span', 'ruler');
     this.nameEl.append(this.labelEl, info, this.ruler);
-    this.box = make('input', 'box');
+    this.box = ignoreAutofill(make('input', 'box'));
     this.box.inputMode = 'decimal';
-    this.box.autocomplete = 'off';
     this.box.spellcheck = false;
     this.rail = make('div', 'rail');
     const line = make('span', 'track');
@@ -724,6 +724,7 @@ export class TychoSliderElement extends Base {
 
   private emit(type: 'input' | 'change'): void {
     const detail: SliderDetail = { value: this._value, stop: this.stopAt(this.q) };
+    if (type === 'input' && this.dragged === false) this.dragged = true;
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
 
@@ -803,7 +804,7 @@ export class TychoSliderElement extends Base {
       e.stopPropagation();
       this.thumb.focus({ preventScroll: true });
       rail.setPointerCapture(e.pointerId);
-      this.grabbed = this._value;
+      this.dragged = false;
       this.fromX(e.clientX, true);
     });
     rail.addEventListener('pointermove', (e) => {
@@ -811,10 +812,9 @@ export class TychoSliderElement extends Base {
     });
     const up = (e: PointerEvent) => {
       if (rail.hasPointerCapture(e.pointerId)) rail.releasePointerCapture(e.pointerId);
-      if (this.grabbed === null) return;
-      const was = this.grabbed;
-      this.grabbed = null;
-      if (was !== this._value) this.emit('change');
+      const dragged = this.dragged;
+      this.dragged = null;
+      if (dragged) this.emit('change');
     };
     rail.addEventListener('pointerup', up);
     rail.addEventListener('pointercancel', up);

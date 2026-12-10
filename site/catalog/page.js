@@ -709,18 +709,19 @@ function buildFilters() {
   const rows = ['period', 'jacobi', 'stability'].map((parameter) => {
     const named = (word) => ({ name: `${parameter}-${word}`, 'aria-label': `${PARAMETER[parameter].long}, ${word}` });
     const field = (word, side) =>
-      el('input', {
-        type: 'text',
-        autocomplete: 'off',
-        ...named(word),
-        onchange: (event) => bounded(parameter, side, event.target.value),
-        onkeydown: (event) => {
-          const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
-          if (by === undefined) return;
-          event.preventDefault();
-          stepped(parameter, side, by);
-        },
-      });
+      tycho.ignoreAutofill(
+        el('input', {
+          type: 'text',
+          ...named(word),
+          onchange: (event) => bounded(parameter, side, event.target.value),
+          onkeydown: (event) => {
+            const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
+            if (by === undefined) return;
+            event.preventDefault();
+            stepped(parameter, side, by);
+          },
+        }),
+      );
     const thumb = (word, side) =>
       el('input', {
         type: 'range',

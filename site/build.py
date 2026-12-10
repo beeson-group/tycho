@@ -65,7 +65,8 @@ ACCESS = "access/?for={folder}"
 TILE = (1600, 1000)
 RECORDING = (1280, 800)
 PLACEHOLDER = re.compile(r'<header class="site">(.*?)</header>', re.DOTALL)
-GENERATED = re.compile(r'<header class="site">.*?<div class="site-page">(.*?)</div>.*?</header>', re.DOTALL)
+GENERATED = re.compile(r'<header class="site">.*?<div class="site-page"[^>]*>(.*?)</div>.*?</header>', re.DOTALL)
+TITLE_GAP = "the title of a page, so that the links stay in place on every page"
 TILES = '<ul class="tiles" aria-label="Tools"></ul>'
 PREVIEW = re.compile(r'<section class="preview" data-tool="([\w-]+)"></section>\n')
 RECORDINGS = '<ul class="recordings"></ul>'
@@ -949,7 +950,7 @@ def site_header(root: str, current: str, present: set[str], *, logo: bool, page:
     return (
         f'<header class="site">\n<a class="site-mark" href="{root or "./"}"{mark}>TyCHO</a>\n<span class="site-logo">{picture}</span>\n'
         f'<div class="site-links" id="site-links">\n<nav class="site-tools" aria-label="Tools"><ul>{entries}</ul></nav>\n'
-        f'<div class="site-page">{page}</div>\n{more(root, current, present)}'
+        f'<div class="site-page" data-gap="{TITLE_GAP}">{page}</div>\n{more(root, current, present)}'
         f'<nav class="site-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n{menu}\n</header>'
     )
 

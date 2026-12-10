@@ -1,0 +1,287 @@
+import { readFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { Chrome, findChrome } from './chrome-driver';
+
+const chromePath = findChrome();
+if (chromePath === null && process.env.CI) throw new Error('the test of the tab store needs Google Chrome, which CI provides at /usr/bin/google-chrome');
+
+const ORBIT = {
+  kind: 'periodic-orbit',
+  recipe: {
+    model: 'cr3bp/1',
+    mass_ratio: 0.01215058560962404,
+    state: [-0.4145618480314011, 0, 0.9075312043329507, 0, 1.4076145460136695, 0],
+    period: 3.123314392276159,
+  },
+};
+
+const HOOKS = `
+window.__beforeunload = 0;
+const add = window.addEventListener.bind(window);
+const remove = window.removeEventListener.bind(window);
+window.addEventListener = (type, ...rest) => {
+  if (type === 'beforeunload') __beforeunload++;
+  return add(type, ...rest);
+};
+window.removeEventListener = (type, ...rest) => {
+  if (type === 'beforeunload') __beforeunload--;
+  return remove(type, ...rest);
+};
+add('pageshow', (event) => {
+  window.__persisted = event.persisted;
+  sessionStorage.setItem('shows', String(Number(sessionStorage.getItem('shows') ?? 0) + 1));
+});`;
+
+const PAGE = `<!doctype html><html><head><meta charset="utf-8"></head><body><a id="next" href="../b/">next</a><script src="/tycho.js"></script></body></html>`;
+
+const STORED = `(async () => {
+  const db = await new Promise((resolve, reject) => {
+    const r = indexedDB.open('tycho-session', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('pages');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  const t = db.transaction('pages', 'readonly');
+  const all = await new Promise((resolve) => {
+    const r = t.objectStore('pages').getAllKeys();
+    r.onsuccess = () => resolve(r.result);
+  });
+  db.close();
+  return all;
+})()`;
+
+const PUT = (entries: Record<string, unknown>) => `(async () => {
+  const db = await new Promise((resolve, reject) => {
+    const r = indexedDB.open('tycho-session', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('pages');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  const t = db.transaction('pages', 'readwrite');
+  for (const [k, v] of Object.entries(${JSON.stringify(entries)})) t.objectStore('pages').put(v, k);
+  await new Promise((resolve) => (t.oncomplete = resolve));
+  db.close();
+})()`;
+
+describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 30_000 }, () => {
+  let chrome: Chrome;
+  let server: Server;
+  let origin: string;
+
+  beforeAll(async () => {
+    const bundle = readFileSync(inject('tychoBundle'));
+    server = createServer((req, res) => {
+      const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+      if (path === '/tycho.js') res.writeHead(200, { 'content-type': 'text/javascript' }).end(bundle);
+      else if (path === '/a/' || path === '/b/') res.writeHead(200, { 'content-type': 'text/html' }).end(PAGE);
+      else res.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+    chrome = await Chrome.launch(chromePath!);
+    await chrome.send('Page.enable');
+    await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: HOOKS });
+  }, 60_000);
+
+  afterAll(async () => {
+    await chrome?.close();
+    server?.closeAllConnections();
+    await new Promise((resolve) => server?.close(resolve));
+  }, 30_000);
+
+  let target = '';
+  const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
+  const loadFired = () =>
+    new Promise<void>((resolve) => {
+      const off = chrome.on('Page.loadEventFired', () => {
+        off();
+        resolve();
+      });
+    });
+  const ready = () => run(`while (!window.tycho) await new Promise((r) => setTimeout(r, 20));`);
+
+  async function fresh(path = '/a/'): Promise<void> {
+    if (target !== '') await chrome.send('Target.closeTarget', { targetId: target }, '');
+    const { targetId } = (await chrome.send('Target.createTarget', { url: 'about:blank' }, '')) as { targetId: string };
+    const { sessionId } = (await chrome.send('Target.attachToTarget', { targetId, flatten: true }, '')) as { sessionId: string };
+    chrome.session = sessionId;
+    target = targetId;
+    await chrome.send('Page.enable');
+    await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: HOOKS });
+    await go(path);
+  }
+
+  async function go(path: string): Promise<void> {
+    const loaded = loadFired();
+    await chrome.send('Page.navigate', { url: origin + path });
+    await loaded;
+    await ready();
+  }
+
+  const shows = () => chrome.evaluate<number>(`Number(sessionStorage.getItem('shows') ?? 0)`).catch(() => -1);
+
+  async function moved(action: string): Promise<void> {
+    const before = await shows();
+    await chrome.evaluate(`setTimeout(() => { ${action} }, 0)`);
+    const t0 = Date.now();
+    while ((await shows()) <= before) {
+      if (Date.now() - t0 > 10_000) throw new Error(`the page was not shown again after ${action}`);
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    await ready();
+  }
+
+  it('loads the state saved by a page after a reload and after a visit to another page, and null in a new tab', async () => {
+    await fresh();
+    expect(await run(`return tycho.session.load('a')`)).toBeNull();
+    await run(`await tycho.session.save('a', { tyo: 'one', view: { count: 50, window: [0.25, 0.75] } })`);
+    await moved('location.reload()');
+    expect(await run(`return tycho.session.load('a')`)).toEqual({ tyo: 'one', view: { count: 50, window: [0.25, 0.75] } });
+    await moved(`document.getElementById('next').click()`);
+    await moved('history.back()');
+    expect(await run(`return tycho.session.load('a')`)).toEqual({ tyo: 'one', view: { count: 50, window: [0.25, 0.75] } });
+    await fresh();
+    expect(await run(`return tycho.session.load('a')`)).toBeNull();
+  });
+
+  it('writes the last state 500 ms after the last save, and the pending state when the page is hidden', async () => {
+    await fresh();
+    const waited = await run<number>(`
+      tycho.session.save('a', { tyo: '', view: 1 });
+      const t0 = performance.now();
+      await tycho.session.save('a', { tyo: '', view: 2 });
+      return performance.now() - t0;`);
+    expect(waited).toBeGreaterThanOrEqual(450);
+    await run(`tycho.session.save('a', { tyo: '', view: 3 })`);
+    await moved(`document.getElementById('next').click()`);
+    await moved('history.back()');
+    expect(await run(`return (await tycho.session.load('a')).view`)).toBe(3);
+  });
+
+  it('deletes the entries of tabs not seen for 7 days, and keeps those of tabs seen since', async () => {
+    await fresh();
+    const day = 24 * 3600 * 1000;
+    const now = Date.now();
+    await chrome.evaluate(
+      PUT({
+        'old:catalog': { tyo: '', view: null, saved: '', seen: now - 8 * day },
+        'old:optimizer': { tyo: '', view: null, saved: '', seen: now - 9 * day },
+        'recent:catalog': { tyo: '', view: null, saved: '', seen: now - 6 * day },
+        'mixed:catalog': { tyo: '', view: null, saved: '', seen: now - 30 * day },
+        'mixed:optimizer': { tyo: '', view: null, saved: '', seen: now - day },
+      }),
+    );
+    await moved('location.reload()');
+    await run(`await tycho.session.load('a')`);
+    const keys = await chrome.evaluate<string[]>(STORED);
+    expect(keys.filter((k) => !k.includes(':a'))).toEqual(['mixed:catalog', 'mixed:optimizer', 'recent:catalog']);
+  });
+
+  it('counts a page as unsaved while its tyo differs from the first one or the one at the last markSaved, and attaches beforeunload only then', async () => {
+    await fresh();
+    const seen = await run<unknown[]>(`
+      const out = [];
+      const look = async () => out.push([await tycho.session.unsaved(), __beforeunload]);
+      await look();
+      tycho.session.save('a', { tyo: 'first', view: null });
+      await look();
+      tycho.session.save('a', { tyo: 'changed', view: null });
+      await look();
+      tycho.session.markSaved('a');
+      await look();
+      tycho.session.save('a', { tyo: 'again', view: null });
+      await look();
+      tycho.session.save('a', { tyo: 'changed', view: null });
+      await look();
+      return out;`);
+    expect(seen).toEqual([
+      [[], 0],
+      [[], 0],
+      [['a'], 1],
+      [[], 0],
+      [['a'], 1],
+      [[], 0],
+    ]);
+  });
+
+  it('keeps a page unsaved on the other pages of the tab, and skips the leave dialog for navigate and for a link of the site', async () => {
+    await fresh();
+    await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
+    const activate = async () => {
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 300, y: 300, button: 'left', buttons: 1, clickCount: 1 });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 300, y: 300, button: 'left', buttons: 0, clickCount: 1 });
+    };
+    const dialogs: string[] = [];
+    const off = chrome.on('Page.javascriptDialogOpening', (params) => {
+      dialogs.push(String(params.type));
+      void chrome.send('Page.handleJavaScriptDialog', { accept: true });
+    });
+    await activate();
+    await moved(`document.getElementById('next').click()`);
+    expect(await run(`return [location.pathname, await tycho.session.unsaved(), __beforeunload]`)).toEqual(['/b/', ['a'], 1]);
+    await activate();
+    await moved(`tycho.session.navigate(-1)`);
+    expect(await run(`return [location.pathname, await tycho.session.unsaved(), __beforeunload]`)).toEqual(['/a/', ['a'], 1]);
+    await activate();
+    await moved(`tycho.session.navigate('../b/')`);
+    expect(dialogs).toEqual([]);
+    await run(`await tycho.session.unsaved()`);
+    await activate();
+    await moved(`location.reload()`);
+    off();
+    expect(dialogs).toEqual(['beforeunload']);
+    await run(`await tycho.session.load('a'); tycho.session.markSaved('a'); return tycho.session.unsaved();`);
+  });
+
+  it('sends objects to the page at the target in the same tab, which receives them once', async () => {
+    await fresh();
+    await run(`tycho.session.save('a', { tyo: '', view: 'kept' })`);
+    const history = await run<number>(`return history.length`);
+    await moved(`tycho.session.send('../b/?role=arrival', [${JSON.stringify(ORBIT)}])`);
+    expect(await run(`return [location.pathname + location.search, history.length]`)).toEqual(['/b/?role=arrival', history + 1]);
+    expect(await run(`return tycho.session.received('b')`)).toEqual([ORBIT]);
+    expect(await run(`return tycho.session.received('b')`)).toBeNull();
+    await moved('history.back()');
+    expect(await run(`return [await tycho.session.received('a'), (await tycho.session.load('a')).view]`)).toEqual([null, 'kept']);
+  });
+
+  it('keeps sent objects that cannot be read, and gives them once they are readable', async () => {
+    await fresh();
+    await moved(`tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`);
+    const sent = await run<{
+      key: string;
+      entry: { text: string };
+    }>(`const db = await new Promise((resolve) => { const r = indexedDB.open('tycho-session', 1); r.onsuccess = () => resolve(r.result); });
+      const store = db.transaction('pages', 'readonly').objectStore('pages');
+      const keys = await new Promise((resolve) => { const r = store.getAllKeys(); r.onsuccess = () => resolve(r.result); });
+      const key = keys.find((k) => k.endsWith(':@sent'));
+      const entry = await new Promise((resolve) => { const r = db.transaction('pages', 'readonly').objectStore('pages').get(key); r.onsuccess = () => resolve(r.result); });
+      db.close();
+      return { key, entry };`);
+    await run(PUT({ [sent.key]: { ...sent.entry, text: 'not a tyo file' } }));
+    expect(await run(`return tycho.session.received('b').then(() => 'read', () => 'refused')`)).toBe('refused');
+    expect(await run(`return ${STORED}`)).toContain(sent.key);
+    await run(PUT({ [sent.key]: sent.entry }));
+    expect(await run(`return tycho.session.received('b')`)).toEqual([ORBIT]);
+    expect(await run(`return ${STORED}`)).not.toContain(sent.key);
+  });
+
+  it('sends nothing and stays on the page when the tab store cannot keep the objects', async () => {
+    await fresh();
+    const before = await run<string>(`return location.pathname`);
+    expect(await run(`indexedDB.open = () => { throw new Error('refused'); }; return tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await run<string>(`return location.pathname`)).toBe(before);
+  });
+
+  it('drops objects sent to another page when a page of the tab loads', async () => {
+    await fresh();
+    await moved(`tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`);
+    await moved('history.back()');
+    await run(`await tycho.session.load('a')`);
+    await moved('history.forward()');
+    expect(await run(`return tycho.session.received('b')`)).toBeNull();
+  });
+});

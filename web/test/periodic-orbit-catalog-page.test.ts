@@ -11,6 +11,7 @@ const chromePath = findChrome();
 const buildable = existsSync(join(root, 'src/pytycho/_static/tycho.js')) && spawnSync('uv', ['--version']).status === 0;
 
 const HOOKS = `
+sessionStorage.clear();
 window.__errors = [];
 addEventListener('error', (e) => __errors.push(String(e.message)));
 addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason?.message ?? e.reason)));

@@ -1429,6 +1429,34 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(filtered.after).toBe(filtered.all);
       });
 
+      it('keeps the boxes, the tracks, and the histograms of the filters in place when the units are switched, and applies the value that a box shows', async () => {
+        const seen = await run<{ before: number[][]; after: number[][]; shown: string; applied: number }>(`
+          const { slot } = catalogPage;
+          control('filters').click();
+          await settle();
+          const sliders = [...document.querySelectorAll('#filters tycho-slider')];
+          const look = () => sliders.flatMap((s) => [...s.shadowRoot.querySelectorAll('.box, .rail'), s.querySelector('.bins')].map((e) => {
+            const r = e.getBoundingClientRect();
+            return [Math.round(r.left * 100) / 100, Math.round(r.width * 100) / 100];
+          }));
+          const before = look();
+          document.querySelector('#units input[value=km]').click();
+          await settle();
+          const after = look();
+          document.querySelector('#units input[value=du]').click();
+          await settle();
+          const [lo, hi] = slot.branch.extent('jacobi');
+          await bound('jacobi', 0, lo + (hi - lo) * 0.123456);
+          const box = document.querySelector('tycho-slider[name=jacobi]').shadowRoot.querySelector('.box.low');
+          const out = { before, after, shown: box.value, applied: slot.ranges.jacobi[0] };
+          control('clear').click();
+          await settle();
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.after).toEqual(seen.before);
+        expect(seen.applied).toBe(Number(seen.shown.replace('−', '-')));
+      });
+
       it('keeps the bounds of a filter when the units are switched and another bound is edited', async () => {
         const kept = await run<{ period: number; one: number; shown: string[]; after: number; ranges: number[]; low: number | null; back: number }>(`
           const { slot } = catalogPage;

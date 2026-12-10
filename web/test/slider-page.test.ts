@@ -388,6 +388,21 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(attributes[0]).toEqual(attributes[1]);
       }, 60000);
 
+      it('takes the value that a box of a range without a step shows, after a typed value and after a drag', async () => {
+        await open(s);
+        await chrome.evaluate(`span.step = 0; span.values = [2, 8];`);
+        await chrome.evaluate(`{
+          const b = ${part('span', '.box.low')}; b.focus(); b.value = '3.456'; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+          b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        }`);
+        expect(await chrome.evaluate(`[span.low, ${part('span', '.box.low')}.value]`)).toEqual([3.5, '3.5']);
+        const b = await rail('span');
+        await drag(xOf(b, 8, 10), xOf(b, 6.789, 10), b.y);
+        const [value, shown] = await chrome.evaluate<[number, string]>(`[span.value, ${part('span', '.box:not(.low)')}.value]`);
+        expect(value).toBe(Number(shown));
+        expect(await chrome.evaluate('spans.at(-1)')).toEqual(['change', 3.5, value]);
+      }, 60000);
+
       it('clamps a typed value out of range, reverts a text that is not a number, and reverts on Escape', async () => {
         await open(s);
         const a = `document.getElementById('a')`;

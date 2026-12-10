@@ -268,6 +268,14 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run(`return ${STORED}`)).not.toContain(sent.key);
   });
 
+  it('sends nothing and stays on the page when the tab store cannot keep the objects', async () => {
+    await fresh();
+    const before = await run<string>(`return location.pathname`);
+    expect(await run(`indexedDB.open = () => { throw new Error('refused'); }; return tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await run<string>(`return location.pathname`)).toBe(before);
+  });
+
   it('drops objects sent to another page when a page of the tab loads', async () => {
     await fresh();
     await moved(`tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`);

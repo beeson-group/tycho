@@ -303,15 +303,21 @@ export const session = {
 
   /**
    * Keeps `objects` for the page at `targetUrl`, writes the pending states, and moves this tab to `targetUrl` without the leave dialog. The
-   * page at `targetUrl` reads the objects with `session.received`. Unlike the objects of a link, they are not limited in size.
+   * page at `targetUrl` reads the objects with `session.received`. Unlike the objects of a link, they are not limited in size. Resolves to
+   * true once the objects are kept, and to false, without moving the tab, when the tab store cannot keep them.
    */
-  async send(targetUrl: string, objects: readonly TychoObject[]): Promise<void> {
+  async send(targetUrl: string, objects: readonly TychoObject[]): Promise<boolean> {
     const target = new URL(targetUrl, location.href);
     const text = await write(objects).text();
     await start();
-    await transact('readwrite', async (store) => void store.put({ path: target.pathname, text, seen: Date.now() } satisfies Sent, key(SENT)));
+    const kept = await transact('readwrite', async (store) => {
+      store.put({ path: target.pathname, text, seen: Date.now() } satisfies Sent, key(SENT));
+      return true;
+    });
+    if (kept !== true) return false;
     await flush();
     navigateTo(target.href);
+    return true;
   },
 
   /**

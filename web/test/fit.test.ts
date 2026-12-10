@@ -725,11 +725,16 @@ describe('an axis title at the tip of an axis along the line of sight', () => {
   });
 });
 
-type Disc = { label: string; at: [number, number]; size?: number };
+type Disc = { label: string; at: [number, number]; size?: number; radius?: number };
 
 function discsPanel(discs: Disc[], box: [number, number], axes = false, more: Layer[] = [], side = 400) {
   const body = (at: [number, number]): [number, number, number] => [at[0], at[1], 0];
-  const scene = baseScene({ version: '0.3', bodies: Object.fromEntries(discs.map((d, i) => [`b${i}`, { frame: 'a', position: body(d.at), label: d.label }])) });
+  const scene = baseScene({
+    version: '0.3',
+    bodies: Object.fromEntries(
+      discs.map((d, i) => [`b${i}`, { frame: 'a', position: body(d.at), label: d.label, ...(d.radius === undefined ? {} : { radius: d.radius }) }]),
+    ),
+  });
   scene.panels.main!.camera = { kind: '2d', plane: 'xy' };
   scene.panels.main!.layers.push(...discs.map((d, i): Layer => ({ kind: 'body', body: `b${i}`, ...(d.size === undefined ? {} : { size: d.size }) })));
   if (axes) scene.panels.main!.layers.push({ kind: 'axes' });
@@ -869,6 +874,32 @@ describe('the label of a body under the label of another body', () => {
   });
 });
 
+describe('the labels of two bodies that overlap', () => {
+  it('keep the label of the body without a radius and hide the other, as Pioneer 10 beside Jupiter', () => {
+    const { shown } = pixelPanel([
+      { label: 'Jupiter', at: [100, 0], size: 10, radius: 2 },
+      { label: 'Pioneer 10', at: [110, 0], size: 4 },
+    ]);
+    expect(shown()).toEqual(['Pioneer 10']);
+  });
+  it('keep the label of the body drawn larger when both have a radius, as Uranus over Titania', () => {
+    const { shown } = pixelPanel([
+      { label: 'Titania', at: [100, 0], size: 4, radius: 1 },
+      { label: 'Uranus', at: [100, 10], size: 10, radius: 2 },
+    ]);
+    expect(shown()).toEqual(['Uranus']);
+  });
+  it('overlap when their lines of text overlap, as Titania 14 px under Uranus, and are both shown 20 px apart', () => {
+    const at = (dy: number) =>
+      pixelPanel([
+        { label: 'Uranus', at: [100, 0], size: 10, radius: 2 },
+        { label: 'Titania', at: [120, -dy], size: 4, radius: 1 },
+      ]).shown();
+    expect(at(14)).toEqual(['Uranus']);
+    expect(at(20)).toEqual(['Uranus', 'Titania']);
+  });
+});
+
 describe('a tick number under the label of a body', () => {
   const row = (l: { kind?: string; align?: string }) => l.kind === 'tick' && l.align === 'center';
   const ticks = (stage: any, p: any) =>
@@ -896,7 +927,7 @@ describe('a tick number under the label of a body', () => {
   it('is shown when the label of the body is hidden itself, under the label of a larger disc', () => {
     const { stage, p, shown } = pixelPanel(
       [
-        { label: 'AA', at: [80, -158], size: 6 },
+        { label: 'AA', at: [80, -152], size: 6 },
         { label: 'BB', at: [94, -168], size: 4 },
       ],
       true,
@@ -980,7 +1011,7 @@ describe('the label of a body under the text of a label layer', () => {
     expect(pixelPanel(moon, false, [saturn({ opacity: 0 })]).shown()).toEqual(['Enceladus']);
   });
   it('returns once it is 2 px clear of the text, so that it does not flicker at its edge', () => {
-    const { show, shown } = pixelPanel(moon, false, [saturn({ at: { point: [100, 16, 0] } })]);
+    const { show, shown } = pixelPanel(moon, false, [saturn({ at: { point: [100, 22, 0] } })]);
     expect(shown()).toEqual(['Enceladus']);
     show(800, 200);
     expect(shown()).toEqual([]);

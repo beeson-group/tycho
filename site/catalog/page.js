@@ -90,7 +90,7 @@ const themeNow = () => pinnedTheme ?? (preview || darkScheme.matches ? 'dark' : 
 
 const view = {
   dimensional: false,
-  colorBy: 'jacobi',
+  colormapVariable: 'jacobi',
   count: 30,
   chart: { x: 'jacobi', y: 'x' },
   window: { x: [0, 1], y: [0, 1] },
@@ -147,7 +147,7 @@ function extentOf(parameter) {
 
 function coloring() {
   const u = unit();
-  const parameter = view.colorBy;
+  const parameter = view.colormapVariable;
   const factor = PARAMETER[parameter].factor?.(u) ?? 1;
   const [lo, hi] = extentOf(parameter);
   const log = scaleOf(PARAMETER[parameter].log, lo, hi).log;
@@ -539,15 +539,15 @@ function buildMenus() {
 }
 
 function buildSettings() {
-  const color = select('color', 'Color by', (id) => {
-    view.colorBy = id;
+  const color = select('color', 'Colormap variable', (id) => {
+    view.colormapVariable = id;
     syncTable(true);
     mark(SCENE);
   });
   fill(
     color.control,
     ['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]),
-    view.colorBy,
+    view.colormapVariable,
   );
   const count = select('preview', 'Number of orbits', (n) => {
     view.count = Number(n);
@@ -1092,7 +1092,7 @@ function drawChart() {
     shown: slot.members,
     pieces: branch.pieces,
     ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),
-    color: { parameter: view.colorBy, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
+    color: { parameter: view.colormapVariable, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
     current: currentMember() ?? -1,
     selected: selectedMembers,

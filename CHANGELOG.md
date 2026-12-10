@@ -14,12 +14,19 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The Solar system page draws the ephemeris trajectory of Send to ephemeris as a solid line beside the dashed orbit of its object, in the color of the object (#360). It shows the view of the primary and sets the clock to the epoch. The legend names the object with "CR3BP" and the trajectory with "ephemeris" below the name, and each is hidden, shown, and removed on its own. Both stay in the browser until they are removed. A trajectory computed on other SPICE kernels, or from another object, is refused with a message.
 - Objects of the model `ephemeris/1`, trajectories propagated in the ephemeris model of the Solar system page with samples of time and state, are validated by pytycho and the runtime (#360). The [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs describes the model. `objectScene` draws them on the clock of a page, given with the option `clock`.
 - A `LegendEntry` of the runtime may have a `detail`, which the legend writes dimmed on a second line below its label (#360).
+- On the Corrector, Continue in sets the parameter of a continuation in place of Held: the family, μ or σ at fixed T or C, or the homotopy parameter of a forced model.
+- On the Corrector, Step size Δs is in a new Corrector menu and sets the first step of each continuation.
+- `node site/catalog/scan.mjs` checks every member of a built release of the catalog with `isCandidate` of the runtime, prints each candidate, and exits with status 1 when there is one (#241). The workflow `pages` runs it before the site is deployed from `main`, when the release or the scan changes.
 
 ### Changed
 
 - On the Solar system page, an Object in the legend shows the name of its model, "CR3BP", dimmed below its name, and the legend widens to its entries in place of cutting their names (#360).
 - On the catalog tool, the unit of days is written as the word, as in `Period, T [days]`, in place of `d`.
 - On the Single object page, the Model row names the model in capitals, e.g. CR3BP in place of `cr3bp/1`, and the row Candidate is replaced by the row Closure, the norm of the state of a periodic orbit after one period minus its initial state (#388).
+- On the Corrector, the field Patch points is named Shooting segments, with an info tooltip saying that the segments are counted per revolution.
+- The Corrector fills the window, with the viewer and the parameter panel side by side at half the width each, the parameter panel being the one of `site/catalog/parameter-panel.js` (#328). The member strip, the count, Continue in, Correct, and the status are in a control bar below them, and on a phone the states come right after the viewer.
+- On the Corrector, Shooting segments, Tolerance, and Members per run are in the Corrector menu in place of the cog.
+- On the Corrector, To sketch lays a closed sketch on an orbit of any length and number of loops, and Correct closes a sketch of many loops with four shooting segments per loop.
 
 ### Removed
 

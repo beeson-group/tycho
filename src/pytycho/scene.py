@@ -4557,9 +4557,11 @@ class Scene:
                 out.append(f"views-control: two views show panel {v['panel']!r}")
             seen.add(v["panel"])
             if body is None:
-                out.append(f"views-control: the view of panel {v['panel']!r} is drawn as body {v['body']!r}, which is not declared")
+                out.append(f"views-control: the view of panel {v['panel']!r} is displayed as body {v['body']!r}, which is not declared")
             elif "image" not in body:
-                out.append(f"views-control: the view of panel {v['panel']!r} is drawn as body {v['body']!r}, which does not have an image")
+                out.append(
+                    f"views-control: the view of panel {v['panel']!r} is displayed as body {v['body']!r}, which does not have an image"
+                )
             if "off" in v and not toggles:
                 out.append(f"views-control: the view of panel {v['panel']!r} names off in a control without toggles")
             elif "off" in v:

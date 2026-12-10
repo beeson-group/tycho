@@ -188,6 +188,12 @@ describe.skipIf(chromePath === null)('the JavaScript and HTML snippets of the do
       const drawnSliders = `[...document.querySelectorAll('tycho-slider')].filter((s) => s.shadowRoot.querySelector('.rail').clientWidth > 0).length`;
       if (hasViewer) expect(await chrome.evaluate<number>(viewersReady)).toBeGreaterThan(0);
       else if (htmlSnippets[i]!.includes('<tycho-slider')) expect(await chrome.evaluate<number>(drawnSliders)).toBeGreaterThan(0);
+      else if (htmlSnippets[i]!.includes('<tycho-member-count'))
+        expect(
+          await chrome.evaluate(`(() => { const s = document.querySelector('tycho-member-strip'); const c = document.querySelector('tycho-member-count');
+            return { strip: s.shadowRoot.querySelector('tycho-slider').clientWidth > 0, own: getComputedStyle(s.shadowRoot.querySelector('.count')).display,
+              count: c.getBoundingClientRect().width > 0 }; })()`),
+        ).toEqual({ strip: true, own: 'none', count: true });
       else expect(await chrome.evaluate<number>(`document.querySelectorAll('svg').length`)).toBeGreaterThan(0);
       expect(await chrome.evaluate<string[]>('pageErrors')).toEqual([]);
     },

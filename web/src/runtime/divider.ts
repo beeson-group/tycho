@@ -47,9 +47,11 @@ const number = (text: string | null, fallback: number) => {
  * at most once per frame, and each write fires an `input` event. The end of a drag, a key, and a double click fire a `change` event.
  * Both are a `CustomEvent` with the length as its detail, and they bubble and are not composed.
  *
- * With `collapsible="end"`, the part after the bar is removed when a drag is released with less than 48 px left to that part, i.e. at
- * a length within 48 px of `extent`, or with `side="after"` within 48 px of zero. The length goes back to the one before the drag, the attribute `removed` is
- * set, the bar is hidden, and `tycho-panel-removed` fires. Setting {@link TychoDividerElement.removed} to false shows the bar again at
+ * With `collapsible="end"`, a drag shrinks the part after the bar below its least length, down to nothing. Its least length is `min`
+ * with `side="after"`, and `extent` less `max` otherwise. The part is removed when the drag is released, or loses its capture, with the
+ * part shorter than half of its least length, or than 48 px when its least length is under 96 px. The length goes back to the one before
+ * the drag, the attribute `removed` is set, the bar is hidden, and `tycho-panel-removed` fires. A release with a longer part, below its
+ * least length, sets the length back to its bound. A cancelled drag puts back the length from before the drag. Setting {@link TychoDividerElement.removed} to false shows the bar again at
  * its length and fires `tycho-panel-added`. Both events bubble and are composed. The page hides and shows the part.
  *
  * @example
@@ -67,6 +69,7 @@ export class TychoDividerElement extends Base {
   private length = NaN;
   private frame = 0;
   private held: HTMLElement | null = null;
+  private dragging = false;
 
   constructor() {
     super();
@@ -170,8 +173,19 @@ export class TychoDividerElement extends Base {
     return this.getAttribute('side') === 'after' ? -1 : 1;
   }
 
+  private get collapsible(): boolean {
+    return this.getAttribute('collapsible') === 'end';
+  }
+
   private clamp(v: number): number {
-    return Math.round(Math.min(Math.max(v, this.min), this.max));
+    const free = this.dragging && this.collapsible;
+    const lo = free && this.sign < 0 ? 0 : this.min;
+    const hi = free && this.sign > 0 && Number.isFinite(this.extent) ? Math.max(this.max, this.extent - 1) : this.max;
+    return Math.round(Math.min(Math.max(v, lo), hi));
+  }
+
+  private endLength(length: number): number {
+    return this.sign > 0 ? this.extent - length : length;
   }
 
   private sync(): void {
@@ -215,6 +229,7 @@ export class TychoDividerElement extends Base {
     if (e.button !== 0) return;
     hit.setPointerCapture(e.pointerId);
     this.toggleAttribute('dragged', true);
+    this.dragging = true;
     const from = this.value;
     const at = (p: PointerEvent) => (this.vertical ? p.clientX : p.clientY);
     const start = at(e);
@@ -235,8 +250,10 @@ export class TychoDividerElement extends Base {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.removeAttribute('dragged');
-      const left = this.sign > 0 ? this.extent - wanted : wanted;
-      if (e.type !== 'pointerup' || this.getAttribute('collapsible') !== 'end' || left >= SNAP) return this.settle(wanted);
+      this.dragging = false;
+      if (e.type === 'pointercancel') return this.settle(from);
+      const least = this.endLength(this.sign > 0 ? this.max : this.min);
+      if (!this.collapsible || this.endLength(wanted) >= Math.max(SNAP, least / 2)) return this.settle(wanted);
       const dragged = this.value;
       this.value = from;
       if (this.value !== dragged) this.fire('input');

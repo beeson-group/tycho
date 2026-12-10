@@ -55,7 +55,7 @@ node site/catalog/scan.mjs [<root of the catalog>] [--release <name>]
 Each member of every branch, mirrored branches included, is checked with `isCandidate` of the runtime built in `web/dist/`.
 The root is `site/_build/catalog` by default, and the release is the latest one of its `releases.json`.
 Each candidate is printed with its path and its row, and the command exits with status 1 when there is one.
-The members are split over one worker thread per core, and the 831,937 members of release 2026.12 are scanned in about RUNTIME on 10 cores.
+The members are split over one worker thread per core, and the 831,937 members of release 2026.12 are scanned in about 15 minutes on the 8 cores of an Apple M2.
 The scan is too slow for `uv run pytest`.
 It is run by hand before a release is pinned, and in the workflow of the site at every push to `main`, before the site is deployed.
 With `--sample`, the step writes the small catalog of `spec/catalog/fixture/` in place of the release, for the tests, and does not need the input.

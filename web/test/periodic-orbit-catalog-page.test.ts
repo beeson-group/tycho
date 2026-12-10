@@ -1450,7 +1450,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       });
 
       it('keeps the boxes, the tracks, and the histograms of the filters in place when the units are switched, and applies the value that a box shows', async () => {
-        const seen = await run<{ before: number[][]; after: number[][]; shown: string; applied: number }>(`
+        const seen = await run<{ before: number[][]; after: number[][]; shown: string; applied: number; widths: string[] }>(`
           const { slot } = catalogPage;
           control('filters').click();
           await settle();
@@ -1471,10 +1471,21 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const out = { before, after, shown: box.value, applied: slot.ranges.jacobi[0] };
           control('clear').click();
           await settle();
+          const start = control('family').value;
+          const texts = [];
+          for (const family of [...control('family').options].map((o) => o.value)) {
+            await set(control('family'), family);
+            for (const name of ['period', 'jacobi', 'stability'])
+              texts.push(name + ' ' + [...document.querySelector('tycho-slider[name=' + name + ']').shadowRoot.querySelectorAll('.box')].map((b) => b.value.length).join(' '));
+          }
+          await set(control('family'), start);
+          out.widths = [...new Set(texts)].sort();
           return out;`);
         expect(await errors()).toEqual([]);
         expect(seen.after).toEqual(seen.before);
         expect(seen.applied).toBe(Number(seen.shown.replace('−', '-')));
+        expect(new Set(seen.widths.map((w) => w.split(' ')[0])).size).toBe(seen.widths.length);
+        for (const w of seen.widths) expect(new Set(w.split(' ').slice(1)).size, w).toBe(1);
       });
 
       it('keeps the bounds of a filter when the units are switched and another bound is edited', async () => {

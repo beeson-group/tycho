@@ -403,6 +403,39 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(await chrome.evaluate('spans.at(-1)')).toEqual(['change', 3.5, value]);
       }, 60000);
 
+      it('compares a typed value with the bounds as the box shows it, and snaps a value shown as an end to the end', async () => {
+        await open(s);
+        await chrome.evaluate(`span.step = 0; span.values = [0.04, 7.96];`);
+        const typed = (sel: string, text: string) => `{
+          const b = ${part('span', sel)}; b.focus(); b.value = ${JSON.stringify(text)}; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+          b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        }`;
+        const events = await chrome.evaluate<number>('spans.length');
+        await chrome.evaluate(typed('.box:not(.low)', '8.00'));
+        await chrome.evaluate(typed('.box.low', '0.0'));
+        expect(await chrome.evaluate('[...span.values, spans.length]')).toEqual([0.04, 7.96, events]);
+        await chrome.evaluate(typed('.box:not(.low)', '9.96'));
+        await chrome.evaluate(typed('.box.low', '0.03'));
+        expect(await chrome.evaluate('span.values')).toEqual([0, 10]);
+      }, 60000);
+
+      it('steps a bound by one unit of the last digit that its box shows with ArrowUp and ArrowDown in the box', async () => {
+        await open(s);
+        await chrome.evaluate(`span.step = 0; span.values = [2, 8];`);
+        const key = (sel: string, k: string) => `{
+          const b = ${part('span', sel)}; b.focus();
+          b.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true }));
+        }`;
+        expect(await moved(() => chrome.evaluate(key('.box:not(.low)', 'ArrowUp')))).toEqual([]);
+        await chrome.evaluate(key('.box.low', 'ArrowDown'));
+        expect(await chrome.evaluate(`[...span.values, ${part('span', '.box.low')}.value, ${part('span', '.box:not(.low)')}.value]`)).toEqual([
+          1.9,
+          8.1,
+          '1.9',
+          '8.1',
+        ]);
+      }, 60000);
+
       it('clamps a typed value out of range, reverts a text that is not a number, and reverts on Escape', async () => {
         await open(s);
         const a = `document.getElementById('a')`;

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { INTERACTION } from '../src/runtime/colors';
+import { PALETTES } from '../src/runtime/colors';
 import type { Scene } from '../src/scene';
 import { Chrome, findChrome } from './chrome-driver';
 
@@ -210,7 +210,7 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     expect(await call(`return [box('#cols')[3], scrollY];`)).toEqual([400, 0]);
   });
 
-  it('draws its line in the color of interaction of the scheme of the page, while it is dragged or focused', async () => {
+  it('draws its line in the highlight, the foreground of the scheme of the page, while it is dragged or focused', async () => {
     await open('alone');
     const line = (scheme: string) =>
       call<[string, string]>(`
@@ -222,8 +222,8 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
         d.removeAttribute('dragged');
         return out;`);
     const rgb = (hex: string) => `rgb(${[1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)).join(', ')})`;
-    expect(await line('dark')).toEqual([rgb(INTERACTION.dark), '1']);
-    expect(await line('light')).toEqual([rgb(INTERACTION.light), '1']);
+    expect(await line('dark')).toEqual([rgb(PALETTES.dark.foreground), '1']);
+    expect(await line('light')).toEqual([rgb(PALETTES.light.foreground), '1']);
   });
 
   for (const s of SIZES)

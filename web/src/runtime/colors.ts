@@ -121,7 +121,7 @@ export function controlsTokens(theme: Theme): Record<string, string> {
     '--tycho-ui-accent': accent,
     '--tycho-ui-accent-text': accentText,
     '--tycho-ui-interaction': interaction,
-    '--tycho-ui-highlight': dark ? '#ffffff' : '#000000',
+    '--tycho-ui-highlight': fg,
     '--bg': bg,
     '--fg': fg,
     '--surface': surface,
@@ -141,7 +141,7 @@ export function controlsTokens(theme: Theme): Record<string, string> {
     '--accent-2-text': theme.accent2 ?? ACCENT.violetText,
     '--accent-2-tint': `${theme.accent2 ?? ACCENT.violet}29`,
     '--error': ACCENT.error,
-    '--highlight': dark ? '#ffffff' : '#000000',
+    '--highlight': fg,
   };
 }
 

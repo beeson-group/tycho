@@ -912,10 +912,32 @@ def test_the_maps_step_refuses_a_list_that_misses_a_shipped_map_a_fact_a_known_k
         site.maps(out)
 
 
+def test_the_site_takes_the_blue_of_interaction_from_the_runtime(tmp_path):
+    declared = re.search(
+        r"INTERACTION = \{ dark: '(#[0-9a-f]{6})', light: '(#[0-9a-f]{6})' \}",
+        (ROOT / "web" / "src" / "runtime" / "colors.ts").read_text(encoding="utf-8"),
+    )
+    assert declared is not None
+    dark, light = declared[1], declared[2]
+    assert light not in (ROOT / "site" / "tokens.css").read_text(encoding="utf-8")
+    load_site().sources(tmp_path)
+    assert f"  --tycho-interaction: light-dark({light}, {dark});\n" in (tmp_path / "tokens.css").read_text(encoding="utf-8")
+
+
 def test_each_color_and_font_of_the_site_is_defined_once_in_its_stylesheet_of_tokens():
     tokens = ROOT / "site" / "tokens.css"
     names = set(re.findall(r"^\s*(--[\w-]+):", tokens.read_text(encoding="utf-8"), re.MULTILINE))
-    assert {"--tycho-background", "--tycho-foreground", "--tycho-interaction", "--bg", "--fg", "--surface", "--line", "--dim"} <= names
+    assert {
+        "--tycho-background",
+        "--tycho-foreground",
+        "--bg",
+        "--fg",
+        "--interaction",
+        "--highlight",
+        "--surface",
+        "--line",
+        "--dim",
+    } <= names
     for css in sorted((ROOT / "site").rglob("*.css")):
         if css == tokens or "_build" in css.parts:
             continue

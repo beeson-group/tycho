@@ -302,7 +302,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .sp { flex: 1 0 0; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
-.pheader .sun[aria-pressed="true"] { background: color-mix(in srgb, var(--interaction) 18%, transparent); color: var(--interaction); box-shadow: inset 0 -2px var(--interaction); }
+.pheader .sun[aria-pressed="true"] { background: color-mix(in srgb, var(--highlight) 18%, transparent); color: var(--highlight); box-shadow: inset 0 -2px var(--highlight); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
@@ -320,7 +320,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .slot > * { grid-area: 1 / 1; }
 .handle .slot > :not(:first-child) { visibility: hidden; }
 .zoomveil { position: absolute; inset: 0; z-index: 6; cursor: crosshair; touch-action: none; }
-.zoombox { position: absolute; box-sizing: border-box; border: 1px solid var(--interaction); background: color-mix(in srgb, var(--interaction) 12%, transparent);
+.zoombox { position: absolute; box-sizing: border-box; border: 1px solid var(--highlight); background: color-mix(in srgb, var(--highlight) 12%, transparent);
   pointer-events: none; }
 .panel > tycho-tool-strip { position: absolute; left: 6px; top: calc(var(--header-height, 30px) + 6px); z-index: 7;
   max-height: calc(100% - var(--header-height, 30px) - 12px); }

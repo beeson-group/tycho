@@ -57,7 +57,7 @@ const CSS = `
 .lg.closed { padding: 0 2px; }
 button { display: flex; align-items: center; box-sizing: border-box; min-height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit;
   font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-button:focus-visible { outline: 2px solid var(--interaction); outline-offset: -1px; }
+button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -1px; }
 .head { gap: 4px; height: 24px; padding: 0 4px 0 2px; color: var(--dim); white-space: nowrap; }
 .head svg { width: 14px; height: 14px; }
 .lg.closed .head svg { transform: rotate(180deg); }

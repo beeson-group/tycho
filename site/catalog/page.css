@@ -344,8 +344,8 @@ button[name='table'] .i {
 }
 
 button[name='table'][aria-pressed='true'] {
-  border-color: var(--interaction);
-  color: var(--interaction);
+  border-color: var(--highlight);
+  color: var(--highlight);
 }
 
 #menus,

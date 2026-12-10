@@ -195,10 +195,59 @@ describe('keys', () => {
 });
 
 describe('chrome tokens', () => {
-  it('give the site the blue of interaction of the runtime, in the light and the dark scheme', () => {
+  const runtimeSource = (name: string) => readFileSync(new URL(`../src/runtime/${name}.ts`, import.meta.url), 'utf8');
+  const RUNTIME_PARTS = ['board', 'clock', 'divider', 'element', 'info', 'legend', 'member-strip', 'object-menu', 'slider', 'table', 'tool-strip'];
+  const HIGHLIGHTS: [string, string][] = [
+    ['element', '.pheader .sun[aria-pressed="true"]'],
+    ['element', '.zoombox'],
+    ['divider', '.line'],
+    ['object-menu', '.open[aria-expanded="true"]'],
+    ['object-menu', '.open:focus-visible, .menu button:focus-visible'],
+    ['object-menu', '.menu button:hover:not(:disabled)'],
+    ['info', 'button:focus-visible'],
+    ['legend', 'button:focus-visible'],
+    ['member-strip', 'button:focus-visible, ::slotted(button:focus-visible)'],
+    ['table', '.cols:focus-visible, .chip:focus-visible, .act:focus-visible'],
+    ['table', '.sc:focus-visible'],
+    ['table', '.cols[aria-expanded="true"]'],
+    ['table', '.chip[aria-pressed="true"]'],
+    ['clock', 'button:focus-visible, input:focus-visible'],
+    ['slider', '.box:focus-visible'],
+    ['slider', '.thumb:focus-visible'],
+  ];
+  const rule = (source: string, selector: string) => {
+    const at = source.indexOf(`\n${selector} {`);
+    expect(at, `the rule ${selector}`).toBeGreaterThanOrEqual(0);
+    return source.slice(at, source.indexOf('}', at));
+  };
+
+  it('draw every highlight outside the tool strip in the foreground, through --highlight, and never in the blue of interaction', () => {
+    for (const [part, selector] of HIGHLIGHTS) {
+      const body = rule(runtimeSource(part), selector);
+      expect(body, `${part}: ${selector}`).toContain('var(--highlight)');
+      expect(body, `${part}: ${selector}`).not.toContain('--interaction');
+    }
+    for (const part of RUNTIME_PARTS.filter((p) => p !== 'tool-strip')) expect(runtimeSource(part), part).not.toContain('var(--interaction)');
+    for (const scheme of ['dark', 'light'] as const) {
+      const t = controlsTokens(PALETTES[scheme]);
+      expect(t['--highlight']).toBe(t['--fg']);
+      expect(t['--tycho-ui-highlight']).toBe(t['--fg']);
+    }
+    expect(PART_CSS).toContain('--highlight: var(--tycho-ui-highlight, var(--fg));');
+  });
+
+  it('draw the pressed tool and the focus of the tool strip in the blue of interaction, in the dark and the light scheme', () => {
+    const strip = runtimeSource('tool-strip');
+    expect(rule(strip, 'button[aria-pressed="true"]')).toContain('var(--interaction)');
+    expect(rule(strip, 'button:focus-visible')).toContain('var(--interaction)');
+    expect(controlsTokens(PALETTES.dark)['--interaction']).toBe(INTERACTION.dark);
+    expect(controlsTokens(PALETTES.light)['--interaction']).toBe(INTERACTION.light);
+    expect(PART_CSS).toContain(`light-dark(${INTERACTION.light}, ${INTERACTION.dark})`);
+  });
+
+  it('keep the blue of interaction only in the runtime, so that the site takes it from there', () => {
     const css = readFileSync(new URL('../../site/tokens.css', import.meta.url), 'utf8');
-    const [, light, dark] = /--tycho-interaction:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i.exec(css) ?? [];
-    expect({ light: light?.toLowerCase(), dark: dark?.toLowerCase() }).toEqual(INTERACTION);
+    for (const blue of Object.values(INTERACTION)) expect(css.toLowerCase()).not.toContain(blue);
   });
 
   it('give the palette of the controls on the default theme', () => {
@@ -217,7 +266,7 @@ describe('chrome tokens', () => {
       '--accent-2-tint': '#c050f029',
       '--track': '#5c5c5c',
       '--error': '#ff7a7a',
-      '--highlight': '#ffffff',
+      '--highlight': '#d8d8d8',
     });
   });
   it('take the accent of the main button and its text from --tycho-accent and --tycho-accent-text of the host, in the dark and the light scheme', () => {
@@ -826,7 +875,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(v.renderer.setTheme).toHaveBeenLastCalledWith(expect.objectContaining(PALETTES.light));
       expect(host.style['--bg']).toBe('#faf8f3');
       expect(host.style['--fg']).toBe('#141413');
-      expect(host.style['--highlight']).toBe('#000000');
+      expect(host.style['--highlight']).toBe('#141413');
       expect(host.style['--accent']).toBe(accent);
       expect(v.dirty).toBe(true);
       host.setAttribute('theme', 'dark');

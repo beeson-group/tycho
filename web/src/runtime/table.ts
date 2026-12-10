@@ -119,7 +119,7 @@ button { font: inherit; color: inherit; }
   border-radius: 4px; background: var(--surface); cursor: pointer; }
 .cols[hidden] { display: none; }
 .cols:hover { border-color: var(--dim); }
-.cols[aria-expanded="true"] { border-color: var(--fg); color: var(--fg); }
+.cols[aria-expanded="true"] { border-color: var(--highlight); color: var(--highlight); }
 .menu { position: absolute; z-index: 4; right: 4px; top: ${HEAD_PX + 3}px; display: flex; flex-direction: column; gap: 4px; width: max-content;
   max-height: calc(100% - ${HEAD_PX + 7}px); overflow: auto; padding: 6px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--bg); box-shadow: 0 4px 12px light-dark(#0002, #0006); }
@@ -127,11 +127,11 @@ button { font: inherit; color: inherit; }
 .line { display: flex; flex-wrap: wrap; gap: 4px; max-width: 300px; }
 .chip { height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 13px; background: none; color: var(--dim); white-space: nowrap; cursor: pointer; }
 @media (pointer: coarse) { .chip { height: 32px; border-radius: 16px; } }
-.chip[aria-pressed="true"] { border-color: var(--fg); color: var(--fg); }
-.cols:focus-visible, .chip:focus-visible, .act:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
+.chip[aria-pressed="true"] { border-color: var(--highlight); color: var(--highlight); }
+.cols:focus-visible, .chip:focus-visible, .act:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 .sc { position: relative; flex: 1; min-height: 0; margin-left: var(--gutter); overflow: auto; overscroll-behavior: contain; outline: 0; border-radius: 0 0 5px 5px; }
 :host([dock="bottom"]) .sc { border-radius: 0; }
-.sc:focus-visible { box-shadow: inset 0 0 0 2px var(--interaction); }
+.sc:focus-visible { box-shadow: inset 0 0 0 2px var(--highlight); }
 table { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
 th, td { height: var(--row); padding: 0 8px 0 2px; overflow: hidden; text-align: right; white-space: pre; font-weight: 400;
   font-variant-numeric: lining-nums tabular-nums; }
@@ -167,7 +167,7 @@ tbody tr.off.sub > * { color: var(--dim); }
 .chev svg.i { width: 14px; height: 14px; transition: transform 120ms; }
 .chev[aria-expanded="true"] svg.i { transform: rotate(90deg); }
 .chev:hover { color: var(--fg); background: var(--surface); }
-.chev:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
+.chev:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 .chev.none { visibility: hidden; }
 tr.spacer > td { height: auto; padding: 0; border: 0; background: none; }
 `;

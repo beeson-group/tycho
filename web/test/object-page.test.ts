@@ -19,7 +19,8 @@ const KERNELS = createHash('sha256')
   .update(readFileSync(join(root, 'examples/solar-system/kernels.json')))
   .digest('hex');
 const pairsFile = join(site, 'solar-system/pairs.json');
-const EARTH_MOON = existsSync(pairsFile) && (JSON.parse(readFileSync(pairsFile, 'utf-8')) as { naif: number[] }[]).some((p) => p.naif.join() === '399,301');
+const EARTH_MOON =
+  existsSync(pairsFile) && (JSON.parse(readFileSync(pairsFile, 'utf-8')) as { pairs: { naif: number[] }[] }).pairs.some((p) => p.naif.join() === '399,301');
 const ORBIT = 'p15hh57n9yv9yfjb9k1y17bx05b9ab22';
 const ADDRESS = `${ORBIT}@2026.12/earth-moon/halo/L1/N`;
 const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
@@ -39,7 +40,7 @@ interface Shown {
   path: string;
   status: string;
   refusal: string | null;
-  candidate: boolean;
+  closure: string;
   viewer: boolean;
   contribute: boolean;
   download: boolean;
@@ -71,7 +72,7 @@ const SETTLED = `(async () => {
     path: fact('path'),
     status: text('status'),
     refusal: menu.refusal,
-    candidate: fact('candidate') === 'yes',
+    closure: fact('closure'),
     viewer: !document.getElementById('viewer').hidden,
     contribute: menu.object !== null && !menu.disabled.includes('contribute'),
     download: menu.object !== null && !menu.disabled.includes('save'),
@@ -82,16 +83,18 @@ const SETTLED = `(async () => {
   };
 })()`;
 
-const CANDIDATE = `new Promise((r) => { const t = setInterval(() => document.getElementById('facts').shadowRoot.querySelector('[data-key="candidate"] b').textContent === 'yes' && (clearInterval(t), r()), 50); })`;
+const CLOSURE = `new Promise((r) => { const t = setInterval(() => document.getElementById('facts').shadowRoot.querySelector('[data-key="closure"] b').textContent !== '' && (clearInterval(t), r()), 50); })`;
+const SCIENTIFIC = /^\d\.\d{3}e[−+]\d{2}$/;
+const valueOf = (text: string) => Number(text.replace('−', '-'));
 
 const PLACES = `(() => {
   const cells = [...document.getElementById('facts').shadowRoot.querySelectorAll('dt, dd')];
-  const parts = [...document.querySelectorAll('.site, .stage, .side h1, tycho-object-menu, .pick, .facts, .actions button, .open, .open input, .example, .status, .foot, .send label, .send input, .send button, .send tycho-info'), ...cells];
+  const parts = [...document.querySelectorAll('.site, .stage, .side h1, tycho-object-menu, .pick, .facts, .actions button, .open, .open input, .status, .foot, .send label, .send input, .send button, .send tycho-info'), ...cells];
   return parts.map((p) => { const r = p.getBoundingClientRect(); return [p.className || p.tagName, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); });
 })()`;
 
 const fake = (query: Record<string, string> = {}) =>
-  `../ephemeris/worker.js?${new URLSearchParams({ kernels: KERNELS, ...query }).toString().replace(/&/g, '&amp;')}`;
+  `../ephemeris/worker.js?${new URLSearchParams({ kernels: KERNELS, from: ORBIT, ...query }).toString().replace(/&/g, '&amp;')}`;
 
 describe.skipIf(chromePath === null || !built)('the object tool of the site, served under a path prefix with the fixture catalog', () => {
   let chrome: Chrome;
@@ -192,7 +195,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(at.identifier).toBe(ORBIT);
       expect(at.kind).toBe('periodic orbit');
       expect([at.release, at.path]).toEqual(['2026.12', 'earth-moon/halo/L1/N']);
-      expect(at.candidate).toBe(false);
+      expect(at.model).toBe('CR3BP');
       expect(at.contribute).toBe(false);
       expect(at.download).toBe(true);
       expect(at.status).toBe('');
@@ -210,7 +213,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     expect(at.download).toBe(false);
     expect(
       await chrome.evaluate<boolean>(
-        `!document.getElementById('drop').hidden && document.getElementById('example').getAttribute('href') === ${JSON.stringify(`#${ADDRESS}`)}`,
+        `!document.getElementById('drop').hidden && document.getElementById('address').placeholder === '' && !document.querySelector('.open').textContent.includes('Example') && document.querySelectorAll('.open a').length === 0`,
       ),
     ).toBe(true);
     expect(
@@ -252,21 +255,27 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     })()`;
     const at = await go(await linkOf(shifted));
     expect(at.release).toBe('');
-    expect(at.candidate).toBe(false);
     expect(at.contribute).toBe(true);
     expect(at.errors).toEqual([]);
   }, 60_000);
 
-  it('marks an orbit whose state is perturbed as a candidate', async () => {
+  it('shows the closure of an orbit of the catalog as small, and of an orbit whose state is perturbed as large, with a fixed count of digits', async () => {
+    const closed = await open(`#${ADDRESS}`);
+    await chrome.evaluate(CLOSURE);
+    const small = await chrome.evaluate<Shown>(SETTLED);
+    expect(small.closure).toMatch(SCIENTIFIC);
+    expect(valueOf(small.closure)).toBeLessThan(1e-8);
+    expect(closed.errors).toEqual([]);
     await open('');
     const perturbed = `await (async () => {
       const o = ${member};
       return { kind: 'periodic-orbit', recipe: { ...o.recipe, state: o.recipe.state.map((v, i) => (i === 0 ? v + 1e-4 : v)) } };
     })()`;
     await go(await linkOf(perturbed));
-    await chrome.evaluate(CANDIDATE);
+    await chrome.evaluate(CLOSURE);
     const at = await chrome.evaluate<Shown>(SETTLED);
-    expect(at.candidate).toBe(true);
+    expect(at.closure).toMatch(SCIENTIFIC);
+    expect(valueOf(at.closure)).toBeGreaterThan(1e-6);
     expect(at.errors).toEqual([]);
   }, 60_000);
 
@@ -369,14 +378,14 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       'a periodic orbit of the model cr3bp/2',
       `(async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`,
       'periodic orbit',
-      'cr3bp/2',
+      'CR3BP with σ',
       'This periodic orbit was computed in the CR3BP with the secondary parameter σ, but this page only supports the CR3BP.',
     ],
     [
       'a trajectory of the model cr3bp/1',
       `(async () => { const o = ${member}; return { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: o.recipe.mass_ratio, state: o.recipe.state, duration: 1 } }; })()`,
       'trajectory',
-      'cr3bp/1',
+      'CR3BP',
       'This page supports systems, equilibrium points, periodic orbits, and periodic orbit families, but not trajectory arcs.',
     ],
   ])(
@@ -386,7 +395,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       const refused = `await ${object}`;
       const id = await chrome.evaluate<string>(`(async () => tycho.identifier(${refused}))()`);
       const at = await go(await linkOf(`${refused}, ${SYSTEM}`));
-      expect([at.kind, at.model]).toEqual(['system', 'cr3bp/1']);
+      expect([at.kind, at.model]).toEqual(['system', 'CR3BP']);
       expect(at.viewer).toBe(true);
       expect([at.status, at.refusal]).toEqual(['', message]);
       expect(await chrome.evaluate<string[]>(`[...document.getElementById('pick').options].map((o) => o.textContent)`)).toEqual([
@@ -539,7 +548,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   }
 
   for (const size of SIZES) {
-    it(`keeps the other parts in place on ${size.name} when an object, a candidate, an error, or a copy changes the text, and keeps every fact on one line inside the side column`, async () => {
+    it(`keeps the other parts in place on ${size.name} when an object, a closure, an error, or a copy changes the text, and keeps every fact on one line inside the side column`, async () => {
       await chrome.send('Browser.grantPermissions', { origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }, '');
       await open('', size);
       const empty = await places();
@@ -550,7 +559,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         return { kind: 'periodic-orbit', recipe: { ...o.recipe, state: o.recipe.state.map((v, i) => (i === 0 ? v + 1e-4 : v)) } };
       })()`;
       await go(await linkOf(perturbed));
-      await chrome.evaluate(CANDIDATE);
+      await chrome.evaluate(CLOSURE);
       expect(await places()).toEqual(empty);
       const shown = await chrome.evaluate<{ wide: boolean; lines: number }>(`(() => {
         const facts = document.getElementById('facts');
@@ -594,6 +603,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       kernels: 'The propagator of this site was built with other SPICE kernels than the Solar system page.',
       start: 'The propagator could not be started in this browser.',
       ready: 'The ephemeris trajectory is ready. The Solar system page is being opened.',
+      from: 'The propagator returned the ephemeris trajectory of another object, hence the Solar system page is not opened.',
     };
     interface Row {
       run: string;
@@ -656,7 +666,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     const fourPeriods = () =>
       chrome.evaluate<string>(`(async () => {
         const o = await tycho.get(${JSON.stringify(ORBIT)}, { catalog: '../catalog/' });
-        const pair = (await (await fetch('../solar-system/pairs.json')).json()).find((p) => p.naif.join() === '399,301');
+        const pair = (await (await fetch('../solar-system/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301');
         return String(Math.round(((4 * o.recipe.period * pair.period) / (2 * Math.PI)) * 100) / 100);
       })()`);
     const press = () => chrome.evaluate(`document.getElementById('send-button').click()`);
@@ -791,44 +801,71 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         await until(`window.__sent.length === 2 && document.getElementById('send').dataset.run === 'error'`);
       }, 60_000);
 
-    it('keeps the ephemeris trajectory in IndexedDB, fetches the view of the primary, ignores a later message of the worker, and moves to the Solar system page with #tyk=', async () => {
-      propagator = fake({ step: '5', late: '0.5' });
+    it('refuses an ephemeris trajectory propagated from another object, keeps nothing, and stays on the page', async () => {
+      propagator = fake({ from: 'another', step: '5' });
       await open(`#${ADDRESS}`);
       await enabled();
-      await chrome.evaluate(`addEventListener('pagehide', () => sessionStorage.setItem('said', JSON.stringify({
-        status: document.getElementById('status').textContent,
-        label: document.getElementById('send-label').textContent,
-        fetched: performance.getEntriesByType('resource').map((e) => e.name.slice(location.origin.length)),
-      })))`);
+      await press();
+      await until(`document.getElementById('send').dataset.run === 'error'`);
+      expect(await row()).toMatchObject({ run: 'error', label: 'Send to ephemeris', status: TEXT.from, disabled: false });
+      expect(await chrome.evaluate<string>('location.pathname')).toMatch(/\/o\/$/);
+      expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
+    }, 60_000);
+
+    it('keeps the object and its ephemeris trajectory in IndexedDB, asks for the view of the primary, ignores a later message of the worker, and moves to the Solar system page, which shelves both and drops #tyk= from the address', async () => {
+      propagator = fake({ step: '5', late: '0.5', gate: 'asked' });
+      await open(`#${ADDRESS}`);
+      await enabled();
+      await chrome.evaluate(`(() => {
+        const asked = [];
+        const original = window.fetch;
+        window.fetch = (input, init) => {
+          asked.push(new URL(String(input), location.href).pathname);
+          if (asked.at(-1).endsWith('/home.tyd')) new BroadcastChannel('asked').postMessage('home.tyd');
+          return original(input, init);
+        };
+        addEventListener('pagehide', () => sessionStorage.setItem('said', JSON.stringify({
+          status: document.getElementById('status').textContent,
+          label: document.getElementById('send-label').textContent,
+          asked,
+        })));
+      })()`);
       await press();
       await landed('/tycho/solar-system/');
       const moved = await chrome.evaluate<{
         hash: string;
-        said: { status: string; label: string; fetched: string[] };
+        shelf: string[];
+        said: { status: string; label: string; asked: string[] };
         kept: { object: string; arrays: Record<string, number> };
         identifier: string;
         view: string;
       }>(`(async () => {
         const said = JSON.parse(sessionStorage.getItem('said'));
-        const identifier = location.hash.slice('#tyk='.length);
+        const shelved = () => JSON.parse(localStorage.getItem('tycho.solar-system.objects') ?? '[]');
+        for (let waited = 0; shelved().length < 2 && waited < 10000; waited += 50) await new Promise((r) => setTimeout(r, 50));
+        const shelf = shelved();
+        const identifier = tycho.identifier(shelf[1].object);
         const { take } = await import('../carry.js');
         const carried = await take(identifier);
         const views = await (await fetch('views.json')).json();
-        await new Promise((r) => setTimeout(r, 500));
         return {
           hash: location.hash,
+          shelf: shelf.map((item) => item.object.recipe.model),
           said,
-          identifier: tycho.identifier(JSON.parse(carried.object).objects[0]),
+          identifier: tycho.identifier(JSON.parse(carried.object).objects[1]),
           kept: { object: carried.object, arrays: Object.fromEntries(Object.entries(carried.arrays).map(([k, v]) => [k, v.byteLength])) },
           view: views.earth,
         };
       })()`);
-      expect(moved.hash).toBe(`#tyk=${moved.identifier}`);
+      expect(moved.hash).toBe('');
+      expect(moved.shelf).toEqual(['cr3bp/1', 'ephemeris/1']);
       expect(moved.said).toMatchObject({ status: TEXT.ready, label: 'Propagation 100 %' });
-      expect(moved.said.fetched).toEqual(expect.arrayContaining([`${PREFIX}solar-system/${moved.view}`, `${PREFIX}solar-system/home.tyd`]));
-      const object = JSON.parse(moved.kept.object).objects[0];
+      expect(moved.said.asked).toEqual(expect.arrayContaining([`${PREFIX}solar-system/${moved.view}`, `${PREFIX}solar-system/home.tyd`]));
+      const [propagated, object] = JSON.parse(moved.kept.object).objects;
+      expect(propagated.recipe.model).toBe('cr3bp/1');
       expect(object.recipe).toMatchObject({ model: 'ephemeris/1', kernels: KERNELS, center: 399 });
-      expect(Object.values(moved.kept.arrays).sort()).toEqual([16, 96]);
+      expect(object.source.from).toBe(ORBIT);
+      expect(Object.values(moved.kept.arrays).sort((a, b) => a - b)).toEqual([241 * 8, 241 * 48]);
       expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
     }, 60_000);
 

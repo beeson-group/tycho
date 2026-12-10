@@ -24,7 +24,7 @@ The steps in `STEPS` of `build.py` are run in order.
 | `catalog` | `catalog/`, the releases of the catalog of periodic orbits, written by `catalog/build.py` as [the catalog](../docs/catalog.md) describes, and [the catalog tool](#the-catalog-tool) |
 | `solar-system` | `solar-system/scene.tys`, `solar-system/views.json`, and one `.tyd` file for each view, the scene and the arrays of [the solar system](#the-solar-system) |
 | `maps` | `maps/`, the maps that pytycho ships with their facts, as [the surface maps](#surface-maps) describes |
-| `o` | Nothing new, since `o/` is copied by `sources`. With a built catalog, the step checks that the example link of `o/index.html` resolves in it |
+| `o` | The hash of `examples/solar-system/kernels.json` and the address of the licensed site, written on the `<main>` of `o/index.html`, which `sources` copies |
 | `tools` | The folders of the DyLAN-licensed tools given with `--tools`, as [the header](#the-header) describes |
 | `header` | The header of every page, and the tiles and the preview of the landing page, as [the header](#the-header) describes |
 | `save` | `catalog/periodic-orbit-catalog.html`, the catalog tool [saved as HTML](#saving-as-html) |
@@ -511,6 +511,29 @@ The solar system has no tile.
 While `solar-system/index.html` is not built, the section is removed, hence the landing page never fetches a file that is missing.
 The box of the preview has the ratio `--preview-aspect` of `site.css`, which is 2.2, and 0.8 in a window at most 760 px wide.
 
+### Ephemeris trajectories
+
+The Solar system page opens an ephemeris trajectory at the fragment `#tyk=<identifier>`, where the identifier is the one of the trajectory.
+It takes the record of the identifier from IndexedDB with `take` of `site/carry.js`.
+The record is one `.tyo` text with the propagated object and then its ephemeris trajectory, and the arrays of the samples beside it.
+The page drops the fragment from the address, as it does for a `#tyo=` link.
+The trajectory is drawn only when `recipe.kernels` equals `kernels` of `pairs.json`, the SHA-256 of `examples/solar-system/kernels.json`.
+Its `source.from` must also be the identifier of the object of the record, and its `recipe.center` the NAIF code of the primary of the pair of the object.
+Otherwise the page gives the reason below the Object menu, and the record is deleted.
+
+The object is added to the legend as any other Object, and the trajectory right after it, in the same color.
+The model orbit is dashed and the ephemeris trajectory is solid.
+Each label is the first eight characters of the identifier, with "CR3BP" or "ephemeris" dimmed on a second line.
+The page shows the view of the primary of the pair, and sets the clock to the epoch.
+The trajectory is drawn by `objectScene` of the runtime, in a frame in km whose origin is the primary.
+Its path is drawn whole, and its dot is drawn on the clock of the page, as the dot of a spacecraft.
+The dot is hidden before the first sample and after the last sample.
+
+The trajectory stays on the shelf in localStorage, like the other Objects, and its record stays in IndexedDB, until the object or the trajectory is removed from the legend.
+Removing the object removes its trajectories too.
+A reload shows the same Objects.
+`solar-system/arrays.js` imports `objects.js` only for a `#tyo=` or `#tyk=` link, a loaded or dropped file, or Objects kept in the browser, hence a plain visit of the page does not load it.
+
 ### The record of the page
 
 The file `record.json` is the record of the page, and the script [`web/scripts/record.mjs`](../web/scripts/record.mjs) measures the page against it.
@@ -593,7 +616,9 @@ The start date and the duration are kept inside the span of `ready`, so that bot
 The pair of the object is matched with `pairOf` of `site/pairs.js` and with `solar-system/pairs.json`, as on the Solar system page.
 The button fills as a bar with the progress of the worker, as "SPICE kernels 042 %" and then as "Propagation 042 %".
 While the worker runs, the scene of the Solar system page and the files of the views of the pair are fetched into the HTTP cache.
-The ephemeris trajectory and its arrays are kept in IndexedDB by `site/carry.js`, in the database `tycho`, under its identifier, and the Solar system page is then opened at `#tyk=<identifier>`.
+The object and its ephemeris trajectory are written into one `.tyo` text, which is kept with the arrays of the samples in IndexedDB by `site/carry.js`, in the database `tycho`, under the identifier of the trajectory.
+The page refuses a trajectory whose `source.from` is not the identifier of the object, and one that is not a valid object.
+The Solar system page is then opened at `#tyk=<identifier>`, where the trajectory is drawn as described in [Ephemeris trajectories](#ephemeris-trajectories).
 
 Without a worker, as on the public site, the button carries a lock.
 It opens the same object on `o/` of the licensed site with the keys `epoch=`, `duration=`, and `send` of [a link](../docs/objects.md#links), hence the licensed page starts at once.

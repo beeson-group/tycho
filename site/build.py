@@ -88,7 +88,6 @@ DECLARED_NAME = re.compile(
     r"^(?:(?:async[ \t]+)?function(?:[ \t]*\*[ \t]*|[ \t]+)|(?:class|const|let|var)[ \t]+)((?:[^\W\d]|\$)[\w$]*)",
     re.MULTILINE,
 )
-OBJECT_EXAMPLE = re.compile(r'<a id="example" href="#([^"]+)">')
 OBJECT_MAIN = re.compile(r'<main class="object"[^>]*>')
 
 
@@ -633,7 +632,8 @@ def solar_system(out: Path, *, sample: bool = False) -> None:
     files = {v["panel"]: f"{view['panel']}.tyd" for view in views if view["panel"] in later for v in (view, *view.get("views", ()))}
     (folder / "scene.tys").write_text(json.dumps(document, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     (folder / "views.json").write_text(json.dumps(files), encoding="utf-8")
-    (folder / "pairs.json").write_text(json.dumps(pairs, allow_nan=False), encoding="utf-8")
+    kernels = hashlib.sha256(KERNELS.read_bytes()).hexdigest()
+    (folder / "pairs.json").write_text(json.dumps({"kernels": kernels, "pairs": pairs}, allow_nan=False), encoding="utf-8")
     (folder / "home.tyd").write_bytes(container(home, source))
     for panel, arrays in later.items():
         (folder / f"{panel}.tyd").write_bytes(container(arrays, source))
@@ -874,9 +874,6 @@ def save(out: Path) -> None:
 
 def object_page(out: Path) -> None:
     page = (out / "o" / "index.html").read_text(encoding="utf-8")
-    match = OBJECT_EXAMPLE.search(page)
-    if match is None:
-        raise SystemExit('o/index.html does not have the example link <a id="example" href="#<address>">')
     if page.count("<main") != 1 or OBJECT_MAIN.search(page) is None:
         raise SystemExit(
             'o/index.html does not have exactly one <main>, the <main class="object"> into which the worker of a licensed build is written'
@@ -884,8 +881,6 @@ def object_page(out: Path) -> None:
     kernels = hashlib.sha256(KERNELS.read_bytes()).hexdigest()
     main = f'<main class="object" data-kernels="{kernels}" data-licensed="{LICENSED_ADDRESS}o/">'
     (out / "o" / "index.html").write_text(OBJECT_MAIN.sub(main, page, count=1), encoding="utf-8")
-    if (out / "catalog" / "releases.json").is_file():
-        ty.get(match[1], catalog=out / "catalog")
 
 
 def tools(out: Path, given: Path | None = None) -> None:

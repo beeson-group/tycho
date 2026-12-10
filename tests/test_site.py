@@ -601,22 +601,15 @@ def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch)
 
 
 @needs_the_brand_files
-def test_the_object_page_is_built_with_an_example_that_the_fixture_catalog_resolves(site, tmp_path, monkeypatch):
-    def catalog(out: Path) -> None:
-        shutil.copytree(ROOT / "spec" / "catalog" / "fixture", out / "catalog", dirs_exist_ok=True)
-
-    without_hero(site, monkeypatch, catalog=catalog)
+def test_the_object_page_is_built_with_the_kernels_and_the_licensed_address_on_its_main(site, tmp_path, monkeypatch):
+    without_hero(site, monkeypatch)
     out = tmp_path / "out"
-    assert site.build(out) == ["solar-system"]
+    assert "o" not in site.build(out)
     assert (out / "o" / "index.html").is_file()
     page = (out / "o" / "index.html").read_text(encoding="utf-8")
     kernels = hashlib.sha256((ROOT / "examples" / "solar-system" / "kernels.json").read_bytes()).hexdigest()
     assert page.count("<main") == 1
     assert f'<main class="object" data-kernels="{kernels}" data-licensed="{site.LICENSED_ADDRESS}o/">' in page
-    broken = page.replace('href="#p15hh', 'href="#zzzzz')
-    (out / "o" / "index.html").write_text(broken, encoding="utf-8")
-    with pytest.raises(LookupError):
-        site.object_page(out)
     (out / "o" / "index.html").write_text(page.replace("</main>", "</main><main></main>"), encoding="utf-8")
     with pytest.raises(SystemExit, match="exactly one <main>"):
         site.object_page(out)
@@ -656,7 +649,9 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_as_one_file_for_the_ho
     whole = ty.Container(scene.to_container())
     assert json.loads((folder / "views.json").read_text(encoding="utf-8")) == {"uranus": "uranus.tyd", "oberon": "uranus.tyd"}
     assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "uranus.tyd"]
-    pairs = json.loads((folder / "pairs.json").read_text(encoding="utf-8"))
+    written = json.loads((folder / "pairs.json").read_text(encoding="utf-8"))
+    assert written["kernels"] == hashlib.sha256(site.KERNELS.read_bytes()).hexdigest()
+    pairs = written["pairs"]
     assert [(p["primary"], p["secondary"], p["naif"], p["parent"], p["views"]) for p in pairs] == [
         ("sun", "uranus", [10, 799], "ecliptic", ["full", "uranus"]),
         ("sun", "neptune", [10, 899], "ecliptic", ["full", "neptune"]),

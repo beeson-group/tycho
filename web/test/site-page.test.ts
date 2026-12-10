@@ -934,7 +934,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   }
 
   for (const { name, width, height, phone } of VIEWS) {
-    it(`labels an Object of the legend of the solar system page on ${name} by its identifier alone, cut on one line to the width of the bodies, and keeps the legend as wide as without it`, async () => {
+    it(`labels an Object of the legend of the solar system page on ${name} by its identifier above its model, both whole, and widens the legend only by as much as the Object is wider than the bodies`, async () => {
       await emulate(width, height, phone);
       await open('public/solar-system/');
       await solarSystemReady();
@@ -946,7 +946,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         const root = ${legend}.shadowRoot;
         const own = (entry) => entry.querySelector('.lb').getBoundingClientRect().right - entry.getBoundingClientRect().left + (entry.querySelector('.rm')?.getBoundingClientRect().width ?? 0);
         return { legend: ${legend}.getBoundingClientRect().width, scene: Math.max(...[...root.querySelectorAll('.rows .row')].map(own)),
-          objects: [...root.querySelectorAll('.item')].map(own), labels: [...root.querySelectorAll('.item .lb')].map((l) => l.textContent),
+          objects: [...root.querySelectorAll('.item')].map(own), labels: [...root.querySelectorAll('.item .row')].map((r) => [...r.querySelectorAll('.lb')].map((l) => l.textContent)),
           cut: [...root.querySelectorAll('.item .lb')].map((l) => [l.scrollWidth > l.clientWidth, l.getClientRects().length]) };`;
       const without = await run<{ legend: number; scene: number }>(widths);
       const object = {
@@ -962,13 +962,90 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
         }
         solar.pause();
         ${settle}`);
-      const shown = await run<{ legend: number; scene: number; objects: number[]; labels: string[]; cut: [boolean, number][] }>(widths);
-      expect(shown.labels).toHaveLength(1);
-      expect(shown.labels[0]).toMatch(/^[0-9a-z]{8}$/);
-      expect(Math.abs(shown.legend - without.legend), 'the legend is as wide with the Object as without it').toBeLessThanOrEqual(0.5);
-      expect(shown.cut, 'the label of the Object is cut on one line').toEqual([[true, 1]]);
+      const shown = await run<{ legend: number; scene: number; objects: number[]; labels: string[][]; cut: [boolean, number][] }>(widths);
+      expect(shown.labels).toEqual([[expect.stringMatching(/^[0-9a-z]{8}$/), 'CR3BP']]);
+      expect(shown.legend - without.legend, 'the Object widens the legend only by as much as it is wider than the bodies').toBeCloseTo(
+        Math.max(0, shown.objects[0]! - without.scene),
+        0,
+      );
+      expect(shown.cut, 'no line of the Object is cut').toEqual([
+        [false, 1],
+        [false, 1],
+      ]);
       expect(await run<string[]>('return window.__errors;')).toEqual([]);
     }, 90_000);
+  }
+
+  for (const { name, width, height, phone } of VIEWS) {
+    it(`draws an ephemeris trajectory sent to the solar system page on ${name} beside its model, with two lines of one color in the legend, keeps every part outside the legend in place, keeps both after a reload, and forgets the samples when the model is removed`, async () => {
+      await emulate(width, height, phone);
+      await open('public/solar-system/');
+      await solarSystemReady();
+      const settle = 'await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));';
+      const legend = `solar.shadowRoot.querySelector('tycho-legend')`;
+      const opened = phone ? `if (${legend}.collapsed) ${legend}.shadowRoot.querySelector('button').click(); ${settle}` : settle;
+      await run(`${opened} for (let x; (x = ${legend}.shadowRoot.querySelector('.rm')) !== null; ) { x.click(); ${settle} }`);
+      const items = (count: number) => `
+        const t0 = Date.now();
+        while (${legend}.shadowRoot.querySelectorAll('.item').length !== ${count}) {
+          if (Date.now() - t0 > 30000) throw new Error('the legend does not hold ${count} Objects: ' + document.querySelector('tycho-object-menu').refusal);
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        solar.pause();
+        ${settle}`;
+      const places = (inLegend = '') => `
+        const root = solar.shadowRoot;
+        const legend = root.querySelector('tycho-legend');
+        const all = [...solar.toolStrip.shadowRoot.querySelectorAll('button:not([hidden])'), ...root.querySelectorAll('.readout, .pheader, .pheader .tools > *, header, footer'),
+          document.querySelector('tycho-object-menu'), document.querySelector('header.site'), ...(${JSON.stringify(inLegend)} ? legend.shadowRoot.querySelectorAll(${JSON.stringify(inLegend)}) : [])];
+        const corner = legend.getBoundingClientRect();
+        return [...all.map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); }),
+          'the corner of the legend ' + Math.round(corner.right) + ' ' + Math.round(corner.bottom)];`;
+      const without = await run<string[]>(places());
+      const identifier = await run<string>(`
+        const { kernels } = await (await fetch('pairs.json')).json();
+        const model = { kind: 'periodic-orbit', recipe: { model: 'cr3bp/1', mass_ratio: 4.365e-5, state: [0.95, 0, 0, 0, 0.1, 0], period: 3.1 }, system: { primary_naif: 10, secondary_naif: 799 } };
+        const start = 100.5 * 86400;
+        const time = Float64Array.from({ length: 41 }, (_, k) => start + k * 86400);
+        const state = Float64Array.from([...time].flatMap((_, k) => [1.4e8 * Math.cos(k / 8), 1.4e8 * Math.sin(k / 8), 0, -200 * Math.sin(k / 8), 200 * Math.cos(k / 8), 0]), (x) => x + 0);
+        const samples = { time: tycho.arrayReference(time), state: tycho.arrayReference({ data: state, shape: [41, 6] }) };
+        const trajectory = { kind: 'trajectory', recipe: { model: 'ephemeris/1', kernels, frame: 'ECLIPJ2000', center: 10, bodies: [10, 799], epoch: start, state: [...state.subarray(0, 6)], duration: 40 * 86400 },
+          samples, source: { name: 'test', version: '0', from: tycho.identifier(model) } };
+        const identifier = tycho.identifier(trajectory);
+        const { keep } = await import('../carry.js');
+        await keep(identifier, { object: await tycho.write([model, trajectory]).text(), arrays: { [samples.time.sha256]: time.buffer, [samples.state.sha256]: state.buffer } });
+        location.hash = '#tyk=' + identifier;
+        return identifier;`);
+      const lines = `
+        ${items(2)}
+        const root = ${legend}.shadowRoot;
+        return { hash: location.hash, labels: [...root.querySelectorAll('.item .row')].map((r) => [...r.querySelectorAll('.lb')].map((l) => l.textContent)), lines: [...root.querySelectorAll('.item .lb')].map((l) => l.getClientRects().length),
+          ids: [...root.querySelectorAll('.item .row')].map((r) => r.dataset.id.split('\\n').pop()), date: solar.shadowRoot.querySelector('.readout')?.textContent };`;
+      type Lines = { hash: string; labels: string[][]; lines: number[]; ids: string[] };
+      const shown = await run<Lines>(lines);
+      expect(shown.hash).toBe('');
+      expect(shown.labels).toEqual([
+        [expect.stringMatching(/^[0-9a-z]{8}$/), 'CR3BP'],
+        [expect.stringMatching(/^[0-9a-z]{8}$/), 'ephemeris'],
+      ]);
+      expect(shown.labels[1]![0], 'both lines are labeled by the identifier of the model').toBe(shown.labels[0]![0]);
+      expect(shown.lines).toEqual([1, 1, 1, 1]);
+      expect(shown.ids[1]).toBe(identifier);
+      expect(await run<string[]>(places()), 'the Objects move no part outside the legend, and keep the legend at its corner').toEqual(without);
+      const everything = places('.rows button, .grp, .item');
+      const before = await run<string[]>(everything);
+      for (const hidden of [true, false]) {
+        await run(`${legend}.shadowRoot.querySelector('.item .row[data-id$="${identifier}"]').click(); ${settle} ${settle}`);
+        expect(await run<string[]>(everything), `${hidden ? 'hiding' : 'showing'} the ephemeris trajectory moves no part`).toEqual(before);
+      }
+      await open('public/solar-system/');
+      await solarSystemReady();
+      await run(opened);
+      expect((await run<Lines>(lines)).ids).toEqual(shown.ids);
+      await run(`${legend}.shadowRoot.querySelector('.rm[data-id$="${shown.ids[0]}"]').click(); ${items(0)}`);
+      expect(await run<unknown>(`const { take } = await import('../carry.js'); return (await take(${JSON.stringify(identifier)})) ?? null;`)).toBeNull();
+      expect(await run<string[]>('return window.__errors;')).toEqual([]);
+    }, 120_000);
   }
 
   it('asks again for the first files of the solar system when one is answered with 404, says in the viewer that they did not load, and then shows the scene', async () => {

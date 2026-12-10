@@ -1091,7 +1091,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       [375, true],
       [390, true],
     ] as const) {
-      it(`fits every part of the opened About section, with the rows JPL, DyLAN, mirror of, and pieces of the family, inside a phone ${width} px wide${page ? ', without a sideways scroll of the page' : ''}`, async () => {
+      it(`fits every part of the opened About section, with the rows JPL, DyLAN, and mirror of of the family and no row of pieces, inside a phone ${width} px wide${page ? ', without a sideways scroll of the page' : ''}`, async () => {
         await at(`${origin}${PREFIX}catalog/`, { name: 'a phone', width, height: 844, phone: true });
         await chrome.evaluate(READY);
         const seen = await run<{ rows: string[]; outside: string[]; wide: number; clipped: string[]; moved: string[] }>(`
@@ -1100,7 +1100,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           const family = catalogPage.ui.aboutFamily;
           const parts = [...document.querySelectorAll('#details *'), ...[family, catalogPage.ui.aboutSystem].flatMap((r) => [...r.shadowRoot.querySelectorAll('div, dt, dd')])];
           return {
-            rows: [...family.shadowRoot.querySelectorAll('dt')].map((dt) => dt.textContent).filter((t) => ['JPL', 'DyLAN', 'mirror of', 'gaps'].includes(t)),
+            rows: [...family.shadowRoot.querySelectorAll('dt')].map((dt) => dt.textContent).filter((t) => ['JPL', 'DyLAN', 'mirror of', 'gaps', 'pieces'].includes(t)),
             outside: parts.filter((e) => e.getClientRects().length > 0 && e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((e) => e.tagName + ' ' + e.textContent.slice(0, 30)),
             wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             clipped: [...family.shadowRoot.querySelectorAll('dt > span'), ...catalogPage.ui.aboutSystem.shadowRoot.querySelectorAll('dt > span')]
@@ -1121,7 +1121,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             })(),
           };`);
         expect({ rows: seen.rows, outside: seen.outside, clipped: seen.clipped, moved: seen.moved }).toEqual({
-          rows: ['JPL', 'DyLAN', 'mirror of', 'gaps'],
+          rows: ['JPL', 'DyLAN', 'mirror of'],
           outside: [],
           clipped: [],
           moved: [],

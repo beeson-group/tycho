@@ -152,7 +152,7 @@ TOOLS = (
         "Corrector",
         "Differential corrector",
         "4 models, 1 periodic orbit",
-        "Sketch a loop. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
+        "Sketch an orbit. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
         "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
         True,
         True,

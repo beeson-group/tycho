@@ -1219,7 +1219,7 @@ const ABOUT = (() => {
     tud: sized(digitsOf(systems.map(days)), 8),
     radius: sized(digitsOf(systems.flatMap((s) => [s.radius_primary, s.radius_secondary])), 7),
     point: { du: { decimals: 9, signed: true }, km: { ...sized(lkm, 10), signed: true } },
-    count: { decimals: 0, integers: digitsOf(records.flatMap((r) => [r.released, r.count, r.jpl ?? 0, r.added ?? 0, r.pieces.length])) },
+    count: { decimals: 0, integers: digitsOf(records.flatMap((r) => [r.released, r.count, r.jpl ?? 0, r.added ?? 0])) },
     period: { decimals: 6, integers: range('period', (s) => [1, days(s)]) },
     jacobi: { decimals: 8, integers: range('jacobi', () => [1]), signed: true },
     stability: { digits: 5 },
@@ -1274,7 +1274,6 @@ function syncAbout() {
     { key: 'jpl', label: 'JPL', format: ABOUT.count, info: TIP.jpl },
     { key: 'added', label: 'DyLAN', format: ABOUT.count, info: TIP.added },
     { key: 'mirror', label: 'mirror of', chars: ABOUT.mirror },
-    { key: 'gaps', label: 'gaps', format: ABOUT.count },
     ranged('period'),
     ranged('jacobi'),
     ranged('stability'),
@@ -1285,7 +1284,6 @@ function syncAbout() {
   ui.aboutFamily.set('jpl', r.jpl ?? NaN);
   ui.aboutFamily.set('added', r.added ?? 0);
   ui.aboutFamily.set('mirror', mirrored ? nameOf(mirrored) : '');
-  ui.aboutFamily.set('gaps', r.pieces.length);
   for (const parameter of ['period', 'jacobi', 'stability']) ui.aboutFamily.set(parameter, range(parameter));
   r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '' : endText(given)));
   r.ends.forEach((given, k) => {

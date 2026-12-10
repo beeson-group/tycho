@@ -164,7 +164,7 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
         });
 
         it('draws a branch of more than one piece on the parameter panel as separate lines, without a line across a gap', async () => {
-          const seen = await run<{ pieces: number[]; readout: string; across: number; within: number }>(`
+          const seen = await run<{ pieces: number[]; across: number; within: number }>(`
             await show('dpo');
             const { ui, slot } = catalogPage;
             ui.chart.scrollIntoView({ block: 'center' });
@@ -184,12 +184,10 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
             scrollTo(0, 0);
             return {
               pieces,
-              readout: readout('gaps').value,
               across: pieces.reduce((n, p) => n + joined(p - 1, p), 0),
               within: pieces.filter((p) => !pieces.includes(p + 1)).reduce((n, p) => n + Math.min(1, joined(p, p + 1)), 0),
             };`);
           expect(seen.pieces.length).toBeGreaterThan(0);
-          expect(seen.readout).toBe(String(seen.pieces.length));
           expect(seen.across).toBe(0);
           expect(seen.within).toBe(seen.pieces.filter((p) => !seen.pieces.includes(p + 1)).length);
           expect(await errors()).toEqual([]);

@@ -1432,6 +1432,7 @@ phone.addEventListener('change', () => {
 });
 
 globalThis.catalogPage = {
+  END,
   catalog,
   syncAbout,
   slot,

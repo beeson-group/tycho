@@ -195,6 +195,14 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           expect(await errors()).toEqual([]);
         });
 
+        it('has a tip in END for the reason of every end of every branch', async () => {
+          const seen = await run<{ reasons: string[]; missing: string[] }>(`
+            const reasons = [...new Set([...catalogPage.catalog.records.values()].flatMap((r) => r.ends ?? []).filter(Boolean).map((e) => e.reason))];
+            return { reasons, missing: reasons.filter((reason) => !(reason in catalogPage.END)) };`);
+          expect(seen.reasons.length).toBeGreaterThan(5);
+          expect(seen.missing).toEqual([]);
+        });
+
         it('shows how a branch ends, with its explanation when the data give one, and keeps the place of the info icon when they do not', async () => {
           const seen = await run<Record<string, { value: string; tip: string | null; place: string }[]>>(`
             await show('halo', '1', 'N');

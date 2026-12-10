@@ -788,21 +788,30 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
     }, 60_000);
 
-    it('keeps the object and its ephemeris trajectory in IndexedDB, fetches the view of the primary, ignores a later message of the worker, and moves to the Solar system page, which shelves both and drops #tyk= from the address', async () => {
-      propagator = fake({ step: '5', late: '0.5' });
+    it('keeps the object and its ephemeris trajectory in IndexedDB, asks for the view of the primary, ignores a later message of the worker, and moves to the Solar system page, which shelves both and drops #tyk= from the address', async () => {
+      propagator = fake({ step: '5', late: '0.5', gate: 'asked' });
       await open(`#${ADDRESS}`);
       await enabled();
-      await chrome.evaluate(`addEventListener('pagehide', () => sessionStorage.setItem('said', JSON.stringify({
-        status: document.getElementById('status').textContent,
-        label: document.getElementById('send-label').textContent,
-        fetched: performance.getEntriesByType('resource').map((e) => e.name.slice(location.origin.length)),
-      })))`);
+      await chrome.evaluate(`(() => {
+        const asked = [];
+        const original = window.fetch;
+        window.fetch = (input, init) => {
+          asked.push(new URL(String(input), location.href).pathname);
+          if (asked.at(-1).endsWith('/home.tyd')) new BroadcastChannel('asked').postMessage('home.tyd');
+          return original(input, init);
+        };
+        addEventListener('pagehide', () => sessionStorage.setItem('said', JSON.stringify({
+          status: document.getElementById('status').textContent,
+          label: document.getElementById('send-label').textContent,
+          asked,
+        })));
+      })()`);
       await press();
       await landed('/tycho/solar-system/');
       const moved = await chrome.evaluate<{
         hash: string;
         shelf: string[];
-        said: { status: string; label: string; fetched: string[] };
+        said: { status: string; label: string; asked: string[] };
         kept: { object: string; arrays: Record<string, number> };
         identifier: string;
         view: string;
@@ -827,7 +836,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(moved.hash).toBe('');
       expect(moved.shelf).toEqual(['cr3bp/1', 'ephemeris/1']);
       expect(moved.said).toMatchObject({ status: TEXT.ready, label: 'Propagation 100 %' });
-      expect(moved.said.fetched).toEqual(expect.arrayContaining([`${PREFIX}solar-system/${moved.view}`, `${PREFIX}solar-system/home.tyd`]));
+      expect(moved.said.asked).toEqual(expect.arrayContaining([`${PREFIX}solar-system/${moved.view}`, `${PREFIX}solar-system/home.tyd`]));
       const [propagated, object] = JSON.parse(moved.kept.object).objects;
       expect(propagated.recipe.model).toBe('cr3bp/1');
       expect(object.recipe).toMatchObject({ model: 'ephemeris/1', kernels: KERNELS, center: 399 });

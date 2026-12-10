@@ -84,6 +84,12 @@ Avoid "value" for the mode "epoch".
 
 The rule by which the viewer decides on the release of a stroke whether its sketch is closed, from where the stroke crosses itself and from how near it ends to its start.
 
+## Colormap variable
+
+The quantity that the colormap of a page maps to colors, e.g. the Jacobi constant of each member on the catalog page.
+
+Avoid "color by".
+
 ## Context
 
 The trajectory set, the trajectory, and the sample in which an attribute or a channel has a value. A body with a trajectory has a context between two samples, with the weight of the second one, in which every channel is interpolated.
@@ -426,7 +432,7 @@ Avoid "lasso" and "selection mode".
 
 ## Selected member
 
-A member that the person at the catalog page has added to the drawn members with Command or Control, e.g. by a click on its row of the Table or on its point in the chart. The selected members are drawn together with the current member, each in its color under Color by, and they are marked in the chart and the Table. At most nine members are selected at once.
+A member that the person at the catalog page has added to the drawn members with Command or Control, e.g. by a click on its row of the Table or on its point in the chart. The selected members are drawn together with the current member, each in its color under Colormap variable, and they are marked in the chart and the Table. At most nine members are selected at once.
 
 ## Selection box
 

@@ -1600,7 +1600,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           escaped: true,
           expanded: ['false', 'true'],
           cog: [1, '', 'Settings'],
-          labels: ['Units', 'Color by', 'Number of orbits', 'Bodies'],
+          labels: ['Units', 'Colormap variable', 'Number of orbits', 'Bodies'],
         });
       });
 

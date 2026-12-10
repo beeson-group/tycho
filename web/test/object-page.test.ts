@@ -776,13 +776,17 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       }, 60_000);
 
     it('keeps the ephemeris trajectory in IndexedDB, asks for the view of the primary, ignores a later message of the worker, and moves to the Solar system page with #tyk=', async () => {
-      propagator = fake({ step: '5', late: '0.5' });
+      propagator = fake({ step: '5', late: '0.5', gate: 'asked' });
       await open(`#${ADDRESS}`);
       await enabled();
       await chrome.evaluate(`(() => {
         const asked = [];
         const original = window.fetch;
-        window.fetch = (input, init) => (asked.push(new URL(String(input), location.href).pathname), original(input, init));
+        window.fetch = (input, init) => {
+          asked.push(new URL(String(input), location.href).pathname);
+          if (asked.at(-1).endsWith('/home.tyd')) new BroadcastChannel('asked').postMessage('home.tyd');
+          return original(input, init);
+        };
         addEventListener('pagehide', () => sessionStorage.setItem('said', JSON.stringify({
           status: document.getElementById('status').textContent,
           label: document.getElementById('send-label').textContent,

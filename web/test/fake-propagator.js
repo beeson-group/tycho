@@ -3,6 +3,7 @@ const SPAN = [-883656000, 1988107200];
 const step = Number(options.get('step') ?? 30);
 const cancelled = new Set();
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const gate = options.has('gate') ? new Promise((resolve) => (new BroadcastChannel(options.get('gate')).onmessage = resolve)) : null;
 
 async function reference(array) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', array.buffer));
@@ -45,6 +46,7 @@ async function propagate(request) {
     }
   if (cancelled.has(request.id)) return;
   if (options.has('fail')) return self.postMessage({ type: 'error', id: request.id, message: options.get('fail') });
+  await gate;
   const made = await trajectory(request);
   self.postMessage({ type: 'trajectory', id: request.id, object: made.text, arrays: made.arrays }, Object.values(made.arrays));
   if (options.has('late')) self.postMessage({ type: 'progress', id: request.id, stage: 'propagation', done: Number(options.get('late')) });

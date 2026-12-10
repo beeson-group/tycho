@@ -80,6 +80,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- A page of the site in a frame, e.g. a live preview of the landing page, no longer writes over the kept state of the tab and no longer shows the leave dialog (#496).
+- Back from a page of the site with unsaved changes leaves for the previous page with one press and no leave dialog, after the undo steps of the page are undone. A reload and the close of the tab still show the dialog (#496).
 - The browser no longer asks to leave the page when an Object picked in the catalog is sent back to its tool, or when a tool opens the catalog in its own tab.
 - The table takes the width it needs and shows no horizontal scrollbar beside its vertical scrollbar where every column fits.
 - On a phone, a Table docked to the right of a panel keeps to the right of the tool strip and inside the panel, also where the panel is narrower than the Table, as on the board of the Transfer optimizer in landscape (#483).

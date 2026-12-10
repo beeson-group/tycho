@@ -36,11 +36,13 @@ let started: Promise<void> | null = null;
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let leaving = false;
 let guarded = false;
+let marked = false;
 
 function tab(): string | null {
   if (tabId !== undefined) return tabId;
   try {
     if (typeof indexedDB === 'undefined' || typeof addEventListener !== 'function') throw new Error('this page cannot keep a state per tab');
+    if (window.top !== window) throw new Error('a page in a frame shares the tab id of the page around it');
     let id = sessionStorage.getItem(TAB_KEY);
     if (id === null) {
       id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -185,6 +187,13 @@ function start(): Promise<void> {
     leaving = false;
     if (event.persisted) void refresh();
   });
+  for (const type of ['pointerdown', 'keydown']) addEventListener(type, markBack, true);
+  addEventListener('popstate', (event) => {
+    if (!marked || isMarker(event.state) || !atBottom(event.state)) return;
+    marked = false;
+    leaving = true;
+    history.back();
+  });
   addEventListener('click', (event) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.composedPath().find((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement && node.hasAttribute('href'));
@@ -193,6 +202,29 @@ function start(): Promise<void> {
   });
   started = refresh();
   return started;
+}
+
+const MARKER = 'tychoBack';
+
+function isMarker(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && MARKER in state;
+}
+
+function atBottom(state: unknown): boolean {
+  return typeof state !== 'object' || state === null || ((state as { tychoUndo?: unknown }).tychoUndo ?? 0) === 0;
+}
+
+function markBack(): void {
+  if (isMarker(history.state)) {
+    marked = true;
+    return;
+  }
+  const state: unknown = history.state;
+  if (marked || !atBottom(state)) return;
+  try {
+    history.pushState({ ...(typeof state === 'object' && state !== null ? state : {}), [MARKER]: true }, '');
+    marked = true;
+  } catch {}
 }
 
 function unsavedNow(): string[] {
@@ -239,6 +271,7 @@ function entryOf(page: string, state: SessionState, seen: number): Entry {
 }
 
 function navigateTo(to: string | number): void {
+  void start();
   leaving = true;
   void flush();
   if (typeof to === 'number') history.go(to);
@@ -253,15 +286,19 @@ function navigateTo(to: string | number): void {
  *
  * A page is unsaved while the `tyo` of its last `session.save` differs from the `tyo` at its last `session.markSaved`, or from
  * the first `tyo` saved in the tab when it was never marked. While a page of the tab is unsaved, a `beforeunload` listener is attached, and
- * the browser shows its leave dialog. The dialog is skipped for the navigations started by the site, i.e. by `session.navigate`, by
- * `session.send`, and by a plain click on a link to the same origin.
+ * the browser shows its leave dialog on a reload and on the close of the tab. The dialog is skipped for the navigations started by the site, i.e. by `session.navigate`, by
+ * `session.send`, and by a plain click on a link to the same origin. It is skipped for Back as well. At the first pointerdown or keydown, the
+ * session puts a marker entry with the address of the page on the history of the tab, below the entries of the undo steps of `tycho.history`.
+ * A Back from the marker lands on the entry of the page without unloading it, and the session then moves the tab one entry back without the
+ * dialog, so that one Back still leaves the page.
  *
  * The states pending when the page is hidden are copied into sessionStorage as JSON as well, since a write into IndexedDB started then may be lost
  * when the page is unloaded, and they are moved into IndexedDB by the next page of the tab that uses `session`. A view is therefore made of
  * values that JSON keeps.
  *
  * Where IndexedDB or sessionStorage cannot be used, e.g. in a page opened from a file in some browsers, nothing is kept, and each load
- * resolves with null.
+ * resolves with null. A page in a frame keeps nothing either, since it shares the tab id of the page around it. It loads null, saves nothing, and
+ * does not attach the `beforeunload` listener.
  */
 export const session = {
   /**

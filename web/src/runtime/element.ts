@@ -113,6 +113,7 @@ import { defineDivider, type TychoDividerElement } from './divider.js';
 import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js';
 import { TychoTableElement } from './table.js';
 import { TychoMemberStripElement } from './member-strip.js';
+import { defineHistoryButtons, pageHistory, type PageHistory } from './history.js';
 
 const PARAMETER_BOX_CHARS = '−1.23457e−10'.length;
 const MAX_PANELS = 8;
@@ -902,7 +903,10 @@ export class TychoViewerElement extends Base {
       if (type === 'tycho-sketch' || type === 'tycho-board') this.syncStrip();
       this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
     },
+    kept: (pid) => this.keptSketch(pid),
   });
+  private undoHistory: PageHistory | null = null;
+  private readonly undoChanged = () => this.syncStrip();
   private theme: Theme | null = null;
   private kiosk = false;
   private outsideClock: TychoClockElement | null = null;
@@ -1828,7 +1832,9 @@ export class TychoViewerElement extends Base {
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   undoSketch(panel: string): void {
-    this.board.undo(panel);
+    const h = this.pageUndo();
+    if (h !== null && this.board.history(panel).undo > 0) h.undo('sketch');
+    else this.board.undo(panel);
   }
 
   /**
@@ -1838,7 +1844,9 @@ export class TychoViewerElement extends Base {
    * @throws A RangeError for a panel that is not shown or has a 3d camera.
    */
   redoSketch(panel: string): void {
-    this.board.redo(panel);
+    const h = this.pageUndo();
+    if (h !== null && this.board.history(panel).redo > 0) h.redo('sketch');
+    else this.board.redo(panel);
   }
 
   /**
@@ -2603,7 +2611,22 @@ export class TychoViewerElement extends Base {
     if (this.useKey(ev)) ev.stopPropagation();
   }
 
+  private pageUndo(): PageHistory | null {
+    const h = this.isConnected ? pageHistory(this) : null;
+    if (h !== this.undoHistory) {
+      this.undoHistory?.removeEventListener('change', this.undoChanged);
+      h?.addEventListener('change', this.undoChanged);
+      this.undoHistory = h;
+    }
+    return h;
+  }
+
+  private keptSketch(pid: string): void {
+    this.pageUndo()?.record({ scope: 'sketch', label: 'Sketch', undo: () => this.board.undo(pid), redo: () => this.board.redo(pid) });
+  }
+
   private useHistoryKey(ev: KeyboardEvent, change: 'undo' | 'redo'): boolean {
+    if (this.pageUndo() !== null) return false;
     const target = ev.composedPath()[0] as HTMLElement | undefined;
     if (target !== undefined && (target.isContentEditable || controlUsesKey(target.tagName, (target as Partial<HTMLInputElement>).type ?? '', 'z')))
       return false;
@@ -3561,12 +3584,19 @@ export class TychoViewerElement extends Base {
     const pid = this.stripBoard();
     const sketching = pid !== null && this.board.mode(pid) === 'sketch';
     const history = pid === null ? null : this.board.history(pid);
+    const h = this.pageUndo();
+    for (const panel of this.root.querySelectorAll<HTMLElement>('.panel[data-id]')) {
+      const scope = h !== null && this.board.mode(panel.dataset.id!) !== 'off' ? 'sketch' : null;
+      if (panel.getAttribute('data-undo-scope') === scope) continue;
+      if (scope === null) panel.removeAttribute('data-undo-scope');
+      else panel.setAttribute('data-undo-scope', scope);
+    }
     setDisabledByViewer(strip, 'pencil', pid === null || !this.board.pencil(pid));
     strip.setPressed('pencil', sketching);
     setDisabledByViewer(strip, 'select', !sketching);
     strip.setPressed('select', sketching && this.board.selecting(pid));
-    setDisabledByViewer(strip, 'undo', history === null || history.undo === 0);
-    setDisabledByViewer(strip, 'redo', history === null || history.redo === 0);
+    setDisabledByViewer(strip, 'undo', history === null || (h === null ? history.undo === 0 : !h.can('undo', 'sketch')));
+    setDisabledByViewer(strip, 'redo', history === null || (h === null ? history.redo === 0 : !h.can('redo', 'sketch')));
     setDisabledByViewer(strip, 'clear', pid === null || this.board.count(pid) === 0);
     strip.setPressed(
       'table',
@@ -3584,8 +3614,8 @@ export class TychoViewerElement extends Base {
     else if (id === 'reset') this.fitAll();
     else if (pid !== null && id === 'pencil') this.pressPencil(pid);
     else if (pid !== null && id === 'select') this.board.setSelecting(pid, !this.board.selecting(pid));
-    else if (pid !== null && id === 'undo') this.board.undo(pid);
-    else if (pid !== null && id === 'redo') this.board.redo(pid);
+    else if (pid !== null && id === 'undo') this.undoSketch(pid);
+    else if (pid !== null && id === 'redo') this.redoSketch(pid);
     else if (pid !== null && id === 'clear') this.board.clear(pid);
     this.syncStrip();
   }
@@ -4556,6 +4586,7 @@ export function define(tag = 'tycho-viewer'): void {
   defineSlider();
   defineClock();
   defineDivider();
+  defineHistoryButtons();
   if (typeof customElements === 'undefined') return;
   if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
   if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);

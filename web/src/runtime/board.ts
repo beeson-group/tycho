@@ -272,6 +272,7 @@ export interface BoardHost {
   inert(): boolean;
   invalidate(): void;
   emit(type: 'tycho-sketch' | 'tycho-pull' | 'tycho-board', detail: SketchDetail | PullDetail | BoardDetail): void;
+  kept?(pid: string): void;
 }
 
 interface Stored {
@@ -762,7 +763,7 @@ export class Board {
   mark(pid: string): number {
     this.axes(pid);
     const b = this.board(pid);
-    this.keepState(b);
+    this.keepState(pid, b);
     return b.present.at;
   }
 
@@ -788,11 +789,12 @@ export class Board {
     return this.host.panels().find((pid) => this.mode(pid) === 'sketch') ?? null;
   }
 
-  private keepState(b: PanelBoard): void {
+  private keepState(pid: string, b: PanelBoard): void {
     b.past.push(b.present);
     if (b.past.length > HISTORY_STATES) b.past.shift();
     b.future = [];
     b.present = stateOf(b, this.nextState++);
+    this.host.kept?.(pid);
   }
 
   private bringBack(pid: string, change: 'undo' | 'redo'): void {
@@ -1037,7 +1039,7 @@ export class Board {
     if (g.kind === 'drag') {
       if (g.moved) {
         this.place(g, p);
-        this.keepState(g.board);
+        this.keepState(g.pid, g.board);
         this.sketchEvent(g.pid, 'edit', false, g.sketch, g.board);
       } else if (g.leaves) {
         const points = g.board.selection?.points;
@@ -1069,7 +1071,7 @@ export class Board {
     this.snapped(g.pid, g.board, s, p);
     g.board.sketches = g.board.single ? [s] : [...g.board.sketches, s];
     g.board.active = s.id;
-    this.keepState(g.board);
+    this.keepState(g.pid, g.board);
     this.sketchEvent(g.pid, 'add', false, s, g.board);
   }
 

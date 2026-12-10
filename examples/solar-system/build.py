@@ -182,6 +182,7 @@ SPACECRAFT = (
     ("voyager-2", "Voyager 2", "#40d9c0"),
     ("new-horizons", "New Horizons", "#ff6ad5"),
 )
+SPACECRAFT_PATH_COLOR = "#808080"
 SUN_RADIUS_KM = 695700.0
 SUN_COLOR = "#FFCC33"
 LEGEND_AT = (0.99, 0.99)
@@ -490,14 +491,28 @@ def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.nda
             for k, name in enumerate(orbits)
         ),
     ]
-    layers.append(ty.trajectories("spacecraft", "all", reveal="grow", before="hidden", color="#808080", width=1.0, opacity=0.5, fit=False))
+    layers.append(
+        ty.trajectories(
+            "spacecraft",
+            "all",
+            reveal="grow",
+            before="hidden",
+            color=SPACECRAFT_PATH_COLOR,
+            width=1.0,
+            opacity=0.5,
+            fit=False,
+            visible=shown["spacecraft"],
+        )
+    )
     for planet in PLANETS:
         trail = trail_fraction(TRAIL_REVOLUTIONS, periods[planet.name], span)
         layers.append(ty.body(planet.name, size=PLANET_SIZE, trail=trail, visible=shown[planet.name]))
-    layers.append(ty.body("ceres", size=DOT_SIZE + 2, trail=trail_fraction(TRAIL_REVOLUTIONS, periods["ceres"], span)))
-    layers.append(ty.body("halley", size=DOT_SIZE, trail=trail_fraction(0.05, periods["halley"], span)))
+    layers.append(
+        ty.body("ceres", size=DOT_SIZE + 2, trail=trail_fraction(TRAIL_REVOLUTIONS, periods["ceres"], span), visible=shown["ceres"])
+    )
+    layers.append(ty.body("halley", size=DOT_SIZE, trail=trail_fraction(0.05, periods["halley"], span), visible=shown["halley"]))
     for name, _, _ in SPACECRAFT:
-        layers.append(ty.body(name, size=DOT_SIZE))
+        layers.append(ty.body(name, size=DOT_SIZE, visible=shown["spacecraft"]))
     layers.append(ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]))
     camera = {
         "kind": "3d",
@@ -658,10 +673,19 @@ def planet_panel(
         passages.thin(tolerance=min(PASSAGE_TOLERANCE_SHARE * closest, PASSAGE_TOLERANCE_PX * width / 1280.0) / extent(passages.positions))
         layers.append(
             ty.trajectories(
-                passages, "all", reveal="grow", before="hidden", after="hidden", color="#808080", width=1.0, opacity=0.5, fit=False
+                passages,
+                "all",
+                reveal="grow",
+                before="hidden",
+                after="hidden",
+                color=SPACECRAFT_PATH_COLOR,
+                width=1.0,
+                opacity=0.5,
+                fit=False,
+                visible=shown["spacecraft"],
             )
         )
-        layers += [ty.body(flyby["passage"], size=DOT_SIZE) for flyby, _, _ in flybys]
+        layers += [ty.body(flyby["passage"], size=DOT_SIZE, visible=shown["spacecraft"]) for flyby, _, _ in flybys]
     view = plane_frame(scene, f"{planet.name}-view", centered, normal, f"inertial, {planet.label}")
     camera = {
         "kind": "3d",
@@ -791,7 +815,8 @@ def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:
         range=(START_DAY, STOP_DAY),
         seconds=SECONDS_PER_YEAR * span / DAYS_PER_YEAR,
     )
-    shown = {name: scene.toggle(f"show-{name}", default=True) for name in ["sun", *(p.name for p in PLANETS), *(m.name for m in MOONS)]}
+    names = ["sun", *(p.name for p in PLANETS), *(m.name for m in MOONS), "spacecraft", "halley", "ceres"]
+    shown = {name: scene.toggle(f"show-{name}", default=True) for name in names}
     home = full_panel(scene, periods, planet_orbits, shown)
     views = [planet_panel(scene, source, planet, periods, shown) for planet in PLANETS]
     panels = [home] + [id for planet, moons in views for id in (planet, *moons)]
@@ -806,7 +831,14 @@ def solar_system(source: ty.Container, show: str = "full") -> ty.Scene:
 
     others = {planet: [p.name for p in PLANETS if p.name != planet] for planet, _ in views}
     scene.views_control([view(home, "sun")] + [view(planet, planet, moons, others[planet]) for planet, moons in views])
-    legend(scene, [("Sun", SUN_COLOR, shown["sun"])] + [(p.label, p.color, shown[p.name]) for p in PLANETS])
+    small = {name: (label, color) for name, label, _, color in SMALL_BODIES}
+    legend(
+        scene,
+        [("Sun", SUN_COLOR, shown["sun"])]
+        + [(p.label, p.color, shown[p.name]) for p in PLANETS]
+        + [("Spacecraft", SPACECRAFT_PATH_COLOR, shown["spacecraft"])]
+        + [(*small[name], shown[name]) for name in ("halley", "ceres")],
+    )
     scene.playback()
     scene.readout("panel", "Date [TDB] ", ty.clock_value(date=DATE))
     steps(scene, source)

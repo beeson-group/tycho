@@ -200,6 +200,42 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     expect(await errors()).toEqual([]);
   });
 
+  it.each([
+    [390, 844],
+    [320, 700],
+  ])('at %i by %i px lays out the labels of the settings on one line each, apart from each other and from the controls', async (width, height) => {
+    await open(width, height, true);
+    const seen = await run<{ overlaps: string[]; wrapped: string[]; inside: boolean; covered: string[] }>(`
+      control('settings').click();
+      await settle();
+      const panel = document.querySelector('#settings');
+      const box = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+      const lines = (e) => {
+        const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        const rects = [];
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+          const r = document.createRange();
+          r.selectNodeContents(t);
+          rects.push(...[...r.getClientRects()].filter((q) => q.width > 0));
+        }
+        const tops = [];
+        for (const q of rects) if (!tops.some((top) => Math.abs(top - q.top) < q.height / 2)) tops.push(q.top);
+        return tops.length;
+      };
+      const names = [...panel.querySelectorAll('.name')].map((e) => ({ text: e.textContent, r: box(e), lines: lines(e) }));
+      const controls = [...panel.querySelectorAll('select, .segmented, .check, input')].map((e) => ({ text: e.getAttribute('name') ?? e.id ?? e.className, r: e.getBoundingClientRect() }));
+      const hit = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const overlaps = [];
+      names.forEach((a, i) => [...names.slice(i + 1), ...controls].forEach((b) => { if (hit(a.r, b.r)) overlaps.push(a.text + ' / ' + b.text); }));
+      const p = panel.getBoundingClientRect();
+      const inside = names.every(({ r }) => r.left >= p.left && r.right <= p.right);
+      const covered = [...names, ...controls].filter(({ r }) => !panel.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2))).map((n) => n.text);
+      control('settings').click();
+      return { overlaps, wrapped: names.filter((n) => n.lines > 1).map((n) => n.text), inside, covered };`);
+    expect(await errors()).toEqual([]);
+    expect(seen).toEqual({ overlaps: [], wrapped: [], inside: true, covered: [] });
+  });
+
   for (const { name, width, height, phone } of DEVICES) {
     describe(`on ${name}`, () => {
       beforeAll(() => open(width, height, phone));
@@ -339,6 +375,25 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           icons: 0,
           lu: [],
         });
+      });
+
+      it('keeps the readouts of a family in place when an end of its branch gains or loses its explanation', async () => {
+        const seen = await run<{ before: string[]; after: string[]; shown: (string | null)[] }>(`
+          const g = catalogPage.ui.aboutFamily.shadowRoot;
+          const places = () => [...g.querySelectorAll('dt, dd, tycho-info')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });
+          const r = catalogPage.slot.record, stored = r.ends;
+          r.ends = [null, null];
+          catalogPage.syncAbout();
+          const before = places();
+          r.ends = [{ reason: 'natural: collision', detail: 'An explanation.' }, null];
+          catalogPage.syncAbout();
+          const after = places();
+          const shown = [0, 1].map((k) => { const i = g.querySelector('[data-key=end-' + k + '] tycho-info'); return getComputedStyle(i).visibility === 'hidden' ? null : i.getAttribute('text'); });
+          r.ends = stored;
+          catalogPage.syncAbout();
+          return { before, after, shown };`);
+        expect(seen.after).toEqual(seen.before);
+        expect(seen.shown).toEqual(['An explanation.', null]);
       });
 
       it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {
@@ -697,9 +752,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-y'), axes[1]);
           return out;`);
         expect(await errors()).toEqual([]);
-        const doubling = 'Period-doubling bifurcation: a family with twice this period starts here.';
-        const tripling = 'Period-tripling bifurcation: a family with three times this period starts here.';
-        const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
+        const doubling = 'Period-doubling bifurcation: a family of period 2T starts here.';
+        const tripling = 'Period-tripling bifurcation: a family of period 3T starts here.';
+        const quadrupling = 'Period-quadrupling bifurcation: a family of period 4T starts here.';
         const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
         expect([...new Set(lines(seen.on.flatMap((m) => (m.tip === null ? [] : [m.tip]))))].sort()).toEqual(
@@ -708,10 +763,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             tripling,
             quadrupling,
             ...tangents,
-            'Period-tripling bifurcation into Vertical L4, drawn dashed: a family with three times this period starts here.',
+            'Period-tripling bifurcation into Vertical L4, drawn dashed: a family of period 3T starts here.',
           ].sort(),
         );
-        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family with twice this period starts here.');
+        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family of period 2T starts here.');
         expect(seen.calls).toBe(0);
         expect(seen.ghosts).toEqual([
           ['earth-moon/halo/L1/N'],
@@ -752,8 +807,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-y'), axes[1]);
           return out;`);
         expect(await errors()).toEqual([]);
-        const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
-        const hyperbolic = 'Collision of two hyperbolic pairs: two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side.';
+        const krein = 'Krein collision: complex unstable on one side.';
+        const hyperbolic = 'Collision of two hyperbolic pairs: complex unstable on one side.';
         expect(seen.off).toEqual([
           [krein, krein, 'plus'],
           [hyperbolic, hyperbolic, 'cross'],
@@ -842,7 +897,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             y,
           };`);
         expect(await errors()).toEqual([]);
-        const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
+        const krein = 'Krein collision: complex unstable on one side.';
         expect(seen.after).toBe(seen.before + 1);
         expect(seen.covered).toEqual([true, false]);
         expect(seen.over).toEqual(['2', 'auto']);
@@ -1600,7 +1655,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           escaped: true,
           expanded: ['false', 'true'],
           cog: [1, '', 'Settings'],
-          labels: ['Units', 'Color by', 'Number of orbits', 'Bodies'],
+          labels: ['Units', 'Colormap variable', 'Number of orbits', 'Bodies'],
         });
       });
 
@@ -1946,7 +2001,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return { coarse: matchMedia('(pointer: coarse)').matches, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.getAttribute('text') };`);
           expect(info.coarse).toBe(true);
-          expect(info.tip).toContain('pydylan');
+          expect(info.tip).toContain('DyLAN');
           const tip = () =>
             run<{ hidden: boolean; text: string; inside: boolean }>(`
             const t = document.querySelector('#tycho-tip');
@@ -1987,7 +2042,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return [r.left + r.width / 2, r.top + r.height / 2];`);
           await move(below);
-          expect((await tip()).text).toContain('draws');
+          expect((await tip()).text).toContain('Members drawn');
           await move(at.away);
           expect(await errors()).toEqual([]);
         });

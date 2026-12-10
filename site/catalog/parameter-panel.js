@@ -84,20 +84,20 @@ export const BIFURCATION = {
     label: "Doubling",
     marker: "diamond",
     name: "Period-doubling bifurcation",
-    detail: "a family with twice this period starts here",
+    detail: "a family of period 2T starts here",
   },
   tripling: {
     label: "Tripling",
     marker: "ring",
     name: "Period-tripling bifurcation",
-    detail: "a family with three times this period starts here",
+    detail: "a family of period 3T starts here",
     hollow: true,
   },
   quadrupling: {
     label: "Quadrupling",
     marker: "star",
     name: "Period-quadrupling bifurcation",
-    detail: "a family with four times this period starts here",
+    detail: "a family of period 4T starts here",
     hollow: true,
   },
   krein: {
@@ -105,7 +105,7 @@ export const BIFURCATION = {
     marker: "plus",
     name: "Krein collision",
     detail:
-      "two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side",
+      "complex unstable on one side",
     collision: true,
   },
   hyperbolic: {
@@ -113,7 +113,7 @@ export const BIFURCATION = {
     marker: "cross",
     name: "Collision of two hyperbolic pairs",
     detail:
-      "two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side",
+      "complex unstable on one side",
     collision: true,
   },
 };

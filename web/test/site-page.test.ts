@@ -664,6 +664,22 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       expect(at['solar-system/']).toEqual(at['']);
     }, 60_000);
 
+    it(`writes every tooltip of the catalog tool and of the solar system in at most 80 characters on ${name}`, async () => {
+      await emulate(width, height, phone);
+      const long: Record<string, string[]> = {};
+      for (const path of ['catalog/', 'solar-system/']) {
+        await open(`public/${path}`);
+        long[path] = await run<string[]>(`
+          await new Promise((r) => setTimeout(r, 500));
+          const roots = [document];
+          for (let k = 0; k < roots.length; k++) for (const e of roots[k].querySelectorAll('*')) if (e.shadowRoot) roots.push(e.shadowRoot);
+          const texts = roots.flatMap((r) => [...r.querySelectorAll('[title], [data-tip], tycho-info[text]')]).flatMap((e) =>
+            [e.getAttribute('title'), e.getAttribute('data-tip'), e.localName === 'tycho-info' ? e.getAttribute('text') : null]);
+          return texts.filter((t) => t !== null).flatMap((t) => t.split('\\n')).filter((t) => [...t].length > 80);`);
+      }
+      expect(long).toEqual({ 'catalog/': [], 'solar-system/': [] });
+    }, 60_000);
+
     it(`shows the solar system on the landing page on ${name} with the views control, the sun icon, the Reset view button, and the date, plays its clock, and keeps every part in place while a view is opened and its arrays arrive`, async () => {
       await emulate(width, height, phone);
       await open('public/');
@@ -945,7 +961,9 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       const widths = `
         const root = ${legend}.shadowRoot;
         const own = (entry) => entry.querySelector('.lb').getBoundingClientRect().right - entry.getBoundingClientRect().left + (entry.querySelector('.rm')?.getBoundingClientRect().width ?? 0);
-        return { legend: ${legend}.getBoundingClientRect().width, scene: Math.max(...[...root.querySelectorAll('.rows .row')].map(own)),
+        const rows = [...root.querySelectorAll('.rows .row')];
+        return { legend: ${legend}.getBoundingClientRect().width,
+          scene: Math.max(...rows.map((r) => r.querySelector('.lb').getBoundingClientRect().right)) - Math.min(...rows.map((r) => r.getBoundingClientRect().left)),
           objects: [...root.querySelectorAll('.item')].map(own), labels: [...root.querySelectorAll('.item .row')].map((r) => [...r.querySelectorAll('.lb')].map((l) => l.textContent)),
           cut: [...root.querySelectorAll('.item .lb')].map((l) => [l.scrollWidth > l.clientWidth, l.getClientRects().length]) };`;
       const without = await run<{ legend: number; scene: number }>(widths);

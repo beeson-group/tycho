@@ -25,6 +25,19 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On the catalog tool, a change is undone by Cmd+Z or Ctrl+Z, by Back of the browser, and by the button Undo (#400). It is redone by Cmd+Shift+Z, Ctrl+Shift+Z, or Ctrl+Y, by Forward of the browser, and by the button Redo.
 - `tycho.history.create` and the element `<tycho-history-buttons>` of the runtime give a page an undo history (#400).
 - A panel of a split viewer is removed by a drag of its divider to the edge, and the button Add panel at the top right of the panels adds it back (#428). A divider with `collapsible="end"` has the property `removed`, and fires the events `tycho-panel-removed` and `tycho-panel-added`, so that a page hides and shows its part.
+- In the gestures of a chart, Esc cancels a select box while it is drawn, and a held S toggles the select tool once (#423).
+- Rows of the Table can carry sub-rows, unfolded by a chevron or by the arrow keys Right and Left, and a row can be drawn without its action (#415).
+- The pick mode of the catalog opens on the member of the tool that asks, by default L1 Lyapunov for a departure and L2 Lyapunov for an arrival, and shows the families that the tool can't take as locked (#413). `pickedRef` and `catalogRef` read the catalog reference of a pick.
+- The board takes `canStart(point, pointerType)`, which keeps a press from starting a stroke where it returns false, and `sketchStyle: 'band'`, which draws each sketch as a translucent band (#426). A `LegendEntry` takes `line.band` and `line.heads`, which draw its sample as a band with one or two arrowheads.
+- `tycho.session` of the runtime keeps the state of a page of the site in a tab store per browser tab, in IndexedDB, and restores it after a reload or Back (#401). `send` hands objects to a page in the same tab without the size limit of a link, `received` reads them there, and the leave dialog is shown only while a page has unsaved work.
+- On the catalog tool, the choice of the system, the family, the member, the filters, the settings, and the axes of the parameter panel is kept in the tab store, and a plain click on an entry of Send to opens the tool in the same tab with the member (#401). A Cmd-click, a Ctrl-click, or a middle click opens it in a new tab.
+- A `body` layer takes `trail_origins: "clock"`, which draws the trail of a body with every origin at a body taken at the clock value, e.g. the path of a moon about its planet in a frame about the moon (#265).
+- Each moon view of the Solar system page draws the path of the moon about its planet, through the center of the moon (#265).
+- On the Solar system page, a change of the legend entries, the views, or the Objects is undone by Cmd+Z or Ctrl+Z, by Back of the browser, and by the button Undo beside the Objects menu. It is redone by Cmd+Shift+Z, Ctrl+Shift+Z, or Ctrl+Y, by Forward of the browser, and by the button Redo.
+- On the Corrector, a change of the sketch or of a control of the page is undone by Cmd+Z or Ctrl+Z, by Back of the browser, and by the button Undo in the title row (#400). It is redone by Cmd+Shift+Z, Ctrl+Shift+Z, or Ctrl+Y, by Forward of the browser, and by the button Redo. The undo of a model brings back the parameters, σ, and Continue in that the model reset.
+- On the Optimizer, every change of a control is undone by Cmd+Z or Ctrl+Z, by Back of the browser, and by the button Undo left of the Object menu, and a drag of a slider is one change. It is redone by Cmd+Shift+Z or Ctrl+Shift+Z, by Forward of the browser, and by the button Redo. The Undo and Redo of the tool strip still act on the sketch alone.
+- The Table of the Optimizer lists the Fit and the reference transfers, and each row unfolds into its burns.
+- The Optimizer saves, loads, and contributes many transfers in one `.tyo` file.
 
 ### Changed
 
@@ -47,6 +60,11 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On the catalog tool, the menu Color by is named Colormap variable.
 - The focus, pressed, and open states of the controls are drawn in the highlight, white on the dark theme, in place of the accent (#351).
 - Each tooltip of the catalog tool and of the Solar system page holds at most 80 characters (#427).
+- The wheel over a chart of the site never scrolls the page (#423).
+- `returnPick` posts the pick and its catalog reference to an opener of any origin, and `pickFromCatalog` accepts a reply only from the origin of the catalog, from the window it opened, and in the expected shape (#413).
+- On the Optimizer, a loaded transfer is accepted when its replay ends within 5 times the match tolerance.
+- On the Optimizer, Fit tolerance is in the settings under the cog, below Units, in place of Solver settings.
+- On the Propagator, the legend says Trajectory and Previous trajectory, the previous trajectory is a faint solid line hidden at first, and Duration is a slider row below the readouts.
 
 ### Removed
 
@@ -72,6 +90,17 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The sliders of the Corrector are no longer all drawn in the colormap acton.
 - In the light color scheme, the member strip of the Corrector keeps a contrast of at least 3:1 with the background.
 - Password managers, such as NordPass, 1Password, LastPass, Bitwarden, Dashlane, and Proton Pass, no longer offer to fill the value boxes of the sliders, the filters of the catalog tool, or the fields of the Single object page (#397).
+- `tycho.contribute` accepts transfers, whose orbits are held by value (#420).
+- The key hints of a 3D panel no longer cover its readout or the legend in a narrow window with a pointer. They are hidden while they would overlap and shown again once they fit (#353).
+- The tool strip of a panel ends above the legend and the readouts at its bottom left, and takes one more column when it does not fit above them (#390).
+- The status of a page in the footer keeps one line and its place beside the action, with an ellipsis, and no longer moves the panels when its text changes (#452).
+- The label of a planet or a moon is no longer hidden behind the label of a libration point beside it, such as the Moon beside L1 or L2 (#453).
+- On the Optimizer, a solve that ends infeasible is solved once more at a major step limit of 0.2, hence the sketch (0.1, 0.4, 0.1) converges again.
+- On the Optimizer, the cog popover is drawn above the tool strip of the viewer on phones, and a focus of the Fit tolerance slider by keyboard shows the tolerance band.
+- On the Propagator, "File not loaded", "Orbit not loaded", and the result of a copy of the image are shown in the status of the viewer, and no blank line is kept for them.
+- On the Propagator, an arc continued from a start time other than 0 counts its start time once, so that it joins the single flight of the same length.
+- On the Propagator, the Corrector, and the Optimizer, a failure of the worker of DyLAN fails every waiting and later computation with the status Worker failed, in place of waiting forever.
+- On the Optimizer, the ends of a transfer lie exactly on the departure and arrival orbits, so a saved transfer starts and ends on its true orbits.
 
 ## [0.6.0] - 2026-12-09
 

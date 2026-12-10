@@ -10,6 +10,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - In the gestures of a chart, Esc cancels a select box while it is drawn, and a held S toggles the select tool once (#423).
 - Rows of the Table can carry sub-rows, unfolded by a chevron or by the arrow keys Right and Left, and a row can be drawn without its action (#415).
+- The pick mode of the catalog opens on the member of the tool that asks, by default L1 Lyapunov for a departure and L2 Lyapunov for an arrival, and shows the families that the tool can't take as locked (#413). `pickedRef` and `catalogRef` read the catalog reference of a pick.
 - The board takes `canStart(point, pointerType)`, which keeps a press from starting a stroke where it returns false, and `sketchStyle: 'band'`, which draws each sketch as a translucent band (#426). A `LegendEntry` takes `line.band` and `line.heads`, which draw its sample as a band with one or two arrowheads.
 - `modelName` of the runtime returns the name of a model in capitals, e.g. CR3BP for `cr3bp/1` (#388).
 - The Single object page has a row of Start date, Duration [days], and Send to ephemeris below its stage (#360). On the licensed site, a worker propagates the object in the ephemeris model, the button fills as a bar with its progress, and the Solar system page is then opened with the ephemeris trajectory. On the public site, the button carries a lock and opens the object on the licensed site.
@@ -21,6 +22,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Changed
 
 - The wheel over a chart of the site never scrolls the page (#423).
+- `returnPick` posts the pick and its catalog reference to an opener of any origin, and `pickFromCatalog` accepts a reply only from the origin of the catalog, from the window it opened, and in the expected shape (#413).
 - On the Solar system page, an Object in the legend shows the name of its model, "CR3BP", dimmed below its name, and the legend widens to its entries in place of cutting their names (#360).
 - On the catalog tool, the unit of days is written as the word, as in `Period, T [days]`, in place of `d`.
 - On the Single object page, the Model row names the model in capitals, e.g. CR3BP in place of `cr3bp/1`, and the row Candidate is replaced by the row Closure, the norm of the state of a periodic orbit after one period minus its initial state (#388).

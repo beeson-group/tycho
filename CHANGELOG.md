@@ -55,6 +55,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Fixed
 
 - The box of a slider whose lower bound is negative opens a keypad with a minus sign on phones.
+- On a phone, the About section of the catalog tool fits the width of the window, and a stacked `tycho-readouts` in a container narrower than 400 px puts each label on its own line above its value (#434).
 - A long trajectory is thinned by `TrajectorySet.thin(tolerance=...)` without a `RuntimeWarning` from `matmul` on Apple M4 and later chips with NumPy 2.0 to 2.2 (#182). The warning was a false alarm of Apple's Accelerate library, and the kept samples are unchanged.
 - On the Single object page in Safari on phones, the boxes of Start date and Duration [days] no longer overlap, and they and their labels share a top.
 - On a phone, a legend that a page gives with `setLegend` starts collapsed under its title, as a legend given by the scene does, so that it does not cover the plot or reach under the tool strip (#387).

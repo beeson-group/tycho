@@ -201,14 +201,13 @@ HERO_VIEW = {"azimuth": -58.0, "elevation": 22.0}
 HERO_INERTIAL_VIEW = {"azimuth": -58.0, "elevation": 35.0}
 HERO_ASPECT = re.compile(r"--hero-aspect-([a-z]+):\s*([0-9.]+);")
 HERO_LAYOUTS = {
-    "tall": {"dir": "row", "panels": ("inertial", "rotating"), "ratio": 0.4, "inertial_margin": 1.08, "inertial_raised": 0.24},
-    "wide": {"dir": "row", "panels": ("rotating", "inertial"), "ratio": 0.62, "inertial_margin": 1.0, "inertial_raised": 0.0},
+    "tall": {"dir": "row", "panels": ("inertial", "rotating"), "ratio": 0.4, "inertial_margin": 1.08},
+    "wide": {"dir": "row", "panels": ("rotating", "inertial"), "ratio": 0.62, "inertial_margin": 1.0},
     "narrow": {
         "dir": "col",
         "panels": ("inertial", "rotating"),
         "ratio": 0.3,
         "inertial_margin": 1.0,
-        "inertial_raised": 0.0,
         "inertial_share": 0.44,
     },
 }
@@ -331,11 +330,6 @@ def hero_system(source: ty.Container) -> dict:
     return next(s for s in catalog["systems"] if s["id"] == entry["system"])
 
 
-def hero_raised(keyframe: dict, aspect: float, share: float) -> dict:
-    _right, up = basis(keyframe["azimuth"], keyframe["elevation"])
-    return {**keyframe, "center": (np.array(keyframe["center"]) - up * share * keyframe["width"] / aspect).tolist()}
-
-
 def hero_at_left(points: np.ndarray, keyframe: dict, aspect: float, share: float) -> dict:
     right, up = basis(keyframe["azimuth"], keyframe["elevation"])
     across, upward = np.ptp(points @ right), np.ptp(points @ up)
@@ -432,7 +426,6 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
         "inertial": framing(loop, **HERO_INERTIAL_VIEW, aspect=aspects["inertial"]),
     }
     keyframes["inertial"]["width"] *= layout["inertial_margin"]
-    keyframes["inertial"] = hero_raised(keyframes["inertial"], aspects["inertial"], layout["inertial_raised"])
     if "inertial_share" in layout:
         keyframes["inertial"] = hero_at_left(loop, keyframes["inertial"], aspects["inertial"], layout["inertial_share"])
 

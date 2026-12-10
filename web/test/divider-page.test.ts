@@ -228,6 +228,19 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     expect(await line('light')).toEqual([rgb(PALETTES.light.foreground), '1']);
   });
 
+  it('keeps its line hidden while it is dragged when the page sets --tycho-divider-active to 0, as the landing page of the site does', async () => {
+    await open('alone');
+    const opacity = await call<string>(`
+      const d = document.getElementById('v');
+      d.style.setProperty('--tycho-divider-active', '0');
+      d.toggleAttribute('dragged', true);
+      const out = getComputedStyle(d.shadowRoot.querySelector('.line')).opacity;
+      d.removeAttribute('dragged');
+      d.style.removeProperty('--tycho-divider-active');
+      return out;`);
+    expect(opacity).toBe('0');
+  });
+
   for (const s of SIZES)
     it(`draws the border between the panels of a viewer on a ${s.name} as a 1 px line in the color of lines, and its grip only on hover and focus`, async () => {
       await open('viewer', s);
@@ -259,7 +272,7 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
           const rules = (list) => [...list].flatMap((r) => (r.cssRules ? [r, ...rules(r.cssRules)] : [r]));
           return [...d.shadowRoot.querySelectorAll('style')].flatMap((s) => rules(s.sheet.cssRules))
             .filter((r) => r.selectorText?.includes(':hover')).map((r) => [r.parentRule?.conditionText ?? null, r.selectorText, r.style.opacity]);`),
-      ).toEqual([['(hover: hover)', '.hit:hover .line', '1']]);
+      ).toEqual([['(hover: hover)', '.hit:hover .line', 'var(--tycho-divider-active, 1)']]);
       if (!s.mobile && (await call<boolean>(`return matchMedia('(hover: hover)').matches;`))) {
         const x = await call<number>(
           `const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter').getBoundingClientRect(); return r.left + r.width / 2;`,

@@ -54,6 +54,7 @@ a:focus-visible {
   aspect-ratio: var(--hero-aspect);
   margin: 0 auto;
   background: var(--bg);
+  --tycho-divider-active: 0;
 }
 
 .stage::part(colorbars) {

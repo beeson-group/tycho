@@ -529,9 +529,18 @@ describe.skipIf(chromePath === null)('the table', () => {
       const sc = await shown.evaluate<{ bar: number; scroll: number; client: number }>(`(async () => {
         while (!customElements.get('tycho-table') || !window.table?.isConnected) await new Promise((r) => setTimeout(r, 20));
         await document.fonts.ready;
+        const read = () => {
+          const sc = ${inTable('.sc')};
+          return { bar: sc.offsetWidth - sc.clientWidth, scroll: sc.scrollWidth, client: sc.clientWidth };
+        };
+        const until = performance.now() + 5000;
+        let r = read();
+        while ((r.bar === 0 || r.scroll > r.client) && performance.now() < until) {
+          await new Promise((done) => requestAnimationFrame(done));
+          r = read();
+        }
         ${frames}
-        const sc = ${inTable('.sc')};
-        return { bar: sc.offsetWidth - sc.clientWidth, scroll: sc.scrollWidth, client: sc.clientWidth };
+        return read();
       })()`);
       expect(sc.bar).toBeGreaterThan(0);
       expect(sc.scroll).toBeLessThanOrEqual(sc.client);

@@ -1,4 +1,4 @@
-import { drop, take } from '../carry.js';
+import { drop, keep, take } from '../carry.js';
 import { pairOf } from '../pairs.js';
 
 export const SECONDS_PER_REVOLUTION = 4;
@@ -171,7 +171,18 @@ function localStore() {
   }
 }
 
-export function attach({ viewer, menu, scene: base, pairs: { kernels, pairs }, tycho, viewsShown, storage = localStore(), carry = { take, drop } }) {
+export function attach({
+  viewer,
+  menu,
+  scene: base,
+  pairs: { kernels, pairs },
+  tycho,
+  viewsShown,
+  storage = localStore(),
+  carry = { take, drop, keep },
+  showView = (panel) => viewer.showView(panel),
+  changed = () => undefined,
+}) {
   const nameOf = (body) => base.bodies[body]?.label ?? body;
   const shelf = new Shelf(storage, menu.dataset.key, tycho.identifier);
   const pairs_ = new Map();
@@ -279,8 +290,9 @@ export function attach({ viewer, menu, scene: base, pairs: { kernels, pairs }, t
     menu.refuse(refusals.length === 0 ? null : refusals.join(' '));
     if (last === undefined) return;
     await show();
-    viewer.showView(last.views[0]);
+    showView(last.views[0]);
     viewsShown();
+    changed();
   };
   const openKept = async (id) => {
     const kept = await carry.take(id).catch(() => undefined);
@@ -301,16 +313,17 @@ export function attach({ viewer, menu, scene: base, pairs: { kernels, pairs }, t
     pairs_.set(id, ephemeris.pair);
     menu.refuse(null);
     await show();
-    viewer.showView(found.pair.views[0]);
+    showView(found.pair.views[0]);
     seekEpoch(object);
     viewsShown();
+    changed();
   };
   const openLink = async () => {
     const hash = location.hash;
     const kept = hash.startsWith('#tyk=');
     if (!kept && !hash.startsWith('#tyo=')) return;
     if (kept) {
-      history.replaceState(null, '', location.pathname + location.search);
+      history.replaceState(history.state, '', location.pathname + location.search);
       const id = hash.slice('#tyk='.length);
       const refusal = await openKept(id).catch(() => TEXT.samples);
       if (refusal === undefined) return;
@@ -320,7 +333,7 @@ export function attach({ viewer, menu, scene: base, pairs: { kernels, pairs }, t
     }
     try {
       const objects = await tycho.decodeLink(hash);
-      history.replaceState(null, '', location.pathname + location.search);
+      history.replaceState(history.state, '', location.pathname + location.search);
       await open(objects);
     } catch {
       menu.refuse(tycho.LINK_REFUSAL);
@@ -337,14 +350,38 @@ export function attach({ viewer, menu, scene: base, pairs: { kernels, pairs }, t
   viewer.addEventListener('tycho-legend-toggle', (event) => {
     if (shelf.find(event.detail.id) === undefined) return;
     shelf.hide(event.detail.id, event.detail.hidden);
-    show();
+    show().then(changed);
   });
   viewer.addEventListener('tycho-legend-remove', (event) => {
     const id = event.detail.id;
     if (shelf.find(id) === undefined) return;
     for (const item of [...shelf.items]) if (isEphemeris(item.object) && fromOf(item.object) === id) forget(tycho.identifier(item.object));
     forget(id);
-    show();
+    show().then(changed);
   });
-  return { open, openLink, openFile, shelf, settled: () => showing };
+  const snapshot = () => ({
+    items: structuredClone(shelf.items),
+    samples: new Map(samples),
+    pairs: new Map(pairs_),
+  });
+  const apply = (kept) => {
+    for (const [id, arrays] of kept.samples) if (arrays !== null && !samples.has(id)) carry.keep(id, { arrays }).catch(() => undefined);
+    for (const id of samples.keys()) if (!kept.samples.has(id)) carry.drop(id).catch(() => undefined);
+    shelf.items = structuredClone(kept.items);
+    shelf.save();
+    samples.clear();
+    for (const [id, arrays] of kept.samples) samples.set(id, arrays);
+    pairs_.clear();
+    for (const [id, pair] of kept.pairs) pairs_.set(id, pair);
+    return show();
+  };
+  return {
+    open,
+    openLink,
+    openFile,
+    shelf,
+    snapshot,
+    apply,
+    settled: () => showing,
+  };
 }

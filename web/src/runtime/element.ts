@@ -908,6 +908,8 @@ export class TychoViewerElement extends Base {
   private readonly undoChanged = () => this.syncStrip();
   private theme: Theme | null = null;
   private kiosk = false;
+  private outsideClock: TychoClockElement | null = null;
+  private readonly onClockKey = (ev: KeyboardEvent): void => this.onKey(ev);
   private boardPanel: string | null = null;
 
   private get pencilPanel(): string | null {
@@ -1029,6 +1031,7 @@ export class TychoViewerElement extends Base {
   private exportParts: HTMLElement[] = [];
 
   connectedCallback(): void {
+    this.outsideClock?.addEventListener('keydown', this.onClockKey);
     if (this.twin !== null) return;
     if (this.shadowRoot === null) this.buildShell();
     if (this.scene !== null) {
@@ -1043,6 +1046,7 @@ export class TychoViewerElement extends Base {
   }
 
   disconnectedCallback(): void {
+    this.outsideClock?.removeEventListener('keydown', this.onClockKey);
     this.board.cancel();
     this.release();
     this.stop();
@@ -2681,9 +2685,9 @@ export class TychoViewerElement extends Base {
       this.invalidate();
       return true;
     }
-    if (!this.hasPlayback() && !this.kiosk) return false;
+    if (!this.hasPlayback() && !this.kiosk && this.outsideClock === null) return false;
     ev.preventDefault();
-    if (this.playback?.clock.disabled === true) return true;
+    if ((this.playback?.clock ?? this.outsideClock)?.disabled === true) return true;
     if (action.kind === 'toggle') this.pressPlay();
     else if (action.kind === 'step') this.step(action.by);
     else this.seekFrame(action.frame);
@@ -3529,6 +3533,21 @@ export class TychoViewerElement extends Base {
    */
   get clock(): TychoClockElement | null {
     return this.playback?.clock ?? null;
+  }
+
+  /**
+   * Gives the keys of the clock to `clock`, a `<tycho-clock>` that the page draws outside the viewer for a scene without a playback control.
+   * With the focus in the viewer or in `clock`, Space and `k` play and pause, the left and right arrows step one frame, Home goes to the first
+   * frame, and a digit seeks to its tenth of the duration, as in the footer of a viewer with a playback control. ` (k)` is written after Play
+   * or Pause in the name of its button. The page still plays, pauses, and seeks from the events of `clock`, and sets its value. With `null`,
+   * the clock is let go.
+   */
+  setClock(clock: TychoClockElement | null): void {
+    this.outsideClock?.removeEventListener('keydown', this.onClockKey);
+    this.outsideClock = clock;
+    if (clock === null) return;
+    clock.keyHint = ' (k)';
+    if (this.isConnected) clock.addEventListener('keydown', this.onClockKey);
   }
 
   private buildStrip(): void {

@@ -17,6 +17,7 @@ main { display: grid; gap: 12px; padding: 16px; max-width: 520px; }
 <tycho-slider id="a" label="Semi-major axis, a" unit="DU" min="0.02" max="5" value="0.3" step="0.001"></tycho-slider><div class="mark"></div>
 <tycho-slider id="crowd" style="--tone: #00b9bc"></tycho-slider><div class="mark"></div>
 <tycho-slider id="scrub" compact label="Frame" min="0" max="127" step="1"></tycho-slider><div class="mark"></div>
+<tycho-slider id="span" range label="Period" unit="TU" min="0" max="10" step="0.01"></tycho-slider><div class="mark"></div>
 </main><script>
 const mass = document.getElementById('mass');
 Object.assign(mass, { label: 'Mass ratio', min: 1e-6, max: 0.5, scale: 'log', value: 0.01215, stops: [
@@ -25,6 +26,9 @@ Object.assign(mass, { label: 'Mass ratio', min: 1e-6, max: 0.5, scale: 'log', va
 const crowd = document.getElementById('crowd');
 Object.assign(crowd, { label: 'Crowded', min: 0, max: 1, value: 0.5, decimals: 2,
   stops: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9].map((value, i) => ({ value, label: 'Stop number ' + (i + 1) })) });
+span.values = [2, 8];
+window.spans = [];
+for (const type of ['input', 'change']) span.addEventListener(type, (e) => spans.push([type, e.detail.low, e.detail.value]));
 window.events = [];
 for (const s of document.querySelectorAll('tycho-slider')) for (const type of ['input', 'change']) s.addEventListener(type, (e) => events.push([s.id, type, e.detail.value, e.detail.stop?.label ?? null]));
 </script></body></html>`;
@@ -293,6 +297,79 @@ describe.skipIf(chromePath === null)('the slider', () => {
           ['a', 'input', 2.5],
           ['a', 'change', 2.5],
         ]);
+      }, 60000);
+
+      it('draws a range with a box for each value, the lower at the left of the track and the upper at the right', async () => {
+        await open(s);
+        const look = await chrome.evaluate<{ boxes: string[]; low: number[]; rail: number[]; high: number[]; thumbs: number; values: number[] }>(`(() => {
+          const x = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.top + b.height / 2)]; };
+          return { boxes: [${part('span', '.box.low')}.value, ${part('span', '.box:not(.low)')}.value], low: x(${part('span', '.box.low')}),
+            rail: x(${part('span', '.rail')}), high: x(${part('span', '.box:not(.low)')}), thumbs: ${part('span', '.rail')}.querySelectorAll('.thumb').length,
+            values: span.values };
+        })()`);
+        expect(look.boxes).toEqual(['2.00', '8.00']);
+        expect(look.values).toEqual([2, 8]);
+        expect(look.thumbs).toBe(2);
+        expect(look.low[1]).toBeLessThanOrEqual(look.rail[0]);
+        expect(look.high[0]).toBeGreaterThanOrEqual(look.rail[1]);
+        expect(Math.abs(look.low[2] - look.rail[2])).toBeLessThanOrEqual(1);
+        expect(Math.abs(look.high[2] - look.rail[2])).toBeLessThanOrEqual(1);
+      }, 60000);
+
+      it('drags each thumb of a range without moving another part, and the thumbs do not cross', async () => {
+        await open(s);
+        const b = await rail('span');
+        expect(await moved(() => drag(xOf(b, 2, 10), xOf(b, 4, 10), b.y))).toEqual([]);
+        expect(await chrome.evaluate('span.values')).toEqual([4, 8]);
+        expect(await moved(() => drag(xOf(b, 8, 10), xOf(b, 6, 10), b.y))).toEqual([]);
+        expect(await chrome.evaluate('span.values')).toEqual([4, 6]);
+        expect(await chrome.evaluate('spans.at(-1)')).toEqual(['change', 4, 6]);
+        expect(await moved(() => drag(xOf(b, 4, 10), xOf(b, 9, 10), b.y))).toEqual([]);
+        expect(await chrome.evaluate('span.values')).toEqual([6, 6]);
+        expect(await chrome.evaluate(`[${part('span', '.box.low')}.value, ${part('span', '.box:not(.low)')}.value]`)).toEqual(['6.00', '6.00']);
+        await drag(xOf(b, 6, 10) - 1, xOf(b, 1, 10), b.y);
+        await drag(xOf(b, 6, 10) + 1, xOf(b, 9, 10), b.y);
+        expect(await chrome.evaluate('span.values')).toEqual([1, 9]);
+      }, 60000);
+
+      it('steps each thumb of a range with the keys, and stops a thumb at the other one', async () => {
+        await open(s);
+        const press = (sel: string, k: string) =>
+          chrome.evaluate(`${part('span', sel)}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, composed: true, cancelable: true }))`);
+        await press('.thumb.low', 'ArrowRight');
+        expect(await chrome.evaluate('span.values')).toEqual([2.01, 8]);
+        await press('.thumb:not(.low)', 'ArrowLeft');
+        expect(await chrome.evaluate('span.values')).toEqual([2.01, 7.99]);
+        expect(await moved(() => press('.thumb.low', 'End'))).toEqual([]);
+        expect(await chrome.evaluate('span.values')).toEqual([7.99, 7.99]);
+        await press('.thumb:not(.low)', 'Home');
+        expect(await chrome.evaluate('span.values')).toEqual([7.99, 7.99]);
+        await press('.thumb.low', 'Home');
+        await press('.thumb:not(.low)', 'End');
+        expect(await chrome.evaluate('span.values')).toEqual([0, 10]);
+        expect(await chrome.evaluate(`${part('span', '.thumb.low')}.getAttribute('aria-valuetext')`)).toBe('0.00 TU');
+      }, 60000);
+
+      it('takes a typed value into each box of a range, and clamps it at the other value', async () => {
+        await open(s);
+        const typed = (sel: string, text: string) => `{
+          const b = ${part('span', sel)}; b.focus(); b.value = ${JSON.stringify(text)}; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+          b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        }`;
+        expect(await moved(() => chrome.evaluate(typed('.box.low', '3.5')))).toEqual([]);
+        expect(await chrome.evaluate('span.values')).toEqual([3.5, 8]);
+        expect(await chrome.evaluate('spans')).toEqual([
+          ['input', 3.5, 8],
+          ['change', 3.5, 8],
+        ]);
+        await chrome.evaluate(typed('.box:not(.low)', '1'));
+        expect(await chrome.evaluate('span.values')).toEqual([3.5, 3.5]);
+        expect(await chrome.evaluate(`${part('span', '.box:not(.low)')}.value`)).toBe('3.50');
+        await chrome.evaluate(typed('.box.low', '12'));
+        expect(await chrome.evaluate('span.values')).toEqual([3.5, 3.5]);
+        const attributes = await chrome.evaluate<string[][]>(`[...${part('span', '.rail')}.getRootNode().querySelectorAll('.box')].map((b) =>
+          [...b.attributes].map((a) => a.name).filter((n) => n !== 'class' && n !== 'style' && n !== 'aria-label').sort())`);
+        expect(attributes[0]).toEqual(attributes[1]);
       }, 60000);
 
       it('clamps a typed value out of range, reverts a text that is not a number, and reverts on Escape', async () => {

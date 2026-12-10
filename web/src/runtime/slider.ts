@@ -23,10 +23,13 @@ export type SliderScale = 'linear' | 'log';
 
 /**
  * The detail of the `input` and `change` events of a `<tycho-slider>`, with the named stop on which the thumb is docked, or `null`. A stop at
- * an end counts when it was given. Its `index` counts the named stops from the left, the ends included.
+ * an end counts when it was given. Its `index` counts the named stops from the left, the ends included. A slider with the attribute `range`
+ * also gives its lower value as `low`.
  */
 export interface SliderDetail {
   value: number;
+  /** The lower value of a slider with the attribute `range`, whose upper value is `value`. */
+  low?: number;
   stop: { value: number; label: string; index: number } | null;
 }
 
@@ -76,7 +79,7 @@ const SLIDER_CSS = `
 .rail > * { position: absolute; pointer-events: none; }
 .track, .fill { top: calc(50% - 2px); height: 4px; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); }
 .track { background: var(--track); }
-.fill { background: var(--map); clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 0); }
+.fill { background: var(--map); clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 calc(var(--p0, 0) * 100%)); }
 .at { left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--x, 0)); top: 50%; }
 .thumb { width: var(--thumb); height: var(--thumb); border-radius: 50%; background: var(--bg); border: 2px solid var(--c);
   pointer-events: auto; z-index: 3; transform: translate(-50%, -50%) translateX(calc(var(--td, 0) * var(--ts, 0) * -1px)); }
@@ -86,6 +89,14 @@ const SLIDER_CSS = `
 .dk b { position: absolute; left: 0; top: 0; width: var(--dot); height: var(--dot); border-radius: 50%; border: 1.5px solid var(--dim); background: var(--bg);
   transform: translate(-50%, -50%) scale(calc(1 + 0.2 * var(--s, 0))); }
 .dk b::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%; background: var(--c); opacity: var(--s, 0); }
+.above { display: none; grid-column: 2; grid-row: 2; padding: 0 calc(var(--thumb) / 2); margin-bottom: calc((var(--thumb) - var(--rail)) / 2);
+  pointer-events: none; }
+:host([range]) .name { grid-column: 1 / -1; grid-row: 1; }
+:host([range]) .above { display: block; }
+:host([range]) .rail { grid-row: 3; }
+:host([range]) .box { grid-row: 3; }
+:host([range]) .box.low { grid-column: 1; justify-self: start; }
+:host([range]) .below { grid-row: 4; }
 .below { grid-column: 2; grid-row: 2; position: relative; min-height: ${ROW_PX + 2}px; font-size: 11px; line-height: ${ROW_PX}px; }
 .below:empty { display: none; }
 .below > span { position: absolute; top: 0; white-space: nowrap; color: var(--dim); font-variant-numeric: lining-nums tabular-nums; }
@@ -182,6 +193,11 @@ function decimalsOf(step: number): number {
  * given a {@link TychoSliderElement.colormap} draws the filled part of its track in that colormap along the range, and its thumb in the color of
  * its value. Only the thumb takes the color of the value. A docking dot looks the same on the filled and on the empty part of the track.
  *
+ * A slider with the attribute `range` has two thumbs, which cannot cross, and two boxes. The lower value, {@link TychoSliderElement.low}, is
+ * written in a box at the left of the track, and the upper value, `value`, in a box at the right. A pointer moves the thumb nearest to it.
+ * The label is drawn above the track, and an element with the attribute `slot="above"`, e.g. a histogram, between the label and the track,
+ * as wide as the track.
+ *
  * Events `input` are fired while the value changes, and an event `change` when a value is committed by a drag, a key, or the typed value.
  * Each event is a `CustomEvent` with a {@link SliderDetail}. A value set through the property `value` does not fire an event.
  *
@@ -218,6 +234,7 @@ export class TychoSliderElement extends Base {
     'colormap',
     'stacked',
     'narrow',
+    'range',
   ];
 
   private _min = 0;
@@ -240,8 +257,11 @@ export class TychoSliderElement extends Base {
   private ramp = 0;
   private tr: Track = track([0, 1], false);
   private q = 0;
+  private _low = 0;
+  private ql = 0;
+  private active: 0 | 1 = 1;
   private dirty = true;
-  private editing = false;
+  private editing = [false, false];
   private dragged: boolean | null = null;
   private docks: Dock[] = [];
   private names: (HTMLSpanElement | null)[] = [];
@@ -258,6 +278,9 @@ export class TychoSliderElement extends Base {
   private readonly rail: HTMLDivElement;
   private readonly fill: HTMLSpanElement;
   private readonly thumb: HTMLSpanElement;
+  private readonly lowBox: HTMLInputElement;
+  private readonly lowThumb: HTMLSpanElement;
+  private readonly above: HTMLDivElement;
   private readonly below: HTMLDivElement;
   private readonly resize: ResizeObserver | null;
   private readonly reduced: MediaQueryList | null;
@@ -276,19 +299,33 @@ export class TychoSliderElement extends Base {
     info.name = 'info';
     this.ruler = make('span', 'ruler');
     this.nameEl.append(this.labelEl, info, this.ruler);
-    this.box = make('input', 'box');
-    this.box.inputMode = 'decimal';
-    this.box.autocomplete = 'off';
-    this.box.spellcheck = false;
+    const box = (cls: string) => {
+      const b = make('input', cls);
+      b.inputMode = 'decimal';
+      b.autocomplete = 'off';
+      b.spellcheck = false;
+      return b;
+    };
+    const thumb = (cls: string) => {
+      const t = make('span', cls);
+      t.setAttribute('role', 'slider');
+      t.tabIndex = 0;
+      return t;
+    };
+    this.box = box('box');
+    this.lowBox = box('box low');
     this.rail = make('div', 'rail');
     const line = make('span', 'track');
     this.fill = make('span', 'fill');
-    this.thumb = make('span', 'thumb at');
-    this.thumb.setAttribute('role', 'slider');
-    this.thumb.tabIndex = 0;
+    this.thumb = thumb('thumb at');
+    this.lowThumb = thumb('thumb low at');
     this.rail.append(line, this.fill, this.thumb);
+    this.above = make('div', 'above');
+    const above = document.createElement('slot');
+    above.name = 'above';
+    this.above.append(above);
     this.below = make('div', 'below');
-    this.root.append(partStyle(SLIDER_CSS), this.nameEl, this.rail, this.box, this.below);
+    this.root.append(partStyle(SLIDER_CSS), this.nameEl, this.above, this.rail, this.box, this.below);
     this.reduced = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
     this.resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.layout(true));
     this.listen();
@@ -323,6 +360,7 @@ export class TychoSliderElement extends Base {
     else if (name === 'colormap') this.colormap = text ? { name: text as ColormapId } : null;
     else if (name === 'stacked') this.fitRow();
     else if (name === 'narrow') this.reflow();
+    else if (name === 'range') this.change(() => this.sync());
   }
 
   private reflow(): void {
@@ -360,10 +398,39 @@ export class TychoSliderElement extends Base {
   }
   set value(v: number) {
     this.ensure();
-    const next = this.fit(Number(v));
-    if (next === this._value && this.q === this.tr.pos(next) && (this.editing || this.box.value === this.text(next))) return;
+    const next = Math.max(this.fit(Number(v)), this.range ? this._low : -Infinity);
+    if (next === this._value && this.q === this.tr.pos(next) && (this.editing[1] || this.box.value === this.text(next))) return;
     this._value = next;
     this.q = this.tr.pos(next);
+    this.render(false);
+  }
+
+  /** Whether the slider has two thumbs, for a lower and an upper value. The attribute is `range`. */
+  get range(): boolean {
+    return this.hasAttribute('range');
+  }
+  set range(v: boolean) {
+    this.toggleAttribute('range', v);
+  }
+
+  /** The lower value of a slider with the attribute `range`, which is never above `value`. */
+  get low(): number {
+    this.ensure();
+    return this._low;
+  }
+
+  /** The lower and the upper value of a slider with the attribute `range`, set together in either order. */
+  get values(): [number, number] {
+    this.ensure();
+    return [this._low, this._value];
+  }
+  set values(v: readonly [number, number]) {
+    this.ensure();
+    const [a, b] = [this.fit(Number(v[0])), this.fit(Number(v[1]))];
+    this._low = Math.min(a, b);
+    this._value = Math.max(a, b);
+    this.ql = this.tr.pos(this._low);
+    this.q = this.tr.pos(this._value);
     this.render(false);
   }
 
@@ -528,17 +595,30 @@ export class TychoSliderElement extends Base {
     this.tr = track([lo, ...this.kept.map((s) => s.value), hi], this._scale === 'log');
     this._value = this.fit(this._value);
     this.q = this.tr.pos(this._value);
+    const range = this.range;
+    this.box.inputMode = this.lowBox.inputMode = lo < 0 ? 'text' : 'decimal';
+    this._low = Math.min(this.fit(this._low), this._value);
+    this.ql = this.tr.pos(this._low);
+    if (range && !this.lowThumb.isConnected) {
+      this.rail.insertBefore(this.lowThumb, this.thumb);
+      this.root.insertBefore(this.lowBox, this.above);
+    } else if (!range && this.lowThumb.isConnected) {
+      this.lowThumb.remove();
+      this.lowBox.remove();
+    }
     const name = this._unit ? `${this._label} [${this._unit}]` : this._label;
     this.labelEl.textContent = name;
     this.ruler.textContent = name;
-    this.box.setAttribute('aria-label', name);
-    this.thumb.setAttribute('aria-label', name);
-    this.thumb.setAttribute('aria-valuemin', String(lo));
-    this.thumb.setAttribute('aria-valuemax', String(this._max));
+    const ends = range ? [`${name}, lowest`, `${name}, highest`] : [name, name];
+    for (const [k, part] of [this.lowBox, this.lowThumb, this.box, this.thumb].entries()) part.setAttribute('aria-label', ends[k >> 1]!);
+    for (const t of [this.lowThumb, this.thumb]) {
+      t.setAttribute('aria-valuemin', String(lo));
+      t.setAttribute('aria-valuemax', String(this._max));
+    }
     const samples = [lo, this._max, ...this.kept.map((s) => s.value)];
     for (let i = 0; i <= SAMPLES_FOR_WIDTH; i++) samples.push(this.fit(this.tr.val((i / SAMPLES_FOR_WIDTH) * this.tr.end)));
     const widest = this._chars ?? samples.reduce((n, x) => Math.max(n, this.text(x).length), 1);
-    this.box.style.width = `calc(${widest + 1}ch + 14px)`;
+    this.box.style.width = this.lowBox.style.width = `calc(${widest + 1}ch + 14px)`;
     this.rail.querySelectorAll('.dk').forEach((d) => d.remove());
     this.docks = this.tr.values.flatMap((_, j) => {
       if (this.nameAt(j) === null) return [];
@@ -578,7 +658,7 @@ export class TychoSliderElement extends Base {
     if (group !== null && group.localName === GROUP_TAG) return (group as TychoSliderGroupElement).fit();
     if (this.clientWidth === 0) return;
     const [name, box] = this.measure();
-    this.toggleAttribute('narrow', !this.compact && (this.stacked || name + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth));
+    this.toggleAttribute('narrow', !this.compact && !this.range && (this.stacked || name + box + TRACK_MIN_PX + 2 * GAP_PX > this.clientWidth));
   }
 
   private paintMap(changed = true): void {
@@ -629,10 +709,12 @@ export class TychoSliderElement extends Base {
 
   private sync(): void {
     const off = this.disabled;
-    this.thumb.tabIndex = off ? -1 : 0;
-    if (off) this.thumb.setAttribute('aria-disabled', 'true');
-    else this.thumb.removeAttribute('aria-disabled');
-    this.box.disabled = off;
+    for (const t of [this.thumb, this.lowThumb]) {
+      t.tabIndex = off ? -1 : 0;
+      if (off) t.setAttribute('aria-disabled', 'true');
+      else t.removeAttribute('aria-disabled');
+    }
+    this.box.disabled = this.lowBox.disabled = off;
   }
 
   private stopAt(q: number): SliderDetail['stop'] {
@@ -655,11 +737,20 @@ export class TychoSliderElement extends Base {
       const tint = colormapCss(map.name, from + (to - from) * Number(p));
       if (tint !== this.tint) this.rail.style.setProperty('--tint', (this.tint = tint));
     }
-    const shown = this.text(this._value);
-    const stop = this.stopAt(q);
-    this.thumb.setAttribute('aria-valuenow', String(this._value));
-    this.thumb.setAttribute('aria-valuetext', shown + (this._unit ? ` ${this._unit}` : '') + (stop ? ` (${stop.label})` : ''));
-    if (!this.editing && this.box.value !== shown) this.box.value = shown;
+    const told = (thumb: HTMLSpanElement, box: HTMLInputElement, editing: boolean, v: number, at: number) => {
+      const shown = this.text(v);
+      const stop = this.stopAt(at);
+      thumb.setAttribute('aria-valuenow', String(v));
+      thumb.setAttribute('aria-valuetext', shown + (this._unit ? ` ${this._unit}` : '') + (stop ? ` (${stop.label})` : ''));
+      if (!editing && box.value !== shown) box.value = shown;
+    };
+    told(this.thumb, this.box, this.editing[1]!, this._value, q);
+    if (this.range) {
+      const p0 = (this.tr.end > 0 ? this.ql / this.tr.end : 0).toFixed(5);
+      this.fill.style.setProperty('--p0', p0);
+      this.lowThumb.style.setProperty('--x', p0);
+      told(this.lowThumb, this.lowBox, this.editing[0]!, this._low, this.ql);
+    } else this.fill.style.removeProperty('--p0');
     const at = Number.isInteger(q) ? q : -1;
     if (this.docked !== at) {
       if (this.docked >= 0) this.names[this.docked]?.classList.remove('on');
@@ -723,7 +814,7 @@ export class TychoSliderElement extends Base {
   }
 
   private emit(type: 'input' | 'change'): void {
-    const detail: SliderDetail = { value: this._value, stop: this.stopAt(this.q) };
+    const detail: SliderDetail = { value: this._value, ...(this.range ? { low: this._low } : {}), stop: this.stopAt(this.active ? this.q : this.ql) };
     if (type === 'input' && this.dragged === false) this.dragged = true;
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
   }
@@ -735,12 +826,20 @@ export class TychoSliderElement extends Base {
       v = this.fit(v);
       q = this.tr.pos(v);
     }
-    const before = this._value;
-    if (before === v && this.q === q) return;
-    this._value = v;
-    this.q = q;
+    const lower = this.range && this.active === 0;
+    if (lower && q > this.q) [q, v] = [this.q, this._value];
+    if (this.range && !lower && q < this.ql) [q, v] = [this.ql, this._low];
+    const before = lower ? this._low : this._value;
+    if (before === v && (lower ? this.ql : this.q) === q) return;
+    if (lower) [this._low, this.ql] = [v, q];
+    else [this._value, this.q] = [v, q];
     this.render(animate);
     if (before !== v) for (const type of events) this.emit(type);
+  }
+
+  private qAt(clientX: number): number {
+    const b = this.rail.getBoundingClientRect();
+    return Math.max(0, Math.min(this.tr.end, ((clientX - b.left - this.r) / (b.width - 2 * this.r)) * this.tr.end));
   }
 
   private fromX(clientX: number, first: boolean): void {
@@ -755,7 +854,8 @@ export class TychoSliderElement extends Base {
 
   private keyTo(key: string, shift: boolean): number | null {
     const { end } = this.tr;
-    const q = this.q;
+    const q = this.active ? this.q : this.ql;
+    const value = this.active ? this._value : this._low;
     if (key === 'Home') return 0;
     if (key === 'End') return end;
     if (key === 'PageUp') return Math.min(end, Math.floor(q) + 1);
@@ -764,7 +864,7 @@ export class TychoSliderElement extends Base {
     if (sign === undefined) return null;
     const crossed = sign > 0 ? Math.floor(q) + 1 : Math.ceil(q) - 1;
     if (this._step > 0) {
-      const p = this.tr.pos(this.fit(this._value + sign * this._step * (shift ? 10 : 1)));
+      const p = this.tr.pos(this.fit(value + sign * this._step * (shift ? 10 : 1)));
       return crossed > 0 && crossed < end && (sign > 0 ? p > crossed : p < crossed) ? crossed : p;
     }
     const to = Math.max(0, Math.min(end, q + (sign * end) / (shift ? 10 : 100)));
@@ -774,21 +874,24 @@ export class TychoSliderElement extends Base {
     return reached ? crossed : to;
   }
 
-  private commitTyped(): void {
-    if (!this.editing) return;
-    this.editing = false;
-    const shown = this.text(this._value);
-    if (this.box.value === shown) return;
-    const typed = this._parse !== null ? this._parse(this.box.value) : parseNumber(this.box.value, this._unit);
+  private commitTyped(side: 0 | 1): void {
+    if (!this.editing[side]) return;
+    this.editing[side] = false;
+    const box = side ? this.box : this.lowBox;
+    const before = side ? this._value : this._low;
+    const shown = this.text(before);
+    if (box.value === shown) return;
+    const typed = this._parse !== null ? this._parse(box.value) : parseNumber(box.value, this._unit);
     if (typed === null || !Number.isFinite(typed)) {
-      this.box.value = shown;
+      box.value = shown;
       return;
     }
-    const v = this.fit(typed);
-    const before = this._value;
-    this._value = v;
-    this.q = this.tr.pos(v);
-    this.box.value = this.text(v);
+    const fitted = this.fit(typed);
+    const v = !this.range ? fitted : side ? Math.max(fitted, this._low) : Math.min(fitted, this._value);
+    this.active = side;
+    if (side) [this._value, this.q] = [v, this.tr.pos(v)];
+    else [this._low, this.ql] = [v, this.tr.pos(v)];
+    box.value = this.text(v);
     this.render(true);
     if (before !== v) {
       this.emit('input');
@@ -802,7 +905,12 @@ export class TychoSliderElement extends Base {
       if (e.button !== 0 || this.disabled) return;
       e.preventDefault();
       e.stopPropagation();
-      this.thumb.focus({ preventScroll: true });
+      if (this.range) {
+        const at = this.qAt(e.clientX);
+        const [dl, dh] = [Math.abs(at - this.ql), Math.abs(at - this.q)];
+        this.active = dl < dh || (dl === dh && at < this.q) ? 0 : 1;
+      } else this.active = 1;
+      (this.active ? this.thumb : this.lowThumb).focus({ preventScroll: true });
       rail.setPointerCapture(e.pointerId);
       this.dragged = false;
       this.fromX(e.clientX, true);
@@ -818,33 +926,36 @@ export class TychoSliderElement extends Base {
     };
     rail.addEventListener('pointerup', up);
     rail.addEventListener('pointercancel', up);
-    this.thumb.addEventListener('keydown', (e) => {
-      if (this.disabled) return;
-      const to = this.keyTo(e.key, e.shiftKey);
-      if (to === null) return;
-      e.preventDefault();
-      e.stopPropagation();
-      this.move(to, true, ['input', 'change']);
-    });
-    const box = this.box;
-    box.addEventListener('pointerdown', (e) => e.stopPropagation());
-    box.addEventListener('input', (e) => {
-      e.stopPropagation();
-      this.editing = true;
-    });
-    box.addEventListener('change', (e) => e.stopPropagation());
-    box.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') {
+    for (const side of [0, 1] as const) {
+      (side ? this.thumb : this.lowThumb).addEventListener('keydown', (e) => {
+        if (this.disabled) return;
+        this.active = side;
+        const to = this.keyTo(e.key, e.shiftKey);
+        if (to === null) return;
         e.preventDefault();
-        this.commitTyped();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        this.editing = false;
-        box.value = this.text(this._value);
-      }
-    });
-    box.addEventListener('blur', () => this.commitTyped());
+        e.stopPropagation();
+        this.move(to, true, ['input', 'change']);
+      });
+      const box = side ? this.box : this.lowBox;
+      box.addEventListener('pointerdown', (e) => e.stopPropagation());
+      box.addEventListener('input', (e) => {
+        e.stopPropagation();
+        this.editing[side] = true;
+      });
+      box.addEventListener('change', (e) => e.stopPropagation());
+      box.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.commitTyped(side);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          this.editing[side] = false;
+          box.value = this.text(side ? this._value : this._low);
+        }
+      });
+      box.addEventListener('blur', () => this.commitTyped(side));
+    }
   }
 }
 

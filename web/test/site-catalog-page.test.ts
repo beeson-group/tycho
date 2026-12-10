@@ -57,6 +57,15 @@ const READY = `(async () => {
     }
     await settle();
   };
+  window.bound = async (parameter, side, value) => {
+    const s = document.querySelector('tycho-slider[name=' + parameter + ']');
+    const b = s.shadowRoot.querySelector(side ? '.box:not(.low)' : '.box.low');
+    b.focus();
+    b.value = String(value === '' ? (side ? s.max : s.min) : value);
+    b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+  };
   window.control = (name) => document.querySelector('[name=' + name + ']');
   window.places = () =>
     [...document.querySelectorAll('.site *, #first *')]
@@ -568,9 +577,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           control('member').shadowRoot.querySelector('[name=previous]').click();
           await settle();
           check('the previous member');
-          await set(control('jacobi-lowest'), catalogPage.slot.branch.jacobi[2]);
+          await bound('jacobi', 0, catalogPage.slot.branch.jacobi[2]);
           check('a filter');
-          await set(control('jacobi-lowest'), '');
+          await bound('jacobi', 0, '');
           for (const id of ['km', 'du']) {
             const unit = document.querySelector('#units input[value=' + id + ']');
             unit.checked = true;

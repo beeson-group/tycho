@@ -195,7 +195,14 @@ const sliderKey = (nth: number, k: string) =>
 
 const clockPart = (sel: string) => `v.clock.shadowRoot.querySelector('${sel}')`;
 
+const headed = `!!document.querySelector('tycho-history-buttons')`;
+const pageHistory = `window.h ??= tycho.history.create();`;
+const action = `h.record({ label: 'k', undo() {}, redo() {} });`;
+
 const CHANGES: Change[] = [
+  { name: 'enable the undo button of the page by an action', when: headed, setup: `${frame(5)} ${pageHistory}`, act: action },
+  { name: 'disable the undo button of the page by undo', when: headed, setup: `${frame(5)} ${pageHistory} ${action}`, act: 'h.undo();' },
+  { name: 'disable the redo button of the page by redo', when: headed, setup: `${frame(5)} ${pageHistory} ${action} h.undo();`, act: 'h.redo();' },
   { name: 'play with the button of the footer', when: 'v.clock !== null', setup: frame(5), act: `${clockPart('button')}.click();` },
   { name: 'pause with the button of the footer', when: 'v.clock !== null', setup: `${frame(5)} ${playUntilRate}`, act: `${clockPart('button')}.click();` },
   {
@@ -483,7 +490,17 @@ const CHANGES: Change[] = [
   },
 ];
 
-const SLOTTED = ['say a status', 'clear the status', 'disable the action'];
+const SLOTTED = [
+  'say a status',
+  'clear the status',
+  'disable the action',
+  'enable the undo button of the page by an action',
+  'disable the undo button of the page by undo',
+  'disable the redo button of the page by redo',
+];
+
+const HEADER = `<header style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px"><h1 style="margin: 0 auto 0 0; font-size: 16px">Page</h1>
+<tycho-history-buttons></tycho-history-buttons><button type="button">Send</button><button type="button">Save</button></header>`;
 
 const SIZES = [
   { size: 'desktop', width: 1200, height: 675, mobile: false },
@@ -515,6 +532,14 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     delete clockless.steps;
     writeFileSync(join(dir, 'clockless.html'), page(clockless, data, ' board="main" minimal', ends));
     pages.push({ page: 'minimal, without a clock, with the status and the action of the page in the panel', path: join(dir, 'clockless.html') });
+    const headedPage = page(scene, data, ' board="main"')
+      .replace(
+        'tycho-viewer { display: block; width: 100%; height: 100%; }',
+        'body { display: flex; flex-direction: column; } tycho-viewer { display: block; flex: 1; min-height: 0; }',
+      )
+      .replace('<body>\n', `<body>\n${HEADER}`);
+    writeFileSync(join(dir, 'headed.html'), headedPage);
+    pages.push({ page: 'with the undo and redo buttons of the page in a header', path: join(dir, 'headed.html') });
     for (const p of (process.env.TYCHO_LAYOUT_PAGES ?? '').split(',').filter((p) => p !== '')) pages.push({ page: p, path: resolve(p) });
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
@@ -605,6 +630,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
         const { found, skipped } = await offenders(p.path, s);
         report[p.page] = found;
         if (p.page === 'plain') expect(skipped.filter((name) => !SLOTTED.includes(name))).toEqual([]);
+        if (p.page.startsWith('with the undo')) expect(skipped.filter((name) => SLOTTED.slice(3).includes(name))).toEqual([]);
       }
       expect(report).toEqual(Object.fromEntries(pages.map((p) => [p.page, []])));
     }, 600000);

@@ -162,8 +162,22 @@ function selectedOrbit(i) {
 }
 
 function boldOrbit() {
-  if (drawn.bold?.member !== slot.member) drawn.bold = { member: slot.member, orbit: drawn.selected.get(slot.member) ?? slot.branch.orbit(slot.member, BOLD) };
+  if (drawn.bold?.member !== slot.member) {
+    const orbit = drawn.selected.get(slot.member) ?? slot.branch.orbit(slot.member, BOLD);
+    drawn.selected.set(slot.member, orbit);
+    drawn.bold = { member: slot.member, orbit };
+  }
   return drawn.bold.orbit;
+}
+
+const KEPT_BRANCHES = 4;
+const keptBranches = new Map();
+
+function switchBranch(from, to) {
+  keptBranches.set(from.key, { faint: drawn.faint, bold: drawn.bold, selected: drawn.selected, extents: drawn.extents });
+  Object.assign(drawn, keptBranches.get(to.key) ?? { faint: new Map(), bold: null, selected: new Map(), extents: {} });
+  keptBranches.delete(to.key);
+  while (keptBranches.size > KEPT_BRANCHES) keptBranches.delete(keptBranches.keys().next().value);
 }
 
 function packSet(name, orbits, length) {
@@ -385,6 +399,7 @@ let loaded = false;
 let following = false;
 
 function mark(level) {
+  committed();
   stale.level = Math.max(stale.level, level);
   if (stale.frame === 0) stale.frame = requestAnimationFrame(flush);
 }
@@ -586,7 +601,8 @@ function buildSettings() {
     tycho.icon('settings'),
   );
   popup(toggle, panel);
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), buildMenu(), toggle, panel);
+  ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies };
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), el('tycho-history-buttons'), buildMenu(), toggle, panel);
 }
 
 function download(blob, name) {
@@ -868,11 +884,8 @@ async function moved(wish) {
   const before = slot.record;
   slot.choose(wish);
   if (slot.record !== before) {
-    drawn.faint.clear();
-    drawn.bold = null;
-    drawn.selected.clear();
+    switchBranch(before, slot.record);
     selectedMembers = [];
-    drawn.extents = {};
     Object.assign(view.window, { x: [0, 1], y: [0, 1] });
   }
   syncChoice();
@@ -931,7 +944,10 @@ function pickedOnBar(event) {
     if (event.detail.value === true) viewer.setInput(event.detail.id, false);
     return;
   }
-  if (part !== null && part in view.shown) view.shown[part] = event.detail.value === true;
+  if (part !== null && part in view.shown) {
+    view.shown[part] = event.detail.value === true;
+    committed();
+  }
   if (event.detail.id !== 'member') return;
   const { value } = coloring();
   const distance = (i) => Math.abs(value(i) - event.detail.value);
@@ -1037,7 +1053,11 @@ function syncMember() {
 
 function buildChart() {
   const section = el('section', { id: 'chart', 'aria-label': 'Parameters' });
-  const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes: drawChart });
+  const onaxes = () => {
+    drawChart();
+    committed();
+  };
+  const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes });
   Object.assign(ui, { panel, chart: panel.canvas, chartBox: panel.box, marks: panel.marks, home: panel.home, plot: panel.plot, hits: panel.hits });
   view.chart = panel.axes;
   view.window = panel.window;
@@ -1309,6 +1329,58 @@ function makeViewer() {
   return made;
 }
 
+const undo = { history: null, present: null, restoring: false };
+
+function pageState() {
+  const { system: systemId, family, libr, branch } = slot.record;
+  return {
+    wish: { system: systemId, family, libr, branch },
+    ranges: structuredClone(slot.ranges),
+    member: slot.member,
+    selected: [...selectedMembers],
+    notice,
+    view: { dimensional: view.dimensional, colorBy: view.colorBy, count: view.count, bodies: view.bodies, shown: { ...view.shown } },
+    chart: { ...ui.panel.axes },
+    hidden: [...ui.panel.hidden],
+  };
+}
+
+function committed() {
+  if (undo.history === null || undo.restoring) return;
+  const before = undo.present;
+  const after = pageState();
+  if (JSON.stringify(before) === JSON.stringify(after)) return;
+  undo.present = after;
+  undo.history.record({ label: 'catalog', undo: () => restore(before), redo: () => restore(after) });
+}
+
+function restore(state) {
+  undo.restoring = true;
+  undo.present = state;
+  const before = slot.record;
+  const units = view.dimensional !== state.view.dimensional;
+  slot.choose(state.wish);
+  if (slot.record !== before) switchBranch(before, slot.record);
+  slot.filter(structuredClone(state.ranges));
+  slot.pick(state.member);
+  selectedMembers = [...state.selected];
+  notice = state.notice;
+  Object.assign(view, { ...state.view, shown: { ...state.view.shown } });
+  Object.assign(ui.panel.axes, state.chart);
+  ui.panel.hidden.clear();
+  for (const id of state.hidden) ui.panel.hidden.add(id);
+  ui.settings.units.querySelector(`input[value=${view.dimensional ? 'km' : 'du'}]`).checked = true;
+  ui.settings.color.value = view.colorBy;
+  ui.settings.count.value = String(view.count);
+  ui.settings.bodies.checked = view.bodies;
+  syncChoice();
+  syncTable(true);
+  syncAbout();
+  mark(slot.record !== before || units ? FIT : SCENE);
+  for (const [part, shown] of Object.entries(view.shown)) viewer.setInput(`show-${part}`, shown && (part === 'points' || currentMember() !== null));
+  undo.restoring = false;
+}
+
 buildTable();
 ui.status = el('p', { id: 'status', role: 'status', slot: 'status' });
 document.body.append(
@@ -1326,6 +1398,10 @@ syncChoice();
 syncTable(true);
 syncAbout();
 applyTheme();
+if (!preview) {
+  undo.present = pageState();
+  undo.history = tycho.history.create({ root: document.querySelector('#first') });
+}
 darkScheme.addEventListener('change', applyTheme);
 new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
 new ResizeObserver(fitDivider).observe(document.querySelector('#first'));
@@ -1340,6 +1416,7 @@ globalThis.catalogPage = {
   drawn,
   view,
   ui,
+  undo,
   idle,
   coloring,
   bodyColor,

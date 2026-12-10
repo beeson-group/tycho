@@ -43,6 +43,13 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - Each CR3BP card of the Optimizer names its family and system and has a member strip colored by the Jacobi constant, and a pick from the catalog keeps its member.
 - The Optimizer saved as HTML picks from the catalog of the site, with Catalog disabled and explained while the site cannot be reached.
 - On the Corrector, a plain click under Send to opens the other tool in the same tab, and a reload, Back, or Forward restores the corrected family, the model, the Corrector fields, and the view without a new run.
+- On the Corrector, y₀ and ẋ₀ can be plotted on the axes of the stability diagram, next to x₀ and ẏ₀.
+- On the Optimizer, the menu Colormap variable under the cog colors the saved transfers and their burns by their time of flight or by their Δv.
+- On the Propagator, a change made through a control is undone, with its flight and without a new propagation, by Cmd+Z or Ctrl+Z, by Back of the browser, and by the button Undo in the title row (#400). It is redone by Cmd+Shift+Z, Ctrl+Shift+Z, or Ctrl+Y, by Forward of the browser, and by the button Redo.
+- On the Propagator and the Corrector, the dynamical substitutes of L1 to L5 are drawn in the BCR4BP and the HR4BP of every system, and the L markers move along them with the clock.
+- `tycho.session.usable()` tells at once whether the tab store can keep objects, so that a page can open a new tab within the click.
+- The Propagator and the Optimizer keep their state in the tab store, as the Corrector does, and restore it on every arrival in the tab. The Propagator keeps its model, initial state, settings, trajectory with its Continue extensions, previous trajectory, legend, camera, and panel height. The Optimizer keeps its lanes, sketch, transfer, Table, colormap variable, settings, camera, and panels.
+- A page places the count of a member strip with `<tycho-member-count for="…">`, e.g. on its own line on a phone. The count of the strip itself is then hidden.
 
 ### Changed
 
@@ -76,6 +83,17 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On the Optimizer, a loaded transfer is accepted when its replay ends within 5 times the match tolerance.
 - On the Optimizer, Fit tolerance is in the settings under the cog, below Units, in place of Solver settings.
 - On the Propagator, the legend says Trajectory and Previous trajectory, the previous trajectory is a faint solid line hidden at first, and Duration is a slider row below the readouts.
+- On the Optimizer, the Table widens into the board when its Burns column is shown, and on a phone its values scroll sideways under the names, which stay in sight.
+- On the Corrector, the six controls of the Corrector menu are in two columns, row by row, where the menu is at least 440 px wide, and in one column otherwise.
+- On the Optimizer, Fit tolerance under the cog is named Sketch fit, without a unit, since the slider beside it has one.
+- On the Propagator, the Corrector, and the Optimizer, L1 to L5 are drawn as one cross, 7 px wide with a 1 px stroke, and each legend has one entry, Libration points, that hides and shows them.
+- On the Optimizer, the Fit is hidden once Optimize shows its transfer and shown again by the next stroke, and a new stroke removes the old sketch as soon as it begins, which one Undo brings back.
+- On the Optimizer, the burn rows of the Table read t = 0.0000 in place of t 0.0000, and a coast is shown by its time alone, without the word coast, right-aligned with the TOF of the transfers.
+- On the Propagator and the Corrector, drawn becomes displayed in the messages, as in the status Not displayed, and draw becomes sketch, as in "Sketch an orbit or enter a state before correcting."
+- The sliders of the Propagator, the Corrector, and the Optimizer, and the range filters of their catalog, are made in one place, with the same info icon beside each label that has an explanation.
+- On the Optimizer, a new stroke starts only near the departure orbit. The orbits are drawn in two grays, with double arrowheads on the departure orbit and single ones on the arrival orbit, the sketch is drawn as a band, and the fit as a solid line in a light color.
+- On the Propagator, the Corrector, and the Optimizer, the title row keeps one line on a phone, with a smaller title below 420 px.
+- On the Corrector, the member count is the one of the member strip of the runtime, as "member 9 of 9" in place of "member 0009 of 0009". On a phone, it stays on its own line below Continue in and Correct.
 
 ### Removed
 
@@ -127,6 +145,18 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - After a switch to the CR3BP, the cards of the Optimizer show its period at once.
 - The Optimizer redraws the bodies, the Lagrange points, and the orbits while μ or σ is dragged, keeps the view on a change of σ, and draws L1 to L5 for every σ above 0.
 - On a phone in landscape, a swipe up below the panels of the Propagator and the Optimizer scrolls the page again.
+- On the Corrector, a plain link to it restores the orbits kept in the tab, in place of starting from its example and saving the example over them (#496).
+- On the Corrector, each press of Past or Before in Family goes on with the step at which the last run ended, as before #85, hence the members no longer bunch at the start of every run. Step size Δs gives the first step of any other run, and of a run started after Δs was changed.
+- On the Propagator and the Corrector, the Lagrange points move while σ is dragged. On these and on the Optimizer, the bodies are sized by the masses σμ and 1 − σμ, as they are by the mass ratio, hence the secondary vanishes at σ = 0.
+- On the Corrector, the orbit and corrector cards no longer start lower at the first paint of a reload and move up once it settles (tycho-beeson #132).
+- An undo no longer leaves a page that was reloaded many times, since the newest 30 entries of the browser are counted from the entry the page was loaded on.
+- An object sent with `tycho.session.send` that cannot be read is reported once, not again after each reload of the receiving page.
+- A `<tycho-slider>` whose stops and value are set before it is connected is laid out at its width in the first frame after it is connected, not one frame later. The parts below it hence no longer start lower (#477).
+- A long object sent from a tool whose tab store keeps nothing, e.g. a tool saved as HTML and opened in Safari, opens its new tab within the click, so it is not blocked as a popup (#472).
+- On the Optimizer, the iterates of Feasible points stay iterates after the transfers are saved to a `.tyo` file and loaded again, with their diamond, their tooltip, and their mark of not converged.
+- On the Corrector, a closing is the same at any load of the machine, since each segment integration is limited to 100000 steps in place of 0.1 s. A sketch that closes on an idle machine then closes on a busy one too.
+- On the Optimizer on a phone, the readouts of the selected transfer no longer lie over the header row of the board or over the clock.
+- On the Optimizer on a phone in landscape, the Global search panel ends with the panels and no longer covers the Arrival card.
 
 ## [0.6.0] - 2026-12-09
 

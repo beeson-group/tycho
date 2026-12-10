@@ -470,8 +470,8 @@ describe.skipIf(chromePath === null)('the table', () => {
         `[...${inTable('tbody')}.querySelectorAll('tr.sub[data-of="t1"]')].map((r) => [...r.children].filter((c) => !c.matches('.ey, .ac')).map((c) => c.textContent + (c.colSpan > 1 ? ' /' + c.colSpan : '')))`,
       );
       expect(subs).toEqual([
-        ['Burn 1 · t 0.0000', '0.2500', 'coast 13.5000 /2'],
-        ['Burn 2 · t 12.5000', '0.3750', 'coast 13.5000 /2'],
+        ['Burn 1 · t 0.0000', '0.2500', 'coast 13.5000 /3'],
+        ['Burn 2 · t 12.5000', '0.3750', 'coast 13.5000 /3'],
         ['Burn 3 · t 25.0000', '0.5000', '', ''],
       ]);
       expect(await chrome.evaluate(`[${chevron('t1')}.getAttribute('aria-expanded'), ${inTable('tr[data-id="t1"]')}.getAttribute('aria-expanded')]`)).toEqual([

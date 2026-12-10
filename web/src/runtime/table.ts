@@ -33,8 +33,9 @@ export interface TableRow {
 
 /**
  * A sub-row of a {@link TableRow}, drawn below its row while the row is unfolded, with its values by the key of their column. A text
- * value spans the shown columns to its right that the sub-row leaves without a value, and it is then aligned to the left. The value of the
- * first column is indented below the chevron of its row. A sub-row cannot be selected.
+ * value spans the shown columns to its right that the sub-row leaves without a value, and also the cell of the action when it reaches
+ * the last column. Such a value is aligned to the left. The value of the first column is indented below the chevron of its row. A
+ * sub-row cannot be selected.
  */
 export interface TableSubRow {
   values: Readonly<Record<string, number | string>>;
@@ -189,6 +190,17 @@ function spanOf(columns: readonly TableColumn[], values: Readonly<Record<string,
 }
 
 let ruler: CanvasRenderingContext2D | null | undefined;
+
+function rulerFor(font: string): CanvasRenderingContext2D | null {
+  if (ruler === undefined) ruler = typeof document === 'undefined' ? null : (document.createElement('canvas').getContext?.('2d') ?? null);
+  if (ruler === null || font === '') return null;
+  ruler.font = font;
+  return ruler;
+}
+
+function zeroPx(font: string): number {
+  return rulerFor(font)?.measureText('0').width || 8;
+}
 
 function textChars(text: string, font: string): number {
   if (ruler === undefined) ruler = typeof document === 'undefined' ? null : (document.createElement('canvas').getContext?.('2d') ?? null);
@@ -480,7 +492,7 @@ export class TychoTableElement extends Base {
           const value = sub.values[c.key];
           if (value === undefined) return;
           const span = spanOf(columns, sub.values, j);
-          let room = 0;
+          let room = this.spills(columns, sub.values, j, span) ? ACTION_PX / zeroPx(font) : 0;
           for (let i = j; i < j + span; i++) room += chars[i]!;
           const last = j + span - 1;
           let more = textChars(written(c, value), font) - room;
@@ -781,6 +793,10 @@ export class TychoTableElement extends Base {
     return tr;
   }
 
+  private spills(columns: readonly TableColumn[], values: Readonly<Record<string, number | string>>, j: number, span: number): boolean {
+    return this._action !== null && j > 0 && j + span === columns.length && typeof values[columns[j]!.key] === 'string';
+  }
+
   private subLine(row: TableRow, sub: TableSubRow, columns: readonly TableColumn[]): HTMLTableRowElement {
     const tr = document.createElement('tr');
     tr.className = this.hideable && this.hiddenRows.has(row.id) ? 'sub off' : 'sub';
@@ -790,20 +806,23 @@ export class TychoTableElement extends Base {
       td.className = 'ey';
       tr.appendChild(td);
     }
+    let spilled = false;
     for (let j = 0; j < columns.length;) {
       const c = columns[j]!;
       const span = spanOf(columns, sub.values, j);
       const cell = document.createElement(j === 0 ? 'th' : 'td');
       if (j === 0) cell.setAttribute('scope', 'row');
-      if (span > 1) {
-        cell.colSpan = span;
+      const spills = this.spills(columns, sub.values, j, span);
+      spilled ||= spills;
+      if (span > 1 || spills) {
+        cell.colSpan = span + (spills ? 1 : 0);
         cell.className = 'sp';
       }
       cell.textContent = written(c, sub.values[c.key]);
       tr.appendChild(cell);
       j += span;
     }
-    if (this._action !== null) {
+    if (this._action !== null && !spilled) {
       const td = document.createElement('td');
       td.className = 'ac';
       tr.appendChild(td);

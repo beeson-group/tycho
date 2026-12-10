@@ -132,7 +132,7 @@ import { LightGlow, lightGlowStrength, lightSeen, sphereOutline, type LightOnScr
 import { mergeColorbars, type Colorbar, type PanelLabel } from './overlay.js';
 import { tile, type Rect } from './tiles.js';
 
-export const GUTTER = 6;
+export const GUTTER = 1;
 const HEAD_SIZE = 9;
 const SMALLEST_ZOOMED_OUT_HEAD = 3;
 const DEFAULT_ARROWHEAD_SIZE = 10;

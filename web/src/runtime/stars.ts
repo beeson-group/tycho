@@ -108,6 +108,7 @@ export class StarsDraw {
       transparent: true,
       depthTest: false,
       depthWrite: false,
+      premultipliedAlpha: true,
       blending: light ? THREE.SubtractiveBlending : THREE.AdditiveBlending,
     });
     this.points = new THREE.Points(geometry, material);

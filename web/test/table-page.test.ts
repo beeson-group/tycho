@@ -497,6 +497,8 @@ describe.skipIf(chromePath === null)('the table', () => {
       await key('ArrowLeft');
       await key('ArrowUp');
       expect(await chrome.evaluate('[table.selected, table.unfolded]')).toEqual(['t2', ['t1', 'fit']]);
+      await chrome.evaluate(`(async () => { table.unfolded = ['t1', 'gone']; ${frames} })()`);
+      expect(await chrome.evaluate('table.unfolded')).toEqual(['t1']);
       await chrome.evaluate(`(async () => { table.unfolded = []; ${frames} })()`);
       expect(await chrome.evaluate(tops)).toEqual(before);
       expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-select").map((e) => e[1])')).toEqual(['t3', 't2']);

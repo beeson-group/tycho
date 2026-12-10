@@ -188,8 +188,14 @@ function spanOf(columns: readonly TableColumn[], values: Readonly<Record<string,
   return span;
 }
 
-function textChars(text: string): number {
-  return [...text].length;
+let ruler: CanvasRenderingContext2D | null | undefined;
+
+function textChars(text: string, font: string): number {
+  if (ruler === undefined) ruler = typeof document === 'undefined' ? null : (document.createElement('canvas').getContext?.('2d') ?? null);
+  if (ruler === null || font === '') return [...text].length;
+  ruler.font = font;
+  const zero = ruler.measureText('0').width;
+  return zero > 0 ? ruler.measureText(text).width / zero : [...text].length;
 }
 
 /**
@@ -365,7 +371,8 @@ export class TychoTableElement extends Base {
   connectedCallback(): void {
     this.resize?.observe(this.sc);
     if (this.parentElement !== null) this.resize?.observe(this.parentElement);
-    this.layout();
+    if (this.measure()) this.build();
+    else this.layout();
   }
 
   disconnectedCallback(): void {
@@ -434,7 +441,8 @@ export class TychoTableElement extends Base {
    * arrow keys Right and Left.
    */
   get unfolded(): string[] {
-    return [...this.open];
+    const nested = new Set(this._rows.filter((r) => (r.children?.length ?? 0) > 0).map((r) => r.id));
+    return [...this.open].filter((id) => nested.has(id));
   }
   set unfolded(ids: readonly string[]) {
     this.open = new Set(ids);
@@ -460,10 +468,12 @@ export class TychoTableElement extends Base {
     const columns = this.visible();
     const extra = columns.map(() => 0);
     const chars = columns.map(charsOf);
+    const style = this.isConnected ? getComputedStyle(this.sc) : null;
+    const font = style === null ? '' : `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     for (const row of this._rows) {
       columns.forEach((c, j) => {
         const value = row.values[c.key];
-        if (typeof value === 'string') extra[j] = Math.max(extra[j]!, textChars(value) - chars[j]!);
+        if (typeof value === 'string') extra[j] = Math.max(extra[j]!, textChars(value, font) - chars[j]!);
       });
       for (const sub of row.children ?? []) {
         columns.forEach((c, j) => {
@@ -473,12 +483,13 @@ export class TychoTableElement extends Base {
           let room = 0;
           for (let i = j; i < j + span; i++) room += chars[i]!;
           const last = j + span - 1;
-          let more = textChars(written(c, value)) - room;
+          let more = textChars(written(c, value), font) - room;
           for (let i = j; i < last; i++) more -= extra[i]!;
-          extra[last] = Math.max(extra[last]!, Math.ceil(more));
+          extra[last] = Math.max(extra[last]!, more);
         });
       }
     }
+    extra.forEach((x, j) => (extra[j] = Math.ceil(x * 4) / 4));
     const nested = this.nested();
     const changed = nested !== this.chevron || extra.length !== this.extra.length || extra.some((x, j) => x !== this.extra[j]);
     this.extra = extra;

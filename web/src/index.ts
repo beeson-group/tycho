@@ -73,6 +73,8 @@ export type {
   TableVisibilityDetail,
 } from './runtime/table.js';
 export { TychoMemberStripElement } from './runtime/member-strip.js';
+export { session } from './runtime/session.js';
+export type { SessionState } from './runtime/session.js';
 export { PageHistory, TychoHistoryButtonsElement } from './runtime/history.js';
 export type { BrowserWindow, Gesture, HistoryEntry, HistoryOptions } from './runtime/history.js';
 export type { MemberDetail } from './runtime/member-strip.js';

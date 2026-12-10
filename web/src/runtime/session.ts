@@ -247,10 +247,10 @@ function navigateTo(to: string | number): void {
  * tab. A new tab starts without a state. The entries of tabs not seen for 7 days are deleted when any page first uses `session`. Pages
  * written by pytycho do not use `session`.
  *
- * A page is unsaved while the `tyo` of its last {@link session.save} differs from the `tyo` at its last {@link session.markSaved}, or from
+ * A page is unsaved while the `tyo` of its last `session.save` differs from the `tyo` at its last `session.markSaved`, or from
  * the first `tyo` saved in the tab when it was never marked. While a page of the tab is unsaved, a `beforeunload` listener is attached, and
- * the browser shows its leave dialog. The dialog is skipped for the navigations started by the site, i.e. by {@link session.navigate}, by
- * {@link session.send}, and by a plain click on a link to the same origin.
+ * the browser shows its leave dialog. The dialog is skipped for the navigations started by the site, i.e. by `session.navigate`, by
+ * `session.send`, and by a plain click on a link to the same origin.
  *
  * The states pending when the page is hidden are copied into sessionStorage as JSON as well, since a write into IndexedDB started then may be lost
  * when the page is unloaded, and they are moved into IndexedDB by the next page of the tab that uses `session`. A view is therefore made of
@@ -286,7 +286,7 @@ export const session = {
     return { tyo: entry.tyo, view: entry.view };
   },
 
-  /** Marks the state of the last {@link session.save} of `page` as saved. Call it after the Save or the Open of a file. */
+  /** Marks the state of the last `session.save` of `page` as saved. Call it after the Save or the Open of a file. */
   markSaved(page: string): void {
     const kept = shown.get(page);
     if (kept === undefined) return;
@@ -303,7 +303,7 @@ export const session = {
 
   /**
    * Keeps `objects` for the page at `targetUrl`, writes the pending states, and moves this tab to `targetUrl` without the leave dialog. The
-   * page at `targetUrl` reads the objects with {@link session.received}. Unlike the objects of a link, they are not limited in size.
+   * page at `targetUrl` reads the objects with `session.received`. Unlike the objects of a link, they are not limited in size.
    */
   async send(targetUrl: string, objects: readonly TychoObject[]): Promise<void> {
     const target = new URL(targetUrl, location.href);
@@ -315,7 +315,7 @@ export const session = {
   },
 
   /**
-   * Resolves once with the objects sent to this page in this tab by {@link session.send}, and with null after that or when none were sent.
+   * Resolves once with the objects sent to this page in this tab by `session.send`, and with null after that or when none were sent.
    * The objects are matched to the page by the path of its address, hence `page` is not read.
    */
   async received(page?: string): Promise<TychoObject[] | null> {

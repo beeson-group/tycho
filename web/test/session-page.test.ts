@@ -235,6 +235,29 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     await run(`await tycho.session.load('a'); tycho.session.markSaved('a'); return tycho.session.unsaved();`);
   });
 
+  it('skips the leave dialog when a pick is returned to the tool and when the catalog is opened in place of the page', async () => {
+    await fresh();
+    await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
+    const dialogs: string[] = [];
+    const off = chrome.on('Page.javascriptDialogOpening', (params) => {
+      dialogs.push(String(params.type));
+      void chrome.send('Page.handleJavaScriptDialog', { accept: true });
+    });
+    const activate = async () => {
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 300, y: 300, button: 'left', buttons: 1, clickCount: 1 });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 300, y: 300, button: 'left', buttons: 0, clickCount: 1 });
+    };
+    await activate();
+    await moved(`window.open = () => null; tycho.pickFromCatalog('departure', { catalog: '../a/', tool: 'b' })`);
+    expect(await run(`return location.pathname + location.search`)).toBe('/a/?pick=departure&tool=b');
+    await activate();
+    await moved(`tycho.returnPick(${JSON.stringify(ORBIT)})`);
+    off();
+    expect(await run(`return location.pathname`)).toBe('/b/');
+    expect(dialogs).toEqual([]);
+    await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
+  });
+
   it('sends objects to the page at the target in the same tab, which receives them once', async () => {
     await fresh();
     await run(`tycho.session.save('a', { tyo: '', view: 'kept' })`);

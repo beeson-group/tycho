@@ -29,10 +29,11 @@ server.on('upgrade', (req, socket) => {
     if (message.method === 'Browser.close' && process.argv[1] === 'exits') setTimeout(() => process.exit(0), 300);
   });
 });
+if (process.argv[1] === 'ignores-sigterm') process.on('SIGTERM', () => {});
 server.listen(0, '127.0.0.1', () => process.stdout.write(String(server.address().port)));
 `;
 
-async function standIn(mode: 'exits' | 'hangs'): Promise<{ child: ChildProcess; port: number }> {
+async function standIn(mode: 'exits' | 'hangs' | 'ignores-sigterm'): Promise<{ child: ChildProcess; port: number }> {
   const child = spawn(process.execPath, ['-e', STAND_IN, '--', mode], { stdio: ['ignore', 'pipe', 'inherit'] });
   const port = await new Promise<number>((resolve) => child.stdout!.once('data', (d: Buffer) => resolve(Number(d.toString()))));
   return { child, port };
@@ -104,6 +105,14 @@ describe('closeChrome', () => {
     await closeChrome(child, port, 500);
     expect(child.signalCode).toBe('SIGTERM');
     expect(performance.now() - start).toBeGreaterThanOrEqual(500);
+  });
+
+  it('kills a Chrome that ignores Browser.close and SIGTERM, within three times the wait', async () => {
+    const { child, port } = await standIn('ignores-sigterm');
+    const start = performance.now();
+    await closeChrome(child, port, 500);
+    expect(child.signalCode).toBe('SIGKILL');
+    expect(performance.now() - start).toBeLessThan(1500 + 250);
   });
 });
 

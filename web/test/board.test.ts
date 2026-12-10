@@ -3059,7 +3059,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     return { sketch, c };
   }
   const placed = async (p: PanelView, [cx, cy]: [number, number]): Promise<[number, number][]> =>
-    pointsOf(p, (await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1![0]!).map(([x, y]) => [Math.round(x - cx), Math.round(y - cy)]);
+    pointsOf(p, (await call<Record<string, PlainSketch[]>>(`v.sketches`)).p1![0]!).map(([x, y]) => [Math.round(x - cx) + 0, Math.round(y - cy) + 0]);
   const around = ([cx, cy]: [number, number], [x, y]: [number, number], turn: number, count = 12): [number, number][] =>
     Array.from({ length: count + 1 }, (_, i): [number, number] => {
       const a = (turn * i) / count;

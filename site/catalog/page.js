@@ -755,6 +755,7 @@ function fitDivider([entry]) {
 
 function buildClock() {
   ui.scrub = Object.assign(el('tycho-clock'), { label: 'Time', max: CLOCK.frame_count - 1 });
+  viewer.setClock(ui.scrub);
   ui.scrub.addEventListener('input', () => viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds));
   ui.scrub.addEventListener('tycho-play', (event) => {
     if (event.detail.playing) viewer.play();
@@ -1297,7 +1298,9 @@ function makeViewer() {
     syncClock();
   };
   viewer?.replaceWith(made);
+  viewer?.setClock(null);
   viewer = made;
+  if (ui.scrub) made.setClock(ui.scrub);
   loaded = false;
   syncPlay();
   if (ui.status) made.append(ui.status);
@@ -1328,6 +1331,7 @@ syncAbout();
 applyTheme();
 darkScheme.addEventListener('change', applyTheme);
 new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
+document.querySelector('#stage').addEventListener('keydown', () => requestAnimationFrame(() => (syncPlay(), syncClock())), true);
 new ResizeObserver(fitDivider).observe(document.querySelector('#first'));
 phone.addEventListener('change', () => {
   makeViewer();

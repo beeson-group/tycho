@@ -2363,15 +2363,15 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.readouts).toBe(0);
         const [first, played, changed, paused, scrubbed, sought] = seen.states as [Clock, Clock, Clock, Clock, Clock, Clock];
         const shown = (clock: Clock): number => Number(/^t = (\S+) TU$/.exec(clock.t)![1]);
-        expect(first).toMatchObject({ playing: false, label: 'Play', title: 'Play', icons: [1, 0], time: 0, scrub: 0, t: 't = 0.000 TU', expected: 0 });
+        expect(first).toMatchObject({ playing: false, label: 'Play (k)', title: 'Play (k)', icons: [1, 0], time: 0, scrub: 0, t: 't = 0.000 TU', expected: 0 });
         expect(seen.tools).not.toContain('clock');
         expect(seen.tools).not.toContain('play');
-        expect(played).toMatchObject({ playing: true, label: 'Pause', title: 'Pause', icons: [0, 1] });
+        expect(played).toMatchObject({ playing: true, label: 'Pause (k)', title: 'Pause (k)', icons: [0, 1] });
         expect(played.time).toBeGreaterThan(0);
         expect(played.scrub).toBeGreaterThan(0);
         expect(changed.playing).toBe(true);
-        expect(changed.label).toBe('Pause');
-        expect(paused).toMatchObject({ playing: false, label: 'Play', title: 'Play', icons: [1, 0] });
+        expect(changed.label).toBe('Pause (k)');
+        expect(paused).toMatchObject({ playing: false, label: 'Play (k)', title: 'Play (k)', icons: [1, 0] });
         for (const clock of [paused, scrubbed, sought]) {
           expect(clock.scrub).toBe(Math.round((clock.time / 12) * 720));
           expect(Math.abs(shown(clock) - clock.expected)).toBeLessThanOrEqual(1e-3 * clock.expected);

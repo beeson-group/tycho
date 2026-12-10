@@ -984,6 +984,53 @@ def test_the_pairs_of_the_page_are_the_sun_with_each_planet_and_each_planet_with
     assert len({code for p in pairs.values() for code in p["naif"]}) == 1 + len(build.PLANETS) + len(build.MOONS)
 
 
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("moon", build.MOONS, ids=[m.name for m in build.MOONS])
+def test_a_moon_view_draws_the_path_of_the_moon_about_its_planet_over_about_one_revolution(solar, moon):
+    scene, _, source = solar
+    doc = scene.to_document()
+    trails = [layer for layer in doc["panels"][moon.name]["layers"] if layer["kind"] == "body" and layer["body"] == moon.name]
+    assert [layer.get("trail_origins") for layer in trails] == ["clock"]
+    assert [s["positions"] for s in doc["trajectory_sets"].values()].count(doc["trajectory_sets"][moon.name]["positions"]) == 1
+    meta = source.meta["bodies"][moon.name]
+    span = meta["step"] * (len(source.array(f"{moon.name}/positions")) - 1)
+    revolutions = trails[0]["trail"]["fraction"] * span / build.sidereal_period(meta["frame"])
+    assert revolutions == pytest.approx(build.MOON_TRAIL_REVOLUTIONS)
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.skipif(not (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file(), reason="needs the built runtime")
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+@pytest.mark.parametrize("playing", [False, True], ids=["stepped", "playing"])
+@pytest.mark.parametrize(("planet", "moon", "day"), [("Earth", "moon", 4995.0), ("Pluto", "charon", 5000.0)])
+def test_the_path_of_a_moon_about_its_planet_runs_from_the_center_of_its_globe_without_jitter_while_the_view_plays(
+    solar, tmp_path, planet, moon, day, playing
+):
+    scene = solar[0]
+    doc = scene.to_document()
+    (start, stop), seconds = doc["clock"]["range"], doc["clock"]["seconds"]
+    scene.write_html(tmp_path / "page.html")
+    job = {
+        "page": str(tmp_path / "page.html"),
+        "size": [1280, 720],
+        "via": planet,
+        "view": doc["panels"][moon]["label"],
+        "seconds": (day - start) / (stop - start) * seconds,
+        "step": doc["panels"][moon]["speed"] / 60.0,
+        "frames": 12,
+        "reach": 60,
+        "trail": "trail_origins",
+        "playing": playing,
+    }
+    frames = _node_fixture(tmp_path, "trail-through-planet.ts", job)["frames"]
+    assert [f for f in frames if "error" in f] == []
+    assert max(abs(f["across"]) for f in frames) <= 1.0, frames
+    assert max(abs(f["head"]) for f in frames) <= 1.0, frames
+    for a, b in itertools.pairwise(frames):
+        assert abs(a["across"] - b["across"]) <= 1.0, (a, b)
+        assert abs(a["head"] - b["head"]) <= 1.0, (a, b)
+
+
 def _libration_points_of_an_object(tree, pair: dict[str, Any], day: float) -> np.ndarray:
     start, stop = tree.pair_span(f"pair-{pair['secondary']}")
     h = 1e-6 * (stop - start)

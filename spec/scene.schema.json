@@ -1797,6 +1797,13 @@
               "description": "With a trail, the path of the body over the trail of the reference trajectory, or over its own trajectory, is drawn as well. (rule `body-layer`)",
               "$ref": "#/$defs/trail"
             },
+            "trail_origins": {
+              "description": "With \"clock\", every origin at a body with a trajectory on the path of the trail of a body with a trajectory is taken at the clock value, and the other transforms are taken at each vertex. It is \"vertex\" by default. (rule `trail-origins`)",
+              "enum": [
+                "vertex",
+                "clock"
+              ]
+            },
             "size": {
               "description": "The diameter of the body, or the width of its image, is given in CSS pixels, and it is 8 by default.",
               "type": "number",

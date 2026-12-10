@@ -281,7 +281,8 @@ def test_every_page_gets_the_one_header_with_the_tools_and_the_dylan_licensed_to
         ]
         assert re.findall(r'data-send="Transfer optimizer" data-roles="([^"]+)"', header) == ["departure arrival"]
         assert re.search(
-            r'<div class="site-links"[^>]*>.*<div class="site-page">.*</div>\n<nav class="site-more".*</nav>\n<nav class="site-elsewhere"',
+            r'<div class="site-links"[^>]*>.*<div class="site-page"[^>]*>.*</div>\n'
+            r'<nav class="site-more".*</nav>\n<nav class="site-elsewhere"',
             header,
             re.DOTALL,
         )

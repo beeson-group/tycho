@@ -567,6 +567,7 @@ button[name='play'] .i {
 
 #about section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   align-content: start;
   min-width: 0;

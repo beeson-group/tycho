@@ -44,7 +44,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
-- The tile of the Corrector on the landing page shows a sketch around L1 of Pluto–Charon corrected into a Lyapunov orbit and one continuation run of 50 members. The tile of the Transfer optimizer shows a transfer that leaves the departure orbit along its motion, and the tile of the Propagator shows the initial velocity from the first frame, without the stray rings of the Mass ratio slider.
+- The tile of the Corrector on the landing page shows a sketch drawn around L1 of Pluto–Charon, corrected into a Lyapunov orbit, and one continuation run whose members shrink toward L1. The tiles of the Corrector and the Propagator draw the libration points as crosses. The tile of the Transfer optimizer shows a transfer that leaves the departure orbit along its motion, and the tile of the Propagator shows the initial velocity from the first frame, without the stray rings of the Mass ratio slider.
 - The range filters of the catalog tool are range sliders (#347). A typed bound is clamped at the other bound and applied as the box shows it.
 - On the landing page, the video of the Propagator tile plays its flight in 20 s in today's colors, and the video of the Corrector tile continues the family twice after Correct.
 - On the Solar system page, an Object in the legend shows the name of its model, "CR3BP", dimmed below its name, and the legend widens to its entries in place of cutting their names (#360).

@@ -33,6 +33,7 @@ J2000 = datetime(2000, 1, 1, 12)
 SUN_TOLERANCE_AU = 1e-4
 ORBIT_POINTS = 721
 REVOLUTION_POINTS = 181
+PLUTO_SAMPLES_PER_CHARON_REVOLUTION = 3
 TRAIL_REVOLUTIONS = 0.3
 MOON_TRAIL_REVOLUTIONS = 0.9
 HOME_ELEVATION = 25.0
@@ -278,6 +279,17 @@ def sidereal_period(frame: dict[str, float]) -> float:
     return float(2 * np.pi / abs(frame["phase_rate"] + frame["node_rate"]))
 
 
+def center_of_pluto(source: ty.Container) -> tuple[np.ndarray, float, float]:
+    pluto = next(p for p in PLANETS if p.name == "pluto")
+    charon = next(m for m in MOONS if m.name == "charon")
+    share = charon.gm / (pluto.gm + charon.gm)
+    step = sidereal_period(source.meta["bodies"]["charon"]["frame"]) / PLUTO_SAMPLES_PER_CHARON_REVOLUTION
+    t = START_DAY - 3 * step + np.arange(int(np.ceil((STOP_DAY - START_DAY) / step)) + 7) * step
+    y = positions_at(source, "pluto", t) - share * positions_at(source, "charon", t)
+    quantum = source.meta["bodies"]["pluto"]["quantum_km"]
+    return np.round(y / quantum) * quantum, float(t[0]), step
+
+
 def stored_dtype(y: np.ndarray) -> str:
     return "float32" if np.array_equal(y.astype(np.float32), y) else "float64"
 
@@ -430,14 +442,16 @@ def declare_sun_bodies(scene: ty.Scene, source: ty.Container) -> tuple[dict[str,
     planet_orbits = []
     for planet in PLANETS:
         meta = source.meta["bodies"][planet.name]
-        y = source.array(f"{planet.name}/positions")
+        y, start, step = (
+            center_of_pluto(source) if planet.name == "pluto" else (source.array(f"{planet.name}/positions"), meta["start"], meta["step"])
+        )
         path = scene.trajectory_set(
             planet.name,
             frame=in_km,
             label=planet.label,
             dtype=stored_dtype(y),
             interpolation="lagrange-8",
-            uniform_channels={"t": (meta["start"], meta["step"])},
+            uniform_channels={"t": (start, step)},
         )
         path.add(y)
         sphere = {"radius": planet.radius_km, "texture": planet.name, "image": planet.name}

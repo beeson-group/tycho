@@ -12,16 +12,16 @@
   },
   "views": {
     "full": {
-      "bytes": 3507052,
+      "bytes": 3545533,
       "files": {
         "brand/favicon-32x32.png": 2740,
         "header.css": 5815,
         "header.js": 1802,
         "solar-system/arrays.js": 4408,
-        "solar-system/home.tyd": 1841008,
+        "solar-system/home.tyd": 1879488,
         "solar-system/index.html": 3283,
         "solar-system/page.css": 231,
-        "solar-system/scene.tys": 175443,
+        "solar-system/scene.tys": 175444,
         "solar-system/views.json": 524,
         "tokens.css": 708,
         "tycho.js": 1471090

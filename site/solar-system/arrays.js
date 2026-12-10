@@ -78,12 +78,123 @@ const showArraysByView = async (viewer) => {
   showArraysOfViews();
   return { scene, json, showArraysOfViews };
 };
-const showObjects = (viewer, menu, loaded) => {
+const frame = () => new Promise((done) => requestAnimationFrame(done));
+const keepHistory = (viewer, loaded) => {
+  const page = { history: null, glued: null };
+  let base = null;
+  let viewsShown = () => undefined;
+  let present = null;
+  let restoring = 0;
+  let travelling = null;
+  let work = Promise.resolve();
+  const shown = () => viewer.state.panels[Object.keys(viewer.state.panels)[0]].panel;
+  const inputs = () => Object.fromEntries(Object.entries(base.inputs ?? {}).map(([id, input]) => [id, viewer.state.inputs?.[id] ?? input.default]));
+  const now = () => ({
+    view: shown(),
+    inputs: inputs(),
+    objects: page.glued?.snapshot() ?? { items: [], samples: new Map(), pairs: new Map() },
+  });
+  const key = (state) => JSON.stringify([state.view, state.inputs, state.objects.items]);
+  const commit = () => {
+    if (page.history === null || restoring > 0 || travelling !== null) return;
+    const before = present;
+    const after = now();
+    if (key(before) === key(after)) return;
+    present = after;
+    page.history.record({
+      label: 'solar system',
+      undo: () => restore(before),
+      redo: () => restore(after),
+    });
+  };
+  const arrive = async (panel) => {
+    for (const t0 = performance.now(); viewer.state !== null && shown() !== panel && performance.now() - t0 < 10000;) await frame();
+  };
+  const travel = (panel, go) => {
+    const from = shown();
+    travelling = panel;
+    go();
+    work = work.then(async () => {
+      await frame();
+      if (shown() !== from) await arrive(panel);
+      travelling = null;
+      commit();
+    });
+  };
+  const restore = (state) => {
+    restoring += 1;
+    work = work.then(async () => {
+      try {
+        if (shown() !== state.view) {
+          viewer.showView(state.view);
+          viewsShown();
+          await arrive(state.view);
+        }
+        const held = inputs();
+        for (const [id, value] of Object.entries(state.inputs)) if (JSON.stringify(held[id]) !== JSON.stringify(value)) viewer.setInput(id, value);
+        if (page.glued !== null && JSON.stringify(page.glued.snapshot().items) !== JSON.stringify(state.objects.items)) await page.glued.apply(state.objects);
+      } finally {
+        present = state;
+        restoring -= 1;
+      }
+    });
+  };
+  const views = new Map();
+  const button = (event) => event.composedPath().find((node) => node.tagName === 'BUTTON' && node.closest?.('.views') !== null);
+  const viewOf = (event) => views.get(button(event)?.getAttribute('aria-label'));
+  viewer.addEventListener(
+    'click',
+    (event) => {
+      const panel = viewOf(event);
+      if (panel !== undefined) travel(panel, () => undefined);
+    },
+    true,
+  );
+  viewer.addEventListener(
+    'keydown',
+    (event) => {
+      const panel = event.key === 'Enter' ? viewOf(event) : undefined;
+      if (panel !== undefined) travel(panel, () => undefined);
+    },
+    true,
+  );
+  viewer.addEventListener('tycho-input', () => queueMicrotask(commit));
+  loaded.then(({ scene, showArraysOfViews }) => {
+    base = scene;
+    viewsShown = showArraysOfViews;
+    const every = (list) => list.flatMap((view) => [view, ...every(view.views ?? [])]);
+    for (const control of scene.controls ?? [])
+      if (control.kind === 'views') for (const view of every(control.views)) views.set(scene.panels[view.panel]?.label ?? view.panel, view.panel);
+    present = now();
+    page.history = tycho.history.create({ root: viewer.closest('main') ?? document.body });
+  });
+  page.attached = (glued) => {
+    page.glued = glued;
+    if (present !== null) present = { ...present, objects: glued.snapshot() };
+  };
+  page.showView = (panel) => travel(panel, () => viewer.showView(panel));
+  page.changed = () => queueMicrotask(commit);
+  page.settled = () => work;
+  return page;
+};
+const showObjects = (viewer, menu, loaded, page) => {
   let glue;
   const objects = () =>
     (glue ??= loaded.then(async ({ scene, json, showArraysOfViews }) => {
       const [module, pairs] = await Promise.all([import('./objects.js'), json('pairs.json', 'default')]);
-      return module.attach({ viewer, menu, scene, pairs, tycho, viewsShown: showArraysOfViews });
+      const glued = module.attach({
+        viewer,
+        menu,
+        scene,
+        pairs,
+        tycho,
+        viewsShown: showArraysOfViews,
+        showView: page.showView,
+        changed: page.changed,
+      });
+      await glued.settled();
+      page.attached(glued);
+      return glued;
     }));
   menu.offers = ['load', 'catalog'];
   menu.addEventListener('tycho-object-load', (event) => objects().then((glued) => glued.open(event.detail.objects)), { once: true });
@@ -105,5 +216,8 @@ const showObjects = (viewer, menu, loaded) => {
 for (const viewer of document.querySelectorAll('tycho-viewer[data-arrays]')) {
   const loaded = showArraysByView(viewer);
   const menu = viewer.querySelector('tycho-object-menu');
-  if (menu !== null) showObjects(viewer, menu, loaded);
+  if (menu === null) continue;
+  const page = keepHistory(viewer, loaded);
+  globalThis.solarSystemPage = page;
+  showObjects(viewer, menu, loaded, page);
 }

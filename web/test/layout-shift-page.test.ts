@@ -512,6 +512,7 @@ const SLOTTED = [
 const HEADER = `<header style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px"><h1 style="margin: 0 auto 0 0; font-size: 16px">Page</h1>
 <tycho-history-buttons></tycho-history-buttons><button type="button">Send</button><button type="button">Save</button></header>`;
 
+const TITLED = '<tycho-object-menu slot="title"></tycho-object-menu><tycho-history-buttons slot="title"></tycho-history-buttons>';
 const LONG = 'Converged after 12 iterations, with a residual of 0.0000012 and a period of 6.2831 TU';
 
 const FOOTER_STATUS: Change[] = [
@@ -564,6 +565,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       .replace('<body>\n', `<body>\n${HEADER}`);
     writeFileSync(join(dir, 'headed.html'), headedPage);
     pages.push({ page: 'with the undo and redo buttons of the page in a header', path: join(dir, 'headed.html') });
+    writeFileSync(join(dir, 'titled.html'), page(scene, data, ' board="main"', TITLED));
     for (const p of (process.env.TYCHO_LAYOUT_PAGES ?? '').split(',').filter((p) => p !== '')) pages.push({ page: p, path: resolve(p) });
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
@@ -665,6 +667,16 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
       }
       expect(report).toEqual(Object.fromEntries(pages.map((p) => [p.page, []])));
     }, 600000);
+  }
+
+  for (const s of [
+    { size: 'desktop of 1440 by 900', width: 1440, height: 900, mobile: false },
+    { size: 'phone of 390 by 844', width: 390, height: 844, mobile: true },
+  ]) {
+    it(`does not move any part of the page when the undo and redo buttons beside the title of the viewer are enabled or disabled, at the size of a ${s.size}`, async () => {
+      const history = CHANGES.filter((c) => SLOTTED.slice(3).includes(c.name));
+      expect(await offenders(join(dir, 'titled.html'), s, history)).toEqual({ found: [], skipped: [] });
+    }, 120000);
   }
 });
 

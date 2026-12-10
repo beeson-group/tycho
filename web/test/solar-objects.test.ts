@@ -340,9 +340,11 @@ describe('an ephemeris trajectory on the Solar system page', () => {
     });
     const menu = Object.assign(new EventTarget(), { dataset: { key: KEY }, refuse: (text: string | null) => void shown.refusals.push(text) });
     const dropped: string[] = [];
+    const taken: string[] = [];
     const carry = {
-      take: async (id: string) => records.get(id),
+      take: async (id: string) => (taken.push(id), records.get(id)),
       drop: async (id: string) => void (dropped.push(id), records.delete(id)),
+      keep: async (id: string, record: { object: string; arrays: Record<string, ArrayBuffer> }) => void records.set(id, record),
     };
     const store = {
       getItem: (k: string) => storage.get(k) ?? null,
@@ -351,7 +353,7 @@ describe('an ephemeris trajectory on the Solar system page', () => {
     } as unknown as Storage;
     const glued = attach({ viewer, menu, scene: base(), pairs: { kernels: KERNELS, pairs: PAIRS }, tycho, viewsShown: () => {}, storage: store, carry });
     await glued.settled();
-    return { glued, shown, viewer, dropped, storage };
+    return { glued, shown, viewer, dropped, taken, storage };
   };
   const place = { hash: '', pathname: '/solar-system/', search: '' };
   const link = (object: TychoObject) => {
@@ -394,6 +396,27 @@ describe('an ephemeris trajectory on the Solar system page', () => {
     await again.glued.settled();
     expect(again.shown.entries).toEqual([]);
     expect(again.dropped).toEqual([identifier(object)]);
+    expect(records.size).toBe(0);
+  });
+
+  it('brings back a removed object and its trajectory from a snapshot without reading their samples again, and keeps the samples again', async () => {
+    const { object, arrays } = trajectory();
+    const records = await kept(object, arrays);
+    const { glued, shown, viewer, taken } = await page(records);
+    link(object);
+    await glued.openLink();
+    const before = glued.snapshot();
+    const entries = shown.entries;
+    viewer.dispatchEvent(new CustomEvent('tycho-legend-remove', { detail: { panel: '', id: identifier(model) } }));
+    await glued.settled();
+    expect(shown.entries).toEqual([]);
+    const reads = taken.length;
+    await glued.apply(before);
+    expect(shown.entries).toEqual(entries);
+    expect(taken.length).toBe(reads);
+    expect([...records.keys()]).toEqual([identifier(object)]);
+    await glued.apply({ items: [], samples: new Map(), pairs: new Map() });
+    expect(shown.entries).toEqual([]);
     expect(records.size).toBe(0);
   });
 

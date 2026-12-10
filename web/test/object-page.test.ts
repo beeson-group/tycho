@@ -123,6 +123,30 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   const linkOf = (expression: string) => chrome.evaluate<string>(`(async () => tycho.encodeLink([${expression}]))()`);
   const member = `await tycho.get(${JSON.stringify(ORBIT)}, { catalog: '../catalog/' })`;
   const SYSTEM = `{ kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 0.1 } }`;
+  const landed = async (path: string): Promise<void> => {
+    const t0 = Date.now();
+    for (;;) {
+      const at = await chrome.evaluate<string>(`document.readyState === 'complete' ? location.pathname : ''`).catch(() => '');
+      if (at.endsWith(path)) return;
+      if (Date.now() - t0 > 20000) throw new Error(`the page did not move to ${path}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+  const sendFromMaps = async (object: string, minimum = 0): Promise<Shown> => {
+    await chrome.send('Page.navigate', { url: 'about:blank' });
+    await chrome.send('Page.navigate', { url: `${origin}${PREFIX}maps/` });
+    await landed('/maps/');
+    await chrome.evaluate(`(async () => { while (!window.tycho) await new Promise((r) => setTimeout(r, 20)); })()`);
+    expect(
+      await chrome.evaluate<number>(`(async () => { globalThis.__object = ${object}; return (await tycho.encodeLink([__object])).length; })()`),
+    ).toBeGreaterThan(minimum);
+    await chrome.evaluate(`void tycho.session.send('../o/', [__object])`);
+    await landed('/o/');
+    await chrome.evaluate(
+      `(async () => { const t0 = Date.now(); while (!(globalThis.objectPage?.shown.length > 0 || document.getElementById('status').textContent !== '') && Date.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 50)); })()`,
+    );
+    return chrome.evaluate<Shown>(SETTLED);
+  };
   const drop = (content: string, late: number) =>
     chrome.evaluate(`(async () => {
       const content = ${content};
@@ -307,6 +331,37 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     expect(at.errors).toEqual([]);
   }, 60_000);
 
+  for (const size of SIZES) {
+    it(`draws a periodic orbit sent to it through the tab store from another page on ${size.name}, and goes back to that page in one step`, async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: size.phone, maxTouchPoints: 5 });
+      const at = await sendFromMaps(member);
+      expect(at.identifier).toBe(ORBIT);
+      expect(at.kind).toBe('periodic orbit');
+      expect(at.model).toBe('CR3BP');
+      expect(at.drawn).toBeGreaterThan(0);
+      expect(at.status).toBe('');
+      expect(at.errors).toEqual([]);
+      expect(at.wide).toBeLessThanOrEqual(0);
+      expect(await chrome.evaluate<string>('location.hash')).toMatch(/^#tyo=/);
+      await chrome.evaluate('history.back()');
+      await landed('/maps/');
+    }, 60_000);
+  }
+
+  it('draws an object sent to it through the tab store whose link is too long for the address, and keeps the address without a fragment', async () => {
+    const long = `{ ...${member}, source: { name: 'a test', note: Array.from({ length: 600 }, () => Math.random()).join() } }`;
+    const at = await sendFromMaps(long, 1800);
+    expect(at.identifier).toBe(ORBIT);
+    expect(at.kind).toBe('periodic orbit');
+    expect(at.drawn).toBeGreaterThan(0);
+    expect(at.status).toBe('');
+    expect(at.errors).toEqual([]);
+    expect(await chrome.evaluate<string>('location.pathname + location.hash')).toBe(`${PREFIX}o/`);
+    await chrome.evaluate('history.back()');
+    await landed('/maps/');
+  }, 60_000);
+
   it('draws a system with its five libration points', async () => {
     const at = await open('#earth-moon');
     expect(at.kind).toBe('system');
@@ -401,11 +456,11 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       'This periodic orbit was computed in the CR3BP with the secondary parameter σ, but this page only supports the CR3BP.',
     ],
     [
-      'a trajectory of the model cr3bp/1',
-      `(async () => { const o = ${member}; return { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: o.recipe.mass_ratio, state: o.recipe.state, duration: 1 } }; })()`,
-      'trajectory',
-      'CR3BP',
-      'This page supports systems, equilibrium points, periodic orbits, periodic orbit families, and transfers, but not trajectory arcs.',
+      'a periodic orbit of the model s2bp/1',
+      `(async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 's2bp/1' } }; })()`,
+      'periodic orbit',
+      'S2BP',
+      'This periodic orbit was computed in the S2BP, but this page only supports the CR3BP.',
     ],
   ])(
     'lists %s with its identifier and refuses to draw it, with a note below the Object menu that says why',
@@ -429,6 +484,61 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     },
     60_000,
   );
+
+  const TRANSFER = `await (async () => {
+    const o = ${member};
+    const arrival = { kind: 'periodic-orbit', recipe: { ...o.recipe, state: o.recipe.state.map((v, i) => (i === 0 ? v + 0.02 : v)) } };
+    return {
+      kind: 'transfer',
+      recipe: {
+        model: 'cr3bp/1',
+        mass_ratio: o.recipe.mass_ratio,
+        departure: { kind: 'periodic-orbit', recipe: o.recipe },
+        arrival,
+        burns: [{ time: 0.5, dv: [0, 0.05, 0] }, { time: 1.5, dv: [0.02, -0.03, 0] }],
+        time_of_flight: 2,
+      },
+    };
+  })()`;
+  const TRAJECTORY = `await (async () => {
+    const o = ${member};
+    return { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: o.recipe.mass_ratio, state: o.recipe.state, duration: 1.5 } };
+  })()`;
+  const fact = (key: string) => chrome.evaluate<string>(`document.getElementById('facts').shadowRoot.querySelector('[data-key="${key}"] b').textContent`);
+
+  it('draws a transfer of the CR3BP with its arcs, its orbits, and its burns, and shows its time of flight and its total Δv', async () => {
+    await open('');
+    const at = await go(await linkOf(TRANSFER));
+    expect(at.refusal).toBeNull();
+    expect(at.viewer).toBe(true);
+    expect([at.kind, at.model]).toEqual(['transfer', 'CR3BP']);
+    expect(await fact('time-of-flight')).toBe('\u2007\u20072.000000');
+    expect(await fact('dv')).toBe('\u20070.086056');
+    expect([await fact('period'), await fact('jacobi')]).toEqual(['', '']);
+    const layers = await chrome.evaluate<string[]>(`globalThis.objectPage.scene.panels.rotating.layers.map((l) => l.kind + ':' + (l.sets?.set ?? l.body))`);
+    expect(layers).toEqual(expect.arrayContaining(['trajectories:orbit', 'trajectories:ends-0', 'points:burns-0', 'arrow:burns-0']));
+    expect(at.errors).toEqual([]);
+  }, 60_000);
+
+  it('draws a trajectory of the CR3BP propagated from its state, and shows its kind and its model', async () => {
+    await open('');
+    const at = await go(await linkOf(TRAJECTORY));
+    expect(at.refusal).toBeNull();
+    expect([at.kind, at.model, at.viewer]).toEqual(['trajectory', 'CR3BP', true]);
+    expect(at.drawn).toBeGreaterThan(0);
+    expect(at.errors).toEqual([]);
+  }, 60_000);
+
+  for (const size of SIZES)
+    it(`keeps the other parts in place on ${size.name} when a periodic orbit is switched to a transfer and back`, async () => {
+      await open('', size);
+      await go(`#${ADDRESS}`);
+      const orbit = await places();
+      await go(await linkOf(TRANSFER));
+      expect(await places()).toEqual(orbit);
+      await go(`#${ADDRESS}`);
+      expect(await places()).toEqual(orbit);
+    }, 60_000);
 
   for (const size of SIZES)
     it(`keeps the other parts, the footer included, in place on ${size.name} when an orbit of cr3bp/2 opened with a system is refused`, async () => {
@@ -696,15 +806,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         input.dispatchEvent(new Event('change', { bubbles: true }));
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       })()`);
-    const landed = async (path: string): Promise<void> => {
-      const t0 = Date.now();
-      for (;;) {
-        const at = await chrome.evaluate<string>(`document.readyState === 'complete' ? location.pathname : ''`).catch(() => '');
-        if (at.endsWith(path)) return;
-        if (Date.now() - t0 > 20000) throw new Error(`the page did not move to ${path}`);
-        await new Promise((r) => setTimeout(r, 50));
-      }
-    };
 
     beforeEach(() => {
       propagator = null;

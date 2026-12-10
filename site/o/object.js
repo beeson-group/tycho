@@ -27,6 +27,8 @@ const FORMATS = {
   jacobi: { decimals: 6, integers: 2, signed: true },
   stability: { digits: 4 },
   closure: { digits: 4 },
+  timeOfFlight: { decimals: 6, integers: 3 },
+  dv: { decimals: 6, integers: 2 },
 };
 const RANGE = " – ";
 const rangeChars = (format) => 2 * tycho.fixedChars(format) + RANGE.length;
@@ -62,6 +64,18 @@ const FACTS = [
     key: "stability",
     label: "Stability index",
     chars: rangeChars(FORMATS.stability),
+  },
+  {
+    key: "time-of-flight",
+    label: "Time of flight, TOF",
+    unit: "TU",
+    chars: tycho.fixedChars(FORMATS.timeOfFlight),
+  },
+  {
+    key: "dv",
+    label: "Total Δv",
+    unit: "VU",
+    chars: tycho.fixedChars(FORMATS.dv),
   },
   { key: "source", label: "Source", chars: 16 },
   { key: "release", label: "Release", chars: 7 },
@@ -286,6 +300,18 @@ function facts(shown) {
     set("stability", range(m.stability, FORMATS.stability));
   } else if (object.kind === "family" && isReference(object.recipe.period)) {
     set("members", String(object.recipe.period.shape[0]));
+  } else if (object.kind === "transfer") {
+    const { burns, time_of_flight } = object.recipe;
+    set("time-of-flight", fixed(time_of_flight, FORMATS.timeOfFlight));
+    set(
+      "dv",
+      fixed(
+        typeof parameters.total_dv === "number"
+          ? parameters.total_dv
+          : burns.reduce((sum, burn) => sum + Math.hypot(...burn.dv), 0),
+        FORMATS.dv,
+      ),
+    );
   }
 }
 
@@ -504,6 +530,14 @@ async function openFragment() {
   }
 }
 
+async function openSent() {
+  const sent = location.hash === "";
+  openFragment();
+  const received = tycho.session.received();
+  if (sent && (await received.catch(() => undefined)) !== null)
+    openObjects(received, "the sent objects", undefined, "replaceState");
+}
+
 async function openFile(file) {
   await openObjects(
     tycho.read(file),
@@ -512,7 +546,12 @@ async function openFile(file) {
   );
 }
 
-async function openObjects(reading, what, unreadable) {
+async function openObjects(
+  reading,
+  what,
+  unreadable = `${capitalized(what)} could not be read.`,
+  address = "pushState",
+) {
   const load = ++page.loads;
   say("");
   ui.menu.refuse(null);
@@ -520,7 +559,7 @@ async function openObjects(reading, what, unreadable) {
     const objects = await reading;
     const link = await tycho.encodeLink(objects);
     if (load !== page.loads) return;
-    history.pushState(null, "", link.length <= 1800 ? link : location.pathname);
+    history[address](null, "", link.length <= 1800 ? link : location.pathname);
     await show(
       objects.map((object) => ({ object })),
       what,
@@ -672,4 +711,4 @@ ui.facts.items = FACTS;
 ui.menu.offers = ["save", "load", "copy-image", "contribute"];
 globalThis.objectPage = page;
 syncControls();
-openFragment();
+openSent();

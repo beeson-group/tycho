@@ -220,45 +220,19 @@ describe('objectScene', () => {
     expect(objectRefusal({ kind: 'periodic-orbit', recipe: { ...object.recipe, model: 's2bp/1' } })).toBe(
       'This periodic orbit was computed in the S2BP, but this page only supports the CR3BP.',
     );
-    expect(objectRefusal({ kind: 'trajectory', recipe: { model: 'cr3bp/1' } })).toBe(
-      'This page supports systems, equilibrium points, periodic orbits, periodic orbit families, and transfers, but not trajectory arcs.',
-    );
+    expect(objectRefusal({ kind: 'trajectory', recipe: { model: 'cr3bp/1' } })).toBeNull();
+    expect(objectRefusal({ kind: 'transfer', recipe: { model: 'cr3bp/1' } })).toBeNull();
     expect(objectRefusal({ kind: 'transfer', recipe: { model: 'er3bp/1' } })).toBe(
       'This transfer was computed in the ER3BP, but this page only supports the CR3BP.',
     );
+    expect(objectRefusal({ kind: 'periodic-orbit', recipe: { model: 's2bp/1' } })).toBe(
+      'This periodic orbit was computed in the S2BP, but this page only supports the CR3BP.',
+    );
+    expect(objectRefusal({ kind: 'comet', recipe: { model: 'cr3bp/1' } })).toBe(
+      'This page supports systems, equilibrium points, periodic orbits, periodic orbit families, trajectory arcs, and transfers, but not comet.',
+    );
     expect(() => objectScene([{ object }, { object: other }], { frame: 'rotating' })).toThrow(TychoError);
     expect(() => objectScene([{ object: other }], { frame: 'rotating' })).toThrow(/object-drawn.*the CR3BP with the secondary parameter σ/);
-  });
-
-  it('draws a transfer of the CR3BP as one path from its departure state to its arrival, without a jump in position at its burns', async () => {
-    const { object } = await lookup(ORBIT, { catalog: CATALOG });
-    const end = { kind: object.kind, recipe: object.recipe };
-    const transfer: TychoObject = {
-      kind: 'transfer',
-      recipe: {
-        model: 'cr3bp/1',
-        mass_ratio: object.recipe.mass_ratio,
-        departure: end,
-        arrival: end,
-        burns: [
-          { time: 0.25, dv: [0, 0.05, 0] },
-          { time: 1, dv: [0, -0.05, 0] },
-        ],
-        time_of_flight: 1.5,
-      },
-    };
-    expect(objectRefusal(transfer)).toBeNull();
-    const drawn = objectScene([{ object: transfer }], { frame: 'rotating' });
-    expect(drawn.entries[0]!.label).toBe(`Transfer ${identifier(transfer).slice(0, 8)}`);
-    const time = drawn.arrays['orbit/time'] as Float64Array;
-    const positions = (drawn.arrays['orbit/positions'] as { data: Float64Array }).data;
-    expect(time[0]).toBe(0);
-    expect(time.at(-1)).toBeCloseTo(1.75, 12);
-    expect(time.every((t, k) => k === 0 || t > time[k - 1]!)).toBe(true);
-    expect(Array.from(positions.subarray(0, 3))).toEqual((object.recipe.state as number[]).slice(0, 3));
-    let longest = 0;
-    for (let k = 1; k < time.length; k++) longest = Math.max(longest, Math.hypot(...[0, 1, 2].map((c) => positions[3 * k + c]! - positions[3 * k - 3 + c]!)));
-    expect(longest).toBeLessThan(0.02);
   });
 
   it('lists the kinds that a page draws in the refusal of another kind, by default those that objectScene draws', () => {
@@ -288,8 +262,57 @@ describe('objectScene', () => {
         const refusal = objectRefusal({ kind, recipe: { model: id } });
         if (refusal === null) continue;
         expect(refusal, `${kind} of ${id}`).not.toMatch(/\b[a-z0-9]+\/\d+\b/);
-        if (['system', 'equilibrium-point', 'periodic-orbit', 'family'].includes(kind)) expect(refusal, `${kind} of ${id}`).toContain(`computed in ${name},`);
+        if (id !== 'ephemeris/1') expect(refusal, `${kind} of ${id}`).toContain(`computed in ${name},`);
       }
+  });
+});
+
+describe('objectScene of a trajectory and a transfer of the CR3BP', () => {
+  const MU = 0.012150584269940354;
+  const halo = (x: number): TychoObject => ({
+    kind: 'periodic-orbit',
+    recipe: { model: 'cr3bp/1', mass_ratio: MU, state: [x, 0, 0.2, 0, -0.2, 0], period: 2.5 },
+  });
+  const transfer: TychoObject = {
+    kind: 'transfer',
+    recipe: {
+      model: 'cr3bp/1',
+      mass_ratio: MU,
+      departure: halo(0.82),
+      arrival: halo(1.12),
+      burns: [
+        { time: 0.5, dv: [0, 0.05, 0] },
+        { time: 1.5, dv: [0.02, -0.03, 0] },
+      ],
+      time_of_flight: 2,
+    },
+    parameters: { total_dv: 0.0861 },
+  };
+  const trajectory: TychoObject = { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: MU, state: [0.82, 0, 0.2, 0, -0.2, 0], duration: 3 } };
+
+  it('draws a transfer as its arcs, its departure and arrival orbits, and a ring, a dot, and an arrow at each burn, in a valid scene', () => {
+    validateObject(transfer);
+    const drawn = objectScene([{ object: transfer }], { frame: 'rotating' });
+    expect(() => validate(sceneOf(drawn))).not.toThrow();
+    expect(drawn.trajectory_sets['ends-0']?.trajectories).toBe(2);
+    expect(drawn.trajectory_sets['burns-0']?.trajectories).toBe(2);
+    const burnLayers = drawn.layers.filter((l) => 'sets' in l && (l.sets as { set: string }).set === 'burns-0');
+    expect(burnLayers.map((l) => l.kind)).toEqual(['points', 'points', 'arrow']);
+    expect((burnLayers[0] as { marker: { shape: string } }).marker.shape).toBe('ring');
+    const time = drawn.arrays['orbit/time'] as Float64Array;
+    expect(time[0]).toBeCloseTo(0.5, 12);
+    expect(time.at(-1)).toBeCloseTo(2.5, 12);
+    expect(drawn.entries.map((e) => e.label)).toEqual([`Transfer ${identifier(transfer).slice(0, 8)}`, 'Libration points']);
+    expect(drawn.reference.sets).toEqual({ set: 'orbit' });
+  });
+
+  it('draws a trajectory propagated from its state over its duration, in a valid scene', () => {
+    validateObject(trajectory);
+    const drawn = objectScene([{ object: trajectory }], { frame: 'rotating' });
+    expect(() => validate(sceneOf(drawn))).not.toThrow();
+    const time = drawn.arrays['orbit/time'] as Float64Array;
+    expect([time[0], time.at(-1)]).toEqual([0, 3]);
+    expect(drawn.entries.map((e) => e.label)).toEqual([`Trajectory ${identifier(trajectory).slice(0, 8)}`, 'Libration points']);
   });
 });
 

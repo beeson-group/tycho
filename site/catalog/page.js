@@ -754,7 +754,7 @@ function popup(toggle, panel, onopen) {
 }
 
 const BINS = 40;
-const FILTER_CHARS = 8;
+const FILTER_CHARS = 9;
 
 function buildFilters() {
   ui.filters = {};

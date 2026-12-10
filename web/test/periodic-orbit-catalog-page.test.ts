@@ -1484,7 +1484,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(seen.after).toEqual(seen.before);
         expect(seen.applied).toBe(Number(seen.shown.replace('−', '-')));
-        expect(new Set(seen.widths.map((w) => w.split(' ')[0])).size).toBe(seen.widths.length);
         for (const w of seen.widths) expect(new Set(w.split(' ').slice(1)).size, w).toBe(1);
       });
 

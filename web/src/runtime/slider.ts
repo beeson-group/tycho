@@ -1,5 +1,6 @@
 import { ignoreAutofill } from './autofill.js';
 import { colormapCss, isColormap, type ColormapId } from './colormaps.js';
+import { formatFixed, type FixedFormat } from './fixed.js';
 import { formatNumber, sliderDecimals } from './readouts.js';
 import { partStyle } from './tokens.js';
 
@@ -149,7 +150,7 @@ function track(values: number[], log: boolean): Track {
 }
 
 function parseNumber(text: string, unit: string): number | null {
-  let t = String(text).replace(/−/g, '-').replace(/[\s,]/g, '');
+  let t = String(text).replace(/[−‒]/g, '-').replace(/[\s,]/g, '');
   const u = unit.replace(/\s/g, '');
   if (u && t.endsWith(u)) t = t.slice(0, -u.length);
   t = t.replace(/[×x*]10(\^?)([⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+|[+-]?\d+)$/, (_, _caret: string, power: string) => 'e' + [...power].map((c) => SUPERSCRIPT[c] ?? c).join(''));
@@ -567,11 +568,20 @@ export class TychoSliderElement extends Base {
 
   private text(v: number): string {
     if (this._format !== null) return this._format(v);
+    if (this.range) return formatFixed(v, this.fixed());
     if (this._decimals === null && this._scale === 'log') {
       const small = v !== 0 && (Math.abs(v) < 1e-3 || Math.abs(v) >= 1e4);
       return small ? v.toExponential(3).replace('e+', 'e').replace(/-/g, '−') : formatNumber(v, 4);
     }
     return formatNumber(v, undefined, this._decimals ?? sliderDecimals(this._min, this._max, this._step));
+  }
+
+  private fixed(): FixedFormat {
+    const signed = this._min < 0;
+    if (this._decimals === null && this._scale === 'log') return { digits: 4, signed };
+    const decimals = this._decimals ?? sliderDecimals(this._min, this._max, this._step);
+    const integers = Math.max(1, ...[this._min, this._max].map((x) => Math.abs(x).toFixed(decimals).split('.')[0]!.length));
+    return { decimals, integers, signed };
   }
 
   private fit(v: number): number {
@@ -741,7 +751,7 @@ export class TychoSliderElement extends Base {
       const shown = this.text(v);
       const stop = this.stopAt(at);
       thumb.setAttribute('aria-valuenow', String(v));
-      thumb.setAttribute('aria-valuetext', shown + (this._unit ? ` ${this._unit}` : '') + (stop ? ` (${stop.label})` : ''));
+      thumb.setAttribute('aria-valuetext', shown.trim() + (this._unit ? ` ${this._unit}` : '') + (stop ? ` (${stop.label})` : ''));
       if (!editing && box.value !== shown) box.value = shown;
     };
     told(this.thumb, this.box, this.editing[1]!, this._value, q);
@@ -848,6 +858,17 @@ export class TychoSliderElement extends Base {
     return read === null || !Number.isFinite(read) ? v : Math.min(this._max, Math.max(this._min, read));
   }
 
+  private stepped(v: number, sign: number): number | null {
+    const text = this.text(v);
+    const read = this._parse !== null ? this._parse(text) : parseNumber(text, this._unit);
+    if (read === null) return null;
+    const plain = text.replace(/−/g, '-').trim();
+    const [mantissa, power] = plain.toLowerCase().split('e') as [string, string | undefined];
+    const decimals = mantissa.split('.')[1]?.replace(/\D.*$/, '').length ?? 0;
+    const unit = 10 ** ((power === undefined ? 0 : Number(power.replace(/[^\d+-].*$/, ''))) - decimals);
+    return Number((read + sign * unit).toPrecision(12));
+  }
+
   private qAt(clientX: number): number {
     const b = this.rail.getBoundingClientRect();
     return Math.max(0, Math.min(this.tr.end, ((clientX - b.left - this.r) / (b.width - 2 * this.r)) * this.tr.end));
@@ -889,15 +910,24 @@ export class TychoSliderElement extends Base {
     if (!this.editing[side]) return;
     this.editing[side] = false;
     const box = side ? this.box : this.lowBox;
+    const typed = this._parse !== null ? this._parse(box.value) : parseNumber(box.value, this._unit);
+    this.commit(side, typed);
+  }
+
+  private commit(side: 0 | 1, typed: number | null): void {
+    const box = side ? this.box : this.lowBox;
     const before = side ? this._value : this._low;
     const shown = this.text(before);
-    if (box.value === shown) return;
-    const typed = this._parse !== null ? this._parse(box.value) : parseNumber(box.value, this._unit);
     if (typed === null || !Number.isFinite(typed)) {
       box.value = shown;
       return;
     }
-    const fitted = this.shown(this.fit(typed));
+    const seen = this.text(this.fit(typed));
+    if (seen === shown) {
+      box.value = shown;
+      return;
+    }
+    const fitted = seen === this.text(this._min) ? this._min : seen === this.text(this._max) ? this._max : this.shown(this.fit(typed));
     const v = !this.range ? fitted : side ? Math.max(fitted, this._low) : Math.min(fitted, this._value);
     this.active = side;
     if (side) [this._value, this.q] = [v, this.tr.pos(v)];
@@ -959,6 +989,10 @@ export class TychoSliderElement extends Base {
         if (e.key === 'Enter') {
           e.preventDefault();
           this.commitTyped(side);
+        } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          this.editing[side] = false;
+          this.commit(side, this.stepped(side ? this._value : this._low, e.key === 'ArrowUp' ? 1 : -1));
         } else if (e.key === 'Escape') {
           e.preventDefault();
           this.editing[side] = false;

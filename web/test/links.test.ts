@@ -96,4 +96,14 @@ describe('contribute', () => {
     };
     await expect(contribute([{ kind: 'family', recipe }])).rejects.toThrow('pytycho.contribute');
   });
+
+  it('fills the form with transfers, whose orbits are held by value', async () => {
+    const orbit = { kind: 'periodic-orbit', recipe: { model: 's2bp/1', mass_ratio: 0.0121, state: [0.5, 0, 0, 0, 1.4, 0], period: 2.2 } };
+    const transfer = (departure: typeof orbit) => ({
+      kind: 'transfer',
+      recipe: { model: 's2bp/1', mass_ratio: 0.0121, departure, arrival: orbit, burns: [{ time: 0, dv: [0, 0.1, 0] }], time_of_flight: 1 },
+    });
+    const made = await contribute([transfer(orbit), transfer(orbit)]);
+    expect(await read(made.files[0]!)).toEqual([transfer(orbit), transfer(orbit)]);
+  });
 });

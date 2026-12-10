@@ -775,20 +775,25 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         await until(`window.__sent.length === 2 && document.getElementById('send').dataset.run === 'error'`);
       }, 60_000);
 
-    it('keeps the ephemeris trajectory in IndexedDB, fetches the view of the primary, ignores a later message of the worker, and moves to the Solar system page with #tyk=', async () => {
+    it('keeps the ephemeris trajectory in IndexedDB, asks for the view of the primary, ignores a later message of the worker, and moves to the Solar system page with #tyk=', async () => {
       propagator = fake({ step: '5', late: '0.5' });
       await open(`#${ADDRESS}`);
       await enabled();
-      await chrome.evaluate(`addEventListener('pagehide', () => sessionStorage.setItem('said', JSON.stringify({
-        status: document.getElementById('status').textContent,
-        label: document.getElementById('send-label').textContent,
-        fetched: performance.getEntriesByType('resource').map((e) => e.name.slice(location.origin.length)),
-      })))`);
+      await chrome.evaluate(`(() => {
+        const asked = [];
+        const original = window.fetch;
+        window.fetch = (input, init) => (asked.push(new URL(String(input), location.href).pathname), original(input, init));
+        addEventListener('pagehide', () => sessionStorage.setItem('said', JSON.stringify({
+          status: document.getElementById('status').textContent,
+          label: document.getElementById('send-label').textContent,
+          asked,
+        })));
+      })()`);
       await press();
       await landed('/tycho/solar-system/');
       const moved = await chrome.evaluate<{
         hash: string;
-        said: { status: string; label: string; fetched: string[] };
+        said: { status: string; label: string; asked: string[] };
         kept: { object: string; arrays: Record<string, number> };
         identifier: string;
         view: string;
@@ -809,7 +814,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       })()`);
       expect(moved.hash).toBe(`#tyk=${moved.identifier}`);
       expect(moved.said).toMatchObject({ status: TEXT.ready, label: 'Propagation 100 %' });
-      expect(moved.said.fetched).toEqual(expect.arrayContaining([`${PREFIX}solar-system/${moved.view}`, `${PREFIX}solar-system/home.tyd`]));
+      expect(moved.said.asked).toEqual(expect.arrayContaining([`${PREFIX}solar-system/${moved.view}`, `${PREFIX}solar-system/home.tyd`]));
       const object = JSON.parse(moved.kept.object).objects[0];
       expect(object.recipe).toMatchObject({ model: 'ephemeris/1', kernels: KERNELS, center: 399 });
       expect(Object.values(moved.kept.arrays).sort()).toEqual([16, 96]);

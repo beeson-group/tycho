@@ -275,7 +275,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(at.fetched).toBe(0);
         expect(at.title).toEqual(['Periodic orbit catalog', 'Periodic orbit catalog']);
-        expect(at.sets).toEqual(['family', 'orbit']);
+        expect(at.sets).toEqual(['family', 'orbit', 'points']);
         expect(at.shown).toEqual(['rotating']);
         expect(at.declared).toEqual({ rotating: 'rotating, barycenter', 'inertial-primary': 'inertial, Earth', 'inertial-secondary': 'inertial, Moon' });
         expect(at.cameras).toEqual(['3d']);

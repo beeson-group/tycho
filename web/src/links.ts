@@ -56,8 +56,8 @@ export async function show(objects: readonly TychoObject[], options: ShowOptions
   return link;
 }
 
-const hasReference = (block: Record<string, unknown> | undefined): boolean =>
-  Object.values(block ?? {}).some((v) => v !== null && typeof v === 'object' && !Array.isArray(v));
+const refersToArrays = (value: unknown): boolean =>
+  value !== null && typeof value === 'object' && ('sha256' in value || Object.values(value).some(refersToArrays));
 
 /**
  * The files of a contribution of `objects` to the catalog, and the link of the new-issue form of `beeson-group/tycho` filled with them. The files are the
@@ -70,7 +70,7 @@ const hasReference = (block: Record<string, unknown> | undefined): boolean =>
  */
 export async function contribute(objects: readonly TychoObject[], viewer?: TychoViewerElement): Promise<Contribution> {
   checked(objects);
-  if (objects.some((o) => hasReference(o.recipe) || hasReference(o.parameters) || hasReference(o.samples))) {
+  if (objects.some((o) => refersToArrays([o.recipe, o.parameters, o.samples]))) {
     throw new Error('the objects refer to arrays, which the runtime does not write. Contribute them with pytycho.contribute in Python');
   }
   const stem = identifier(objects[0]!);

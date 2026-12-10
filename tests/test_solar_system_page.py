@@ -802,7 +802,11 @@ def _node_fixture(tmp_path, script: str, job: dict) -> dict:
 @NEEDS_EPHEMERIS
 @pytest.mark.skipif(not (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file(), reason="needs the built runtime")
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
-def test_the_trail_of_the_earth_about_the_sun_runs_from_the_center_of_its_globe_without_jitter_while_the_view_plays(solar, tmp_path):
+@pytest.mark.parametrize("playing", [False, True], ids=["stepped", "playing"])
+@pytest.mark.parametrize("planet", ["earth", "pluto"])
+def test_the_trail_of_a_planet_about_the_sun_runs_from_the_center_of_its_globe_without_jitter_while_the_view_plays(
+    solar, tmp_path, planet, playing
+):
     scene = solar[0]
     doc = scene.to_document()
     (start, stop), seconds = doc["clock"]["range"], doc["clock"]["seconds"]
@@ -810,11 +814,12 @@ def test_the_trail_of_the_earth_about_the_sun_runs_from_the_center_of_its_globe_
     job = {
         "page": str(tmp_path / "page.html"),
         "size": [1280, 720],
-        "view": "Earth",
+        "view": planet.capitalize(),
         "seconds": (5000.0 - start) / (stop - start) * seconds,
-        "step": doc["panels"]["earth"]["speed"] / 60.0,
+        "step": doc["panels"][planet]["speed"] / 60.0,
         "frames": 20,
         "reach": 60,
+        "playing": playing,
     }
     frames = _node_fixture(tmp_path, "trail-through-planet.ts", job)["frames"]
     assert [f for f in frames if "error" in f] == []

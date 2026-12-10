@@ -203,7 +203,7 @@ function ephemerisSamples(shown: SceneObject): { time: Float64Array; state: Floa
 
 function ephemerisScene(objects: readonly SceneObject[], options: ObjectSceneOptions): ObjectScene {
   const { frame, clock } = options;
-  if (clock === undefined) throw new TychoError('object-drawn', 'This page does not draw ephemeris trajectories.');
+  if (clock === undefined) throw new TychoError('object-drawn', 'This page does not display ephemeris trajectories.');
   const trajectory_sets: Record<string, TrajectorySet> = {};
   const arrays: Record<string, ArrayInput> = {};
   const bodies: Record<string, Body> = {};

@@ -485,7 +485,7 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(si
         "5 models, 5 integrators",
         "4 models, 1 periodic orbit",
         "2 models, 1 impulsive transfer",
-        "Every map that pytycho draws on a body",
+        "Every map that pytycho displays on a body",
         "1 object, from a link or a .tyo file",
     ]
     assert not [t.folder for t in site.TOOLS if t.header != "tools" and (t.preview or t.licensed)]

@@ -163,8 +163,9 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'flight.html')}?${++opened}` });
     await chrome.evaluate(`(async () => {
       const t0 = Date.now();
-      while (!location.search.endsWith('?${opened}') || !document.querySelector('tycho-viewer')?.state) {
-        if (Date.now() - t0 > 30000) throw new Error('the viewer did not load');
+      const drawn = (v) => v?.state && v.renderer?.panels.get(Object.keys(v.state.panels)[0])?.plan;
+      while (!location.search.endsWith('?${opened}') || !drawn(document.querySelector('tycho-viewer'))) {
+        if (Date.now() - t0 > 30000) throw new Error('the viewer did not draw');
         await new Promise((r) => setTimeout(r, 50));
       }
       window.v = document.querySelector('tycho-viewer');
@@ -289,8 +290,15 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     const stride = 15;
     const steps = STEPS / stride + 2;
     const got = await chrome.evaluate<Record<string, number>>(`(async () => {
-      const markTextures = () => (v.renderer.lightMark?.mesh.material.uniforms.uMap.value == null ? 0 : 1);
-      const textures = () => v.renderer.gl.info.memory.textures - markTextures();
+      const maps = new Set();
+      const textures = () => {
+        for (const p of v.renderer.panels.values())
+          for (const d of [...p.draws.values(), ...(p.flight?.from.draws.values() ?? [])]) {
+            const map = d.sphere?.sphere.material.uniforms.map.value;
+            if (map) maps.add(map);
+          }
+        return [...maps].filter((t) => v.renderer.gl.properties.get(t).__webglInit === true).length;
+      };
       await v.renderer.ready();
       ${frames}
       const first = decodes;
@@ -314,16 +322,7 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
       out.left = textures();
       return out;
     })()`);
-    expect(got).toEqual({
-      home: got.home,
-      there: got.there,
-      thereDecodes: 1,
-      back: got.home + 1,
-      again: got.there,
-      decodes: 1,
-      kept: got.home + 1,
-      left: got.home,
-    });
+    expect(got).toEqual({ home: 0, there: 1, thereDecodes: 1, back: 1, again: 1, decodes: 1, kept: 1, left: 0 });
   }, 120000);
 
   it('flies there and back between a panel with an empty static scene and the home view without a message on the console', async () => {

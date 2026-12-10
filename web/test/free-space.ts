@@ -1,9 +1,5 @@
-export const FREE_SPACE_GRID_PX = 4;
-export const FREE_SPACE_BAND_PX = 48;
-export const FREE_SPACE_ROW_PX = 96;
-
 export const FREE_SPACE = `(() => {
-  const STEP = ${FREE_SPACE_GRID_PX}, BAND = ${FREE_SPACE_BAND_PX}, ROW = ${FREE_SPACE_ROW_PX};
+  const STEP = 4, BAND = 48, ROW = 96;
   const FILLED = new Set(['canvas', 'svg', 'img', 'video', 'picture', 'input', 'select', 'button', 'textarea', 'progress', 'meter', 'iframe']);
   const CONTROL = new Set(['input', 'select', 'button', 'textarea', 'summary']);
   const ROLES = new Set(['slider', 'button', 'checkbox', 'switch', 'tab', 'radio', 'menuitem', 'option', 'combobox', 'spinbutton', 'link']);
@@ -45,13 +41,13 @@ export const FREE_SPACE = `(() => {
     const el = deepest(x, y), k = j * cols + i;
     hit[k] = el;
     const chain = el ? [...ancestors(el)] : [];
-    if (chain.some((e) => CONTROL.has(e.localName) || ROLES.has(e.getAttribute?.('role')) || e.querySelector?.(':scope > [role=slider]'))) control[k] = 1;
+    if (chain.some((e) => CONTROL.has(e.localName) || ROLES.has(e.getAttribute?.('role'))) || el?.parentElement?.querySelector(':scope > [role=slider]')) control[k] = 1;
     if (chain.some((e) => (e.getAttribute?.('data-gap') ?? '').trim())) continue;
     if (!el || el === document.documentElement || el === document.body) { empty[k] = 1; continue; }
     if (chain.some((e) => FILLED.has(e.localName)) || control[k] || onGlyphs(el, x, y) || beneath(x, y)) continue;
     empty[k] = 1;
   }
-  const found = [];
+  const found = [], holes = new Set();
   const seen = new Uint8Array(cols * rows);
   for (let start = 0; start < empty.length; start++) {
     if (!empty[start] || seen[start]) continue;
@@ -103,7 +99,9 @@ export const FREE_SPACE = `(() => {
       const j0 = Math.max(0, Math.ceil((Math.max(lb.top, rb.top) - STEP / 2) / STEP)), j1 = Math.min(rows - 1, Math.floor((Math.min(lb.bottom, rb.bottom) - 1 - STEP / 2) / STEP));
       let open = j1 >= j0;
       for (let jj = j0; open && jj <= j1; jj++) for (let ii = a; open && ii < i; ii++) open = empty[jj * cols + ii] === 1;
-      if (!open || j !== j0) continue;
+      const key = [a, i, j0, j1].join();
+      if (!open || holes.has(key)) continue;
+      holes.add(key);
       found.push({ kind: 'row', in: describe(shared) + ' between ' + describe(l) + ' and ' + describe(r) + ' over ' + describe(hit[j * cols + a]), x: a * STEP, y: j0 * STEP, width, height: (j1 - j0 + 1) * STEP });
     }
   }

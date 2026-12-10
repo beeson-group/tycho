@@ -107,9 +107,13 @@ describe('the pair of an Object on the Solar system page', () => {
     const system = { kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: EARTH_MOON, primary: 699, secondary: 601 } };
     expect(pairOf(system, PAIRS, tycho).refusal).toBe('This system was computed for a pair of bodies not shown on this page.');
     const family = { ...orbit(EARTH_MOON), kind: 'family' };
-    expect(pairOf(family, PAIRS, tycho).refusal).toBe('This page supports systems, equilibrium points, and periodic orbits, but not periodic orbit families.');
+    expect(pairOf(family, PAIRS, tycho).refusal).toBe(
+      'This page supports systems, equilibrium points, periodic orbits, and transfers, but not periodic orbit families.',
+    );
     const trajectory = { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: EARTH_MOON, state: [0.8, 0, 0, 0, 0.2, 0], duration: 1 } };
-    expect(pairOf(trajectory, PAIRS, tycho).refusal).toBe('This page supports systems, equilibrium points, and periodic orbits, but not trajectory arcs.');
+    expect(pairOf(trajectory, PAIRS, tycho).refusal).toBe(
+      'This page supports systems, equilibrium points, periodic orbits, and transfers, but not trajectory arcs.',
+    );
     const other = { ...orbit(EARTH_MOON), recipe: { ...orbit(EARTH_MOON).recipe, model: 'er3bp/1', eccentricity: 0.05 } };
     expect(pairOf(other, PAIRS, tycho).refusal).toBe('This periodic orbit was computed in the ER3BP, but this page only supports the CR3BP.');
   });

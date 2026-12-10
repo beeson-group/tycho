@@ -53,7 +53,7 @@ export interface ObjectScene {
 
 const MODEL = 'cr3bp/1';
 const EPHEMERIS = 'ephemeris/1';
-const DRAWN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family'];
+const DRAWN_KINDS = ['system', 'equilibrium-point', 'periodic-orbit', 'family', 'transfer'];
 const NOUNS: Record<string, [string, string]> = {
   system: ['system', 'systems'],
   'equilibrium-point': ['equilibrium point', 'equilibrium points'],
@@ -123,8 +123,8 @@ const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `$
 
 /**
  * Returns null for an object that a page draws, and otherwise the reason why it is not drawn, as a sentence for the reader of the page.
- * `drawn` lists the kinds that the page draws, by default the kinds that {@link objectScene} draws: systems, equilibrium points, periodic orbits, and
- * periodic orbit families. Objects of the CR3BP alone are drawn.
+ * `drawn` lists the kinds that the page draws, by default the kinds that {@link objectScene} draws: systems, equilibrium points, periodic orbits,
+ * periodic orbit families, and transfers. Objects of the CR3BP alone are drawn.
  */
 export function objectRefusal(object: TychoObject, drawn: string[] = DRAWN_KINDS): string | null {
   if (!drawn.includes(object.kind)) return `This page supports ${listed(drawn.map((kind) => kindNoun(kind, true)))}, but not ${kindNoun(object.kind, true)}.`;
@@ -163,6 +163,36 @@ function trace(state: ArrayLike<number>, period: number, mu: number, options: Pr
   } catch {
     return null;
   }
+}
+
+interface Burn {
+  time: number;
+  dv: number[];
+}
+
+function flown(recipe: Record<string, unknown>, mu: number): Propagation | null {
+  const burns = recipe.burns as Burn[];
+  const arrival = burns[0]!.time + (recipe.time_of_flight as number);
+  const ends = [...burns.map((b) => b.time), arrival];
+  const times: number[] = [];
+  const states: number[] = [];
+  let state = Float64Array.from((recipe.departure as { recipe: { state: number[] } }).recipe.state);
+  let at = 0;
+  for (let k = 0; k < ends.length; k++) {
+    if (ends[k]! > at) {
+      const arc = trace(state, ends[k]! - at, mu, BOLD);
+      if (arc === null) return null;
+      for (let r = times.length === 0 ? 0 : 1; r < arc.time.length; r++) {
+        times.push(at + arc.time[r]!);
+        for (let c = 0; c < 6; c++) states.push(arc.states[6 * r + c]!);
+      }
+      state = arc.states.slice(-6);
+      at = ends[k]!;
+    }
+    const burn = burns[k];
+    if (burn !== undefined) for (let c = 0; c < 3; c++) state[3 + c]! += burn.dv[c]!;
+  }
+  return { time: Float64Array.from(times), states: Float64Array.from(states), steps: 0, rejected: 0 };
 }
 
 function sampled(points: number[][], orbit: Propagation): void {
@@ -327,8 +357,10 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     });
     for (const o of orbits) sampled(points, o);
   });
-  const orbits = objects.filter((s) => s.object.kind === 'periodic-orbit');
-  const bold = orbits.map((s) => trace(s.object.recipe.state as number[], s.object.recipe.period as number, mu, BOLD));
+  const orbits = objects.filter((s) => s.object.kind === 'periodic-orbit' || s.object.kind === 'transfer');
+  const bold = orbits.map((s) =>
+    s.object.kind === 'transfer' ? flown(s.object.recipe, mu) : trace(s.object.recipe.state as number[], s.object.recipe.period as number, mu, BOLD),
+  );
   const drawn = orbits.filter((_, k) => bold[k] !== null);
   const drawnOrbits = bold.filter((o): o is Propagation => o !== null);
   if (drawnOrbits.length > 0) {

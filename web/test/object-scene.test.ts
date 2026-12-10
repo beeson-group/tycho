@@ -221,13 +221,44 @@ describe('objectScene', () => {
       'This periodic orbit was computed in the S2BP, but this page only supports the CR3BP.',
     );
     expect(objectRefusal({ kind: 'trajectory', recipe: { model: 'cr3bp/1' } })).toBe(
-      'This page supports systems, equilibrium points, periodic orbits, and periodic orbit families, but not trajectory arcs.',
+      'This page supports systems, equilibrium points, periodic orbits, periodic orbit families, and transfers, but not trajectory arcs.',
     );
     expect(objectRefusal({ kind: 'transfer', recipe: { model: 'er3bp/1' } })).toBe(
-      'This page supports systems, equilibrium points, periodic orbits, and periodic orbit families, but not transfers.',
+      'This transfer was computed in the ER3BP, but this page only supports the CR3BP.',
     );
     expect(() => objectScene([{ object }, { object: other }], { frame: 'rotating' })).toThrow(TychoError);
     expect(() => objectScene([{ object: other }], { frame: 'rotating' })).toThrow(/object-drawn.*the CR3BP with the secondary parameter σ/);
+  });
+
+  it('draws a transfer of the CR3BP as one path from its departure state to its arrival, without a jump in position at its burns', async () => {
+    const { object } = await lookup(ORBIT, { catalog: CATALOG });
+    const end = { kind: object.kind, recipe: object.recipe };
+    const transfer: TychoObject = {
+      kind: 'transfer',
+      recipe: {
+        model: 'cr3bp/1',
+        mass_ratio: object.recipe.mass_ratio,
+        departure: end,
+        arrival: end,
+        burns: [
+          { time: 0.25, dv: [0, 0.05, 0] },
+          { time: 1, dv: [0, -0.05, 0] },
+        ],
+        time_of_flight: 1.5,
+      },
+    };
+    expect(objectRefusal(transfer)).toBeNull();
+    const drawn = objectScene([{ object: transfer }], { frame: 'rotating' });
+    expect(drawn.entries[0]!.label).toBe(`Transfer ${identifier(transfer).slice(0, 8)}`);
+    const time = drawn.arrays['orbit/time'] as Float64Array;
+    const positions = (drawn.arrays['orbit/positions'] as { data: Float64Array }).data;
+    expect(time[0]).toBe(0);
+    expect(time.at(-1)).toBeCloseTo(1.75, 12);
+    expect(time.every((t, k) => k === 0 || t > time[k - 1]!)).toBe(true);
+    expect(Array.from(positions.subarray(0, 3))).toEqual((object.recipe.state as number[]).slice(0, 3));
+    let longest = 0;
+    for (let k = 1; k < time.length; k++) longest = Math.max(longest, Math.hypot(...[0, 1, 2].map((c) => positions[3 * k + c]! - positions[3 * k - 3 + c]!)));
+    expect(longest).toBeLessThan(0.02);
   });
 
   it('lists the kinds that a page draws in the refusal of another kind, by default those that objectScene draws', () => {

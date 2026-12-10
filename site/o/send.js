@@ -5,18 +5,18 @@ const SOLAR_SYSTEM = "../solar-system/";
 const DAY = 86400;
 const J2000 = Date.UTC(2000, 0, 1, 12);
 const PERIODS = 4;
-const FLOWN = { model: "cr3bp/1", kinds: ["periodic-orbit", "trajectory"] };
+const FLOWN = { model: "cr3bp/1", kinds: ["periodic-orbit", "trajectory", "transfer"] };
 const STAGES = { kernels: "SPICE kernels", propagation: "Propagation" };
 const LABEL = "Send to ephemeris";
 const TEXT = {
   duration:
-    "The duration is the time in days over which the object is propagated in the ephemeris model from the start date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, or the time of flight of a trajectory.",
+    "The duration is the time in days over which the object is propagated in the ephemeris model from the start date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, the time of flight of a trajectory, or the time from the departure state of a transfer to its arrival.",
   about:
     "The object is propagated from the start date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system page. The Solar system page is then opened with the ephemeris trajectory.",
   locked:
     "The object is opened on the Single object page of the licensed site, for holders of a DyLAN license, and propagated there.",
   none: "An object has not been opened.",
-  kind: "Only periodic orbits and trajectories of the CR3BP are sent to the ephemeris model.",
+  kind: "Only periodic orbits, trajectories, and transfers of the CR3BP are sent to the ephemeris model.",
   pair: "The pair of bodies of this object is not one of the pairs of the Solar system page.",
   kernels:
     "The propagator of this site was built with other SPICE kernels than the Solar system page.",
@@ -36,6 +36,12 @@ export const dateOf = (seconds) =>
   new Date(J2000 + seconds * 1000).toISOString().slice(0, 10);
 const percent = (done) =>
   `${String(Math.round(100 * Math.min(1, Math.max(0, done)))).padStart(3, "0")} %`;
+const timeOf = ({ kind, recipe }) =>
+  kind === "transfer"
+    ? recipe.burns[0].time + recipe.time_of_flight
+    : kind === "trajectory"
+      ? recipe.duration
+      : PERIODS * recipe.period;
 const days = (value) => Math.round(value * 100) / 100;
 
 const pairsOf = () =>
@@ -156,11 +162,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     const unit = pair.period / (2 * Math.PI);
     const duration =
       keys.duration ??
-      days(
-        (object.kind === "trajectory"
-          ? object.recipe.duration
-          : PERIODS * object.recipe.period) * unit,
-      );
+      days(timeOf(object) * unit);
     ui.start.value = keys.epoch ?? new Date().toISOString().slice(0, 10);
     ui.duration.value = String(duration);
     bounds();
@@ -257,6 +259,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
       object: text,
       arrays: {},
       pair: { primary: state.pair.naif[0], secondary: state.pair.naif[1] },
+      unit: (state.pair.period / (2 * Math.PI)) * DAY,
       epoch: secondsOf(ui.start.value),
       duration: Number(ui.duration.value) * DAY,
     });

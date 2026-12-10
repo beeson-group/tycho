@@ -647,8 +647,8 @@ The Solar system page is then opened at `#tyk=<identifier>`, where the trajector
 Without a worker, as on the public site, the button carries a lock.
 It opens the same object on `o/` of the licensed site with the keys `epoch=`, `duration=`, and `send` of [a link](../docs/objects.md#links), hence the licensed page starts at once.
 The start date is the `epoch=` of the link, or else today.
-The duration is the `duration=` of the link, or else four periods of a periodic orbit or the time of flight of a trajectory, in days of the matched pair.
-The button is disabled for an object that the page refuses, for an object that is not a periodic orbit or a trajectory of the CR3BP, and for an object whose pair is not on the Solar system page.
+The duration is the `duration=` of the link, or else four periods of a periodic orbit, the time of flight of a trajectory, or the time from the departure state of a transfer to its arrival, in days of the matched pair.
+The button is disabled for an object that the page refuses, for an object that is not a periodic orbit, a trajectory, or a transfer of the CR3BP, and for an object whose pair is not on the Solar system page.
 Its info icon gives the reason.
 In `web/test/object-page.test.ts`, a fake worker that is written from this protocol, `web/test/fake-propagator.js`, is served in place of the worker.
 
@@ -661,7 +661,7 @@ A time is given in seconds of TDB past J2000, i.e. the ephemeris time of SPICE.
 
 ```text
 worker → page  {type: "ready", model: "ephemeris/1", kernels: <SHA-256>, version: <text>, span: [<time>, <time>]}
-page → worker  {type: "propagate", id: <text>, object: <.tyo text>, arrays: {}, pair: {primary: <NAIF>, secondary: <NAIF>}, epoch: <time>, duration: <s>}
+page → worker  {type: "propagate", id: <text>, object: <.tyo text>, arrays: {}, pair: {primary: <NAIF>, secondary: <NAIF>}, unit: <s>, epoch: <time>, duration: <s>}
 worker → page  {type: "progress", id, stage: "kernels" | "propagation", done: <number in [0, 1]>}
 worker → page  {type: "trajectory", id, object: <.tyo text>, arrays: {<sha256>: ArrayBuffer}}
 worker → page  {type: "error", id, message: <text for the user>}
@@ -675,6 +675,8 @@ The arrays of the ephemeris trajectory are returned by the worker in `trajectory
 - `span` of `ready` is the span that the SPICE kernels of the worker cover. Both the epoch and the epoch plus the duration of a `propagate` lie in it.
 - The `object` of `propagate` is the object shown on the page, e.g. a periodic orbit of `cr3bp/1`. Its state is converted into the dated state of the ephemeris trajectory by the worker.
 - `pair` gives the NAIF ID codes of the pair that the page matched. The worker does not match the pair a second time.
+- `unit` is the time unit of the pair in seconds, with which the page scales the duration. The worker scales the times of the burns of a transfer by it.
+- A transfer is flown from its departure state with its burns, as one ephemeris trajectory. Each burn is converted to the ephemeris model at its epoch, and the transfer is not converged again.
 - The `id` of `propagate` is new for each request. The page ignores every message whose `id` is not the one of its running request.
 - `stage` of `progress` is `"kernels"` while the SPICE kernels of the request are fetched and loaded, and `"propagation"` after. `done` is the share within its stage, and for `"propagation"` it is |t - epoch| / |duration|.
 - In the `object` of `trajectory`, one [ephemeris trajectory](../docs/objects.md#ephemeris-trajectories) is given, and its arrays are transferred as `ArrayBuffer`s. Its `source.from` is the identifier of the object of `propagate`.

@@ -166,7 +166,7 @@ const STYLE = `
 [hidden] { display: none !important; }
 .out { visibility: hidden; }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
 button, select, input { font: inherit; color: inherit; margin: 0; }
 .root { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; }
 .root.kiosk { grid-template-rows: 1fr; }
@@ -209,9 +209,9 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .views button { position: relative; width: ${VIEW_BUTTON}px; height: ${VIEW_BUTTON}px; padding: 0; border: 0; border-radius: 50%; background: var(--surface); cursor: pointer; touch-action: manipulation; }
 .views button, .views button * { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .views img { display: block; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; }
-.views button[aria-pressed="true"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--accent); }
+.views button[aria-pressed="true"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--highlight); }
 .views button:hover img { filter: brightness(1.2); }
-.views button[aria-pressed="mixed"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px dashed var(--accent); }
+.views button[aria-pressed="mixed"]::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px dashed var(--highlight); }
 .viewrows { display: flex; flex-wrap: wrap; align-items: flex-start; gap: ${VIEW_GAP}px ${INNER_GAP}px; min-width: 0; }
 .inner { display: grid; }
 .inner > .views { grid-area: 1 / 1; }
@@ -230,7 +230,7 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .seg button { flex: 1 1 auto; background: var(--surface); color: var(--dim); border: 0; padding: 4px 10px; cursor: pointer; white-space: normal;
   overflow-wrap: anywhere; }
 .seg button:hover { background: var(--raised); color: var(--fg); }
-.seg button[aria-pressed="true"] { background: var(--accent-tint); color: var(--fg); box-shadow: inset 0 -2px var(--accent); }
+.seg button[aria-pressed="true"] { background: color-mix(in srgb, var(--highlight) 18%, transparent); color: var(--highlight); box-shadow: inset 0 -2px var(--highlight); }
 .seg button:focus-visible { outline-offset: -2px; }
 .mini .seg button { padding: 1px 7px; font-size: 11px; }
 .icon { width: 28px; height: 28px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
@@ -247,12 +247,12 @@ header h1 { font-size: 17px; font-weight: 600; margin: 0; letter-spacing: 0.01em
 .btn.primary:active { background: var(--accent-press); border-color: var(--accent-press); }
 .btn:disabled { opacity: 0.45; cursor: default; }
 .chev { transition: transform 0.15s; }
-.btn[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--accent-2); }
+.btn[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--highlight); }
 select { -webkit-appearance: none; appearance: none; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 6px;
   padding: 3px 26px 3px 6px; cursor: pointer; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .sel { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
 .sel > .chev { position: absolute; right: 8px; width: 12px; height: 12px; color: var(--dim); pointer-events: none; }
-.sel:has(select:open) > .chev { transform: rotate(90deg); color: var(--accent-2); }
+.sel:has(select:open) > .chev { transform: rotate(90deg); color: var(--highlight); }
 select option { background: var(--raised); color: var(--fg); }
 input[type=checkbox] { accent-color: var(--accent); }
 
@@ -266,18 +266,18 @@ input[type=checkbox] { accent-color: var(--accent); }
 .handle .caret { position: relative; display: inline-grid; place-items: center; min-width: 24px; padding: 0 4px; border: 0;
   border-left: 1px solid var(--line); border-radius: 0 5px 5px 0; background: none; color: var(--dim); cursor: pointer; }
 .handle .caret svg { width: 14px; height: 14px; transition: transform 0.15s; }
-.handle .caret:has(select:open) { color: var(--accent-2); }
+.handle .caret:has(select:open) { color: var(--highlight); }
 .handle .caret:has(select:open) svg { transform: rotate(90deg); }
 .handle .caret select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
-.handle .caret:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; color: var(--accent-2); }
+.handle .caret:has(select:focus-visible) { outline: 2px solid var(--highlight); outline-offset: 2px; color: var(--highlight); }
 .handle.source { opacity: 0.4; }
 .ghost { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; transform: translate(12px, 12px);
-  border-color: var(--accent-2); background: var(--raised); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
+  border-color: var(--highlight); background: var(--raised); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); }
 
 .menu { position: fixed; z-index: 40; min-width: 180px; max-height: 70vh; overflow: auto; display: flex; flex-direction: column; padding: 4px;
   background: var(--raised); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
 .menu button { text-align: left; background: none; border: 0; border-radius: 4px; padding: 5px 10px; color: var(--fg); cursor: pointer; white-space: nowrap; }
-.menu button:hover { background: var(--accent-tint); }
+.menu button:hover { background: color-mix(in srgb, var(--highlight) 16%, transparent); }
 .menu button:focus-visible { outline-offset: -2px; }
 
 .panel-area { position: relative; min-height: 120px; overflow: hidden; background: var(--gutter); }
@@ -304,7 +304,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .sp { flex: 1 0 0; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
 .pheader .icon { width: 24px; height: 24px; }
-.pheader .sun[aria-pressed="true"] { background: color-mix(in srgb, var(--interaction) 18%, transparent); color: var(--interaction); box-shadow: inset 0 -2px var(--interaction); }
+.pheader .sun[aria-pressed="true"] { background: color-mix(in srgb, var(--highlight) 18%, transparent); color: var(--highlight); box-shadow: inset 0 -2px var(--highlight); }
 .pheader .handle { min-width: 0; }
 .pheader .handle .body { padding: 1px 6px 1px 2px; min-width: 0; }
 .pheader .handle .lbl { overflow: hidden; text-overflow: ellipsis; }
@@ -314,15 +314,15 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .cam .slot { overflow: hidden; }
 .pheader .cam .slot > :not(:first-child) { visibility: hidden; }
 .pheader .cam .chev { width: 10px; height: 10px; color: var(--dim); }
-.pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--accent-2); }
+.pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--highlight); }
 .pheader .cam select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
-.pheader .cam:has(select:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.pheader .cam:has(select:focus-visible) { outline: 2px solid var(--highlight); outline-offset: 2px; }
 @media (pointer: coarse) { .pheader .cam select { left: -1px; top: -4px; width: calc(100% + 2px); max-width: none; height: calc(100% + 14px); } }
 .slot { display: inline-grid; grid-template-columns: minmax(0, max-content); min-width: 0; }
 .slot > * { grid-area: 1 / 1; }
 .handle .slot > :not(:first-child) { visibility: hidden; }
 .zoomveil { position: absolute; inset: 0; z-index: 6; cursor: crosshair; touch-action: none; }
-.zoombox { position: absolute; box-sizing: border-box; border: 1px solid var(--interaction); background: color-mix(in srgb, var(--interaction) 12%, transparent);
+.zoombox { position: absolute; box-sizing: border-box; border: 1px solid var(--highlight); background: color-mix(in srgb, var(--highlight) 12%, transparent);
   pointer-events: none; }
 .panel > tycho-tool-strip { position: absolute; left: 6px; top: calc(var(--header-height, 30px) + 6px); z-index: 7;
   max-height: calc(100% - var(--header-height, 30px) - 12px); }
@@ -375,6 +375,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .drop span { font-size: 11px; color: var(--fg); background: var(--raised); border-radius: 4px; padding: 1px 6px; }
 .gutter { position: absolute; z-index: 2; background: var(--gutter); }
 .gutter tycho-divider { position: absolute; }
+.root .add.restore { display: inline-grid !important; }
 .gutter.row tycho-divider { top: 0; bottom: 0; left: 50%; }
 .gutter.col tycho-divider { left: 0; right: 0; top: 50%; }
 
@@ -449,7 +450,7 @@ footer { position: relative; }
 .disclose:hover { background: var(--raised); }
 .disclose svg { width: 16px; height: 16px; }
 .disclose .chev { width: 14px; height: 14px; color: var(--dim); }
-.disclose[aria-expanded="true"] { background: var(--accent-tint); box-shadow: inset 0 -2px var(--accent); }
+.disclose[aria-expanded="true"] { background: color-mix(in srgb, var(--highlight) 18%, transparent); box-shadow: inset 0 -2px var(--highlight); }
 .disclose[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .disclose:disabled { color: var(--dim); cursor: default; background: none; }
 .disclose .xprog { position: absolute; left: 0; top: 0; height: 2px; width: 0; background: var(--accent); }
@@ -988,6 +989,8 @@ export class TychoViewerElement extends Base {
   } | null = null;
   private strip: TychoToolStripElement | null = null;
   private addButton!: HTMLButtonElement;
+  private asideBar: TychoDividerElement | null = null;
+  private restoreRatio = NaN;
   private footerEnd!: HTMLDivElement;
   private zoomVeil: HTMLDivElement | null = null;
   private stripPanel: string | null = null;
@@ -3519,6 +3522,43 @@ export class TychoViewerElement extends Base {
     for (const r of readouts) reserveTiles(r, (p) => (arraysOnly && !readsArrays(scene, p) ? null : partChars(scene, sets, p)));
   }
 
+  get aside(): TychoDividerElement | null {
+    return this.asideBar;
+  }
+
+  /**
+   * A `<tycho-divider collapsible="end">` of the page that sizes a part beside the viewer, or null. While the part after this divider is
+   * removed, the + of the viewer is shown at the top right of its top right panel, also under `minimal`, and brings the part back.
+   * With the attribute `collapsible`, the second panel of the split at the root of the layout is removed in the same way by its divider,
+   * and the layout of the state, which is saved, then gives this split a ratio of 1.
+   */
+  set aside(bar: TychoDividerElement | null) {
+    for (const type of ['tycho-panel-removed', 'tycho-panel-added']) {
+      this.asideBar?.removeEventListener(type, this.asideChanged);
+      bar?.addEventListener(type, this.asideChanged);
+    }
+    this.asideBar = bar;
+    this.asideChanged();
+  }
+
+  private readonly asideChanged = (): void => {
+    if (this.addButton !== undefined) this.addButton.classList.toggle('restore', this.restorable());
+  };
+
+  private squeezed(r: Rect): boolean {
+    const { w, h } = this.panelAreaSize;
+    return w >= 1 && h >= 1 && (r.w < 1 || r.h < 1);
+  }
+
+  private rootRemoved(): boolean {
+    const layout = this.store?.state.layout;
+    return this.hasAttribute('collapsible') && layout?.kind === 'split' && layout.ratio >= 1;
+  }
+
+  private restorable(): boolean {
+    return this.asideBar?.removed === true || this.rootRemoved();
+  }
+
   /**
    * The tool strip of the viewer, a `<tycho-tool-strip>` placed in its top left panel, or null before the viewer is connected. A page adds
    * tools of its own with its method `addTool`. The built-in tools are named by the attribute `tools`, as described in the JavaScript guide.
@@ -3705,7 +3745,7 @@ export class TychoViewerElement extends Base {
     let left: [string, Rect] | null = null;
     let right: [string, Rect] | null = null;
     for (const [pid, r] of panels) {
-      if (!this.panelDom.has(pid)) continue;
+      if (!this.panelDom.has(pid) || this.squeezed(r)) continue;
       const higher = (than: Rect) => r.y < than.y - 0.5;
       const level = (than: Rect) => Math.abs(r.y - than.y) <= 0.5;
       if (left === null || higher(left[1]) || (level(left[1]) && r.x < left[1].x)) left = [pid, r];
@@ -3723,7 +3763,7 @@ export class TychoViewerElement extends Base {
     }
     let low: [string, Rect] | null = null;
     for (const [pid, r] of panels) {
-      if (!this.panelDom.has(pid)) continue;
+      if (!this.panelDom.has(pid) || this.squeezed(r)) continue;
       const below = (than: Rect) => r.y + r.h > than.y + than.h + 0.5;
       const level = (than: Rect) => Math.abs(r.y + r.h - (than.y + than.h)) <= 0.5;
       if (low === null || below(low[1]) || (level(low[1]) && r.x < low[1].x)) low = [pid, r];
@@ -3753,13 +3793,22 @@ export class TychoViewerElement extends Base {
     button.append(icon('plus'));
     attachTip(button, 'Add panel');
     button.addEventListener('pointerdown', stop);
-    button.addEventListener('click', () =>
-      this.openMenu(
-        button,
-        this.templates().map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
-      ),
-    );
+    button.addEventListener('click', () => {
+      if (this.asideBar?.removed === true) this.asideBar.removed = false;
+      else if (this.rootRemoved()) this.restoreRoot();
+      else
+        this.openMenu(
+          button,
+          this.templates().map((t) => ({ label: t.label, run: () => this.addPanel(t) })),
+        );
+    });
     return button;
+  }
+
+  private restoreRoot(): void {
+    const ratio = Number.isFinite(this.restoreRatio) ? this.restoreRatio : this.scene!.initial.layout.kind === 'split' ? this.scene!.initial.layout.ratio : 0.5;
+    this.store!.update((s) => withLayout(s, withRatio(s.layout, '', ratio > 0 && ratio < 1 ? ratio : 0.5)));
+    this.dispatchEvent(new CustomEvent('tycho-panel-added', { bubbles: true, composed: true }));
   }
 
   private addPanel(t: Template): void {
@@ -4357,9 +4406,10 @@ export class TychoViewerElement extends Base {
     for (const [pid, r] of tiles.panels) {
       const dom = this.panelDom.get(pid);
       if (!dom) continue;
-      Object.assign(dom.host.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+      Object.assign(dom.host.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px`, display: this.squeezed(r) ? 'none' : '' });
     }
     this.placeCorners(tiles.panels);
+    this.asideChanged();
     const seconds = at * timelineSeconds(this.scene!.clock);
     const written = new Map(tile(layoutAt(this.scene!.initial.layout, seconds), { x: 0, y: 0, w, h }, GUTTER).gutters.map((g) => [g.path, g]));
     const seen = new Set<string>();
@@ -4374,6 +4424,11 @@ export class TychoViewerElement extends Base {
           const extent = Number(divider.dataset.extent);
           if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));
         });
+        divider.addEventListener('tycho-panel-removed', () => {
+          const layout = this.store!.state.layout;
+          this.restoreRatio = layout.kind === 'split' ? layout.ratio : NaN;
+          this.store!.update((s) => withLayout(s, withRatio(s.layout, path, 1)));
+        });
         gutter = { band: el('div', 'gutter'), divider };
         gutter.band.appendChild(divider);
         this.gutterDom.set(g.path, gutter);
@@ -4386,6 +4441,10 @@ export class TychoViewerElement extends Base {
       const extent = Math.max(1, (row ? g.outer.w : g.outer.h) - GUTTER);
       divider.dataset.extent = String(extent);
       divider.setAttribute('orientation', row ? 'vertical' : 'horizontal');
+      if (g.path === '' && this.hasAttribute('collapsible')) {
+        divider.setAttribute('collapsible', 'end');
+        divider.extent = extent;
+      } else divider.removeAttribute('collapsible');
       if (divider.tabIndex !== (this.kiosk ? -1 : 0)) divider.tabIndex = this.kiosk ? -1 : 0;
       const start = written.get(g.path);
       const before = (r: Rect, o: Rect) => (row ? r.x - o.x : r.y - o.y);

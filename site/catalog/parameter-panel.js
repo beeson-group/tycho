@@ -210,8 +210,8 @@ const STYLE = `
   position: absolute;
   z-index: 2;
   box-sizing: border-box;
-  border: 1px solid var(--interaction, var(--fg));
-  background: color-mix(in srgb, var(--interaction, var(--fg)) 12%, transparent);
+  border: 1px solid var(--highlight);
+  background: color-mix(in srgb, var(--highlight) 12%, transparent);
   pointer-events: none;
 }
 

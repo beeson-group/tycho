@@ -14,7 +14,7 @@ const CSS = `
 button { width: 28px; height: 28px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none;
   color: var(--fg); cursor: pointer; }
 @media (hover: hover) { button:hover:enabled { background: var(--raised); } }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
 button svg { width: 16px; height: 16px; }
 input { flex: 1 1 auto; width: auto; min-width: 0; height: 18px; margin: 0 6px; -webkit-appearance: none; appearance: none; background: none; cursor: pointer; }
 input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--fg) var(--p, 0%), var(--track) var(--p, 0%)); }

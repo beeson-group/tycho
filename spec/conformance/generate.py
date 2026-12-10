@@ -3769,6 +3769,134 @@ def body_trajectory():
     print(f"body-trajectory: {len(rejections)} rejections")
 
 
+def trail_origins():
+    P, M, R = 0.25, 1.0, 0.01
+    t_p = np.linspace(0.0, 1.0, 9)
+    t_m = np.linspace(0.0, 1.0, 17)
+    planet = unit_circle(t_p / M)
+    moon = np.tile([R, 0.0, 0.0], (len(t_m), 1))
+    theta = -2 * np.pi * t_m / P
+    w = ContainerWriter(generator=f"pytycho {pytycho.__version__}, spec/conformance/generate.py")
+    sets = {}
+    for name, pos, channels, frame in (
+        ("planets", planet, {"t": t_p}, "ecl"),
+        ("moons", moon, {"t": t_m, "theta": theta}, "moon_mean"),
+    ):
+        w.add_array(f"{name}/offsets", np.array([0, len(pos)]), dtype="uint32")
+        w.add_array(f"{name}/positions", pos, dtype="float64")
+        for c, v in channels.items():
+            w.add_array(f"{name}/{c}", v, dtype="float64")
+        sets[name] = {
+            "frame": frame,
+            "trajectories": 1,
+            "offsets": f"{name}/offsets",
+            "positions": f"{name}/positions",
+            "channels": {c: {"array": f"{name}/{c}", "interp": "linear"} for c in channels},
+            "periodic": False,
+        }
+    doc = {
+        "format": "tycho-scene",
+        "version": "0.6",
+        "requires": ["layers.trail_origins", "bodies.trajectory"],
+        "generator": w.generator,
+        "frames": {
+            "ecl": {},
+            "planet_c": {"parent": "ecl", "origin": {"body": "planet"}},
+            "moon_mean": {"parent": "planet_c", "rotation": {"axis": "z", "angle": {"channel": "theta"}}},
+            "moon_c": {"parent": "planet_c", "origin": {"body": "moon"}},
+        },
+        "bodies": {
+            "sun": {"frame": "ecl", "position": [0.0, 0.0, 0.0]},
+            "planet": {"trajectory": {"set": "planets", "member": 0}},
+            "moon": {"trajectory": {"set": "moons", "member": 0}},
+        },
+        "trajectory_sets": sets,
+        "clock": {"mode": "epoch", "channels": ["t"], "frame_count": 32, "range": [0.0, 1.0]},
+        "panels": {
+            "moon": {
+                "frame": "moon_c",
+                "camera": {"kind": "3d"},
+                "reference": {"sets": {"set": "planets"}, "member": {"index": 0}},
+                "layers": [
+                    {"kind": "body", "body": "moon", "trail": {"fraction": 0.125}, "trail_origins": "clock"},
+                    {"kind": "body", "body": "moon", "trail": {"fraction": 0.125}},
+                    {"kind": "body", "body": "planet", "trail": {"fraction": 0.125}, "trail_origins": "clock"},
+                ],
+            },
+        },
+        "initial": {"inputs": {}, "clock": {"channel": "t"}, "panels": {"a": {"panel": "moon"}}, "layout": {"kind": "panel", "id": "a"}},
+    }
+
+    def V(x):
+        return [float(c) for c in x]
+
+    def moon_c(t):
+        return rz(2 * np.pi * t / P) @ np.array([R, 0.0, 0.0])
+
+    def planet_at(t):
+        return np.array([np.interp(t, t_p, planet[:, j]) for j in range(3)])
+
+    cases = []
+    for i in (1, 6, 16, 28):
+        t = i / 32
+        tail = max(0.0, t - 0.125)
+        times = [tail + (t - tail) * j / 64 for j in range(65)]
+        moon_tail = max(0.0, t - 0.125)
+        moon_times = [moon_tail + (t - moon_tail) * j / 64 for j in range(65)]
+        cases.append(
+            {
+                "name": f"trail-origins, frame {i}: in the frame about the moon, the trail of the moon with origins at the clock value "
+                "is its path about its planet, ending at the moon, the trail of the moon with origins at each vertex is a point, "
+                "and the trail of the planet is the planet seen from the moon at the clock value",
+                "source": "analytic",
+                "state": doc["initial"],
+                "frame_index": i,
+                "tolerance": TOL,
+                "expected": {
+                    "panels": {
+                        "a": {
+                            "frame": "moon_c",
+                            "layers": [
+                                {
+                                    "kind": "body",
+                                    "body": "moon",
+                                    "position": [0.0, 0.0, 0.0],
+                                    "trail": [V(moon_c(s) - moon_c(t)) for s in moon_times],
+                                },
+                                {"kind": "body", "body": "moon", "position": [0.0, 0.0, 0.0], "trail": [[0.0, 0.0, 0.0]] * 65},
+                                {
+                                    "kind": "body",
+                                    "body": "planet",
+                                    "position": V(-moon_c(t)),
+                                    "trail": [V(planet_at(s) - planet_at(t) - moon_c(t)) for s in times],
+                                },
+                            ],
+                        }
+                    }
+                },
+            }
+        )
+    rejections = [
+        {
+            "name": "trail-origins: a trail_origins that is neither vertex nor clock",
+            "rule": "trail-origins",
+            "scene": {
+                "panels": {"moon": {"layers": [{"kind": "body", "body": "moon", "trail": {"fraction": 0.125}, "trail_origins": "sample"}]}}
+            },
+        },
+        {
+            "name": "trail-origins: trail_origins clock on a body without a trajectory",
+            "rule": "trail-origins",
+            "scene": {
+                "panels": {"moon": {"layers": [{"kind": "body", "body": "sun", "trail": {"fraction": 0.125}, "trail_origins": "clock"}]}}
+            },
+        },
+    ]
+    write("trail-origins", doc, w, cases)
+    (OUT / "trail-origins" / "rejections.json").write_text(json.dumps(rejections, indent=1) + "\n")
+    print(f"trail-origins: {len(rejections)} rejections")
+
+
 def views():
     t = np.linspace(0.0, 1.0, 9)
     planet = unit_circle(t)
@@ -5242,6 +5370,7 @@ def main():
     parameter_panel()
     true_size()
     body_trajectory()
+    trail_origins()
     views()
     inner_views()
     view_toggles()

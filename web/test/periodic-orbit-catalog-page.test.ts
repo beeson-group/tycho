@@ -386,6 +386,25 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         });
       });
 
+      it('keeps the readouts of a family in place when an end of its branch gains or loses its explanation', async () => {
+        const seen = await run<{ before: string[]; after: string[]; shown: (string | null)[] }>(`
+          const g = catalogPage.ui.aboutFamily.shadowRoot;
+          const places = () => [...g.querySelectorAll('dt, dd, tycho-info')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });
+          const r = catalogPage.slot.record, stored = r.ends;
+          r.ends = [null, null];
+          catalogPage.syncAbout();
+          const before = places();
+          r.ends = [{ reason: 'natural: collision', detail: 'An explanation.' }, null];
+          catalogPage.syncAbout();
+          const after = places();
+          const shown = [0, 1].map((k) => { const i = g.querySelector('[data-key=end-' + k + '] tycho-info'); return getComputedStyle(i).visibility === 'hidden' ? null : i.getAttribute('text'); });
+          r.ends = stored;
+          catalogPage.syncAbout();
+          return { before, after, shown };`);
+        expect(seen.after).toEqual(seen.before);
+        expect(seen.shown).toEqual(['An explanation.', null]);
+      });
+
       it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {
         const seen = await run<{ systems: string[]; empty: string[]; menus: Menus[]; disabled: string[]; moved: string[] }>(`
           const { catalog, slot } = catalogPage;
@@ -742,9 +761,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-y'), axes[1]);
           return out;`);
         expect(await errors()).toEqual([]);
-        const doubling = 'Period-doubling bifurcation: a family with twice this period starts here.';
-        const tripling = 'Period-tripling bifurcation: a family with three times this period starts here.';
-        const quadrupling = 'Period-quadrupling bifurcation: a family with four times this period starts here.';
+        const doubling = 'Period-doubling bifurcation: a family of period 2T starts here.';
+        const tripling = 'Period-tripling bifurcation: a family of period 3T starts here.';
+        const quadrupling = 'Period-quadrupling bifurcation: a family of period 4T starts here.';
         const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
         expect([...new Set(lines(seen.on.flatMap((m) => (m.tip === null ? [] : [m.tip]))))].sort()).toEqual(
@@ -753,10 +772,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             tripling,
             quadrupling,
             ...tangents,
-            'Period-tripling bifurcation into Vertical L4, drawn dashed: a family with three times this period starts here.',
+            'Period-tripling bifurcation into Vertical L4, drawn dashed: a family of period 3T starts here.',
           ].sort(),
         );
-        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family with twice this period starts here.');
+        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family of period 2T starts here.');
         expect(seen.calls).toBe(0);
         expect(seen.ghosts).toEqual([
           ['earth-moon/halo/L1/N'],
@@ -797,8 +816,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await set(control('chart-y'), axes[1]);
           return out;`);
         expect(await errors()).toEqual([]);
-        const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
-        const hyperbolic = 'Collision of two hyperbolic pairs: two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side.';
+        const krein = 'Krein collision: complex unstable on one side.';
+        const hyperbolic = 'Collision of two hyperbolic pairs: complex unstable on one side.';
         expect(seen.off).toEqual([
           [krein, krein, 'plus'],
           [hyperbolic, hyperbolic, 'cross'],
@@ -887,7 +906,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             y,
           };`);
         expect(await errors()).toEqual([]);
-        const krein = 'Krein collision: two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side.';
+        const krein = 'Krein collision: complex unstable on one side.';
         expect(seen.after).toBe(seen.before + 1);
         expect(seen.covered).toEqual([true, false]);
         expect(seen.over).toEqual(['2', 'auto']);
@@ -2022,7 +2041,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return { coarse: matchMedia('(pointer: coarse)').matches, x: r.left + r.width / 2, y: r.top + r.height / 2, tip: i.getAttribute('text') };`);
           expect(info.coarse).toBe(true);
-          expect(info.tip).toContain('pydylan');
+          expect(info.tip).toContain('DyLAN');
           const tip = () =>
             run<{ hidden: boolean; text: string; inside: boolean }>(`
             const t = document.querySelector('#tycho-tip');
@@ -2063,7 +2082,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return [r.left + r.width / 2, r.top + r.height / 2];`);
           await move(below);
-          expect((await tip()).text).toContain('draws');
+          expect((await tip()).text).toContain('Members drawn');
           await move(at.away);
           expect(await errors()).toEqual([]);
         });

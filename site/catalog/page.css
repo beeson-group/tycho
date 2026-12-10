@@ -329,8 +329,7 @@ tycho-viewer {
 }
 
 button[name='settings'],
-button[name='play'],
-button[name='table'] {
+button[name='play'] {
   display: grid;
   place-items: center;
   width: var(--control);
@@ -338,15 +337,9 @@ button[name='table'] {
 }
 
 button[name='settings'] .i,
-button[name='play'] .i,
-button[name='table'] .i {
+button[name='play'] .i {
   width: 16px;
   height: 16px;
-}
-
-button[name='table'][aria-pressed='true'] {
-  border-color: var(--interaction);
-  color: var(--interaction);
 }
 
 #menus,

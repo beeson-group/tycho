@@ -238,6 +238,49 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     await run(`await tycho.session.load('a'); tycho.session.markSaved('a'); return tycho.session.unsaved();`);
   });
 
+  it('leaves for the previous page with one Back and no dialog while a page is unsaved, after the undo steps, and keeps the dialog for a reload', async () => {
+    await fresh('/b/');
+    await go('/a/');
+    await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
+    const activate = async () => {
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 300, y: 300, button: 'left', buttons: 1, clickCount: 1 });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 300, y: 300, button: 'left', buttons: 0, clickCount: 1 });
+    };
+    const dialogs: string[] = [];
+    const off = chrome.on('Page.javascriptDialogOpening', (params) => {
+      dialogs.push(String(params.type));
+      void chrome.send('Page.handleJavaScriptDialog', { accept: true });
+    });
+    await activate();
+    await moved(`history.back()`);
+    expect(await run(`return location.pathname`)).toBe('/b/');
+    await moved(`tycho.session.navigate('../a/')`);
+    await activate();
+    const { currentIndex, entries } = (await chrome.send('Page.getNavigationHistory')) as { currentIndex: number; entries: { id: number }[] };
+    const before = await shows();
+    await chrome.send('Page.navigateToHistoryEntry', { entryId: entries[currentIndex - 1].id });
+    for (const t0 = Date.now(); (await shows()) <= before;) {
+      if (Date.now() - t0 > 10_000) throw new Error('the page was not left by Back');
+      await new Promise((r) => setTimeout(r, 30));
+    }
+    await ready();
+    expect(await run(`return location.pathname`)).toBe('/b/');
+    await moved(`tycho.session.navigate('../a/')`);
+    await activate();
+    await run(`window.undone = 0; tycho.history.create().record({ label: 'step', undo: () => window.undone++, redo: () => {} });`);
+    await run(`history.back(); await new Promise((r) => setTimeout(r, 300));`);
+    expect(await run(`return [location.pathname, window.undone]`)).toEqual(['/a/', 1]);
+    await moved(`history.back()`);
+    expect(await run(`return location.pathname`)).toBe('/b/');
+    expect(dialogs).toEqual([]);
+    expect(await run(`return [await tycho.session.unsaved(), __beforeunload]`)).toEqual([['a'], 1]);
+    await activate();
+    await moved(`location.reload()`);
+    off();
+    expect(dialogs).toEqual(['beforeunload']);
+    await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
+  });
+
   it('keeps nothing and attaches no guard in a page in a frame, and a link of the page around it opens no dialog', async () => {
     await fresh();
     await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);

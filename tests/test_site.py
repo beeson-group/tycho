@@ -156,14 +156,17 @@ def test_on_a_phone_the_inertial_panel_draws_the_orbit_in_its_left_part(built, s
 
 
 @pytest.mark.parametrize("name", HERO_SCENES)
-def test_the_inertial_panel_of_the_landing_page_draws_the_orbit_centered_vertically(built, site, name):
+def test_the_inertial_panel_of_the_landing_page_draws_the_orbit_centered_vertically_and_raised_by_its_layout(built, site, name):
     out, _skipped = built
     keyframe = json.loads((out / "hero" / f"{name}.tys").read_text(encoding="utf-8"))["panels"]["inertial"]["camera"]["keyframes"][0]
     mu = site.hero_system(site.hero_source())["mass_ratio"]
     positions, time = site.sampled(np.array(site.HERO_STATE), site.HERO_PERIOD, mu, {"minSamples": 600, "maxSamples": 600})
     _right, up = site.basis(keyframe["azimuth"], keyframe["elevation"])
     upward = (site.hero_loop(positions, time, mu) - keyframe["center"]) @ up
-    assert upward.min() + upward.max() == pytest.approx(0, abs=1e-3 * np.ptp(upward))
+    layout = site.HERO_LAYOUTS[name]
+    height = keyframe["width"] / site.panel_aspects(layout, site.hero_aspects()[name])["inertial"]
+    raised = layout.get("inertial_raised", 0.0) * height
+    assert (upward.min() + upward.max()) / 2 == pytest.approx(raised, abs=1e-3 * np.ptp(upward))
 
 
 def test_the_bold_orbit_of_the_landing_page_closes_in_the_rotating_frame_and_clears_the_moon(site):

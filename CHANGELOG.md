@@ -8,7 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
-- A page can keep the divider of the runtime as drawn on hover and drag by setting `--tycho-divider-active: 0`. The landing page of the site does so for the separator of its hero, which now changes only the cursor, and its inertial view sits centered vertically.
+- A page can keep the divider of the runtime as drawn on hover and drag by setting `--tycho-divider-active: 0`, and the line around a pressed panel by setting `--tycho-panel-pressed-line: 0`. The landing page of the site does both for its hero, whose separator now changes only the cursor. Its inertial view is raised above the heading on wide windows and at high zoom.
 - `<tycho-slider>` has a range mode, with two thumbs that cannot cross and a box for each value (#347).
 - `modelName` of the runtime returns the name of a model in capitals, e.g. CR3BP for `cr3bp/1` (#388).
 - The Single object page has a row of Start date, Duration [days], and Send to ephemeris below its stage (#360). On the licensed site, a worker propagates the object in the ephemeris model, the button fills as a bar with its progress, and the Solar system page is then opened with the ephemeris trajectory. On the public site, the button carries a lock and opens the object on the licensed site.

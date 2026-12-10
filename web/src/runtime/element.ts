@@ -286,7 +286,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .panels { position: absolute; inset: 0; }
 .panel { position: absolute; overflow: hidden; }
 .root.pagescroll .panel:not(.pressed) > .pbody { touch-action: manipulation !important; }
-.root.pagescroll .panel.pressed { outline: 1px solid var(--fg); outline-offset: -1px; }
+.root.pagescroll .panel.pressed { outline: var(--tycho-panel-pressed-line, 1px) solid var(--fg); outline-offset: -1px; }
 .pbody { position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
 .pbody > canvas.plot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
 .pbody > canvas.plot:focus-visible { outline-offset: -2px; }

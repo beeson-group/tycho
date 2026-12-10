@@ -590,7 +590,7 @@ gh run download <run id> --name solar-system-record --dir site
 On the page `maps/`, Surface maps, each map of `src/pytycho/_maps/` is shown as it is stored, i.e. at the size at which pytycho draws it.
 The map of a body is in the equirectangular projection, and the map of the rings of Saturn runs from their inner edge to their outer edge.
 In the step `maps`, each file is copied into `maps/`, and one card is written for it from the entry of the map in [`maps/maps.json`](maps/maps.json).
-An entry gives the body, the source and its website, the dates of the images, the kind, and a note.
+An entry gives the body, the source and its website, the dates of the images, the kind, the imagery, and a note.
 The size of a map is read from the header of its file, and its scale is the circumference of the body divided by the width of the map.
 The credit of a map is taken from its row in `THIRD_PARTY_NOTICES.md`.
 The resolution, the scale, and the dates of the images are shown in a `<tycho-readouts>` of the runtime, which `maps/page.js` fills from the attributes `data-items` of the list and `data-values` of each card.
@@ -598,11 +598,17 @@ Each fact is given the width of its longest value over all maps, hence the facts
 The source and the credit are written below them, as text that may be wrapped.
 The step fails when a shipped map is missing from the list, when the list has a map that is not shipped, when a kind is not one of `KINDS` of `build.py`, or when a map does not have a row in the notices.
 
-The kind of a map tells how close its colors are to the colors that an eye would see.
-Real color is a mosaic in natural color, and Enhanced color is a mosaic whose colors were stretched or taken from filters beyond the visible.
+The kind of a map is a measure of how close its colors are to the colors that an eye would see, and it is shown as a pill on each card.
+A Real map is a mosaic of photographs in natural color, and an Artwork map is painted by hand.
+An Enhanced map is any other mosaic or picture made from measurements.
+The imagery of each map is also listed in its entry, and it is finer than its kind.
+The imagery of a Real map is Real color, and the imagery of an Artwork map is Artistic.
+The imagery of an Enhanced map is Enhanced color, Tinted, or Simulated.
+Enhanced color is a mosaic whose colors were stretched or taken from filters beyond the visible.
 Tinted is a gray mosaic given one color.
-Simulated is drawn from data other than images, such as radar, and Artistic is painted by hand.
-The note of each map is shown in the tooltip of its info icon, a `<tycho-info>` of the runtime, and tells what its kind means for this map.
+Simulated is drawn from data other than images, such as radar.
+The imagery and the source of each map are named in the tooltip of the info icon of its card, a `<tycho-info>` of the runtime, followed by its note.
+In the note, the meaning of the imagery for this map is explained.
 
 ## Single object
 

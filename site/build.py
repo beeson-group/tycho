@@ -1021,7 +1021,7 @@ def recording(tool: Tool) -> str:
     width, height = RECORDING
     return (
         f'<li data-tool="{tool.folder}">\n<video src="{tool.folder}.mp4" poster="{tool.folder}.webp" width="{width}" height="{height}" '
-        f'muted playsinline loop controls preload="none"></video>\n<h2>{tool.name}</h2>\n<p>{escape(tool.tip)}</p>\n</li>\n'
+        f'muted playsinline controls preload="none"></video>\n<h2>{tool.name}</h2>\n<p>{escape(tool.tip)}</p>\n</li>\n'
     )
 
 

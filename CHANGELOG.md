@@ -23,6 +23,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - `ignoreAutofill` of the runtime marks a field so that password managers do not offer to fill it (#397).
 - On the catalog tool, a change is undone by Cmd+Z or Ctrl+Z, by Back of the browser, and by the button Undo (#400). It is redone by Cmd+Shift+Z, Ctrl+Shift+Z, or Ctrl+Y, by Forward of the browser, and by the button Redo.
 - `tycho.history.create` and the element `<tycho-history-buttons>` of the runtime give a page an undo history (#400).
+- A panel of a split viewer is removed by a drag of its divider to the edge, and the button Add panel at the top right of the panels adds it back (#428). A divider with `collapsible="end"` has the property `removed`, and fires the events `tycho-panel-removed` and `tycho-panel-added`, so that a page hides and shows its part.
 
 ### Changed
 

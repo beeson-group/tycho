@@ -96,7 +96,7 @@ export const FREE_SPACE = `(() => {
       const l = hit[j * cols + a - 1], r = hit[j * cols + i];
       const shared = [...ancestors(l)].find((e) => [...ancestors(r)].includes(e));
       const lb = l.getBoundingClientRect(), rb = r.getBoundingClientRect();
-      const j0 = Math.max(0, Math.ceil((Math.max(lb.top, rb.top) - STEP / 2) / STEP)), j1 = Math.min(rows - 1, Math.floor((Math.min(lb.bottom, rb.bottom) - 1 - STEP / 2) / STEP));
+      const j0 = Math.max(0, Math.ceil((Math.min(lb.top, rb.top) - STEP / 2) / STEP)), j1 = Math.min(rows - 1, Math.floor((Math.max(lb.bottom, rb.bottom) - 1 - STEP / 2) / STEP));
       let open = j1 >= j0;
       for (let jj = j0; open && jj <= j1; jj++) for (let ii = a; open && ii < i; ii++) open = empty[jj * cols + ii] === 1;
       const key = [a, i, j0, j1].join();

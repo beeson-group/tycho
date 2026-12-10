@@ -461,6 +461,15 @@ function collinear(mu: number, x: number): number {
 }
 
 /**
+ * The marker and the legend label of the libration points L1 to L5, as drawn on every page that marks them. The marker is a cross 7 CSS pixels wide, stroked
+ * 1 CSS pixel wide. The color is left to the page.
+ */
+export const LIBRATION_POINTS = Object.freeze({
+  label: 'Libration points',
+  marker: Object.freeze({ shape: 'cross', size: 7, edge_width: 1 }),
+} as const);
+
+/**
  * The five libration points of the CR3BP with the mass ratio `massRatio`, as `[x, y, z]` in the rotating frame, in the order L1 to L5. L1 lies between the
  * primary and the secondary, L2 beyond the secondary, and L3 beyond the primary. L4 leads the secondary at positive y, and L5 trails it.
  */

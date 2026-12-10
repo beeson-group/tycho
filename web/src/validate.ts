@@ -133,8 +133,8 @@ function checkViews(scene: Scene, c: Extract<Control, { kind: 'views' }>): void 
     seen.add(v.panel);
     const bodies = scene.bodies ?? {};
     const body = typeof v.body === 'string' && Object.hasOwn(bodies, v.body) ? bodies[v.body]! : undefined;
-    if (body === undefined) fail('views-control', `the view of panel ${v.panel} is drawn as body ${JSON.stringify(v.body)}, which is not declared`);
-    if (body.image === undefined) fail('views-control', `the view of panel ${v.panel} is drawn as body ${v.body}, which does not have an image`);
+    if (body === undefined) fail('views-control', `the view of panel ${v.panel} is displayed as body ${JSON.stringify(v.body)}, which is not declared`);
+    if (body.image === undefined) fail('views-control', `the view of panel ${v.panel} is displayed as body ${v.body}, which does not have an image`);
     if ((v.toggle !== undefined) !== toggles)
       fail('views-control', `the view of panel ${v.panel} ${toggles ? 'does not name' : 'names'} a toggle, unlike the first view`);
     if (v.toggle === undefined) return;
@@ -878,7 +878,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         if (m !== undefined && !(finite(m) && m >= 0 && m < 1)) fail('timeline', `panel ${id}: the ${side} margin is ${String(m)}, not a fraction in [0, 1)`);
       }
       if ((margin.top ?? 0) + (margin.bottom ?? 0) >= 1 || (margin.left ?? 0) + (margin.right ?? 0) >= 1)
-        fail('timeline', `panel ${id}: the margins leave nothing to draw in`);
+        fail('timeline', `panel ${id}: the margins leave nothing to display in`);
     }
     if (panel!.camera?.kind === '3d') {
       const { stretch, auto_rotate } = panel!.camera;
@@ -908,13 +908,13 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         if (data !== undefined) starRows(layer, data);
         checkKeyframed(layer.opacity, `panel ${id}: a stars layer's opacity`, isOpacity);
       } else if (layer.kind === 'body') {
-        if (!Object.hasOwn(scene.bodies ?? {}, layer.body)) fail('body-layer', `panel ${id} draws ${layer.body}, which is not a body`);
+        if (!Object.hasOwn(scene.bodies ?? {}, layer.body)) fail('body-layer', `panel ${id} displays ${layer.body}, which is not a body`);
         if (layer.trail !== undefined) checkTrail(id, layer.trail);
         if (layer.size !== undefined && !(layer.size > 0)) fail('panel', `panel ${id}: a body layer's size is ${layer.size}, not positive`);
         if (layer.true_size !== undefined && typeof layer.true_size !== 'boolean')
           fail('true-size', `panel ${id}: a body layer has true_size ${JSON.stringify(layer.true_size)}, which is not a boolean`);
         if (layer.true_size === true && scene.bodies![layer.body]!.radius === undefined)
-          fail('true-size', `panel ${id}: a true_size layer draws body ${layer.body}, which does not have a radius`);
+          fail('true-size', `panel ${id}: a true_size layer displays body ${layer.body}, which does not have a radius`);
         checkKeyframed(layer.opacity, `panel ${id}: a body layer's opacity`, isOpacity);
       } else if (layer.kind === 'axes') {
         if (layer.span !== undefined && layer.span !== 'full' && layer.span !== 'positive' && layer.span !== 'box')

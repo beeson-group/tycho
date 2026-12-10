@@ -181,6 +181,15 @@ describe.skipIf(chromePath === null)('a viewer with the attribute pagescroll on 
       expect(after.cameras).toBe(released.cameras);
     });
 
+    it(`draws no line around the pressed panel when the page sets --tycho-panel-pressed-line to 0, as the landing page of the site does, on ${s.name}`, async () => {
+      await open(s);
+      await chrome.evaluate(`document.getElementById('scrolled').style.setProperty('--tycho-panel-pressed-line', '0')`);
+      await press(s, await center('scrolled', 'space'));
+      const width = await chrome.evaluate<string>(`getComputedStyle(body('scrolled', 'space').parentElement).outlineWidth`);
+      await chrome.evaluate(`document.getElementById('scrolled').style.removeProperty('--tycho-panel-pressed-line')`);
+      expect(width).toBe('0px');
+    });
+
     it(`draws a line around the pressed panel, and moves no part of the page when the panel is pressed and when it is released, on ${s.name}`, async () => {
       await open(s);
       const line = () =>

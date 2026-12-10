@@ -126,6 +126,10 @@ A number part shown as a calendar date, `YYYY-MM-DD` or `YYYY-MM-DD HH:MM`, whos
 
 The frame in which a panel draws.
 
+## Displayed member
+
+A member of a branch that the catalog tool displays. A branch of more than 1000 members has 1000 displayed members, at equal steps of arc length, and every member of a smaller branch is displayed.
+
 ## Divider
 
 A bar between two parts of a page, or between two panels of a viewer, that is dragged or moved with the arrow keys to set the width or the height of one of them. It is the element `<tycho-divider>` of the runtime.
@@ -135,10 +139,6 @@ Avoid "splitter" and "resizer".
 ## Domain
 
 The trajectory sets over which a slider ranges, whose values of the slider's parameter are the values at which the slider stops.
-
-## Drawn member
-
-A member of a branch that the catalog tool draws. A branch of more than 1000 members has 1000 drawn members, at equal steps of arc length, and every member of a smaller branch is drawn.
 
 ## DyLAN access verification page
 

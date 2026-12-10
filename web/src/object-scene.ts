@@ -1,6 +1,6 @@
 import type { Members } from './catalog.js';
 import { MemoryArrays, type ArrayInput } from './container.js';
-import { librationPoints, propagate, type PropagateOptions, type Propagation } from './cr3bp.js';
+import { LIBRATION_POINTS, librationPoints, propagate, type PropagateOptions, type Propagation } from './cr3bp.js';
 import { TychoError } from './errors.js';
 import { identifier, resolveArray, type ArrayReference, type TychoObject } from './objects.js';
 import type { LegendEntry } from './runtime/legend.js';
@@ -203,7 +203,7 @@ function ephemerisSamples(shown: SceneObject): { time: Float64Array; state: Floa
 
 function ephemerisScene(objects: readonly SceneObject[], options: ObjectSceneOptions): ObjectScene {
   const { frame, clock } = options;
-  if (clock === undefined) throw new TychoError('object-drawn', 'This page does not draw ephemeris trajectories.');
+  if (clock === undefined) throw new TychoError('object-drawn', 'This page does not display ephemeris trajectories.');
   const trajectory_sets: Record<string, TrajectorySet> = {};
   const arrays: Record<string, ArrayInput> = {};
   const bodies: Record<string, Body> = {};
@@ -377,12 +377,37 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
   }
   const bodies: Record<string, Body> = {};
   const marked = new Set<number>();
+  const librationMarks = (id: string, ks: readonly number[], color: string, visible: Layer['visible'] | undefined) => {
+    trajectory_sets[id] = set(id, ks.length, { periodic: true });
+    const positions = new Float64Array(6 * ks.length);
+    ks.forEach((k, n) => {
+      positions.set(libration[k]!, 6 * n);
+      positions.set(libration[k]!, 6 * n + 3);
+    });
+    Object.assign(arrays, {
+      [`${id}/offsets`]: Uint32Array.from({ length: ks.length + 1 }, (_, n) => 2 * n),
+      [`${id}/positions`]: { data: positions, shape: [2 * ks.length, 3] },
+      [`${id}/time`]: Float64Array.from({ length: 2 * ks.length }, (_, n) => n % 2),
+    });
+    layers.push({
+      kind: 'points',
+      sets: { set: id },
+      members: 'all',
+      marker: { ...LIBRATION_POINTS.marker, color },
+      fit: false,
+      ...(visible ? { visible } : {}),
+    });
+  };
   objects.forEach((shown, n) => {
     if (shown.object.kind !== 'equilibrium-point') return;
     const k = (shown.object.recipe.point as number) - 1;
     const color = shown.color ?? INK;
     bodies[`point-${n}`] = { label: `L${k + 1}`, frame, position: libration[k] as [number, number, number], color };
-    layers.push({ kind: 'body', body: `point-${n}`, size: 7, visible: shownBy(shown, { marker: { shape: 'disc', color } }) });
+    const visible = shownBy(shown, {
+      marker: { shape: LIBRATION_POINTS.marker.shape, size: LIBRATION_POINTS.marker.size, edgeWidth: LIBRATION_POINTS.marker.edge_width, color },
+    });
+    layers.push({ kind: 'body', body: `point-${n}`, size: 7, opacity: 0, visible });
+    librationMarks(`point-${n}-marker`, [k], color, visible);
     points.push(libration[k]!);
     marked.add(k);
   });
@@ -394,11 +419,15 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
     const systemShown = objects.find((s) => s.object.kind === 'system');
     const bodiesVisible =
       systemShown === undefined ? {} : { visible: shownBy(systemShown, { marker: { shape: 'disc', color: BODY_COLOR[system.secondary ?? ''] ?? INK } }) };
-    layers.push(
-      { kind: 'body', body: 'primary', size: 8, ...bodiesVisible },
-      { kind: 'body', body: 'secondary', size: 6, ...bodiesVisible },
-      ...near.map((k): Layer => ({ kind: 'body', body: `L${k + 1}`, size: 4, ...bodiesVisible })),
-    );
+    layers.push({ kind: 'body', body: 'primary', size: 8, ...bodiesVisible }, { kind: 'body', body: 'secondary', size: 6, ...bodiesVisible });
+    if (near.length > 0) {
+      inputs['show-points'] = { kind: 'toggle', default: true, scope: 'shared' };
+      const { shape, size, edge_width } = LIBRATION_POINTS.marker;
+      entries.push({ id: 'show-points', label: LIBRATION_POINTS.label, hidden: false, marker: { shape, size, edgeWidth: edge_width, color: DIM } });
+      const visible = { input: 'show-points' };
+      layers.push(...near.map((k): Layer => ({ kind: 'body', body: `L${k + 1}`, size: 4, opacity: 0, visible })));
+      librationMarks('points', near, DIM, visible);
+    }
   }
   return prefixed(options.prefix ?? '', {
     bodies,

@@ -21,7 +21,8 @@ const SIZES = [
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
 
-const HOOKS = `window.__errors = [];
+const HOOKS = `sessionStorage.clear();
+window.__errors = [];
 addEventListener('error', (e) => __errors.push(String(e.message ?? e.target?.src ?? e.target?.href)), true);
 addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason?.message ?? e.reason)));
 for (const kind of ['error', 'warn']) {
@@ -594,8 +595,16 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           expect(await errors()).toEqual([]);
         });
 
-        it('send a planar member to the access page of each tool with the object that the object tool shows, and disable the tools in place for a spatial member', async () => {
-          const seen = await run<{ planar: boolean[]; spatial: boolean[]; links: string[]; same: boolean[]; object: string[]; moved: string[] }>(`
+        it('send a planar member to the access page of each tool with the object that the object tool shows, in a new tab after a Cmd-click and in the same tab otherwise, and disable the tools in place for a spatial member', async () => {
+          const seen = await run<{
+            planar: boolean[];
+            spatial: boolean[];
+            links: string[];
+            same: boolean[];
+            object: string[];
+            here: unknown[];
+            moved: string[];
+          }>(`
             await set(control('family'), 'lyapunov');
             await catalogPage.sent;
             const { catalog, slot, ui } = catalogPage;
@@ -603,8 +612,13 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             const found = await tycho.lookup(address, { catalog: new URL('../catalog/', location.href).href });
             const planar = m.targets.map((t) => t.disabled === true);
             opened.length = 0;
-            for (const t of m.targets) m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: t.id, object: m.object } }));
+            for (const t of m.targets) m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: t.id, object: m.object, newTab: true } }));
             const links = opened.map(([url]) => url);
+            const navigate = tycho.session.navigate;
+            const here = [];
+            tycho.session.navigate = (to) => here.push(to);
+            for (const t of m.targets) m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: t.id, object: m.object, newTab: false } }));
+            tycho.session.navigate = navigate;
             const before = places();
             await set(control('family'), 'halo');
             await catalogPage.sent;
@@ -614,6 +628,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
               links: links.map((l) => (l.includes('#tyo=') ? l.slice(0, l.indexOf('#tyo=') + 5) : l)),
               same: await Promise.all(links.slice(0, 4).map(async (l) => JSON.stringify((await tycho.decodeLink(l))[0]) === JSON.stringify(found.object))),
               object: [links[4], '../o/#' + address, opened[0][1], opened[0][2]],
+              here: [opened.length, here.map((to) => to === new URL(links[here.indexOf(to)], document.baseURI).href)],
               moved: moved(before),
             };`);
           const access = `${origin}${PREFIX}access/?for=`;
@@ -626,6 +641,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           ]);
           expect(seen.same).toEqual([true, true, true, true]);
           expect(seen.object).toEqual([seen.object[1], seen.object[1], '_blank', 'noopener']);
+          expect(seen.here).toEqual([5, [true, true, true, true, true]]);
           expect(seen.spatial).toEqual([true, true, true, true, false]);
           expect(seen.moved).toEqual([]);
           expect(await errors()).toEqual([]);

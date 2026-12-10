@@ -64,7 +64,8 @@ input { display: none; }
  *
  * Save writes {@link object} as a `.tyo` file with `write` and saves it as a download, after the event `tycho-object-save`, which a page may cancel. Load reads
  * a `.tyo` file with `read`, and Catalog picks an Object with {@link pickFromCatalog}. Both send the event `tycho-object-load` with an
- * {@link ObjectLoadDetail}. A tool under Send to sends `tycho-object-send` with `{ id, object }`, and Copy image and Contribute send
+ * {@link ObjectLoadDetail}. A tool under Send to sends `tycho-object-send` with `{ id, object, newTab }`, where `newTab` is true after a Cmd-click, a Ctrl-click,
+ * or a middle click, which ask for the tool in a new tab, as for a link. Copy image and Contribute send
  * `tycho-object-copy-image` and `tycho-object-contribute` with `{ object }`. A file that cannot be read is refused in the note below the button with
  * {@link fileRefusal}, and sends `tycho-object-error` with `{ error }`. Every event bubbles out of the shadow root.
  *
@@ -131,7 +132,11 @@ export class TychoObjectMenuElement extends Base {
     this.menu.addEventListener('keydown', (event) => this.key(event));
     this.menu.addEventListener('click', (event) => {
       const item = (event.target as Element).closest('button');
-      if (item !== null && !item.disabled) void this.act(item.dataset.entry!, item.dataset.target);
+      if (item !== null && !item.disabled) void this.act(item.dataset.entry!, item.dataset.target, event.metaKey || event.ctrlKey);
+    });
+    this.menu.addEventListener('auxclick', (event) => {
+      const item = (event.target as Element).closest('button');
+      if (event.button === 1 && item?.dataset.entry === 'send' && !item.disabled) void this.act('send', item.dataset.target, true);
     });
     this.file.addEventListener('change', () => void this.loadFile());
     this.render();
@@ -351,7 +356,7 @@ export class TychoObjectMenuElement extends Base {
     return this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true, cancelable }));
   }
 
-  private async act(entry: string, target: string | undefined): Promise<void> {
+  private async act(entry: string, target: string | undefined, newTab = false): Promise<void> {
     this.close(entry !== 'load');
     const object = this.object;
     if (entry === 'load') {
@@ -367,7 +372,7 @@ export class TychoObjectMenuElement extends Base {
       const filename = this.filename || `${identifier(object)}.tyo`;
       if (this.emit('tycho-object-save', { id: target ?? null, object, blob, filename }, true)) save(blob, filename);
     } else if (entry === 'send') {
-      this.emit('tycho-object-send', { id: target, object });
+      this.emit('tycho-object-send', { id: target, object, newTab });
     } else {
       this.emit(`tycho-object-${entry}`, { object });
     }

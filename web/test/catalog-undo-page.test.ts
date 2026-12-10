@@ -25,10 +25,10 @@ const READY = `(async () => {
     for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
   };
   window.snap = () => {
-    const thumb = document.querySelector('#first [name=period-lowest-slider]');
+    const slider = document.querySelector('#first tycho-slider[name=period]');
     const buttons = document.querySelector('tycho-history-buttons').shadowRoot;
     return {
-      thumb: thumb.value,
+      thumb: String(slider.low),
       range: JSON.stringify(catalogPage.slot.ranges.period ?? null),
       members: catalogPage.slot.members.length,
       table: catalogPage.ui.table.rows.length,
@@ -87,8 +87,10 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the page of
     const box = await run<{ x: number; y: number; w: number }>(`
       document.querySelector('#first button[name=filters]').click();
       await settle();
-      const r = document.querySelector('#first [name=period-lowest-slider]').getBoundingClientRect();
-      return { x: r.left + 8, y: r.top + r.height / 2, w: r.width };`);
+      const slider = document.querySelector('#first tycho-slider[name=period]');
+      const t = slider.shadowRoot.querySelector('.thumb.low').getBoundingClientRect();
+      const r = slider.shadowRoot.querySelector('.rail').getBoundingClientRect();
+      return { x: t.left + t.width / 2, y: t.top + t.height / 2, w: r.width };`);
     const mouse = (type: string, x: number) => chrome.send('Input.dispatchMouseEvent', { type, x, y: box.y, button: 'left', buttons: 1, clickCount: 1 });
     await mouse('mousePressed', box.x);
     for (let k = 1; k <= 8; k++) await mouse('mouseMoved', box.x + (box.w * 0.6 * k) / 8);

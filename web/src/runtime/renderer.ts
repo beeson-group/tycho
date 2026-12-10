@@ -21,6 +21,7 @@ import {
   towardLight,
   trackFraction,
   trackTrail,
+  trailOrigins,
   TRACK_TRAIL_POINTS,
   whole,
   type Reference,
@@ -2121,7 +2122,7 @@ export class BodyDraw implements Draw {
     const bodies = ctx.scene.bodies ?? {};
     const body = Object.hasOwn(bodies, layer.body) ? bodies[layer.body] : undefined;
     this.label = body?.label ?? null;
-    this.labelRank = body?.radius === undefined ? 1 : 0;
+    this.labelRank = body?.radius !== undefined ? 1 : body?.position !== undefined ? 0 : 2;
     this.size = layer.size ?? BODY_SIZE;
     this.extent = this.size / 2;
     const color = new THREE.Color(...hexRgb(body?.color !== undefined ? themed(body.color, ctx.theme) : ctx.theme.foreground));
@@ -2365,7 +2366,7 @@ export class BodyDraw implements Draw {
     }
     const a = this.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
     const out = a.array as Float32Array;
-    trackTrail(env, track, u, layer.trail.fraction, this.trackPoint, (q, i) => out.set(q, 3 * i));
+    trackTrail(env, track, u, layer.trail.fraction, this.trackPoint, (q, i) => out.set(q, 3 * i), trailOrigins(env, layer, track));
     a.clearUpdateRanges();
     a.addUpdateRange(0, 3 * TRACK_TRAIL_POINTS);
     a.needsUpdate = true;

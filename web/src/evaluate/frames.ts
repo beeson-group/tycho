@@ -308,13 +308,13 @@ export class Frames implements MotionHost {
     return t;
   }
 
-  trackPosition(track: Track, frame: string, u: number, out: Vec3 = [0, 0, 0], axis = -1, offset = 0): Vec3 {
-    return this.trackAlong(track, this.route(track.frame, frame), u, out, axis, offset);
+  trackPosition(track: Track, frame: string, u: number, out: Vec3 = [0, 0, 0], axis = -1, offset = 0, origins?: ClockAt): Vec3 {
+    return this.trackAlong(track, this.route(track.frame, frame), u, out, axis, offset, origins);
   }
 
-  private trackAlong(track: Track, route: Route, u: number, out: Vec3, axis: number, offset: number): Vec3 {
+  private trackAlong(track: Track, route: Route, u: number, out: Vec3, axis: number, offset: number, origins?: ClockAt): Vec3 {
     const busy = track.busy;
-    const ctx = busy ? { ...track.context } : track.context;
+    const ctx = origins !== undefined ? { ...track.context, clock: origins } : busy ? { ...track.context } : track.context;
     const k = track.clock.segment(u, ctx.sample);
     const w = track.clock.weight(u, k);
     ctx.sample = k;

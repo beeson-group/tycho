@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- `<tycho-slider>` has a range mode, with two thumbs that cannot cross and a box for each value (#347).
 - `modelName` of the runtime returns the name of a model in capitals, e.g. CR3BP for `cr3bp/1` (#388).
 - The Single object page has a row of Start date, Duration [days], and Send to ephemeris below its stage (#360). On the licensed site, a worker propagates the object in the ephemeris model, the button fills as a bar with its progress, and the Solar system page is then opened with the ephemeris trajectory. On the public site, the button carries a lock and opens the object on the licensed site.
 - A link of objects or an address of the catalog may end in the keys `&epoch=YYYY-MM-DD`, `&duration=<days>`, and `&send`, which `linkKeys` of the runtime and `link_keys` of pytycho read (#360). `decodeLink` and `decode_link` refuse any other key with rule `object-link`.
@@ -27,6 +28,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The range filters of the catalog tool are range sliders (#347). A typed bound is clamped at the other bound and applied as the box shows it.
 - On the landing page, the video of the Propagator tile plays its flight in 20 s in today's colors, and the video of the Corrector tile continues the family twice after Correct.
 - On the Solar system page, an Object in the legend shows the name of its model, "CR3BP", dimmed below its name, and the legend widens to its entries in place of cutting their names (#360).
 - On the catalog tool, the unit of days is written as the word, as in `Period, T [days]`, in place of `d`.
@@ -52,6 +54,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The box of a slider whose lower bound is negative opens a keypad with a minus sign on phones.
 - On a phone, the About section of the catalog tool fits the width of the window, and a stacked `tycho-readouts` in a container narrower than 400 px puts each label on its own line above its value (#434).
 - A long trajectory is thinned by `TrajectorySet.thin(tolerance=...)` without a `RuntimeWarning` from `matmul` on Apple M4 and later chips with NumPy 2.0 to 2.2 (#182). The warning was a false alarm of Apple's Accelerate library, and the kept samples are unchanged.
 - On the Single object page in Safari on phones, the boxes of Start date and Duration [days] no longer overlap, and they and their labels share a top.

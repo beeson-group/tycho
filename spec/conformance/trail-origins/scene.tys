@@ -1,0 +1,154 @@
+{
+ "format": "tycho-scene",
+ "version": "0.6",
+ "requires": [
+  "layers.trail_origins",
+  "bodies.trajectory"
+ ],
+ "generator": "pytycho 0.6.0, spec/conformance/generate.py",
+ "frames": {
+  "ecl": {},
+  "planet_c": {
+   "parent": "ecl",
+   "origin": {
+    "body": "planet"
+   }
+  },
+  "moon_mean": {
+   "parent": "planet_c",
+   "rotation": {
+    "axis": "z",
+    "angle": {
+     "channel": "theta"
+    }
+   }
+  },
+  "moon_c": {
+   "parent": "planet_c",
+   "origin": {
+    "body": "moon"
+   }
+  }
+ },
+ "bodies": {
+  "sun": {
+   "frame": "ecl",
+   "position": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "planet": {
+   "trajectory": {
+    "set": "planets",
+    "member": 0
+   }
+  },
+  "moon": {
+   "trajectory": {
+    "set": "moons",
+    "member": 0
+   }
+  }
+ },
+ "trajectory_sets": {
+  "planets": {
+   "frame": "ecl",
+   "trajectories": 1,
+   "offsets": "planets/offsets",
+   "positions": "planets/positions",
+   "channels": {
+    "t": {
+     "array": "planets/t",
+     "interp": "linear"
+    }
+   },
+   "periodic": false
+  },
+  "moons": {
+   "frame": "moon_mean",
+   "trajectories": 1,
+   "offsets": "moons/offsets",
+   "positions": "moons/positions",
+   "channels": {
+    "t": {
+     "array": "moons/t",
+     "interp": "linear"
+    },
+    "theta": {
+     "array": "moons/theta",
+     "interp": "linear"
+    }
+   },
+   "periodic": false
+  }
+ },
+ "clock": {
+  "mode": "epoch",
+  "channels": [
+   "t"
+  ],
+  "frame_count": 32,
+  "range": [
+   0.0,
+   1.0
+  ]
+ },
+ "panels": {
+  "moon": {
+   "frame": "moon_c",
+   "camera": {
+    "kind": "3d"
+   },
+   "reference": {
+    "sets": {
+     "set": "planets"
+    },
+    "member": {
+     "index": 0
+    }
+   },
+   "layers": [
+    {
+     "kind": "body",
+     "body": "moon",
+     "trail": {
+      "fraction": 0.125
+     },
+     "trail_origins": "clock"
+    },
+    {
+     "kind": "body",
+     "body": "moon",
+     "trail": {
+      "fraction": 0.125
+     }
+    },
+    {
+     "kind": "body",
+     "body": "planet",
+     "trail": {
+      "fraction": 0.125
+     },
+     "trail_origins": "clock"
+    }
+   ]
+  }
+ },
+ "initial": {
+  "inputs": {},
+  "clock": {
+   "channel": "t"
+  },
+  "panels": {
+   "a": {
+    "panel": "moon"
+   }
+  },
+  "layout": {
+   "kind": "panel",
+   "id": "a"
+  }
+ }
+}

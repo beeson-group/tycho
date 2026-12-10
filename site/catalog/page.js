@@ -59,13 +59,6 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-function show(value, digits = 6) {
-  if (!Number.isFinite(value)) return '';
-  const size = Math.abs(value);
-  if (size !== 0 && (size < 1e-4 || size >= 1e9)) return value.toExponential(digits - 1);
-  return String(Number(value.toPrecision(digits)));
-}
-
 function fixed(value, digits) {
   if (!Number.isFinite(value)) return '';
   const size = Math.abs(value);
@@ -760,54 +753,21 @@ function popup(toggle, panel, onopen) {
   return opened;
 }
 
-const STEPS = 1000;
 const BINS = 40;
+const FILTER_CHARS = 9;
 
 function buildFilters() {
   ui.filters = {};
   const rows = ['period', 'jacobi', 'stability'].map((parameter) => {
-    const named = (word) => ({ name: `${parameter}-${word}`, 'aria-label': `${PARAMETER[parameter].long}, ${word}` });
-    const field = (word, side) =>
-      tycho.ignoreAutofill(
-        el('input', {
-          type: 'text',
-          ...named(word),
-          onchange: (event) => bounded(parameter, side, event.target.value),
-          onkeydown: (event) => {
-            const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
-            if (by === undefined) return;
-            event.preventDefault();
-            stepped(parameter, side, by);
-          },
-        }),
-      );
-    const thumb = (word, side) =>
-      el('input', {
-        type: 'range',
-        min: '0',
-        max: String(STEPS),
-        step: '1',
-        ...named(`${word}-slider`),
-        oninput: (event) => slid(parameter, side, Number(event.target.value)),
-      });
-    const made = {
-      label: el('span', { class: 'name' }),
-      low: field('lowest', 0),
-      high: field('highest', 1),
-      thumbs: [thumb('lowest', 0), thumb('highest', 1)],
-      fill: el('span', { class: 'fill' }),
-      bars: Array.from({ length: BINS }, () => el('i')),
-    };
-    ui.filters[parameter] = made;
-    const slider = el('div', { class: 'dual' }, el('span', { class: 'rail' }), made.fill, made.thumbs);
-    return el(
-      'div',
-      { class: 'range' },
-      made.label,
-      made.low,
-      el('div', { class: 'between' }, el('div', { class: 'bins', 'aria-hidden': 'true' }, made.bars), slider),
-      made.high,
+    const bars = Array.from({ length: BINS }, () => el('i'));
+    const slider = el(
+      'tycho-slider',
+      { range: '', name: parameter, oninput: (event) => ranged(parameter, event.detail) },
+      el('div', { class: 'bins', slot: 'above', 'aria-hidden': 'true' }, bars),
     );
+    slider.chars = FILTER_CHARS;
+    ui.filters[parameter] = { slider, bars };
+    return slider;
   });
   ui.count = el('span', { class: 'count' });
   const clear = el('button', { type: 'button', name: 'clear', text: 'Clear', onclick: () => filtered({}) });
@@ -962,34 +922,10 @@ function filterScale(parameter) {
   return { ...scaleOf(PARAMETER[parameter].log, lo, hi), factor: PARAMETER[parameter].factor?.(unit()) ?? 1 };
 }
 
-function setBound(parameter, side, value) {
-  const range = [...(slot.ranges[parameter] ?? [undefined, undefined])];
-  range[side] = value;
-  if (range[0] > range[1]) range[1 - side] = undefined;
-  filtered({ ...slot.ranges, [parameter]: range });
-}
-
-function bounded(parameter, side, text) {
-  const value = Number(text);
-  setBound(parameter, side, text.trim() === '' || !Number.isFinite(value) ? undefined : value / filterScale(parameter).factor);
-}
-
-function slid(parameter, side, at) {
-  const { lo, hi, log, from, to, factor } = filterScale(parameter);
-  const other = slot.ranges[parameter]?.[1 - side];
-  const limit = other === undefined ? (side ? 0 : STEPS) : Math.round(to(Math.min(Math.max(other, lo), hi)) * STEPS);
-  const step = side ? Math.max(at, limit) : Math.min(at, limit);
-  const digits = log ? 3 : Math.max(1, 4 + Math.floor(Math.log10(Math.max(Math.abs(lo), Math.abs(hi)) / (hi - lo || 1))));
-  const round = Number((from(step / STEPS) * factor).toPrecision(digits)) / factor;
-  const value = other === undefined ? round : side ? Math.max(round, other) : Math.min(round, other);
-  setBound(parameter, side, step === (side ? STEPS : 0) ? undefined : value);
-}
-
-function stepped(parameter, side, by) {
-  const { lo, hi, to } = filterScale(parameter);
-  const value = slot.ranges[parameter]?.[side] ?? (side ? hi : lo);
-  const at = Math.round(to(Math.min(Math.max(value, lo), hi)) * STEPS) + 10 * by;
-  slid(parameter, side, Math.min(Math.max(at, 0), STEPS));
+function ranged(parameter, { low, value }) {
+  const { slider } = ui.filters[parameter];
+  const { factor } = filterScale(parameter);
+  filtered({ ...slot.ranges, [parameter]: [low > slider.min ? low / factor : undefined, value < slider.max ? value / factor : undefined] });
 }
 
 function filtered(ranges) {
@@ -1062,16 +998,12 @@ function syncChoice() {
   );
   const u = unit();
   for (const [parameter, f] of Object.entries(ui.filters)) {
-    const { lo, hi, to, factor } = filterScale(parameter);
-    f.label.textContent = titled(parameter, u, 'long');
-    f.low.placeholder = show(lo * factor, 5);
-    f.high.placeholder = show(hi * factor, 5);
-    for (const field of [f.low, f.high]) field.setAttribute('inputmode', lo < 0 ? 'text' : 'decimal');
+    const { lo, hi, log, to, factor } = filterScale(parameter);
+    Object.assign(f.slider, { label: titled(parameter, u, 'long'), scale: log ? 'log' : 'linear', min: lo * factor, max: hi * factor, disabled: !(hi > lo) });
     const counts = new Array(BINS).fill(0);
     for (let i = 0; i < slot.branch.count; i++) counts[Math.min(BINS - 1, Math.floor(to(slot.branch.value(parameter, i)) * BINS))]++;
     const most = Math.max(...counts);
     f.bars.forEach((bar, k) => (bar.style.height = counts[k] === 0 ? '0' : `${Math.max(8, 100 * Math.sqrt(counts[k] / most))}%`));
-    for (const thumb of f.thumbs) thumb.disabled = !(hi > lo);
   }
   syncFilters();
   syncMember();
@@ -1080,16 +1012,9 @@ function syncChoice() {
 function syncFilters() {
   for (const [parameter, f] of Object.entries(ui.filters)) {
     const { lo, hi, to, factor } = filterScale(parameter);
-    const range = slot.ranges[parameter] ?? [];
-    const at = range.map((v) => (typeof v === 'number' ? to(Math.min(Math.max(v, lo), hi)) : undefined));
-    const [from, until] = [at[0] ?? 0, at[1] ?? 1];
-    f.low.value = typeof range[0] === 'number' ? show(range[0] * factor, 8) : '';
-    f.high.value = typeof range[1] === 'number' ? show(range[1] * factor, 8) : '';
-    f.thumbs[0].value = String(Math.round(from * STEPS));
-    f.thumbs[1].value = String(Math.round(until * STEPS));
-    f.thumbs[0].style.zIndex = from > 0.5 ? '2' : '';
-    f.fill.style.left = `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${from})`;
-    f.fill.style.width = `calc((100% - var(--thumb)) * ${Math.max(until - from, 0)})`;
+    const [low, high] = (slot.ranges[parameter] ?? []).map((v) => (typeof v === 'number' ? Math.min(Math.max(v, lo), hi) : undefined));
+    f.slider.values = [(low ?? lo) * factor, (high ?? hi) * factor];
+    const [from, until] = [low === undefined ? 0 : to(low), high === undefined ? 1 : to(high)];
     f.bars.forEach((bar, k) => bar.classList.toggle('in', (k + 1) / BINS > from && k / BINS < until));
   }
 }

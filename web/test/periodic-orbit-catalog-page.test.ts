@@ -61,6 +61,15 @@ const READY = `(async () => {
     }
     await settle();
   };
+  window.bound = async (parameter, side, value) => {
+    const s = document.querySelector('tycho-slider[name=' + parameter + ']');
+    const b = s.shadowRoot.querySelector(side ? '.box:not(.low)' : '.box.low');
+    b.focus();
+    b.value = String(value === '' ? (side ? s.max : s.min) : value);
+    b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+  };
   window.control = (name) => document.querySelector('#first [name=' + name + ']');
   window.toggleHollow = () => {
     for (const id of ['tripling', 'quadrupling']) catalogPage.ui.panel.legend.shadowRoot.querySelector('button.row[data-id=' + id + ']').click();
@@ -1395,7 +1404,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await settle();
           const before = look();
           const places0 = places();
-          await set(control('period-lowest'), 999999);
+          const sorted = Array.from(catalogPage.slot.branch.period).sort((a, b) => a - b);
+          const gap = sorted.findIndex((p, i) => i > 0 && p > sorted[i - 1]);
+          await bound('period', 0, (sorted[gap - 1] + sorted[gap]) / 2);
+          await bound('period', 1, (sorted[gap - 1] + sorted[gap]) / 2);
           const empty = look();
           const moved = window.moved(places0);
           control('clear').click();
@@ -1415,7 +1427,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const { branch } = slot;
           const all = slot.members.length;
           const periods = Array.from(branch.period).sort((a, b) => a - b);
-          await set(control('period-lowest'), periods[Math.floor(all / 2)]);
+          await bound('period', 0, periods[Math.floor(all / 2)]);
           const out = {
             all,
             left: slot.members.length,
@@ -1437,8 +1449,56 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(filtered.after).toBe(filtered.all);
       });
 
+      it('keeps the boxes, the tracks, and the histograms of the filters in place when the units are switched, and applies the value that a box shows', async () => {
+        const seen = await run<{ before: number[][]; after: number[][]; shown: string; applied: number; widths: string[] }>(`
+          const { slot } = catalogPage;
+          control('filters').click();
+          await settle();
+          const sliders = [...document.querySelectorAll('#filters tycho-slider')];
+          const look = () => sliders.flatMap((s) => [...s.shadowRoot.querySelectorAll('.box, .rail'), s.querySelector('.bins')].map((e) => {
+            const r = e.getBoundingClientRect();
+            return [Math.round(r.left * 100) / 100, Math.round(r.width * 100) / 100];
+          }));
+          const before = look();
+          document.querySelector('#units input[value=km]').click();
+          await settle();
+          const after = look();
+          document.querySelector('#units input[value=du]').click();
+          await settle();
+          const [lo, hi] = slot.branch.extent('jacobi');
+          await bound('jacobi', 0, lo + (hi - lo) * 0.123456);
+          const box = document.querySelector('tycho-slider[name=jacobi]').shadowRoot.querySelector('.box.low');
+          const out = { before, after, shown: box.value, applied: slot.ranges.jacobi[0] };
+          control('clear').click();
+          await settle();
+          const start = control('family').value;
+          const texts = [];
+          for (const family of [...control('family').options].map((o) => o.value)) {
+            await set(control('family'), family);
+            for (const name of ['period', 'jacobi', 'stability'])
+              texts.push(name + ' ' + [...document.querySelector('tycho-slider[name=' + name + ']').shadowRoot.querySelectorAll('.box')].map((b) => b.value.replace(/[^0-9]/g, '').replace(/^0+/, '').length).join(' '));
+          }
+          await set(control('family'), start);
+          out.widths = [...new Set(texts)].sort();
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.after).toEqual(seen.before);
+        expect(seen.applied).toBe(Number(seen.shown.replace('−', '-')));
+        for (const w of seen.widths) expect(new Set(w.split(' ').slice(1)).size, w).toBe(1);
+      });
+
       it('keeps the bounds of a filter when the units are switched and another bound is edited', async () => {
-        const kept = await run<{ period: number; one: number; shown: string[]; after: number; ranges: number[]; low: number; back: number }>(`
+        const kept = await run<{
+          period: number;
+          one: number;
+          all: number;
+          set: number[];
+          shown: string[];
+          after: number;
+          ranges: number[];
+          low: number | null;
+          back: number;
+        }>(`
           const { slot } = catalogPage;
           const { branch } = slot;
           const units = async (id) => {
@@ -1446,26 +1506,29 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             await settle();
           };
           const period = branch.period[Math.floor(branch.count / 3)];
-          await set(control('period-lowest'), period);
-          await set(control('period-highest'), period);
+          await bound('period', 0, period);
+          await bound('period', 1, period);
           const one = slot.members.length;
+          const set = Array.from(slot.ranges.period);
           await units('km');
-          const shown = [control('period-lowest').value, control('period-highest').value];
-          await set(control('stability-highest'), 1e9);
+          const shown = [...document.querySelector('tycho-slider[name=period]').shadowRoot.querySelectorAll('.box')].map((b) => b.value);
+          await bound('stability', 1, 1e9);
           const after = slot.members.length;
           const ranges = Array.from(slot.ranges.period);
-          await set(control('period-lowest'), 0);
-          const low = slot.ranges.period[0];
+          await bound('period', 0, 0);
+          const low = slot.ranges.period?.[0] ?? null;
           await units('du');
-          for (const name of ['period-lowest', 'period-highest', 'stability-highest']) await set(control(name), '');
-          return { period, one, shown, after, ranges, low, back: slot.members.length };`);
+          for (const [parameter, side] of [['period', 0], ['period', 1], ['stability', 1]]) await bound(parameter, side, '');
+          return { period, one, all: branch.count, set, shown, after, ranges, low, back: slot.members.length };`);
         expect(await errors()).toEqual([]);
-        expect(kept.one).toBe(1);
+        expect(kept.one).toBeLessThan(kept.all);
+        expect(kept.set[0]).toBe(kept.set[1]);
+        expect(Math.abs(kept.set[0] - kept.period)).toBeLessThan(1e-3 * kept.period);
         expect(Number(kept.shown[0])).not.toBe(kept.period);
         expect(kept.shown[0]).toBe(kept.shown[1]);
-        expect(kept.after).toBe(1);
-        expect(kept.ranges).toEqual([kept.period, kept.period]);
-        expect(kept.low).toBe(0);
+        expect(kept.after).toBe(kept.one);
+        expect(kept.ranges).toEqual(kept.set);
+        expect(kept.low).toBeNull();
         expect(kept.back).toBeGreaterThan(1);
       });
 
@@ -1496,7 +1559,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             ratio: drawn / branch.state[6 * member],
             length: branch.system.lunit,
             period: ui.readouts.shadowRoot.querySelector('[data-key=period]').textContent,
-            filter: ui.filters.period.label.textContent,
+            filter: ui.filters.period.slider.label,
             head: catalogPage.ui.table.columns.map((c) => c.label).join(' '),
             x0: branch.state[0],
             moved: moved(before),
@@ -1751,7 +1814,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           moved: string[];
         }>(`
           const toggle = control('filters');
-          const visible = () => [...document.querySelectorAll('#filters input')].filter((e) => e.getClientRects().length > 0).length;
+          const visible = () => [...document.querySelectorAll('#filters tycho-slider')].flatMap((s) => [...s.shadowRoot.querySelectorAll('.box, .thumb')]).filter((e) => e.getClientRects().length > 0).length;
           const clear = () => getComputedStyle(control('clear')).visibility;
           const counted = () => getComputedStyle(catalogPage.ui.count).visibility;
           const head = () => JSON.stringify([...document.querySelectorAll('#filters header > *')].map((e) => e.getBoundingClientRect()));
@@ -1765,7 +1828,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           out.counted.push(counted());
           out.count.push(catalogPage.ui.count.textContent);
           out.expanded.push(toggle.getAttribute('aria-expanded'));
-          out.labels = [...document.querySelectorAll('#filters .range .name')].map((e) => e.textContent);
+          out.labels = [...document.querySelectorAll('#filters tycho-slider')].map((s) => s.shadowRoot.querySelector('.label').textContent);
           out.axes = [...document.querySelectorAll('#chart label')].map((e) => e.textContent);
           return out;`);
         expect(await errors()).toEqual([]);
@@ -2175,9 +2238,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       it('sets a bound of a filter from a thumb, from its field, and from the arrow keys of the field, under a histogram of the members', async () => {
         await open(width, height, phone);
         interface Filter {
-          low: string;
-          high: string;
-          thumbs: number[];
+          ends: number[];
+          values: number[];
+          boxes: string[];
           lit: number;
           range: (number | null)[];
           left: number;
@@ -2199,34 +2262,39 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           control('filters').click();
           await settle();
           const f = ui.filters.jacobi;
+          const s = f.slider;
           const read = () => {
             const [lo, hi] = slot.ranges.jacobi ?? [];
             return {
-              low: f.low.value,
-              high: f.high.value,
-              thumbs: f.thumbs.map((t) => Number(t.value)),
+              ends: [s.min, s.max],
+              values: s.values,
+              boxes: [...s.shadowRoot.querySelectorAll('.box')].map((b) => b.value),
               lit: f.bars.filter((b) => b.classList.contains('in')).length,
               range: [lo ?? null, hi ?? null],
               left: slot.members.length,
               inside: Array.from(slot.members).every((i) => slot.branch.value('jacobi', i) >= (lo ?? -1e99) && slot.branch.value('jacobi', i) <= (hi ?? 1e99)),
             };
           };
+          const key = (sel, name, shiftKey = false) =>
+            s.shadowRoot.querySelector(sel).dispatchEvent(new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, composed: true, cancelable: true }));
           const out = { all: slot.branch.count, bars: Object.values(ui.filters).map((g) => g.bars.length), tall: Math.max(...f.bars.map((b) => b.getBoundingClientRect().height)) };
-          out.keypad = [f.low.getAttribute('inputmode')];
+          out.keypad = [s.shadowRoot.querySelector('.box').getAttribute('inputmode')];
           await set(control('family'), 'vertical');
-          out.keypad.push(slot.branch.extent('jacobi')[0] < 0 ? f.low.getAttribute('inputmode') : 'no negative value');
+          out.keypad.push(slot.branch.extent('jacobi')[0] < 0 ? s.shadowRoot.querySelector('.box').getAttribute('inputmode') : 'no negative value');
           await set(control('family'), 'halo');
           await set(control('branch'), 'N');
           const before = places();
-          await set(control('jacobi-lowest-slider'), 600);
+          for (let i = 0; i < 6; i++) key('.thumb.low', 'ArrowRight', true);
+          await settle();
           out.slid = read();
           out.moved = moved(before);
-          f.low.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+          key('.thumb.low', 'ArrowRight');
           await settle();
           out.up = read();
-          await set(control('jacobi-highest-slider'), 100);
+          for (let i = 0; i < 10; i++) key('.thumb:not(.low)', 'ArrowLeft', true);
+          await settle();
           out.pushed = read();
-          await set(control('jacobi-highest'), out.up.range[0] - 0.25);
+          await bound('jacobi', 1, out.up.range[0] - 0.25);
           out.crossed = read();
           control('clear').click();
           await settle();
@@ -2239,36 +2307,27 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.moved).toEqual([]);
         const { slid, up, pushed, crossed, cleared } = seen;
         expect(slid.range[1]).toBeNull();
-        expect(slid.low).toBe(String(slid.range[0]));
-        expect(slid.low.replace('.', '').length).toBeLessThanOrEqual(4);
-        expect(slid.high).toBe('');
-        expect(Math.abs(slid.thumbs[0]! - 600)).toBeLessThanOrEqual(1);
-        expect(slid.thumbs[1]).toBe(1000);
+        expect(slid.range[0]).toBe(slid.values[0]);
+        expect(slid.values[1]).toBe(slid.ends[1]);
+        expect(slid.boxes).toHaveLength(2);
         expect(slid.left).toBeGreaterThan(0);
         expect(slid.left).toBeLessThan(seen.all);
         expect(slid.lit).toBeGreaterThan(0);
         expect(slid.lit).toBeLessThan(40);
         expect(up.range[0]).toBeGreaterThan(slid.range[0]!);
-        expect(Math.abs(up.thumbs[0]! - 610)).toBeLessThanOrEqual(1);
-        expect(up.low).toBe(String(up.range[0]));
-        expect(pushed.range[0]).toBe(up.range[0]);
-        expect(pushed.range[1]).toBeGreaterThanOrEqual(pushed.range[0]!);
-        expect(Math.abs(pushed.thumbs[1]! - pushed.thumbs[0]!)).toBeLessThanOrEqual(1);
-        expect(crossed.range).toEqual([null, up.range[0]! - 0.25]);
-        expect(crossed.low).toBe('');
+        expect(pushed.range).toEqual([up.range[0], up.range[0]]);
+        expect(pushed.boxes[0]).toBe(pushed.boxes[1]);
+        expect(crossed.range).toEqual(pushed.range);
         for (const state of [slid, up, pushed, crossed]) expect(state.inside).toBe(true);
-        expect(cleared).toEqual({ low: '', high: '', thumbs: [0, 1000], lit: 40, range: [null, null], left: seen.all, inside: true });
+        expect(cleared).toMatchObject({ values: cleared.ends, lit: 40, range: [null, null], left: seen.all, inside: true });
 
-        const at = await run<{ thumb: number[]; rail: number[] }>(`
-          const f = catalogPage.ui.filters.jacobi;
-          f.thumbs[0].scrollIntoView({ block: 'center' });
+        const at = await run<number[]>(`
+          const thumb = catalogPage.ui.filters.jacobi.slider.shadowRoot.querySelector('.thumb.low');
+          thumb.scrollIntoView({ block: 'center' });
           await settle();
-          const r = f.thumbs[0].getBoundingClientRect();
-          const size = parseFloat(getComputedStyle(f.thumbs[0]).getPropertyValue('--thumb'));
-          return { thumb: [r.left + size / 2, r.top + r.height / 2], rail: [r.left + r.width / 2, r.top + r.height / 2] };`);
-        await press(at.rail[0]!, at.rail[1]!, phone);
-        const pressed = await run<number>(`return Object.keys(catalogPage.slot.ranges).length;`);
-        const [x, y] = at.thumb as [number, number];
+          const r = thumb.getBoundingClientRect();
+          return [r.left + r.width / 2, r.top + r.height / 2];`);
+        const [x, y] = at as [number, number];
         if (phone) {
           await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
           await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 40, y }] });
@@ -2280,15 +2339,15 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 80, y, button: 'left', buttons: 1 });
           await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x + 80, y, button: 'left', clickCount: 1 });
         }
-        const dragged = await run<{ low: number | null; high: number | null; thumb: number }>(`
+        const dragged = await run<{ low: number | null; high: number | null; moved: boolean }>(`
           await settle();
           const [low, high] = catalogPage.slot.ranges.jacobi ?? [];
-          return { low: low ?? null, high: high ?? null, thumb: Number(catalogPage.ui.filters.jacobi.thumbs[0].value) };`);
+          const s = catalogPage.ui.filters.jacobi.slider;
+          return { low: low ?? null, high: high ?? null, moved: s.low > s.min };`);
         expect(await errors()).toEqual([]);
-        expect(pressed).toBe(0);
         expect(dragged.low).not.toBeNull();
         expect(dragged.high).toBeNull();
-        expect(dragged.thumb).toBeGreaterThan(100);
+        expect(dragged.moved).toBe(true);
       });
 
       it('plays, pauses, and scrubs the clock from a bar of the page, with the time on its right, and shows the viewer without its Playback capsule and its readouts', async () => {

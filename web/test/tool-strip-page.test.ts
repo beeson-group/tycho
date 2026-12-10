@@ -281,6 +281,22 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(seen.open).toBeLessThan(seen.strip);
   }, 30000);
 
+  it('ends the strip above the collapsed and the open legend of the page in a viewer 460 px high on a phone, in one more column where it does not fit', async () => {
+    await open('grid', SIZES[1]);
+    const seen = await call<{ strip: number; top: number; width: number }[]>(`v.style.height = '460px';
+      await frames(4);
+      v.setLegend('p1', ['Sketch', 'Orbit', 'Catalog family', 'Bifurcation'].map((label, i) => ({ id: 'e' + i, label, line: { color: 'var(--fg)', width: 2 } })));
+      await frames(4);
+      const legend = v.shadowRoot.querySelector('.panel[data-id="p1"] .preadout > tycho-legend');
+      const seen = () => ({ strip: v.toolStrip.getBoundingClientRect().bottom, top: legend.getBoundingClientRect().top, width: v.toolStrip.offsetWidth });
+      const collapsed = seen();
+      legend.shadowRoot.querySelector('.head').click();
+      await frames(4);
+      return [collapsed, seen()];`);
+    for (const { strip, top } of seen) expect(strip).toBeLessThanOrEqual(top);
+    expect(seen[1]!.width).toBeGreaterThan(seen[0]!.width);
+  }, 30000);
+
   it('leaves Play out of the strip, and takes a page that still names play in tools or calls the strip with it without an error', async () => {
     await open('few');
     expect(

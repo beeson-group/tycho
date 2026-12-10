@@ -450,6 +450,10 @@ export type Layer =
        */
       trail?: Trail;
       /**
+       * With "clock", every origin at a body with a trajectory on the path of the trail of a body with a trajectory is taken at the clock value, and the other transforms are taken at each vertex. It is "vertex" by default. (rule `trail-origins`)
+       */
+      trail_origins?: 'vertex' | 'clock';
+      /**
        * The diameter of the body, or the width of its image, is given in CSS pixels, and it is 8 by default.
        */
       size?: number;
@@ -3237,7 +3241,7 @@ export const LAYER_KEYS = {
   trajectories: ['kind', 'sets', 'members', 'reveal', 'trail', 'head', 'before', 'after', 'read_from', 'fit', 'color', 'opacity', 'width', 'highlight', 'visible', 'clock', 'line', 'group_opacity', 'dash', 'fill'],
   arrow: ['kind', 'sets', 'members', 'vector', 'scale', 'before', 'after', 'color', 'opacity', 'width', 'head', 'visible', 'clock'],
   inset_box: ['kind', 'panel', 'color', 'opacity', 'width', 'dash', 'min_size', 'visible'],
-  body: ['kind', 'body', 'trail', 'size', 'true_size', 'visible', 'opacity'],
+  body: ['kind', 'body', 'trail', 'trail_origins', 'size', 'true_size', 'visible', 'opacity'],
   axes: ['kind', 'span', 'visible', 'ticks', 'size', 'opacity', 'titles'],
   grid: ['kind', 'labels', 'visible', 'opacity'],
   label: ['kind', 'text', 'at', 'offset', 'align', 'baseline', 'size', 'color', 'weight', 'linespacing', 'box', 'opacity', 'leader', 'clock', 'visible'],

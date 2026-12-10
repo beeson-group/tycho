@@ -336,10 +336,26 @@ export function trackFraction(env: LayerEnv, track: Track): number | null {
   return bound(track.clock.reading(env.clock, env.q), body.before, body.after);
 }
 
-export function trackTrail(env: LayerEnv, track: Track, u: number, fraction: number, scratch: Vec3, put: (p: Vec3, i: number) => void): void {
+export function trackTrail(
+  env: LayerEnv,
+  track: Track,
+  u: number,
+  fraction: number,
+  scratch: Vec3,
+  put: (p: Vec3, i: number) => void,
+  origins?: ClockAt,
+): void {
   const tail = Math.max(0, u - fraction, Math.min(track.clock.reading(env.clock, 0), u));
   for (let i = 0; i < TRACK_TRAIL_POINTS; i++)
-    put(env.frames.trackPosition(track, env.display, tail + ((u - tail) * i) / (TRACK_TRAIL_POINTS - 1), scratch), i);
+    put(env.frames.trackPosition(track, env.display, tail + ((u - tail) * i) / (TRACK_TRAIL_POINTS - 1), scratch, -1, 0, origins), i);
+}
+
+export function trailOrigins(env: LayerEnv, layer: BodyLayer, track: Track | null): ClockAt | undefined {
+  const origins = layer.trail_origins ?? 'vertex';
+  if (origins !== 'vertex' && origins !== 'clock') fail('trail-origins', `a body layer's trail_origins is ${JSON.stringify(origins)}, not vertex or clock`);
+  if (origins === 'vertex') return undefined;
+  if (track === null) fail('trail-origins', `a body layer draws body ${layer.body} with trail_origins clock, and the body does not have a trajectory`);
+  return { channel: env.channel, value: clockValue(env.clock, env.q) };
 }
 
 export function trackAxes(env: LayerEnv, track: Track, u: number, p: Vec3, radius: number): [Vec3, Vec3, Vec3] {
@@ -375,6 +391,7 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
   if (layer.true_size === true && radius === undefined) fail('true-size', `a true_size layer draws body ${layer.body}, which does not have a radius`);
   if (radius !== undefined) result.axes = null;
   const track = env.frames.track(layer.body, env.channel);
+  const origins = trailOrigins(env, layer, track);
   if (track !== null) {
     const u = trackFraction(env, track);
     const fraction = layer.trail === undefined ? undefined : layerTrailFraction(layer);
@@ -388,7 +405,7 @@ export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference)
       if (env.scope.scene.light !== undefined)
         result.light = light === null ? null : towardLight(p, env.frames.bodyOnTrack(light, env.display, track, u, [0, 0, 0]));
     }
-    if (fraction !== undefined) trackTrail(env, track, u, fraction, [0, 0, 0], (q) => result.trail!.push([q[0], q[1], q[2]]));
+    if (fraction !== undefined) trackTrail(env, track, u, fraction, [0, 0, 0], (q) => result.trail!.push([q[0], q[1], q[2]]), origins);
     return result;
   }
   if (reference === null) {

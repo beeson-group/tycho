@@ -56,6 +56,7 @@ Without a bundler, load a fixed version from a CDN, since before version 1.0 a n
 | `kiosk` | Hides every control, plays as with `autoplay`, and does not restore or store the state. Space-separated words keep parts. `panels` keeps the panel headers. `picker` keeps the pole-zero picker, beside the panels on a desktop and collapsed over them on a phone, with its column kept outside its time range. `gradients` keeps the gradient of each colorbar without its title and numbers. `replay` opens the viewer paused on the last frame of its timeline and keeps one replay button below the panels, which plays the timeline from its start. `views` keeps the views control above the panels. `camera` keeps the sun icon and the Reset view button of each panel, over the panel and without the rest of its header, and hides the Timeline view button, which does the same as Reset view. In every other kiosk viewer, the Timeline view button is shown as the house icon alone and is named Reset view. A kiosk viewer, one with `kiosk-phone`, and one with `minimal="slide"` take any height, and any other viewer is at least 240 px high |
 | `kiosk-phone` | Makes the viewer a kiosk on a phone, i.e. at most 720 px wide or a phone in landscape, and its value names the parts that stay, as the value of `kiosk` does. On a phone, it replaces `kiosk` and `minimal`, and elsewhere it has no effect. Whether the viewer is on a phone is decided once, when the element connects |
 | `minimal` | Hides the title of each panel, the Add panel button, the camera switch, the icons of the panel headers, i.e. the Reset view of one panel and the close button, the readouts, the View group, and Export. The frame handle of each panel and the [tool strip](#the-tool-strip) stay. With `panels`, the Add panel button, the camera switch, and the icons stay. With `slide`, the View group stays, and the speed menu and the step buttons are hidden |
+| `collapsible` | Lets a drag of the border of the split at the root of the layout to the end remove its second panel, as described under [the divider](#the-divider) |
 | `tools` | Names the built-in tools of the [tool strip](#the-tool-strip), separated by spaces, e.g. `tools="undo redo clear"`. An empty value hides the strip |
 | `noexport` | Hides the Export video and Copy image buttons, and cancels an export started from Export video. `exportVideo`, `exportImage`, and `copyImage` still work |
 | `status` | A line of text, shown below the header of the first panel, and in place of `loading…` before a scene is shown, e.g. while the page fetches the arrays for `updateArrays` |
@@ -256,6 +257,15 @@ A divider is laid out with a width of zero, or a height of zero when horizontal,
 A pointer is caught within 12 px around this edge, and within 28 px on a touch screen.
 The line of the bar is drawn in the color of interaction while the bar is hovered, focused, or dragged.
 A page hides a divider with `hidden` or with `display: none` where it stacks the two parts, e.g. on a phone.
+
+With `collapsible="end"`, a drag that is released with less than 48 px left to the part after the bar removes this part.
+For a bar without `side="after"`, the room left is measured from the length `extent`.
+The length goes back to the one before the drag, the bar is hidden and gets the attribute `removed`, and `tycho-panel-removed` fires.
+The page hides the part, e.g. with `hidden`, and shows it again when its property `removed` is set to false, which fires `tycho-panel-added`.
+Both events bubble out of a shadow root.
+A viewer whose `aside` is such a divider shows its Add panel button at the top right of its panels while the part is removed, also under `minimal`, and the button sets `removed` to false.
+A viewer with the attribute `collapsible` removes its second panel in the same way, and its Add panel button brings the panel back at its size.
+The layout of the state then gives the split a ratio of 1, hence a stored state keeps the panel removed.
 The attributes are described under [TychoDividerElement](javascript-reference.md#tychodividerelement).
 
 ```html

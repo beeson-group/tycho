@@ -153,8 +153,8 @@ export const HOLD_SHOWN_AFTER_MS = 120;
 const HOLD_RING_RADIUS = 14.5;
 const HOLD_RING_LENGTH = 2 * Math.PI * HOLD_RING_RADIUS;
 const RELEASED_BY = ['pointerdown', 'keydown', 'scroll'] as const;
-const PRESS_SHOWS = 'Press, or press Enter, to show this view.';
-const HOLD_FLIPS = 'Hold, or press Space, to show or hide this body.';
+const PRESS_SHOWS = 'Press or Enter: show this view.';
+const HOLD_FLIPS = 'Hold or Space: show or hide this body.';
 
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
@@ -3943,7 +3943,7 @@ export class TychoViewerElement extends Base {
     const title = el('span', 't');
     const choice = plotted !== null ? null : this.choice;
     const handle = buildHandle('', choice !== null, choice === null ? [] : choice.def.values.map((value, i) => choice.def.labels?.[i] ?? value));
-    handle.body.title = 'Drag to move the panel: onto an edge of another to place it there, onto its center to swap';
+    handle.body.title = 'Drag onto an edge of another panel to place it, onto its center to swap';
     if (choice !== null && handle.select !== null) {
       const select = handle.select;
       select.setAttribute('aria-label', choice.label);
@@ -3997,7 +3997,7 @@ export class TychoViewerElement extends Base {
     camera?.select.addEventListener('change', () => this.store!.update((s) => withCamera(scene, s, pid, camera.select.value as CameraName)));
     const sun =
       plotted === null && scene.light !== undefined
-        ? iconButton('sun', 'Toward the light', 'Toward the light: turn the camera to show the light and follow it, press again to turn back', 'icon sun')
+        ? iconButton('sun', 'Toward the light', 'Turn the camera to the light and follow it. Press again to turn back', 'icon sun')
         : null;
     sun?.setAttribute('aria-pressed', 'false');
     sun?.addEventListener('click', () => {

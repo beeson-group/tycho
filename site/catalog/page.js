@@ -11,13 +11,12 @@ const CLOCK = { mode: 'fraction', channels: ['time'], frame_count: 720, seconds:
 const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
 
 const TIP = {
-  jacobi: 'The Jacobi constant, x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v², in DU²/TU².',
-  source: "JPL for a member of JPL's catalog, and DyLAN for a member computed with pydylan past an end of JPL's family.",
-  drawn: 'The members of the branch that this page draws. A branch with many members is drawn with some of them, at equal steps of arc length.',
-  jpl: "The members that this page draws from JPL's catalog.",
-  added: "The members that this page draws from those computed with pydylan past the ends of JPL's family.",
-  pieces: 'A piece is a stretch of the family between two gaps.',
-  end: ['How the branch ends at its first member, when it is known.', 'How the branch ends at its last member, when it is known.'],
+  jacobi: 'C = x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v² [DU²/TU²]',
+  source: "DyLAN: continued past the ends of JPL's family",
+  drawn: 'Members drawn, at equal steps of arc length on a long branch',
+  jpl: "Members drawn from JPL's catalog",
+  added: "Members drawn from those continued past the ends of JPL's family",
+  pieces: 'Stretches of the family between two gaps',
 };
 const SIDE = { min: 360, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
@@ -1266,7 +1265,7 @@ function syncAbout() {
   };
   const end = (k) => {
     const given = r.ends[k];
-    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: given?.detail || TIP.end[k] };
+    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: given?.detail || '' };
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
   ui.familyName.textContent = nameOf(r);
@@ -1289,6 +1288,13 @@ function syncAbout() {
   ui.aboutFamily.set('pieces', r.pieces.length + 1);
   for (const parameter of ['period', 'jacobi', 'stability']) ui.aboutFamily.set(parameter, range(parameter));
   r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '' : endText(given)));
+  r.ends.forEach((given, k) => {
+    const icon = ui.aboutFamily.shadowRoot?.querySelector(`[data-key=end-${k}] tycho-info`);
+    if (!icon) return;
+    const unexplained = !given?.detail;
+    icon.style.visibility = unexplained ? 'hidden' : '';
+    icon.inert = unexplained;
+  });
 }
 
 function applyTheme() {
@@ -1363,6 +1369,7 @@ phone.addEventListener('change', () => {
 
 globalThis.catalogPage = {
   catalog,
+  syncAbout,
   slot,
   drawn,
   view,

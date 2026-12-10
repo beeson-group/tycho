@@ -36,8 +36,8 @@ function bifurcationTips(): string[] {
     .split(/\n {2}\w+: \{/)
     .slice(1)
     .map((entry) => {
-      const name = /name: '([^']*)'/.exec(entry)![1];
-      const detail = /detail: '([^']*)'/.exec(entry)?.[1];
+      const name = /name: ['"]([^'"]*)['"]/.exec(entry)![1];
+      const detail = /detail: ['"]([^'"]*)['"]/.exec(entry)?.[1];
       return `${name}${detail ? `: ${detail}` : ''}.`;
     });
 }

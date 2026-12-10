@@ -221,7 +221,7 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
   afterAll(async () => {
     await chrome?.close();
     rmSync(dir, { recursive: true, force: true });
-  });
+  }, 60_000);
 
   const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
   const shown = () => run<Window>('return { x: [...gestures.window.x], y: [...gestures.window.y] };');

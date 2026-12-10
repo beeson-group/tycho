@@ -329,6 +329,24 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
       expect(least).toBeGreaterThanOrEqual(Math.floor(0.1 * p1.both));
     }, 60000);
 
+  it('keeps the part after it when a drag of a finger near the end is cancelled rather than released', async () => {
+    await open('alone', SIZES[1]);
+    await call(`const d = document.getElementById('v'); d.setAttribute('collapsible', 'end'); d.extent = 330;
+      document.addEventListener('tycho-panel-removed', () => events.push('removed'));`);
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 150 }] });
+    for (const x of [240, 280, 300]) {
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 150 }] });
+      await call('await frames(1);');
+    }
+    await chrome.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await call('await frames();');
+    expect(await call(`const d = document.getElementById('v'); return [d.removed, getComputedStyle(d).display, events.includes('removed')];`)).toEqual([
+      false,
+      'block',
+      false,
+    ]);
+  });
+
   it('removes the part after it with collapsible="end" on a release within 48 px of the end, and shows it again at the length before the drag', async () => {
     await open('alone');
     await call(`const d = document.getElementById('v'); d.setAttribute('collapsible', 'end'); d.extent = 330;

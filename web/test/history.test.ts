@@ -265,4 +265,18 @@ describe('the undo history of a page', () => {
     await b.settle();
     expect(b.left()).toBe(1);
   });
+
+  it('gives the actions of a page loaded on an entry past the newest 30 their own entries, and undoes them on these entries', async () => {
+    const b = browser();
+    b.win.history.replaceState({ tychoUndo: 0 }, '');
+    for (let n = 1; n <= 31; n++) b.win.history.pushState({ tychoUndo: n }, '');
+    const h = new PageHistory({}, b.win);
+    const page = counter(h);
+    page.set(1);
+    await b.settle();
+    expect(b.index()).toBe(33);
+    h.undo();
+    await b.settle();
+    expect([page.value.at, b.index()]).toEqual([0, 32]);
+  });
 });

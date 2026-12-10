@@ -164,7 +164,7 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
         });
 
         it('draws a branch of more than one piece on the parameter panel as separate lines, without a line across a gap', async () => {
-          const seen = await run<{ pieces: number[]; readout: string; across: number; within: number }>(`
+          const seen = await run<{ pieces: number[]; across: number; within: number }>(`
             await show('dpo');
             const { ui, slot } = catalogPage;
             ui.chart.scrollIntoView({ block: 'center' });
@@ -184,26 +184,32 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
             scrollTo(0, 0);
             return {
               pieces,
-              readout: readout('pieces').value,
               across: pieces.reduce((n, p) => n + joined(p - 1, p), 0),
               within: pieces.filter((p) => !pieces.includes(p + 1)).reduce((n, p) => n + Math.min(1, joined(p, p + 1)), 0),
             };`);
           expect(seen.pieces.length).toBeGreaterThan(0);
-          expect(seen.readout).toBe(String(seen.pieces.length + 1));
           expect(seen.across).toBe(0);
           expect(seen.within).toBe(seen.pieces.filter((p) => !seen.pieces.includes(p + 1)).length);
           expect(await errors()).toEqual([]);
         });
 
+        it('has a tip in END for the reason of every end of every branch', async () => {
+          const seen = await run<{ reasons: string[]; missing: string[] }>(`
+            const reasons = [...new Set([...catalogPage.catalog.records.values()].flatMap((r) => r.ends ?? []).filter(Boolean).map((e) => e.reason))];
+            return { reasons, missing: reasons.filter((reason) => !(reason in catalogPage.END)) };`);
+          expect(seen.reasons.length).toBeGreaterThan(5);
+          expect(seen.missing).toEqual([]);
+        });
+
         it('shows how a branch ends, with its explanation when the data give one, and keeps the place of the info icon when they do not', async () => {
           const seen = await run<Record<string, { value: string; tip: string | null; place: string }[]>>(`
             await show('halo', '1', 'N');
-            const halo = [readout('first end'), readout('last end')];
+            const halo = [readout('first member'), readout('last member')];
             await show('axial', '1');
-            const axial = [readout('first end'), readout('last end')];
+            const axial = [readout('first member'), readout('last member')];
             return { halo, axial };`);
           expect(seen.halo![0]!.value).toBe('surface of the secondary');
-          expect(seen.halo![0]!.tip).toMatch(/\.$/);
+          expect(seen.halo![0]!.tip).toBe("JPL's end member passes below the surface of the secondary");
           expect(seen.halo![1]!.value).toBe('returned to the family');
           expect(seen.axial!.map(({ value, tip }) => ({ value, tip }))).toEqual([
             { value: '', tip: null },

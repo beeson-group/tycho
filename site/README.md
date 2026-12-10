@@ -735,7 +735,9 @@ The Copy link button of the Single object tool copies links on this address in e
 The page `access/` is public, and is written in every build.
 The step `header` writes one recording for each DyLAN-licensed tool of `TOOLS`, i.e. `access/<folder>.mp4` with `access/<folder>.webp` as its poster, and the tooltip of the tool as its caption.
 The recordings are H.264 MP4 files without sound, at 16:10.
-Each recording was taken in Chrome from the tool in use, at 1280 by 800 px, and its poster at 640 by 400 px.
+Each recording was taken in Chrome from the tool in use, at 1280 by 800 px.
+Its poster is its first frame at 640 by 400 px, hence the picture is not changed when the recording starts.
+A recording is played once and then rests on its last frame.
 A recording is not downloaded before it is played, and it is played only after the check below fails, while it is in view, and unless the person asked for reduced motion.
 
 When the page is opened, one request with `mode: 'no-cors'` is sent to `LICENSED_ADDRESS` of `build.py`, the address of the licensed build on the tailnet of beeson-server.

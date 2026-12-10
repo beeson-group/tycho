@@ -48,6 +48,7 @@ export interface LegendToggleDetail {
 
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 const HANDLE_PX = 22;
+const TITLE_PX = 24;
 const PAD_PX = 6;
 const H = 10;
 const MARKER_PX = 8;
@@ -58,15 +59,17 @@ const HEAD_GAP_PX = 5;
 const CSS = `
 :host { display: block; width: max-content; max-width: 100%; font-size: 12px; line-height: 1; }
 :host([hidden]) { display: none; }
-.lg { box-sizing: border-box; padding: 2px 4px 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.lg { display: flex; flex-direction: column; box-sizing: border-box; min-height: ${TITLE_PX + 8}px; max-height: var(--legend-room, none); padding: 2px 4px 4px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--bg); }
 .lg.closed { padding: 0 2px; }
 button { display: flex; align-items: center; box-sizing: border-box; min-height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit;
   font: inherit; text-align: left; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -1px; }
-.head { gap: 4px; height: 24px; padding: 0 4px 0 2px; color: var(--dim); white-space: nowrap; }
+.head { flex: none; align-self: flex-start; gap: 4px; height: ${TITLE_PX}px; padding: 0 4px 0 2px; color: var(--dim); white-space: nowrap; }
 .head svg { width: 14px; height: 14px; }
 .lg.closed .head svg { transform: rotate(180deg); }
-.lg.closed .rows, .lg.closed .groups { display: none; }
+.list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.lg.closed .list { display: none; }
 .groups { display: grid; grid-auto-rows: minmax(24px, auto); }
 .groups:empty { display: none; }
 .rows { display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--rows, 1), minmax(24px, auto)); column-gap: var(--column-gap, 0); }
@@ -211,7 +214,10 @@ export class TychoLegendElement extends Base {
     this.rows.id = 'rows';
     this.groups = document.createElement('div');
     this.groups.className = 'groups';
-    this.box.append(this.head, this.rows, this.groups);
+    const list = document.createElement('div');
+    list.className = 'list';
+    list.append(this.rows, this.groups);
+    this.box.append(this.head, list);
     this.probe = document.createElement('span');
     this.probe.className = 'probe';
     this.root.append(partStyle(CSS), this.box, this.probe);

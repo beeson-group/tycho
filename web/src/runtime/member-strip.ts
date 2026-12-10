@@ -20,19 +20,50 @@ button:disabled, ::slotted(button:disabled) { color: var(--dim); cursor: default
 button:focus-visible, ::slotted(button:focus-visible) { outline: 2px solid var(--highlight); outline-offset: -2px; }
 svg.i { width: 16px; height: 16px; }
 tycho-slider { flex: 1; min-width: 56px; }
-.count { flex: none; width: calc((2 * var(--digits) + 11) * 1ch); color: var(--dim); white-space: pre; text-align: right;
-  font-variant-numeric: lining-nums tabular-nums; }
+.count { flex: none; }
+`;
+
+const COUNT_CSS = `
+:host { display: inline-block; box-sizing: content-box; width: calc((2 * var(--digits, 4) + 11) * 1ch); min-height: 1lh; font-size: 12px; color: var(--dim);
+  white-space: pre; text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+:host([hidden]) { display: none; }
 @media (max-width: 360px) {
-  .count { width: calc((2 * var(--digits) + 4) * 1ch); }
+  :host { width: calc((2 * var(--digits, 4) + 4) * 1ch); }
   .word { display: none; }
 }
 `;
+
+const ordinal = (index: number, n: number) => String(Math.round(index) + 1).padStart(String(Math.max(1, n)).length, '0');
+
+const painters = new WeakMap<Element, (n: number, index: number) => void>();
+const syncs = new WeakMap<Element, () => void>();
+const outside = new WeakMap<Element, Set<Element>>();
+const linked = new WeakMap<Element, Element>();
+
+function link(count: Element): void {
+  const id = count.getAttribute('for') ?? '';
+  const root = count.getRootNode() as Document | ShadowRoot;
+  const found = id === '' || !count.isConnected || typeof root.getElementById !== 'function' ? null : root.getElementById(id);
+  const strip = found !== null && syncs.has(found) ? found : null;
+  const was = linked.get(count) ?? null;
+  if (strip === was) return;
+  if (was !== null) {
+    linked.delete(count);
+    outside.get(was)?.delete(count);
+    syncs.get(was)?.();
+  }
+  if (strip === null) return painters.get(count)?.(0, 0);
+  linked.set(count, strip);
+  outside.set(strip, (outside.get(strip) ?? new Set()).add(count));
+  syncs.get(strip)?.();
+}
 
 /**
  * The class of the `<tycho-member-strip>` element, the one strip with which a member of a family is chosen, on the catalog and on the
  * tools. Its parts are the buttons Previous and Next, a slider over the members, and the count `member n of N`, shortened to `n of N` on a
  * phone narrower than 361 px. A press on an end of the slider goes to the first or the last member. The number n is padded with zeros to
  * the digits of N, and the count is given the width of a family of up to 9999 members, so that it keeps its width while the member changes.
+ * A page that places the count elsewhere, e.g. on a line of its own on a phone, does so with a {@link TychoMemberCountElement}.
  *
  * A page puts buttons of its own at the two ends of the strip, before Previous and after Next, as children with the attribute `slot` set
  * to `start` or `end`. They are drawn in the style of Previous and Next, and the page handles their presses.
@@ -65,9 +96,7 @@ export class TychoMemberStripElement extends Base {
   private _value = 0;
   private readonly slider: TychoSliderElement;
   private readonly buttons: Record<'previous' | 'next', HTMLButtonElement>;
-  private readonly countEl: HTMLSpanElement;
-  private readonly word = document.createElement('span');
-  private readonly numbers = document.createTextNode('');
+  private readonly countEl: TychoMemberCountElement;
 
   constructor() {
     super();
@@ -91,7 +120,7 @@ export class TychoMemberStripElement extends Base {
     this.slider.setAttribute('compact', '');
     this.slider.label = 'Member';
     this.slider.step = 1;
-    this.slider.format = (v) => this.ordinal(v);
+    this.slider.format = (v) => ordinal(v, this._count);
     this.slider.addEventListener('input', (e) => {
       e.stopPropagation();
       this.go(this.slider.value, false);
@@ -100,18 +129,23 @@ export class TychoMemberStripElement extends Base {
       e.stopPropagation();
       this.go(this.slider.value, true);
     });
-    this.countEl = document.createElement('span');
+    defineMemberCount();
+    this.countEl = document.createElement('tycho-member-count') as TychoMemberCountElement;
     this.countEl.className = 'count';
-    this.countEl.setAttribute('aria-live', 'off');
-    this.word.className = 'word';
-    this.countEl.append(this.word, this.numbers);
     const slot = (name: string) => {
       const s = document.createElement('slot');
       s.name = name;
       return s;
     };
     root.append(partStyle(CSS), slot('start'), this.buttons.previous, this.slider, this.buttons.next, slot('end'), this.countEl);
+    syncs.set(this, () => this.sync());
     this.sync();
+  }
+
+  connectedCallback(): void {
+    const root = this.getRootNode() as Document | ShadowRoot;
+    if (this.id === '' || typeof root.querySelectorAll !== 'function') return;
+    for (const c of root.querySelectorAll('tycho-member-count[for]')) link(c);
   }
 
   attributeChangedCallback(): void {
@@ -153,11 +187,6 @@ export class TychoMemberStripElement extends Base {
     this.toggleAttribute('disabled', on);
   }
 
-  private ordinal(index: number): string {
-    const digits = String(Math.max(1, this._count)).length;
-    return String(Math.round(index) + 1).padStart(digits, '0');
-  }
-
   private go(index: number, commit: boolean): void {
     const next = Math.min(Math.max(0, Math.round(index)), Math.max(0, this._count - 1));
     const moved = next !== this._value;
@@ -175,11 +204,71 @@ export class TychoMemberStripElement extends Base {
     this.slider.toggleAttribute('disabled', off);
     this.buttons.previous.disabled = off || this._value === 0;
     this.buttons.next.disabled = off || this._value >= n - 1;
-    const digits = Math.max(RESERVED_DIGITS, String(n).length);
-    if (this.countEl.style.getPropertyValue('--digits') !== String(digits)) this.countEl.style.setProperty('--digits', String(digits));
-    const text = n === 0 ? '' : `${this.ordinal(this._value)} of ${n}`;
-    if (this.numbers.data !== text) this.numbers.data = text;
-    const word = n === 0 ? '' : 'member ';
-    if (this.word.textContent !== word) this.word.textContent = word;
+    const shown = outside.get(this);
+    this.countEl.hidden = shown !== undefined && shown.size > 0;
+    for (const c of [this.countEl, ...(shown ?? [])]) painters.get(c)?.(n, this._value);
   }
+}
+
+/**
+ * The class of the `<tycho-member-count>` element, the count `member n of N` of a {@link TychoMemberStripElement}, drawn where a page
+ * places it rather than at the end of the strip. The attribute `for` is the `id` of the strip, in the same document or shadow root. The
+ * count reads the member and the count of members from this strip, and the strip then leaves its own count out. Both counts are this
+ * element, with the same text, digits, and width. The page may set the alignment of the text, e.g. `text-align: left`. A strip given its
+ * `id` after both are placed is found when `for` is set again.
+ *
+ * @example
+ * ```html
+ * <div class="bar">
+ *   <tycho-member-strip id="member"></tycho-member-strip>
+ *   <tycho-member-count for="member"></tycho-member-count>
+ * </div>
+ * ```
+ */
+export class TychoMemberCountElement extends Base {
+  static readonly observedAttributes = ['for'];
+
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: 'open' });
+    const word = document.createElement('span');
+    word.className = 'word';
+    const numbers = document.createTextNode('');
+    const text = document.createElement('span');
+    text.append(word, numbers);
+    root.append(partStyle(COUNT_CSS), text);
+    painters.set(this, (n, index) => {
+      const digits = String(Math.max(RESERVED_DIGITS, String(n).length));
+      if (this.style.getPropertyValue('--digits') !== digits) this.style.setProperty('--digits', digits);
+      const shown = n === 0 ? '' : `${ordinal(index, n)} of ${n}`;
+      if (numbers.data !== shown) numbers.data = shown;
+      const w = n === 0 ? '' : 'member ';
+      if (word.textContent !== w) word.textContent = w;
+    });
+  }
+
+  /** The `id` of the {@link TychoMemberStripElement} whose count is shown. The attribute is `for`. */
+  get htmlFor(): string {
+    return this.getAttribute('for') ?? '';
+  }
+  set htmlFor(id: string) {
+    this.setAttribute('for', id);
+  }
+
+  connectedCallback(): void {
+    if (!this.hasAttribute('aria-live')) this.setAttribute('aria-live', 'off');
+    link(this);
+  }
+
+  disconnectedCallback(): void {
+    link(this);
+  }
+
+  attributeChangedCallback(): void {
+    link(this);
+  }
+}
+
+export function defineMemberCount(): void {
+  if (typeof customElements !== 'undefined' && !customElements.get('tycho-member-count')) customElements.define('tycho-member-count', TychoMemberCountElement);
 }

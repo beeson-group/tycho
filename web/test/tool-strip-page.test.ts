@@ -265,7 +265,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     }, 60000);
   }
 
-  it('keeps the legend of the page below the strip when a viewer 380 px high is loaded on a phone, where the open legend reaches under it', async () => {
+  it('keeps the collapsed and the open legend of the page below the strip in a viewer 380 px high on a phone', async () => {
     await open('grid', SIZES[1]);
     const seen = await call<{ strip: number; collapsed: number; open: number }>(`v.style.height = '380px';
       await frames(4);
@@ -278,7 +278,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
       await frames(4);
       return { strip: Math.round(v.toolStrip.getBoundingClientRect().bottom), collapsed, open: top() };`);
     expect(seen.collapsed).toBeGreaterThanOrEqual(seen.strip);
-    expect(seen.open).toBeLessThan(seen.strip);
+    expect(seen.open).toBeGreaterThanOrEqual(seen.strip);
   }, 30000);
 
   it('ends the strip above the collapsed and the open legend of the page in a viewer 460 px high on a phone, in one more column where it does not fit', async () => {

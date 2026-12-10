@@ -19,7 +19,7 @@ function objectTips(text: string, name: string): string[] {
   const start = text.indexOf(`const ${name} = {`);
   if (start < 0) return [];
   const block = text.slice(start, text.indexOf('\n};', start));
-  return [...block.matchAll(new RegExp(String.raw`^\s+\w+:\s*${STRING},?$`, 'gm'))].map((m) => unquote(m[1]!));
+  return [...block.matchAll(new RegExp(String.raw`^\s+(?:\w+|'[^']*'):\s*${STRING},?$`, 'gm'))].map((m) => unquote(m[1]!));
 }
 
 const sources = execFileSync('git', ['ls-files', '--', 'site/*.js', 'site/**/*.js', 'site/*.html', 'site/**/*.html', 'web/src/runtime/*.ts'], {
@@ -45,13 +45,15 @@ function bifurcationTips(): string[] {
 describe('tooltips', () => {
   const tips = [
     ...sources.flatMap((file) => literalTips(read(file)).map((tip) => ({ file, tip }))),
-    ...objectTips(read('site/catalog/page.js'), 'TIP').map((tip) => ({ file: 'site/catalog/page.js', tip })),
+    ...['TIP', 'END'].flatMap((name) => objectTips(read('site/catalog/page.js'), name).map((tip) => ({ file: 'site/catalog/page.js', tip }))),
     ...bifurcationTips().map((tip) => ({ file: 'site/catalog/parameter-panel.js', tip })),
   ];
 
   it('are found on the pages of the site', () => {
     expect(tips.length).toBeGreaterThan(10);
-    expect(tips.map((t) => t.tip)).toContain("DyLAN: continued past the ends of JPL's family");
+    expect(tips.map((t) => t.tip)).toEqual(
+      expect.arrayContaining(["DyLAN: continued past the ends of JPL's family", 'The continuation stopped at its time limit']),
+    );
   });
 
   it(`are at most ${LONGEST} characters long on every page of the site`, () => {

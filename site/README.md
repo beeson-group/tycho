@@ -621,7 +621,7 @@ Below the stage of `o/`, a row holds the Start date, the Duration [days], and th
 On a desktop the row runs across the width of the stage, and on a phone it sits between the stage and the facts.
 `site/build.py` writes `data-kernels`, the SHA-256 of `examples/solar-system/kernels.json`, and `data-licensed`, the address of `o/` on the licensed site, on the one `<main>` of `o/index.html`.
 A licensed build writes `data-propagator`, the URL of a worker relative to the page, into the same `<main>` after `site/build.py`.
-The worker follows contract 3 of [#360](https://github.com/beeson-group/tycho/issues/360), and it is not part of this repository.
+The messages of the worker are described in [The protocol of the worker](#the-protocol-of-the-worker), and its code is not part of this repository.
 
 With a worker, the page starts it at load and waits for its message `ready`.
 When the kernels of `ready` differ from `data-kernels`, the button is disabled, and the reason is given.
@@ -639,7 +639,36 @@ The start date is the `epoch=` of the link, or else today.
 The duration is the `duration=` of the link, or else four periods of a periodic orbit or the time of flight of a trajectory, in days of the matched pair.
 The button is disabled for an object that the page refuses, for an object that is not a periodic orbit or a trajectory of the CR3BP, and for an object whose pair is not on the Solar system page.
 Its info icon gives the reason.
-In `web/test/object-page.test.ts`, a fake worker that is written from contract 3, `web/test/fake-propagator.js`, is served in place of the worker.
+In `web/test/object-page.test.ts`, a fake worker that is written from this protocol, `web/test/fake-propagator.js`, is served in place of the worker.
+
+### The protocol of the worker
+
+The protocol was drafted in [issue #360](https://github.com/beeson-group/tycho/issues/360).
+The page of `o/` starts the worker with `new Worker(new URL(main.dataset.propagator, location.href))`.
+The page and the worker exchange these messages with `postMessage`.
+A time is given in seconds of TDB past J2000, i.e. the ephemeris time of SPICE.
+
+```text
+worker → page  {type: "ready", model: "ephemeris/1", kernels: <SHA-256>, version: <text>, span: [<time>, <time>]}
+page → worker  {type: "propagate", id: <text>, object: <.tyo text>, arrays: {}, pair: {primary: <NAIF>, secondary: <NAIF>}, epoch: <time>, duration: <s>}
+worker → page  {type: "progress", id, stage: "kernels" | "propagation", done: <number in [0, 1]>}
+worker → page  {type: "trajectory", id, object: <.tyo text>, arrays: {<sha256>: ArrayBuffer}}
+worker → page  {type: "error", id, message: <text for the user>}
+page → worker  {type: "cancel", id}
+```
+
+The page sends `arrays` of `propagate` empty, since the worker propagates from the recipe of the object and does not read its samples.
+The arrays of the ephemeris trajectory are returned by the worker in `trajectory`.
+
+- The worker sends `ready` once, when it is loaded. Its `kernels` is the SHA-256 of `examples/solar-system/kernels.json` with which the worker was built. The page compares it with `data-kernels`.
+- `span` of `ready` is the span that the SPICE kernels of the worker cover. Both the epoch and the epoch plus the duration of a `propagate` lie in it.
+- The `object` of `propagate` is the object shown on the page, e.g. a periodic orbit of `cr3bp/1`. Its state is converted into the dated state of the ephemeris trajectory by the worker.
+- `pair` gives the NAIF ID codes of the pair that the page matched. The worker does not match the pair a second time.
+- The `id` of `propagate` is new for each request. The page ignores every message whose `id` is not the one of its running request.
+- `stage` of `progress` is `"kernels"` while the SPICE kernels of the request are fetched and loaded, and `"propagation"` after. `done` is the share within its stage, and for `"propagation"` it is |t - epoch| / |duration|.
+- In the `object` of `trajectory`, one [ephemeris trajectory](../docs/objects.md#ephemeris-trajectories) is given, and its arrays are transferred as `ArrayBuffer`s. Its `source.from` is the identifier of the object of `propagate`.
+- The `message` of `error` is one sentence for the user, without a stack, a path, or a name internal to the worker. It is shown on the page as it is.
+- After `cancel`, the worker sends nothing more for its `id`.
 
 ## The header
 

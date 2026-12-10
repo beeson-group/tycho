@@ -58,6 +58,15 @@ const READY = `(async () => {
     }
     await settle();
   };
+  window.bound = async (parameter, side, value) => {
+    const s = document.querySelector('tycho-slider[name=' + parameter + ']');
+    const b = s.shadowRoot.querySelector(side ? '.box:not(.low)' : '.box.low');
+    b.focus();
+    b.value = String(value === '' ? (side ? s.max : s.min) : value);
+    b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+    b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+  };
   window.control = (name) => document.querySelector('[name=' + name + ']');
   window.places = () =>
     [...document.querySelectorAll('.site *, #first *')]
@@ -569,9 +578,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           control('member').shadowRoot.querySelector('[name=previous]').click();
           await settle();
           check('the previous member');
-          await set(control('jacobi-lowest'), catalogPage.slot.branch.jacobi[2]);
+          await bound('jacobi', 0, catalogPage.slot.branch.jacobi[2]);
           check('a filter');
-          await set(control('jacobi-lowest'), '');
+          await bound('jacobi', 0, '');
           for (const id of ['km', 'du']) {
             const unit = document.querySelector('#units input[value=' + id + ']');
             unit.checked = true;
@@ -1076,6 +1085,51 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
       expect(seen).toEqual({ inside: true, wide: 0, moved: [] });
       expect(await errors()).toEqual([]);
     }, 60_000);
+
+    for (const [width, page] of [
+      [320, false],
+      [375, true],
+      [390, true],
+    ] as const) {
+      it(`fits every part of the opened About section, with the rows JPL, DyLAN, mirror of, and pieces of the family, inside a phone ${width} px wide${page ? ', without a sideways scroll of the page' : ''}`, async () => {
+        await at(`${origin}${PREFIX}catalog/`, { name: 'a phone', width, height: 844, phone: true });
+        await chrome.evaluate(READY);
+        const seen = await run<{ rows: string[]; outside: string[]; wide: number; clipped: string[]; moved: string[] }>(`
+          document.querySelector('button[name=about]').click();
+          await settle();
+          const family = catalogPage.ui.aboutFamily;
+          const parts = [...document.querySelectorAll('#details *'), ...[family, catalogPage.ui.aboutSystem].flatMap((r) => [...r.shadowRoot.querySelectorAll('div, dt, dd')])];
+          return {
+            rows: [...family.shadowRoot.querySelectorAll('dt')].map((dt) => dt.textContent).filter((t) => ['JPL', 'DyLAN', 'mirror of', 'pieces'].includes(t)),
+            outside: parts.filter((e) => e.getClientRects().length > 0 && e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((e) => e.tagName + ' ' + e.textContent.slice(0, 30)),
+            wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            clipped: [...family.shadowRoot.querySelectorAll('dt > span'), ...catalogPage.ui.aboutSystem.shadowRoot.querySelectorAll('dt > span')]
+              .filter((e) => e.scrollWidth > e.clientWidth || e.getClientRects().length > 1)
+              .map((e) => e.textContent),
+            moved: await (async () => {
+              const rows = () => [...family.shadowRoot.querySelectorAll('div'), ...document.querySelectorAll('#details > section')].map((e) => JSON.stringify(e.getBoundingClientRect()));
+              const before = rows();
+              const out = [];
+              for (const id of ['km', 'du']) {
+                const unit = document.querySelector('#units input[value=' + id + ']');
+                unit.checked = true;
+                unit.dispatchEvent(new Event('change', { bubbles: true }));
+                await settle();
+                out.push(...rows().filter((r, k) => r !== before[k]).map((r) => id + ' ' + r));
+              }
+              return out;
+            })(),
+          };`);
+        expect({ rows: seen.rows, outside: seen.outside, clipped: seen.clipped, moved: seen.moved }).toEqual({
+          rows: ['JPL', 'DyLAN', 'mirror of', 'pieces'],
+          outside: [],
+          clipped: [],
+          moved: [],
+        });
+        if (page) expect(seen.wide).toBe(0);
+        expect(await errors()).toEqual([]);
+      }, 60_000);
+    }
 
     it('sends the current member to the opener as an Object and closes its window', async () => {
       await at(`${origin}${PREFIX}opener/`);

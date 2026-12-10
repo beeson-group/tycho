@@ -394,34 +394,8 @@ button[name='play'] .i {
   white-space: nowrap;
 }
 
-#filters {
-  --thumb: 16px;
-}
-
-@media (pointer: coarse) {
-  #filters {
-    --thumb: 24px;
-  }
-}
-
 #ranges {
   gap: 10px;
-}
-
-.range {
-  display: grid;
-  grid-template-columns: 76px minmax(0, 1fr) 76px;
-  align-items: end;
-  gap: 2px 8px;
-}
-
-.range .name {
-  grid-column: 1 / -1;
-}
-
-.range input[type='text'] {
-  width: 100%;
-  padding: 0 6px;
 }
 
 .bins {
@@ -429,8 +403,6 @@ button[name='play'] .i {
   align-items: flex-end;
   gap: 1px;
   height: 24px;
-  margin-bottom: calc(3px - var(--control) / 2);
-  padding: 0 calc(var(--thumb) / 2);
 }
 
 .bins i {
@@ -443,96 +415,8 @@ button[name='play'] .i {
   opacity: 0.75;
 }
 
-.dual {
-  position: relative;
-  height: var(--control);
-}
-
-.dual .rail,
-.dual .fill {
-  position: absolute;
-  top: calc(50% - 2px);
-  height: 4px;
-  border-radius: 2px;
-}
-
-.dual .rail {
-  right: calc(var(--thumb) / 2);
-  left: calc(var(--thumb) / 2);
-  background: var(--line);
-}
-
-.dual .fill {
-  background: var(--interaction);
-}
-
-.dual input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  background: none;
-  pointer-events: none;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.dual input:focus-visible {
-  outline: none;
-}
-
-.dual input::-webkit-slider-runnable-track {
-  height: 100%;
-  background: none;
-}
-
-.dual input::-moz-range-track {
-  background: none;
-}
-
-.dual input::-webkit-slider-thumb {
-  box-sizing: border-box;
-  width: var(--thumb);
-  height: var(--thumb);
-  margin-top: calc((var(--control) - var(--thumb)) / 2);
-  border: 2px solid var(--interaction);
-  border-radius: 50%;
-  background: var(--bg);
-  cursor: ew-resize;
-  pointer-events: auto;
-  -webkit-appearance: none;
-}
-
-.dual input::-moz-range-thumb {
-  box-sizing: border-box;
-  width: var(--thumb);
-  height: var(--thumb);
-  border: 2px solid var(--interaction);
-  border-radius: 50%;
-  background: var(--bg);
-  cursor: ew-resize;
-  pointer-events: auto;
-}
-
-.dual input:focus-visible::-webkit-slider-thumb {
-  outline: 2px solid var(--fg);
-  outline-offset: 1px;
-}
-
-.dual input:focus-visible::-moz-range-thumb {
-  outline: 2px solid var(--fg);
-  outline-offset: 1px;
-}
-
-.dual input:disabled::-webkit-slider-thumb {
-  border-color: var(--dim);
-  cursor: default;
-}
-
-.dual input:disabled::-moz-range-thumb {
-  border-color: var(--dim);
-  cursor: default;
+#filters tycho-slider {
+  --tone: var(--interaction);
 }
 
 #member {
@@ -567,6 +451,8 @@ button[name='play'] .i {
 
 #about section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
   gap: 8px;
   align-content: start;
   min-width: 0;
@@ -672,10 +558,6 @@ button[name='play'] .i {
     order: 5;
     padding: 10px 12px 14px;
     border-top: 1px solid var(--line);
-  }
-
-  .range {
-    grid-template-columns: 88px minmax(0, 1fr) 88px;
   }
 
   #about {

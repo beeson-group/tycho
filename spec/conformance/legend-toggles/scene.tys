@@ -1,7 +1,7 @@
 {
  "format": "tycho-scene",
  "version": "0.6",
- "generator": "pytycho 0.5.0",
+ "generator": "pytycho 0.6.0",
  "frames": {
   "ecl": {}
  },

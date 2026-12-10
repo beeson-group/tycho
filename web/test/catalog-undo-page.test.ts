@@ -169,6 +169,42 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the page of
     expect(await run(state)).toEqual(first);
   });
 
+  it('undoes a walk through the branches of a system without propagating an orbit again', async () => {
+    await open(MAC);
+    const actions = await run<number>(`
+      const proto = Object.getPrototypeOf(catalogPage.slot.branch);
+      const orbit = proto.orbit;
+      window.orbits = 0;
+      proto.orbit = function (...args) {
+        window.orbits += 1;
+        return orbit.apply(this, args);
+      };
+      const start = catalogPage.slot.record;
+      const others = [...catalogPage.catalog.records.values()].filter((r) => r.system === start.system && r.key !== start.key).slice(0, 6);
+      let actions = 0;
+      for (const target of others) {
+        for (const name of ['family', 'libr', 'branch']) {
+          const control = document.querySelector('#menus select[name=' + name + ']');
+          const value = String(target[name]);
+          if (control.value === value || ![...control.options].some((o) => o.value === value)) continue;
+          control.value = value;
+          control.dispatchEvent(new Event('change'));
+          await settle();
+          actions += 1;
+        }
+      }
+      return actions;`);
+    expect(actions).toBeGreaterThanOrEqual(4);
+    const undone = await run<[number, string, boolean]>(`
+      window.orbits = 0;
+      for (let k = 0; k < ${actions}; k++) {
+        catalogPage.undo.history.undo();
+        await settle();
+      }
+      return [window.orbits, catalogPage.slot.record.key, catalogPage.undo.history.can('undo')];`);
+    expect(undone).toEqual([0, expect.any(String), false]);
+  });
+
   it('undoes with Back until nothing is left, redoes with Forward, and then leaves the page with Back', async () => {
     await open(MAC);
     const choose = (name: string, value: string) =>

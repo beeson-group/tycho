@@ -188,6 +188,50 @@ describe('the undo history of a page', () => {
     expect(page.value.at).toBe(2);
   });
 
+  it('keeps a redo that follows an undo before the browser has moved for the undo', async () => {
+    const b = browser();
+    const h = new PageHistory({}, b.win);
+    const page = counter(h);
+    page.set(1);
+    page.set(2);
+    let changes = 0;
+    h.addEventListener('change', () => (changes += 1));
+    h.undo();
+    await Promise.resolve();
+    h.redo();
+    await b.settle();
+    expect(page.value.at).toBe(2);
+    expect(changes).toBe(2);
+    expect(b.win.history.state).toEqual({ tychoUndo: 2 });
+    h.undo();
+    h.redo();
+    h.undo();
+    await b.settle();
+    expect(page.value.at).toBe(1);
+    expect(b.win.history.state).toEqual({ tychoUndo: 1 });
+  });
+
+  it('gives an action recorded while the browser moves for an undo its own entry', async () => {
+    const b = browser();
+    const h = new PageHistory({}, b.win);
+    const page = counter(h);
+    page.set(1);
+    page.set(2);
+    let changes = 0;
+    h.addEventListener('change', () => (changes += 1));
+    h.undo();
+    await Promise.resolve();
+    page.set(5);
+    await b.settle();
+    expect([page.value.at, changes]).toEqual([5, 2]);
+    expect(b.win.history.state).toEqual({ tychoUndo: 2 });
+    expect(h.can('redo')).toBe(false);
+    await b.back();
+    expect(page.value.at).toBe(1);
+    await b.back();
+    expect(page.value.at).toBe(0);
+  });
+
   it('returns the browser to the entry of the page state when Forward reaches entries without an action to redo', async () => {
     const b = browser();
     const first = new PageHistory({}, b.win);

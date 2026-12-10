@@ -127,6 +127,8 @@ export class PageHistory extends EventTarget {
   private ahead = 0;
   private wanted = 0;
   private going = false;
+  private moving = false;
+  private pushes = 0;
   private readonly listeners: [EventTarget, string, (ev: Event) => void, boolean][] = [];
 
   constructor(options: HistoryOptions = {}, win: BrowserWindow | null = null) {
@@ -234,8 +236,13 @@ export class PageHistory extends EventTarget {
   }
 
   private pushEntry(): void {
-    if (this.win === null || this.wanted >= this.backDepth) return;
+    if (this.win === null) return;
     this.flushGo();
+    if (this.moving) {
+      this.pushes += 1;
+      return;
+    }
+    if (this.wanted >= this.backDepth) return;
     this.at += 1;
     this.ahead = this.wanted = this.at;
     try {
@@ -249,6 +256,10 @@ export class PageHistory extends EventTarget {
   private followBrowser(change: 'undo' | 'redo'): void {
     if (this.win === null) return;
     if (change === 'undo') {
+      if (this.pushes > 0) {
+        this.pushes -= 1;
+        return;
+      }
       if (this.wanted === 0) return;
       this.wanted -= 1;
     } else if (this.wanted < this.ahead) this.wanted += 1;
@@ -261,9 +272,17 @@ export class PageHistory extends EventTarget {
   private flushGo(): void {
     if (!this.going || this.win === null) return;
     this.going = false;
-    const delta = this.wanted - this.at;
-    this.at = this.wanted;
-    if (delta !== 0) this.win.history.go(delta);
+    this.travel();
+  }
+
+  private travel(): void {
+    if (this.moving || this.win === null) return;
+    if (this.wanted !== this.at) {
+      this.moving = true;
+      this.win.history.go(this.wanted - this.at);
+      return;
+    }
+    for (; this.pushes > 0 && !this.moving; this.pushes--) this.pushEntry();
   }
 
   private bindBrowser(win: BrowserWindow): void {
@@ -279,16 +298,23 @@ export class PageHistory extends EventTarget {
     if (typeof n !== 'number' || this.win === null) return;
     if (this.going) this.flushGo();
     this.ahead = Math.max(this.ahead, n);
-    for (; this.at > n; this.at--) {
+    if (this.moving) {
+      this.moving = false;
+      this.at = n;
+      return this.travel();
+    }
+    let page = this.wanted;
+    for (; page > n; page--) {
       if (!this.step('undo', null, false)) {
         this.at = this.wanted = n;
         this.win.history.go(-1);
         return;
       }
     }
-    for (; this.at < n; this.at++) if (!this.step('redo', null, false)) break;
-    this.wanted = this.at;
-    if (this.at !== n) this.win.history.go(this.at - n);
+    for (; page < n; page++) if (!this.step('redo', null, false)) break;
+    this.at = n;
+    this.wanted = page;
+    this.travel();
   }
 
   private listen(target: EventTarget, type: string, listener: (ev: Event) => void, capture = false): void {

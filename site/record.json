@@ -8,11 +8,11 @@
   "date": "2026-01-01 00:00 TDB",
   "runtime": {
     "file": "tycho.js",
-    "bytes": 1471459
+    "bytes": 1479475
   },
   "views": {
     "full": {
-      "bytes": 3507421,
+      "bytes": 3515437,
       "files": {
         "brand/favicon-32x32.png": 2740,
         "header.css": 5815,
@@ -24,7 +24,7 @@
         "solar-system/scene.tys": 175443,
         "solar-system/views.json": 524,
         "tokens.css": 708,
-        "tycho.js": 1471459
+        "tycho.js": 1479475
       },
       "draw_calls": 32
     },

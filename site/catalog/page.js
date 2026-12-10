@@ -170,14 +170,12 @@ function boldOrbit() {
   return drawn.bold.orbit;
 }
 
-const KEPT_BRANCHES = 4;
-const keptBranches = new Map();
+let drawnBranch = { key: slot.record.key, faint: drawn.faint, bold: drawn.bold, selected: drawn.selected, extents: drawn.extents };
 
-function switchBranch(from, to) {
-  keptBranches.set(from.key, { faint: drawn.faint, bold: drawn.bold, selected: drawn.selected, extents: drawn.extents });
-  Object.assign(drawn, keptBranches.get(to.key) ?? { faint: new Map(), bold: null, selected: new Map(), extents: {} });
-  keptBranches.delete(to.key);
-  while (keptBranches.size > KEPT_BRANCHES) keptBranches.delete(keptBranches.keys().next().value);
+function switchBranch(to, kept = null) {
+  Object.assign(drawnBranch, { faint: drawn.faint, bold: drawn.bold, selected: drawn.selected, extents: drawn.extents });
+  drawnBranch = kept?.key === to.key ? kept : { key: to.key, faint: new Map(), bold: null, selected: new Map(), extents: {} };
+  Object.assign(drawn, { faint: drawnBranch.faint, bold: drawnBranch.bold, selected: drawnBranch.selected, extents: drawnBranch.extents });
 }
 
 function packSet(name, orbits, length) {
@@ -885,7 +883,7 @@ async function moved(wish) {
   const before = slot.record;
   slot.choose(wish);
   if (slot.record !== before) {
-    switchBranch(before, slot.record);
+    switchBranch(slot.record);
     selectedMembers = [];
     Object.assign(view.window, { x: [0, 1], y: [0, 1] });
   }
@@ -1332,7 +1330,7 @@ function makeViewer() {
   return made;
 }
 
-const undo = { history: null, present: null, restoring: false };
+const undo = { history: null, present: null, branch: null, restoring: false };
 
 function pageState() {
   const { system: systemId, family, libr, branch } = slot.record;
@@ -1353,17 +1351,20 @@ function committed() {
   const before = undo.present;
   const after = pageState();
   if (JSON.stringify(before) === JSON.stringify(after)) return;
+  const [left, entered] = [undo.branch, drawnBranch];
   undo.present = after;
-  undo.history.record({ label: 'catalog', undo: () => restore(before), redo: () => restore(after) });
+  undo.branch = entered;
+  undo.history.record({ label: 'catalog', undo: () => restore(before, left), redo: () => restore(after, entered) });
 }
 
-function restore(state) {
+function restore(state, kept) {
   undo.restoring = true;
   undo.present = state;
   const before = slot.record;
   const units = view.dimensional !== state.view.dimensional;
   slot.choose(state.wish);
-  if (slot.record !== before) switchBranch(before, slot.record);
+  if (slot.record !== before) switchBranch(slot.record, kept);
+  undo.branch = drawnBranch;
   slot.filter(structuredClone(state.ranges));
   slot.pick(state.member);
   selectedMembers = [...state.selected];
@@ -1403,6 +1404,7 @@ syncAbout();
 applyTheme();
 if (!preview) {
   undo.present = pageState();
+  undo.branch = drawnBranch;
   undo.history = tycho.history.create({ root: document.querySelector('#first') });
 }
 darkScheme.addEventListener('change', applyTheme);

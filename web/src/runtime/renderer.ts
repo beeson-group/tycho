@@ -653,10 +653,11 @@ type Affine = Float64Array;
 
 export function affineAt(frames: Frames, from: string, to: string, ctx: Context): Affine {
   const o = frames.transform([0, 0, 0], from, to, ctx);
+  const probe = Math.max(1, Math.hypot(o[0], o[1], o[2]));
   const m = new Float64Array(12);
   for (let c = 0; c < 3; c++) {
-    const e = frames.transform([c === 0 ? 1 : 0, c === 1 ? 1 : 0, c === 2 ? 1 : 0], from, to, ctx);
-    for (let r = 0; r < 3; r++) m[3 * r + c] = e[r]! - o[r]!;
+    const e = frames.transform([c === 0 ? probe : 0, c === 1 ? probe : 0, c === 2 ? probe : 0], from, to, ctx);
+    for (let r = 0; r < 3; r++) m[3 * r + c] = (e[r]! - o[r]!) / probe;
   }
   m.set(o, 9);
   return m;
@@ -3757,13 +3758,45 @@ export class PanelAreaRenderer implements ContextHolder {
     const from = perspective ? cam.position : at;
     const along = ray.dot(toward);
     if (!(along > 1e-6) || !(distance > 0)) return false;
-    const center = from.clone().addScaledVector(ray, p.controls.target.clone().sub(from).dot(toward) / along);
+    const depth = this.boxDepth(p, left, top, right, bottom, from, toward) ?? p.controls.target.clone().sub(from).dot(toward);
+    const center = from.clone().addScaledVector(ray, depth / along);
     const k = Math.max((right - left) / p.rect.w, (bottom - top) / p.rect.h);
-    const position = center.clone().addScaledVector(toward, -distance * (perspective ? k : 1));
+    const reach = perspective ? center.clone().sub(cam.position).dot(toward) * k : distance;
+    if (!(reach > 0)) return false;
+    const position = center.clone().addScaledVector(toward, -reach);
     this.moveCamera(p, position, center, perspective ? cam.zoom : cam.zoom / k);
     p.userMoved = true;
     this.onChange();
     return true;
+  }
+
+  private boxDepth(p: PanelRender, left: number, top: number, right: number, bottom: number, from: THREE.Vector3, toward: THREE.Vector3): number | null {
+    const cam = p.camera;
+    const [mx, my] = [(left + right) / 2, (top + bottom) / 2];
+    const best = { gap: Infinity, depth: 0 };
+    const consider = (world: THREE.Vector3): void => {
+      const s = world.clone().project(cam);
+      const x = ((s.x + 1) / 2) * p.rect.w;
+      const y = ((1 - s.y) / 2) * p.rect.h;
+      if (!(s.z > -1 && s.z < 1) || x < left || x > right || y < top || y > bottom) return;
+      const gap = Math.hypot(x - mx, y - my);
+      if (gap < best.gap) Object.assign(best, { gap, depth: world.sub(from).dot(toward) });
+    };
+    const k = stretchOf(p.cameraSpec);
+    for (const d of p.draws.values()) if (d instanceof BodyDraw && d.at !== null && d.group.visible) consider(d.at.clone().multiply(k));
+    if (best.gap < Infinity) return best.depth;
+    const v = new THREE.Vector3();
+    for (const d of p.draws.values()) {
+      if (!(d instanceof TrajectoryDraw) || !d.group.visible) continue;
+      d.group.updateMatrixWorld();
+      d.group.traverseVisible((o) => {
+        const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+        const a = g?.getAttribute('instanceStart') ?? (o instanceof THREE.LineSegments ? g?.getAttribute('position') : undefined);
+        if (a === undefined) return;
+        for (let i = 0; i < a.count; i++) consider(v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld));
+      });
+    }
+    return best.gap < Infinity ? best.depth : null;
   }
 
   plane(pid: string): PanelPlane | null {

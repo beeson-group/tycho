@@ -22,3 +22,6 @@ export const keep = async (identifier, carried) =>
 
 export const take = async (identifier) =>
   done(await opened(), "readonly", (store) => store.get(identifier));
+
+export const drop = async (identifier) =>
+  done(await opened(), "readwrite", (store) => store.delete(identifier));

@@ -1941,8 +1941,8 @@ export class TychoViewerElement extends Base {
 
   /**
    * Shows the entries of the page under the heading `group`, e.g. "Objects", below the entries of the first legend of the scene, or removes them for null or
-   * an empty list. The label of each entry is cut with an ellipsis to the width that the entries of the scene set. Each entry is a hide/show button, and a
-   * `removable` entry also has a remove button. When an entry is pressed, its `hidden` is flipped and
+   * an empty list. The legend is widened to the entries, up to the width of the panel, at which a label is cut with an ellipsis. Each entry is a hide/show
+   * button, and a `removable` entry also has a remove button. When an entry is pressed, its `hidden` is flipped and
    * the event `tycho-legend-toggle` is sent from the viewer with the detail `{ panel: '', id, hidden }`, and the page shows or hides what the entry stands
    * for. When its remove button is pressed, the event `tycho-legend-remove` is sent from the viewer with the detail `{ panel: '', id }`, and the page
    * calls this method again without the entry. The groups are kept when `loadArrays` shows another scene.

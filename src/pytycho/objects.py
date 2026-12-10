@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import itertools
 import json
 import math
 import numbers
@@ -52,7 +53,11 @@ _MODELS = {
         True,
     ),
     "hr4bp/1": ({"mass_ratio": _MASS_RATIO, "hill_parameter": (lambda x: x >= 0, "[0, inf)")}, True),
+    "ephemeris/1": ({}, True),
 }
+_EPHEMERIS = "ephemeris/1"
+_MODEL_KINDS = {_EPHEMERIS: ("trajectory",)}
+_MODEL_KEYS = {_EPHEMERIS: {"kernels", "frame", "center", "bodies"}}
 _KIND_KEYS = {
     "system": set(),
     "equilibrium-point": {"point"},
@@ -202,6 +207,39 @@ def _naif_codes_of_the_bodies(recipe: Mapping[str, Any]) -> dict[str, int]:
     return {body: recipe[body] for body in given}
 
 
+def _check_ephemeris(recipe: Mapping[str, Any]) -> None:
+    kernels, frame, center, bodies = recipe["kernels"], recipe["frame"], recipe["center"], recipe["bodies"]
+    if not isinstance(kernels, str) or not _SHA256.fullmatch(kernels):
+        _fail("object-recipe", f"the kernels {_shown(kernels)} are not a SHA-256 of 64 lowercase hexadecimal digits")
+    if frame != "ECLIPJ2000":
+        _fail("object-recipe", f"the frame {_shown(frame)} is not 'ECLIPJ2000'")
+    if not _is_integer(center):
+        _fail("object-recipe", f"the center {_shown(center)} is not an integer NAIF ID code")
+    if not isinstance(bodies, list) or not all(map(_is_integer, bodies)) or any(b <= a for a, b in itertools.pairwise(bodies)):
+        _fail("object-recipe", "the bodies are not a list of integer NAIF ID codes in increasing order")
+    if center not in bodies:
+        _fail("object-recipe", f"the center {_shown(center)} is not one of the bodies")
+
+
+def _check_ephemeris_samples(samples: Mapping[str, Any]) -> None:
+    time, state = samples.get("time"), samples.get("state")
+    n = time["shape"][0] if time is not None else 0
+    if (
+        time is None
+        or time["dtype"] != "float64"
+        or len(time["shape"]) != 1
+        or n < 2
+        or state is None
+        or state["dtype"] != "float64"
+        or state["shape"] != [n, 6]
+    ):
+        _fail(
+            "object-envelope",
+            "the samples of an ephemeris trajectory are not time, float64 of shape [n], and state, float64 of shape [n, 6], "
+            "with n of at least 2",
+        )
+
+
 def _is_state(v: Any) -> bool:
     return isinstance(v, list) and len(v) == 6 and all(map(_is_number, v))
 
@@ -244,7 +282,10 @@ def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
     if kind in ("system", "equilibrium-point") and model != "cr3bp/1":
         _fail("object-recipe", f"the model of a {kind} is 'cr3bp/1', not {model!r}")
     parameters, forced = _MODELS[model]
-    keys = {"model", *parameters, *_KIND_KEYS[kind], *(("epoch",) if forced and kind in _TIMED_KINDS else ())}
+    kinds = _MODEL_KINDS.get(model)
+    if kinds is not None and kind not in kinds:
+        _fail("object-recipe", f"the model {model} is given to a {' or a '.join(kinds)} alone, not to a {kind}")
+    keys = {"model", *parameters, *_MODEL_KEYS.get(model, ()), *_KIND_KEYS[kind], *(("epoch",) if forced and kind in _TIMED_KINDS else ())}
     named = set(recipe) - set(_BODIES) if kind == "system" else set(recipe)
     if named != keys:
         _fail("object-recipe", f"the recipe of a {kind} in {model} has the keys {sorted(named)}, not {sorted(keys)}")
@@ -267,6 +308,8 @@ def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
             _fail("object-recipe", f"the duration {_shown(recipe['duration'])} is not a nonzero number")
         if forced and not _is_number(recipe["epoch"]):
             _fail("object-recipe", f"the epoch {_shown(recipe['epoch'])} is not a number")
+        if model == _EPHEMERIS:
+            _check_ephemeris(recipe)
     elif kind == "family":
         state = recipe["state"]
         _check_reference(state, "the state")
@@ -337,6 +380,8 @@ def _check_blocks(obj: Mapping[str, Any]) -> None:
             _fail("object-envelope", f"the parameter {name} is {_shown(v)}, not a finite number or an array reference")
     for name, v in obj.get("samples", {}).items():
         _check_reference(v, f"the sample {name}")
+    if obj["recipe"].get("model") == _EPHEMERIS:
+        _check_ephemeris_samples(obj.get("samples", {}))
     for name, v in obj.get("system", {}).items():
         need = _SYSTEM_KEYS.get(name)
         if need is None:
@@ -354,7 +399,7 @@ def validate_object(obj: Any) -> None:
 
     The kind must be one of the frozen kinds ``system``, ``equilibrium-point``, ``periodic-orbit``, ``family``, ``trajectory``, and
     ``transfer`` (rule `object-kind`). The recipe must be the frozen recipe of its kind for one of the models ``cr3bp/1``, ``cr3bp/2``,
-    ``s2bp/1``, ``er3bp/1``, ``bcr4bp/1``, and ``hr4bp/1`` (rule `object-recipe`).
+    ``s2bp/1``, ``er3bp/1``, ``bcr4bp/1``, ``hr4bp/1``, and ``ephemeris/1`` (rule `object-recipe`).
     """
     if not isinstance(obj, Mapping):
         _fail("object-envelope", f"the object {_shown(obj)} is not a JSON object")

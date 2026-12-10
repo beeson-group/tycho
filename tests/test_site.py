@@ -649,7 +649,9 @@ def test_the_sample_writes_the_arrays_of_the_solar_system_as_one_file_for_the_ho
     whole = ty.Container(scene.to_container())
     assert json.loads((folder / "views.json").read_text(encoding="utf-8")) == {"uranus": "uranus.tyd", "oberon": "uranus.tyd"}
     assert sorted(p.name for p in folder.glob("*.tyd")) == ["home.tyd", "uranus.tyd"]
-    pairs = json.loads((folder / "pairs.json").read_text(encoding="utf-8"))
+    written = json.loads((folder / "pairs.json").read_text(encoding="utf-8"))
+    assert written["kernels"] == hashlib.sha256(site.KERNELS.read_bytes()).hexdigest()
+    pairs = written["pairs"]
     assert [(p["primary"], p["secondary"], p["naif"], p["parent"], p["views"]) for p in pairs] == [
         ("sun", "uranus", [10, 799], "ecliptic", ["full", "uranus"]),
         ("sun", "neptune", [10, 899], "ecliptic", ["full", "neptune"]),

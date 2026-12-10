@@ -321,5 +321,36 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     expect(await selecting()).toBe(true);
     await key('s', 'KeyS');
     expect(await selecting()).toBe(false);
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 's', code: 'KeyS', text: 's', autoRepeat: true });
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 's', code: 'KeyS' });
+    await run('await frames();');
+    expect(await selecting()).toBe(false);
+  });
+
+  it('pinches in select mode, keeps a box zoom made while easing home, and stays finite under a huge wheel out', async () => {
+    await run(`chosen.clear(); strip.button('select').click(); gestures.limits = { x: [1, 11], y: [1, 6] }; gestures.reset(0); await frames();`);
+    const touch = (type: string, points: number[][]) =>
+      chrome.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const [a, b] = [at(180, 100), at(220, 100)];
+    const before = await run<number>('return boxes.length;');
+    await touch('touchStart', [a]);
+    await touch('touchStart', [a, b]);
+    for (let k = 1; k <= 5; k++) await touch('touchMove', [[a[0] - 10 * k, a[1]], [b[0] + 10 * k, b[1]]]);
+    await touch('touchEnd', []);
+    await run('await frames();');
+    const pinched = await shown();
+    expect(pinched.x[1] - pinched.x[0]).toBeLessThan(10);
+    expect(await count()).toBe(0);
+    expect(await run<number>('return boxes.length;')).toBe(before);
+    await run(`strip.button('select').click(); gestures.reset(5000);`);
+    await run(`strip.setPressed('zoom', true);`);
+    await drag(at(100, 50), at(200, 150));
+    await run('await new Promise((r) => setTimeout(r, 300)); await frames();');
+    const boxed = await shown();
+    expect(boxed.x[1] - boxed.x[0]).toBeLessThan(5);
+    expect(await run<boolean>('return gestures.moved;')).toBe(true);
+    for (let k = 0; k < 3; k++) await run('return wheel(260, 230, 1e6);');
+    const far = await shown();
+    expect([...far.x, ...far.y].every(Number.isFinite)).toBe(true);
   });
 });

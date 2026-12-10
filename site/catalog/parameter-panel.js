@@ -450,6 +450,8 @@ export class ChartGestures {
       }
       strip?.setPressed('zoom', false);
       if (!apply || !wide) return;
+      cancelAnimationFrame(this.#easing);
+      this.#easing = 0;
       const [a, b] = [fractions(done.from), fractions(done.to)];
       ['x', 'y'].forEach((key, k) => {
         const [from, to] = this.window[key];
@@ -470,6 +472,11 @@ export class ChartGestures {
       if (boxing === null && held.size === 0 && event.button === 0 && !(event.metaKey || event.ctrlKey)) {
         if (pressed()) return void startBox(event.pointerId, inPlot(place(event)), false);
         if (selecting() && within(place(event))) return void startBox(event.pointerId, place(event), true);
+      }
+      if (boxing?.selects && held.size === 0) {
+        const first = boxing;
+        endBox(false);
+        held.set(first.pointer, first.to);
       }
       if (boxing !== null) return;
       held.set(event.pointerId, place(event));
@@ -536,7 +543,7 @@ export class ChartGestures {
       else if (event.key === 'Escape' && selecting()) {
         if (select.any()) select.clear();
         else toggleSelect();
-      } else if (event.key.toLowerCase() === 's' && select !== null && strip?.button('select') && !event.shiftKey) toggleSelect();
+      } else if (event.key.toLowerCase() === 's' && !event.repeat && select !== null && strip?.button('select') && !event.shiftKey) toggleSelect();
       else return;
       event.preventDefault();
     });
@@ -595,6 +602,7 @@ export class ChartGestures {
       const [lowest, highest] = this.#bound(key);
       const span = Math.min(Math.max((b - a) * factor, DEEPEST * (this.#limits[key][1] - this.#limits[key][0])), highest - lowest);
       const from = Math.min(Math.max(a + at[k] * (b - a) - (at[k] + by[k]) * span, lowest), highest - span);
+      if (!Number.isFinite(from + span)) return;
       if (from !== a || from + span !== b) this.#moved = true;
       this.window[key] = [from, from + span];
     });

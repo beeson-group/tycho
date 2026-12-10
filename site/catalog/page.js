@@ -18,6 +18,20 @@ const TIP = {
   added: "Members drawn from those continued past the ends of JPL's family",
   pieces: 'Stretches of the family between two gaps',
 };
+const END = {
+  'natural: libration point': "JPL's family ends at the libration point",
+  'natural: returned to the family': "JPL's rows past a planar orbit are mirror images in the plane z = 0",
+  'natural: surface of the primary': "JPL's end member passes below the surface of the primary",
+  'natural: surface of the secondary': "JPL's end member passes below the surface of the secondary",
+  'corrector failed': "PyDyLAN did not close JPL's end member as a seed",
+  'libration point': 'The continuation shrank to the libration point',
+  'returned to the family': "The continuation came back to JPL's catalog",
+  'left the family': 'The continuation left the family, and its members are left out',
+  'surface of the primary': 'The next orbit of the continuation passes below the surface of the primary',
+  'surface of the secondary': 'The next orbit of the continuation passes below the surface of the secondary',
+  'member cap': 'The continuation stopped at its cap of new members',
+  'time limit': 'The continuation stopped at its time limit',
+};
 const SIDE = { min: 360, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
 const PLANAR_ONLY = 'The optimizer fits planar orbits only.';
@@ -1255,7 +1269,7 @@ function syncAbout() {
   };
   const end = (k) => {
     const given = r.ends[k];
-    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: given?.detail || '' };
+    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: END[given?.reason] ?? '' };
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
   ui.familyName.textContent = nameOf(r);
@@ -1281,7 +1295,7 @@ function syncAbout() {
   r.ends.forEach((given, k) => {
     const icon = ui.aboutFamily.shadowRoot?.querySelector(`[data-key=end-${k}] tycho-info`);
     if (!icon) return;
-    const unexplained = !given?.detail;
+    const unexplained = !END[given?.reason];
     icon.style.visibility = unexplained ? 'hidden' : '';
     icon.inert = unexplained;
   });

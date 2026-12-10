@@ -768,15 +768,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
         expect([...new Set(lines(seen.on.flatMap((m) => (m.tip === null ? [] : [m.tip]))))].sort()).toEqual(
-          [
-            doubling,
-            tripling,
-            quadrupling,
-            ...tangents,
-            'Period-tripling bifurcation into Vertical L4, drawn dashed: a family of period 3T starts here.',
-          ].sort(),
+          [doubling, tripling, quadrupling, ...tangents, 'Period-tripling bifurcation into Vertical L4, drawn dashed.'].sort(),
         );
-        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family of period 2T starts here.');
+        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed.');
         expect(seen.calls).toBe(0);
         expect(seen.ghosts).toEqual([
           ['earth-moon/halo/L1/N'],

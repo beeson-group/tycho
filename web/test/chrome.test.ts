@@ -104,7 +104,7 @@ describe('frame rate', () => {
     expect(r.late).toBe(0);
     expect(r.refresh).toBeCloseTo(step);
     expect(fpsText(r)).toBe('121 fps');
-    expect(fpsTitle(r)).toBe('121 frames drawn in the last second, 0 of them late during playback, on a display refreshing about 120 times a second');
+    expect(fpsTitle(r)).toBe('121 frames in the last second, 0 late, on a 120 Hz display');
   });
   it('sees a dropped refresh among smooth ones, which an average would hide', () => {
     const m = new FrameMeter();
@@ -142,7 +142,7 @@ describe('frame rate', () => {
     const r = m.report(now, false)!;
     expect([r.drawn, r.late]).toEqual([m.report(now, true)!.drawn, 0]);
     expect(fpsTitle(null)).toBe('Frames drawn per second, counting every draw, e.g. during playback or a drag');
-    expect(fpsTitle(r)).toBe(`${r.drawn} frames drawn in the last second, 0 of them late during playback, on a display refreshing about 60 times a second`);
+    expect(fpsTitle(r)).toBe(`${r.drawn} frames in the last second, 0 late, on a 60 Hz display`);
   });
 });
 
@@ -1438,7 +1438,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       const fired = events();
       expect(fired.map((ev) => [ev.bubbles, ev.composed])).toContainEqual([true, true]);
       expect(fired.at(-1)!.detail).toEqual({ drawn: 51, late: 0, refresh: 20 });
-      expect(fps.title).toBe('51 frames drawn in the last second, 0 of them late during playback, on a display refreshing about 50 times a second');
+      expect(fps.title).toBe('51 frames in the last second, 0 late, on a 50 Hz display');
       drag(20);
       expect(events()).toEqual([]);
     });

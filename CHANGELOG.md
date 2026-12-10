@@ -76,6 +76,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Fixed
 
 - The table takes the width it needs and shows no horizontal scrollbar beside its vertical scrollbar where every column fits.
+- On a phone, a Table docked to the right of a panel keeps to the right of the tool strip and inside the panel, also where the panel is narrower than the Table, as on the board of the Transfer optimizer in landscape (#483).
 - The box of a slider whose lower bound is negative opens a keypad with a minus sign on phones.
 - On a phone, the About section of the catalog tool fits the width of the window, and a stacked `tycho-readouts` in a container narrower than 400 px puts each label on its own line above its value (#434).
 - On a phone 320 px wide, the cog of the catalog tool stays inside the window, since the title row is set in a smaller title with smaller gaps below 360 px (#465).

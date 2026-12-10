@@ -88,6 +88,7 @@ const MOST_ROWS = 7;
 const FEWEST_ROWS = 3;
 const FEWEST_PX_BESIDE_LEGEND = 320;
 const PAD_PX = 10;
+const DOCK_RIGHT_PX = 6;
 const ACTION_PX = 30;
 const EYE_PX = 30;
 const LONG_PRESS_MS = 500;
@@ -97,12 +98,12 @@ const CHEVRON_PX = 18;
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
 const CSS = `
-:host { --row: 22px; --gutter: 0px; position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-width: min(100%, 220px);
+:host { --row: 22px; --gutter: 0px; position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-width: min(var(--room, 100%), 220px);
   max-height: var(--tycho-table-height, 320px); border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 12px;
   line-height: 1.4; -webkit-tap-highlight-color: transparent; }
 @media (pointer: coarse) { :host { --row: 28px; } }
 :host([hidden]) { display: none; }
-:host([dock="right"]) { position: absolute; right: 6px; top: calc(var(--header-height, 30px) + 6px); z-index: 3; max-height: calc(100% - var(--header-height, 30px) - 12px); }
+:host([dock="right"]) { position: absolute; right: ${DOCK_RIGHT_PX}px; top: calc(var(--header-height, 30px) + 6px); z-index: 3; max-height: calc(100% - var(--header-height, 30px) - 12px); }
 :host([dock="bottom"]) { position: absolute; right: 0; bottom: var(--end, 0px); z-index: 3; max-height: none; border-width: 1px 0 0 1px; border-radius: 6px 0 0 0; }
 :host([dock="bottom"][above-end]) { border-width: 1px 0 1px 1px; border-radius: 6px 0 0 6px; }
 :host([gutter]) { border: 0; background: none; pointer-events: none; }
@@ -245,7 +246,7 @@ function textChars(text: string, font: string): number {
  * does not widen the table.
  *
  * A table is placed in a panel of a `<tycho-viewer>` with {@link TychoViewerElement.setTable}, and its attribute `dock` gives its place.
- * With `right`, the table is placed at the right edge of the panel, below its header. With `bottom`, the table is docked to the bottom
+ * With `right`, the table is placed at the right edge of the panel, below its header, and it is narrowed to keep to the right of the tool strip. With `bottom`, the table is docked to the bottom
  * right corner of the panel, it grows to the left as columns are shown, and it is as wide as the panel when its shown columns fill it. It then has as many rows as fit below
  * the tool strip of the panel, the element with the attribute `data-tool-strip`, at most seven. Where fewer than three rows fit, e.g. on
  * a phone, the table passes under the tool strip, with a gutter as wide as the strip.
@@ -571,7 +572,7 @@ export class TychoTableElement extends Base {
     this.layout();
   }
 
-  /** The regions of the panel taken by the tool strip, the legend, and the status and the action of the page, for a table docked to the bottom. It is set by {@link TychoViewerElement.setTable}. */
+  /** The regions of the panel taken by the tool strip, the legend, and the status and the action of the page, for a docked table. It is set by {@link TychoViewerElement.setTable}. */
   get clearance(): TableClearance {
     return this._clearance;
   }
@@ -678,9 +679,10 @@ export class TychoTableElement extends Base {
     const row = this.isConnected ? parseFloat(getComputedStyle(this).getPropertyValue('--row')) : NaN;
     if (row > 0) this.rowPx = row;
     let gutter = 0;
-    let width = `min(${most}, 100%, ${wide})`;
-    let height = '';
     const parent = this.parentElement;
+    const room = this.getAttribute('dock') === 'right' ? `calc(100% - ${this._clearance.left + DOCK_RIGHT_PX}px)` : '100%';
+    let width = `min(${most}, ${room}, ${wide})`;
+    let height = '';
     if (this.getAttribute('dock') === 'bottom' && parent !== null && parent.clientHeight > 0) {
       const chrome = HEAD_PX + THEAD_PX + 2;
       const fit = Math.floor((parent.clientHeight - this._clearance.top - this._clearance.end - chrome) / this.rowPx);
@@ -696,6 +698,7 @@ export class TychoTableElement extends Base {
       const beside = parent.clientWidth - this._clearance.legend;
       if (gutter === 0 && this._clearance.legend > 0 && beside >= FEWEST_PX_BESIDE_LEGEND) width = `min(${most}, ${beside}px, ${wide})`;
     }
+    this.style.setProperty('--room', room);
     this.style.setProperty('--gutter', `${gutter}px`);
     this.style.setProperty('--end', `${this._clearance.end}px`);
     this.toggleAttribute('above-end', this._clearance.end > 0);

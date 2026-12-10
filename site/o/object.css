@@ -262,15 +262,6 @@
   gap: 8px;
 }
 
-.example {
-  margin: 12px 0 0;
-  color: var(--dim);
-}
-
-.example a {
-  color: var(--fg);
-}
-
 .status {
   height: 6em;
   overflow-y: auto;

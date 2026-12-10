@@ -24,7 +24,7 @@ The steps in `STEPS` of `build.py` are run in order.
 | `catalog` | `catalog/`, the releases of the catalog of periodic orbits, written by `catalog/build.py` as [the catalog](../docs/catalog.md) describes, and [the catalog tool](#the-catalog-tool) |
 | `solar-system` | `solar-system/scene.tys`, `solar-system/views.json`, and one `.tyd` file for each view, the scene and the arrays of [the solar system](#the-solar-system) |
 | `maps` | `maps/`, the maps that pytycho ships with their facts, as [the surface maps](#surface-maps) describes |
-| `o` | Nothing new, since `o/` is copied by `sources`. With a built catalog, the step checks that the example link of `o/index.html` resolves in it |
+| `o` | The hash of `examples/solar-system/kernels.json` and the address of the licensed site, written on the `<main>` of `o/index.html`, which `sources` copies |
 | `tools` | The folders of the DyLAN-licensed tools given with `--tools`, as [the header](#the-header) describes |
 | `header` | The header of every page, and the tiles and the preview of the landing page, as [the header](#the-header) describes |
 | `save` | `catalog/periodic-orbit-catalog.html`, the catalog tool [saved as HTML](#saving-as-html) |

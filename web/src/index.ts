@@ -38,7 +38,7 @@ export {
   write,
 } from './objects.js';
 export type { ArrayReference, LinkKeys, ObjectSystem, TychoObject } from './objects.js';
-export { kindNoun, objectRefusal, objectScene } from './object-scene.js';
+export { kindNoun, modelName, objectRefusal, objectScene } from './object-scene.js';
 export type { ObjectScene, ObjectSceneOptions, SceneObject } from './object-scene.js';
 export { contribute, show } from './links.js';
 export type { Contribution, ShowOptions } from './links.js';

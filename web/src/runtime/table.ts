@@ -605,6 +605,8 @@ export class TychoTableElement extends Base {
     return this._columns.filter((c) => !this.hiddenKeys.has(c.key));
   }
 
+  private barPx = 0;
+
   private build(): void {
     const columns = this.visible();
     const eye = this.hideable;
@@ -669,8 +671,9 @@ export class TychoTableElement extends Base {
     this.renderRows(true);
   }
 
-  private layout(): void {
-    const wide = this.table.dataset.chars === undefined ? '100%' : `calc(${this.table.dataset.chars}ch + ${this.table.dataset.px}px)`;
+  private layout(again = true): void {
+    const bar = this.barPx;
+    const wide = this.table.dataset.chars === undefined ? '100%' : `calc(${this.table.dataset.chars}ch + ${Number(this.table.dataset.px) + bar}px)`;
     const most = Number.isFinite(this._maxWidth) ? `${this._maxWidth}px` : '100%';
     const row = this.isConnected ? parseFloat(getComputedStyle(this).getPropertyValue('--row')) : NaN;
     if (row > 0) this.rowPx = row;
@@ -699,6 +702,11 @@ export class TychoTableElement extends Base {
     this.toggleAttribute('gutter', gutter > 0);
     if (this.style.width !== width) this.style.width = width;
     if (this.style.height !== height) this.style.height = height;
+    const measured = this.isConnected ? this.sc.offsetWidth - this.sc.clientWidth - (parseFloat(getComputedStyle(this.sc).borderLeftWidth) || 0) : 0;
+    if (again && measured !== bar) {
+      this.barPx = measured;
+      return this.layout(false);
+    }
     this.keepScroll();
     this.renderRows(false);
   }

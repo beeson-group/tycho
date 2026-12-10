@@ -520,4 +520,23 @@ describe.skipIf(chromePath === null)('the table', () => {
     })()`);
     expect(hit).toBe('strip');
   }, 60000);
+
+  it('takes the width it needs, without a horizontal bar beside its vertical scrollbar, where every column fits', async () => {
+    const shown = await Chrome.launch(chromePath!, [], true);
+    try {
+      await shown.send('Emulation.setDeviceMetricsOverride', { width: 2000, height: 900, deviceScaleFactor: 1, mobile: false });
+      await shown.send('Page.navigate', { url: `file://${join(dir, 'viewer.html')}#bottom` });
+      const sc = await shown.evaluate<{ bar: number; scroll: number; client: number }>(`(async () => {
+        while (!customElements.get('tycho-table') || !window.table?.isConnected) await new Promise((r) => setTimeout(r, 20));
+        await document.fonts.ready;
+        ${frames}
+        const sc = ${inTable('.sc')};
+        return { bar: sc.offsetWidth - sc.clientWidth, scroll: sc.scrollWidth, client: sc.clientWidth };
+      })()`);
+      expect(sc.bar).toBeGreaterThan(0);
+      expect(sc.scroll).toBeLessThanOrEqual(sc.client);
+    } finally {
+      await shown.close();
+    }
+  }, 60000);
 });

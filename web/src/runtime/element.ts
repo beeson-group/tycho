@@ -371,6 +371,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .hint kbd.mark { align-items: end; padding-bottom: 7px; font-size: 17px; font-weight: 800; }
 .hint svg { width: 13px; height: 13px; color: var(--fg); }
 @media (hover: hover) { .pbody:hover .hint { opacity: 1; } }
+.pbody .hint[data-covering] { visibility: hidden; }
 .root.kiosk .hint, .root.minimal .hint, .root.picture .hint { display: none; }
 .drop span { font-size: 11px; color: var(--fg); background: var(--raised); border-radius: 4px; padding: 1px 6px; }
 .gutter { position: absolute; z-index: 2; background: var(--gutter); }
@@ -1429,6 +1430,7 @@ export class TychoViewerElement extends Base {
       this.measurePanelArea();
       this.layoutDom();
       this.fitViews();
+      this.fitHints();
       this.invalidate();
     });
     this.resizeObserver.observe(this.panelArea);
@@ -1447,6 +1449,7 @@ export class TychoViewerElement extends Base {
         const dom = pid === undefined ? undefined : this.panelDom.get(pid);
         if (dom !== undefined) this.measureOverlay(pid!, dom);
       }
+      this.fitHints();
       this.invalidate();
     });
     for (const dom of this.panelDom.values()) this.observeOverlay(dom);
@@ -4166,7 +4169,21 @@ export class TychoViewerElement extends Base {
     this.overlayObserver?.observe(dom.header);
     this.overlayObserver?.observe(dom.bars);
     this.overlayObserver?.observe(dom.preadout);
+    this.overlayObserver?.observe(dom.hint);
     if (dom.plot !== null) this.overlayObserver?.observe(dom.body);
+  }
+
+  private fitHints(): void {
+    const parts = this.sceneLegends.map(({ legend }) => legend.getBoundingClientRect());
+    for (const dom of this.panelDom.values()) {
+      const hint = dom.hint.getBoundingClientRect();
+      const covering =
+        hint.width > 0 &&
+        [...parts, ...[...dom.preadout.children].map((part) => part.getBoundingClientRect())].some(
+          (r) => r.width > 0 && r.left < hint.right && hint.left < r.right && r.top < hint.bottom && hint.top < r.bottom,
+        );
+      if (dom.hint.hasAttribute('data-covering') !== covering) dom.hint.toggleAttribute('data-covering', covering);
+    }
   }
 
   private placeTables(): void {
@@ -4393,7 +4410,7 @@ export class TychoViewerElement extends Base {
       this.renderer?.bind(pid, null);
       this.board.detach(pid);
     }
-    for (const part of [dom.header, dom.bars, dom.preadout, dom.body]) this.overlayObserver?.unobserve(part);
+    for (const part of [dom.header, dom.bars, dom.preadout, dom.hint, dom.body]) this.overlayObserver?.unobserve(part);
     dom.host.remove();
     this.panelDom.delete(pid);
   }

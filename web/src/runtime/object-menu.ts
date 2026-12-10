@@ -40,11 +40,12 @@ const CSS = `
 .open[aria-expanded="true"] { color: var(--highlight); border-color: var(--highlight); }
 .open:focus-visible, .menu button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 svg.i { width: 16px; height: 16px; flex: none; }
-.menu { position: fixed; z-index: 1000; box-sizing: border-box; display: grid; min-width: 196px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: 6px;
+.menu { position: fixed; z-index: 1000; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); width: max-content; min-width: 196px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--bg); box-shadow: 0 4px 14px light-dark(#0002, #0008); font-size: 13px; line-height: 1.4; }
 .menu[hidden] { display: none; }
 .menu button { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px 0 8px; border: 0; border-radius: 4px; background: none; color: var(--fg);
   font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+.menu button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--highlight) 16%, transparent); }
 .menu button:disabled { color: var(--dim); cursor: default; }
 .menu button svg { color: var(--dim); }
@@ -265,8 +266,9 @@ export class TychoObjectMenuElement extends Base {
     if (this.note.hidden) return;
     const b = this.button.getBoundingClientRect();
     const n = this.note.getBoundingClientRect();
-    const right = b.left + b.width / 2 > innerWidth / 2;
-    this.note.style.left = `${Math.round(Math.max(EDGE, Math.min(innerWidth - EDGE - n.width, right ? b.right - n.width : b.left)))}px`;
+    const width = document.documentElement.clientWidth;
+    const right = b.left + b.width / 2 > width / 2;
+    this.note.style.left = `${Math.round(Math.max(EDGE, Math.min(width - EDGE - n.width, right ? b.right - n.width : b.left)))}px`;
     this.note.style.top = `${Math.round(b.bottom + 4)}px`;
   }
 
@@ -275,17 +277,21 @@ export class TychoObjectMenuElement extends Base {
   }
 
   private place(): void {
+    const width = document.documentElement.clientWidth;
+    this.menu.style.width = '';
     this.menu.style.maxHeight = '';
+    this.menu.style.maxWidth = `${width - 2 * EDGE}px`;
     const b = this.button.getBoundingClientRect();
-    const m = this.menu.getBoundingClientRect();
-    const right = b.left + b.width / 2 > innerWidth / 2;
-    const left = Math.max(EDGE, Math.min(innerWidth - EDGE - m.width, right ? b.right - m.width : b.left));
+    const tall = this.menu.getBoundingClientRect().height;
     const below = b.bottom + 4;
     const roomBelow = innerHeight - EDGE - below;
     const roomAbove = b.top - 4 - EDGE;
-    const up = m.height > roomBelow && roomAbove > roomBelow;
-    const height = Math.min(m.height, up ? roomAbove : roomBelow);
+    const up = tall > roomBelow && roomAbove > roomBelow;
+    const height = Math.min(tall, up ? roomAbove : roomBelow);
     this.menu.style.maxHeight = `${Math.floor(height)}px`;
+    const m = this.menu.getBoundingClientRect();
+    const right = b.left + b.width / 2 > width / 2;
+    const left = Math.max(EDGE, Math.min(width - EDGE - m.width, right ? b.right - m.width : b.left));
     this.menu.style.left = `${Math.round(left)}px`;
     this.menu.style.top = `${Math.round(up ? b.top - 4 - height : below)}px`;
   }
@@ -314,11 +320,13 @@ export class TychoObjectMenuElement extends Base {
     if (tail.length > 0) parts.push(...(parts.length > 0 ? [document.createElement('hr')] : []), ...tail.map(entry));
     const focused = this.root.activeElement as HTMLElement | null;
     const key = focused?.dataset.entry === undefined ? null : `${focused.dataset.entry}:${focused.dataset.target ?? ''}`;
+    const kept = this.isOpen ? this.menu.getBoundingClientRect().width : null;
     this.menu.replaceChildren(...parts);
     if (key !== null)
       this.items()
         .find((b) => `${b.dataset.entry}:${b.dataset.target ?? ''}` === key)
         ?.focus();
+    if (kept !== null) this.menu.style.width = `${kept}px`;
   }
 
   private item(glyph: IconName, label: string, entry: string, target: string | undefined, disabled: boolean): HTMLButtonElement {

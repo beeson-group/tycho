@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- In a `tycho-table` with `hideable`, an eye in the header hides every row, or shows every row while all are hidden, and in a table whose action is a bin, a bin in the header deletes every row after a confirmation (#488).
 - `<tycho-slider>` has a range mode, with two thumbs that cannot cross and a box for each value (#347).
 - `modelName` of the runtime returns the name of a model in capitals, e.g. CR3BP for `cr3bp/1` (#388).
 - The Single object page has a row of Start date, Duration [days], and Send to ephemeris below its stage (#360). On the licensed site, a worker propagates the object in the ephemeris model, the button fills as a bar with its progress, and the Solar system page is then opened with the ephemeris trajectory. On the public site, the button carries a lock and opens the object on the licensed site.

@@ -269,6 +269,15 @@ const CHANGES: Change[] = [
     grows: 'tycho-table',
   },
   {
+    name: 'hide and show every row of the table with the eye of its header',
+    setup: `${frame(5)} const t = document.createElement('tycho-table'); window.headed = t; t.hideable = true; t.action = { icon: 'bin', label: 'Delete' };
+      t.columns = [{ key: 'name', label: 'Transfer', chars: 11 }, { key: 'dv', label: 'Δv [km/s]', format: { decimals: 4 } }, { key: 'tof', label: 'TOF [TU]', format: { decimals: 4 } }];
+      t.rows = ['a', 'b', 'c'].map((id, k) => ({ id, values: { name: 'Transfer 0' + k, dv: 0.5 + k, tof: 1 + k },
+        children: [{ values: { name: 'Burn 1 · t 0.0000', dv: 0.25, tof: 'coast 1.0000' } }, { values: { name: 'Burn 2 · t 1.0000', dv: 0.25 + k } }] }));
+      v.setTable(t); v.showTable(true);`,
+    act: `headed.shadowRoot.querySelector('thead .ey .act').click();`,
+  },
+  {
     name: 'say a status',
     when: `!!document.querySelector('[slot=status]')`,
     setup: frame(5),

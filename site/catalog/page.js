@@ -1242,7 +1242,7 @@ function syncAbout() {
   };
   const end = (k) => {
     const given = r.ends[k];
-    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: given?.detail || undefined };
+    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: given?.detail || '' };
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
   ui.familyName.textContent = nameOf(r);
@@ -1265,6 +1265,13 @@ function syncAbout() {
   ui.aboutFamily.set('pieces', r.pieces.length + 1);
   for (const parameter of ['period', 'jacobi', 'stability']) ui.aboutFamily.set(parameter, range(parameter));
   r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '' : endText(given)));
+  r.ends.forEach((given, k) => {
+    const icon = ui.aboutFamily.shadowRoot?.querySelector(`[data-key=end-${k}] tycho-info`);
+    if (!icon) return;
+    const unexplained = !given?.detail;
+    icon.style.visibility = unexplained ? 'hidden' : '';
+    icon.inert = unexplained;
+  });
 }
 
 function applyTheme() {
@@ -1339,6 +1346,7 @@ phone.addEventListener('change', () => {
 
 globalThis.catalogPage = {
   catalog,
+  syncAbout,
   slot,
   drawn,
   view,

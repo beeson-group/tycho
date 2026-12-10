@@ -341,6 +341,25 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         });
       });
 
+      it('keeps the readouts of a family in place when an end of its branch gains or loses its explanation', async () => {
+        const seen = await run<{ before: string[]; after: string[]; shown: (string | null)[] }>(`
+          const g = catalogPage.ui.aboutFamily.shadowRoot;
+          const places = () => [...g.querySelectorAll('dt, dd, tycho-info')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });
+          const r = catalogPage.slot.record, stored = r.ends;
+          r.ends = [null, null];
+          catalogPage.syncAbout();
+          const before = places();
+          r.ends = [{ reason: 'natural: collision', detail: 'An explanation.' }, null];
+          catalogPage.syncAbout();
+          const after = places();
+          const shown = [0, 1].map((k) => { const i = g.querySelector('[data-key=end-' + k + '] tycho-info'); return getComputedStyle(i).visibility === 'hidden' ? null : i.getAttribute('text'); });
+          r.ends = stored;
+          catalogPage.syncAbout();
+          return { before, after, shown };`);
+        expect(seen.after).toEqual(seen.before);
+        expect(seen.shown).toEqual(['An explanation.', null]);
+      });
+
       it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {
         const seen = await run<{ systems: string[]; empty: string[]; menus: Menus[]; disabled: string[]; moved: string[] }>(`
           const { catalog, slot } = catalogPage;

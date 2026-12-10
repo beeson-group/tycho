@@ -1439,3 +1439,40 @@ def test_true_size_is_checked():
     scene._panels["v"]["layers"].append(ty.body("b3", true_size=True))
     with pytest.raises(ty.SceneError, match=r"true-size: .*b3"):
         scene.to_document()
+
+
+def moon_about_its_planet(**layer: Any) -> ty.Scene:
+    scene = ty.Scene()
+    ecl = scene.frame("ecl")
+    planets = scene.trajectory_set("planets", frame=ecl)
+    planets.add(np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), channels={"t": np.array([0.0, 1.0])})
+    planet = scene.body("planet", trajectory=(planets, 0))
+    centered = scene.frame("planet-c", parent=ecl, origin={"body": "planet"})
+    moons = scene.trajectory_set("moons", frame=centered)
+    moons.add(np.array([[0.01, 0.0, 0.0], [0.0, 0.01, 0.0]]), channels={"t": np.array([0.0, 1.0])})
+    moon = scene.body("moon", trajectory=(moons, 0))
+    scene.body("sun", frame=ecl, position=[0.0, 0.0, 0.0])
+    view = scene.frame("moon-c", parent=centered, origin={"body": "moon"})
+    scene.clock("epoch", channels=["t"], frame_count=8, range=(0.0, 1.0))
+    scene.panel("v", frame=view, reference=ty.reference(planets, 0), layers=[ty.body(moon, trail=0.5, **layer), ty.body(planet)])
+    scene.show("p1", panel="v")
+    return scene
+
+
+def test_a_trail_with_origins_at_the_clock_value_requires_its_feature():
+    document = moon_about_its_planet(trail_origins="clock").to_document()
+    assert document["panels"]["v"]["layers"][0]["trail_origins"] == "clock"
+    assert "layers.trail_origins" in document["requires"]
+    jsonschema = pytest.importorskip("jsonschema")
+    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
+    assert "layers.trail_origins" not in moon_about_its_planet().to_document()["requires"]
+    assert "layers.trail_origins" not in moon_about_its_planet(trail_origins="vertex").to_document()["requires"]
+
+
+def test_trail_origins_is_checked():
+    with pytest.raises(ty.SceneError, match=r"^trail-origins: .*'sample'"):
+        ty.body("moon", trail=0.5, trail_origins="sample")
+    scene = moon_about_its_planet()
+    scene._panels["v"]["layers"].append(ty.body("sun", trail=0.5, trail_origins="clock"))
+    with pytest.raises(ty.SceneError, match=r"trail-origins: .*'sun'"):
+        scene.to_document()

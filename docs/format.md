@@ -297,6 +297,11 @@ With `none`, the whole trajectory is drawn, with `grow`, it is drawn from its fi
   Its trail is drawn through its positions at 65 evenly spaced fractions along its own trajectory, from `u - fraction`, or 0 when this is lower, to `u`, where `u` is the fraction along its trajectory, clamped to `[0, 1]`.
   The trail does not start before `u_0`, the fraction along at the progress 0, i.e. at the first value of the clock, unless `u` is lower, and a trail thus never shows a time before the start of the clock.
   The `fraction` of its trail is thus a fraction of the span of its own trajectory, and bodies whose trajectories span different times have trails of different durations.
+- `trail-origins`. The `trail_origins` of a `body` layer is `vertex` or `clock`, and `vertex` by default.
+  With `clock`, at each vertex of the trail of a body with a trajectory, every origin at a body with a trajectory and every pair frame is taken at the shared clock value `v`, as in the context of the reference trajectory at the fraction along (rule `body-context`).
+  The other scalars of the transforms are still taken in the context of the vertex.
+  The trail of a moon in a frame whose origin is the moon is thus its path about its planet, drawn through the center of the moon.
+  A `trail_origins` other than `vertex` and `clock` is rejected, and so is `clock` on a body without a trajectory.
 - `true-size`. In a `body` layer with `"true_size": true`, the body is drawn at its `radius`, as a sphere under a `3d` camera, and as its portrait under a `2d` camera, i.e. seen from above the point of its `portrait`, with north up.
   A `true_size` that is not a boolean is rejected, and so is `true` for a body without a `radius`.
 - `visible`. The `visible` of a layer or of an item is the id of a toggle, and the layer or the item is not drawn while the toggle is false.
@@ -458,5 +463,5 @@ An exported image or video shows the legend as the viewer shows it, without its 
 
 The features in use are listed in the `requires` of a scene, and a scene with a feature that is not implemented in the runtime is rejected rather than drawn wrongly.
 You do not have to write `requires` with pytycho.
-The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `layers.stars`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, `parts.date`, `trajectory_sets.interpolation`, `channels.uniform`, and `frames.pair`.
+The features of version 0.6 are `layers.arrows`, `layers.inset_box`, `layers.read_from`, `layers.clock`, `layers.label`, `layers.points`, `layers.morph`, `layers.surface`, `layers.stars`, `layers.trail_origins`, `frames.origin_channel`, `clock.keyframes`, `camera.keyframes`, `camera.keyframes_3d`, `inputs.number`, `inputs.points_2d`, `controls.action`, `controls.views`, `controls.inner_views`, `controls.view_toggles`, `panels.parameters`, `bodies.radius`, `bodies.trajectory`, `bodies.light`, `parts.date`, `trajectory_sets.interpolation`, `channels.uniform`, and `frames.pair`.
 A key of the scale, the side, the pace, or the opacity of the picture alone, e.g. the `aspect` of a camera or the `seconds` of the clock, is not a feature.

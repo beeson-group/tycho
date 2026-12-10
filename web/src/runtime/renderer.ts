@@ -21,6 +21,7 @@ import {
   towardLight,
   trackFraction,
   trackTrail,
+  trailOrigins,
   TRACK_TRAIL_POINTS,
   whole,
   type Reference,
@@ -2358,7 +2359,7 @@ export class BodyDraw implements Draw {
     }
     const a = this.trail.geometry.getAttribute('position') as THREE.BufferAttribute;
     const out = a.array as Float32Array;
-    trackTrail(env, track, u, layer.trail.fraction, this.trackPoint, (q, i) => out.set(q, 3 * i));
+    trackTrail(env, track, u, layer.trail.fraction, this.trackPoint, (q, i) => out.set(q, 3 * i), trailOrigins(env, layer, track));
     a.clearUpdateRanges();
     a.addUpdateRange(0, 3 * TRACK_TRAIL_POINTS);
     a.needsUpdate = true;

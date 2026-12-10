@@ -666,6 +666,7 @@ def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet
         ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),
         *(ty.body(f"{m.name}-globe", size=MOON_SIZE, true_size=True, visible=shown[m.name]) for m in siblings),
         ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True),
+        path_about_the_planet(source, moon),
     ]
     for name in L_POINTS:
         point = scene.body(
@@ -684,6 +685,13 @@ def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet
     reference = ty.reference({"set": planet.name}, {"index": 0})
     speed = view_speed(moon, None)
     return scene.panel(moon.name, frame=view, label=moon.label, reference=reference, layers=layers, camera=camera, speed=speed)
+
+
+def path_about_the_planet(source: ty.Container, moon: Moon) -> dict[str, Any]:
+    meta = source.meta["bodies"][moon.name]
+    span = meta["step"] * (len(source.array(f"{moon.name}/positions")) - 1)
+    trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, sidereal_period(meta["frame"]), span)
+    return ty.body(moon.name, size=1.0, trail=trail, trail_origins="clock")
 
 
 def view_speed(planet: Planet | Moon, innermost_period: float | None) -> float:

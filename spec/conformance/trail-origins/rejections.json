@@ -1,0 +1,42 @@
+[
+ {
+  "name": "trail-origins: a trail_origins that is neither vertex nor clock",
+  "rule": "trail-origins",
+  "scene": {
+   "panels": {
+    "moon": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "moon",
+       "trail": {
+        "fraction": 0.125
+       },
+       "trail_origins": "sample"
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "name": "trail-origins: trail_origins clock on a body without a trajectory",
+  "rule": "trail-origins",
+  "scene": {
+   "panels": {
+    "moon": {
+     "layers": [
+      {
+       "kind": "body",
+       "body": "sun",
+       "trail": {
+        "fraction": 0.125
+       },
+       "trail_origins": "clock"
+      }
+     ]
+    }
+   }
+  }
+ }
+]

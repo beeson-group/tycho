@@ -1209,7 +1209,9 @@ def _check_layer(layer: Any) -> dict[str, Any]:
             if out["min_size"] < 0.0:
                 raise SceneError(f"inset-box: an inset box layer's min_size is {out['min_size']}, not a nonnegative length")
     elif kind == "body":
-        allowed |= {"body", "trail", "size", "true_size", "opacity"}
+        allowed |= {"body", "trail", "trail_origins", "size", "true_size", "opacity"}
+        if "trail_origins" in layer:
+            out["trail_origins"] = _enum(layer["trail_origins"], ("vertex", "clock"), "trail-origins: a body layer's trail_origins")
         if "opacity" in layer:
             out["opacity"] = _opacity(layer["opacity"], "a body layer's opacity")
         if "true_size" in layer:
@@ -1788,14 +1790,26 @@ def body(
     true_size: bool | None = None,
     visible: Any = None,
     opacity: Any = None,
+    trail_origins: str | None = None,
 ) -> dict[str, Any]:
     """A body layer, with an optional trail fraction. A body with an image draws it ``size`` CSS pixels across.
 
     With ``true_size=True``, a body with a radius is drawn at its radius, as its sphere under a 3d camera and as its portrait under a
     2d camera. The dot of ``size`` is drawn while the sphere is smaller than the dot on the screen.
+
+    With ``trail_origins="clock"``, the trail of a body with a trajectory takes every origin at a body with a trajectory at the clock
+    value, and the other transforms at each vertex. The trail of a moon in a frame whose origin is the moon is thus its path about its
+    planet, drawn through the center of the moon. The default is ``"vertex"``.
     """
     layer: dict[str, Any] = {"kind": "body", "body": _id(body)}
-    for key, value in (("trail", trail), ("size", size), ("true_size", true_size), ("visible", visible), ("opacity", opacity)):
+    for key, value in (
+        ("trail", trail),
+        ("trail_origins", trail_origins),
+        ("size", size),
+        ("true_size", true_size),
+        ("visible", visible),
+        ("opacity", opacity),
+    ):
         if value is not None:
             layer[key] = value
     return _check_layer(layer)
@@ -3707,6 +3721,7 @@ class Scene:
             for f, used in (
                 ("layers.arrows", any(layer["kind"] == "arrow" for layer in layers)),
                 ("layers.read_from", any(layer.get("read_from") == "reference" for layer in layers)),
+                ("layers.trail_origins", any(layer.get("trail_origins") == "clock" for layer in layers)),
                 ("layers.inset_box", any(layer["kind"] == "inset_box" for layer in layers)),
                 (
                     "frames.origin_channel",
@@ -4073,6 +4088,10 @@ class Scene:
                 out.append(f"body-layer: {where} draws {layer['body']!r}, which is not a body")
             elif layer["kind"] == "body" and layer.get("true_size") and "radius" not in self._bodies[layer["body"]]:
                 out.append(f"true-size: a true_size layer of {where} draws {layer['body']!r}, which does not have a radius")
+            elif layer["kind"] == "body" and layer.get("trail_origins") == "clock" and "trajectory" not in self._bodies[layer["body"]]:
+                out.append(
+                    f"trail-origins: a trail_origins clock layer of {where} draws {layer['body']!r}, which does not have a trajectory"
+                )
             elif layer["kind"] == "points":
                 out += self._check_query(layer["sets"], f"set-query: a points layer of {where}")
                 if isinstance(layer["members"], Mapping) and "input" in layer["members"]:

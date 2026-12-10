@@ -712,6 +712,7 @@ function popup(toggle, panel, onopen) {
 }
 
 const BINS = 40;
+const FILTER_CHARS = 8;
 
 function buildFilters() {
   ui.filters = {};
@@ -722,6 +723,7 @@ function buildFilters() {
       { range: '', name: parameter, oninput: (event) => ranged(parameter, event.detail) },
       el('div', { class: 'bins', slot: 'above', 'aria-hidden': 'true' }, bars),
     );
+    slider.chars = FILTER_CHARS;
     ui.filters[parameter] = { slider, bars };
     return slider;
   });

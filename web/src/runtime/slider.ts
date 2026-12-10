@@ -826,6 +826,10 @@ export class TychoSliderElement extends Base {
       v = this.fit(v);
       q = this.tr.pos(v);
     }
+    if (!Number.isInteger(q)) {
+      v = this.shown(v);
+      q = this.tr.pos(v);
+    }
     const lower = this.range && this.active === 0;
     if (lower && q > this.q) [q, v] = [this.q, this._value];
     if (this.range && !lower && q < this.ql) [q, v] = [this.ql, this._low];
@@ -835,6 +839,13 @@ export class TychoSliderElement extends Base {
     else [this._value, this.q] = [v, q];
     this.render(animate);
     if (before !== v) for (const type of events) this.emit(type);
+  }
+
+  private shown(v: number): number {
+    if (!this.range || this._step > 0) return v;
+    const text = this.text(v);
+    const read = this._parse !== null ? this._parse(text) : parseNumber(text, this._unit);
+    return read === null || !Number.isFinite(read) ? v : Math.min(this._max, Math.max(this._min, read));
   }
 
   private qAt(clientX: number): number {
@@ -886,7 +897,7 @@ export class TychoSliderElement extends Base {
       box.value = shown;
       return;
     }
-    const fitted = this.fit(typed);
+    const fitted = this.shown(this.fit(typed));
     const v = !this.range ? fitted : side ? Math.max(fitted, this._low) : Math.min(fitted, this._value);
     this.active = side;
     if (side) [this._value, this.q] = [v, this.tr.pos(v)];

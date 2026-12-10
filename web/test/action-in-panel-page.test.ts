@@ -64,7 +64,7 @@ const status = document.querySelector('[slot=status]');
 const end = action.assignedSlot.parentElement;
 const footer = sr.querySelector('footer');
 const hosts = [...sr.querySelectorAll('.panel')].filter((e) => e.getClientRects().length > 0).map((e) => ({ id: e.dataset.id, ...rect(e) }));
-const last = hosts.reduce((a, b) => (b.bottom > a.bottom + 0.5 || (Math.abs(b.bottom - a.bottom) <= 0.5 && b.right > a.right) ? b : a));
+const last = hosts.reduce((a, b) => (b.bottom > a.bottom + 0.5 || (Math.abs(b.bottom - a.bottom) <= 0.5 && b.left < a.left) ? b : a));
 const lastHost = sr.querySelector('.panel[data-id="' + last.id + '"]');
 const legend = lastHost.querySelector('.preadout > tycho-legend');
 const box = rect(end);
@@ -154,7 +154,7 @@ describe.skipIf(chromePath === null)('the status and the action of a viewer with
 
   for (const s of SIZES)
     for (const layout of Object.keys(LAYOUTS) as Layout[]) {
-      it(`has no footer row and shows the action at the bottom right of the last panel, covering nothing, with ${layout === 'one' ? 'one panel' : `two panels ${layout}`}, on ${s.name}`, async () => {
+      it(`has no footer row and shows the action at the bottom right of the first panel of the bottom row, covering nothing, with ${layout === 'one' ? 'one panel' : `two panels ${layout}`}, on ${s.name}`, async () => {
         await open(layout, s);
         await call(
           `v.setLegend(v.shadowRoot.querySelector('.panel').dataset.id, ${LEGEND}); for (const p of Object.keys(v.state.panels)) v.setLegend(p, ${LEGEND});`,
@@ -162,7 +162,7 @@ describe.skipIf(chromePath === null)('the status and the action of a viewer with
         const got = await look();
         expect(got.footer, 'the footer takes no row').toBe(false);
         expect(Math.max(...got.hosts.map((h) => h.bottom)), 'the panels reach the bottom of the viewer').toBeCloseTo(got.viewer.bottom, 0);
-        expect(got.inPanel, 'the status and the action lie in the last panel').toBe(true);
+        expect(got.inPanel, 'the status and the action lie in the first panel of the bottom row').toBe(true);
         expect(got.host.right - got.box.right, 'the box keeps the inset of the legend from the right edge').toBeCloseTo(8, 0);
         expect(got.box.left).toBeGreaterThanOrEqual(got.host.left + 8 - 0.5);
         expect(got.action.right).toBeLessThanOrEqual(got.box.right + 0.5);

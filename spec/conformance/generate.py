@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import json
 from pathlib import Path
 
@@ -24,8 +25,13 @@ def rx(a):
     return np.array([[1.0, 0.0, 0.0], [0.0, np.cos(a), -np.sin(a)], [0.0, np.sin(a), np.cos(a)]])
 
 
+@functools.cache
+def recorded_answers(corpus, name):
+    return {c["name"]: c["expected"] for c in json.loads((corpus / name / "cases.json").read_text())}
+
+
 def write_cases(path, cases):
-    recorded = {c["name"]: c["expected"] for c in json.loads((CORPUS / path.parent.name / "cases.json").read_text())}
+    recorded = recorded_answers(CORPUS, path.parent.name)
     if missing := [c["name"] for c in cases if c["expected"] == RECORDED and c["name"] not in recorded]:
         raise SystemExit(
             f"{path.parent.name}/cases.json does not hold a recorded answer for {missing}, write it into the committed file first"

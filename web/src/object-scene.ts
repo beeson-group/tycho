@@ -460,10 +460,10 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       channels: Object.fromEntries(['time', 'vx', 'vy', 'vz'].map((c) => [c, { array: `${id}/${c}` }])),
     };
     const color = shown.color ?? INK;
-    const burnSet = { sets: { set: id }, members: 'all' as const, fit: false, ...onPair, visible };
+    const burnSet = { sets: { set: id }, members: 'all' as const, visible };
     layers.push(
-      { kind: 'points', ...burnSet, marker: { shape: 'ring', size: RING, color } },
-      { kind: 'points', ...burnSet, marker: { size: DOT, color } },
+      { kind: 'points', ...burnSet, fit: false, marker: { shape: 'ring', size: RING, color } },
+      { kind: 'points', ...burnSet, fit: false, marker: { size: DOT, color } },
       {
         kind: 'arrow',
         ...burnSet,

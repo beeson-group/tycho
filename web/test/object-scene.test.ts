@@ -306,6 +306,16 @@ describe('objectScene of a trajectory and a transfer of the CR3BP', () => {
     expect(drawn.reference.sets).toEqual({ set: 'orbit' });
   });
 
+  it('draws the burns of a transfer in a pair frame with only the keys that the scene format gives points and arrows', () => {
+    const drawn = objectScene([{ object: transfer }], { frame: 'pair', pair: true });
+    const burnLayers = drawn.layers.filter((l) => 'sets' in l && (l.sets as { set: string }).set === 'burns-0') as Record<string, unknown>[];
+    expect(burnLayers.map((l) => [l.kind, 'read_from' in l, 'fit' in l])).toEqual([
+      ['points', false, true],
+      ['points', false, true],
+      ['arrow', false, false],
+    ]);
+  });
+
   it('draws a trajectory propagated from its state over its duration, in a valid scene', () => {
     validateObject(trajectory);
     const drawn = objectScene([{ object: trajectory }], { frame: 'rotating' });

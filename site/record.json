@@ -8,11 +8,11 @@
   "date": "2026-01-01 00:00 TDB",
   "runtime": {
     "file": "tycho.js",
-    "bytes": 1471932
+    "bytes": 1471437
   },
   "views": {
     "full": {
-      "bytes": 3509497,
+      "bytes": 3507399,
       "files": {
         "brand/favicon-32x32.png": 2740,
         "header.css": 5815,
@@ -21,10 +21,10 @@
         "solar-system/home.tyd": 1841008,
         "solar-system/index.html": 3283,
         "solar-system/page.css": 231,
-        "solar-system/scene.tys": 177046,
+        "solar-system/scene.tys": 175443,
         "solar-system/views.json": 524,
         "tokens.css": 708,
-        "tycho.js": 1471932
+        "tycho.js": 1471437
       },
       "draw_calls": 32
     },
@@ -54,7 +54,7 @@
       "files": {
         "solar-system/earth.tyd": 591120
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "mars": {
       "bytes": 6954888,
@@ -68,14 +68,14 @@
       "files": {
         "solar-system/mars.tyd": 6954888
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "deimos": {
       "bytes": 6954888,
       "files": {
         "solar-system/mars.tyd": 6954888
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "jupiter": {
       "bytes": 2159528,
@@ -89,28 +89,28 @@
       "files": {
         "solar-system/jupiter.tyd": 2159528
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "europa": {
       "bytes": 2159528,
       "files": {
         "solar-system/jupiter.tyd": 2159528
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "ganymede": {
       "bytes": 2159528,
       "files": {
         "solar-system/jupiter.tyd": 2159528
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "callisto": {
       "bytes": 2159528,
       "files": {
         "solar-system/jupiter.tyd": 2159528
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "saturn": {
       "bytes": 1481792,
@@ -124,14 +124,14 @@
       "files": {
         "solar-system/saturn.tyd": 1481792
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "titan": {
       "bytes": 1481792,
       "files": {
         "solar-system/saturn.tyd": 1481792
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "uranus": {
       "bytes": 137536,
@@ -145,14 +145,14 @@
       "files": {
         "solar-system/uranus.tyd": 137536
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "oberon": {
       "bytes": 137536,
       "files": {
         "solar-system/uranus.tyd": 137536
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "neptune": {
       "bytes": 209552,
@@ -166,7 +166,7 @@
       "files": {
         "solar-system/neptune.tyd": 209552
       },
-      "draw_calls": 11
+      "draw_calls": 9
     },
     "pluto": {
       "bytes": 101416,
@@ -180,15 +180,15 @@
       "files": {
         "solar-system/pluto.tyd": 101416
       },
-      "draw_calls": 12
+      "draw_calls": 10
     }
   },
   "frame_time": {
     "cpu_throttling": 4,
-    "machine": "AMD EPYC 9V45 96-Core Processor",
+    "machine": "AMD EPYC 9V74 80-Core Processor",
     "median_ms": {
-      "full": 8.336,
-      "earth": 7.418
+      "full": 7.509,
+      "earth": 6.81
     }
   }
 }

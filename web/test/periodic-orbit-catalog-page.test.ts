@@ -1881,7 +1881,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const scroller = ui.table.shadowRoot.querySelector('.sc').getBoundingClientRect();
           out.inSight = row !== undefined && row.top >= scroller.top - 1 && row.bottom <= scroller.bottom + 1;
           out.rows = ui.table.shadowRoot.querySelectorAll('tbody tr[data-id]').length;
-          out.number = [ui.table.shadowRoot.querySelector('tr.sel > :first-child')?.textContent, control('member').shadowRoot.querySelector('.count').textContent.split(' ')[1]];
+          out.number = [ui.table.shadowRoot.querySelector('tr.sel > :first-child')?.textContent, control('member').shadowRoot.querySelector('.count').shadowRoot.querySelector('span').textContent.split(' ')[1]];
           toggle.click();
           await settle();
           out.shown.push(v.tableShown());

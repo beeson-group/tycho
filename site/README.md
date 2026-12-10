@@ -644,6 +644,9 @@ worker → page  {type: "error", id, message: <text for the user>}
 page → worker  {type: "cancel", id}
 ```
 
+The page sends `arrays` of `propagate` empty, since the worker propagates from the recipe of the object and does not read its samples.
+The arrays of the ephemeris trajectory are returned by the worker in `trajectory`.
+
 - The worker sends `ready` once, when it is loaded. Its `kernels` is the SHA-256 of `examples/solar-system/kernels.json` with which the worker was built. The page compares it with `data-kernels`.
 - `span` of `ready` is the span that the SPICE kernels of the worker cover. Both the epoch and the epoch plus the duration of a `propagate` lie in it.
 - The `object` of `propagate` is the object shown on the page, e.g. a periodic orbit of `cr3bp/1`. Its state is converted into the dated state of the ephemeris trajectory by the worker.

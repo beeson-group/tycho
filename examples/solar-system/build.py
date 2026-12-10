@@ -501,26 +501,32 @@ def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.nda
     return scene.panel("full", frame="ecliptic", label="Solar system", reference=reference, layers=layers, camera=camera)
 
 
-def moon_frames(scene: ty.Scene, moon: str, parent: Any, mu: float, frame: dict[str, float]) -> str:
+def moon_frames(scene: ty.Scene, moon: str, parent: Any, frame: dict[str, float]) -> str:
     pole_node = scene.frame(f"{moon}-pole-node", parent=parent, rotation=ty.rotation("z", -frame["pole_node"]))
     pole = scene.frame(f"{moon}-pole", parent=pole_node, rotation=ty.rotation("x", -frame["pole_tilt"]))
     turning = ty.channel("node") if frame["node_rate"] != 0 else -frame["node"]
     node = scene.frame(f"{moon}-node", parent=pole, rotation=ty.rotation("z", turning))
     plane = scene.frame(f"{moon}-plane", parent=node, rotation=ty.rotation("x", -frame["tilt"]))
-    mean = scene.frame(f"{moon}-mean", parent=plane, rotation=ty.rotation("z", ty.channel("phase")))
-    r1, r2, r3 = collinear_points(mu)
-    edges = ((1 / r1, None), (1 / r2, None), (1 / r3, None), (None, -np.pi / 3), (None, np.pi / 3))
-    for name, (scale, angle) in zip(L_POINTS, edges, strict=True):
-        scene.frame(f"{moon}-{name.lower()}", parent=mean, scale=scale, rotation=None if angle is None else ty.rotation("z", angle))
+    scene.frame(f"{moon}-mean", parent=plane, rotation=ty.rotation("z", ty.channel("phase")))
     return f"{moon}-mean"
+
+
+def mass_ratio(primary_gm: float, secondary_gm: float) -> float:
+    return secondary_gm / (primary_gm + secondary_gm)
+
+
+def libration_points(mu: float) -> np.ndarray:
+    r1, r2, r3 = collinear_points(mu)
+    side = np.sqrt(3) / 2
+    return np.array([[r1 - mu, 0, 0], [r2 - mu, 0, 0], [r3 - mu, 0, 0], [0.5 - mu, side, 0], [0.5 - mu, -side, 0]])
 
 
 def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet, parent: Any) -> dict[str, Any]:
     meta = source.meta["bodies"][moon.name]
     frame = meta["frame"]
     y = source.array(f"{moon.name}/positions")
-    mu = moon.gm / (planet.gm + moon.gm)
-    mean = moon_frames(scene, moon.name, parent, mu, frame)
+    mu = mass_ratio(planet.gm, moon.gm)
+    mean = moon_frames(scene, moon.name, parent, frame)
     start, step = meta["start"], meta["step"]
     uniform = {
         "t": (start, step),
@@ -531,6 +537,7 @@ def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Plan
     )
     orbit.add(y)
     scene.body(moon.name, trajectory=(orbit, 0), color=moon.color)
+    scene.frame(f"pair-{moon.name}", parent=parent, pair=ty.pair(planet.name, moon.name, mu=mu))
     center = scene.frame(f"{moon.name}-center", parent=parent, origin={"body": moon.name})
     spin = spin_frame(scene, f"{moon.name}-fixed", center, *held_rotation(moon))
     scene.body(
@@ -614,12 +621,12 @@ def planet_panel(
     for moon, found in moons:
         collinear = found["gap"] * found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
         far = len(moons) == 1 and found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
-        for name in L_POINTS:
+        for name, position in zip(L_POINTS, libration_points(mass_ratio(planet.gm, moon.gm)), strict=True):
             labeled = collinear if name in ("L1", "L2") else far
             point = scene.body(
                 f"{moon.name}-{name.lower()}",
-                trajectory=(moon.name, 0),
-                frame=f"{moon.name}-{name.lower()}",
+                frame=f"pair-{moon.name}",
+                position=position,
                 label=name if labeled else None,
                 color=L_POINT_COLOR,
             )
@@ -667,11 +674,11 @@ def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet
         *(ty.body(f"{m.name}-globe", size=MOON_SIZE, true_size=True, visible=shown[m.name]) for m in siblings),
         ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True),
     ]
-    for name in L_POINTS:
+    for name, position in zip(L_POINTS, libration_points(mass_ratio(planet.gm, moon.gm)), strict=True):
         point = scene.body(
             f"{moon.name}-view-{name.lower()}",
-            trajectory=(moon.name, 0),
-            frame=f"{moon.name}-{name.lower()}",
+            frame=f"pair-{moon.name}",
+            position=position,
             label=name,
             color=L_POINT_COLOR,
         )
@@ -734,7 +741,7 @@ def pair(primary: str, secondary: str, gm: tuple[float, float], period: float, p
         "primary": primary,
         "secondary": secondary,
         "naif": [NAIF_ID[primary], NAIF_ID[secondary]],
-        "mu": gm[1] / (gm[0] + gm[1]),
+        "mu": mass_ratio(*gm),
         "period": period,
         "parent": parent,
         "views": list(distance),

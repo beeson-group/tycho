@@ -83,7 +83,7 @@ TURNING = {"pole_node": 0.4, "pole_tilt": 0.3, "node": 1.1, "node_rate": -0.002,
 def _turning_scene(t: np.ndarray):
     scene = ty.Scene()
     scene.frame("planet")
-    mean = build.moon_frames(scene, "m", "planet", 0.01215058, TURNING)
+    mean = build.moon_frames(scene, "m", "planet", TURNING)
     channels = {
         "node": -(TURNING["node"] + TURNING["node_rate"] * t),
         "phase": -(TURNING["phase"] + TURNING["phase_rate"] * t),
@@ -99,21 +99,16 @@ def test_a_position_in_the_turning_frame_of_a_moon_maps_back_through_the_frames_
     np.testing.assert_allclose(tree.transform(y, mean, "planet", context), build.out_of_frame(TURNING, t, y), rtol=1e-9, atol=1e-6)
 
 
-def test_the_fourth_and_fifth_points_lead_and_trail_the_moon_by_sixty_degrees_and_the_collinear_points_sit_on_its_line():
-    t = np.linspace(0.0, 2.0, 200)
-    y = np.tile([1000.0, 0.0, 0.0], (len(t), 1))
-    tree, _, context = _turning_scene(t)
-    inertial = build.out_of_frame(TURNING, t, y)
-    moon = inertial / np.linalg.norm(inertial, axis=1)[:, None]
-    ahead = np.gradient(inertial, axis=0)
-    for name, sign in (("l4", 1.0), ("l5", -1.0)):
-        point = tree.transform(y, f"m-{name}", "planet", context)
-        unit = point / np.linalg.norm(point, axis=1)[:, None]
-        np.testing.assert_allclose(np.degrees(np.arccos(np.sum(moon * unit, axis=1))), 60.0, atol=1e-6)
-        assert np.all(sign * np.sum(unit * ahead, axis=1) > 0)
-    for name, r in zip(("l1", "l2", "l3"), build.collinear_points(0.01215058), strict=True):
-        point = tree.transform(y, f"m-{name}", "planet", context)
-        np.testing.assert_allclose(point, r * inertial, atol=1e-6)
+@pytest.mark.parametrize("mu", [1.65e-8, 0.01215058, 0.108])
+def test_the_fourth_and_fifth_points_lead_and_trail_the_moon_by_sixty_degrees_and_the_collinear_points_sit_on_its_line(mu):
+    points = build.libration_points(mu)
+    primary, secondary = np.array([-mu, 0.0, 0.0]), np.array([1 - mu, 0.0, 0.0])
+    for point, sign in zip(points[3:], (1.0, -1.0), strict=True):
+        np.testing.assert_allclose([np.linalg.norm(point - primary), np.linalg.norm(point - secondary)], [1.0, 1.0], atol=1e-12)
+        assert sign * point[1] > 0
+    np.testing.assert_allclose(points[:3, 0] + mu, build.collinear_points(mu), atol=1e-12)
+    assert not points[:3, 1:].any()
+    assert not points[:, 2].any()
 
 
 @NEEDS_EPHEMERIS
@@ -331,9 +326,9 @@ def _moon_view_points(doc, moon) -> list[dict[str, Any]]:
 def test_a_moon_view_draws_the_five_libration_points_of_its_own_planet_and_moon_with_their_labels_and_no_others(solar, moon):
     doc = solar[0].to_document()
     points = _moon_view_points(doc, moon)
-    assert [p["frame"] for p in points] == [f"{moon.name}-l{k}" for k in range(1, 6)]
+    assert [p["frame"] for p in points] == [f"pair-{moon.name}"] * 5
     assert [p["label"] for p in points] == list(build.L_POINTS)
-    assert all(p["trajectory"] == {"set": moon.name, "member": 0} for p in points)
+    assert all("trajectory" not in p for p in points)
     assert all(p["layer"]["size"] == build.L_POINT_SIZE and "visible" not in p["layer"] for p in points)
 
 
@@ -906,3 +901,41 @@ def test_the_pairs_of_the_page_are_the_sun_with_each_planet_and_each_planet_with
     assert moon["distance"] == {"earth": pytest.approx(384400, rel=0.02)}
     assert pairs["pluto", "charon"]["naif"] == [999, 901]
     assert len({code for p in pairs.values() for code in p["naif"]}) == 1 + len(build.PLANETS) + len(build.MOONS)
+
+
+def _libration_points_of_an_object(tree, pair: dict[str, Any], day: float) -> np.ndarray:
+    start, stop = tree.pair_span(f"pair-{pair['secondary']}")
+    h = 1e-6 * (stop - start)
+    days = np.array([day - h, day, day + h])
+    context = Context({}, {"t": days}.get, len(days))
+    primary, secondary = (tree.body_position(pair[role], pair["parent"], context) for role in ("primary", "secondary"))
+    r = secondary - primary
+    x = r[1] / np.linalg.norm(r[1])
+    z = np.cross(r[1], r[2] - r[0])
+    z /= np.linalg.norm(z)
+    axes = np.stack([x, np.cross(z, x), z])
+    mu = pair["mu"]
+    r1, r2, r3 = build.collinear_points(mu)
+    rotating = np.array([[r1 - mu, 0, 0], [r2 - mu, 0, 0], [r3 - mu, 0, 0], [0.5 - mu, np.sqrt(3) / 2, 0], [0.5 - mu, -np.sqrt(3) / 2, 0]])
+    return primary[1] + mu * r[1] + np.linalg.norm(r[1]) * rotating @ axes
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("day", [-8000.0, 0.0, 20000.0])
+def test_the_libration_points_of_the_page_and_of_an_object_of_the_same_pair_coincide(solar, day):
+    scene, tree, source = solar
+    document = scene.to_document()
+    for pair in build.pairs(source):
+        if pair["primary"] == "sun":
+            continue
+        moon = pair["secondary"]
+        frame = f"pair-{moon}"
+        assert document["frames"][frame] == {"parent": pair["parent"], "pair": {k: pair[k] for k in ("primary", "secondary", "mu")}}
+        expected = _libration_points_of_an_object(tree, pair, day)
+        context = Context({}, {"t": np.array([day])}.get, 1)
+        for prefix in (f"{moon}-l", f"{moon}-view-l"):
+            bodies = [f"{prefix}{k}" for k in range(1, 6)]
+            assert all(document["bodies"][b]["frame"] == frame for b in bodies)
+            page = np.vstack([tree.body_position(b, pair["parent"], context) for b in bodies])
+            scale = np.linalg.norm(expected[0] - expected[2])
+            np.testing.assert_allclose(page, expected, rtol=0, atol=1e-6 * scale, err_msg=f"{prefix} at {day}")

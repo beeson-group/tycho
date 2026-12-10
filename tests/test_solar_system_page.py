@@ -441,6 +441,42 @@ def test_each_spacecraft_is_shown_at_its_launch_step(solar, tmp_path):
 
 
 @NEEDS_EPHEMERIS
+def test_pluto_is_drawn_at_its_center_the_barycenter_of_its_system_less_the_share_of_charon_within_its_target(solar, tmp_path):
+    scene, _, source = solar
+    scene.write(tmp_path / "scene.tys", tmp_path / "data.tyd")
+    doc = json.loads((tmp_path / "scene.tys").read_text())
+    data = ty.Container.read(tmp_path / "data.tyd")
+    pluto = doc["trajectory_sets"]["pluto"]
+    y = data.array(pluto["positions"]).astype(np.float64)
+    start, step = pluto["channels"]["t"]["start"], pluto["channels"]["t"]["step"]
+    at = np.random.default_rng(11).uniform(build.START_DAY, build.STOP_DAY, 4000)
+    x = (at - start) / step
+    k = np.clip(np.floor(x).astype(np.int64), 3, len(y) - 5)
+    drawn = np.einsum("nj,njc->nc", build.lagrange_weights(x - k), y[k[:, None] + build.WINDOW[None, :]])
+    charon = next(m for m in build.MOONS if m.name == "charon")
+    share = charon.gm / (build.PLANETS[-1].gm + charon.gm)
+    barycenter = build.positions_at(source, "pluto", at)
+    center = barycenter - share * build.positions_at(source, "charon", at)
+    assert np.linalg.norm(drawn - center, axis=1).max() <= source.meta["bodies"]["pluto"]["target_km"]
+    assert np.median(np.linalg.norm(drawn - barycenter, axis=1)) > 1500.0
+
+
+@NEEDS_EPHEMERIS
+def test_the_orbit_of_charon_in_the_pluto_view_is_centered_on_the_globe_of_pluto_within_a_pixel(solar):
+    scene, _, source = solar
+    doc = scene.to_document()
+    frames = doc["frames"]
+    assert frames["pluto"]["origin"] == {"body": "pluto"}
+    assert frames["charon-pole-node"]["parent"] == "pluto"
+    assert frames["pluto-fixed_node"]["parent"] == "pluto"
+    km_per_px = doc["panels"]["pluto"]["camera"]["keyframes"][0]["width"] / 1280.0
+    period = build.sidereal_period(source.meta["bodies"]["charon"]["frame"])
+    for first in (build.START_DAY, 5000.0, build.STOP_DAY - period):
+        orbit = build.positions_at(source, "charon", np.linspace(first, first + period, 721)[:-1])
+        assert np.linalg.norm(orbit.mean(axis=0)) <= km_per_px
+
+
+@NEEDS_EPHEMERIS
 @pytest.mark.parametrize("planet", [p.name for p in build.PLANETS] + [m.name for m in build.MOONS])
 def test_the_camera_of_a_planet_view_has_the_sun_behind_it_at_the_phase_angle_on_the_first_date(solar, planet):
     scene, tree, _ = solar

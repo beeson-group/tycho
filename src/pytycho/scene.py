@@ -4269,8 +4269,12 @@ class Scene:
                     for i, c in enumerate(ts._stored()[1]):
                         stored = c[scale["channel"]].astype(ts.dtype).astype(np.float64)
                         advance = stored[-1] - stored[0]
-                        if any(np.any((stored + j * advance if j else stored) == 0.0) for j in revolutions):
-                            out.append(f"origin: {where}: the scale of frame {fid!r} is zero on trajectory {i} of trajectory set {ts.id!r}")
+                        values = np.concatenate([stored + j * advance for j in revolutions])
+                        if not (np.all(values > 0.0) or np.all(values < 0.0)):
+                            out.append(
+                                f"origin: {where}: the scale of frame {fid!r} is zero or changes sign"
+                                f" on trajectory {i} of trajectory set {ts.id!r}"
+                            )
                             break
 
         def clocked(ts: TrajectorySet, what: str, layer: Mapping[str, Any] | None = None) -> None:

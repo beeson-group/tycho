@@ -1,0 +1,15 @@
+[
+ {
+  "name": "origin: a scale taken from a channel with a sample of zero",
+  "rule": "origin",
+  "scene": {
+   "frames": {
+    "th": {
+     "scale": {
+      "channel": "th"
+     }
+    }
+   }
+  }
+ }
+]

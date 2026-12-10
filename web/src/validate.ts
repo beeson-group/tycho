@@ -1054,6 +1054,28 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
       parts: r.parts.filter((p): p is Exclude<typeof p, string> => typeof p !== 'string' && ('parameter' in p || 'attr' in p || 'channel' in p)),
     }))
     .filter((r) => r.parts.length > 0);
+  const scalesChecked = new Set<string>();
+  const checkChannelScale = (pid: string, fid: string, setId: string, name: string) => {
+    const key = JSON.stringify([fid, setId]);
+    if (sets === undefined || name === INDEX_CHANNEL || scalesChecked.has(key)) return;
+    scalesChecked.add(key);
+    const set = sets.get(setId);
+    if (!set.hasChannel(name)) return;
+    const c = set.channel(name);
+    const periods = set.def.periodic === true ? revolutions : 0;
+    for (let t = 0; t < set.trajectories; t++) {
+      const a = set.start(t);
+      const m = set.count(t);
+      const advance = c[a + m - 1]! - c[a]!;
+      const sign = c[a]! - periods * advance;
+      for (let j = -periods; j <= Math.max(periods - 1, 0); j++) {
+        for (let i = 0; i < m; i++) {
+          if (!((c[a + i]! + j * advance) * sign > 0))
+            fail('origin', `panel ${pid}: the scale of frame ${fid} is zero or changes sign along trajectory ${t} of trajectory set ${setId}`);
+        }
+      }
+    }
+  };
   const shown = layoutIds(state.layout);
   const first = shown.find((pid) => !isParameterPanel(scene.panels[state.panels[pid]!.panel]!));
   const sliders = (scope: PanelScope) => {
@@ -1099,6 +1121,7 @@ function validateState(scene: Scene, frames: Frames, state: State, warnings: str
         if (s !== undefined && typeof s === 'object' && 'attr' in s && (s.factor ?? 1) * (set.attrs?.[s.attr] ?? NaN) + (s.offset ?? 0) === 0) {
           fail('origin', `panel ${pid}: the scale of frame ${fid} is zero for trajectory set ${setId}`);
         }
+        if (s !== undefined && typeof s === 'object' && 'channel' in s) checkChannelScale(pid, fid, setId, s.channel);
       }
     };
     const clocked = (setId: string, what: string, own?: LayerClock) => {

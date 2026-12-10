@@ -275,7 +275,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(await errors()).toEqual([]);
         expect(at.fetched).toBe(0);
         expect(at.title).toEqual(['Periodic orbit catalog', 'Periodic orbit catalog']);
-        expect(at.sets).toEqual(['family', 'orbit']);
+        expect(at.sets).toEqual(['family', 'orbit', 'points']);
         expect(at.shown).toEqual(['rotating']);
         expect(at.declared).toEqual({ rotating: 'rotating, barycenter', 'inertial-primary': 'inertial, Earth', 'inertial-secondary': 'inertial, Moon' });
         expect(at.cameras).toEqual(['3d']);
@@ -395,7 +395,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           r.ends = [null, null];
           catalogPage.syncAbout();
           const before = places();
-          r.ends = [{ reason: 'natural: collision', detail: 'An explanation.' }, null];
+          r.ends = [{ reason: 'member cap', detail: 'An explanation.' }, null];
           catalogPage.syncAbout();
           const after = places();
           const shown = [0, 1].map((k) => { const i = g.querySelector('[data-key=end-' + k + '] tycho-info'); return getComputedStyle(i).visibility === 'hidden' ? null : i.getAttribute('text'); });
@@ -403,7 +403,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           catalogPage.syncAbout();
           return { before, after, shown };`);
         expect(seen.after).toEqual(seen.before);
-        expect(seen.shown).toEqual(['An explanation.', null]);
+        expect(seen.shown).toEqual(['The continuation stopped at its cap of new members', null]);
       });
 
       it('offers in its menus only what the catalog has, and disables a menu that does not apply', async () => {
@@ -694,7 +694,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.marked).toBeGreaterThan(1);
         for (const text of lines(seen.tips)) expect(text).toMatch(/^(Tangent|Period-doubling) bifurcation/);
         seen.off.forEach((d) => expect(d).toBeLessThan(1.5));
-        expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.');
+        expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, displayed dashed');
         expect(seen.fold).toBe('Simple fold bifurcation.');
         const tip = () =>
           run<{ hidden: boolean; text: string }>(
@@ -765,18 +765,12 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const doubling = 'Period-doubling bifurcation: a family of period 2T starts here.';
         const tripling = 'Period-tripling bifurcation: a family of period 3T starts here.';
         const quadrupling = 'Period-quadrupling bifurcation: a family of period 4T starts here.';
-        const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
+        const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, displayed dashed'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
         expect([...new Set(lines(seen.on.flatMap((m) => (m.tip === null ? [] : [m.tip]))))].sort()).toEqual(
-          [
-            doubling,
-            tripling,
-            quadrupling,
-            ...tangents,
-            'Period-tripling bifurcation into Vertical L4, drawn dashed: a family of period 3T starts here.',
-          ].sort(),
+          [doubling, tripling, quadrupling, ...tangents, 'Period-tripling bifurcation into Vertical L4, displayed dashed'].sort(),
         );
-        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed: a family of period 2T starts here.');
+        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, displayed dashed');
         expect(seen.calls).toBe(0);
         expect(seen.ghosts).toEqual([
           ['earth-moon/halo/L1/N'],
@@ -1881,7 +1875,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const scroller = ui.table.shadowRoot.querySelector('.sc').getBoundingClientRect();
           out.inSight = row !== undefined && row.top >= scroller.top - 1 && row.bottom <= scroller.bottom + 1;
           out.rows = ui.table.shadowRoot.querySelectorAll('tbody tr[data-id]').length;
-          out.number = [ui.table.shadowRoot.querySelector('tr.sel > :first-child')?.textContent, control('member').shadowRoot.querySelector('.count').textContent.split(' ')[1]];
+          out.number = [ui.table.shadowRoot.querySelector('tr.sel > :first-child')?.textContent, control('member').shadowRoot.querySelector('.count').shadowRoot.querySelector('span').textContent.split(' ')[1]];
           toggle.click();
           await settle();
           out.shown.push(v.tableShown());
@@ -2106,7 +2100,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return [r.left + r.width / 2, r.top + r.height / 2];`);
           await move(below);
-          expect((await tip()).text).toContain('Members drawn');
+          expect((await tip()).text).toContain('Members displayed');
           await move(at.away);
           expect(await errors()).toEqual([]);
         });

@@ -57,14 +57,14 @@ export class Chrome {
   private readonly listeners = new Map<string, Set<(params: Record<string, unknown>) => void>>();
   session = '';
 
-  static async launch(path: string, extra: string[] = []): Promise<Chrome> {
+  static async launch(path: string, extra: string[] = [], scrollbars = false): Promise<Chrome> {
     sweepProfiles();
     const profile = mkdtempSync(join(tmpdir(), PROFILE_PREFIX));
     const proc = spawn(
       path,
       [
         ...chromeArgs(profile, 0),
-        '--hide-scrollbars',
+        ...(scrollbars ? [] : ['--hide-scrollbars']),
         '--allow-file-access-from-files',
         '--enable-unsafe-swiftshader',
         ...(process.env.CI ? ['--no-sandbox'] : []),

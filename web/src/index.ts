@@ -13,6 +13,7 @@ export {
   isCandidate,
   jacobi,
   librationPoints,
+  LIBRATION_POINTS,
   monodromy,
   propagate,
   stabilityIndex,
@@ -72,7 +73,7 @@ export type {
   TableSubRow,
   TableVisibilityDetail,
 } from './runtime/table.js';
-export { TychoMemberStripElement } from './runtime/member-strip.js';
+export { TychoMemberCountElement, TychoMemberStripElement } from './runtime/member-strip.js';
 export { session } from './runtime/session.js';
 export type { SessionState } from './runtime/session.js';
 export { PageHistory, TychoHistoryButtonsElement } from './runtime/history.js';

@@ -54,7 +54,7 @@ import { GeometryCache } from './geometry.js';
 import { TychoLegendElement, type LegendEntry, type LegendRemoveDetail, type LegendToggleDetail } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
-import { addBuiltInTool, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
+import { addBuiltInTool, ONE_ROW_STRIP_PX, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
 import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
@@ -65,7 +65,6 @@ import {
   historyKey,
   FrameMeter,
   fpsText,
-  fpsTitle,
   keyAction,
   loopPosition,
   loopSeconds,
@@ -112,7 +111,7 @@ import { defineSlider } from './slider.js';
 import { defineDivider, type TychoDividerElement } from './divider.js';
 import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js';
 import { TychoTableElement } from './table.js';
-import { TychoMemberStripElement } from './member-strip.js';
+import { defineMemberCount, TychoMemberStripElement } from './member-strip.js';
 import { defineHistoryButtons, pageHistory, type PageHistory } from './history.js';
 
 const PARAMETER_BOX_CHARS = '−1.23457e−10'.length;
@@ -120,6 +119,7 @@ const MAX_PANELS = 8;
 const COPY_NOTE_MS = 4000;
 const MIN_COLORBAR_ROOM = 56;
 const FEWEST_PX_BESIDE_READOUTS = 200;
+const LEGEND_GAP_PX = 6;
 const TOP_BAR_COMPACT_TABS_MIN_CHOICES = 8;
 const SPEEDS = [0.25, 0.5, 1, 2, 4];
 const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true }[] = [
@@ -286,7 +286,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .panels { position: absolute; inset: 0; }
 .panel { position: absolute; overflow: hidden; }
 .root.pagescroll .panel:not(.pressed) > .pbody { touch-action: manipulation !important; }
-.root.pagescroll .panel.pressed { outline: 1px solid var(--fg); outline-offset: -1px; }
+.root.pagescroll .panel.pressed { outline: var(--tycho-panel-pressed-line, 1px) solid var(--fg); outline-offset: -1px; }
 .pbody { position: absolute; inset: 0; user-select: none; -webkit-user-select: none; }
 .pbody > canvas.plot { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
 .pbody > canvas.plot:focus-visible { outline-offset: -2px; }
@@ -1430,6 +1430,7 @@ export class TychoViewerElement extends Base {
       this.measurePanelArea();
       this.layoutDom();
       this.fitViews();
+      this.fitLegendRooms();
       this.fitHints();
       this.invalidate();
     });
@@ -1449,6 +1450,7 @@ export class TychoViewerElement extends Base {
         const dom = pid === undefined ? undefined : this.panelDom.get(pid);
         if (dom !== undefined) this.measureOverlay(pid!, dom);
       }
+      this.fitLegendRooms();
       this.fitHints();
       this.invalidate();
     });
@@ -1919,7 +1921,7 @@ export class TychoViewerElement extends Base {
     const { x0, x1, y0, y1 } = box ?? {};
     const finite = [x0, x1, y0, y1].every((v) => typeof v === 'number' && Number.isFinite(v));
     if (!finite || !(x0! < x1!) || !(y0! < y1!)) throw new RangeError('the box of a panel view is four finite numbers with x0 < x1 and y0 < y1');
-    if (this.renderer === null || !this.renderer.setView(panel, x0!, x1!, y0!, y1!)) throw new Error(`the panel "${panel}" is not drawn yet`);
+    if (this.renderer === null || !this.renderer.setView(panel, x0!, x1!, y0!, y1!)) throw new Error(`the panel "${panel}" is not displayed yet`);
   }
 
   /**
@@ -2214,8 +2216,6 @@ export class TychoViewerElement extends Base {
     const t = this.playback;
     if (t !== null) {
       setText(t.fps, text);
-      const title = fpsTitle(report);
-      if (t.fps.title !== title) t.fps.title = title;
     }
     if (text === this.rateText) return;
     this.rateText = text;
@@ -2796,7 +2796,6 @@ export class TychoViewerElement extends Base {
         cap.append(channel.el);
       }
       const fps = el('span', 'fps', fpsText(null));
-      fps.title = fpsTitle(null);
       cap.append(fps);
       this.footer.append(cap);
       this.playback = { clock, frame, fps, channel };
@@ -2942,7 +2941,7 @@ export class TychoViewerElement extends Base {
       twin.buildFooter();
       twin.start();
       twin.sceneLegends.forEach(({ legend }, i) => (legend.collapsed = this.sceneLegends[i]?.legend.collapsed ?? false));
-      if (twin.renderer === null) throw new Error(twin.statusEl.textContent ?? 'the export cannot draw the panel area');
+      if (twin.renderer === null) throw new Error(twin.statusEl.textContent ?? 'the export cannot display the panel area');
       twin.drawAt(0, 0, ratio);
       await twin.renderer.ready();
       await document.fonts?.ready;
@@ -4060,7 +4059,7 @@ export class TychoViewerElement extends Base {
     const home = iconButton(
       'house',
       'Reset view',
-      `Reset view: ${plotted !== null ? 'show every member' : 'fit to what this panel draws'} (F resets every panel)`,
+      `Reset view: ${plotted !== null ? 'show every member' : 'fit to what this panel displays'} (F resets every panel)`,
       'icon reset',
     );
     home.addEventListener('click', () => this.fitPanel(pid));
@@ -4186,6 +4185,44 @@ export class TychoViewerElement extends Base {
     }
   }
 
+  private fitLegendRooms(): void {
+    const area = this.panelArea.getBoundingClientRect();
+    const scale = this.panelArea.offsetHeight > 0 ? area.height / this.panelArea.offsetHeight : 1;
+    const gap = LEGEND_GAP_PX * scale;
+    const fit = (legend: TychoLegendElement, dom: PanelDom, edge: 'top' | 'middle' | 'bottom', at: number) => {
+      const l = legend.getBoundingClientRect();
+      const body = dom.body.getBoundingClientRect();
+      let top = (dom.header.offsetHeight > 0 ? Math.max(body.top, dom.header.getBoundingClientRect().bottom) : body.top) + gap;
+      if (this.strip !== null && this.strip.parentElement === dom.host && this.strip.offsetWidth > 0) {
+        const s = this.strip.getBoundingClientRect();
+        if (s.left < l.right && l.left < s.right) top = Math.max(top, s.top + ONE_ROW_STRIP_PX * scale + gap);
+      }
+      const bottom = body.bottom - gap;
+      const room = edge === 'bottom' ? at - top : edge === 'top' ? bottom - at : 2 * Math.min(at - top, bottom - at);
+      const value = `${Math.max(0, Math.floor(room / scale))}px`;
+      if (legend.style.getPropertyValue('--legend-room') !== value) legend.style.setProperty('--legend-room', value);
+    };
+    for (const [pid, dom] of this.panelDom) {
+      const legend = this.panelLegends.get(dom.preadout);
+      if (legend !== undefined && this.legends.has(pid)) fit(legend, dom, 'bottom', legend.getBoundingClientRect().bottom);
+    }
+    for (const { legend, overlay } of this.sceneLegends) {
+      const base = overlay.baseline ?? 'top';
+      const edge = base === 'bottom' || base === 'alphabetic' ? 'bottom' : base === 'middle' ? 'middle' : 'top';
+      const at = area.top + overlay.at[1] * area.height;
+      const l = legend.getBoundingClientRect();
+      const x = (l.left + l.right) / 2;
+      const doms = [...this.panelDom.values()];
+      const under = doms.find((d) => {
+        const b = d.body.getBoundingClientRect();
+        return b.left <= x && x <= b.right && b.top <= at && at <= b.bottom;
+      });
+      const first = this.firstPanel();
+      const dom = under ?? (first === null ? undefined : this.panelDom.get(first));
+      if (dom !== undefined) fit(legend, dom, edge, at);
+    }
+  }
+
   private placeTables(): void {
     for (const [key, entry] of this.tables) {
       const pid = key === '' ? (this.firstPanel() ?? '') : key;
@@ -4276,6 +4313,7 @@ export class TychoViewerElement extends Base {
       legend.panel = pid;
       legend.picture = this.twin !== null;
       legend.addEventListener('pointerdown', stop);
+      legend.addEventListener('wheel', stop);
       legend.addEventListener('tycho-legend-collapse', (ev) => {
         const kept = this.legends.get(pid);
         if (kept !== undefined) kept.collapsed = (ev as CustomEvent<{ collapsed: boolean }>).detail.collapsed;
@@ -4312,6 +4350,7 @@ export class TychoViewerElement extends Base {
       if (align === 'center' || base === 'middle') st.transform = `translate(${align === 'center' ? -50 : 0}%, ${base === 'middle' ? -50 : 0}%)`;
       if (overlay.size !== undefined) st.fontSize = `${overlay.size}px`;
       legend.addEventListener('pointerdown', stop);
+      legend.addEventListener('wheel', stop);
       legend.addEventListener('tycho-legend-remove', (ev) => {
         const found = this.groupEntry((ev as CustomEvent<LegendRemoveDetail>).detail.id);
         if (found === null) return;
@@ -4665,6 +4704,7 @@ export function define(tag = 'tycho-viewer'): void {
   defineClock();
   defineDivider();
   defineHistoryButtons();
+  defineMemberCount();
   if (typeof customElements === 'undefined') return;
   if (!customElements.get('tycho-tool-strip')) customElements.define('tycho-tool-strip', TychoToolStripElement);
   if (!customElements.get('tycho-legend')) customElements.define('tycho-legend', TychoLegendElement);

@@ -152,7 +152,7 @@ TOOLS = (
         "Corrector",
         "Differential corrector",
         "4 models, 1 periodic orbit",
-        "Draw a loop. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
+        "Sketch an orbit. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
         "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
         True,
         True,
@@ -163,7 +163,7 @@ TOOLS = (
         "Optimizer",
         "Transfer optimizer",
         "2 models, 1 impulsive transfer",
-        "Draw a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
+        "Sketch a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
         "and the burns are optimized with DyLAN for the least Δv or the shortest time of flight.",
         True,
         True,
@@ -174,7 +174,7 @@ TOOLS = (
         MAPS,
         "Surface maps",
         "Surface maps",
-        "Every map that pytycho draws on a body",
+        "Every map that pytycho displays on a body",
         "The maps of the Sun, the planets, Pluto, Ceres, their moons, and the rings of Saturn, as pytycho ships them.",
         False,
         header="more",
@@ -201,14 +201,13 @@ HERO_VIEW = {"azimuth": -58.0, "elevation": 22.0}
 HERO_INERTIAL_VIEW = {"azimuth": -58.0, "elevation": 35.0}
 HERO_ASPECT = re.compile(r"--hero-aspect-([a-z]+):\s*([0-9.]+);")
 HERO_LAYOUTS = {
-    "tall": {"dir": "row", "panels": ("inertial", "rotating"), "ratio": 0.4, "inertial_margin": 1.08, "inertial_raised": 0.24},
-    "wide": {"dir": "row", "panels": ("rotating", "inertial"), "ratio": 0.62, "inertial_margin": 1.0, "inertial_raised": 0.0},
+    "tall": {"dir": "row", "panels": ("inertial", "rotating"), "ratio": 0.4, "inertial_margin": 1.08, "inertial_raised": 0.17},
+    "wide": {"dir": "row", "panels": ("rotating", "inertial"), "ratio": 0.62, "inertial_margin": 1.0},
     "narrow": {
         "dir": "col",
         "panels": ("inertial", "rotating"),
         "ratio": 0.3,
         "inertial_margin": 1.0,
-        "inertial_raised": 0.0,
         "inertial_share": 0.44,
     },
 }
@@ -331,6 +330,12 @@ def hero_system(source: ty.Container) -> dict:
     return next(s for s in catalog["systems"] if s["id"] == entry["system"])
 
 
+def panel_aspects(layout: dict, aspect: float) -> dict:
+    first = layout["ratio"]
+    shares = dict(zip(layout["panels"], (first, 1 - first), strict=True))
+    return {name: aspect * share if layout["dir"] == "row" else aspect / share for name, share in shares.items()}
+
+
 def hero_raised(keyframe: dict, aspect: float, share: float) -> dict:
     _right, up = basis(keyframe["azimuth"], keyframe["elevation"])
     return {**keyframe, "center": (np.array(keyframe["center"]) - up * share * keyframe["width"] / aspect).tolist()}
@@ -423,16 +428,14 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
         ],
     }
 
-    first = layout["ratio"]
-    shares = dict(zip(layout["panels"], (first, 1 - first), strict=True))
-    aspects = {name: aspect * share if layout["dir"] == "row" else aspect / share for name, share in shares.items()}
+    aspects = panel_aspects(layout, aspect)
     loop = hero_loop(positions, time, mu)
     keyframes = {
         "rotating": framing(np.concatenate([*drawn, *(p * [1.0, 1.0, -1.0] for p in drawn)]), **HERO_VIEW, aspect=aspects["rotating"]),
         "inertial": framing(loop, **HERO_INERTIAL_VIEW, aspect=aspects["inertial"]),
     }
     keyframes["inertial"]["width"] *= layout["inertial_margin"]
-    keyframes["inertial"] = hero_raised(keyframes["inertial"], aspects["inertial"], layout["inertial_raised"])
+    keyframes["inertial"] = hero_raised(keyframes["inertial"], aspects["inertial"], layout.get("inertial_raised", 0.0))
     if "inertial_share" in layout:
         keyframes["inertial"] = hero_at_left(loop, keyframes["inertial"], aspects["inertial"], layout["inertial_share"])
 
@@ -442,7 +445,7 @@ def hero_scene(source: ty.Container, layout: dict, aspect: float) -> ty.Scene:
     reference = ty.reference(orbit, 0)
     for name, frame in (("rotating", rotating), ("inertial", inertial)):
         scene.panel(name, frame=frame, reference=reference, layers=layers[name], camera={"kind": "3d", "keyframes": [keyframes[name]]})
-    scene.layout(ty.split(layout["dir"], first, *layout["panels"]))
+    scene.layout(ty.split(layout["dir"], layout["ratio"], *layout["panels"]))
     return scene
 
 
@@ -1021,7 +1024,7 @@ def recording(tool: Tool) -> str:
     width, height = RECORDING
     return (
         f'<li data-tool="{tool.folder}">\n<video src="{tool.folder}.mp4" poster="{tool.folder}.webp" width="{width}" height="{height}" '
-        f'muted playsinline loop controls preload="none"></video>\n<h2>{tool.name}</h2>\n<p>{escape(tool.tip)}</p>\n</li>\n'
+        f'muted playsinline controls preload="none"></video>\n<h2>{tool.name}</h2>\n<p>{escape(tool.tip)}</p>\n</li>\n'
     )
 
 

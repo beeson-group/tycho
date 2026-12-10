@@ -7,6 +7,7 @@ import json
 import math
 import re
 import shutil
+import subprocess
 import urllib.error
 import zlib
 from email.message import Message
@@ -153,6 +154,20 @@ def test_on_a_phone_the_inertial_panel_draws_the_orbit_in_its_left_part(built, s
     across = (site.hero_loop(positions, time, mu) - keyframe["center"]) @ right / keyframe["width"]
     assert across.min() + 0.5 == pytest.approx(site.HERO_LEFT, abs=1e-6)
     assert np.ptp(across) == pytest.approx(site.HERO_LAYOUTS["narrow"]["inertial_share"], abs=0.01)
+
+
+@pytest.mark.parametrize("name", HERO_SCENES)
+def test_the_inertial_panel_of_the_landing_page_draws_the_orbit_centered_vertically_and_raised_by_its_layout(built, site, name):
+    out, _skipped = built
+    keyframe = json.loads((out / "hero" / f"{name}.tys").read_text(encoding="utf-8"))["panels"]["inertial"]["camera"]["keyframes"][0]
+    mu = site.hero_system(site.hero_source())["mass_ratio"]
+    positions, time = site.sampled(np.array(site.HERO_STATE), site.HERO_PERIOD, mu, {"minSamples": 600, "maxSamples": 600})
+    _right, up = site.basis(keyframe["azimuth"], keyframe["elevation"])
+    upward = (site.hero_loop(positions, time, mu) - keyframe["center"]) @ up
+    layout = site.HERO_LAYOUTS[name]
+    height = keyframe["width"] / site.panel_aspects(layout, site.hero_aspects()[name])["inertial"]
+    raised = layout.get("inertial_raised", 0.0) * height
+    assert (upward.min() + upward.max()) / 2 == pytest.approx(raised, abs=1e-3 * np.ptp(upward))
 
 
 def test_the_bold_orbit_of_the_landing_page_closes_in_the_rotating_frame_and_clears_the_moon(site):
@@ -462,12 +477,46 @@ def test_the_dylan_access_verification_page_shows_a_recording_of_each_dylan_lice
             ("height", "800"),
             ("preload", "none"),
         ]
-        assert set(re.findall(r"\s(\w+)(?=\s|$)", f" {video} ")) == {"muted", "playsinline", "loop", "controls"}
+        assert set(re.findall(r"\s(\w+)(?=\s|$)", f" {video} ")) == {"muted", "playsinline", "controls"}
         recorded = (out / "access" / f"{folder}.mp4").read_bytes()
         assert recorded[4:8] == b"ftyp"
         assert b"avc1" in recorded
         assert b"mp4a" not in recorded
         assert (out / "access" / f"{folder}.webp").read_bytes()[8:12] == b"WEBP"
+
+
+def rgb_of(source: Path, *seek: str) -> np.ndarray:
+    raw = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            *seek,
+            "-i",
+            str(source),
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=640:400",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    return np.frombuffer(raw, dtype=np.uint8).astype(float)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg to decode the recordings")
+@pytest.mark.parametrize("folder", ["propagator", "corrector", "optimizer"])
+def test_the_poster_of_each_recording_of_the_dylan_access_verification_page_is_its_first_frame(folder):
+    recordings = Path(__file__).resolve().parents[1] / "site" / "access"
+    poster = rgb_of(recordings / f"{folder}.webp")
+    assert np.abs(poster - rgb_of(recordings / f"{folder}.mp4")).mean() < 2
+    assert np.abs(poster - rgb_of(recordings / f"{folder}.mp4", "-sseof", "-0.2")).mean() > 2
 
 
 def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(site):
@@ -485,7 +534,7 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(si
         "5 models, 5 integrators",
         "4 models, 1 periodic orbit",
         "2 models, 1 impulsive transfer",
-        "Every map that pytycho draws on a body",
+        "Every map that pytycho displays on a body",
         "1 object, from a link or a .tyo file",
     ]
     assert not [t.folder for t in site.TOOLS if t.header != "tools" and (t.preview or t.licensed)]

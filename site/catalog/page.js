@@ -13,10 +13,23 @@ const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef3
 const TIP = {
   jacobi: 'C = x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v² [DU²/TU²]',
   source: "DyLAN: continued past the ends of JPL's family",
-  drawn: 'Members drawn, at equal steps of arc length on a long branch',
-  jpl: "Members drawn from JPL's catalog",
-  added: "Members drawn from those continued past the ends of JPL's family",
-  pieces: 'Stretches of the family between two gaps',
+  drawn: 'Members displayed, at equal steps of arc length on a long branch',
+  jpl: "Members displayed from JPL's catalog",
+  added: "Members displayed from those continued past the ends of JPL's family",
+};
+const END = {
+  'natural: libration point': "JPL's family ends at the libration point",
+  'natural: returned to the family': "JPL's rows past a planar orbit are mirror images in the plane z = 0",
+  'natural: surface of the primary': "JPL's end member passes below the surface of the primary",
+  'natural: surface of the secondary': "JPL's end member passes below the surface of the secondary",
+  'corrector failed': "PyDyLAN did not close JPL's end member as a seed",
+  'libration point': 'The continuation shrank to the libration point',
+  'returned to the family': "The continuation came back to JPL's catalog",
+  'left the family': 'The continuation left the family, and its members are left out',
+  'surface of the primary': 'The next orbit of the continuation passes below the surface of the primary',
+  'surface of the secondary': 'The next orbit of the continuation passes below the surface of the secondary',
+  'member cap': 'The continuation stopped at its cap of new members',
+  'time limit': 'The continuation stopped at its time limit',
 };
 const SIDE = { min: 360, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
@@ -90,7 +103,7 @@ const view = {
   shown: { member: true, family: true, points: true },
   theme: themeNow(),
 };
-const LEGEND = { member: 'Member', family: 'Family', points: 'Libration points' };
+const LEGEND = { member: 'Member', family: 'Family', points: tycho.LIBRATION_POINTS.label };
 const PAGE = 'catalog';
 const KEPT_VIEW = { dimensional: 'boolean', colormapVariable: 'string', count: 'number', bodies: 'boolean', shown: 'object', chart: 'object', window: 'object' };
 
@@ -264,9 +277,14 @@ function mapArrays() {
   return Object.fromEntries(catalog.textures(slot.record.system).map((texture) => [texture, catalog.maps.get(texture)]));
 }
 
+function librationArrays(length) {
+  const still = (p) => ({ time: [0, 1], states: [p[0], p[1], p[2] ?? 0, 0, 0, 0, p[0], p[1], p[2] ?? 0, 0, 0, 0] });
+  return packSet('points', system().L.map(still), length);
+}
+
 function allArrays() {
   const { length } = unit();
-  return Object.assign(orbitArrays(length), selectedArrays(length), mapArrays(), familyArrays(length));
+  return Object.assign(orbitArrays(length), selectedArrays(length), mapArrays(), familyArrays(length), librationArrays(length));
 }
 
 function camerasAbove(arrays, length) {
@@ -320,6 +338,7 @@ function sceneOf(arrays) {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
   };
+  sets.points = { ...set('points', L.length), periodic: true };
   const selected = (arrays['selected/offsets']?.length ?? 1) - 1;
   if (selected > 0) sets.selected = { ...set('selected', selected), parameters: { value: { ...value, array: 'selected/value' } } };
   const visible = (part) => ({ visible: { input: `show-${part}` } });
@@ -356,7 +375,8 @@ function sceneOf(arrays) {
     },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8, true_size: view.bodies },
     { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6, true_size: view.bodies },
-    ...L.map((_, k) => ({ kind: 'body', ...visible('points'), body: `L${k + 1}`, size: 4 })),
+    { kind: 'points', ...visible('points'), sets: { set: 'points' }, members: 'all', marker: { ...tycho.LIBRATION_POINTS.marker, color: palette.dim }, fit: false },
+    ...L.map((_, k) => ({ kind: 'body', ...visible('points'), body: `L${k + 1}`, size: 4, opacity: 0 })),
     { kind: 'axes' },
     { kind: 'grid' },
   ];
@@ -413,7 +433,7 @@ function sceneOf(arrays) {
             entries: [
               { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
               { label: LEGEND.family, colormap: COLORMAP.slice(1, -1), toggle: 'show-family' },
-              { label: LEGEND.points, marker: { shape: 'disc', color: palette.dim }, toggle: 'show-points' },
+              { label: LEGEND.points, marker: { ...tycho.LIBRATION_POINTS.marker, color: palette.dim }, toggle: 'show-points' },
             ],
           },
         ],
@@ -459,7 +479,7 @@ async function flush() {
     if (level > 0) viewer.setInput('member', coloring().value(slot.member));
     say(notice);
   } catch (error) {
-    say(error.message);
+    say(error?.rule === 'catalog-fetch' ? '' : error.message);
   }
   drawChart();
   syncPlay();
@@ -898,7 +918,7 @@ async function moved(asked) {
     try {
       await load;
     } catch (error) {
-      if (ticket === moving) say(error.message);
+      if (ticket === moving) say(error?.rule === 'catalog-fetch' ? '' : error.message);
       return syncChoice();
     }
     if (ticket !== moving) return;
@@ -961,7 +981,7 @@ function picked(i, others = []) {
   slot.pick(i);
   const kept = [...new Set(others)].filter((m) => m !== slot.member && slot.members.includes(m));
   selectedMembers = kept.slice(-(MOST_SHOWN - 1));
-  notice = kept.length > selectedMembers.length ? `${MOST_SHOWN} members are drawn at most` : '';
+  notice = kept.length > selectedMembers.length ? `max ${MOST_SHOWN} members` : '';
   syncMember();
   syncTable(false);
   mark(selectedMembers.join() === before ? ORBIT : SCENE);
@@ -1152,10 +1172,7 @@ function syncTable(rebuild) {
 function buildAbout() {
   const meta = catalog.meta;
   const added = [...catalog.records.values()].some((r) => r.added > 0);
-  const chosen = [...catalog.records.values()].some((r) => r.count < r.released)
-    ? ' A branch with many members is drawn with some of them, at equal steps of arc length.'
-    : '';
-  const thinning = `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.${chosen}`;
+  const thinning = `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.`;
   ui.systemName = el('h2');
   ui.aboutSystem = el('tycho-readouts', { stack: '' });
   ui.familyName = el('h2');
@@ -1209,7 +1226,7 @@ const ABOUT = (() => {
     tud: sized(digitsOf(systems.map(days)), 8),
     radius: sized(digitsOf(systems.flatMap((s) => [s.radius_primary, s.radius_secondary])), 7),
     point: { du: { decimals: 9, signed: true }, km: { ...sized(lkm, 10), signed: true } },
-    count: { decimals: 0, integers: digitsOf(records.flatMap((r) => [r.released, r.count, r.jpl ?? 0, r.added ?? 0, r.pieces.length + 1])) },
+    count: { decimals: 0, integers: digitsOf(records.flatMap((r) => [r.released, r.count, r.jpl ?? 0, r.added ?? 0])) },
     period: { decimals: 6, integers: range('period', (s) => [1, days(s)]) },
     jacobi: { decimals: 8, integers: range('jacobi', () => [1]), signed: true },
     stability: { digits: 5 },
@@ -1255,7 +1272,7 @@ function syncAbout() {
   };
   const end = (k) => {
     const given = r.ends[k];
-    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: given?.detail || '' };
+    return { key: `end-${k}`, label: k === 0 ? 'first member' : 'last member', chars: ABOUT.end, info: END[given?.reason] ?? '' };
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
   ui.familyName.textContent = nameOf(r);
@@ -1264,7 +1281,6 @@ function syncAbout() {
     { key: 'jpl', label: 'JPL', format: ABOUT.count, info: TIP.jpl },
     { key: 'added', label: 'DyLAN', format: ABOUT.count, info: TIP.added },
     { key: 'mirror', label: 'mirror of', chars: ABOUT.mirror },
-    { key: 'pieces', label: 'pieces', format: ABOUT.count, info: TIP.pieces },
     ranged('period'),
     ranged('jacobi'),
     ranged('stability'),
@@ -1275,13 +1291,12 @@ function syncAbout() {
   ui.aboutFamily.set('jpl', r.jpl ?? NaN);
   ui.aboutFamily.set('added', r.added ?? 0);
   ui.aboutFamily.set('mirror', mirrored ? nameOf(mirrored) : '');
-  ui.aboutFamily.set('pieces', r.pieces.length + 1);
   for (const parameter of ['period', 'jacobi', 'stability']) ui.aboutFamily.set(parameter, range(parameter));
   r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '' : endText(given)));
   r.ends.forEach((given, k) => {
     const icon = ui.aboutFamily.shadowRoot?.querySelector(`[data-key=end-${k}] tycho-info`);
     if (!icon) return;
-    const unexplained = !given?.detail;
+    const unexplained = !END[given?.reason];
     icon.style.visibility = unexplained ? 'hidden' : '';
     icon.inert = unexplained;
   });
@@ -1418,6 +1433,7 @@ phone.addEventListener('change', () => {
 });
 
 globalThis.catalogPage = {
+  END,
   catalog,
   syncAbout,
   slot,

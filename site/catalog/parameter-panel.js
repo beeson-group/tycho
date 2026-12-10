@@ -1,94 +1,138 @@
-export const PHONE = '(max-width: 760px)';
+export const PHONE = "(max-width: 760px)";
 
 export const PARAMETER = {
-  jacobi: { name: 'C', long: 'Jacobi constant, C', log: false, unit: () => '' },
-  period: { name: 'T', long: 'Period, T', log: false, unit: (u) => u.timeUnit, factor: (u) => u.time },
-  stability: {
-    name: 'stability',
-    long: 'Stability index',
-    log: true,
-    unit: () => '',
-    axis: 'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
-    bar: 'Stability index',
-    logarithm: 'log₁₀ stability index',
+  jacobi: { name: "C", long: "Jacobi constant, C", log: false, unit: () => "" },
+  period: {
+    name: "T",
+    long: "Period, T",
+    log: false,
+    unit: (u) => u.timeUnit,
+    factor: (u) => u.time,
   },
-  x: { name: 'x₀', long: 'Initial x, x₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
-  y: { name: 'y₀', long: 'Initial y, y₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
-  z: { name: 'z₀', long: 'Initial z, z₀', log: false, unit: (u) => u.lengthUnit, factor: (u) => u.length },
-  vx: { name: 'ẋ₀', long: 'Initial x-velocity, ẋ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
-  vy: { name: 'ẏ₀', long: 'Initial y-velocity, ẏ₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
-  vz: { name: 'ż₀', long: 'Initial z-velocity, ż₀', log: false, unit: (u) => u.velocityUnit, factor: (u) => u.velocity },
+  stability: {
+    name: "stability",
+    long: "Stability index",
+    log: true,
+    unit: () => "",
+    axis: "Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)",
+    bar: "Stability index",
+    logarithm: "log₁₀ stability index",
+  },
+  x: {
+    name: "x₀",
+    long: "Initial x, x₀",
+    log: false,
+    unit: (u) => u.lengthUnit,
+    factor: (u) => u.length,
+  },
+  y: {
+    name: "y₀",
+    long: "Initial y, y₀",
+    log: false,
+    unit: (u) => u.lengthUnit,
+    factor: (u) => u.length,
+  },
+  z: {
+    name: "z₀",
+    long: "Initial z, z₀",
+    log: false,
+    unit: (u) => u.lengthUnit,
+    factor: (u) => u.length,
+  },
+  vx: {
+    name: "ẋ₀",
+    long: "Initial x-velocity, ẋ₀",
+    log: false,
+    unit: (u) => u.velocityUnit,
+    factor: (u) => u.velocity,
+  },
+  vy: {
+    name: "ẏ₀",
+    long: "Initial y-velocity, ẏ₀",
+    log: false,
+    unit: (u) => u.velocityUnit,
+    factor: (u) => u.velocity,
+  },
+  vz: {
+    name: "ż₀",
+    long: "Initial z-velocity, ż₀",
+    log: false,
+    unit: (u) => u.velocityUnit,
+    factor: (u) => u.velocity,
+  },
 };
 
-export function titled(parameter, u, of = 'name') {
+export function titled(parameter, u, of = "name") {
   const name = PARAMETER[parameter].unit(u);
-  return `${PARAMETER[parameter][of]}${name ? ` [${name}]` : ''}`;
+  return `${PARAMETER[parameter][of]}${name ? ` [${name}]` : ""}`;
 }
 
 export function axisParameters(u, ids = Object.keys(PARAMETER)) {
   return ids.map((id) => ({
     id,
     name: PARAMETER[id].name,
-    title: PARAMETER[id].axis ?? titled(id, u, 'long'),
+    title: PARAMETER[id].axis ?? titled(id, u, "long"),
     log: PARAMETER[id].log,
     factor: PARAMETER[id].factor?.(u) ?? 1,
   }));
 }
 
 export const BIFURCATION = {
-  tangent: { label: 'Tangent', name: 'Tangent bifurcation', marker: 'square' },
-  fold: { label: 'Fold', name: 'Simple fold bifurcation', marker: 'triangle' },
+  tangent: { label: "Tangent", name: "Tangent bifurcation", marker: "square" },
+  fold: { label: "Fold", name: "Simple fold bifurcation", marker: "triangle" },
   doubling: {
-    label: 'Doubling',
-    marker: 'diamond',
-    name: 'Period-doubling bifurcation',
-    detail: 'a family with twice this period starts here',
+    label: "Doubling",
+    marker: "diamond",
+    name: "Period-doubling bifurcation",
+    detail: "a family with twice this period starts here",
   },
   tripling: {
-    label: 'Tripling',
-    marker: 'ring',
-    name: 'Period-tripling bifurcation',
-    detail: 'a family with three times this period starts here',
+    label: "Tripling",
+    marker: "ring",
+    name: "Period-tripling bifurcation",
+    detail: "a family with three times this period starts here",
     hollow: true,
   },
   quadrupling: {
-    label: 'Quadrupling',
-    marker: 'star',
-    name: 'Period-quadrupling bifurcation',
-    detail: 'a family with four times this period starts here',
+    label: "Quadrupling",
+    marker: "star",
+    name: "Period-quadrupling bifurcation",
+    detail: "a family with four times this period starts here",
     hollow: true,
   },
   krein: {
-    label: 'Krein',
-    marker: 'plus',
-    name: 'Krein collision',
-    detail: 'two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side',
+    label: "Krein",
+    marker: "plus",
+    name: "Krein collision",
+    detail:
+      "two pairs of eigenvalues on the unit circle meet here, and the orbits are complex unstable on one side",
     collision: true,
   },
   hyperbolic: {
-    label: 'Hyperbolic',
-    marker: 'cross',
-    name: 'Collision of two hyperbolic pairs',
-    detail: 'two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side',
+    label: "Hyperbolic",
+    marker: "cross",
+    name: "Collision of two hyperbolic pairs",
+    detail:
+      "two pairs of real eigenvalues meet here, and the orbits are complex unstable on one side",
     collision: true,
   },
 };
 
 const GLYPH = {
-  square: 'M2.75 2.75h6.5v6.5h-6.5z',
-  triangle: 'M6 1.25 10.75 9.5h-9.5z',
-  diamond: 'M6 1.5 10.5 6 6 10.5 1.5 6z',
-  ring: 'M6 2.25a3.75 3.75 0 1 1 0 7.5a3.75 3.75 0 1 1 0-7.5z',
-  star: 'M6.00 0.20 7.47 3.98 11.52 4.21 8.38 6.77 9.41 10.69 6.00 8.50 2.59 10.69 3.62 6.77 0.48 4.21 4.53 3.98z',
-  plus: 'M6 1v10M1 6h10',
-  cross: 'M2.25 2.25l7.5 7.5M2.25 9.75l7.5-7.5',
+  square: "M2.75 2.75h6.5v6.5h-6.5z",
+  triangle: "M6 1.25 10.75 9.5h-9.5z",
+  diamond: "M6 1.5 10.5 6 6 10.5 1.5 6z",
+  ring: "M6 2.25a3.75 3.75 0 1 1 0 7.5a3.75 3.75 0 1 1 0-7.5z",
+  star: "M6.00 0.20 7.47 3.98 11.52 4.21 8.38 6.77 9.41 10.69 6.00 8.50 2.59 10.69 3.62 6.77 0.48 4.21 4.53 3.98z",
+  plus: "M6 1v10M1 6h10",
+  cross: "M2.25 2.25l7.5 7.5M2.25 9.75l7.5-7.5",
 };
 
 const SAMPLE = {
-  ring: { size: 9, color: 'var(--fg)' },
-  plus: { size: 10, color: 'var(--fg)' },
-  cross: { size: 9, color: 'var(--fg)' },
-  star: { size: 12, color: 'var(--bg)', edge: 'var(--fg)', edgeWidth: 1.25 },
+  ring: { size: 9, color: "var(--fg)" },
+  plus: { size: 10, color: "var(--fg)" },
+  cross: { size: 9, color: "var(--fg)" },
+  star: { size: 12, color: "var(--bg)", edge: "var(--fg)", edgeWidth: 1.25 },
 };
 
 const CROSSING = {
@@ -103,16 +147,16 @@ const CROSSING = {
 };
 
 const CHART =
-  'One parameter of the members against another. A click makes the nearest member current, a click with Command or Control adds it to the shown members or takes it out, and the arrow keys step through the members. ' +
-  'The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, ' +
-  'moves the view. A double click or the key 0 resets it.';
+  "One parameter of the members against another. A click makes the nearest member current, a click with Command or Control adds it to the shown members or takes it out, and the arrow keys step through the members. " +
+  "The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, " +
+  "moves the view. A double click or the key 0 resets it.";
 const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
 const ZOOM_DRAG = Math.LN2 / 100;
 const BOX_PIXELS = 4;
 const SHADES = 128;
 const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
-const HIDDEN_AT_FIRST = ['tripling', 'quadrupling'];
+const HIDDEN_AT_FIRST = ["tripling", "quadrupling"];
 
 const STYLE = `
 .parameter-panel {
@@ -228,12 +272,21 @@ const STYLE = `
 }
 `;
 
-export function bifurcations({ inPlane, outOfPlane, jacobi, pieces = [], stability }) {
+export function bifurcations({
+  inPlane,
+  outOfPlane,
+  jacobi,
+  pieces = [],
+  stability,
+}) {
   const n = inPlane.length;
   const breaks = new Set(pieces);
   const sizeOf = (nu) => {
     const square = nu * nu - 1;
-    const size = square >= 0 ? Math.abs(nu + Math.sqrt(square)) : Math.hypot(nu, Math.sqrt(-square));
+    const size =
+      square >= 0
+        ? Math.abs(nu + Math.sqrt(square))
+        : Math.hypot(nu, Math.sqrt(-square));
     return Math.max(size, 1 / size);
   };
   const trusted = new Uint8Array(n);
@@ -242,7 +295,9 @@ export function bifurcations({ inPlane, outOfPlane, jacobi, pieces = [], stabili
     let known = Number.isFinite(inPlane[i]) && Number.isFinite(outOfPlane[i]);
     if (known && stability) {
       const size = Math.max(sizeOf(inPlane[i]), sizeOf(outOfPlane[i]));
-      known = Math.abs((size + 1 / size) / 2 - stability[i]) <= CROSSING.agreement * Math.abs(stability[i]);
+      known =
+        Math.abs((size + 1 / size) / 2 - stability[i]) <=
+        CROSSING.agreement * Math.abs(stability[i]);
     }
     trusted[i] = known ? 1 : 0;
     if (!known) untrusted++;
@@ -252,7 +307,8 @@ export function bifurcations({ inPlane, outOfPlane, jacobi, pieces = [], stabili
     const out = new Float64Array(n);
     if (n <= CROSSING.order) return out;
     let rough = Float64Array.from(value, (v) => (Number.isFinite(v) ? v : 0));
-    for (let order = 0; order < CROSSING.order; order++) rough = rough.subarray(1).map((v, k) => v - rough[k]);
+    for (let order = 0; order < CROSSING.order; order++)
+      rough = rough.subarray(1).map((v, k) => v - rough[k]);
     const m = rough.length;
     const period = 2 * (m - 1);
     const reflected = (p) => {
@@ -265,7 +321,8 @@ export function bifurcations({ inPlane, outOfPlane, jacobi, pieces = [], stabili
     const seen = new Float64Array(width);
     const scale = 0.6745 * Math.sqrt(924);
     for (let w = 0; w < n; w++) {
-      for (let t = 0; t < width; t++) seen[t] = Math.abs(rough[reflected(w - before + t)]);
+      for (let t = 0; t < width; t++)
+        seen[t] = Math.abs(rough[reflected(w - before + t)]);
       seen.sort();
       out[w] = seen[CROSSING.window] / scale;
     }
@@ -279,12 +336,18 @@ export function bifurcations({ inPlane, outOfPlane, jacobi, pieces = [], stabili
       const sided = [];
       for (let i = 0; i < n; i++) {
         const size = Math.abs(value[i]);
-        if (trusted[i] && size > CROSSING.noise * noise[i] && size > CROSSING.depth) sided.push(i);
+        if (
+          trusted[i] &&
+          size > CROSSING.noise * noise[i] &&
+          size > CROSSING.depth
+        )
+          sided.push(i);
       }
       let last = -Infinity;
       for (let s = 1; s < sided.length; s++) {
         const [i, j] = [sided[s - 1], sided[s]];
-        if (value[i] >= 0 === value[j] >= 0 || blocked[i] !== blocked[j]) continue;
+        if (value[i] >= 0 === value[j] >= 0 || blocked[i] !== blocked[j])
+          continue;
         const signs = [];
         let broken = false;
         for (let k = i; k < j; k++) {
@@ -293,8 +356,11 @@ export function bifurcations({ inPlane, outOfPlane, jacobi, pieces = [], stabili
         }
         if (broken) continue;
         const k = signs[signs.length >> 1];
-        const at = Number((k + value[k] / (value[k] - value[k + 1])).toFixed(3));
-        if (kind !== 'tangent' && Math.abs(nu[k + 1] - nu[k]) > CROSSING.coarse) continue;
+        const at = Number(
+          (k + value[k] / (value[k] - value[k + 1])).toFixed(3),
+        );
+        if (kind !== "tangent" && Math.abs(nu[k + 1] - nu[k]) > CROSSING.coarse)
+          continue;
         const previous = last;
         last = Math.trunc(at);
         if (last - previous < CROSSING.merge) continue;
@@ -305,18 +371,25 @@ export function bifurcations({ inPlane, outOfPlane, jacobi, pieces = [], stabili
         }
         found.push({
           at,
-          type: kind === 'tangent' && rising && falling ? 'fold' : kind,
+          type: kind === "tangent" && rising && falling ? "fold" : kind,
           outOfPlane: index === 1,
         });
       }
     }
   });
-  return found.sort((a, b) => a.at - b.at || (a.type < b.type ? -1 : a.type > b.type ? 1 : 0) || Number(a.outOfPlane) - Number(b.outOfPlane));
+  return found.sort(
+    (a, b) =>
+      a.at - b.at ||
+      (a.type < b.type ? -1 : a.type > b.type ? 1 : 0) ||
+      Number(a.outOfPlane) - Number(b.outOfPlane),
+  );
 }
 
 export function scaleOf(log, lo, hi) {
   log = Boolean(log) && lo > 0 && hi / lo >= 30;
-  const [f, inverse] = log ? [Math.log10, (v) => 10 ** v] : [(v) => v, (v) => v];
+  const [f, inverse] = log
+    ? [Math.log10, (v) => 10 ** v]
+    : [(v) => v, (v) => v];
   const [a, b] = [f(lo), f(hi)];
   const spans = b - a > 1e-12 * Math.max(1, Math.abs(a));
   const width = spans ? b - a : Math.abs(a) || 1;
@@ -333,19 +406,31 @@ export function scaleOf(log, lo, hi) {
 function ticksOf(log, lo, hi, count) {
   if (log) {
     const out = [];
-    for (let e = Math.ceil(Math.log10(lo) - 1e-9); e <= Math.log10(hi) + 1e-9; e++) out.push(10 ** e);
-    if (out.length > 1) return { values: out, text: (v) => v.toLocaleString('en-US') };
+    for (
+      let e = Math.ceil(Math.log10(lo) - 1e-9);
+      e <= Math.log10(hi) + 1e-9;
+      e++
+    )
+      out.push(10 ** e);
+    if (out.length > 1)
+      return { values: out, text: (v) => v.toLocaleString("en-US") };
   }
   const raw = (hi - lo) / Math.max(count, 2);
   const power = 10 ** Math.floor(Math.log10(raw));
-  const step = power * (raw / power >= 5 ? 10 : raw / power >= 2 ? 5 : raw / power >= 1 ? 2 : 1);
+  const step =
+    power *
+    (raw / power >= 5 ? 10 : raw / power >= 2 ? 5 : raw / power >= 1 ? 2 : 1);
   const values = [];
-  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9 * step; k++) values.push(k * step || 0);
-  const decimals = Math.min(Math.max(0, -Math.floor(Math.log10(step) + 1e-9)), 12);
+  for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9 * step; k++)
+    values.push(k * step || 0);
+  const decimals = Math.min(
+    Math.max(0, -Math.floor(Math.log10(step) + 1e-9)),
+    12,
+  );
   return {
     values,
     text: (v) =>
-      v.toLocaleString('en-US', {
+      v.toLocaleString("en-US", {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals,
       }),
@@ -355,15 +440,17 @@ function ticksOf(log, lo, hi, count) {
 function tipLines(tips) {
   const counts = new Map();
   for (const tip of tips) counts.set(tip, (counts.get(tip) ?? 0) + 1);
-  return [...counts].map(([tip, n]) => (n > 1 ? `${n} × ${tip}` : tip)).join('\n');
+  return [...counts]
+    .map(([tip, n]) => (n > 1 ? `${n} × ${tip}` : tip))
+    .join("\n");
 }
 
 function tag(name, props = {}, ...children) {
   const node = document.createElement(name);
   for (const [key, value] of Object.entries(props)) {
-    if (key === 'text') node.textContent = value;
-    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else if (key === 'disabled' || key === 'hidden') node[key] = value;
+    if (key === "text") node.textContent = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "disabled" || key === "hidden") node[key] = value;
     else node.setAttribute(key, value);
   }
   node.append(...children);
@@ -380,27 +467,45 @@ export class ChartGestures {
   #easing = 0;
   #moved = false;
 
-  constructor({ surface, box = surface, keys = surface, zoombox = null, strip = null, limits, bounds = null, ease = 0, plot, pick = () => false, step = null, select = null, onchange }) {
+  constructor({
+    surface,
+    box = surface,
+    keys = surface,
+    zoombox = null,
+    strip = null,
+    limits,
+    bounds = null,
+    ease = 0,
+    plot,
+    pick = () => false,
+    step = null,
+    select = null,
+    onchange,
+  }) {
     this.#limits = { x: [...limits.x], y: [...limits.y] };
     this.#bounds = bounds;
     this.#ease = ease;
     this.#onchange = onchange;
     this.#strip = strip;
     this.window = { x: [...limits.x], y: [...limits.y] };
-    strip?.addEventListener('tycho-tool', ({ detail }) => {
-      if (detail.id === 'reset') this.reset();
+    strip?.addEventListener("tycho-tool", ({ detail }) => {
+      if (detail.id === "reset") this.reset();
     });
-    const home = () => (strip ? strip.button('reset').click() : this.reset());
-    const pressed = () => strip?.pressed('zoom') === true;
-    const selecting = () => select !== null && strip?.pressed('select') === true;
-    const toggleSelect = () => strip.button('select')?.click();
+    const home = () => (strip ? strip.button("reset").click() : this.reset());
+    const pressed = () => strip?.pressed("zoom") === true;
+    const selecting = () =>
+      select !== null && strip?.pressed("select") === true;
+    const toggleSelect = () => strip.button("select")?.click();
     const place = (event) => {
       const rect = surface.getBoundingClientRect();
       return [event.clientX - rect.left, event.clientY - rect.top];
     };
     const fractions = ([x, y]) => {
       const p = plot();
-      return [(x - p.left) / (p.right - p.left), (p.bottom - y) / (p.bottom - p.top)];
+      return [
+        (x - p.left) / (p.right - p.left),
+        (p.bottom - y) / (p.bottom - p.top),
+      ];
     };
     const held = new Map();
     let picking = false;
@@ -412,7 +517,10 @@ export class ChartGestures {
     };
     const inPlot = ([x, y]) => {
       const p = plot();
-      return [Math.min(Math.max(x, p.left), p.right), Math.min(Math.max(y, p.top), p.bottom)];
+      return [
+        Math.min(Math.max(x, p.left), p.right),
+        Math.min(Math.max(y, p.top), p.bottom),
+      ];
     };
     const drawBox = () => {
       if (zoombox === null) return;
@@ -426,52 +534,76 @@ export class ChartGestures {
       zoombox.hidden = false;
     };
     const escape = (event) => {
-      if (event.key !== 'Escape' || boxing === null) return;
+      if (event.key !== "Escape" || boxing === null) return;
       event.preventDefault();
       event.stopPropagation();
       endBox(false);
     };
     const startBox = (pointer, at, selects) => {
       boxing = { pointer, from: at, to: at, selects, drawn: !selects };
-      addEventListener('keydown', escape, true);
+      addEventListener("keydown", escape, true);
       if (boxing.drawn) drawBox();
     };
     const endBox = (apply, event) => {
       const done = boxing;
       boxing = null;
-      removeEventListener('keydown', escape, true);
+      removeEventListener("keydown", escape, true);
       if (zoombox !== null) zoombox.hidden = true;
-      const wide = Math.abs(done.to[0] - done.from[0]) >= BOX_PIXELS && Math.abs(done.to[1] - done.from[1]) >= BOX_PIXELS;
+      const wide =
+        Math.abs(done.to[0] - done.from[0]) >= BOX_PIXELS &&
+        Math.abs(done.to[1] - done.from[1]) >= BOX_PIXELS;
       if (done.selects) {
         if (!apply) return;
         if (!done.drawn && !select.hit(done.from)) select.clear();
         else if (done.drawn && wide) select.boxed(done.from, done.to, event);
         return;
       }
-      strip?.setPressed('zoom', false);
+      strip?.setPressed("zoom", false);
       if (!apply || !wide) return;
       cancelAnimationFrame(this.#easing);
       this.#easing = 0;
       const [a, b] = [fractions(done.from), fractions(done.to)];
-      ['x', 'y'].forEach((key, k) => {
+      ["x", "y"].forEach((key, k) => {
         const [from, to] = this.window[key];
         const [lowest, highest] = this.#bound(key);
         const [lo, hi] = [Math.min(a[k], b[k]), Math.max(a[k], b[k])];
-        const span = Math.max((hi - lo) * (to - from), DEEPEST * (this.#limits[key][1] - this.#limits[key][0]));
-        const start = Math.min(Math.max(from + lo * (to - from), lowest), highest - span);
+        const span = Math.max(
+          (hi - lo) * (to - from),
+          DEEPEST * (this.#limits[key][1] - this.#limits[key][0]),
+        );
+        const start = Math.min(
+          Math.max(from + lo * (to - from), lowest),
+          highest - span,
+        );
         this.window[key] = [start, start + span];
       });
       this.#moved = true;
       this.#changed();
     };
-    const middle = (points) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
-    const apart = (points) => (points.length < 2 ? 1 : Math.hypot(points[0][0] - points[1][0], points[0][1] - points[1][1]) || 1);
-    surface.addEventListener('pointerdown', (event) => {
+    const middle = (points) =>
+      [0, 1].map(
+        (k) => points.reduce((sum, p) => sum + p[k], 0) / points.length,
+      );
+    const apart = (points) =>
+      points.length < 2
+        ? 1
+        : Math.hypot(
+            points[0][0] - points[1][0],
+            points[0][1] - points[1][1],
+          ) || 1;
+    surface.addEventListener("pointerdown", (event) => {
       if (event.button > 2) return;
       surface.setPointerCapture(event.pointerId);
-      if (boxing === null && held.size === 0 && event.button === 0 && !(event.metaKey || event.ctrlKey)) {
-        if (pressed()) return void startBox(event.pointerId, inPlot(place(event)), false);
-        if (selecting() && within(place(event))) return void startBox(event.pointerId, place(event), true);
+      if (
+        boxing === null &&
+        held.size === 0 &&
+        event.button === 0 &&
+        !(event.metaKey || event.ctrlKey)
+      ) {
+        if (pressed())
+          return void startBox(event.pointerId, inPlot(place(event)), false);
+        if (selecting() && within(place(event)))
+          return void startBox(event.pointerId, place(event), true);
       }
       if (boxing?.selects && held.size === 0) {
         const first = boxing;
@@ -481,14 +613,26 @@ export class ChartGestures {
       if (boxing !== null) return;
       held.set(event.pointerId, place(event));
       zooming = event.button === 2 ? fractions(place(event)) : null;
-      picking = held.size === 1 && event.button === 0 && pick(place(event), event) && !(event.metaKey || event.ctrlKey);
+      picking =
+        held.size === 1 &&
+        event.button === 0 &&
+        pick(place(event), event) &&
+        !(event.metaKey || event.ctrlKey);
     });
-    surface.addEventListener('contextmenu', (event) => event.preventDefault());
-    surface.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
-    surface.addEventListener('pointermove', (event) => {
+    surface.addEventListener("contextmenu", (event) => event.preventDefault());
+    surface.addEventListener(
+      "mousedown",
+      (event) => event.button === 1 && event.preventDefault(),
+    );
+    surface.addEventListener("pointermove", (event) => {
       if (boxing?.pointer === event.pointerId) {
         const at = inPlot(place(event));
-        if (!boxing.drawn && Math.hypot(at[0] - boxing.from[0], at[1] - boxing.from[1]) <= BOX_PIXELS) return;
+        if (
+          !boxing.drawn &&
+          Math.hypot(at[0] - boxing.from[0], at[1] - boxing.from[1]) <=
+            BOX_PIXELS
+        )
+          return;
         boxing.to = at;
         boxing.drawn = true;
         return void drawBox();
@@ -498,59 +642,98 @@ export class ChartGestures {
       const before = [...held.values()];
       held.set(event.pointerId, place(event));
       const after = [...held.values()];
-      if (zooming) return void this.#zoom(Math.exp((after[0][1] - before[0][1]) * ZOOM_DRAG), zooming);
+      if (zooming)
+        return void this.#zoom(
+          Math.exp((after[0][1] - before[0][1]) * ZOOM_DRAG),
+          zooming,
+        );
       const [from, to] = [fractions(middle(before)), fractions(middle(after))];
-      this.#zoom(apart(before) / apart(after), from, [to[0] - from[0], to[1] - from[1]]);
+      this.#zoom(apart(before) / apart(after), from, [
+        to[0] - from[0],
+        to[1] - from[1],
+      ]);
     });
     const lifted = (event) => {
       if (boxing?.pointer === event.pointerId) {
-        if (event.type === 'pointerup' && boxing.drawn) boxing.to = inPlot(place(event));
-        endBox(event.type === 'pointerup', event);
+        if (event.type === "pointerup" && boxing.drawn)
+          boxing.to = inPlot(place(event));
+        endBox(event.type === "pointerup", event);
       }
       held.delete(event.pointerId);
       picking = false;
       zooming = null;
     };
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) surface.addEventListener(type, lifted);
-    surface.addEventListener('dblclick', home);
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+      surface.addEventListener(type, lifted);
+    surface.addEventListener("dblclick", home);
     box.addEventListener(
-      'wheel',
+      "wheel",
       (event) => {
         event.preventDefault();
-        const factor = Math.exp(event.deltaY * (event.deltaMode === 1 ? 16 : 1) * (event.ctrlKey ? 0.01 : 0.002));
+        const factor = Math.exp(
+          event.deltaY *
+            (event.deltaMode === 1 ? 16 : 1) *
+            (event.ctrlKey ? 0.01 : 0.002),
+        );
         const at = place(event);
         const [x, y] = fractions(at);
         const p = plot();
-        this.#zoom(factor, [at[0] < p.left ? null : x, at[1] > p.bottom ? null : y]);
+        this.#zoom(factor, [
+          at[0] < p.left ? null : x,
+          at[1] > p.bottom ? null : y,
+        ]);
       },
       { passive: false },
     );
-    surface.addEventListener('keydown', (event) => {
+    surface.addEventListener("keydown", (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
-      const factor = { '+': 2 / 3, '=': 2 / 3, '-': 3 / 2 }[event.key];
+      const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[
+        event.key
+      ];
+      const factor = { "+": 2 / 3, "=": 2 / 3, "-": 3 / 2 }[event.key];
       if (by !== undefined && step !== null) step(by);
       else if (factor !== undefined) this.#zoom(factor, [0.5, 0.5]);
-      else if (event.key === '0') home();
+      else if (event.key === "0") home();
       else return;
       event.preventDefault();
     });
-    keys.addEventListener('keydown', (event) => {
-      if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+    keys.addEventListener("keydown", (event) => {
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.defaultPrevented
+      )
+        return;
       const target = event.composedPath()[0];
-      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable]')) return;
-      if (event.key === 'Escape' && pressed()) strip.setPressed('zoom', false);
-      else if (event.key === 'Escape' && selecting()) {
+      if (
+        target instanceof Element &&
+        target.closest("input, textarea, select, [contenteditable]")
+      )
+        return;
+      if (event.key === "Escape" && pressed()) strip.setPressed("zoom", false);
+      else if (event.key === "Escape" && selecting()) {
         if (select.any()) select.clear();
         else toggleSelect();
-      } else if (event.key.toLowerCase() === 's' && !event.repeat && select !== null && strip?.button('select') && !event.shiftKey) toggleSelect();
+      } else if (
+        event.key.toLowerCase() === "s" &&
+        !event.repeat &&
+        select !== null &&
+        strip?.button("select") &&
+        !event.shiftKey
+      )
+        toggleSelect();
       else return;
       event.preventDefault();
     });
   }
 
   get atHome() {
-    return ['x', 'y'].every((key) => this.window[key][0] === this.#limits[key][0] && this.window[key][1] === this.#limits[key][1]);
+    return ["x", "y"].every(
+      (key) =>
+        this.window[key][0] === this.#limits[key][0] &&
+        this.window[key][1] === this.#limits[key][1],
+    );
   }
 
   get moved() {
@@ -562,9 +745,16 @@ export class ChartGestures {
   }
 
   set limits(next) {
-    if (['x', 'y'].every((key) => next[key][0] === this.#limits[key][0] && next[key][1] === this.#limits[key][1])) return;
+    if (
+      ["x", "y"].every(
+        (key) =>
+          next[key][0] === this.#limits[key][0] &&
+          next[key][1] === this.#limits[key][1],
+      )
+    )
+      return;
     this.#limits = { x: [...next.x], y: [...next.y] };
-    this.#strip?.setDisabled('reset', this.atHome);
+    this.#strip?.setDisabled("reset", this.atHome);
   }
 
   reset(ease = this.#ease) {
@@ -572,12 +762,16 @@ export class ChartGestures {
     this.#easing = 0;
     this.#moved = false;
     const start = { x: [...this.window.x], y: [...this.window.y] };
-    const end = this.limits;
     const begun = performance.now();
     const step = (now) => {
       const t = ease > 0 ? Math.min(1, (now - begun) / ease) : 1;
       const eased = t < 1 ? 1 - (1 - t) ** 3 : 1;
-      for (const key of ['x', 'y']) this.window[key] = t < 1 ? start[key].map((v, k) => v + (end[key][k] - v) * eased) : [...end[key]];
+      const end = this.#limits;
+      for (const key of ["x", "y"])
+        this.window[key] =
+          t < 1
+            ? start[key].map((v, k) => v + (end[key][k] - v) * eased)
+            : [...end[key]];
       this.#changed();
       this.#easing = t < 1 ? requestAnimationFrame(step) : 0;
     };
@@ -589,19 +783,28 @@ export class ChartGestures {
   }
 
   #changed() {
-    this.#strip?.setDisabled('reset', this.atHome);
+    this.#strip?.setDisabled("reset", this.atHome);
     this.#onchange();
   }
 
   #zoom(factor, at, by = [0, 0]) {
     cancelAnimationFrame(this.#easing);
     this.#easing = 0;
-    ['x', 'y'].forEach((key, k) => {
+    ["x", "y"].forEach((key, k) => {
       if (at[k] === null) return;
       const [a, b] = this.window[key];
       const [lowest, highest] = this.#bound(key);
-      const span = Math.min(Math.max((b - a) * factor, DEEPEST * (this.#limits[key][1] - this.#limits[key][0])), highest - lowest);
-      const from = Math.min(Math.max(a + at[k] * (b - a) - (at[k] + by[k]) * span, lowest), highest - span);
+      const span = Math.min(
+        Math.max(
+          (b - a) * factor,
+          DEEPEST * (this.#limits[key][1] - this.#limits[key][0]),
+        ),
+        highest - lowest,
+      );
+      const from = Math.min(
+        Math.max(a + at[k] * (b - a) - (at[k] + by[k]) * span, lowest),
+        highest - span,
+      );
       if (!Number.isFinite(from + span)) return;
       if (from !== a || from + span !== b) this.#moved = true;
       this.window[key] = [from, from + span];
@@ -617,14 +820,14 @@ let styled = false;
 
 export class ParameterPanel {
   #data = null;
-  #listed = '';
+  #listed = "";
   #everyMember = new Int32Array(0);
-  #legendListed = '';
+  #legendListed = "";
   #onpick;
   #onaxes;
 
   constructor(container, { x, y, onpick, onaxes } = {}) {
-    if (!styled) document.head.prepend(tag('style', { text: STYLE }));
+    if (!styled) document.head.prepend(tag("style", { text: STYLE }));
     styled = true;
     this.#onpick = onpick;
     this.#onaxes = onaxes;
@@ -636,9 +839,9 @@ export class ParameterPanel {
       py: new Float32Array(0),
     };
     this.menus = {};
-    const name = container.id || 'chart';
+    const name = container.id || "chart";
     const axis = (key, label) => {
-      const control = tag('select', {
+      const control = tag("select", {
         name: `${name}-${key}`,
         id: `f-${name}-${key}`,
         disabled: true,
@@ -650,35 +853,57 @@ export class ParameterPanel {
       });
       this.menus[key] = control;
       return tag(
-        'div',
-        { class: 'field', 'data-field': control.name },
-        tag('span', { class: 'name' }, tag('label', { for: control.id, text: label })),
+        "div",
+        { class: "field", "data-field": control.name },
+        tag(
+          "span",
+          { class: "name" },
+          tag("label", { for: control.id, text: label }),
+        ),
         control,
       );
     };
-    this.canvas = tag('canvas', {
-      tabindex: '0',
-      role: 'img',
-      'aria-label': `Parameter panel. ${CHART}`,
+    this.canvas = tag("canvas", {
+      tabindex: "0",
+      role: "img",
+      "aria-label": `Parameter panel. ${CHART}`,
     });
-    this.marks = tag('div', { class: 'marks' });
-    this.zoombox = tag('div', { class: 'zoombox', hidden: true });
-    this.box = tag('div', { class: 'chart-box' }, this.canvas, this.marks, this.zoombox);
+    this.marks = tag("div", { class: "marks" });
+    this.zoombox = tag("div", { class: "zoombox", hidden: true });
+    this.box = tag(
+      "div",
+      { class: "chart-box" },
+      this.canvas,
+      this.marks,
+      this.zoombox,
+    );
     this.hidden = new Set(HIDDEN_AT_FIRST);
-    this.legend = tag('tycho-legend');
+    this.legend = tag("tycho-legend");
     this.legend.columns = 4;
     this.legend.columnSpacing = 0;
-    this.legend.collapsed = matchMedia(`${PHONE}, ${tycho.PHONE_SIDEWAYS}`).matches;
-    this.legend.addEventListener('tycho-legend-toggle', ({ detail }) => {
+    this.legend.collapsed = matchMedia(
+      `${PHONE}, ${tycho.PHONE_SIDEWAYS}`,
+    ).matches;
+    this.legend.addEventListener("tycho-legend-toggle", ({ detail }) => {
       if (detail.hidden) this.hidden.add(detail.id);
       else this.hidden.delete(detail.id);
       this.#changed();
     });
-    this.strip = tag('tycho-tool-strip');
-    this.strip.addTool({ id: 'reset', icon: 'house', label: 'Reset view', disabled: true });
-    this.strip.addTool({ id: 'zoom', icon: 'zoomIn', label: 'Zoom to a box', kind: 'toggle' });
+    this.strip = tag("tycho-tool-strip");
+    this.strip.addTool({
+      id: "reset",
+      icon: "house",
+      label: "Reset view",
+      disabled: true,
+    });
+    this.strip.addTool({
+      id: "zoom",
+      icon: "zoomIn",
+      label: "Zoom to a box",
+      kind: "toggle",
+    });
     this.strip.fit(0);
-    this.home = this.strip.button('reset');
+    this.home = this.strip.button("reset");
     this.gestures = new ChartGestures({
       surface: this.canvas,
       box: this.box,
@@ -692,8 +917,18 @@ export class ParameterPanel {
     });
     this.window = this.gestures.window;
     new ResizeObserver(() => this.draw()).observe(this.box);
-    container.classList.add('parameter-panel');
-    container.append(tag('header', {}, axis('x', 'Abscissa'), axis('y', 'Ordinate'), this.strip), this.box, this.legend);
+    container.classList.add("parameter-panel");
+    container.append(
+      tag(
+        "header",
+        {},
+        axis("x", "Abscissa"),
+        axis("y", "Ordinate"),
+        this.strip,
+      ),
+      this.box,
+      this.legend,
+    );
     this.#list([]);
     this.#legend({});
   }
@@ -708,12 +943,20 @@ export class ParameterPanel {
     const { members, px, py } = this.hits;
     let best = null;
     for (let k = 0; k < members.length; k++) {
-      if (px[k] < plot.left || px[k] > plot.right || py[k] < plot.top || py[k] > plot.bottom) continue;
+      if (
+        px[k] < plot.left ||
+        px[k] > plot.right ||
+        py[k] < plot.top ||
+        py[k] > plot.bottom
+      )
+        continue;
       const d = (px[k] - x) ** 2 + (py[k] - y) ** 2;
       if (best === null || d < best.d) best = { d, i: members[k] };
     }
     if (best === null || best.d >= 48 ** 2) return false;
-    this.#onpick?.(best.i, { toggle: event.type === 'pointerdown' && (event.metaKey || event.ctrlKey) });
+    this.#onpick?.(best.i, {
+      toggle: event.type === "pointerdown" && (event.metaKey || event.ctrlKey),
+    });
     return true;
   }
 
@@ -721,23 +964,29 @@ export class ParameterPanel {
     const members = this.hits.members;
     if (members.length === 0) return;
     const position = Math.max(0, members.indexOf(this.#data?.current));
-    this.#onpick?.(members[Math.min(Math.max(position + by, 0), members.length - 1)]);
+    this.#onpick?.(
+      members[Math.min(Math.max(position + by, 0), members.length - 1)],
+    );
   }
 
   #list(parameters) {
     const ids = parameters.map((p) => p.id);
     const fallback = { x: ids[0], y: ids[Math.min(1, ids.length - 1)] };
-    for (const key of ['x', 'y']) {
+    for (const key of ["x", "y"]) {
       if (ids.length === 0 || ids.includes(this.axes[key])) continue;
       this.axes[key] = fallback[key];
       this.window[key] = [0, 1];
     }
     const listed = JSON.stringify(parameters.map((p) => [p.id, p.name]));
-    for (const key of ['x', 'y']) {
+    for (const key of ["x", "y"]) {
       const control = this.menus[key];
       if (listed !== this.#listed) {
         control.disabled = ids.length === 0;
-        control.replaceChildren(...(ids.length === 0 ? [{ id: '', name: '–' }] : parameters).map((p) => tag('option', { value: p.id, text: p.name })));
+        control.replaceChildren(
+          ...(ids.length === 0 ? [{ id: "", name: "–" }] : parameters).map(
+            (p) => tag("option", { value: p.id, text: p.name }),
+          ),
+        );
       }
       if (control.value !== this.axes[key]) control.value = this.axes[key];
     }
@@ -751,16 +1000,20 @@ export class ParameterPanel {
     this.#list(data.parameters);
     const { canvas, plot, window: shownPart } = this;
     const box = this.box.getBoundingClientRect();
-    if (box.width < 40 || box.height < 40 || data.parameters.length === 0) return;
+    if (box.width < 40 || box.height < 40 || data.parameters.length === 0)
+      return;
     const ratio = devicePixelRatio || 1;
-    const [wide, tall] = [Math.round(box.width * ratio), Math.round(box.height * ratio)];
+    const [wide, tall] = [
+      Math.round(box.width * ratio),
+      Math.round(box.height * ratio),
+    ];
     if (canvas.width !== wide) canvas.width = wide;
     if (canvas.height !== tall) canvas.height = tall;
-    const g = canvas.getContext('2d');
+    const g = canvas.getContext("2d");
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     const style = getComputedStyle(this.box);
-    const [ink, dim, line] = ['--fg', '--dim', '--line'].map((name) => {
-      const inScheme = document.createElement('span');
+    const [ink, dim, line] = ["--fg", "--dim", "--line"].map((name) => {
+      const inScheme = document.createElement("span");
       inScheme.style.cssText = `display: none; color: var(${name})`;
       this.box.append(inScheme);
       const color = getComputedStyle(inScheme).color;
@@ -788,13 +1041,19 @@ export class ParameterPanel {
         values: data.members[id] ?? [],
         factor,
         log: scale.log,
-        place: (v) => (MARGIN + (1 - 2 * MARGIN) * scale.to(v) - from) / (to - from),
-        ends: [from, to].map((w) => scale.from((w - MARGIN) / (1 - 2 * MARGIN))),
+        place: (v) =>
+          (MARGIN + (1 - 2 * MARGIN) * scale.to(v) - from) / (to - from),
+        ends: [from, to].map((w) =>
+          scale.from((w - MARGIN) / (1 - 2 * MARGIN)),
+        ),
         title: title ?? name,
       };
     };
-    const [ax, ay] = [axis('x'), axis('y')];
-    this.strip.setDisabled('reset', [...shownPart.x, ...shownPart.y].join() === '0,1,0,1');
+    const [ax, ay] = [axis("x"), axis("y")];
+    this.strip.setDisabled(
+      "reset",
+      [...shownPart.x, ...shownPart.y].join() === "0,1,0,1",
+    );
     this.#legend(data);
     Object.assign(plot, {
       left: INSET.left,
@@ -810,7 +1069,12 @@ export class ParameterPanel {
     for (let count = Math.floor((plot.right - plot.left) / 64); ; count--) {
       xTicks = ticksOf(ax.log, ...ax.ends, count);
       widths = xTicks.values.map((v) => g.measureText(xTicks.text(v)).width);
-      const gaps = xTicks.values.slice(1).map((v, k) => px(v) - px(xTicks.values[k]) - (widths[k] + widths[k + 1]) / 2);
+      const gaps = xTicks.values
+        .slice(1)
+        .map(
+          (v, k) =>
+            px(v) - px(xTicks.values[k]) - (widths[k] + widths[k + 1]) / 2,
+        );
       if (count <= 2 || Math.min(...gaps) >= 12) break;
     }
 
@@ -818,8 +1082,8 @@ export class ParameterPanel {
     g.strokeStyle = line;
     g.fillStyle = dim;
     g.lineWidth = 1;
-    g.textBaseline = 'middle';
-    g.textAlign = 'right';
+    g.textBaseline = "middle";
+    g.textAlign = "right";
     for (const v of yTicks.values) {
       const y = Math.round(py(v)) + 0.5;
       g.beginPath();
@@ -828,22 +1092,23 @@ export class ParameterPanel {
       g.stroke();
       g.fillText(yTicks.text(v), plot.left - 8, y, plot.left - 34);
     }
-    g.textBaseline = 'top';
-    g.textAlign = 'center';
+    g.textBaseline = "top";
+    g.textAlign = "center";
     xTicks.values.forEach((v, k) => {
       const x = Math.round(px(v)) + 0.5;
       g.beginPath();
       g.moveTo(x, plot.top);
       g.lineTo(x, plot.bottom);
       g.stroke();
-      if (x - widths[k] / 2 >= 0 && x + widths[k] / 2 <= box.width) g.fillText(xTicks.text(v), x, plot.bottom + 6);
+      if (x - widths[k] / 2 >= 0 && x + widths[k] / 2 <= box.width)
+        g.fillText(xTicks.text(v), x, plot.bottom + 6);
     });
     g.fillStyle = ink;
     g.fillText(ax.title, (plot.left + plot.right) / 2, plot.bottom + 22);
     g.save();
     g.translate(10, (plot.top + plot.bottom) / 2);
     g.rotate(-Math.PI / 2);
-    g.textBaseline = 'middle';
+    g.textBaseline = "middle";
     g.fillText(ay.title, 0, 0, plot.bottom - plot.top);
     g.restore();
 
@@ -852,13 +1117,19 @@ export class ParameterPanel {
     g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
     g.clip();
     const count = ax.values.length;
-    const at = (i) => [px(ax.values[i] * ax.factor), py(ay.values[i] * ay.factor)];
+    const at = (i) => [
+      px(ax.values[i] * ax.factor),
+      py(ay.values[i] * ay.factor),
+    ];
     if (data.ghosts?.length > 0) {
       g.strokeStyle = dim;
       g.lineWidth = 1;
       g.setLineDash([4, 3]);
       for (const ghost of data.ghosts) {
-        const [xs, ys] = [ghost.members[this.axes.x], ghost.members[this.axes.y]];
+        const [xs, ys] = [
+          ghost.members[this.axes.x],
+          ghost.members[this.axes.y],
+        ];
         const breaks = new Set(ghost.pieces);
         g.beginPath();
         for (let i = 0; i < xs.length; i++) {
@@ -870,13 +1141,16 @@ export class ParameterPanel {
       }
       g.setLineDash([]);
     }
-    if (this.#everyMember.length !== count) this.#everyMember = Int32Array.from({ length: count }, (_, i) => i);
-    const family = !this.hidden.has('family');
-    const members = family ? (data.shown ?? this.#everyMember) : new Int32Array(0);
+    if (this.#everyMember.length !== count)
+      this.#everyMember = Int32Array.from({ length: count }, (_, i) => i);
+    const family = !this.hidden.has("family");
+    const members = family
+      ? (data.shown ?? this.#everyMember)
+      : new Int32Array(0);
     const n = members.length;
     const breaks = new Set(data.pieces);
     g.lineWidth = 1.5;
-    g.lineJoin = 'round';
+    g.lineJoin = "round";
     if (family && n < count) {
       g.strokeStyle = g.fillStyle = dim;
       g.globalAlpha = 0.35;
@@ -898,14 +1172,17 @@ export class ParameterPanel {
       const scale = scaleOf(described(parameter)?.log, ...extentOf(parameter));
       colorOf = (i) => {
         const shade = Math.round(scale.to(values[i]) * SHADES);
-        return (shades[shade] ??= tycho.colormapCss(colormap, truncate[0] + (shade / SHADES) * (truncate[1] - truncate[0])));
+        return (shades[shade] ??= tycho.colormapCss(
+          colormap,
+          truncate[0] + (shade / SHADES) * (truncate[1] - truncate[0]),
+        ));
       };
     }
     const colors = Array.from(members, colorOf);
     const [hx, hy] = [new Float32Array(n), new Float32Array(n)];
     for (let k = 0; k < n; k++) [hx[k], hy[k]] = at(members[k]);
     Object.assign(this.hits, { members, px: hx, py: hy });
-    let color = '';
+    let color = "";
     let end = -1;
     g.beginPath();
     for (let k = 1; k < n; k++) {
@@ -921,14 +1198,14 @@ export class ParameterPanel {
       end = k;
     }
     g.stroke();
-    color = '';
+    color = "";
     for (let k = 0; k < n; k++) {
       if (colors[k] !== color) g.fillStyle = color = colors[k];
       g.fillRect(hx[k] - 1.5, hy[k] - 1.5, 3, 3);
     }
     g.strokeStyle = ink;
     g.lineWidth = 1.5;
-    g.lineJoin = 'miter';
+    g.lineJoin = "miter";
     for (const i of data.selected ?? []) {
       const [x, y] = at(i);
       g.strokeRect(x - 4.5, y - 4.5, 9, 9);
@@ -956,31 +1233,60 @@ export class ParameterPanel {
     g.restore();
     this.#place(
       (data.marks ?? [])
-        .filter((mark) => mark.type in BIFURCATION && !this.hidden.has(mark.type))
+        .filter(
+          (mark) => mark.type in BIFURCATION && !this.hidden.has(mark.type),
+        )
         .map((mark) => {
           const i = Math.floor(mark.at);
           const f = mark.at - i;
           const [x0, y0] = at(i);
           const [x1, y1] = at(Math.min(i + 1, count - 1));
           const [x, y] = [x0 + f * (x1 - x0), y0 + f * (y1 - y0)];
-          const shown = x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom;
-          const { name, detail, marker, hollow = false, collision = false } = BIFURCATION[mark.type];
+          const shown =
+            x >= plot.left &&
+            x <= plot.right &&
+            y >= plot.top &&
+            y <= plot.bottom;
+          const {
+            name,
+            detail,
+            marker,
+            hollow = false,
+            collision = false,
+          } = BIFURCATION[mark.type];
           const into = mark.into ?? [];
-          const list = into.length < 3 ? into.join(' and ') : `${into.slice(0, -1).join(', ')}, and ${into.at(-1)}`;
-          const tip = `${name}${into.length ? ` into ${list}, drawn dashed` : ''}${detail ? `: ${detail}` : ''}.`;
+          const list =
+            into.length < 3
+              ? into.join(" and ")
+              : `${into.slice(0, -1).join(", ")}, and ${into.at(-1)}`;
+          const tip = `${name}${into.length ? ` into ${list}, drawn dashed` : ""}${detail ? `: ${detail}` : ""}.`;
           return { x, y, tip, marker, hollow, collision, shown };
         }),
     );
   }
 
   #legend(data) {
-    const colormap = data.color ? { name: data.color.colormap, range: data.color.truncate ?? [0, 1] } : undefined;
+    const colormap = data.color
+      ? { name: data.color.colormap, range: data.color.truncate ?? [0, 1] }
+      : undefined;
     const entries = [
-      { id: 'family', label: 'Family', ...(colormap ? { colormap } : { line: {} }) },
+      {
+        id: "family",
+        label: "Family",
+        ...(colormap ? { colormap } : { line: {} }),
+      },
       ...Object.entries(BIFURCATION).map(([id, { label, marker }]) => ({
         id,
         label,
-        marker: { shape: marker, ...(SAMPLE[marker] ?? { size: 10, color: 'var(--bg)', edge: 'var(--fg)', edgeWidth: 1.5 }) },
+        marker: {
+          shape: marker,
+          ...(SAMPLE[marker] ?? {
+            size: 10,
+            color: "var(--bg)",
+            edge: "var(--fg)",
+            edgeWidth: 1.5,
+          }),
+        },
       })),
     ].map((entry) => ({ ...entry, hidden: this.hidden.has(entry.id) }));
     const listed = JSON.stringify(entries);
@@ -991,15 +1297,19 @@ export class ParameterPanel {
 
   #place(marks) {
     marks = marks.filter((mark) => mark.shown);
-    const half = parseFloat(getComputedStyle(this.marks).getPropertyValue('--mark')) / 2;
-    const under = (button, mark) => Math.max(Math.abs(mark.x - button.x), Math.abs(mark.y - button.y)) < half + 1;
+    const half =
+      parseFloat(getComputedStyle(this.marks).getPropertyValue("--mark")) / 2;
+    const under = (button, mark) =>
+      Math.max(Math.abs(mark.x - button.x), Math.abs(mark.y - button.y)) <
+      half + 1;
     const rank = (mark) => (mark.collision ? 2 : mark.hollow ? 1 : 0);
     const ranked = [...marks].sort((a, b) => rank(a) - rank(b));
     const buttons = [];
-    for (const mark of ranked) if (!buttons.some((button) => under(button, mark))) buttons.push(mark);
+    for (const mark of ranked)
+      if (!buttons.some((button) => under(button, mark))) buttons.push(mark);
     const nodes = [...this.marks.children];
     while (nodes.length < marks.length) {
-      const node = tag('button', { type: 'button', class: 'mark' });
+      const node = tag("button", { type: "button", class: "mark" });
       tycho.attachTip(node);
       this.marks.append(node);
       nodes.push(node);
@@ -1008,30 +1318,40 @@ export class ParameterPanel {
     marks.forEach((mark, k) => {
       const node = nodes[k];
       const own = buttons.includes(mark);
-      node.classList.toggle('hollow', mark.hollow);
-      node.classList.toggle('collision', mark.collision);
+      node.classList.toggle("hollow", mark.hollow);
+      node.classList.toggle("collision", mark.collision);
       if (node.dataset.shape !== mark.marker) {
         node.dataset.shape = mark.marker;
-        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('viewBox', '0 0 12 12');
-        svg.setAttribute('aria-hidden', 'true');
-        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('d', GLYPH[mark.marker]);
+        const svg = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "svg",
+        );
+        svg.setAttribute("viewBox", "0 0 12 12");
+        svg.setAttribute("aria-hidden", "true");
+        const path = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "path",
+        );
+        path.setAttribute("d", GLYPH[mark.marker]);
         svg.append(path);
         node.replaceChildren(svg);
       }
-      node.classList.toggle('covered', !own);
+      node.classList.toggle("covered", !own);
       node.style.left = `${mark.x}px`;
       node.style.top = `${mark.y}px`;
       node.tabIndex = own ? 0 : -1;
       if (own) {
-        node.dataset.tip = tipLines(ranked.filter((other) => under(mark, other)).map((other) => other.tip));
-        node.setAttribute('aria-label', node.dataset.tip);
-        node.removeAttribute('aria-hidden');
+        node.dataset.tip = tipLines(
+          ranked
+            .filter((other) => under(mark, other))
+            .map((other) => other.tip),
+        );
+        node.setAttribute("aria-label", node.dataset.tip);
+        node.removeAttribute("aria-hidden");
       } else {
         delete node.dataset.tip;
-        node.removeAttribute('aria-label');
-        node.setAttribute('aria-hidden', 'true');
+        node.removeAttribute("aria-label");
+        node.setAttribute("aria-hidden", "true");
       }
     });
   }

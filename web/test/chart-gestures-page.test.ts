@@ -353,6 +353,18 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     const boxed = await shown();
     expect(boxed.x[1] - boxed.x[0]).toBeLessThan(5);
     expect(await run<boolean>('return gestures.moved;')).toBe(true);
+    await run('gestures.limits = { x: [1, 11], y: [1, 6] }; gestures.reset(0); await frames(); await wheel(260, 230, -400); gestures.reset(5000);');
+    await run('await wheel(260, 230, -400);');
+    const wheeled = await shown();
+    await drag(at(200, 100), at(240, 120));
+    const panned = await shown();
+    await run('await new Promise((r) => setTimeout(r, 200)); await frames();');
+    expect(panned).not.toEqual(wheeled);
+    expect(await shown()).toEqual(panned);
+    expect(await run<boolean>('return gestures.moved;')).toBe(true);
+    await run('gestures.reset(300); await new Promise((r) => setTimeout(r, 60)); gestures.limits = { x: [0, 40], y: [0, 20] };');
+    await run('await new Promise((r) => setTimeout(r, 400)); await frames();');
+    expect(await shown()).toEqual({ x: [0, 40], y: [0, 20] });
     for (let k = 0; k < 3; k++) await run('return wheel(260, 230, 1e6);');
     const far = await shown();
     expect([...far.x, ...far.y].every(Number.isFinite)).toBe(true);

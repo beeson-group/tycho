@@ -38,7 +38,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A long trajectory is thinned by `TrajectorySet.thin(tolerance=...)` without a `RuntimeWarning` from `matmul` on Apple M4 and later chips with NumPy 2.0 to 2.2 (#182). The warning was a false alarm of Apple's Accelerate library, and the kept samples are unchanged.
 - On the Single object page in Safari on phones, the boxes of Start date and Duration [days] no longer overlap, and they and their labels share a top.
 - On a phone, a legend that a page gives with `setLegend` starts collapsed under its title, as a legend given by the scene does, so that it does not cover the plot or reach under the tool strip (#387).
-- On the Corrector, Correct from To sketch ends on the K:R orbit of a forced orbit of several revolutions in the BCR4BP, the HR4BP, and the ER3BP, since To sketch keeps the resonance and the correction starts from one revolution of the sketch.
+- On the Corrector, Correct from To sketch ends on the K:R orbit of a forced orbit of several revolutions in the BCR4BP, the HR4BP, and the ER3BP. To sketch keeps the resonance, and the correction starts from one revolution of the sketch.
 
 ## [0.6.0] - 2026-12-09
 

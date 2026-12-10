@@ -15,6 +15,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - Objects of the model `ephemeris/1`, trajectories propagated in the ephemeris model of the Solar system page with samples of time and state, are validated by pytycho and the runtime (#360). The [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs describes the model. `objectScene` draws them on the clock of a page, given with the option `clock`.
 - A `LegendEntry` of the runtime may have a `detail`, which the legend writes dimmed on a second line below its label (#360).
 - On the catalog tool, the keys of the clock, Space and `k`, the arrows, Home, and the digits, play, step, and seek its clock while the focus is in the viewer or on its clock bar (#365).
+- `ignoreAutofill` of the runtime marks a field so that password managers do not offer to fill it (#397).
 
 ### Changed
 
@@ -34,6 +35,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On a phone, a legend that a page gives with `setLegend` starts collapsed under its title, as a legend given by the scene does, so that it does not cover the plot or reach under the tool strip (#387).
 - The sliders of the Corrector are no longer all drawn in the colormap acton.
 - In the light color scheme, the member strip of the Corrector keeps a contrast of at least 3:1 with the background.
+- Password managers, such as NordPass, 1Password, LastPass, Bitwarden, Dashlane, and Proton Pass, no longer offer to fill the value boxes of the sliders, the filters of the catalog tool, or the fields of the Single object page (#397).
 
 ## [0.6.0] - 2026-12-09
 

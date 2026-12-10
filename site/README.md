@@ -45,6 +45,20 @@ The step fails when the release that it writes differs from the release pinned i
 The step leaves out the members of `catalog/excluded.json`, and gives the members of `catalog/corrected.json` the state, the period, the Jacobi constant, and the stability index that are stored there, as [the catalog](../docs/catalog.md#corrected-members) describes.
 Both files are written by `uv run python site/catalog/correct.py`, in which the nearest periodic orbit of every member of either file is computed again from the input with the propagator of pytycho, in about 3 minutes on 10 cores.
 For a member of the partner of a mirrored branch, the mirror image of the nearest periodic orbit is taken with `NEGATE` of `build.py`, and it must not be a candidate either.
+
+Since only the members of these two files are checked in `correct.py`, every member of a built release is checked with the command below.
+
+```sh
+node site/catalog/scan.mjs [<root of the catalog>] [--release <name>]
+```
+
+Each member of every branch, mirrored branches included, is checked with `isCandidate` of the runtime built in `web/dist/`.
+The root is `site/_build/catalog` by default, and the release is the latest one of its `releases.json`.
+Each candidate is printed with its path and its row, and the command exits with status 1 when there is one.
+The members are split over one worker thread per core, and the 831,937 members of release 2026.12 are scanned in about 15 minutes on the 8 cores of an Apple M2.
+The scan is too slow for `uv run pytest`.
+It is run by hand before a release is pinned.
+In the workflow of the site, it is run before the site is deployed from `main`, at a push that changes `releases.json`, `excluded.json`, `corrected.json`, `build.py`, or `scan.mjs` of `site/catalog/`, or `cr3bp.ts` or `catalog.ts` of `web/src/`, and at every run started by hand.
 With `--sample`, the step writes the small catalog of `spec/catalog/fixture/` in place of the release, for the tests, and does not need the input.
 The step `solar-system` then writes a made-up scene with the Sun, two planets, and one moon.
 The workflow of the site never passes `--sample`.
@@ -796,5 +810,7 @@ The module of the catalog is tested in `web/test/periodic-orbit-catalog.test.ts`
 In `web/test/periodic-orbit-catalog-page.test.ts`, the catalog tool is saved as HTML from a site built with `--sample`, over a release to which the bifurcations, the pieces, the ends, and the maps of the sample are added, and it is opened in Chrome at the size of a desktop and of a phone.
 There, it is also opened with `?preview=<branch>` as the tile of the landing page, for a branch of the release and for one that the release does not have.
 In `web/test/preview-page.test.ts`, the saved catalog tool is opened with `?preview`, also in an iframe of a page of the same origin.
+In `web/test/catalog-scan.test.ts`, a release is built from the sample with a candidate planted in `earth-moon/lyapunov/L1` and one in `earth-moon/halo/L1/N`, whose mirror image is then a member of `earth-moon/halo/L1/S`.
+In the scan of this release, the three members must be printed and the command must fail, and the scan of `spec/catalog/fixture/` must pass.
 In the workflow `.github/workflows/pages.yml`, the site is built with `--fetch`, and the page tests of the landing page, the catalog tool, and the Single object tool are run on every pull request.
-At every push to `main`, the site is also deployed with GitHub Pages.
+At every push to `main`, the site is also deployed with GitHub Pages, after the scan of the release of the catalog for candidates when the push changes the release or the rule of a candidate.

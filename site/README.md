@@ -756,9 +756,14 @@ The menu ends with Copy image and Contribute.
 ## The pick mode of the catalog tool
 
 A tool opens the catalog in its pick mode with `pickFromCatalog` of the runtime, at `catalog/?pick=<role>&tool=<folder>`.
+The keys `system`, `family`, `point`, `branch`, and `member` of the address name the member on which the catalog is opened, where `member` is the index among the drawn members of the branch.
+Without them, the catalog is opened on the Lyapunov family of L1 for the role `departure` and of L2 for the role `arrival`, in the system given by `system` or in Earth-Moon, at the middle member of the branch.
+For the tool `optimizer`, the families that leave the plane z = 0 are kept in the Family menu, disabled, with a lock before their name and the tooltip "The optimizer fits planar orbits only.".
 In the pick mode, the footer of the viewer ends with the button Use as <role>, in the slot `action`, which sends the current member with `returnPick` of the runtime.
-The member goes to the window that opened the catalog, and the catalog is closed, when that window is of the same origin.
-Otherwise, the catalog is left for `../<folder>/?role=<role>#tyo=...`.
+The member is sent as an Object together with its system, family, point, branch, and index, which the tool reads with `pickedRef`.
+Both are public data of the catalog, hence they are posted to the window that opened the catalog, of any origin, and the catalog is closed.
+A tool takes them only from the origin of the catalog, from the window it opened, and in the shape that `returnPick` gives them, so that a tool saved as HTML can pick from the catalog of the site.
+Without such a window, the catalog is left for `../<folder>/?role=<role>&system=...&member=...#tyo=...`, where the tool reads the member with `catalogRef`.
 
 ## The viewer of the landing page
 

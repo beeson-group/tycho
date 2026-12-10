@@ -15,6 +15,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - Objects of the model `ephemeris/1`, trajectories propagated in the ephemeris model of the Solar system page with samples of time and state, are validated by pytycho and the runtime (#360). The [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs describes the model. `objectScene` draws them on the clock of a page, given with the option `clock`.
 - A `LegendEntry` of the runtime may have a `detail`, which the legend writes dimmed on a second line below its label (#360).
 - On the Corrector, Continue in sets the parameter of a continuation in place of Held: the family, μ or σ at fixed T or C, or the homotopy parameter of a forced model.
+- On the Corrector, the arrows ←| and |→ continue in μ, σ, e, ε, or the Hill parameter, as Continue in sets, until Members per run or a bound of the parameter is reached, and the status gives the reason of the stop.
 - On the Corrector, Step size Δs is in a new Corrector menu and sets the first step of each continuation.
 - `node site/catalog/scan.mjs` checks every member of a built release of the catalog with `isCandidate` of the runtime, prints each candidate, and exits with status 1 when there is one (#241). The workflow `pages` runs it before the site is deployed from `main`, when the release or the scan changes.
 

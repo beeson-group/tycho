@@ -29,3 +29,13 @@
     height: calc(100dvh - var(--site));
   }
 }
+
+@media (max-width: 360px) {
+  #title {
+    gap: 4px;
+  }
+
+  #title h1 {
+    font-size: 1.0625rem;
+  }
+}

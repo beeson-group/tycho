@@ -618,8 +618,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
     it('fit the Object menu between the title and the cog in the title row of a phone 320 px wide', async () => {
       await open({ name: 'a narrow phone', width: 320, height: 640, phone: true });
       const seen = await run<unknown>(`${row}
-        return { fits, wide: document.documentElement.scrollWidth - innerWidth, csv: document.querySelectorAll('button[name^=download]').length };`);
-      expect(seen).toEqual({ fits: { order: true, inRow: true, lines: 1 }, wide: 0, csv: 0 });
+        const width = document.documentElement.clientWidth;
+        return { fits, inside: cog.right <= width, wide: document.documentElement.scrollWidth - width, csv: document.querySelectorAll('button[name^=download]').length };`);
+      expect(seen).toEqual({ fits: { order: true, inRow: true, lines: 1 }, inside: true, wide: 0, csv: 0 });
       expect(await errors()).toEqual([]);
     }, 60_000);
 

@@ -23,6 +23,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On the catalog tool, the unit of days is written as the word, as in `Period, T [days]`, in place of `d`.
 - On the Single object page, the Model row names the model in capitals, e.g. CR3BP in place of `cr3bp/1`, and the row Candidate is replaced by the row Closure, the norm of the state of a periodic orbit after one period minus its initial state (#388).
 - The colormap is drawn only on the sliders whose value it shows. These are Duration on the Propagator, the member strip on the Corrector, and Phase, a, e, ω, and θ of each orbit on the Optimizer. Every other slider of the tools is drawn in one color of its tool.
+- On the catalog tool, the menu Color by is named Colormap variable.
 
 ### Removed
 

@@ -111,6 +111,7 @@ export function controlsTokens(theme: Theme): Record<string, string> {
   const bg = mixHex(theme.background, theme.background, 0);
   const fg = mixHex(theme.foreground, theme.foreground, 0);
   const surface = mixHex(fg, bg, TOWARD_BACKGROUND.surface);
+  const line = mixHex(fg, bg, TOWARD_BACKGROUND.line);
   const dark = isDark(bg);
   const accent = theme.accent ?? ACCENT.accent;
   const accentText = theme.accentText ?? textOn(accent);
@@ -126,10 +127,10 @@ export function controlsTokens(theme: Theme): Record<string, string> {
     '--fg': fg,
     '--surface': surface,
     '--raised': mixHex(fg, bg, TOWARD_BACKGROUND.raised),
-    '--line': mixHex(fg, bg, TOWARD_BACKGROUND.line),
+    '--line': line,
     '--dim': mixHex(fg, bg, TOWARD_BACKGROUND.dim),
     '--track': mixHex(fg, bg, TOWARD_BACKGROUND.track),
-    '--gutter': theme.gutter ?? mixHex(fg, bg, 0.9),
+    '--gutter': theme.gutter ?? line,
     '--header': `${surface}cc`,
     '--interaction': interaction,
     '--accent': accent,

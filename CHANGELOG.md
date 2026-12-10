@@ -14,12 +14,14 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The Solar system page draws the ephemeris trajectory of Send to ephemeris as a solid line beside the dashed orbit of its object, in the color of the object (#360). It shows the view of the primary and sets the clock to the epoch. The legend names the object with "CR3BP" and the trajectory with "ephemeris" below the name, and each is hidden, shown, and removed on its own. Both stay in the browser until they are removed. A trajectory computed on other SPICE kernels, or from another object, is refused with a message.
 - Objects of the model `ephemeris/1`, trajectories propagated in the ephemeris model of the Solar system page with samples of time and state, are validated by pytycho and the runtime (#360). The [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs describes the model. `objectScene` draws them on the clock of a page, given with the option `clock`.
 - A `LegendEntry` of the runtime may have a `detail`, which the legend writes dimmed on a second line below its label (#360).
+- On the catalog tool, the keys of the clock, Space and `k`, the arrows, Home, and the digits, play, step, and seek its clock while the focus is in the viewer or on its clock bar (#365).
 
 ### Changed
 
 - On the Solar system page, an Object in the legend shows the name of its model, "CR3BP", dimmed below its name, and the legend widens to its entries in place of cutting their names (#360).
 - On the catalog tool, the unit of days is written as the word, as in `Period, T [days]`, in place of `d`.
 - On the Single object page, the Model row names the model in capitals, e.g. CR3BP in place of `cr3bp/1`, and the row Candidate is replaced by the row Closure, the norm of the state of a periodic orbit after one period minus its initial state (#388).
+- The colormap is drawn only on the sliders whose value it shows. These are Duration on the Propagator, the member strip on the Corrector, and Phase, a, e, ω, and θ of each orbit on the Optimizer. Every other slider of the tools is drawn in one color of its tool.
 
 ### Removed
 
@@ -30,6 +32,8 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - A long trajectory is thinned by `TrajectorySet.thin(tolerance=...)` without a `RuntimeWarning` from `matmul` on Apple M4 and later chips with NumPy 2.0 to 2.2 (#182). The warning was a false alarm of Apple's Accelerate library, and the kept samples are unchanged.
 - On the Single object page in Safari on phones, the boxes of Start date and Duration [days] no longer overlap, and they and their labels share a top.
 - On a phone, a legend that a page gives with `setLegend` starts collapsed under its title, as a legend given by the scene does, so that it does not cover the plot or reach under the tool strip (#387).
+- The sliders of the Corrector are no longer all drawn in the colormap acton.
+- In the light color scheme, the member strip of the Corrector keeps a contrast of at least 3:1 with the background.
 
 ## [0.6.0] - 2026-12-09
 

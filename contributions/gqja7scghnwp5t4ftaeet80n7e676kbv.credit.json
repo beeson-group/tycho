@@ -1,0 +1,8 @@
+{
+  "author": "Claudio Vestini and Jannik Graebner",
+  "credit": "",
+  "method": "Continuation from a propagator initial condition. Plus manual adjustment of the initial conditions with an agent",
+  "login": "ClouD-161803",
+  "issue": 395,
+  "license": "CC-BY-4.0"
+}

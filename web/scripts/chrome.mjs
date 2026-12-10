@@ -26,17 +26,23 @@ export function chromeArgs(profile, port, platform = process.platform) {
 export async function closeChrome(child, port, wait = 5000) {
   const running = () => child.exitCode === null && child.signalCode === null;
   const exited = new Promise((done) => (running() ? child.once('exit', done) : done(null)));
-  let timer;
-  const late = new Promise((done) => (timer = setTimeout(done, wait)));
+  const exitedWithin = async (ms) => {
+    let timer;
+    await Promise.race([exited, new Promise((done) => (timer = setTimeout(done, ms)))]);
+    clearTimeout(timer);
+  };
+  const start = performance.now();
   let ws;
   try {
     const version = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(wait) })).json();
     ws = new WebSocket(version.webSocketDebuggerUrl);
     ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
-    await Promise.race([exited, late]);
+    await exitedWithin(wait - (performance.now() - start));
   } catch {}
-  clearTimeout(timer);
   ws?.close();
-  if (running()) child.kill();
-  await exited;
+  if (!running()) return;
+  child.kill('SIGTERM');
+  await exitedWithin(wait);
+  if (running()) child.kill('SIGKILL');
+  await exitedWithin(wait);
 }

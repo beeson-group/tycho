@@ -189,8 +189,16 @@ describe.skipIf(chromePath === null)('the stars layer', () => {
     expect(Math.hypot(after.x - want.x, after.y - want.y), r).toBeLessThan(1.5);
   }, 30000);
 
-  it('draws a star darker than a light background', async () => {
+  it('draws a star darker than a light background, without a message of three.js in the console', async () => {
+    const said: string[] = [];
+    await chrome.send('Runtime.enable');
+    const stop = chrome.on('Runtime.consoleAPICalled', (e) => {
+      const text = (e.args as { value?: unknown; description?: string }[]).map((a) => String(a.value ?? a.description ?? '')).join(' ');
+      if (text.includes('THREE.')) said.push(text);
+    });
     const light = await spot(`await show([${JSON.stringify(STAR)}], { view: ${JSON.stringify(VIEW)}, background: '#faf8f3' })`, true);
+    stop();
+    expect(said).toEqual([]);
     const want = await expected(STAR.slice(0, 3));
     expect(light.lit, JSON.stringify({ light, want })).toBeGreaterThan(0);
     expect(Math.hypot(light.x - want.x, light.y - want.y), JSON.stringify({ light, want })).toBeLessThan(1.5);

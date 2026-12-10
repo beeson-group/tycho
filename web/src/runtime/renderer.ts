@@ -652,10 +652,11 @@ type Affine = Float64Array;
 
 export function affineAt(frames: Frames, from: string, to: string, ctx: Context): Affine {
   const o = frames.transform([0, 0, 0], from, to, ctx);
+  const probe = Math.max(1, Math.hypot(o[0], o[1], o[2]));
   const m = new Float64Array(12);
   for (let c = 0; c < 3; c++) {
-    const e = frames.transform([c === 0 ? 1 : 0, c === 1 ? 1 : 0, c === 2 ? 1 : 0], from, to, ctx);
-    for (let r = 0; r < 3; r++) m[3 * r + c] = e[r]! - o[r]!;
+    const e = frames.transform([c === 0 ? probe : 0, c === 1 ? probe : 0, c === 2 ? probe : 0], from, to, ctx);
+    for (let r = 0; r < 3; r++) m[3 * r + c] = (e[r]! - o[r]!) / probe;
   }
   m.set(o, 9);
   return m;
@@ -925,7 +926,7 @@ const LABEL_REVEAL_HYSTERESIS = 2;
 
 const TITLE_MIN_PANEL_SIZE = 160;
 
-const HALF_LINE_HEIGHT = 9;
+export const HALF_LINE_HEIGHT = 9;
 
 export interface Clearance {
   header: number;
@@ -940,10 +941,14 @@ export function barsBox(c: Clearance, w: number): [number, number, number, numbe
   return b === null || b.width <= 0 || b.height <= 0 ? null : [w - b.right - b.width - 2, b.top - 2, w - b.right + 2, b.top + b.height + 2];
 }
 
-export function labelOver(l: PanelLabel, box: [number, number, number, number]): boolean {
+function labelLineBox(l: PanelLabel): [number, number, number, number] {
   const [ll, lt, lr, lb] = labelBox(l);
   const grow = l.rotate ? [HALF_LINE_HEIGHT - 6, 0] : [0, HALF_LINE_HEIGHT - 6];
-  return ll - grow[0]! < box[2] && box[0] < lr + grow[0]! && lt - grow[1]! < box[3] && box[1] < lb + grow[1]!;
+  return [ll - grow[0]!, lt - grow[1]!, lr + grow[0]!, lb + grow[1]!];
+}
+
+export function labelOver(l: PanelLabel, box: [number, number, number, number]): boolean {
+  return boxesOverlap(labelLineBox(l), box);
 }
 
 export function planeLabels(v: PlaneView, ticks: boolean, titles: [PanelLabel['text'], PanelLabel['text']] | null, top = 0, left = 0): PanelLabel[] {
@@ -2076,6 +2081,7 @@ export class BodyDraw implements Draw {
   extent: number;
   covers = false;
   collided = false;
+  readonly labelRank: number;
   disc: LightOnScreen | null = null;
   readonly isLight: boolean;
   opacity = 1;
@@ -2115,6 +2121,7 @@ export class BodyDraw implements Draw {
     const bodies = ctx.scene.bodies ?? {};
     const body = Object.hasOwn(bodies, layer.body) ? bodies[layer.body] : undefined;
     this.label = body?.label ?? null;
+    this.labelRank = body?.radius === undefined ? 1 : 0;
     this.size = layer.size ?? BODY_SIZE;
     this.extent = this.size / 2;
     const color = new THREE.Color(...hexRgb(body?.color !== undefined ? themed(body.color, ctx.theme) : ctx.theme.foreground));
@@ -2374,6 +2381,13 @@ export class BodyDraw implements Draw {
     box.expandByPoint(this.at.clone().addScalar(r)).expandByPoint(this.at.clone().addScalar(-r));
   }
 
+  heightAbove(point: THREE.Vector3, stretch: THREE.Vector3): number | null {
+    if (this.sphere === null || this.at === null || this.axes === null || this.opacity <= 0) return null;
+    const [a, b, c] = this.axes;
+    const away = Math.hypot(point.x - this.at.x * stretch.x, point.y - this.at.y * stretch.y, point.z - this.at.z * stretch.z);
+    return away - Math.max(Math.hypot(...a), Math.hypot(...b), Math.hypot(...c));
+  }
+
   place(camera: AnyCamera, spec: Camera, rect: Rect, stretch: THREE.Vector3): void {
     this.extent = this.size / 2;
     this.covers = false;
@@ -2452,7 +2466,8 @@ export class BodyDraw implements Draw {
       .copy(toViewer)
       .multiplyScalar(DOT_BEFORE_SPHERE_RADII * r)
       .divide(stretch);
-    sphere.show(linear, this.at, stretch, toViewer, rs, this.opacity, spec.kind === '3d' && this.lit ? this.lightAt : null, spec.kind === '3d' && this.isLight);
+    const viewer = perspective ? new THREE.Vector4(...camera.position.clone().sub(center).toArray(), 1) : new THREE.Vector4(back.x, back.y, back.z, 0);
+    sphere.show(linear, this.at, stretch, viewer, rs, this.opacity, spec.kind === '3d' && this.lit ? this.lightAt : null, spec.kind === '3d' && this.isLight);
     this.extent = Math.max(this.size / 2, rs);
     const cx = ((c.x + 1) / 2) * rect.w;
     const cy = ((1 - c.y) / 2) * rect.h;
@@ -3094,7 +3109,10 @@ function depthRange(p: PanelRender): void {
   const k = stretchOf(p.cameraSpec).toArray();
   const corner =
     box === null || box.isEmpty() ? 0 : Math.hypot(...k.map((s, i) => s * Math.max(Math.abs(box.min.getComponent(i)), Math.abs(box.max.getComponent(i)))));
-  const near = dist / 1000;
+  const stretch = stretchOf(p.cameraSpec);
+  let height = Infinity;
+  for (const d of p.draws.values()) if (d instanceof BodyDraw) height = Math.min(height, d.heightAbove(cam.position, stretch) ?? Infinity);
+  const near = Math.min(dist / 1000, height > 0 ? height / 2 : Infinity);
   const far = Math.max(1000 * dist + target.length() + corner, p.light === null ? 0 : 2 * p.light.distanceTo(cam.position));
   if (cam.near === near && cam.far === far) return;
   cam.near = near;
@@ -3756,13 +3774,45 @@ export class PanelAreaRenderer implements ContextHolder {
     const from = perspective ? cam.position : at;
     const along = ray.dot(toward);
     if (!(along > 1e-6) || !(distance > 0)) return false;
-    const center = from.clone().addScaledVector(ray, p.controls.target.clone().sub(from).dot(toward) / along);
+    const depth = this.boxDepth(p, left, top, right, bottom, from, toward) ?? p.controls.target.clone().sub(from).dot(toward);
+    const center = from.clone().addScaledVector(ray, depth / along);
     const k = Math.max((right - left) / p.rect.w, (bottom - top) / p.rect.h);
-    const position = center.clone().addScaledVector(toward, -distance * (perspective ? k : 1));
+    const reach = perspective ? center.clone().sub(cam.position).dot(toward) * k : distance;
+    if (!(reach > 0)) return false;
+    const position = center.clone().addScaledVector(toward, -reach);
     this.moveCamera(p, position, center, perspective ? cam.zoom : cam.zoom / k);
     p.userMoved = true;
     this.onChange();
     return true;
+  }
+
+  private boxDepth(p: PanelRender, left: number, top: number, right: number, bottom: number, from: THREE.Vector3, toward: THREE.Vector3): number | null {
+    const cam = p.camera;
+    const [mx, my] = [(left + right) / 2, (top + bottom) / 2];
+    const best = { gap: Infinity, depth: 0 };
+    const consider = (world: THREE.Vector3): void => {
+      const s = world.clone().project(cam);
+      const x = ((s.x + 1) / 2) * p.rect.w;
+      const y = ((1 - s.y) / 2) * p.rect.h;
+      if (!(s.z > -1 && s.z < 1) || x < left || x > right || y < top || y > bottom) return;
+      const gap = Math.hypot(x - mx, y - my);
+      if (gap < best.gap) Object.assign(best, { gap, depth: world.sub(from).dot(toward) });
+    };
+    const k = stretchOf(p.cameraSpec);
+    for (const d of p.draws.values()) if (d instanceof BodyDraw && d.at !== null && d.group.visible) consider(d.at.clone().multiply(k));
+    if (best.gap < Infinity) return best.depth;
+    const v = new THREE.Vector3();
+    for (const d of p.draws.values()) {
+      if (!(d instanceof TrajectoryDraw) || !d.group.visible) continue;
+      d.group.updateMatrixWorld();
+      d.group.traverseVisible((o) => {
+        const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+        const a = g?.getAttribute('instanceStart') ?? (o instanceof THREE.LineSegments ? g?.getAttribute('position') : undefined);
+        if (a === undefined) return;
+        for (let i = 0; i < a.count; i++) consider(v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld));
+      });
+    }
+    return best.gap < Infinity ? best.depth : null;
   }
 
   plane(pid: string): PanelPlane | null {
@@ -4534,14 +4584,16 @@ export class PanelAreaRenderer implements ContextHolder {
     const end = p.clearance.end ?? null;
     for (const box of [bars, end]) if (box !== null) for (const l of items) if (labelOver(l, box)) l.hidden = true;
     const shown: (readonly number[])[] = [...labelLayerBoxes];
-    const above: (readonly number[])[] = [];
-    for (const { item, disc, draw } of bodies.sort((a, b) => b.draw.extent - a.draw.extent || a.index - b.index)) {
-      const box = labelBox(item);
+    const drawnLarger = (a: (typeof bodies)[number], b: (typeof bodies)[number]) => b.draw.extent - a.draw.extent || a.index - b.index;
+    for (const body of bodies.sort((a, b) => b.draw.labelRank - a.draw.labelRank || drawnLarger(a, b))) {
+      const { item, draw } = body;
+      const box = labelLineBox(item);
       const clear = draw.collided ? LABEL_REVEAL_HYSTERESIS : 0;
-      draw.collided = !item.hidden && (shown.some((s) => boxesOverlap(box, s, clear)) || above.some((s) => boxesOverlap(box, s, clear)));
+      draw.collided =
+        !item.hidden &&
+        (shown.some((s) => boxesOverlap(box, s, clear)) || bodies.some((o) => o.disc !== null && drawnLarger(o, body) < 0 && boxesOverlap(box, o.disc, clear)));
       if (draw.collided) item.hidden = true;
       else if (!item.hidden) shown.push(box);
-      if (disc !== null) above.push(disc);
     }
     if (shown.length > 0)
       for (const t of ticksAndTitles) {

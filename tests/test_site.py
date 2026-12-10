@@ -845,6 +845,7 @@ def test_the_maps_page_shows_every_shipped_map_from_its_own_bytes_with_its_size_
     out, _skipped = built
     shipped = ROOT / "src" / "pytycho" / "_maps"
     shown = cards(out / "maps" / "index.html")
+    listed = {entry["map"]: entry for entry in json.loads((ROOT / "site" / "maps" / "maps.json").read_text(encoding="utf-8"))}
     assert sorted(card["map"] for card in shown) == sorted(path.stem for path in shipped.glob("*.webp"))
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     for card in shown:
@@ -858,6 +859,7 @@ def test_the_maps_page_shows_every_shipped_map_from_its_own_bytes_with_its_size_
         assert card["website"].startswith("https://")
         assert card["label"] in site.KINDS
         assert site.KINDS[card["label"]] == card["kind"]
+        assert card["note"] == f"{listed[card['map']]['imagery']}, from {card['source']}. {listed[card['map']]['note']}"
         assert f"| `{card['map']}.webp` |" in notices
         assert notices.count(f" | {unescape(card['credit'])} |") >= 1
         assert card["captured"]
@@ -867,6 +869,20 @@ def test_the_maps_page_shows_every_shipped_map_from_its_own_bytes_with_its_size_
     assert [(item["key"], item["label"], item.get("unit"), item["chars"]) for item in json.loads(unescape(items))] == [
         (key, label, unit or None, max(len(card[key]) for card in shown)) for key, label, unit in site.MAP_FACTS
     ]
+
+
+def test_a_map_is_real_enhanced_or_artwork_and_its_info_names_the_finer_imagery_of_the_five():
+    listed = json.loads((ROOT / "site" / "maps" / "maps.json").read_text(encoding="utf-8"))
+    kinds = {"Real": "real", "Enhanced": "enhanced", "Artwork": "artwork"}
+    assert kinds == load_site().KINDS
+    real = {"earth", "moon", "jupiter", "saturn", "saturn-rings"}
+    artwork = {"phobos", "deimos"}
+    assert {e["map"]: e["kind"] for e in listed} == {
+        e["map"]: "Real" if e["map"] in real else "Artwork" if e["map"] in artwork else "Enhanced" for e in listed
+    }
+    imagery = {"Real": {"Real color"}, "Enhanced": {"Enhanced color", "Tinted", "Simulated"}, "Artwork": {"Artistic"}}
+    assert all(e["imagery"] in imagery[e["kind"]] for e in listed)
+    assert [e["map"] for e in listed if e["imagery"] == "Simulated"] == ["venus"]
 
 
 def test_the_size_of_a_webp_file_is_read_from_its_header_for_each_kind_of_webp():
@@ -899,6 +915,11 @@ def test_the_maps_step_refuses_a_list_that_misses_a_shipped_map_a_fact_a_known_k
         site.maps(out)
     (out / "maps" / "maps.json").write_text(
         json.dumps([{key: value for key, value in listed[0].items() if key != "note"}, *listed[1:]]), encoding="utf-8"
+    )
+    with pytest.raises(SystemExit, match=f"lacks one of .* the entries of \\['{listed[0]['map']}'\\]"):
+        site.maps(out)
+    (out / "maps" / "maps.json").write_text(
+        json.dumps([{key: value for key, value in listed[0].items() if key != "imagery"}, *listed[1:]]), encoding="utf-8"
     )
     with pytest.raises(SystemExit, match=f"lacks one of .* the entries of \\['{listed[0]['map']}'\\]"):
         site.maps(out)

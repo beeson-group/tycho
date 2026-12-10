@@ -47,7 +47,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The notice of the catalog reads "max 10 members", and a member file that cannot be fetched is no longer reported in it (#471).
 - The frame-rate readout of the viewer has no tooltip (#471).
 - The About rows first end and last end of the catalog are first member and last member, and the row pieces is gaps, the count of gaps where members are missing (#471).
-- The text of the pages and the messages of the runtime say displayed in place of drawn (#471).
+- The text of the pages and the messages of the runtime say displayed in place of drawn, and the cards of the corrector and the optimizer say sketch in place of draw (#471).
 - The range filters of the catalog tool are range sliders (#347). A typed bound is clamped at the other bound and applied as the box shows it.
 - On the landing page, the video of the Propagator tile plays its flight in 20 s in today's colors, and the video of the Corrector tile continues the family twice after Correct.
 - On the Solar system page, an Object in the legend shows the name of its model, "CR3BP", dimmed below its name, and the legend widens to its entries in place of cutting their names (#360).

@@ -152,7 +152,7 @@ TOOLS = (
         "Corrector",
         "Differential corrector",
         "4 models, 1 periodic orbit",
-        "Draw a loop. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
+        "Sketch a loop. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
         "and the orbit is continued to the ER3BP, the BCR4BP, or the HR4BP.",
         True,
         True,
@@ -163,7 +163,7 @@ TOOLS = (
         "Optimizer",
         "Transfer optimizer",
         "2 models, 1 impulsive transfer",
-        "Draw a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
+        "Sketch a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
         "and the burns are optimized with DyLAN for the least Δv or the shortest time of flight.",
         True,
         True,

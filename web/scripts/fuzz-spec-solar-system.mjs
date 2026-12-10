@@ -6,7 +6,7 @@ const page = extract((state) => {
   const doc = state.document;
   const viewer = doc.querySelector('tycho-viewer');
   const header = doc.querySelector('header.site');
-  if (viewer?.state == null || header === null || doc.fullscreenElement !== null) return null;
+  if (!state.window.location.pathname.includes('/solar-system/') || viewer?.state == null || header === null || doc.fullscreenElement !== null) return null;
   const [box, top] = [viewer.getBoundingClientRect(), header.getBoundingClientRect().bottom];
   const { innerWidth, innerHeight } = state.window;
   return {

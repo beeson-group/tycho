@@ -67,7 +67,8 @@ if (dev && spawnSync('npm', ['--prefix', web, 'run', 'build:dev'], { stdio: 'inh
 
 const server = createServer(async (request, response) => {
   try {
-    const path = normalize(join(root, decodeURIComponent(new URL(request.url, 'http://x').pathname)));
+    const asked = decodeURIComponent(new URL(request.url, 'http://x').pathname);
+    const path = normalize(join(root, asked.endsWith('/') ? `${asked}index.html` : asked));
     if (!path.startsWith(root + sep)) throw new Error();
     const body = await readFile(path);
     response.writeHead(200, { 'Content-Type': types[extname(path).toLowerCase()] ?? 'application/octet-stream' }).end(body);

@@ -109,6 +109,7 @@ const CHART =
 const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
 const ZOOM_DRAG = Math.LN2 / 100;
+const BOX_PIXELS = 4;
 const SHADES = 128;
 const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
 const HIDDEN_AT_FIRST = ['tripling', 'quadrupling'];
@@ -371,12 +372,18 @@ function tag(name, props = {}, ...children) {
 
 export class ChartGestures {
   #limits;
+  #bounds;
+  #ease;
   #onchange;
   #strip;
   #frame = 0;
+  #easing = 0;
+  #moved = false;
 
-  constructor({ surface, box = surface, zoombox = null, strip = null, limits, plot, pick = () => false, step = null, onchange }) {
+  constructor({ surface, box = surface, keys = surface, zoombox = null, strip = null, limits, bounds = null, ease = 0, plot, pick = () => false, step = null, select = null, onchange }) {
     this.#limits = { x: [...limits.x], y: [...limits.y] };
+    this.#bounds = bounds;
+    this.#ease = ease;
     this.#onchange = onchange;
     this.#strip = strip;
     this.window = { x: [...limits.x], y: [...limits.y] };
@@ -385,6 +392,8 @@ export class ChartGestures {
     });
     const home = () => (strip ? strip.button('reset').click() : this.reset());
     const pressed = () => strip?.pressed('zoom') === true;
+    const selecting = () => select !== null && strip?.pressed('select') === true;
+    const toggleSelect = () => strip.button('select')?.click();
     const place = (event) => {
       const rect = surface.getBoundingClientRect();
       return [event.clientX - rect.left, event.clientY - rect.top];
@@ -394,9 +403,13 @@ export class ChartGestures {
       return [(x - p.left) / (p.right - p.left), (p.bottom - y) / (p.bottom - p.top)];
     };
     const held = new Map();
-    let selecting = false;
+    let picking = false;
     let zooming = null;
     let boxing = null;
+    const within = ([x, y]) => {
+      const p = plot();
+      return x >= p.left && x <= p.right && y >= p.top && y <= p.bottom;
+    };
     const inPlot = ([x, y]) => {
       const p = plot();
       return [Math.min(Math.max(x, p.left), p.right), Math.min(Math.max(y, p.top), p.bottom)];
@@ -412,21 +425,41 @@ export class ChartGestures {
       });
       zoombox.hidden = false;
     };
-    const endBox = (apply) => {
+    const escape = (event) => {
+      if (event.key !== 'Escape' || boxing === null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      endBox(false);
+    };
+    const startBox = (pointer, at, selects) => {
+      boxing = { pointer, from: at, to: at, selects, drawn: !selects };
+      addEventListener('keydown', escape, true);
+      if (boxing.drawn) drawBox();
+    };
+    const endBox = (apply, event) => {
       const done = boxing;
       boxing = null;
+      removeEventListener('keydown', escape, true);
       if (zoombox !== null) zoombox.hidden = true;
+      const wide = Math.abs(done.to[0] - done.from[0]) >= BOX_PIXELS && Math.abs(done.to[1] - done.from[1]) >= BOX_PIXELS;
+      if (done.selects) {
+        if (!apply) return;
+        if (!done.drawn && !select.hit(done.from)) select.clear();
+        else if (done.drawn && wide) select.boxed(done.from, done.to, event);
+        return;
+      }
       strip?.setPressed('zoom', false);
-      if (!apply || Math.abs(done.to[0] - done.from[0]) < 4 || Math.abs(done.to[1] - done.from[1]) < 4) return;
+      if (!apply || !wide) return;
       const [a, b] = [fractions(done.from), fractions(done.to)];
       ['x', 'y'].forEach((key, k) => {
         const [from, to] = this.window[key];
-        const [lowest, highest] = this.#limits[key];
+        const [lowest, highest] = this.#bound(key);
         const [lo, hi] = [Math.min(a[k], b[k]), Math.max(a[k], b[k])];
-        const span = Math.max((hi - lo) * (to - from), DEEPEST * (highest - lowest));
+        const span = Math.max((hi - lo) * (to - from), DEEPEST * (this.#limits[key][1] - this.#limits[key][0]));
         const start = Math.min(Math.max(from + lo * (to - from), lowest), highest - span);
         this.window[key] = [start, start + span];
       });
+      this.#moved = true;
       this.#changed();
     };
     const middle = (points) => [0, 1].map((k) => points.reduce((sum, p) => sum + p[k], 0) / points.length);
@@ -434,24 +467,27 @@ export class ChartGestures {
     surface.addEventListener('pointerdown', (event) => {
       if (event.button > 2) return;
       surface.setPointerCapture(event.pointerId);
-      if (boxing === null && held.size === 0 && event.button === 0 && pressed()) {
-        boxing = { pointer: event.pointerId, from: inPlot(place(event)), to: inPlot(place(event)) };
-        return void drawBox();
+      if (boxing === null && held.size === 0 && event.button === 0 && !(event.metaKey || event.ctrlKey)) {
+        if (pressed()) return void startBox(event.pointerId, inPlot(place(event)), false);
+        if (selecting() && within(place(event))) return void startBox(event.pointerId, place(event), true);
       }
       if (boxing !== null) return;
       held.set(event.pointerId, place(event));
       zooming = event.button === 2 ? fractions(place(event)) : null;
-      selecting = held.size === 1 && event.button === 0 && pick(place(event), event) && !(event.metaKey || event.ctrlKey);
+      picking = held.size === 1 && event.button === 0 && pick(place(event), event) && !(event.metaKey || event.ctrlKey);
     });
     surface.addEventListener('contextmenu', (event) => event.preventDefault());
     surface.addEventListener('mousedown', (event) => event.button === 1 && event.preventDefault());
     surface.addEventListener('pointermove', (event) => {
       if (boxing?.pointer === event.pointerId) {
-        boxing.to = inPlot(place(event));
+        const at = inPlot(place(event));
+        if (!boxing.drawn && Math.hypot(at[0] - boxing.from[0], at[1] - boxing.from[1]) <= BOX_PIXELS) return;
+        boxing.to = at;
+        boxing.drawn = true;
         return void drawBox();
       }
       if (!held.has(event.pointerId)) return;
-      if (selecting) return void pick(place(event), event);
+      if (picking) return void pick(place(event), event);
       const before = [...held.values()];
       held.set(event.pointerId, place(event));
       const after = [...held.values()];
@@ -461,11 +497,11 @@ export class ChartGestures {
     });
     const lifted = (event) => {
       if (boxing?.pointer === event.pointerId) {
-        if (event.type === 'pointerup') boxing.to = inPlot(place(event));
-        endBox(event.type === 'pointerup');
+        if (event.type === 'pointerup' && boxing.drawn) boxing.to = inPlot(place(event));
+        endBox(event.type === 'pointerup', event);
       }
       held.delete(event.pointerId);
-      selecting = false;
+      picking = false;
       zooming = null;
     };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) surface.addEventListener(type, lifted);
@@ -473,9 +509,8 @@ export class ChartGestures {
     box.addEventListener(
       'wheel',
       (event) => {
-        const factor = Math.exp(event.deltaY * (event.deltaMode === 1 ? 16 : 1) * (event.ctrlKey ? 0.01 : 0.002));
-        if (factor >= 1 && (strip ? strip.button('reset').disabled : this.atHome)) return;
         event.preventDefault();
+        const factor = Math.exp(event.deltaY * (event.deltaMode === 1 ? 16 : 1) * (event.ctrlKey ? 0.01 : 0.002));
         const at = place(event);
         const [x, y] = fractions(at);
         const p = plot();
@@ -490,10 +525,18 @@ export class ChartGestures {
       if (by !== undefined && step !== null) step(by);
       else if (factor !== undefined) this.#zoom(factor, [0.5, 0.5]);
       else if (event.key === '0') home();
-      else if (event.key === 'Escape' && pressed()) {
-        if (boxing !== null) endBox(false);
-        else strip.setPressed('zoom', false);
-      } else return;
+      else return;
+      event.preventDefault();
+    });
+    keys.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]')) return;
+      if (event.key === 'Escape' && pressed()) strip.setPressed('zoom', false);
+      else if (event.key === 'Escape' && selecting()) {
+        if (select.any()) select.clear();
+        else toggleSelect();
+      } else if (event.key.toLowerCase() === 's' && select !== null && strip?.button('select') && !event.shiftKey) toggleSelect();
+      else return;
       event.preventDefault();
     });
   }
@@ -502,10 +545,39 @@ export class ChartGestures {
     return ['x', 'y'].every((key) => this.window[key][0] === this.#limits[key][0] && this.window[key][1] === this.#limits[key][1]);
   }
 
+  get moved() {
+    return this.#moved;
+  }
+
+  get limits() {
+    return { x: [...this.#limits.x], y: [...this.#limits.y] };
+  }
+
+  set limits(next) {
+    if (['x', 'y'].every((key) => next[key][0] === this.#limits[key][0] && next[key][1] === this.#limits[key][1])) return;
+    this.#limits = { x: [...next.x], y: [...next.y] };
+    this.#strip?.setDisabled('reset', this.atHome);
+  }
+
   reset() {
-    this.window.x = [...this.#limits.x];
-    this.window.y = [...this.#limits.y];
-    this.#changed();
+    cancelAnimationFrame(this.#easing);
+    this.#easing = 0;
+    this.#moved = false;
+    const start = { x: [...this.window.x], y: [...this.window.y] };
+    const end = this.limits;
+    const begun = performance.now();
+    const step = (now) => {
+      const t = this.#ease > 0 ? Math.min(1, (now - begun) / this.#ease) : 1;
+      const eased = t < 1 ? 1 - (1 - t) ** 3 : 1;
+      for (const key of ['x', 'y']) this.window[key] = t < 1 ? start[key].map((v, k) => v + (end[key][k] - v) * eased) : [...end[key]];
+      this.#changed();
+      this.#easing = t < 1 ? requestAnimationFrame(step) : 0;
+    };
+    step(begun);
+  }
+
+  #bound(key) {
+    return this.#bounds?.[key] ?? this.#limits[key];
   }
 
   #changed() {
@@ -514,12 +586,15 @@ export class ChartGestures {
   }
 
   #zoom(factor, at, by = [0, 0]) {
+    cancelAnimationFrame(this.#easing);
+    this.#easing = 0;
     ['x', 'y'].forEach((key, k) => {
       if (at[k] === null) return;
       const [a, b] = this.window[key];
-      const [lowest, highest] = this.#limits[key];
-      const span = Math.min(Math.max((b - a) * factor, DEEPEST * (highest - lowest)), highest - lowest);
+      const [lowest, highest] = this.#bound(key);
+      const span = Math.min(Math.max((b - a) * factor, DEEPEST * (this.#limits[key][1] - this.#limits[key][0])), highest - lowest);
       const from = Math.min(Math.max(a + at[k] * (b - a) - (at[k] + by[k]) * span, lowest), highest - span);
+      if (from !== a || from + span !== b) this.#moved = true;
       this.window[key] = [from, from + span];
     });
     this.#frame ||= requestAnimationFrame(() => {

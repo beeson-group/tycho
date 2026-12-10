@@ -77,8 +77,10 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the page of
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await chrome.send('Page.navigate', { url: BEFORE });
     expect(await address()).toBe(BEFORE);
+    const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', { source: 'sessionStorage.clear();' })) as { identifier: string };
     await chrome.send('Page.navigate', { url: page });
     await chrome.evaluate(READY);
+    await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
   }
 
   async function dragThumb(): Promise<void> {
@@ -213,19 +215,19 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the page of
       run(
         `const c = document.querySelector('#first [name=${name}]'); c.value = '${value}'; c.dispatchEvent(new Event('change', { bubbles: true })); await settle();`,
       );
-    const color = () => run<string>(`return catalogPage.view.colorBy + ' ' + catalogPage.view.count;`);
+    const color = () => run<string>(`return catalogPage.view.colormapVariable + ' ' + catalogPage.view.count;`);
     expect(await color()).toBe('jacobi 30');
     await choose('color', 'period');
     await choose('preview', '50');
     expect(await color()).toBe('period 50');
     await travel(-1);
-    expect(await run('await settle(); return catalogPage.view.colorBy + " " + catalogPage.view.count;')).toBe('period 30');
+    expect(await run('await settle(); return catalogPage.view.colormapVariable + " " + catalogPage.view.count;')).toBe('period 30');
     await travel(1);
-    expect(await run('await settle(); return catalogPage.view.colorBy + " " + catalogPage.view.count;')).toBe('period 50');
+    expect(await run('await settle(); return catalogPage.view.colormapVariable + " " + catalogPage.view.count;')).toBe('period 50');
     await travel(-1);
     await run('await settle();');
     await travel(-1);
-    expect(await run('await settle(); return [catalogPage.view.colorBy, catalogPage.view.count, document.querySelector("#f-color").value];')).toEqual([
+    expect(await run('await settle(); return [catalogPage.view.colormapVariable, catalogPage.view.count, document.querySelector("#f-color").value];')).toEqual([
       'jacobi',
       30,
       'jacobi',

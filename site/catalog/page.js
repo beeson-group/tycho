@@ -91,6 +91,8 @@ const view = {
   theme: themeNow(),
 };
 const LEGEND = { member: 'Member', family: 'Family', points: 'Libration points' };
+const PAGE = 'catalog';
+const KEPT_VIEW = { dimensional: 'boolean', colormapVariable: 'string', count: 'number', bodies: 'boolean', shown: 'object', chart: 'object', window: 'object' };
 
 const request = tycho.pickRequest();
 const planarOnly = request?.tool === 'optimizer';
@@ -112,14 +114,41 @@ function pickedFirst({ role, ref }) {
   return permitted({ system, family: ref.family, libr: ref.point ?? null, branch: ref.branch ?? null });
 }
 
+
+const remembered = tiled || preview || request !== null ? null : await tycho.session.load(PAGE).then((kept) => kept?.view ?? null, () => null);
+const keptRecord = (() => {
+  try {
+    return remembered?.record ? catalog.find(remembered.record) : null;
+  } catch {
+    return null;
+  }
+})();
+for (const [key, type] of Object.entries(KEPT_VIEW)) {
+  if (keptRecord && typeof remembered.view?.[key] === type && remembered.view[key] !== null) view[key] = remembered.view[key];
+}
+
+
 const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) ||
-  (request !== null && pickedFirst(request)) || { system: homeSystem, family: 'halo', libr: 1, branch: 'N' };
+  (request !== null && pickedFirst(request)) ||
+  keptRecord || { system: homeSystem, family: 'halo', libr: 1, branch: 'N' };
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
 if (request?.ref.member !== undefined && request.ref.family !== undefined && slot.record.family === request.ref.family) slot.pick(request.ref.member);
 
 const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
 let selectedMembers = [];
+if (keptRecord) {
+  if (typeof remembered.ranges === 'object' && remembered.ranges !== null) slot.filter(remembered.ranges);
+  if (Number.isInteger(remembered.member)) slot.pick(remembered.member);
+  if (Array.isArray(remembered.selected)) selectedMembers = remembered.selected.filter((i) => i !== slot.member && slot.members.includes(i)).slice(-(MOST_SHOWN - 1));
+}
+
+function remember() {
+  if (tiled || preview) return;
+  const { system, family, libr, branch } = slot.record;
+  const kept = Object.fromEntries(Object.keys(KEPT_VIEW).map((key) => [key, view[key]]));
+  void tycho.session.save(PAGE, { tyo: '', view: { record: { system, family, libr, branch }, member: slot.member, ranges: slot.ranges, selected: selectedMembers, view: kept } });
+}
 let notice = '';
 
 const system = () => catalog.system(slot.record.system);
@@ -407,6 +436,7 @@ let loaded = false;
 let following = false;
 
 function mark(level) {
+  remember();
   committed();
   stale.level = Math.max(stale.level, level);
   if (stale.frame === 0) stale.frame = requestAnimationFrame(flush);
@@ -586,7 +616,7 @@ function buildSettings() {
   const panel = el(
     'div',
     { id: 'settings', role: 'group', 'aria-label': 'Settings', hidden: true },
-    segmented('units', 'Units', units, 'du', switched),
+    segmented('units', 'Units', units, view.dimensional ? 'km' : 'du', switched),
     color.field,
     count.field,
     el(
@@ -625,7 +655,7 @@ function buildMenu() {
       const href = new URL(entry.querySelector('a').href);
       if (role !== null) href.searchParams.set('role', role);
       const label = role === null ? entry.dataset.send : `${entry.dataset.send}, ${role}`;
-      return { id: href.href, label, href: href.href, link: null };
+      return { id: href.href, label, href: href.href, link: null, ready: false };
     }),
   );
   const menu = document.createElement('tycho-object-menu');
@@ -644,8 +674,19 @@ function buildMenu() {
     );
   });
   menu.addEventListener('tycho-object-send', (event) => {
-    const link = event.detail.id === 'object' ? ui.objectLink : ui.sends.find((s) => s.id === event.detail.id)?.link;
-    if (link) window.open(link, '_blank', 'noopener');
+    if (event.detail.id === 'object') {
+      if (event.detail.newTab) window.open(ui.objectLink, '_blank', 'noopener');
+      else tycho.session.navigate(new URL(ui.objectLink, document.baseURI).href);
+      return;
+    }
+    const tool = ui.sends.find((s) => s.id === event.detail.id);
+    if (!tool?.ready) return;
+    const sameOrigin = new URL(tool.href).origin === location.origin;
+    if (tool.link !== null && (event.detail.newTab || !sameOrigin)) window.open(tool.link, '_blank', 'noopener');
+    else if (sameOrigin)
+      void tycho.session.send(tool.href, [event.detail.object]).then((kept) => {
+        if (!kept && tool.link !== null) tycho.session.navigate(new URL(tool.link, document.baseURI).href);
+      });
   });
   menu.addEventListener('tycho-object-copy-image', async () => {
     try {
@@ -680,15 +721,16 @@ function syncSend() {
   const object = catalog.object(slot.record.key, slot.member);
   ui.objectLink = `../o/#${catalog.address(slot.record.key, slot.member)}`;
   ui.menu.object = object;
-  for (const s of ui.sends) s.link = null;
-  const targets = () => [...ui.sends.map(({ id, label, link }) => ({ id, label, disabled: link === null })), { id: 'object', label: 'Object tool' }];
+  for (const s of ui.sends) Object.assign(s, { link: null, ready: false });
+  const targets = () => [...ui.sends.map(({ id, label, ready }) => ({ id, label, disabled: !ready })), { id: 'object', label: 'Object tool' }];
   ui.menu.targets = targets();
   const fragment = planar && ui.sends.length > 0 ? tycho.encodeLink([object]) : Promise.resolve(null);
   sent = fragment.then((encoded) => {
     if (ticket !== sends) return;
     for (const s of ui.sends) {
       const link = s.href + (encoded ?? '');
-      s.link = encoded !== null && link.length <= LINK_LIMIT ? link : null;
+      s.ready = encoded !== null;
+      s.link = s.ready && link.length <= LINK_LIMIT ? link : null;
     }
     ui.menu.targets = targets();
   });
@@ -1005,8 +1047,12 @@ function buildChart() {
   };
   const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes });
   Object.assign(ui, { panel, chart: panel.canvas, chartBox: panel.box, marks: panel.marks, home: panel.home, plot: panel.plot, hits: panel.hits });
+  const kept = view.window;
   view.chart = panel.axes;
   view.window = panel.window;
+  if (keptRecord && ['x', 'y'].every((key) => Array.isArray(kept[key]) && kept[key].length === 2 && kept[key].every(Number.isFinite))) {
+    Object.assign(view.window, { x: [...kept.x], y: [...kept.y] });
+  }
   drawChart();
   return section;
 }
@@ -1021,6 +1067,7 @@ function columnsOf(branch) {
 }
 
 function drawChart() {
+  remember();
   const u = unit();
   const branch = slot.branch;
   const bifurcations = branch.bifurcations.filter((b) => b.type in BIFURCATION && !ui.panel.hidden.has(b.type));
@@ -1294,7 +1341,7 @@ function pageState() {
     member: slot.member,
     selected: [...selectedMembers],
     notice,
-    view: { dimensional: view.dimensional, colorBy: view.colorBy, count: view.count, bodies: view.bodies, shown: { ...view.shown } },
+    view: { dimensional: view.dimensional, colormapVariable: view.colormapVariable, count: view.count, bodies: view.bodies, shown: { ...view.shown } },
     chart: { ...ui.panel.axes },
     hidden: [...ui.panel.hidden],
   };
@@ -1328,7 +1375,7 @@ function restore(state, kept) {
   ui.panel.hidden.clear();
   for (const id of state.hidden) ui.panel.hidden.add(id);
   ui.settings.units.querySelector(`input[value=${view.dimensional ? 'km' : 'du'}]`).checked = true;
-  ui.settings.color.value = view.colorBy;
+  ui.settings.color.value = view.colormapVariable;
   ui.settings.count.value = String(view.count);
   ui.settings.bodies.checked = view.bodies;
   syncChoice();

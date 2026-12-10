@@ -79,6 +79,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- On a phone, a Table docked to the right of a panel keeps to the right of the tool strip and inside the panel, also where the panel is narrower than the Table, as on the board of the Transfer optimizer in landscape (#483).
 - In a short window, an open legend stays below the header of its panel and beside the tool strip, and its entries that do not fit scroll inside it (#480).
 - On the DyLAN access verification page, the poster of each recording is its first frame, hence the picture is not changed when the recording starts, and a recording is played once and rests on its last frame.
 - The Object menu stays inside the window of a phone, and a long label in it is cut with an ellipsis in place of running past the right edge.

@@ -126,6 +126,7 @@ export class PageHistory extends EventTarget {
   private at = 0;
   private ahead = 0;
   private wanted = 0;
+  private loadedAt = 0;
   private going = false;
   private moving = false;
   private pushes = 0;
@@ -242,7 +243,7 @@ export class PageHistory extends EventTarget {
       this.pushes += 1;
       return;
     }
-    if (this.wanted >= this.backDepth) return;
+    if (this.wanted - this.loadedAt >= this.backDepth) return;
     this.at += 1;
     this.ahead = this.wanted = this.at;
     try {
@@ -260,7 +261,7 @@ export class PageHistory extends EventTarget {
         this.pushes -= 1;
         return;
       }
-      if (this.wanted === 0) return;
+      if (this.wanted === this.loadedAt) return;
       this.wanted -= 1;
     } else if (this.wanted < this.ahead) this.wanted += 1;
     else return this.pushEntry();
@@ -287,7 +288,7 @@ export class PageHistory extends EventTarget {
 
   private bindBrowser(win: BrowserWindow): void {
     const state = win.history.state as { tychoUndo?: unknown } | null;
-    if (typeof state?.tychoUndo === 'number') this.at = this.ahead = this.wanted = state.tychoUndo;
+    if (typeof state?.tychoUndo === 'number') this.at = this.ahead = this.wanted = this.loadedAt = state.tychoUndo;
     else win.history.replaceState({ ...(typeof state === 'object' && state !== null ? state : {}), tychoUndo: 0 }, '');
     if (win.history.scrollRestoration !== undefined) win.history.scrollRestoration = 'manual';
     this.listen(win as unknown as EventTarget, 'popstate', (ev) => this.popped((ev as PopStateEvent).state));

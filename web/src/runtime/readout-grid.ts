@@ -4,7 +4,7 @@ import { partStyle } from './tokens.js';
 export const GRID_CSS = `
 .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 200px)); gap: 2px 24px; margin: 0; }
 .rgrid.stack { grid-template-columns: minmax(0, 1fr); gap: 0; }
-@container (max-width: 360px) { .rgrid.stack > div { flex-direction: column; align-items: flex-start; gap: 0; } }
+@container (max-width: 400px) { .rgrid.stack > div { flex-direction: column; align-items: flex-start; gap: 0; } }
 .rgrid[hidden] { display: none; }
 .rgrid > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 24px; }
 .rgrid.stack > div { min-height: 20px; }

@@ -60,6 +60,9 @@ jobs:
         with:
           name: solar-system-record
           path: ${{ runner.temp }}/record/record.json
+      - name: No member of the release of the catalog, mirrored branches included, is a candidate
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: node site/catalog/scan.mjs
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:

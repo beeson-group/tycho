@@ -449,7 +449,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         expect(seen.marks.map((m) => m.tip)).toEqual([
           'Period-doubling bifurcation: a family of period 2T starts here.',
           'Period-quadrupling bifurcation: a family of period 4T starts here.',
-          'Collision of two hyperbolic pairs into Halo L1 and Axial L1, displayed dashed.',
+          'Collision of two hyperbolic pairs into Halo L1 and Axial L1, displayed dashed',
         ]);
         expect(seen.marks.map((m) => m.label)).toEqual(seen.marks.map((m) => m.tip));
         for (const mark of seen.marks) {

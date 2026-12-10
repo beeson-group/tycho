@@ -46,6 +46,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The tile of the Corrector on the landing page shows a sketch drawn around L1 of Pluto–Charon, corrected into a Lyapunov orbit, and one continuation run whose members shrink toward L1. The tiles of the Corrector and the Propagator draw the libration points as crosses. The tile of the Transfer optimizer shows a transfer that leaves the departure orbit along its motion, and the tile of the Propagator shows the initial velocity from the first frame, without the stray rings of the Mass ratio slider.
 - The libration points L1 to L5 are drawn alike on the catalog tool and the object pages, as crosses 7 px wide with a stroke 1 px wide. Each legend of these pages has the entry Libration points, with the same cross. The marker and the label are defined in `LIBRATION_POINTS` of the runtime.
 - The notice of the catalog reads "max 10 members", and a member file that cannot be fetched is no longer reported in it (#471).
 - The frame-rate readout of the viewer has no tooltip (#471).

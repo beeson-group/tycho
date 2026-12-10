@@ -13,10 +13,9 @@ const COLORMAP = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef3
 const TIP = {
   jacobi: 'C = x² + y² + 2(1 − μ)/r₁ + 2μ/r₂ − v² [DU²/TU²]',
   source: "DyLAN: continued past the ends of JPL's family",
-  drawn: 'Members drawn, at equal steps of arc length on a long branch',
-  jpl: "Members drawn from JPL's catalog",
-  added: "Members drawn from those continued past the ends of JPL's family",
-  pieces: 'Stretches of the family between two gaps',
+  drawn: 'Members displayed, at equal steps of arc length on a long branch',
+  jpl: "Members displayed from JPL's catalog",
+  added: "Members displayed from those continued past the ends of JPL's family",
 };
 const END = {
   'natural: libration point': "JPL's family ends at the libration point",
@@ -473,7 +472,7 @@ async function flush() {
     if (level > 0) viewer.setInput('member', coloring().value(slot.member));
     say(notice);
   } catch (error) {
-    say(error.message);
+    say(error?.rule === 'catalog-fetch' ? '' : error.message);
   }
   drawChart();
   syncPlay();
@@ -912,7 +911,7 @@ async function moved(asked) {
     try {
       await load;
     } catch (error) {
-      if (ticket === moving) say(error.message);
+      if (ticket === moving) say(error?.rule === 'catalog-fetch' ? '' : error.message);
       return syncChoice();
     }
     if (ticket !== moving) return;
@@ -975,7 +974,7 @@ function picked(i, others = []) {
   slot.pick(i);
   const kept = [...new Set(others)].filter((m) => m !== slot.member && slot.members.includes(m));
   selectedMembers = kept.slice(-(MOST_SHOWN - 1));
-  notice = kept.length > selectedMembers.length ? `${MOST_SHOWN} members are drawn at most` : '';
+  notice = kept.length > selectedMembers.length ? `max ${MOST_SHOWN} members` : '';
   syncMember();
   syncTable(false);
   mark(selectedMembers.join() === before ? ORBIT : SCENE);
@@ -1166,10 +1165,7 @@ function syncTable(rebuild) {
 function buildAbout() {
   const meta = catalog.meta;
   const added = [...catalog.records.values()].some((r) => r.added > 0);
-  const chosen = [...catalog.records.values()].some((r) => r.count < r.released)
-    ? ' A branch with many members is drawn with some of them, at equal steps of arc length.'
-    : '';
-  const thinning = `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.${chosen}`;
+  const thinning = `The members are those of release ${catalog.release.name} of the catalog of TyCHO, in which the members that do not close are left out.`;
   ui.systemName = el('h2');
   ui.aboutSystem = el('tycho-readouts', { stack: '' });
   ui.familyName = el('h2');
@@ -1223,7 +1219,7 @@ const ABOUT = (() => {
     tud: sized(digitsOf(systems.map(days)), 8),
     radius: sized(digitsOf(systems.flatMap((s) => [s.radius_primary, s.radius_secondary])), 7),
     point: { du: { decimals: 9, signed: true }, km: { ...sized(lkm, 10), signed: true } },
-    count: { decimals: 0, integers: digitsOf(records.flatMap((r) => [r.released, r.count, r.jpl ?? 0, r.added ?? 0, r.pieces.length + 1])) },
+    count: { decimals: 0, integers: digitsOf(records.flatMap((r) => [r.released, r.count, r.jpl ?? 0, r.added ?? 0, r.pieces.length])) },
     period: { decimals: 6, integers: range('period', (s) => [1, days(s)]) },
     jacobi: { decimals: 8, integers: range('jacobi', () => [1]), signed: true },
     stability: { digits: 5 },
@@ -1269,7 +1265,7 @@ function syncAbout() {
   };
   const end = (k) => {
     const given = r.ends[k];
-    return { key: `end-${k}`, label: k === 0 ? 'first end' : 'last end', chars: ABOUT.end, info: END[given?.reason] ?? '' };
+    return { key: `end-${k}`, label: k === 0 ? 'first member' : 'last member', chars: ABOUT.end, info: END[given?.reason] ?? '' };
   };
   const mirrored = r.mirror_of ? catalog.records.get(r.mirror_of) : undefined;
   ui.familyName.textContent = nameOf(r);
@@ -1278,7 +1274,7 @@ function syncAbout() {
     { key: 'jpl', label: 'JPL', format: ABOUT.count, info: TIP.jpl },
     { key: 'added', label: 'DyLAN', format: ABOUT.count, info: TIP.added },
     { key: 'mirror', label: 'mirror of', chars: ABOUT.mirror },
-    { key: 'pieces', label: 'pieces', format: ABOUT.count, info: TIP.pieces },
+    { key: 'gaps', label: 'gaps', format: ABOUT.count },
     ranged('period'),
     ranged('jacobi'),
     ranged('stability'),
@@ -1289,7 +1285,7 @@ function syncAbout() {
   ui.aboutFamily.set('jpl', r.jpl ?? NaN);
   ui.aboutFamily.set('added', r.added ?? 0);
   ui.aboutFamily.set('mirror', mirrored ? nameOf(mirrored) : '');
-  ui.aboutFamily.set('pieces', r.pieces.length + 1);
+  ui.aboutFamily.set('gaps', r.pieces.length);
   for (const parameter of ['period', 'jacobi', 'stability']) ui.aboutFamily.set(parameter, range(parameter));
   r.ends.forEach((given, k) => ui.aboutFamily.set(`end-${k}`, given === null ? '' : endText(given)));
   r.ends.forEach((given, k) => {

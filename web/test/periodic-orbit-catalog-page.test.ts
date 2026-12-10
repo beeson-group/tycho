@@ -694,7 +694,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.marked).toBeGreaterThan(1);
         for (const text of lines(seen.tips)) expect(text).toMatch(/^(Tangent|Period-doubling) bifurcation/);
         seen.off.forEach((d) => expect(d).toBeLessThan(1.5));
-        expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.');
+        expect(seen.tip).toBe('Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, displayed dashed.');
         expect(seen.fold).toBe('Simple fold bifurcation.');
         const tip = () =>
           run<{ hidden: boolean; text: string }>(
@@ -765,12 +765,12 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         const doubling = 'Period-doubling bifurcation: a family of period 2T starts here.';
         const tripling = 'Period-tripling bifurcation: a family of period 3T starts here.';
         const quadrupling = 'Period-quadrupling bifurcation: a family of period 4T starts here.';
-        const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, drawn dashed.'];
+        const tangents = ['Tangent bifurcation.', 'Tangent bifurcation into Halo L1 Northern and Halo L1 Southern, displayed dashed.'];
         expect(seen.off.map((m) => m.tip)).toEqual([doubling, ...tangents]);
         expect([...new Set(lines(seen.on.flatMap((m) => (m.tip === null ? [] : [m.tip]))))].sort()).toEqual(
-          [doubling, tripling, quadrupling, ...tangents, 'Period-tripling bifurcation into Vertical L4, drawn dashed.'].sort(),
+          [doubling, tripling, quadrupling, ...tangents, 'Period-tripling bifurcation into Vertical L4, displayed dashed.'].sort(),
         );
-        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, drawn dashed.');
+        expect(seen.matched).toBe('Period-doubling bifurcation into Vertical L4, displayed dashed.');
         expect(seen.calls).toBe(0);
         expect(seen.ghosts).toEqual([
           ['earth-moon/halo/L1/N'],
@@ -2100,7 +2100,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             const r = i.getBoundingClientRect();
             return [r.left + r.width / 2, r.top + r.height / 2];`);
           await move(below);
-          expect((await tip()).text).toContain('Members drawn');
+          expect((await tip()).text).toContain('Members displayed');
           await move(at.away);
           expect(await errors()).toEqual([]);
         });

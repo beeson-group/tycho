@@ -409,12 +409,6 @@ export function fpsText(report: FrameReport | null): string {
   return report === null ? '–– fps' : `${report.drawn} fps`;
 }
 
-export function fpsTitle(report: FrameReport | null): string {
-  if (report === null) return 'Frames drawn per second, counting every draw, e.g. during playback or a drag';
-  const hz = Math.round(1000 / report.refresh);
-  return `${report.drawn} frames in the last second, ${report.late} late, on a ${hz} Hz display`;
-}
-
 export type KeyAction =
   | { kind: 'toggle' }
   | { kind: 'step'; by: number }

@@ -174,7 +174,7 @@ TOOLS = (
         MAPS,
         "Surface maps",
         "Surface maps",
-        "Every map that pytycho draws on a body",
+        "Every map that pytycho displays on a body",
         "The maps of the Sun, the planets, Pluto, Ceres, their moons, and the rings of Saturn, as pytycho ships them.",
         False,
         header="more",

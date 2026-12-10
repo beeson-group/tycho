@@ -184,12 +184,12 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
             scrollTo(0, 0);
             return {
               pieces,
-              readout: readout('pieces').value,
+              readout: readout('gaps').value,
               across: pieces.reduce((n, p) => n + joined(p - 1, p), 0),
               within: pieces.filter((p) => !pieces.includes(p + 1)).reduce((n, p) => n + Math.min(1, joined(p, p + 1)), 0),
             };`);
           expect(seen.pieces.length).toBeGreaterThan(0);
-          expect(seen.readout).toBe(String(seen.pieces.length + 1));
+          expect(seen.readout).toBe(String(seen.pieces.length));
           expect(seen.across).toBe(0);
           expect(seen.within).toBe(seen.pieces.filter((p) => !seen.pieces.includes(p + 1)).length);
           expect(await errors()).toEqual([]);
@@ -198,9 +198,9 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
         it('shows how a branch ends, with its explanation when the data give one, and keeps the place of the info icon when they do not', async () => {
           const seen = await run<Record<string, { value: string; tip: string | null; place: string }[]>>(`
             await show('halo', '1', 'N');
-            const halo = [readout('first end'), readout('last end')];
+            const halo = [readout('first member'), readout('last member')];
             await show('axial', '1');
-            const axial = [readout('first end'), readout('last end')];
+            const axial = [readout('first member'), readout('last member')];
             return { halo, axial };`);
           expect(seen.halo![0]!.value).toBe('surface of the secondary');
           expect(seen.halo![0]!.tip).toBe("JPL's end member passes below the surface of the secondary");

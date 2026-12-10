@@ -65,7 +65,6 @@ import {
   historyKey,
   FrameMeter,
   fpsText,
-  fpsTitle,
   keyAction,
   loopPosition,
   loopSeconds,
@@ -1919,7 +1918,7 @@ export class TychoViewerElement extends Base {
     const { x0, x1, y0, y1 } = box ?? {};
     const finite = [x0, x1, y0, y1].every((v) => typeof v === 'number' && Number.isFinite(v));
     if (!finite || !(x0! < x1!) || !(y0! < y1!)) throw new RangeError('the box of a panel view is four finite numbers with x0 < x1 and y0 < y1');
-    if (this.renderer === null || !this.renderer.setView(panel, x0!, x1!, y0!, y1!)) throw new Error(`the panel "${panel}" is not drawn yet`);
+    if (this.renderer === null || !this.renderer.setView(panel, x0!, x1!, y0!, y1!)) throw new Error(`the panel "${panel}" is not displayed yet`);
   }
 
   /**
@@ -2214,8 +2213,6 @@ export class TychoViewerElement extends Base {
     const t = this.playback;
     if (t !== null) {
       setText(t.fps, text);
-      const title = fpsTitle(report);
-      if (t.fps.title !== title) t.fps.title = title;
     }
     if (text === this.rateText) return;
     this.rateText = text;
@@ -2796,7 +2793,6 @@ export class TychoViewerElement extends Base {
         cap.append(channel.el);
       }
       const fps = el('span', 'fps', fpsText(null));
-      fps.title = fpsTitle(null);
       cap.append(fps);
       this.footer.append(cap);
       this.playback = { clock, frame, fps, channel };
@@ -2942,7 +2938,7 @@ export class TychoViewerElement extends Base {
       twin.buildFooter();
       twin.start();
       twin.sceneLegends.forEach(({ legend }, i) => (legend.collapsed = this.sceneLegends[i]?.legend.collapsed ?? false));
-      if (twin.renderer === null) throw new Error(twin.statusEl.textContent ?? 'the export cannot draw the panel area');
+      if (twin.renderer === null) throw new Error(twin.statusEl.textContent ?? 'the export cannot display the panel area');
       twin.drawAt(0, 0, ratio);
       await twin.renderer.ready();
       await document.fonts?.ready;
@@ -4060,7 +4056,7 @@ export class TychoViewerElement extends Base {
     const home = iconButton(
       'house',
       'Reset view',
-      `Reset view: ${plotted !== null ? 'show every member' : 'fit to what this panel draws'} (F resets every panel)`,
+      `Reset view: ${plotted !== null ? 'show every member' : 'fit to what this panel displays'} (F resets every panel)`,
       'icon reset',
     );
     home.addEventListener('click', () => this.fitPanel(pid));

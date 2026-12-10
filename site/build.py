@@ -50,14 +50,8 @@ SHIPPED_MAPS = ROOT / "src" / "pytycho" / "_maps"
 NOTICES = ROOT / "THIRD_PARTY_NOTICES.md"
 MAP_CARDS = '<ul class="maps"></ul>'
 MAP_COUNT = "<span data-map-count></span>"
-KINDS = {
-    "Real color": "real",
-    "Enhanced color": "enhanced",
-    "Tinted": "tinted",
-    "Simulated": "simulated",
-    "Artistic": "artistic",
-}
-MAP_KEYS = {"map", "body", "source", "website", "captured", "kind", "note"}
+KINDS = {"Real": "real", "Enhanced": "enhanced", "Artwork": "artwork"}
+MAP_KEYS = {"map", "body", "source", "website", "captured", "kind", "imagery", "note"}
 NOTICE_ROW = re.compile(r"^\| `([\w-]+)\.webp` \| (.+?) \| (.+?) \|$", re.MULTILINE)
 BYTES = "<span data-bytes></span>"
 SITE_ADDRESS = "https://tycho.observer/"
@@ -709,7 +703,7 @@ def map_items(values: list[dict[str, str]]) -> str:
 def map_card(entry: dict, size: tuple[int, int], credit: str, values: dict[str, str]) -> str:
     name, body = entry["map"], entry.get("title", entry["body"])
     width, height = size
-    note = escape(entry["note"])
+    note = escape(f"{entry['imagery']}, from {entry['source']}. {entry['note']}")
     kind = (
         f'<span class="kind" data-kind="{KINDS[entry["kind"]]}">{entry["kind"]}</span>'
         f'<tycho-info text="{note}" label="About the {escape(body)} map"></tycho-info>'

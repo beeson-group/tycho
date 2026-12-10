@@ -62,7 +62,16 @@ export { TychoClockElement } from './runtime/clock.js';
 export { TychoDividerElement } from './runtime/divider.js';
 export type { PlayDetail } from './runtime/clock.js';
 export { TychoTableElement } from './runtime/table.js';
-export type { TableAction, TableClearance, TableColumn, TableColumnsDetail, TableRow, TableRowDetail, TableVisibilityDetail } from './runtime/table.js';
+export type {
+  TableAction,
+  TableClearance,
+  TableColumn,
+  TableColumnsDetail,
+  TableRow,
+  TableRowDetail,
+  TableSubRow,
+  TableVisibilityDetail,
+} from './runtime/table.js';
 export { TychoMemberStripElement } from './runtime/member-strip.js';
 export type { MemberDetail } from './runtime/member-strip.js';
 export type { SliderColormap, SliderDetail, SliderScale, SliderStop } from './runtime/slider.js';
@@ -95,6 +104,7 @@ export type { IconName } from './runtime/icons.js';
 export * as THREE from 'three';
 
 import { define, type TychoViewerElement } from './runtime/element.js';
+import { ignoreAutofill as skipAutofill } from './runtime/autofill.js';
 import type { ExportOptions } from './runtime/export.js';
 import { icon as viewerIcon, type IconName } from './runtime/icons.js';
 
@@ -109,6 +119,15 @@ export function exportVideo(element: TychoViewerElement, options?: ExportOptions
  */
 export function icon(name: IconName): SVGSVGElement {
   return viewerIcon(name);
+}
+
+/**
+ * Marks a text field of a page so that password managers do not offer to fill it, and returns the field. It sets `autocomplete="off"` and
+ * the attributes with which NordPass, 1Password, LastPass, Bitwarden, Dashlane, and Proton Pass skip a field. Call it when the field is
+ * created, before it is shown, since a password manager keeps what it has read of a field.
+ */
+export function ignoreAutofill<T extends HTMLInputElement | HTMLTextAreaElement>(field: T): T {
+  return skipAutofill(field);
 }
 
 define();

@@ -14,13 +14,15 @@ export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triang
  * default. A marker is `size` CSS pixels wide, 8 by default, and a filled shape is outlined in `edge` when it is given, `edgeWidth` CSS pixels wide. A color
  * is any CSS color, and the foreground of the legend by default. A `hidden` entry is shown with a crossed-out eye in place of its sample. An entry with
  * `fixed` is not a hide/show button. An entry with a `group`, e.g. "Objects", is shown below a heading with this name, which is written once before the
- * first entry of a run of entries of the same group. A `removable` entry has a remove button, a cross, after its label.
+ * first entry of a run of entries of the same group. A `removable` entry has a remove button, a cross, after its label. A line with `band` is drawn as
+ * a round-capped band 8 CSS pixels wide, e.g. for a translucent sketch band, and a line with `heads` gets that many filled arrowheads, 1 or 2, pointing
+ * along it at its middle, e.g. to tell orbits apart by their arrowheads.
  */
 export interface LegendEntry {
   id: string;
   label: string;
   detail?: string;
-  line?: { color?: string; width?: number; dash?: readonly [number, number]; opacity?: number };
+  line?: { color?: string; width?: number; dash?: readonly [number, number]; opacity?: number; band?: boolean; heads?: number };
   marker?: { shape?: LegendMarkerShape; color?: string; size?: number; edge?: string; edgeWidth?: number; opacity?: number };
   points?: readonly string[];
   colors?: readonly string[];
@@ -49,6 +51,9 @@ const HANDLE_PX = 22;
 const PAD_PX = 6;
 const H = 10;
 const MARKER_PX = 8;
+const BAND_PX = 8;
+const HEAD_PX = 7;
+const HEAD_GAP_PX = 5;
 
 const CSS = `
 :host { display: block; width: max-content; max-width: 100%; font-size: 12px; line-height: 1; }
@@ -120,14 +125,28 @@ function drawSample(c: HTMLCanvasElement, e: LegendEntry, color: Resolve, w: num
       g.fillRect(1 + ((w - 2) * k) / n, y - width / 2, (w - 2) / n, width);
     });
   } else if (e.line !== undefined || m === undefined) {
+    const band = line.band === true;
+    const inset = band ? BAND_PX / 2 : 1;
     g.globalAlpha = line.opacity ?? 1;
     g.strokeStyle = color(line.color);
-    g.lineWidth = Math.min(line.width ?? 2, 3);
+    g.lineWidth = band ? BAND_PX : Math.min(line.width ?? 2, 3);
+    g.lineCap = band ? 'round' : 'butt';
     g.setLineDash(line.dash === undefined ? [] : line.dash.map((d) => d * 0.75));
     g.beginPath();
-    g.moveTo(1, y);
-    g.lineTo(w - 1, y);
+    g.moveTo(inset, y);
+    g.lineTo(w - inset, y);
     g.stroke();
+    const heads = Math.max(0, Math.min(2, Math.round(line.heads ?? 0)));
+    g.fillStyle = color(line.color);
+    for (let k = 0; k < heads; k++) {
+      const tip = w / 2 + HEAD_PX / 2 + (HEAD_GAP_PX * (heads - 1)) / 2 - HEAD_GAP_PX * k;
+      g.beginPath();
+      g.moveTo(tip, y);
+      g.lineTo(tip - HEAD_PX, y - HEAD_PX / 2);
+      g.lineTo(tip - HEAD_PX, y + HEAD_PX / 2);
+      g.closePath();
+      g.fill();
+    }
   }
   if (m !== undefined && e.colormap === undefined && e.points === undefined) {
     g.globalAlpha = m.opacity ?? 1;

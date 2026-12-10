@@ -403,7 +403,7 @@ Escape, or a second press of the tool, cancels it, and Reset views undoes the zo
 The footer of the viewer keeps a place at its right end for the status and the main action of a page.
 A page puts them there as children of the viewer with the attributes `slot="status"` and `slot="action"`.
 When nothing else would be shown in the footer, e.g. in a viewer without a clock, the footer is left out.
-The status and the action are then shown at the bottom right corner of the last panel, as the legend is shown at the bottom left corner.
+The status and the action are then shown at the bottom right corner of the first panel of the bottom row, as the legend is shown at the bottom left corner.
 They are shown above the legend and the readouts of the panel when fewer than 200 px are left beside these.
 At most 360 px are given to the status and the action together, and a longer status is cut with an ellipsis.
 The size of the panels and the place of the action are not changed when the status changes.

@@ -69,6 +69,8 @@ const FACTS = [
 ];
 
 const $ = (id) => document.getElementById(id);
+for (const field of document.querySelectorAll("input, textarea"))
+  tycho.ignoreAutofill(field);
 const ui = {
   stage: $("stage"),
   viewer: $("viewer"),

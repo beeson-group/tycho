@@ -50,8 +50,8 @@ export { TychoObjectMenuElement } from './runtime/object-menu.js';
 export type { ObjectLoadDetail, ObjectMenuEntry, ObjectMenuTarget } from './runtime/object-menu.js';
 export { TychoLegendElement } from './runtime/legend.js';
 export type { LegendEntry, LegendMarkerShape, LegendRemoveDetail, LegendToggleDetail } from './runtime/legend.js';
-export { pickFromCatalog, pickRequest, returnPick } from './runtime/pick.js';
-export type { PickOptions, PickRequest } from './runtime/pick.js';
+export { catalogRef, pickFromCatalog, pickedRef, pickRequest, returnPick } from './runtime/pick.js';
+export type { CatalogRef, PickOptions, PickRequest } from './runtime/pick.js';
 export { TychoReadoutsElement } from './runtime/readout-grid.js';
 export type { ReadoutItem } from './runtime/readout-grid.js';
 export { attachTip, TychoInfoElement } from './runtime/info.js';
@@ -104,6 +104,7 @@ export type { IconName } from './runtime/icons.js';
 export * as THREE from 'three';
 
 import { define, type TychoViewerElement } from './runtime/element.js';
+import { ignoreAutofill as skipAutofill } from './runtime/autofill.js';
 import type { ExportOptions } from './runtime/export.js';
 import { icon as viewerIcon, type IconName } from './runtime/icons.js';
 
@@ -118,6 +119,15 @@ export function exportVideo(element: TychoViewerElement, options?: ExportOptions
  */
 export function icon(name: IconName): SVGSVGElement {
   return viewerIcon(name);
+}
+
+/**
+ * Marks a text field of a page so that password managers do not offer to fill it, and returns the field. It sets `autocomplete="off"` and
+ * the attributes with which NordPass, 1Password, LastPass, Bitwarden, Dashlane, and Proton Pass skip a field. Call it when the field is
+ * created, before it is shown, since a password manager keeps what it has read of a field.
+ */
+export function ignoreAutofill<T extends HTMLInputElement | HTMLTextAreaElement>(field: T): T {
+  return skipAutofill(field);
 }
 
 define();

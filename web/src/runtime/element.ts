@@ -85,7 +85,7 @@ import {
   type ReadoutTile,
   sliderDecimals,
 } from './readouts.js';
-import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
+import { FLIGHT_MS, GUTTER, HALF_LINE_HEIGHT, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea, staticRuns } from './paint.js';
@@ -327,7 +327,7 @@ input[type=checkbox] { accent-color: var(--accent); }
   max-height: calc(100% - var(--header-height, 30px) - 12px); }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
-.labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
+.labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; line-height: ${2 * HALF_LINE_HEIGHT}px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
 .cbars.tight > .cbar { display: none; }
 .cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }
@@ -343,7 +343,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
-.panel-area > .end { position: absolute; right: 8px; bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
+.panel-area > .end { position: absolute; right: var(--end-right, 8px); bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
   gap: 6px; width: min(var(--end-width, calc(100% - 16px)), 360px); white-space: nowrap; pointer-events: none; }
 .panel-area > .end > slot::slotted(*) { pointer-events: auto; }
 .panel-area > .end > slot[name="status"]::slotted(*) { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 6px; line-height: 20px; overflow: hidden; text-overflow: ellipsis;
@@ -882,7 +882,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * broken rule, in place of the panels.
  *
  * A child with `slot="title"` is shown beside the title. Children with `slot="status"` and `slot="action"` are shown at the right end of the
- * footer, or at the bottom right corner of the last panel when nothing else would be shown in the footer, which is then left out.
+ * footer, or at the bottom right corner of the first panel of the bottom row when nothing else would be shown in the footer, which is then left out.
  */
 export class TychoViewerElement extends Base {
   static readonly observedAttributes = ['theme', 'noexport', 'status', 'tools'];
@@ -2821,7 +2821,7 @@ export class TychoViewerElement extends Base {
     const focused = active?.assignedSlot?.parentElement === this.footerEnd ? active : null;
     to.append(this.footerEnd);
     focused?.focus();
-    if (from === this.panelArea) for (const name of ['--end-bottom', '--end-width']) this.footerEnd.style.removeProperty(name);
+    if (from === this.panelArea) for (const name of ['--end-bottom', '--end-width', '--end-right']) this.footerEnd.style.removeProperty(name);
     const dom = this.endPanel === null ? undefined : this.panelDom.get(this.endPanel);
     if (dom !== undefined) this.measureOverlay(this.endPanel!, dom);
   }
@@ -3735,7 +3735,7 @@ export class TychoViewerElement extends Base {
       if (!this.panelDom.has(pid) || this.squeezed(r)) continue;
       const below = (than: Rect) => r.y + r.h > than.y + than.h + 0.5;
       const level = (than: Rect) => Math.abs(r.y + r.h - (than.y + than.h)) <= 0.5;
-      if (low === null || below(low[1]) || (level(low[1]) && r.x + r.w > low[1].x + low[1].w)) low = [pid, r];
+      if (low === null || below(low[1]) || (level(low[1]) && r.x < low[1].x)) low = [pid, r];
     }
     const before = this.endPanel;
     this.endPanel = low === null ? null : low[0];
@@ -4174,6 +4174,10 @@ export class TychoViewerElement extends Base {
       const width = `${lifted ? dom.body.clientWidth - 16 : beside}px`;
       if (end.style.getPropertyValue('--end-bottom') !== `${bottom}px`) end.style.setProperty('--end-bottom', `${bottom}px`);
       if (end.style.getPropertyValue('--end-width') !== width) end.style.setProperty('--end-width', width);
+      const area = this.panelArea.getBoundingClientRect();
+      const scale = area.width > 0 ? this.panelArea.offsetWidth / area.width : 1;
+      const right = `${Math.round((area.right - dom.body.getBoundingClientRect().right) * scale) + 8}px`;
+      if (end.style.getPropertyValue('--end-right') !== right) end.style.setProperty('--end-right', right);
       endRoom = bottom + end.offsetHeight + 6;
       const body = dom.body.getBoundingClientRect();
       for (const shown of [...end.children].flatMap((slot) => (slot as HTMLSlotElement).assignedElements())) {

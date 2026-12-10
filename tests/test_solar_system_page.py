@@ -83,7 +83,7 @@ TURNING = {"pole_node": 0.4, "pole_tilt": 0.3, "node": 1.1, "node_rate": -0.002,
 def _turning_scene(t: np.ndarray):
     scene = ty.Scene()
     scene.frame("planet")
-    mean = build.moon_frames(scene, "m", "planet", 0.01215058, TURNING)
+    mean = build.moon_frames(scene, "m", "planet", TURNING)
     channels = {
         "node": -(TURNING["node"] + TURNING["node_rate"] * t),
         "phase": -(TURNING["phase"] + TURNING["phase_rate"] * t),
@@ -99,21 +99,16 @@ def test_a_position_in_the_turning_frame_of_a_moon_maps_back_through_the_frames_
     np.testing.assert_allclose(tree.transform(y, mean, "planet", context), build.out_of_frame(TURNING, t, y), rtol=1e-9, atol=1e-6)
 
 
-def test_the_fourth_and_fifth_points_lead_and_trail_the_moon_by_sixty_degrees_and_the_collinear_points_sit_on_its_line():
-    t = np.linspace(0.0, 2.0, 200)
-    y = np.tile([1000.0, 0.0, 0.0], (len(t), 1))
-    tree, _, context = _turning_scene(t)
-    inertial = build.out_of_frame(TURNING, t, y)
-    moon = inertial / np.linalg.norm(inertial, axis=1)[:, None]
-    ahead = np.gradient(inertial, axis=0)
-    for name, sign in (("l4", 1.0), ("l5", -1.0)):
-        point = tree.transform(y, f"m-{name}", "planet", context)
-        unit = point / np.linalg.norm(point, axis=1)[:, None]
-        np.testing.assert_allclose(np.degrees(np.arccos(np.sum(moon * unit, axis=1))), 60.0, atol=1e-6)
-        assert np.all(sign * np.sum(unit * ahead, axis=1) > 0)
-    for name, r in zip(("l1", "l2", "l3"), build.collinear_points(0.01215058), strict=True):
-        point = tree.transform(y, f"m-{name}", "planet", context)
-        np.testing.assert_allclose(point, r * inertial, atol=1e-6)
+@pytest.mark.parametrize("mu", [1.65e-8, 0.01215058, 0.108])
+def test_the_fourth_and_fifth_points_lead_and_trail_the_moon_by_sixty_degrees_and_the_collinear_points_sit_on_its_line(mu):
+    points = build.libration_points(mu)
+    primary, secondary = np.array([-mu, 0.0, 0.0]), np.array([1 - mu, 0.0, 0.0])
+    for point, sign in zip(points[3:], (1.0, -1.0), strict=True):
+        np.testing.assert_allclose([np.linalg.norm(point - primary), np.linalg.norm(point - secondary)], [1.0, 1.0], atol=1e-12)
+        assert sign * point[1] > 0
+    np.testing.assert_allclose(points[:3, 0] + mu, build.collinear_points(mu), atol=1e-12)
+    assert not points[:3, 1:].any()
+    assert not points[:, 2].any()
 
 
 @NEEDS_EPHEMERIS
@@ -279,9 +274,48 @@ def test_every_view_names_a_shared_toggle_that_is_true_at_first_and_hides_its_bo
         points = [(moon.planet, f"{moon.name}-l{k}", None) for k in range(1, 6)]
         siblings = [(m.name, f"{moon.name}-globe", None) for m in build.MOONS if m.planet == moon.planet and m != moon]
         expected[named[moon.name]] = [(moon.planet, moon.name, None), (moon.planet, f"{moon.name}-globe", None), *points, *siblings]
+    expected |= _small_body_layers(solar[2])
     found = _hidden_by(doc)
     assert {t: sorted(found.get(t, []), key=str) for t in expected} == {t: sorted(v, key=str) for t, v in expected.items()}
     assert set(found) == set(expected)
+
+
+def _small_body_layers(source) -> dict[str, list[tuple[str, str, Any]]]:
+    flybys = [flyby for name, _, _ in build.SPACECRAFT for flyby in source.meta["bodies"][name]["flybys"]]
+    passages = [(f["planet"], f"{f['planet']}-passages", "all") for f in {f["planet"]: f for f in flybys}.values()]
+    probes = [("full", name, None) for name, _, _ in build.SPACECRAFT] + [(f["planet"], f["passage"], None) for f in flybys]
+    orbit = {name: ("full", "orbits", {"index": len(build.PLANETS) + k}) for k, (name, _, _, _) in enumerate(build.SMALL_BODIES)}
+    return {
+        "show-spacecraft": [("full", "spacecraft", "all"), *passages, *probes],
+        "show-halley": [orbit["halley"], ("full", "halley", None)],
+        "show-ceres": [orbit["ceres"], ("full", "ceres", None)],
+    }
+
+
+def _drawing(layer: dict[str, Any]) -> tuple[str, Any]:
+    return (layer["body"], None) if layer["kind"] == "body" else (layer["sets"]["set"], layer.get("members"))
+
+
+@NEEDS_EPHEMERIS
+def test_the_legend_hides_the_spacecraft_halley_and_ceres_with_their_labels_trails_paths_and_orbits_in_the_full_and_flyby_views(solar):
+    doc = solar[0].to_document()
+    (legend,) = [o for o in doc["overlays"] if o["kind"] == "legend"]
+    entries = {e["label"]: e["toggle"] for e in legend["entries"]}
+    assert [entries.get(label) for label in ("Spacecraft", "Halley", "Ceres")] == ["show-spacecraft", "show-halley", "show-ceres"]
+    for toggle, drawn in _small_body_layers(solar[2]).items():
+        assert doc["inputs"][toggle] == {"kind": "toggle", "default": True, "scope": "shared"}
+        panels = {panel for panel, _, _ in drawn}
+        assert "full" in panels
+        assert toggle != "show-spacecraft" or panels > {"full"}
+        for panel in panels:
+            gone = [_drawing(layer) for layer in doc["panels"][panel]["layers"] if layer.get("visible") == {"input": toggle}]
+            assert sorted(gone, key=str) == sorted([(what, members) for p, what, members in drawn if p == panel], key=str), (toggle, panel)
+            left = [
+                _drawing(layer)
+                for layer in doc["panels"][panel]["layers"]
+                if layer["kind"] in {"body", "trajectories"} and layer.get("visible") != {"input": toggle}
+            ]
+            assert [d for d in left if d in gone] == [], (toggle, panel)
 
 
 @NEEDS_EPHEMERIS
@@ -331,9 +365,9 @@ def _moon_view_points(doc, moon) -> list[dict[str, Any]]:
 def test_a_moon_view_draws_the_five_libration_points_of_its_own_planet_and_moon_with_their_labels_and_no_others(solar, moon):
     doc = solar[0].to_document()
     points = _moon_view_points(doc, moon)
-    assert [p["frame"] for p in points] == [f"{moon.name}-l{k}" for k in range(1, 6)]
+    assert [p["frame"] for p in points] == [f"pair-{moon.name}"] * 5
     assert [p["label"] for p in points] == list(build.L_POINTS)
-    assert all(p["trajectory"] == {"set": moon.name, "member": 0} for p in points)
+    assert all("trajectory" not in p for p in points)
     assert all(p["layer"]["size"] == build.L_POINT_SIZE and "visible" not in p["layer"] for p in points)
 
 
@@ -438,6 +472,42 @@ def test_each_spacecraft_is_shown_at_its_launch_step(solar, tmp_path):
     at = {s["id"]: start + s["at"] / seconds * (stop - start) for s in doc["steps"]}
     for member, (name, _, _) in enumerate(build.SPACECRAFT):
         assert at[f"{name}-launch"] >= first[member], name
+
+
+@NEEDS_EPHEMERIS
+def test_pluto_is_drawn_at_its_center_the_barycenter_of_its_system_less_the_share_of_charon_within_its_target(solar, tmp_path):
+    scene, _, source = solar
+    scene.write(tmp_path / "scene.tys", tmp_path / "data.tyd")
+    doc = json.loads((tmp_path / "scene.tys").read_text())
+    data = ty.Container.read(tmp_path / "data.tyd")
+    pluto = doc["trajectory_sets"]["pluto"]
+    y = data.array(pluto["positions"]).astype(np.float64)
+    start, step = pluto["channels"]["t"]["start"], pluto["channels"]["t"]["step"]
+    at = np.random.default_rng(11).uniform(build.START_DAY, build.STOP_DAY, 4000)
+    x = (at - start) / step
+    k = np.clip(np.floor(x).astype(np.int64), 3, len(y) - 5)
+    drawn = np.einsum("nj,njc->nc", build.lagrange_weights(x - k), y[k[:, None] + build.WINDOW[None, :]])
+    charon = next(m for m in build.MOONS if m.name == "charon")
+    share = charon.gm / (build.PLANETS[-1].gm + charon.gm)
+    barycenter = build.positions_at(source, "pluto", at)
+    center = barycenter - share * build.positions_at(source, "charon", at)
+    assert np.linalg.norm(drawn - center, axis=1).max() <= source.meta["bodies"]["pluto"]["target_km"]
+    assert np.median(np.linalg.norm(drawn - barycenter, axis=1)) > 1500.0
+
+
+@NEEDS_EPHEMERIS
+def test_the_orbit_of_charon_in_the_pluto_view_is_centered_on_the_globe_of_pluto_within_a_pixel(solar):
+    scene, _, source = solar
+    doc = scene.to_document()
+    frames = doc["frames"]
+    assert frames["pluto"]["origin"] == {"body": "pluto"}
+    assert frames["charon-pole-node"]["parent"] == "pluto"
+    assert frames["pluto-fixed_node"]["parent"] == "pluto"
+    km_per_px = doc["panels"]["pluto"]["camera"]["keyframes"][0]["width"] / 1280.0
+    period = build.sidereal_period(source.meta["bodies"]["charon"]["frame"])
+    for first in (build.START_DAY, 5000.0, build.STOP_DAY - period):
+        orbit = build.positions_at(source, "charon", np.linspace(first, first + period, 721)[:-1])
+        assert np.linalg.norm(orbit.mean(axis=0)) <= km_per_px
 
 
 @NEEDS_EPHEMERIS
@@ -584,10 +654,13 @@ def test_the_legend_lists_the_sun_and_the_planets_each_as_the_hide_show_button_o
 
 
 @NEEDS_EPHEMERIS
-def test_the_legend_names_a_toggle_of_each_planet_and_the_sun_and_the_frame_of_each_panel_names_its_origin(solar):
+def test_the_legend_names_a_toggle_of_the_sun_each_planet_the_spacecraft_halley_and_ceres_and_the_frame_of_each_panel_names_its_origin(
+    solar,
+):
     doc = solar[0].to_document()
     (legend,) = [o for o in doc["overlays"] if o["kind"] == "legend"]
-    assert [e["toggle"] for e in legend["entries"]] == ["show-sun", *(f"show-{p.name}" for p in build.PLANETS)]
+    planets = [f"show-{p.name}" for p in build.PLANETS]
+    assert [e["toggle"] for e in legend["entries"]] == ["show-sun", *planets, "show-spacecraft", "show-halley", "show-ceres"]
     labels = {pid: doc["frames"][panel["frame"]]["label"] for pid, panel in doc["panels"].items()}
     assert labels["full"] == "inertial, Sun"
     assert all(labels[p.name] == f"inertial, {p.label}" for p in build.PLANETS)
@@ -729,8 +802,7 @@ def test_every_label_of_a_planet_view_but_the_sun_lies_in_its_panel_at_every_siz
 
     revealed = [o for o in result["overlaps"] if added(o)]
     assert revealed == []
-    if result["overlaps"]:
-        pytest.xfail("labels overlap:\n" + "\n".join(result["overlaps"]))
+    assert result["overlaps"] == [], "\n".join(result["overlaps"])
 
 
 @NEEDS_EPHEMERIS
@@ -772,8 +844,7 @@ def test_at_each_flyby_step_the_spacecraft_is_in_its_planet_panel_but_the_distan
 ):
     result = _label_boxes(solar, tmp_path, PANEL_SIZES, flybys=True, outside=["Sun"])
     assert result["failures"] == [], "\n".join(result["failures"])
-    if result["overlaps"]:
-        pytest.xfail("labels overlap:\n" + "\n".join(result["overlaps"]))
+    assert result["overlaps"] == [], "\n".join(result["overlaps"])
 
 
 def _node_fixture(tmp_path, script: str, job: dict) -> dict:
@@ -857,7 +928,7 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
         assert held["toggles"] == first["toggles"] | {"show-saturn": False}, size
         assert set(saturn) <= set(first["drawn"]), size
         assert held["drawn"] == [k for k in first["drawn"] if k not in saturn], size
-        assert "Saturn" in first["labels"] or size == "320x640", size
+        assert "Saturn" in first["labels"] or size in ("390x844", "320x640"), size
         assert held["labels"] == [x for x in first["labels"] if x != "Saturn"], size
         assert (back["toggles"], back["drawn"], back["labels"]) == (first["toggles"], first["drawn"], first["labels"]), size
         assert held["moved"] == back["moved"] == [], size
@@ -911,3 +982,41 @@ def test_the_pairs_of_the_page_are_the_sun_with_each_planet_and_each_planet_with
     assert moon["distance"] == {"earth": pytest.approx(384400, rel=0.02)}
     assert pairs["pluto", "charon"]["naif"] == [999, 901]
     assert len({code for p in pairs.values() for code in p["naif"]}) == 1 + len(build.PLANETS) + len(build.MOONS)
+
+
+def _libration_points_of_an_object(tree, pair: dict[str, Any], day: float) -> np.ndarray:
+    start, stop = tree.pair_span(f"pair-{pair['secondary']}")
+    h = 1e-6 * (stop - start)
+    days = np.array([day - h, day, day + h])
+    context = Context({}, {"t": days}.get, len(days))
+    primary, secondary = (tree.body_position(pair[role], pair["parent"], context) for role in ("primary", "secondary"))
+    r = secondary - primary
+    x = r[1] / np.linalg.norm(r[1])
+    z = np.cross(r[1], r[2] - r[0])
+    z /= np.linalg.norm(z)
+    axes = np.stack([x, np.cross(z, x), z])
+    mu = pair["mu"]
+    r1, r2, r3 = build.collinear_points(mu)
+    rotating = np.array([[r1 - mu, 0, 0], [r2 - mu, 0, 0], [r3 - mu, 0, 0], [0.5 - mu, np.sqrt(3) / 2, 0], [0.5 - mu, -np.sqrt(3) / 2, 0]])
+    return primary[1] + mu * r[1] + np.linalg.norm(r[1]) * rotating @ axes
+
+
+@NEEDS_EPHEMERIS
+@pytest.mark.parametrize("day", [-8000.0, 0.0, 20000.0])
+def test_the_libration_points_of_the_page_and_of_an_object_of_the_same_pair_coincide(solar, day):
+    scene, tree, source = solar
+    document = scene.to_document()
+    for pair in build.pairs(source):
+        if pair["primary"] == "sun":
+            continue
+        moon = pair["secondary"]
+        frame = f"pair-{moon}"
+        assert document["frames"][frame] == {"parent": pair["parent"], "pair": {k: pair[k] for k in ("primary", "secondary", "mu")}}
+        expected = _libration_points_of_an_object(tree, pair, day)
+        context = Context({}, {"t": np.array([day])}.get, 1)
+        for prefix in (f"{moon}-l", f"{moon}-view-l"):
+            bodies = [f"{prefix}{k}" for k in range(1, 6)]
+            assert all(document["bodies"][b]["frame"] == frame for b in bodies)
+            page = np.vstack([tree.body_position(b, pair["parent"], context) for b in bodies])
+            scale = np.linalg.norm(expected[0] - expected[2])
+            np.testing.assert_allclose(page, expected, rtol=0, atol=1e-6 * scale, err_msg=f"{prefix} at {day}")

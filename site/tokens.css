@@ -1,10 +1,10 @@
 :root {
   --tycho-background: light-dark(#faf8f3, #05070a);
   --tycho-foreground: light-dark(#141413, #e9e6df);
-  --tycho-interaction: light-dark(#1560bd, #5aa9ff);
   --bg: var(--tycho-background);
   --fg: var(--tycho-foreground);
   --interaction: var(--tycho-interaction);
+  --highlight: var(--fg);
   --surface: light-dark(#f1eee7, #0b0e13);
   --line: light-dark(#dcd8ce, #1f242b);
   --dim: light-dark(#6b6963, #8d8d88);

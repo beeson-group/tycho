@@ -702,9 +702,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             long.href = long.id;
             tycho.session.send = async () => false;
             const refusedFrom = here.length;
-            m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: m.targets[0].id, object: m.object, newTab: false } }));
+            m.dispatchEvent(new CustomEvent('tycho-object-send', { detail: { id: m.targets[1].id, object: m.object, newTab: false } }));
             await new Promise((resolve) => setTimeout(resolve, 0));
-            const refused = here.slice(refusedFrom).map(([how, to]) => [how, to === new URL(links[0], document.baseURI).href]);
+            const refused = here.slice(refusedFrom).map(([how, to]) => [how, to.includes('#tyo=') && to.split('#')[0] === new URL(links[1], document.baseURI).href.split('#')[0]]);
             Object.assign(tycho.session, { send, navigate });
             const before = places();
             await set(control('family'), 'halo');

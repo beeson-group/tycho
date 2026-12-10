@@ -37,15 +37,15 @@ const CSS = `
 .open { display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 4px;
   background: var(--surface); color: var(--fg); cursor: pointer; font: inherit; }
 .open:hover { background: var(--raised); }
-.open[aria-expanded="true"] { color: var(--interaction); border-color: var(--interaction); }
-.open:focus-visible, .menu button:focus-visible { outline: 2px solid var(--interaction); outline-offset: -2px; }
+.open[aria-expanded="true"] { color: var(--highlight); border-color: var(--highlight); }
+.open:focus-visible, .menu button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
 svg.i { width: 16px; height: 16px; flex: none; }
 .menu { position: fixed; z-index: 1000; box-sizing: border-box; display: grid; min-width: 196px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--bg); box-shadow: 0 4px 14px light-dark(#0002, #0008); font-size: 13px; line-height: 1.4; }
 .menu[hidden] { display: none; }
 .menu button { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px 0 8px; border: 0; border-radius: 4px; background: none; color: var(--fg);
   font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
-.menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--interaction) 16%, transparent); }
+.menu button:hover:not(:disabled) { background: color-mix(in srgb, var(--highlight) 16%, transparent); }
 .menu button:disabled { color: var(--dim); cursor: default; }
 .menu button svg { color: var(--dim); }
 .menu h3 { margin: 6px 0 2px; padding: 0 8px; font-size: 11px; font-weight: 400; color: var(--dim); }

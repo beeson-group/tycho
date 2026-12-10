@@ -9,7 +9,7 @@ export const PART_CSS = [
   `--bg: var(--tycho-ui-background, var(--tycho-background, ${bySchemeOfPage(PALETTES.light.background, PALETTES.dark.background)}));`,
   `--fg: var(--tycho-ui-foreground, var(--tycho-foreground, ${bySchemeOfPage(PALETTES.light.foreground, PALETTES.dark.foreground)}));`,
   `--interaction: var(--tycho-ui-interaction, var(--tycho-interaction, ${bySchemeOfPage(INTERACTION.light, INTERACTION.dark)}));`,
-  `--highlight: var(--tycho-ui-highlight, ${bySchemeOfPage('#000000', '#ffffff')});`,
+  '--highlight: var(--tycho-ui-highlight, var(--fg));',
   ...Object.entries(TOWARD_BACKGROUND).map(([k, t]) => `--${k}: ${towardBackground(t)};`),
   `--accent: var(--tycho-ui-accent, var(--tycho-accent, ${ACCENT.accent}));`,
   '--accent-text: var(--tycho-ui-accent-text, var(--tycho-accent-text, #000000));',

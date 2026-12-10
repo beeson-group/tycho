@@ -44,7 +44,7 @@ const STATE = `(() => {
     key: slot.record.key,
     member: slot.member,
     count: view.count,
-    colorBy: view.colorBy,
+    colormapVariable: view.colormapVariable,
     controls: [value('family'), value('preview'), value('color')],
     position: document.querySelector('tycho-member-strip').shadowRoot.querySelector('tycho-slider').value,
   };

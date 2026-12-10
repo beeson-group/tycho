@@ -4,16 +4,17 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
 const STEP = 16;
 const HIT = 12;
 const HIT_COARSE = 28;
+const SNAP = 48;
 
 const CSS = `
 :host { display: block; position: relative; z-index: 2; flex: none; box-sizing: border-box; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; }
-:host([hidden]) { display: none; }
+:host([hidden]), :host([removed]) { display: none; }
 :host(:not([orientation=horizontal])) { width: 0; align-self: stretch; }
 :host([orientation=horizontal]) { height: 0; justify-self: stretch; }
 .hit { position: absolute; touch-action: none; }
 :host(:not([orientation=horizontal])) .hit { top: 0; bottom: 0; left: ${-HIT / 2}px; width: ${HIT}px; cursor: col-resize; }
 :host([orientation=horizontal]) .hit { left: 0; right: 0; top: ${-HIT / 2}px; height: ${HIT}px; cursor: row-resize; }
-.line { position: absolute; inset: 0; margin: auto; background: var(--interaction); opacity: 0; }
+.line { position: absolute; inset: 0; margin: auto; background: var(--highlight); opacity: 0; }
 :host(:not([orientation=horizontal])) .line { width: 2px; }
 :host([orientation=horizontal]) .line { height: 2px; }
 @media (hover: hover) { .hit:hover .line { opacity: 1; } }
@@ -44,6 +45,11 @@ const number = (text: string | null, fallback: number) => {
  * parts. A pointer is caught within 12 px around this edge, and within 28 px on a touch screen. During a drag, the property is written
  * at most once per frame, and each write fires an `input` event. The end of a drag, a key, and a double click fire a `change` event.
  * Both are a `CustomEvent` with the length as its detail, and they bubble and are not composed.
+ *
+ * With `collapsible="end"`, the part after the bar is removed when a drag is released with less than 48 px left to that part, i.e. at
+ * a length within 48 px of `extent`, or with `side="after"` within 48 px of zero. The length goes back to the one before the drag, the attribute `removed` is
+ * set, the bar is hidden, and `tycho-panel-removed` fires. Setting {@link TychoDividerElement.removed} to false shows the bar again at
+ * its length and fires `tycho-panel-added`. Both events bubble and are composed. The page hides and shows the part.
  *
  * @example
  * ```js
@@ -110,6 +116,26 @@ export class TychoDividerElement extends Base {
 
   set default(v: number) {
     this.setAttribute('default', String(v));
+  }
+
+  /** The length, in pixels, at which the part after the bar has no room left, by default unbounded. Read only with `collapsible="end"`. */
+  get extent(): number {
+    return number(this.getAttribute('extent'), Infinity);
+  }
+
+  set extent(v: number) {
+    this.setAttribute('extent', String(v));
+  }
+
+  /** Whether the part after the bar is removed. Setting it fires `tycho-panel-removed` or `tycho-panel-added` when it changes. */
+  get removed(): boolean {
+    return this.hasAttribute('removed');
+  }
+
+  set removed(v: boolean) {
+    if (v === this.removed) return;
+    this.toggleAttribute('removed', v);
+    this.dispatchEvent(new CustomEvent(v ? 'tycho-panel-removed' : 'tycho-panel-added', { detail: this.value, bubbles: true, composed: true }));
   }
 
   /** The length, in pixels, clamped to `[min, max]`. A length set by the page is written to the custom property without an event. */
@@ -208,7 +234,12 @@ export class TychoDividerElement extends Base {
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.removeAttribute('dragged');
-      this.settle(wanted);
+      const left = this.sign > 0 ? this.extent - wanted : wanted;
+      if (this.getAttribute('collapsible') !== 'end' || left >= SNAP) return this.settle(wanted);
+      const dragged = this.value;
+      this.value = from;
+      if (this.value !== dragged) this.fire('input');
+      this.removed = true;
     };
     hit.addEventListener('pointermove', move);
     for (const t of ends) hit.addEventListener(t, end);

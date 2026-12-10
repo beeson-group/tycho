@@ -505,6 +505,26 @@ describe.skipIf(chromePath === null)('the table', () => {
     }, 60000);
   }
 
+  for (const s of [
+    { size: '320 px phone', width: 320, height: 700, mobile: true },
+    { size: '375 px phone', width: 375, height: 812, mobile: true },
+    { size: '390 px phone', width: 390, height: 844, mobile: true },
+    { size: 'phone in landscape', width: 844, height: 390, mobile: true },
+    { size: 'panel as narrow as the board of a phone in landscape', width: 241, height: 390, mobile: true },
+  ]) {
+    it(`keeps a table docked to the right beside the tool strip and inside the panel, and moves no other part when it is shown, at the size of a ${s.size}`, async () => {
+      await open('viewer.html#tree-300', s);
+      await chrome.evaluate(`(async () => { table.maxWidth = 400; ${frames} })()`);
+      const box = await chrome.evaluate<{ panel: DOMRect; strip: DOMRect; table: DOMRect }>(`({
+        panel: ${rect(`table.parentElement`)}, strip: ${rect(`table.parentElement.querySelector('[data-tool-strip]')`)}, table: ${rect(`table`)} })`);
+      expect(box.table.left).toBeGreaterThanOrEqual(box.strip.right + 6);
+      expect(box.table.right).toBeLessThanOrEqual(box.panel.right);
+      expect(Math.abs(box.table.right - (box.panel.right - 6))).toBeLessThan(1);
+      expect(await moved(`document.querySelector('tycho-viewer').showTable(false);`)).toEqual([]);
+      expect(await moved(`document.querySelector('tycho-viewer').showTable(true);`)).toEqual([]);
+    }, 60000);
+  }
+
   it('passes under the tool strip with a gutter where fewer than three rows fit below it', async () => {
     await open('viewer.html#bottom-330', { width: 844, height: 390, mobile: true });
     const box = await chrome.evaluate<{ panel: DOMRect; strip: DOMRect; hd: DOMRect; table: DOMRect }>(`({

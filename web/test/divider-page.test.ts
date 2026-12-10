@@ -366,6 +366,73 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     ]);
   });
 
+  async function press(from: [number, number], to: [number, number]): Promise<void> {
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from[0], y: from[1] });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from[0], y: from[1], button: 'left', buttons: 1, clickCount: 1 });
+    for (const k of [1, 2, 3, 4]) {
+      const [x, y] = [from[0] + ((to[0] - from[0]) * k) / 4, from[1] + ((to[1] - from[1]) * k) / 4];
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+      await call('await frames(1);');
+    }
+    await call('await frames();');
+  }
+
+  async function release(at: [number, number]): Promise<void> {
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'left', buttons: 0, clickCount: 1 });
+    await call('await frames();');
+  }
+
+  it('shrinks the part after it below min during a drag with collapsible="end", removes it below half of min, and snaps it back to min above', async () => {
+    await open('alone');
+    await call(`const d = document.getElementById('v'); d.setAttribute('collapsible', 'end'); d.setAttribute('side', 'after');
+      Object.assign(d, { min: 200, max: 600, default: 400 }); d.value = 400; await frames();
+      for (const type of ['tycho-panel-removed', 'tycho-panel-added']) document.addEventListener(type, (e) => events.push(type + ' ' + e.detail));`);
+    await press([400, 150], [650, 150]);
+    expect(await call(`const d = document.getElementById('v'); return [d.value, box('#left')[2]];`)).toEqual([150, 150]);
+    await release([650, 150]);
+    expect(await call(`const d = document.getElementById('v'); return [d.removed, d.value, events.at(-1)];`)).toEqual([false, 200, 'v change 200']);
+    await call(`document.getElementById('v').value = 400; await frames();`);
+    await press([400, 150], [750, 150]);
+    expect(await call(`return document.getElementById('v').value;`)).toBe(50);
+    await release([750, 150]);
+    expect(
+      await call(`const d = document.getElementById('v'); return [d.removed, d.value, box('#left')[2], getComputedStyle(d).display, events.at(-1)];`),
+    ).toEqual([true, 400, 400, 'none', 'tycho-panel-removed 400']);
+  });
+
+  it('ends a drag of a collapsible divider on a lost capture like a release, and puts the length back on a cancel', async () => {
+    await open('alone');
+    await call(`const d = document.getElementById('v'); d.setAttribute('collapsible', 'end'); d.setAttribute('side', 'after');
+      Object.assign(d, { min: 200, max: 600, default: 400 }); d.value = 400;
+      document.addEventListener('pointerdown', (e) => (window.pointer = e.pointerId), true); await frames();`);
+    await press([400, 150], [750, 150]);
+    await call(`document.getElementById('v').shadowRoot.querySelector('.hit').releasePointerCapture(pointer); await frames();`);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 760, y: 150, button: 'left', buttons: 1 });
+    await call('await frames();');
+    expect(await call(`const d = document.getElementById('v'); return [d.removed, d.value];`)).toEqual([true, 400]);
+    await release([750, 150]);
+    await call(`const d = document.getElementById('v'); d.removed = false; d.value = 400; await frames();`);
+    await press([400, 150], [650, 150]);
+    await call(
+      `document.getElementById('v').shadowRoot.querySelector('.hit').dispatchEvent(new PointerEvent('pointercancel', { pointerId: pointer })); await frames();`,
+    );
+    expect(await call(`const d = document.getElementById('v'); return [d.removed, d.value, box('#left')[2]];`)).toEqual([false, 400, 400]);
+    await release([650, 150]);
+  });
+
+  it('shrinks the second panel of a collapsible viewer below its least share while its border is dragged', async () => {
+    await open('collapsible-row');
+    await call(`window.v = document.querySelector('tycho-viewer'); localStorage.clear();
+      v.shadowRoot.querySelector('[aria-label="Reset scene"]')?.click(); await frames();`);
+    const at = await call<{ x: number; end: number }>(`const d = v.shadowRoot.querySelector('.gutter tycho-divider').getBoundingClientRect(),
+      b = v.shadowRoot.querySelector('.panel[data-id=p2]').getBoundingClientRect(); return { x: Math.round(d.left), end: Math.round(b.right) };`);
+    await press([at.x, 350], [at.end - 90, 350]);
+    const share = await call<number>(`return v.state.layout.ratio;`);
+    await release([at.end - 90, 350]);
+    expect(share).toBeGreaterThan(0.91);
+    expect(await call(`return v.state.layout.ratio;`)).toBeCloseTo(0.9, 2);
+  });
+
   for (const [s, dir] of [
     [SIZES[0], 'row'],
     [SIZES[1], 'col'],

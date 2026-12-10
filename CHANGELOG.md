@@ -75,6 +75,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The part after a divider with `collapsible="end"`, e.g. Global search or the second panel of a collapsible viewer, can be dragged below its least width down to nothing, and is removed on a release when it is narrow enough ([#494](https://github.com/beeson-group/tycho/issues/494)).
 - The box of a slider whose lower bound is negative opens a keypad with a minus sign on phones.
 - On a phone, the About section of the catalog tool fits the width of the window, and a stacked `tycho-readouts` in a container narrower than 400 px puts each label on its own line above its value (#434).
 - On a phone 320 px wide, the cog of the catalog tool stays inside the window, since the title row is set in a smaller title with smaller gaps below 360 px (#465).

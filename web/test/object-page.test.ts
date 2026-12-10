@@ -123,6 +123,30 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   const linkOf = (expression: string) => chrome.evaluate<string>(`(async () => tycho.encodeLink([${expression}]))()`);
   const member = `await tycho.get(${JSON.stringify(ORBIT)}, { catalog: '../catalog/' })`;
   const SYSTEM = `{ kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 0.1 } }`;
+  const landed = async (path: string): Promise<void> => {
+    const t0 = Date.now();
+    for (;;) {
+      const at = await chrome.evaluate<string>(`document.readyState === 'complete' ? location.pathname : ''`).catch(() => '');
+      if (at.endsWith(path)) return;
+      if (Date.now() - t0 > 20000) throw new Error(`the page did not move to ${path}`);
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  };
+  const sendFromMaps = async (object: string, minimum = 0): Promise<Shown> => {
+    await chrome.send('Page.navigate', { url: 'about:blank' });
+    await chrome.send('Page.navigate', { url: `${origin}${PREFIX}maps/` });
+    await landed('/maps/');
+    await chrome.evaluate(`(async () => { while (!window.tycho) await new Promise((r) => setTimeout(r, 20)); })()`);
+    expect(
+      await chrome.evaluate<number>(`(async () => { globalThis.__object = ${object}; return (await tycho.encodeLink([__object])).length; })()`),
+    ).toBeGreaterThan(minimum);
+    await chrome.evaluate(`void tycho.session.send('../o/', [__object])`);
+    await landed('/o/');
+    await chrome.evaluate(
+      `(async () => { const t0 = Date.now(); while (!(globalThis.objectPage?.shown.length > 0 || document.getElementById('status').textContent !== '') && Date.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 50)); })()`,
+    );
+    return chrome.evaluate<Shown>(SETTLED);
+  };
   const drop = (content: string, late: number) =>
     chrome.evaluate(`(async () => {
       const content = ${content};
@@ -305,6 +329,37 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     expect(at.path).toBe('earth-moon/halo/L1/N');
     expect(at.drawn).toBeGreaterThan(0);
     expect(at.errors).toEqual([]);
+  }, 60_000);
+
+  for (const size of SIZES) {
+    it(`draws a periodic orbit sent to it through the tab store from another page on ${size.name}, and goes back to that page in one step`, async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: size.phone, maxTouchPoints: 5 });
+      const at = await sendFromMaps(member);
+      expect(at.identifier).toBe(ORBIT);
+      expect(at.kind).toBe('periodic orbit');
+      expect(at.model).toBe('CR3BP');
+      expect(at.drawn).toBeGreaterThan(0);
+      expect(at.status).toBe('');
+      expect(at.errors).toEqual([]);
+      expect(at.wide).toBeLessThanOrEqual(0);
+      expect(await chrome.evaluate<string>('location.hash')).toMatch(/^#tyo=/);
+      await chrome.evaluate('history.back()');
+      await landed('/maps/');
+    }, 60_000);
+  }
+
+  it('draws an object sent to it through the tab store whose link is too long for the address, and keeps the address without a fragment', async () => {
+    const long = `{ ...${member}, source: { name: 'a test', note: Array.from({ length: 600 }, () => Math.random()).join() } }`;
+    const at = await sendFromMaps(long, 1800);
+    expect(at.identifier).toBe(ORBIT);
+    expect(at.kind).toBe('periodic orbit');
+    expect(at.drawn).toBeGreaterThan(0);
+    expect(at.status).toBe('');
+    expect(at.errors).toEqual([]);
+    expect(await chrome.evaluate<string>('location.pathname + location.hash')).toBe(`${PREFIX}o/`);
+    await chrome.evaluate('history.back()');
+    await landed('/maps/');
   }, 60_000);
 
   it('draws a system with its five libration points', async () => {
@@ -696,15 +751,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         input.dispatchEvent(new Event('change', { bubbles: true }));
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       })()`);
-    const landed = async (path: string): Promise<void> => {
-      const t0 = Date.now();
-      for (;;) {
-        const at = await chrome.evaluate<string>(`document.readyState === 'complete' ? location.pathname : ''`).catch(() => '');
-        if (at.endsWith(path)) return;
-        if (Date.now() - t0 > 20000) throw new Error(`the page did not move to ${path}`);
-        await new Promise((r) => setTimeout(r, 50));
-      }
-    };
 
     beforeEach(() => {
       propagator = null;

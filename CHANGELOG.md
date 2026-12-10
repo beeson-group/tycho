@@ -44,7 +44,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
-- The libration points are drawn alike on the catalog tool and the object pages, with L1, L2, and L3 as squares and L4 and L5 as crosses. Each legend has the entries Collinear points and Triangular points, and each group is hidden and shown on its own. The markers and the labels are defined in `LIBRATION_POINTS` of the runtime.
+- The libration points L1 to L5 are drawn alike on the catalog tool and the object pages, as crosses 7 px wide with a stroke 1 px wide. Each legend of these pages has the entry Libration points, with the same cross. The marker and the label are defined in `LIBRATION_POINTS` of the runtime.
 - The range filters of the catalog tool are range sliders (#347). A typed bound is clamped at the other bound and applied as the box shows it.
 - On the landing page, the video of the Propagator tile plays its flight in 20 s in today's colors, and the video of the Corrector tile continues the family twice after Correct.
 - On the Solar system page, an Object in the legend shows the name of its model, "CR3BP", dimmed below its name, and the legend widens to its entries in place of cutting their names (#360).

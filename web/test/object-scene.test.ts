@@ -79,7 +79,7 @@ describe('objectScene', () => {
     expect(drawn.layers.filter((l) => l.kind === 'trajectories' && 'head' in l)).toHaveLength(1);
     expect(drawn.entries).toEqual([
       { id: 'show-0', label: 'Periodic orbit p15hh57n', hidden: false, line: {} },
-      { id: 'show-collinear', label: 'Collinear points', hidden: false, marker: { shape: 'square', color: '#8d8d88' } },
+      { id: 'show-points', label: 'Libration points', hidden: false, marker: { shape: 'cross', size: 7, edgeWidth: 1, color: '#8d8d88' } },
     ]);
     expect(drawn.inputs['show-0']).toEqual({ kind: 'toggle', default: true, scope: 'shared' });
     expect(drawn.points.length).toBeGreaterThan(10);
@@ -97,29 +97,21 @@ describe('objectScene', () => {
     expect(() => validate(sceneOf(drawn))).not.toThrow();
   });
 
-  it('draws a system with its collinear points as squares and its triangular points as crosses, each listed and toggled in the legend', () => {
+  it('draws a system with its five libration points as crosses, listed and toggled in the legend', () => {
     const drawn = objectScene([{ object: { kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 0.1 } } }], { frame: 'rotating' });
     expect(Object.keys(drawn.bodies)).toEqual(['primary', 'secondary', 'L1', 'L2', 'L3', 'L4', 'L5']);
     expect(drawn.reference.sets).toEqual({ set: 'anchor' });
     const marks = drawn.layers.filter((l) => l.kind === 'points').map((l) => [(l as { sets: { set: string } }).sets.set, (l as { marker: object }).marker]);
-    expect(marks).toEqual([
-      ['collinear', { shape: 'square', size: 5, color: '#8d8d88' }],
-      ['triangular', { shape: 'cross', size: 9, color: '#8d8d88' }],
-    ]);
-    expect(drawn.trajectory_sets.collinear!.trajectories).toBe(3);
-    expect(drawn.trajectory_sets.triangular!.trajectories).toBe(2);
-    expect(drawn.entries.slice(-2).map((e) => [e.id, e.label, e.marker?.shape])).toEqual([
-      ['show-collinear', 'Collinear points', 'square'],
-      ['show-triangular', 'Triangular points', 'cross'],
-    ]);
+    expect(marks).toEqual([['points', { shape: 'cross', size: 7, edge_width: 1, color: '#8d8d88' }]]);
+    expect(drawn.trajectory_sets.points!.trajectories).toBe(5);
+    expect(drawn.entries.at(-1)).toEqual({
+      id: 'show-points',
+      label: 'Libration points',
+      hidden: false,
+      marker: { shape: 'cross', size: 7, edgeWidth: 1, color: '#8d8d88' },
+    });
     for (const k of [1, 2, 3, 4, 5])
-      expect(drawn.layers).toContainEqual({
-        kind: 'body',
-        body: `L${k}`,
-        size: 4,
-        opacity: 0,
-        visible: { input: k < 4 ? 'show-collinear' : 'show-triangular' },
-      });
+      expect(drawn.layers).toContainEqual({ kind: 'body', body: `L${k}`, size: 4, opacity: 0, visible: { input: 'show-points' } });
     expect(() => validate(sceneOf(drawn))).not.toThrow();
   });
 
@@ -198,11 +190,11 @@ describe('objectScene', () => {
           label: pair ? identifier(object).slice(0, 8) : `Equilibrium point ${identifier(object).slice(0, 8)}`,
           ...(pair ? { detail: 'CR3BP' } : {}),
           hidden: false,
-          marker: { shape: 'cross', color: '#ff8a3d' },
+          marker: { shape: 'cross', size: 7, edgeWidth: 1, color: '#ff8a3d' },
         },
       ]);
       expect(drawn.layers).toContainEqual(
-        expect.objectContaining({ kind: 'points', marker: { shape: 'cross', size: 9, color: '#ff8a3d' }, visible: { input: 'e-show-0' } }),
+        expect.objectContaining({ kind: 'points', marker: { shape: 'cross', size: 7, edge_width: 1, color: '#ff8a3d' }, visible: { input: 'e-show-0' } }),
       );
     }
     expect(objectRefusal(object)).toBeNull();

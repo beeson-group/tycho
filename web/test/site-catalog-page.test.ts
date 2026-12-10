@@ -384,7 +384,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.inside).toBe(true);
       });
 
-      it('lists Member, Family, the collinear points as squares, and the triangular points as crosses in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
+      it('lists Member, Family, and the libration points, drawn as crosses, in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
         const seen = await run<{
           labels: string[];
           corner: boolean;
@@ -392,7 +392,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           moved: string[];
           stacked: boolean;
           samples: string[][];
-          shapes: string[];
+          glyph: unknown;
           markers: unknown[];
           labelled: unknown[];
         }>(`
@@ -406,17 +406,17 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           const layers = () => v.scene.panels.rotating.layers.length;
           const all = layers();
           const steps = [];
-          const parts = ['member', 'family', 'collinear', 'triangular'];
-          const markers = v.scene.panels.rotating.layers.filter((l) => l.kind === 'points' && parts.includes(l.sets?.set)).map((l) => [l.sets.set, l.marker.shape, l.marker.size]);
+          const glyph = { ...legend().entries[2].marker };
+          const markers = v.scene.panels.rotating.layers.filter((l) => l.kind === 'points' && l.sets?.set === 'points').map((l) => ({ ...l.marker, trajectories: v.scene.trajectory_sets.points.trajectories }));
           const labelled = v.scene.panels.rotating.layers.filter((l) => l.kind === 'body' && /^L[1-5]$/.test(l.body)).map((l) => [l.body, l.visible.input, l.opacity]);
-          for (const k of [0, 1, 2, 3]) {
+          for (const k of [0, 1, 2]) {
             rows()[k].click();
             await settle();
-            steps.push([rows()[k].getAttribute('aria-pressed'), v.state.inputs['show-' + parts[k]], { ...catalogPage.view.shown }]);
+            steps.push([rows()[k].getAttribute('aria-pressed'), v.state.inputs['show-' + ['member', 'family', 'points'][k]], { ...catalogPage.view.shown }]);
           }
           await set(control('color'), 'period');
-          steps.push(['kept', v.state.inputs['show-member'], v.state.inputs['show-collinear'], v.state.inputs['show-triangular'], rows().map((r) => r.classList.contains('off'))]);
-          for (const k of [0, 1, 2, 3]) rows()[k].click();
+          steps.push(['kept', v.state.inputs['show-member'], v.state.inputs['show-points'], rows().map((r) => r.classList.contains('off'))]);
+          for (const k of [0, 1, 2]) rows()[k].click();
           await settle();
           await set(control('color'), 'jacobi');
           steps.push(['back', { ...catalogPage.view.shown }, layers() === all]);
@@ -428,36 +428,26 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             stacked: boxes.every((b, i) => i === 0 || (b.top >= boxes[i - 1].bottom - 0.5 && Math.abs(b.left - boxes[0].left) < 0.5)),
             labels: rows().map((r) => r.textContent),
             samples,
-            shapes: legend().entries.map((e) => e.marker?.shape ?? ''),
+            glyph,
             markers,
             labelled,
             corner: box.left - area.left < 40 && box.left >= area.left && area.bottom - box.bottom < 80 && box.bottom <= area.bottom,
             steps,
             moved: moves,
           };`);
-        expect(seen.labels).toEqual(['Member', 'Family', 'Collinear points', 'Triangular points']);
-        expect(seen.samples, 'the family is drawn as the colormap bar').toEqual([['line'], ['colormap'], ['marker'], ['marker']]);
-        expect(seen.shapes).toEqual(['', '', 'square', 'cross']);
-        expect(seen.markers).toEqual([
-          ['collinear', 'square', 5],
-          ['triangular', 'cross', 9],
-        ]);
-        expect(seen.labelled, 'the labels L1 to L5 stay, and their discs are not drawn').toEqual([
-          ['L1', 'show-collinear', 0],
-          ['L2', 'show-collinear', 0],
-          ['L3', 'show-collinear', 0],
-          ['L4', 'show-triangular', 0],
-          ['L5', 'show-triangular', 0],
-        ]);
+        expect(seen.labels).toEqual(['Member', 'Family', 'Libration points']);
+        expect(seen.glyph).toMatchObject({ shape: 'cross', size: 7, edgeWidth: 1 });
+        expect(seen.markers).toEqual([expect.objectContaining({ shape: 'cross', size: 7, edge_width: 1, trajectories: 5 })]);
+        expect(seen.labelled, 'the labels L1 to L5 stay, and their discs are not drawn').toEqual([1, 2, 3, 4, 5].map((k) => [`L${k}`, 'show-points', 0]));
+        expect(seen.samples, 'the family is drawn as the colormap bar').toEqual([['line'], ['colormap'], ['marker']]);
         expect(seen.stacked, 'one entry per line').toBe(true);
         expect(seen.corner).toBe(true);
         expect(seen.steps).toEqual([
-          ['false', false, { member: false, family: true, collinear: true, triangular: true }],
-          ['false', false, { member: false, family: false, collinear: true, triangular: true }],
-          ['false', false, { member: false, family: false, collinear: false, triangular: true }],
-          ['false', false, { member: false, family: false, collinear: false, triangular: false }],
-          ['kept', false, false, false, [true, true, true, true]],
-          ['back', { member: true, family: true, collinear: true, triangular: true }, true],
+          ['false', false, { member: false, family: true, points: true }],
+          ['false', false, { member: false, family: false, points: true }],
+          ['false', false, { member: false, family: false, points: false }],
+          ['kept', false, false, [true, true, true]],
+          ['back', { member: true, family: true, points: true }, true],
         ]);
         expect(seen.moved).toEqual([]);
         expect(await errors()).toEqual([]);

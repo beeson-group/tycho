@@ -461,13 +461,12 @@ function collinear(mu: number, x: number): number {
 }
 
 /**
- * The two groups of the libration points, as drawn on every page that marks them. `points` holds the indices into {@link librationPoints}, `marker` the shape
- * and the size of their marker, and `label` the name of their entry in a legend. The collinear points L1, L2, and L3 are drawn as squares, and the triangular
- * points L4 and L5 as crosses. The color is left to the page.
+ * The marker and the legend label of the libration points L1 to L5, as drawn on every page that marks them. The marker is a cross 7 CSS pixels wide, stroked
+ * 1 CSS pixel wide. The color is left to the page.
  */
 export const LIBRATION_POINTS = Object.freeze({
-  collinear: Object.freeze({ label: 'Collinear points', points: Object.freeze([0, 1, 2]), marker: Object.freeze({ shape: 'square', size: 5 }) }),
-  triangular: Object.freeze({ label: 'Triangular points', points: Object.freeze([3, 4]), marker: Object.freeze({ shape: 'cross', size: 9 }) }),
+  label: 'Libration points',
+  marker: Object.freeze({ shape: 'cross', size: 7, edge_width: 1 }),
 } as const);
 
 /**

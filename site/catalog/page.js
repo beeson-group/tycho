@@ -103,7 +103,7 @@ const view = {
   shown: { member: true, family: true, points: true },
   theme: themeNow(),
 };
-const LEGEND = { member: 'Member', family: 'Family', points: 'Libration points' };
+const LEGEND = { member: 'Member', family: 'Family', points: tycho.LIBRATION_POINTS.label };
 const PAGE = 'catalog';
 const KEPT_VIEW = { dimensional: 'boolean', colormapVariable: 'string', count: 'number', bodies: 'boolean', shown: 'object', chart: 'object', window: 'object' };
 
@@ -277,9 +277,14 @@ function mapArrays() {
   return Object.fromEntries(catalog.textures(slot.record.system).map((texture) => [texture, catalog.maps.get(texture)]));
 }
 
+function librationArrays(length) {
+  const still = (p) => ({ time: [0, 1], states: [p[0], p[1], p[2] ?? 0, 0, 0, 0, p[0], p[1], p[2] ?? 0, 0, 0, 0] });
+  return packSet('points', system().L.map(still), length);
+}
+
 function allArrays() {
   const { length } = unit();
-  return Object.assign(orbitArrays(length), selectedArrays(length), mapArrays(), familyArrays(length));
+  return Object.assign(orbitArrays(length), selectedArrays(length), mapArrays(), familyArrays(length), librationArrays(length));
 }
 
 function camerasAbove(arrays, length) {
@@ -333,6 +338,7 @@ function sceneOf(arrays) {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
   };
+  sets.points = { ...set('points', L.length), periodic: true };
   const selected = (arrays['selected/offsets']?.length ?? 1) - 1;
   if (selected > 0) sets.selected = { ...set('selected', selected), parameters: { value: { ...value, array: 'selected/value' } } };
   const visible = (part) => ({ visible: { input: `show-${part}` } });
@@ -369,7 +375,8 @@ function sceneOf(arrays) {
     },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8, true_size: view.bodies },
     { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6, true_size: view.bodies },
-    ...L.map((_, k) => ({ kind: 'body', ...visible('points'), body: `L${k + 1}`, size: 4 })),
+    { kind: 'points', ...visible('points'), sets: { set: 'points' }, members: 'all', marker: { ...tycho.LIBRATION_POINTS.marker, color: palette.dim }, fit: false },
+    ...L.map((_, k) => ({ kind: 'body', ...visible('points'), body: `L${k + 1}`, size: 4, opacity: 0 })),
     { kind: 'axes' },
     { kind: 'grid' },
   ];
@@ -426,7 +433,7 @@ function sceneOf(arrays) {
             entries: [
               { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
               { label: LEGEND.family, colormap: COLORMAP.slice(1, -1), toggle: 'show-family' },
-              { label: LEGEND.points, marker: { shape: 'disc', color: palette.dim }, toggle: 'show-points' },
+              { label: LEGEND.points, marker: { ...tycho.LIBRATION_POINTS.marker, color: palette.dim }, toggle: 'show-points' },
             ],
           },
         ],

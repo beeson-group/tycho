@@ -384,8 +384,18 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.inside).toBe(true);
       });
 
-      it('lists Member, Family, and the libration points in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
-        const seen = await run<{ labels: string[]; corner: boolean; steps: unknown[]; moved: string[]; stacked: boolean; samples: string[][] }>(`
+      it('lists Member, Family, and the libration points, drawn as crosses, in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
+        const seen = await run<{
+          labels: string[];
+          corner: boolean;
+          steps: unknown[];
+          moved: string[];
+          stacked: boolean;
+          samples: string[][];
+          glyph: unknown;
+          markers: unknown[];
+          labelled: unknown[];
+        }>(`
           const v = document.querySelector('tycho-viewer');
           const legend = () => v.shadowRoot.querySelector('tycho-legend');
           const samples = legend().entries.map((e) => ['line', 'marker', 'colors', 'colormap'].filter((k) => e[k] !== undefined));
@@ -396,6 +406,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           const layers = () => v.scene.panels.rotating.layers.length;
           const all = layers();
           const steps = [];
+          const glyph = { ...legend().entries[2].marker };
+          const markers = v.scene.panels.rotating.layers.filter((l) => l.kind === 'points' && l.sets?.set === 'points').map((l) => ({ ...l.marker, trajectories: v.scene.trajectory_sets.points.trajectories }));
+          const labelled = v.scene.panels.rotating.layers.filter((l) => l.kind === 'body' && /^L[1-5]$/.test(l.body)).map((l) => [l.body, l.visible.input, l.opacity]);
           for (const k of [0, 1, 2]) {
             rows()[k].click();
             await settle();
@@ -415,11 +428,17 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             stacked: boxes.every((b, i) => i === 0 || (b.top >= boxes[i - 1].bottom - 0.5 && Math.abs(b.left - boxes[0].left) < 0.5)),
             labels: rows().map((r) => r.textContent),
             samples,
+            glyph,
+            markers,
+            labelled,
             corner: box.left - area.left < 40 && box.left >= area.left && area.bottom - box.bottom < 80 && box.bottom <= area.bottom,
             steps,
             moved: moves,
           };`);
         expect(seen.labels).toEqual(['Member', 'Family', 'Libration points']);
+        expect(seen.glyph).toMatchObject({ shape: 'cross', size: 7, edgeWidth: 1 });
+        expect(seen.markers).toEqual([expect.objectContaining({ shape: 'cross', size: 7, edge_width: 1, trajectories: 5 })]);
+        expect(seen.labelled, 'the labels L1 to L5 stay, and their discs are not drawn').toEqual([1, 2, 3, 4, 5].map((k) => [`L${k}`, 'show-points', 0]));
         expect(seen.samples, 'the family is drawn as the colormap bar').toEqual([['line'], ['colormap'], ['marker']]);
         expect(seen.stacked, 'one entry per line').toBe(true);
         expect(seen.corner).toBe(true);

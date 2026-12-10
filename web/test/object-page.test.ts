@@ -540,7 +540,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       const before = await chrome.evaluate<{ tools: string[]; apart: boolean; labels: string[]; places: string[] }>(parts);
       expect(before.tools).toEqual(['reset', 'zoom']);
       expect(before.apart, 'the tool strip and the legend do not overlap').toBe(true);
-      expect(before.labels).toEqual([`Periodic orbit ${ORBIT.slice(0, 8)}`, expect.stringMatching(/^Periodic orbit /)]);
+      expect(before.labels).toEqual([`Periodic orbit ${ORBIT.slice(0, 8)}`, expect.stringMatching(/^Periodic orbit /), 'Libration points']);
       const scene = await chrome.evaluate<{ frame: string; main: unknown; second: unknown }>(`(() => {
         const s = globalThis.objectPage.scene;
         const orbit = s.panels.rotating.layers.filter((l) => l.sets?.set === 'orbit');

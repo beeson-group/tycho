@@ -46,6 +46,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The libration points L1 to L5 are drawn alike on the catalog tool and the object pages, as crosses 7 px wide with a stroke 1 px wide. Each legend of these pages has the entry Libration points, with the same cross. The marker and the label are defined in `LIBRATION_POINTS` of the runtime.
 - The notice of the catalog reads "max 10 members", and a member file that cannot be fetched is no longer reported in it (#471).
 - The frame-rate readout of the viewer has no tooltip (#471).
 - The About rows first end and last end of the catalog are first member and last member, and the row pieces is removed (#471).

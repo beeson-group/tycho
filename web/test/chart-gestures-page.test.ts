@@ -335,7 +335,11 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     const before = await run<number>('return boxes.length;');
     await touch('touchStart', [a]);
     await touch('touchStart', [a, b]);
-    for (let k = 1; k <= 5; k++) await touch('touchMove', [[a[0] - 10 * k, a[1]], [b[0] + 10 * k, b[1]]]);
+    for (let k = 1; k <= 5; k++)
+      await touch('touchMove', [
+        [a[0] - 10 * k, a[1]],
+        [b[0] + 10 * k, b[1]],
+      ]);
     await touch('touchEnd', []);
     await run('await frames();');
     const pinched = await shown();

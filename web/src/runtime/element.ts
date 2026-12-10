@@ -85,7 +85,7 @@ import {
   type ReadoutTile,
   sliderDecimals,
 } from './readouts.js';
-import { FLIGHT_MS, GUTTER, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
+import { FLIGHT_MS, GUTTER, HALF_LINE_HEIGHT, layoutAt, PanelAreaRenderer, type PanelPlane } from './renderer.js';
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea, staticRuns } from './paint.js';
@@ -326,7 +326,7 @@ input[type=checkbox] { accent-color: var(--accent); }
   max-height: calc(100% - var(--header-height, 30px) - 12px); }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
-.labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
+.labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; line-height: ${2 * HALF_LINE_HEIGHT}px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
 .cbars.tight > .cbar { display: none; }
 .cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }

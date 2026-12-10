@@ -729,8 +729,7 @@ def test_every_label_of_a_planet_view_but_the_sun_lies_in_its_panel_at_every_siz
 
     revealed = [o for o in result["overlaps"] if added(o)]
     assert revealed == []
-    if result["overlaps"]:
-        pytest.xfail("labels overlap:\n" + "\n".join(result["overlaps"]))
+    assert result["overlaps"] == [], "\n".join(result["overlaps"])
 
 
 @NEEDS_EPHEMERIS
@@ -772,8 +771,7 @@ def test_at_each_flyby_step_the_spacecraft_is_in_its_planet_panel_but_the_distan
 ):
     result = _label_boxes(solar, tmp_path, PANEL_SIZES, flybys=True, outside=["Sun"])
     assert result["failures"] == [], "\n".join(result["failures"])
-    if result["overlaps"]:
-        pytest.xfail("labels overlap:\n" + "\n".join(result["overlaps"]))
+    assert result["overlaps"] == [], "\n".join(result["overlaps"])
 
 
 def _node_fixture(tmp_path, script: str, job: dict) -> dict:

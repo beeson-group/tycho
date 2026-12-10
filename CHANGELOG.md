@@ -10,9 +10,13 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 - The Single object page has a row of Start date, Duration [days], and Send to ephemeris below its stage (#360). On the licensed site, a worker propagates the object in the ephemeris model, the button fills as a bar with its progress, and the Solar system page is then opened with the ephemeris trajectory. On the public site, the button carries a lock and opens the object on the licensed site.
 - A link of objects or an address of the catalog may end in the keys `&epoch=YYYY-MM-DD`, `&duration=<days>`, and `&send`, which `linkKeys` of the runtime and `link_keys` of pytycho read (#360). `decodeLink` and `decode_link` refuse any other key with rule `object-link`.
+- The Solar system page draws the ephemeris trajectory of Send to ephemeris as a solid line beside the dashed orbit of its object, in the color of the object (#360). It shows the view of the primary and sets the clock to the epoch. The legend names the object with "CR3BP" and the trajectory with "ephemeris" below the name, and each is hidden, shown, and removed on its own. Both stay in the browser until they are removed. A trajectory computed on other SPICE kernels, or from another object, is refused with a message.
+- Objects of the model `ephemeris/1`, trajectories propagated in the ephemeris model of the Solar system page with samples of time and state, are validated by pytycho and the runtime (#360). The [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs describes the model. `objectScene` draws them on the clock of a page, given with the option `clock`.
+- A `LegendEntry` of the runtime may have a `detail`, which the legend writes dimmed on a second line below its label (#360).
 
 ### Changed
 
+- On the Solar system page, an Object in the legend shows the name of its model, "CR3BP", dimmed below its name, and the legend widens to its entries in place of cutting their names (#360).
 - On the catalog tool, the unit of days is written as the word, as in `Period, T [days]`, in place of `d`.
 
 ### Fixed

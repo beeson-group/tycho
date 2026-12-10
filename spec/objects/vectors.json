@@ -446,6 +446,67 @@
       "canonical": "{\"kind\":\"equilibrium-point\",\"recipe\":{\"mass_ratio\":\"=3f88e267fe908e12\",\"model\":\"cr3bp/1\",\"point\":\"=3ff0000000000000\"}}",
       "sha256": "50d7610ba199a9d82dca4019fe478cd9308d34d3f23ccff40f09c1ed51385b64",
       "identifier": "a3bp22x1k6mxgbea80czwhwcv4r8td6k"
+    },
+    {
+      "name": "an ephemeris trajectory about the Earth, from an Earth-Moon L1 halo orbit",
+      "object": {
+        "kind": "trajectory",
+        "recipe": {
+          "model": "ephemeris/1",
+          "kernels": "17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2",
+          "frame": "ECLIPJ2000",
+          "center": 399,
+          "bodies": [
+            1,
+            2,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            301,
+            399
+          ],
+          "epoch": 818424000.0,
+          "state": [
+            326394.8,
+            1520.4,
+            21840.7,
+            -0.0315,
+            0.8762,
+            0.1934
+          ],
+          "duration": 4320000.0
+        },
+        "samples": {
+          "time": {
+            "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+            "dtype": "float64",
+            "shape": [
+              400
+            ]
+          },
+          "state": {
+            "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+            "dtype": "float64",
+            "shape": [
+              400,
+              6
+            ]
+          }
+        },
+        "source": {
+          "name": "ephemeris worker",
+          "version": "1",
+          "from": "p15hh57n9yv9yfjb9k1y17bx05b9ab22"
+        }
+      },
+      "valid": true,
+      "canonical": "{\"kind\":\"trajectory\",\"recipe\":{\"bodies\":[\"=3ff0000000000000\",\"=4000000000000000\",\"=4010000000000000\",\"=4014000000000000\",\"=4018000000000000\",\"=401c000000000000\",\"=4020000000000000\",\"=4022000000000000\",\"=4024000000000000\",\"=4072d00000000000\",\"=4078f00000000000\"],\"center\":\"=4078f00000000000\",\"duration\":\"=41507ac000000000\",\"epoch\":\"=41c8641460000000\",\"frame\":\"ECLIPJ2000\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"model\":\"ephemeris/1\",\"state\":[\"=4113ebeb33333333\",\"=4097c1999999999a\",\"=40d5542ccccccccd\",\"=bfa020c49ba5e354\",\"=3fec09d495182a99\",\"=3fc8c154c985f06f\"]}}",
+      "sha256": "11a51c3e62e2d82045e0d372ac216d173095c91b6c9522c2dc8228038282bf29",
+      "identifier": "26jhrfk2wbc20hf0tdsar8bd2wr9bj8v"
     }
   ],
   "arrays": [
@@ -864,6 +925,56 @@
       "name": "a family of the ER3BP whose epoch has another length",
       "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"family\",\"recipe\":{\"model\":\"er3bp/1\",\"mass_ratio\":0.01215058560962404,\"eccentricity\":0.0549,\"state\":{\"sha256\":\"14c72c86da02154a804dc97ba626fc873f1751c798f7a47c522d800d6145d925\",\"dtype\":\"float64\",\"shape\":[3,6]},\"period\":{\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"dtype\":\"float64\",\"shape\":[3]},\"epoch\":{\"sha256\":\"29c13fe430baa2bbfca5f2b91e70100f7e56e8a2e8a7ef3fad23b48bbb094bec\",\"dtype\":\"float64\",\"shape\":[2]}}}]}",
       "rule": "object-recipe"
+    },
+    {
+      "name": "a periodic orbit of the model ephemeris/1",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"frame\":\"ECLIPJ2000\",\"center\":399,\"bodies\":[1,2,4,5,6,7,8,9,10,301,399],\"epoch\":818424000.0,\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"period\":1000000.0},\"samples\":{\"time\":{\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"dtype\":\"float64\",\"shape\":[400]},\"state\":{\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"dtype\":\"float64\",\"shape\":[400,6]}},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an ephemeris trajectory with a mass ratio",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"frame\":\"ECLIPJ2000\",\"center\":399,\"bodies\":[1,2,4,5,6,7,8,9,10,301,399],\"epoch\":818424000.0,\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"duration\":4320000.0,\"mass_ratio\":0.0121},\"samples\":{\"time\":{\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"dtype\":\"float64\",\"shape\":[400]},\"state\":{\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"dtype\":\"float64\",\"shape\":[400,6]}},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an ephemeris trajectory without an epoch",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"frame\":\"ECLIPJ2000\",\"center\":399,\"bodies\":[1,2,4,5,6,7,8,9,10,301,399],\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"duration\":4320000.0},\"samples\":{\"time\":{\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"dtype\":\"float64\",\"shape\":[400]},\"state\":{\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"dtype\":\"float64\",\"shape\":[400,6]}},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an ephemeris trajectory whose kernels are in uppercase",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17D5DC2C2E5CF799914014DD6582E634B100A330E61C4AE389C2F6834F5ED1B2\",\"frame\":\"ECLIPJ2000\",\"center\":399,\"bodies\":[1,2,4,5,6,7,8,9,10,301,399],\"epoch\":818424000.0,\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"duration\":4320000.0},\"samples\":{\"time\":{\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"dtype\":\"float64\",\"shape\":[400]},\"state\":{\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"dtype\":\"float64\",\"shape\":[400,6]}},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an ephemeris trajectory in the frame J2000",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"frame\":\"J2000\",\"center\":399,\"bodies\":[1,2,4,5,6,7,8,9,10,301,399],\"epoch\":818424000.0,\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"duration\":4320000.0},\"samples\":{\"time\":{\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"dtype\":\"float64\",\"shape\":[400]},\"state\":{\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"dtype\":\"float64\",\"shape\":[400,6]}},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an ephemeris trajectory whose bodies are not in increasing order",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"frame\":\"ECLIPJ2000\",\"center\":399,\"bodies\":[10,301,399,5],\"epoch\":818424000.0,\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"duration\":4320000.0},\"samples\":{\"time\":{\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"dtype\":\"float64\",\"shape\":[400]},\"state\":{\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"dtype\":\"float64\",\"shape\":[400,6]}},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an ephemeris trajectory whose center is not one of its bodies",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"frame\":\"ECLIPJ2000\",\"center\":301,\"bodies\":[10,399],\"epoch\":818424000.0,\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"duration\":4320000.0},\"samples\":{\"time\":{\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"dtype\":\"float64\",\"shape\":[400]},\"state\":{\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"dtype\":\"float64\",\"shape\":[400,6]}},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
+      "rule": "object-recipe"
+    },
+    {
+      "name": "an ephemeris trajectory without samples",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"frame\":\"ECLIPJ2000\",\"center\":399,\"bodies\":[1,2,4,5,6,7,8,9,10,301,399],\"epoch\":818424000.0,\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"duration\":4320000.0},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "an ephemeris trajectory whose states are not of shape [n, 6]",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"frame\":\"ECLIPJ2000\",\"center\":399,\"bodies\":[1,2,4,5,6,7,8,9,10,301,399],\"epoch\":818424000.0,\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"duration\":4320000.0},\"samples\":{\"time\":{\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"dtype\":\"float64\",\"shape\":[400]},\"state\":{\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"dtype\":\"float64\",\"shape\":[400,3]}},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
+      "rule": "object-envelope"
+    },
+    {
+      "name": "an ephemeris trajectory of one sample",
+      "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"trajectory\",\"recipe\":{\"model\":\"ephemeris/1\",\"kernels\":\"17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2\",\"frame\":\"ECLIPJ2000\",\"center\":399,\"bodies\":[1,2,4,5,6,7,8,9,10,301,399],\"epoch\":818424000.0,\"state\":[326394.8,1520.4,21840.7,-0.0315,0.8762,0.1934],\"duration\":4320000.0},\"samples\":{\"time\":{\"sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"dtype\":\"float64\",\"shape\":[1]},\"state\":{\"sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"dtype\":\"float64\",\"shape\":[1,6]}},\"source\":{\"name\":\"ephemeris worker\",\"version\":\"1\",\"from\":\"p15hh57n9yv9yfjb9k1y17bx05b9ab22\"}}]}",
+      "rule": "object-envelope"
     }
   ],
   "links": [

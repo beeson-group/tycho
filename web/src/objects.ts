@@ -47,7 +47,8 @@ type Range = [(x: number) => boolean, string];
 const MASS_RATIO: Range = [(x) => x > 0 && x <= 0.5, '(0, 0.5]'];
 const UNIT: Range = [(x) => x >= 0 && x <= 1, '[0, 1]'];
 const POSITIVE: Range = [(x) => x > 0, '(0, inf)'];
-const MODELS: Record<string, { parameters: Record<string, Range>; forced: boolean }> = {
+const EPHEMERIS = 'ephemeris/1';
+const MODELS: Record<string, { parameters: Record<string, Range>; forced: boolean; kinds?: string[]; keys?: string[] }> = {
   'cr3bp/1': { parameters: { mass_ratio: MASS_RATIO }, forced: false },
   'cr3bp/2': { parameters: { mass_ratio: MASS_RATIO, secondary_parameter: UNIT }, forced: false },
   's2bp/1': { parameters: { mass_ratio: MASS_RATIO }, forced: false },
@@ -57,6 +58,7 @@ const MODELS: Record<string, { parameters: Record<string, Range>; forced: boolea
     forced: true,
   },
   'hr4bp/1': { parameters: { mass_ratio: MASS_RATIO, hill_parameter: [(x) => x >= 0, '[0, inf)'] }, forced: true },
+  [EPHEMERIS]: { parameters: {}, forced: true, kinds: ['trajectory'], keys: ['bodies', 'center', 'frame', 'kernels'] },
 };
 const KIND_KEYS: Record<string, string[]> = {
   system: [],
@@ -214,6 +216,27 @@ function naifCodesOfTheBodies(recipe: Record<string, unknown>): Partial<Record<(
   return Object.fromEntries(given.map((body) => [body, recipe[body] as number]));
 }
 
+function checkEphemeris(recipe: Record<string, unknown>): void {
+  const { kernels, frame, center, bodies } = recipe;
+  if (typeof kernels !== 'string' || !/^[0-9a-f]{64}$/.test(kernels))
+    fail('object-recipe', `the kernels ${JSON.stringify(kernels)} are not a SHA-256 of 64 lowercase hexadecimal digits`);
+  if (frame !== 'ECLIPJ2000') fail('object-recipe', `the frame ${JSON.stringify(frame)} is not "ECLIPJ2000"`);
+  if (!isInteger(center)) fail('object-recipe', `the center ${JSON.stringify(center)} is not an integer NAIF ID code`);
+  if (!Array.isArray(bodies) || !bodies.every(isInteger) || bodies.some((body, k) => k > 0 && body <= bodies[k - 1]))
+    fail('object-recipe', 'the bodies are not a list of integer NAIF ID codes in increasing order');
+  if (!bodies.includes(center)) fail('object-recipe', `the center ${center} is not one of the bodies`);
+}
+
+function checkEphemerisSamples(samples: Record<string, ArrayReference>): void {
+  const { time, state } = samples;
+  const n = time?.shape[0] ?? 0;
+  if (time?.dtype !== 'float64' || time.shape.length !== 1 || n < 2 || state?.dtype !== 'float64' || state.shape.join() !== `${n},6`)
+    fail(
+      'object-envelope',
+      'the samples of an ephemeris trajectory are not time, float64 of shape [n], and state, float64 of shape [n, 6], with n of at least 2',
+    );
+}
+
 function isState(x: unknown): boolean {
   return Array.isArray(x) && x.length === 6 && Array.from(x).every(isNumber);
 }
@@ -254,8 +277,9 @@ function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
   if (!known) fail('object-recipe', `the model ${JSON.stringify(model)} is not one of ${Object.keys(MODELS).join(', ')}`);
   if ((kind === 'system' || kind === 'equilibrium-point') && model !== 'cr3bp/1')
     fail('object-recipe', `the model of a ${kind} is "cr3bp/1", not ${JSON.stringify(model)}`);
-  const { parameters, forced } = MODELS[model]!;
-  const keys = ['model', ...Object.keys(parameters), ...KIND_KEYS[kind]!, ...(forced && TIMED_KINDS.includes(kind) ? ['epoch'] : [])].sort();
+  const { parameters, forced, kinds, keys: own = [] } = MODELS[model]!;
+  if (kinds !== undefined && !kinds.includes(kind)) fail('object-recipe', `the model ${model} is given to a ${kinds.join(' or a ')} alone, not to a ${kind}`);
+  const keys = ['model', ...Object.keys(parameters), ...own, ...KIND_KEYS[kind]!, ...(forced && TIMED_KINDS.includes(kind) ? ['epoch'] : [])].sort();
   const named = Object.keys(recipe).filter((k) => kind !== 'system' || !(BODIES as readonly string[]).includes(k));
   if (named.sort().join() !== keys.join())
     fail('object-recipe', `the recipe of a ${kind} in ${model} has the keys ${named.join(', ')}, not ${keys.join(', ')}`);
@@ -277,6 +301,7 @@ function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
     if (kind === 'trajectory' && (!isNumber(duration) || duration === 0))
       fail('object-recipe', `the duration ${JSON.stringify(duration)} is not a nonzero number`);
     if (forced && !isNumber(epoch)) fail('object-recipe', `the epoch ${JSON.stringify(epoch)} is not a number`);
+    if (model === EPHEMERIS) checkEphemeris(recipe);
   } else if (kind === 'family') {
     checkReference(state, 'the state');
     checkReference(period, 'the period');
@@ -341,6 +366,7 @@ function checkBlocks(object: Record<string, unknown>): void {
     else if (!isFinite(v)) fail('object-envelope', `the parameter ${name} is ${JSON.stringify(v)}, not a finite number or an array reference`);
   }
   for (const [name, v] of Object.entries((object.samples ?? {}) as Record<string, unknown>)) checkReference(v, `the sample ${name}`);
+  if ((object.recipe as Record<string, unknown>).model === EPHEMERIS) checkEphemerisSamples((object.samples ?? {}) as Record<string, ArrayReference>);
   for (const [name, v] of Object.entries((object.system ?? {}) as Record<string, unknown>)) {
     const need = Object.hasOwn(SYSTEM_KEYS, name) ? SYSTEM_KEYS[name] : undefined;
     if (need === undefined) fail('object-envelope', `the block system has the key ${JSON.stringify(name)}, not one of ${Object.keys(SYSTEM_KEYS).join(', ')}`);
@@ -352,7 +378,7 @@ function checkBlocks(object: Record<string, unknown>): void {
 /**
  * Throws a TychoError when `object` is not an object that a `.tyo` file may hold. The kind must be one of the frozen kinds `system`,
  * `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, and `transfer` (rule `object-kind`), and the recipe must be the frozen recipe of its
- * kind for one of the models `cr3bp/1`, `cr3bp/2`, `s2bp/1`, `er3bp/1`, `bcr4bp/1`, and `hr4bp/1` (rule `object-recipe`).
+ * kind for one of the models `cr3bp/1`, `cr3bp/2`, `s2bp/1`, `er3bp/1`, `bcr4bp/1`, `hr4bp/1`, and `ephemeris/1` (rule `object-recipe`).
  */
 export function validateObject(object: unknown): asserts object is TychoObject {
   if (!isObject(object)) fail('object-envelope', 'an object is not a JSON object');

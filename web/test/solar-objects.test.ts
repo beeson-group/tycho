@@ -3,18 +3,19 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pairOf } from '../../site/pairs.js';
-import { attach, COLORS, compose, Shelf } from '../../site/solar-system/objects.js';
+import { attach, COLORS, compose, DAY, Shelf, TEXT } from '../../site/solar-system/objects.js';
 import { lookup } from '../src/catalog';
 import { kindNoun, objectRefusal, objectScene } from '../src/object-scene';
-import { identifier, type TychoObject } from '../src/objects';
+import { arrayReference, identifier, read, write, type TychoObject } from '../src/objects';
 import type { Scene } from '../src/scene';
 
-const tycho = { kindNoun, objectRefusal, objectScene, identifier };
+const tycho = { kindNoun, objectRefusal, objectScene, identifier, read };
 const KEY = 'tycho.solar-system.objects';
 const fixture = fileURLToPath(new URL('../../spec/catalog/fixture/', import.meta.url));
 const CATALOG = 'https://fixture.test/catalog/';
 const ORBIT = 'p15hh57n9yv9yfjb9k1y17bx05b9ab22@2026.12/earth-moon/halo/L1/N';
 const EARTH_MOON = 0.01215058560962404;
+const KERNELS = '17d5dc2c2e5cf799914014dd6582e634b100a330e61c4ae389c2f6834f5ed1b2';
 const PAIRS = [
   {
     primary: 'sun',
@@ -188,7 +189,7 @@ describe('the Objects of the Solar system page, opened on a viewer', () => {
       clock: { mode: 'epoch', channels: ['t'], frame_count: 1000, range: [0, 365.25], seconds: 10 },
       panels: { earth: { frame: 'earth', camera: { kind: '3d', keyframes: [{ at: 0, width: 100 }] }, layers: [] } },
     } as unknown as Scene;
-    const glued = attach({ viewer, menu, scene: base, pairs: PAIRS, tycho, viewsShown: () => {}, storage: null });
+    const glued = attach({ viewer, menu, scene: base, pairs: { kernels: KERNELS, pairs: PAIRS }, tycho, viewsShown: () => {}, storage: null });
     const objects = [0.8, 0.81, 0.82].map((x) => ({ ...orbit(EARTH_MOON), recipe: { ...orbit(EARTH_MOON).recipe, state: [x, 0, 0, 0, 0.2, 0] } }));
     await glued.open(objects);
     const ids = objects.map((o) => identifier(o));
@@ -279,5 +280,160 @@ describe('the scene of the Solar system page with its Objects', () => {
 
   it('is the scene of the page itself without a shown Object', () => {
     expect(compose(base(), [], tycho)).toEqual({ scene: base(), arrays: {} });
+  });
+});
+
+describe('an ephemeris trajectory on the Solar system page', () => {
+  const base = (): Scene =>
+    ({
+      format: 'tycho-scene',
+      version: '0.6',
+      frames: { ecliptic: { unit: 'AU' }, earth: { parent: 'ecliptic', origin: { body: 'earth' }, scale: 1.495978707e8, unit: 'km' } },
+      bodies: {},
+      trajectory_sets: {},
+      clock: { mode: 'epoch', channels: ['t'], frame_count: 1000, range: [9000, 10000], seconds: 100 },
+      panels: { earth: { frame: 'earth', camera: { kind: '3d', keyframes: [{ at: 0, width: 100 }] }, layers: [] } },
+    }) as unknown as Scene;
+  const model = orbit(EARTH_MOON, { primary_naif: 399, secondary_naif: 301 });
+  const start = 9473.5 * DAY;
+  const trajectory = (overrides: Record<string, unknown> = {}, from = identifier(model)) => {
+    const times = Array.from({ length: 11 }, (_, k) => start + k * DAY);
+    const time = Float64Array.from(times);
+    const state = Float64Array.from(times.flatMap((_, k) => [326000 * Math.cos(k / 4), 326000 * Math.sin(k / 4), 0, 0, 0.9, 0]));
+    const samples = { time: arrayReference(time), state: arrayReference({ data: state, shape: [times.length, 6] }) };
+    const object: TychoObject = {
+      kind: 'trajectory',
+      recipe: {
+        model: 'ephemeris/1',
+        kernels: KERNELS,
+        frame: 'ECLIPJ2000',
+        center: 399,
+        bodies: [10, 301, 399],
+        epoch: start,
+        state: Array.from(state.subarray(0, 6)),
+        duration: 10 * DAY,
+        ...overrides,
+      },
+      samples,
+      source: { name: 'fake propagator', version: '0', from },
+    };
+    return { object, arrays: { [samples.time.sha256]: time.buffer, [samples.state.sha256]: state.buffer } };
+  };
+  const page = async (records: Map<string, { object: string; arrays: Record<string, ArrayBuffer> }>, storage = new Map<string, string>()) => {
+    const shown: {
+      view?: string;
+      scene?: Scene;
+      entries?: { id: string; label: string; detail?: string; line: { color: string; dash?: number[] } }[];
+      seeks: number[];
+      refusals: (string | null)[];
+    } = {
+      seeks: [],
+      refusals: [],
+    };
+    const viewer = Object.assign(new EventTarget(), {
+      playing: false,
+      loadArrays: async (scene: Scene) => void (shown.scene = scene),
+      setLegendGroup: (_: string, entries: typeof shown.entries) => void (shown.entries = entries),
+      showView: (view: string) => void (shown.view = view),
+      seek: (seconds: number) => void shown.seeks.push(seconds),
+      play: () => {},
+    });
+    const menu = Object.assign(new EventTarget(), { dataset: { key: KEY }, refuse: (text: string | null) => void shown.refusals.push(text) });
+    const dropped: string[] = [];
+    const carry = {
+      take: async (id: string) => records.get(id),
+      drop: async (id: string) => void (dropped.push(id), records.delete(id)),
+    };
+    const store = {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => void storage.set(k, v),
+      removeItem: (k: string) => void storage.delete(k),
+    } as unknown as Storage;
+    const glued = attach({ viewer, menu, scene: base(), pairs: { kernels: KERNELS, pairs: PAIRS }, tycho, viewsShown: () => {}, storage: store, carry });
+    await glued.settled();
+    return { glued, shown, viewer, dropped, storage };
+  };
+  const place = { hash: '', pathname: '/solar-system/', search: '' };
+  const link = (object: TychoObject) => {
+    place.hash = `#tyk=${identifier(object)}`;
+    vi.stubGlobal('location', place);
+    vi.stubGlobal('history', { replaceState: () => void (place.hash = '') });
+  };
+  const kept = async (object: TychoObject, arrays: Record<string, ArrayBuffer>) =>
+    new Map([[identifier(object), { object: await write([model, object]).text(), arrays }]]);
+
+  it('adds the object and its trajectory in one color, the trajectory solid and the model dashed, shows the view of the primary, and sets the clock to the epoch', async () => {
+    const { object, arrays } = trajectory();
+    const { glued, shown } = await page(await kept(object, arrays));
+    link(object);
+    await glued.openLink();
+    expect(place.hash).toBe('');
+    expect(shown.refusals.at(-1)).toBeNull();
+    expect(shown.view).toBe('earth');
+    expect(shown.entries!.map((e) => e.id)).toEqual([identifier(model), identifier(object)]);
+    expect(shown.entries![0]!.line).toEqual({ color: COLORS[0], dash: [5, 4] });
+    expect(shown.entries![1]!.line).toEqual({ color: COLORS[0] });
+    expect(shown.entries!.map((e) => [e.label, e.detail])).toEqual([
+      [identifier(model).slice(0, 8), 'CR3BP'],
+      [identifier(model).slice(0, 8), 'ephemeris'],
+    ]);
+    expect(shown.seeks).toEqual([((start / DAY - 9000) / 1000) * 100]);
+    expect(shown.scene!.frames.earth).toBeDefined();
+    expect(Object.values(shown.scene!.trajectory_sets).some((set) => set?.frame === 'earth' && set.channels?.t !== undefined)).toBe(true);
+  });
+
+  it('shows the same Objects after a reload, and drops the kept samples when the object is removed', async () => {
+    const { object, arrays } = trajectory();
+    const records = await kept(object, arrays);
+    const first = await page(records);
+    link(object);
+    await first.glued.openLink();
+    const again = await page(records, first.storage);
+    expect(again.shown.entries!.map((e) => e.id)).toEqual([identifier(model), identifier(object)]);
+    again.viewer.dispatchEvent(new CustomEvent('tycho-legend-remove', { detail: { panel: '', id: identifier(model) } }));
+    await again.glued.settled();
+    expect(again.shown.entries).toEqual([]);
+    expect(again.dropped).toEqual([identifier(object)]);
+    expect(records.size).toBe(0);
+  });
+
+  it('tells after a reload that the trajectory is not kept when its record is gone, and keeps its object', async () => {
+    const { object, arrays } = trajectory();
+    const records = await kept(object, arrays);
+    const first = await page(records);
+    link(object);
+    await first.glued.openLink();
+    records.clear();
+    const again = await page(records, first.storage);
+    expect(again.shown.refusals.at(-1)).toBe(TEXT.missing);
+    expect(again.shown.entries!.map((e) => e.id)).toEqual([identifier(model)]);
+  });
+
+  it.each([
+    ['kernels', { kernels: '0'.repeat(64) }, undefined, TEXT.kernels],
+    ['from', {}, 'another', TEXT.from],
+    ['center', { center: 10 }, undefined, TEXT.center],
+  ])('is refused with a message, without the model it brought, and its record is dropped, when its %s does not match', async (_, overrides, from, text) => {
+    const { object, arrays } = trajectory(overrides, from);
+    const { glued, shown, dropped } = await page(await kept(object, arrays));
+    link(object);
+    await glued.openLink();
+    expect(shown.refusals.at(-1)).toBe(text);
+    expect(glued.shelf.items).toEqual([]);
+    expect(dropped).toEqual([identifier(object)]);
+  });
+
+  it('is refused with a message when its record is not kept in this browser, or its samples are missing', async () => {
+    const { object, arrays } = trajectory();
+    const missing = await page(new Map());
+    link(object);
+    await missing.glued.openLink();
+    expect(missing.shown.refusals.at(-1)).toBe(TEXT.missing);
+    const partial = await page(await kept(object, { [object.samples!.time!.sha256]: arrays[object.samples!.time!.sha256]! }));
+    link(object);
+    await partial.glued.openLink();
+    expect(partial.shown.refusals.at(-1)).toBe(TEXT.samples);
+    expect(partial.glued.shelf.items).toEqual([]);
+    expect(partial.dropped).toEqual([identifier(object)]);
   });
 });

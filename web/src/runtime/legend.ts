@@ -8,8 +8,8 @@ import { partStyle } from './tokens.js';
 export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross' | 'plus';
 
 /**
- * An entry of a legend, with its `id`, its `label`, e.g. "Catalog family, L1 Lyapunov", and one sample of what the panel draws. The `id` is sent back in
- * the event `tycho-legend-toggle`. The sample is a `line`, a `marker`, a `marker` on a `line`, a set of `points` in the given colors, `colors` drawn as
+ * An entry of a legend, with its `id`, its `label`, e.g. "Catalog family, L1 Lyapunov", and one sample of what the panel draws. A `detail`, e.g. "CR3BP",
+ * is written in the dimmed color on a second line below the label. The `id` is sent back in the event `tycho-legend-toggle`. The sample is a `line`, a `marker`, a `marker` on a `line`, a set of `points` in the given colors, `colors` drawn as
  * short lines side by side in the width and the opacity of `line`, or a `colormap` bar of the range `[from, to]` of a colormap, which is `[0, 1]` by
  * default. A marker is `size` CSS pixels wide, 8 by default, and a filled shape is outlined in `edge` when it is given, `edgeWidth` CSS pixels wide. A color
  * is any CSS color, and the foreground of the legend by default. A `hidden` entry is shown with a crossed-out eye in place of its sample. An entry with
@@ -19,6 +19,7 @@ export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triang
 export interface LegendEntry {
   id: string;
   label: string;
+  detail?: string;
   line?: { color?: string; width?: number; dash?: readonly [number, number]; opacity?: number };
   marker?: { shape?: LegendMarkerShape; color?: string; size?: number; edge?: string; edgeWidth?: number; opacity?: number };
   points?: readonly string[];
@@ -76,8 +77,9 @@ button:focus-visible { outline: 2px solid var(--interaction); outline-offset: -1
   color: var(--dim); white-space: nowrap; }
 .item { display: flex; align-items: center; min-width: 0; min-height: 24px; }
 .item > .row { flex: 1; min-width: 0; }
-.rows:not(:empty) + .groups { contain: inline-size; }
 .item .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.two { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 4px 0; }
+.dt { color: var(--dim); }
 .rm { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--dim); }
 .rm svg { width: 12px; height: 12px; }
 @media (hover: hover) { .rm:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 8%, transparent); } }
@@ -299,13 +301,14 @@ export class TychoLegendElement extends Base {
       }
       const fixed = e.fixed === true;
       const hidden = !fixed && e.hidden === true;
+      const name = e.detail === undefined ? e.label : `${e.label} · ${e.detail}`;
       const row = document.createElement(fixed ? 'div' : 'button');
       row.className = hidden ? 'row off' : 'row';
       row.dataset.id = e.id;
       if (row instanceof HTMLButtonElement) {
         row.type = 'button';
         row.setAttribute('aria-pressed', String(!hidden));
-        row.title = `${hidden ? 'Show' : 'Hide'} ${e.label}`;
+        row.title = `${hidden ? 'Show' : 'Hide'} ${name}`;
       }
       const smp = document.createElement('span');
       smp.className = 'smp';
@@ -318,7 +321,17 @@ export class TychoLegendElement extends Base {
       const lb = document.createElement('span');
       lb.className = 'lb';
       lb.textContent = e.label;
-      row.append(smp, lb);
+      if (e.detail === undefined) row.append(smp, lb);
+      else {
+        const dt = document.createElement('span');
+        dt.className = 'lb dt';
+        dt.textContent = e.detail;
+        const two = document.createElement('span');
+        two.className = 'two';
+        two.append(lb, dt);
+        row.append(smp, two);
+        row.setAttribute('aria-label', name);
+      }
       const parts: HTMLElement[] = [row];
       let outer: HTMLElement = row;
       if (e.removable === true && !this.picture) {
@@ -326,8 +339,8 @@ export class TychoLegendElement extends Base {
         rm.type = 'button';
         rm.className = 'rm';
         rm.dataset.id = e.id;
-        rm.setAttribute('aria-label', `Remove ${e.label}`);
-        rm.title = `Remove ${e.label}`;
+        rm.setAttribute('aria-label', `Remove ${name}`);
+        rm.title = `Remove ${name}`;
         rm.append(icon('x'));
         outer = document.createElement('div');
         outer.className = 'item';

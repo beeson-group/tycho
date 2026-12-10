@@ -378,6 +378,25 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     ]);
   });
 
+  it('asks for a new tab on Send after a Cmd-click, a Ctrl-click outside macOS, or a middle click, and for the same tab after a plain click', async () => {
+    await open();
+    const send = async (button: 'left' | 'middle', modifiers: number) => {
+      await click(await center(`q('button.open')`));
+      const [x, y] = await center(item('Corrector'));
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons: button === 'left' ? 1 : 4, clickCount: 1, modifiers });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1, modifiers });
+      await frames();
+    };
+    await send('left', 0);
+    await send('left', 4);
+    if (process.platform !== 'darwin') await send('left', 2);
+    await send('middle', 0);
+    expect(await chrome.evaluate(`events.map((e) => [e.type, e.detail.id, e.detail.newTab])`)).toEqual([
+      ['tycho-object-send', 'corrector', false],
+      ...Array(process.platform === 'darwin' ? 2 : 3).fill(['tycho-object-send', 'corrector', true]),
+    ]);
+  });
+
   it('loads a member picked in the catalog, which is opened in a new window and posts it back to its opener', async () => {
     await open();
     const picked = await chrome.evaluate<{ kind: string; same: boolean }>(`(async () => {

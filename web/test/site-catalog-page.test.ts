@@ -165,14 +165,80 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
             tools: v.toolStrip.toolIds.filter((id) => !v.toolStrip.button(id).hidden && /play|clock/.test(id)), height: b.height };`;
         type Look = { sliders: number; plays: number; scrub: string[]; left: boolean; label: string; playing: boolean; tools: string[]; height: number };
         const before = await run<Look>(look);
-        expect(before).toMatchObject({ sliders: 0, plays: 1, scrub: ['range', 'Time'], left: true, label: 'Play', playing: false, tools: [] });
+        expect(before).toMatchObject({ sliders: 0, plays: 1, scrub: ['range', 'Time'], left: true, label: 'Play (k)', playing: false, tools: [] });
         expect(before.height).toBeLessThanOrEqual(phone ? 28 : 18);
         await run(`document.querySelector('#clock tycho-clock').shadowRoot.querySelector('button').click(); await settle();`);
-        expect(await run<Look>(look)).toMatchObject({ label: 'Pause', playing: true });
+        expect(await run<Look>(look)).toMatchObject({ label: 'Pause (k)', playing: true });
         await run(`document.querySelector('#clock tycho-clock').shadowRoot.querySelector('button').click(); await settle();`);
-        expect(await run<Look>(look)).toMatchObject({ label: 'Play', playing: false });
+        expect(await run<Look>(look)).toMatchObject({ label: 'Play (k)', playing: false });
         expect(await errors()).toEqual([]);
       });
+
+      it('plays, pauses, steps, and seeks the clock with the keys of the viewer, with the focus in the viewer or on the clock bar, without a scroll, and leaves the keys of the member slider and of the parameter panel to them', async () => {
+        const KEYS: Record<string, { code: string; keyCode: number; text?: string }> = {
+          ' ': { code: 'Space', keyCode: 32, text: ' ' },
+          k: { code: 'KeyK', keyCode: 75, text: 'k' },
+          '5': { code: 'Digit5', keyCode: 53, text: '5' },
+          '0': { code: 'Digit0', keyCode: 48, text: '0' },
+          ArrowRight: { code: 'ArrowRight', keyCode: 39 },
+          ArrowLeft: { code: 'ArrowLeft', keyCode: 37 },
+          Home: { code: 'Home', keyCode: 36 },
+        };
+        const press = async (key: string): Promise<void> => {
+          const { code, keyCode, text } = KEYS[key]!;
+          await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, ...(text ? { text } : {}) });
+          await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
+          await run('await settle();');
+        };
+        type Seen = { playing: boolean; frame: number; bar: number; label: string; scrolled: number; member: number };
+        const look = `
+          const v = document.querySelector('tycho-viewer');
+          const clock = document.querySelector('#clock tycho-clock');
+          return { playing: v.playing, frame: Math.round((v.time / 12) * 720), bar: clock.value, label: clock.shadowRoot.querySelector('button').getAttribute('aria-label'),
+            scrolled: scrollY, member: catalogPage.slot.member };`;
+        const focus = {
+          viewer: `document.querySelector('tycho-viewer').focus();`,
+          play: `document.querySelector('#clock tycho-clock').shadowRoot.querySelector('button').focus();`,
+          scrubber: `document.querySelector('#clock tycho-clock').shadowRoot.querySelector('input').focus();`,
+        };
+        for (const [where, code] of Object.entries(focus)) {
+          await run(`const v = document.querySelector('tycho-viewer'); v.pause(); v.seek(0); scrollTo(0, 0); ${code} await settle();`);
+          const at = (frame: number, playing = false) =>
+            expect.objectContaining({ frame, bar: frame, playing, scrolled: 0, label: playing ? 'Pause (k)' : 'Play (k)' });
+          expect(await run<Seen>(look), where).toEqual(at(0));
+          await press(' ');
+          expect((await run<Seen>(look)).playing, `Space with the focus on ${where}`).toBe(true);
+          expect((await run<Seen>(look)).scrolled, `Space with the focus on ${where}`).toBe(0);
+          await press(' ');
+          await press('k');
+          expect((await run<Seen>(look)).playing, `k with the focus on ${where}`).toBe(true);
+          await press('k');
+          await run(`document.querySelector('tycho-viewer').seek(0); ${code} await settle();`);
+          await press('ArrowRight');
+          await press('ArrowRight');
+          expect(await run<Seen>(look), `ArrowRight with the focus on ${where}`).toEqual(at(2));
+          await press('ArrowLeft');
+          expect(await run<Seen>(look), `ArrowLeft with the focus on ${where}`).toEqual(at(1));
+          await press('5');
+          expect(await run<Seen>(look), `5 with the focus on ${where}`).toEqual(at(360));
+          await press('Home');
+          expect(await run<Seen>(look), `Home with the focus on ${where}`).toEqual(at(0));
+        }
+        await run(`document.querySelector('tycho-viewer').seek(0); await settle();`);
+        const before = await run<Seen>(look);
+        await run(`catalogPage.ui.member.shadowRoot.querySelector('tycho-slider').shadowRoot.querySelector('.thumb').focus();`);
+        await press('ArrowRight');
+        const slid = await run<Seen>(look);
+        expect(slid.member).not.toBe(before.member);
+        expect(slid).toMatchObject({ frame: 0, bar: 0, playing: false });
+        await run(`document.querySelector('#look canvas[role=img]').focus();`);
+        await press('ArrowRight');
+        await press('0');
+        const charted = await run<Seen>(look);
+        expect(charted.member).not.toBe(slid.member);
+        expect(charted).toMatchObject({ frame: 0, bar: 0, playing: false });
+        expect(await errors()).toEqual([]);
+      }, 60_000);
 
       it('links the current member to its page on the object tool, and saves the tool as HTML from a link with the size of the file', async () => {
         const seen = await run<{ link: string; address: string; single: string; text: string; status: number }>(`

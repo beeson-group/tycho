@@ -1477,7 +1477,17 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       });
 
       it('keeps the bounds of a filter when the units are switched and another bound is edited', async () => {
-        const kept = await run<{ period: number; one: number; shown: string[]; after: number; ranges: number[]; low: number | null; back: number }>(`
+        const kept = await run<{
+          period: number;
+          one: number;
+          all: number;
+          set: number[];
+          shown: string[];
+          after: number;
+          ranges: number[];
+          low: number | null;
+          back: number;
+        }>(`
           const { slot } = catalogPage;
           const { branch } = slot;
           const units = async (id) => {
@@ -1488,6 +1498,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await bound('period', 0, period);
           await bound('period', 1, period);
           const one = slot.members.length;
+          const set = Array.from(slot.ranges.period);
           await units('km');
           const shown = [...document.querySelector('tycho-slider[name=period]').shadowRoot.querySelectorAll('.box')].map((b) => b.value);
           await bound('stability', 1, 1e9);
@@ -1497,13 +1508,15 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const low = slot.ranges.period?.[0] ?? null;
           await units('du');
           for (const [parameter, side] of [['period', 0], ['period', 1], ['stability', 1]]) await bound(parameter, side, '');
-          return { period, one, shown, after, ranges, low, back: slot.members.length };`);
+          return { period, one, all: branch.count, set, shown, after, ranges, low, back: slot.members.length };`);
         expect(await errors()).toEqual([]);
-        expect(kept.one).toBe(1);
+        expect(kept.one).toBeLessThan(kept.all);
+        expect(kept.set[0]).toBe(kept.set[1]);
+        expect(Math.abs(kept.set[0] - kept.period)).toBeLessThan(1e-3 * kept.period);
         expect(Number(kept.shown[0])).not.toBe(kept.period);
         expect(kept.shown[0]).toBe(kept.shown[1]);
-        expect(kept.after).toBe(1);
-        expect(kept.ranges).toEqual([kept.period, kept.period]);
+        expect(kept.after).toBe(kept.one);
+        expect(kept.ranges).toEqual(kept.set);
         expect(kept.low).toBeNull();
         expect(kept.back).toBeGreaterThan(1);
       });

@@ -842,7 +842,7 @@ export class TychoSliderElement extends Base {
   }
 
   private shown(v: number): number {
-    if (!this.range || this._step > 0) return v;
+    if (!this.range || this._step > 0 || v <= this._min || v >= this._max) return v;
     const text = this.text(v);
     const read = this._parse !== null ? this._parse(text) : parseNumber(text, this._unit);
     return read === null || !Number.isFinite(read) ? v : Math.min(this._max, Math.max(this._min, read));

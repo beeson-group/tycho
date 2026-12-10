@@ -513,6 +513,16 @@ const HEADER = `<header style="display: flex; align-items: center; gap: 8px; hei
 <tycho-history-buttons></tycho-history-buttons><button type="button">Send</button><button type="button">Save</button></header>`;
 
 const TITLED = '<tycho-object-menu slot="title"></tycho-object-menu><tycho-history-buttons slot="title"></tycho-history-buttons>';
+const LONG = 'Converged after 12 iterations, with a residual of 0.0000012 and a period of 6.2831 TU';
+
+const FOOTER_STATUS: Change[] = [
+  { name: 'say a long status', setup: frame(5), act: `document.querySelector('[slot=status]').textContent = '${LONG}';` },
+  {
+    name: 'clear the long status',
+    setup: `${frame(5)} document.querySelector('[slot=status]').textContent = '${LONG}';`,
+    act: `document.querySelector('[slot=status]').textContent = '';`,
+  },
+];
 
 const SIZES = [
   { size: 'desktop', width: 1200, height: 675, mobile: false },
@@ -546,6 +556,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     delete clockless.steps;
     writeFileSync(join(dir, 'clockless.html'), page(clockless, data, ' board="main" minimal', ends));
     pages.push({ page: 'minimal, without a clock, with the status and the action of the page in the panel', path: join(dir, 'clockless.html') });
+    writeFileSync(join(dir, 'footer.html'), page(scene, data, ' board="main"', ends));
     const headedPage = page(scene, data, ' board="main"')
       .replace(
         'tycho-viewer { display: block; width: 100%; height: 100%; }',
@@ -586,7 +597,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
 
   const frames = `for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));`;
 
-  async function offenders(path: string, s: Size, changes = CHANGES): Promise<{ found: string[]; skipped: string[] }> {
+  async function offenders(path: string, s: Size, changes: readonly Change[] = CHANGES): Promise<{ found: string[]; skipped: string[] }> {
     const found: string[] = [];
     const skipped: string[] = [];
     for (const c of changes) {
@@ -628,6 +639,13 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
     });
     return { panel: strip.parentElement.dataset.id, tools: boxes.map((b) => b.name), faults };
   })()`;
+
+  for (const s of [SIZES[1], { size: 'wide desktop', width: 1440, height: 900, mobile: false }] as const) {
+    it(`keeps the status of the footer on one line beside the action, at the size of a ${s.size}`, async () => {
+      const { found } = await offenders(join(dir, 'footer.html'), s, FOOTER_STATUS);
+      expect(found).toEqual([]);
+    }, 120000);
+  }
 
   for (const s of SIZES) {
     it(`holds the tools of the strip in the top left panel, below its header, without an overlap, at the size of a ${s.size}`, async () => {

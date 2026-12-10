@@ -725,14 +725,25 @@ describe('an axis title at the tip of an axis along the line of sight', () => {
   });
 });
 
-type Disc = { label: string; at: [number, number]; size?: number; radius?: number };
+type Disc = { label: string; at: [number, number]; size?: number; radius?: number; moving?: boolean };
 
 function discsPanel(discs: Disc[], box: [number, number], axes = false, more: Layer[] = [], side = 400) {
   const body = (at: [number, number]): [number, number, number] => [at[0], at[1], 0];
+  const where = (d: Disc, i: number) => (d.moving ? { trajectory: { set: `m${i}`, member: 0 } } : { position: body(d.at) });
+  const base = baseScene();
   const scene = baseScene({
     version: '0.3',
+    ...(discs.some((d) => d.moving) ? { clock: { mode: 'epoch', channels: ['time'], frame_count: 4, range: [0, 1] } } : {}),
+    trajectory_sets: {
+      ...base.trajectory_sets,
+      ...Object.fromEntries(
+        discs.flatMap((d, i) =>
+          d.moving ? [[`m${i}`, { frame: 'a', trajectories: 1, offsets: 'off', positions: `m${i}`, channels: { time: { array: 'time' } } }]] : [],
+        ),
+      ),
+    },
     bodies: Object.fromEntries(
-      discs.map((d, i) => [`b${i}`, { frame: 'a', position: body(d.at), label: d.label, ...(d.radius === undefined ? {} : { radius: d.radius }) }]),
+      discs.map((d, i) => [`b${i}`, { frame: 'a', ...where(d, i), label: d.label, ...(d.radius === undefined ? {} : { radius: d.radius }) }]),
     ),
   });
   scene.panels.main!.camera = { kind: '2d', plane: 'xy' };
@@ -746,6 +757,9 @@ function discsPanel(discs: Disc[], box: [number, number], axes = false, more: La
       [box[1], box[1]],
     ])
     .add('time', [0, 1]);
+  discs.forEach((d, i) => {
+    if (d.moving) data.add(`m${i}`, [d.at, d.at]);
+  });
   const geometry = new GeometryCache(scene, data);
   const ctx = { scene, geometry, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
   const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), { ctx, panels: new Map(), lastState: null });
@@ -875,12 +889,26 @@ describe('the label of a body under the label of another body', () => {
 });
 
 describe('the labels of two bodies that overlap', () => {
-  it('keep the label of the body without a radius and hide the other, as Pioneer 10 beside Jupiter', () => {
+  it('keep the label of the moving body without a radius and hide the other, as Pioneer 10 beside Jupiter', () => {
     const { shown } = pixelPanel([
       { label: 'Jupiter', at: [100, 0], size: 10, radius: 2 },
-      { label: 'Pioneer 10', at: [110, 0], size: 4 },
+      { label: 'Pioneer 10', at: [110, 0], size: 4, moving: true },
     ]);
     expect(shown()).toEqual(['Pioneer 10']);
+  });
+  it('keep the label of a moving body without a radius over a moon, as a spacecraft beside the Moon', () => {
+    const { shown } = pixelPanel([
+      { label: 'Moon', at: [100, 0], size: 6, radius: 1 },
+      { label: 'Orion', at: [104, 0], size: 4, moving: true },
+    ]);
+    expect(shown()).toEqual(['Orion']);
+  });
+  it('keep the label of a body with a radius over a fixed point without one, as the Moon beside L2', () => {
+    const { shown } = pixelPanel([
+      { label: 'Moon', at: [100, 0], size: 6, radius: 1 },
+      { label: 'L2', at: [104, 0], size: 4 },
+    ]);
+    expect(shown()).toEqual(['Moon']);
   });
   it('keep the label of the body drawn larger when both have a radius, as Uranus over Titania', () => {
     const { shown } = pixelPanel([

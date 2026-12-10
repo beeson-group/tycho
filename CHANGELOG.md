@@ -44,6 +44,10 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- The notice of the catalog reads "max 10 members", and a member file that cannot be fetched is no longer reported in it (#471).
+- The frame-rate readout of the viewer has no tooltip (#471).
+- The About rows first end and last end of the catalog are first member and last member, and the row pieces is removed (#471).
+- The text of the pages and the messages of the runtime say displayed in place of drawn, and the cards of the corrector and the optimizer say sketch in place of draw (#471).
 - The range filters of the catalog tool are range sliders (#347). A typed bound is clamped at the other bound and applied as the box shows it.
 - On the landing page, the video of the Propagator tile plays its flight in 20 s in today's colors, and the video of the Corrector tile continues the family twice after Correct.
 - On the Solar system page, an Object in the legend shows the name of its model, "CR3BP", dimmed below its name, and the legend widens to its entries in place of cutting their names (#360).
@@ -76,6 +80,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 ### Fixed
 
 - On the DyLAN access verification page, the poster of each recording is its first frame, hence the picture is not changed when the recording starts, and a recording is played once and rests on its last frame.
+- The Object menu stays inside the window of a phone, and a long label in it is cut with an ellipsis in place of running past the right edge.
 - The box of a slider whose lower bound is negative opens a keypad with a minus sign on phones.
 - On a phone, the About section of the catalog tool fits the width of the window, and a stacked `tycho-readouts` in a container narrower than 400 px puts each label on its own line above its value (#434).
 - On a phone 320 px wide, the cog of the catalog tool stays inside the window, since the title row is set in a smaller title with smaller gaps below 360 px (#465).

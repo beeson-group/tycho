@@ -446,7 +446,7 @@ async function show(found, what, load = ++page.loads) {
       .map((s) => tycho.objectRefusal(s.object)),
     ...(lacking
       ? [
-          `The members of the family ${lacking.identifier} are not in ${what}, hence they are not drawn.`,
+          `The members of the family ${lacking.identifier} are not in ${what}, hence they are not displayed.`,
         ]
       : []),
   ];

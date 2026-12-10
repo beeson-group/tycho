@@ -323,7 +323,7 @@ export function insetBoxLayer(env: LayerEnv, layer: InsetBoxLayer, reference: Re
 }
 
 function layerTrailFraction(layer: TrajectoriesLayer | BodyLayer): number {
-  if (layer.trail === undefined) fail('panel', 'a layer draws a trail but lacks a trail fraction');
+  if (layer.trail === undefined) fail('panel', 'a layer displays a trail but lacks a trail fraction');
   const f = layer.trail.fraction;
   if (typeof f !== 'number' || !(f > 0 && f <= 1)) fail('panel', `the trail fraction ${String(f)} is not in (0, 1]`);
   return f;
@@ -354,7 +354,7 @@ export function trailOrigins(env: LayerEnv, layer: BodyLayer, track: Track | nul
   const origins = layer.trail_origins ?? 'vertex';
   if (origins !== 'vertex' && origins !== 'clock') fail('trail-origins', `a body layer's trail_origins is ${JSON.stringify(origins)}, not vertex or clock`);
   if (origins === 'vertex') return undefined;
-  if (track === null) fail('trail-origins', `a body layer draws body ${layer.body} with trail_origins clock, and the body does not have a trajectory`);
+  if (track === null) fail('trail-origins', `a body layer displays body ${layer.body} with trail_origins clock, and the body does not have a trajectory`);
   return { channel: env.channel, value: clockValue(env.clock, env.q) };
 }
 
@@ -388,7 +388,7 @@ export function towardLight(p: Vec3, out: Vec3): Vec3 | null {
 export function bodyLayer(env: LayerEnv, layer: BodyLayer, reference: Reference): BodyLayerResult {
   const result: BodyLayerResult = { kind: 'body', body: layer.body, position: null };
   const radius = layer.true_size === true ? env.frames.bodyRadius(layer.body) : undefined;
-  if (layer.true_size === true && radius === undefined) fail('true-size', `a true_size layer draws body ${layer.body}, which does not have a radius`);
+  if (layer.true_size === true && radius === undefined) fail('true-size', `a true_size layer displays body ${layer.body}, which does not have a radius`);
   if (radius !== undefined) result.axes = null;
   const track = env.frames.track(layer.body, env.channel);
   const origins = trailOrigins(env, layer, track);

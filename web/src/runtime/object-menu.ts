@@ -315,6 +315,7 @@ export class TychoObjectMenuElement extends Base {
       this.items()
         .find((b) => `${b.dataset.entry}:${b.dataset.target ?? ''}` === key)
         ?.focus();
+    if (this.isOpen) this.place();
   }
 
   private item(glyph: IconName, label: string, entry: string, target: string | undefined, disabled: boolean): HTMLButtonElement {

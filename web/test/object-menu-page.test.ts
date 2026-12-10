@@ -341,23 +341,28 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     await chrome.evaluate(`m.saves = []`);
   });
 
-  it.each([320, 390])('keeps the menu inside a phone of %i px and cuts a long label under Save with an ellipsis, on one line', async (width) => {
-    await open({ name: 'a phone', width, height: 844, mobile: true });
-    const long = 'Earth–Moon departure to distant circular orbit with a 30 degree phase offset';
-    await chrome.evaluate(`m.saves = [{ id: 'transfer', label: ${JSON.stringify(long)} }, { id: 'departure', label: 'Departure orbit' }]`);
-    await tap(await center(`q('button.open')`));
-    const shown = await chrome.evaluate<{ left: number; right: number; heights: number[]; cut: boolean; label: string | null }>(`(() => {
+  it.each([320, 390])(
+    'keeps the menu inside a phone of %i px when a long label under Save arrives while it is open, and cuts the label with an ellipsis, on one line',
+    async (width) => {
+      await open({ name: 'a phone', width, height: 844, mobile: true });
+      const long = 'Earth–Moon departure to distant circular orbit with a 30 degree phase offset';
+      await chrome.evaluate(`m.saves = [{ id: 'transfer', label: 'Transfer' }, { id: 'departure', label: 'Departure orbit' }]`);
+      await tap(await center(`q('button.open')`));
+      await chrome.evaluate(`m.saves = [{ id: 'transfer', label: ${JSON.stringify(long)} }, { id: 'departure', label: 'Departure orbit' }]`);
+      await frames();
+      const shown = await chrome.evaluate<{ left: number; right: number; heights: number[]; cut: boolean; label: string | null }>(`(() => {
       const r = q('.menu').getBoundingClientRect(), b = qa('.menu button')[0], text = b.querySelector('span');
       return { left: r.left, right: r.right, heights: qa('.menu button').map((x) => x.getBoundingClientRect().height), cut: text.scrollWidth > text.clientWidth && getComputedStyle(text).textOverflow === 'ellipsis', label: b.getAttribute('aria-label') };
     })()`);
-    expect(shown.left).toBeGreaterThanOrEqual(8);
-    expect(shown.right).toBeLessThanOrEqual(width - 8);
-    expect(new Set(shown.heights)).toEqual(new Set([32]));
-    expect(shown.cut).toBe(true);
-    expect(shown.label).toBe(`Save ${long}`);
-    await tap(await center(`q('button.open')`));
-    await chrome.evaluate(`m.saves = []`);
-  });
+      expect(shown.left).toBeGreaterThanOrEqual(8);
+      expect(shown.right).toBeLessThanOrEqual(width - 8);
+      expect(new Set(shown.heights)).toEqual(new Set([32]));
+      expect(shown.cut).toBe(true);
+      expect(shown.label).toBe(`Save ${long}`);
+      await tap(await center(`q('button.open')`));
+      await chrome.evaluate(`m.saves = []`);
+    },
+  );
 
   it('reads a loaded .tyo file with read, and sends an error for a file that is not one, which it refuses in its note', async () => {
     await open();

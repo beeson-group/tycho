@@ -17,7 +17,7 @@ The steps in `STEPS` of `build.py` are run in order.
 
 | Step | Output |
 |---|---|
-| `sources` | Every file of `site/` apart from `build.py`, this file, `record.json`, `_build/`, `catalog/`, and `saved-page.js` |
+| `sources` | Every file of `site/` apart from `build.py`, `preview.py`, this file, `record.json`, `_build/`, `catalog/`, and `saved-page.js` |
 | `icons` | `brand/`, the logo of the Beeson group as the icon of the browser tab in three sizes, copied from `talk/brand/` |
 | `runtime` | `tycho.js`, copied from `web/dist/tycho.js` |
 | `hero` | `hero/tall.tys`, `hero/wide.tys`, `hero/narrow.tys`, and `hero/data.tyd`, the three scenes of [the viewer of the landing page](#the-viewer-of-the-landing-page) and the data that they share, drawn from the members of JPL's L1 halo family in `catalog/sample/` |
@@ -804,12 +804,22 @@ The wheel, a scroll on a trackpad, and a drag of one finger over a panel therefo
 
 ## Previewing
 
-Serve the output under a path prefix, as GitHub Pages does, and open `http://localhost:8000/tycho/`.
+With `preview.py`, the runtime and the site are built from this checkout, as [Building](#building) describes, and the site is served on this machine at `http://127.0.0.1:8137/`.
 
 ```sh
-mkdir -p /tmp/tycho-site && ln -sfn "$PWD/site/_build" /tmp/tycho-site/tycho
-python3 -m http.server --directory /tmp/tycho-site 8000
+uv run python site/preview.py
+uv run python site/preview.py --stop
 ```
+
+The site is served at the root of the address, as on `https://tycho.observer/`.
+Each build is written into a new folder under `~/.cache/tycho-preview/<port>/`, and the server is switched to this folder only after the build is complete, hence an open page is never served a half-built site.
+The output of the build is written to `build.log` in the same folder, and the output of the server to `server.log`.
+Requests of byte ranges are answered, since Safari plays a video only from a server that answers them.
+The server is started in a session of its own, hence it is not stopped when the shell that started it is closed, and a second start replaces it.
+Another port is chosen with `--port`.
+When Tailscale is running on this machine, the port is also published in the tailnet over HTTPS with `tailscale serve`, and its address is printed below the local one.
+The tools of the site that need a secure context work at this address.
+The mapping in the tailnet is removed with `--stop`.
 
 ## Testing and deploying
 

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { editorPage } from './helpers/editor.mjs';
+import { freshDeck } from './helpers/fresh.mjs';
 
 let browser;
 before(async () => {
@@ -90,5 +92,26 @@ test('a still is drawn from a slide that is not laid out, drawn again after a se
     return area.clientWidth > 0 && Math.abs(canvas.width - area.clientWidth * Math.min(2, devicePixelRatio || 1)) <= 1;
   })()`;
   await page.waitFor(sharp, 60000);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a still is drawn from a viewer whose WebGL context was released, on a deck with more viewers than live contexts', { timeout: 300000 }, async (t) => {
+  const source = readFileSync('test-deck.html', 'utf8');
+  const at = source.indexOf('<tycho-viewer');
+  const [from, to] = [source.lastIndexOf('<section', at), source.indexOf('</section>', at) + '</section>'.length];
+  const text = source.slice(0, to) + `\n${source.slice(from, to)}`.repeat(8) + source.slice(to);
+  const deck = freshDeck(t, text);
+  const page = await editorPage(browser, { deck, text, query: 'edit&still&theme=dark', clear: true });
+  t.after(() => page.close().catch(() => {}));
+  const viewers = `[...document.querySelectorAll('.reveal .slides > section tycho-viewer')]`;
+  assert.equal(await page.evaluate(`${viewers}.length`), 9, 'the deck does not have nine viewers');
+  await page.waitFor(`${viewers}.every((v) => (v.state ?? null) !== null && !!v.renderer)`, 120000);
+  await page.waitFor(`(() => { const s = ${STILL}; return !!s && s.drawn > 0.5; })()`, 60000);
+  await page.waitFor(`${viewers}.filter((v) => v.renderer.connected).length > 0 && !${VIEWER}.renderer.connected`, 120000);
+  const { hash } = await page.evaluate(STILL);
+  await page.evaluate(`(() => { const v = ${VIEWER}; v.seek(1e9); v.seek(v.time * 0.37); return true; })()`);
+  await page.waitFor(`(() => { const s = ${STILL}; return !!s && s.hash !== ${hash}; })()`, 60000);
+  const still = await page.evaluate(STILL);
+  assert.ok(still.drawn > 0.5, `the still of the viewer whose context was released is blank, with ${still.drawn} of its pixels drawn`);
   assert.deepEqual(page.errors, []);
 });

@@ -159,6 +159,11 @@ def alive(pid: int) -> bool:
     return True
 
 
+def serves(pid: int) -> bool:
+    command = run(["ps", "-p", str(pid), "-o", "command="]).stdout
+    return Path(__file__).name in command and "--serve" in command
+
+
 def listening(port: int) -> bool:
     with socket.socket() as s:
         return s.connect_ex(("127.0.0.1", port)) == 0
@@ -169,7 +174,7 @@ def stop_server(folder: Path) -> None:
     if not pid_file.exists():
         return
     pid = int(pid_file.read_text())
-    if alive(pid):
+    if alive(pid) and serves(pid):
         os.kill(pid, signal.SIGTERM)
         deadline = time.monotonic() + WAIT
         while alive(pid) and time.monotonic() < deadline:

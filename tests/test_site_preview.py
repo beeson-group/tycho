@@ -177,3 +177,15 @@ def test_a_second_start_replaces_the_server_of_the_first_and_a_stop_ends_it(prev
     assert tailscale.commands[-1] == ["tailscale", "serve", f"--https={port}", "off"]
     with pytest.raises(ConnectionRefusedError):
         get(port)
+
+
+def test_a_stop_leaves_alone_a_process_that_took_the_pid_of_a_server_that_is_gone(preview, tmp_path):
+    other = subprocess.Popen(["sleep", "30"])
+    try:
+        (tmp_path / "server.pid").write_text(str(other.pid))
+        preview.stop_server(tmp_path)
+        assert other.poll() is None
+        assert not (tmp_path / "server.pid").exists()
+    finally:
+        other.kill()
+        other.wait()

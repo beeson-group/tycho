@@ -164,7 +164,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - On the Corrector, a divider below the panels sets their height, as on the Propagator and the Optimizer.
 - On the Optimizer, a page reached again by a link keeps the Fit hidden if it was hidden when the page was left.
 - On the Optimizer, Send to in the Object menu lists one target, the Object tool. It sends the selected transfers, or both orbits if the user has not selected one.
-- On the Propagator and the Corrector, the entry Object tool under Send to is disabled for an Object that the Object tool does not draw, e.g. an orbit in the ER3BP, the BCR4BP, or the HR4BP.
+- On the Corrector, Send to disables the Object tool for an orbit the Object tool does not draw: ER3BP, BCR4BP, HR4BP, or CR3BP below σ = 1. The Propagator's entry follows the same rule.
 - On the Propagator, the Corrector, and the Optimizer, the bottom panel is as tall after a resize of the window as after a load, also when a touch screen was in use during the resize. On the Optimizer, the same sketch thus gives the same solves at any load of the machine.
 - On the Propagator, a page reached again by a link shows the views it was left with, also on a busy machine.
 - On the Optimizer, Global search ends at the bar below the panels at any height, and no longer covers the Arrival section.

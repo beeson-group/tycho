@@ -18,6 +18,7 @@ const KINDS = {
   system: "system",
   trajectory: "trajectory",
   transfer: "transfer",
+  "low-thrust-transfer": "low-thrust transfer",
 };
 const CLOSURE =
   "The norm of the state after one period minus the initial state, in nondimensional units. It is computed on this page, and never read from the file.";

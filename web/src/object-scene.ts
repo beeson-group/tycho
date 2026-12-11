@@ -61,6 +61,7 @@ const NOUNS: Record<string, [string, string]> = {
   family: ['periodic orbit family', 'periodic orbit families'],
   trajectory: ['trajectory arc', 'trajectory arcs'],
   transfer: ['transfer', 'transfers'],
+  'low-thrust-transfer': ['low-thrust transfer', 'low-thrust transfers'],
 };
 const MODEL_NAMES: Record<string, string> = {
   'cr3bp/1': 'CR3BP',
@@ -82,6 +83,7 @@ const KINDS: Record<string, string> = {
   system: 'system',
   trajectory: 'trajectory',
   transfer: 'transfer',
+  'low-thrust-transfer': 'low-thrust transfer',
 };
 const COLORMAP: [string, string, ...string[]] = ['#30123b', '#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#fabb39', '#f66b19', '#cb2a04', '#7a0403'];
 const TRUNCATE: [number, number] = [0.1, 0.92];

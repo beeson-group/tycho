@@ -283,14 +283,15 @@ describe('objectScene', () => {
       const acronym = /\(([A-Z0-9]+)\)$/.exec(equations);
       return { id: m[1]!, name: acronym ? `the ${acronym[1]}` : `the ${equations.slice('The '.length)}` };
     });
-    expect(kinds).toEqual(['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer']);
+    expect(kinds).toEqual(['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer', 'low-thrust-transfer']);
     expect(models.map((m) => m.id)).toEqual(['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1', 'ephemeris/1']);
     for (const kind of kinds)
       for (const { id, name } of models) {
         const refusal = objectRefusal({ kind, recipe: { model: id } });
         if (refusal === null) continue;
         expect(refusal, `${kind} of ${id}`).not.toMatch(/\b[a-z0-9]+\/\d+\b/);
-        if (id !== 'ephemeris/1') expect(refusal, `${kind} of ${id}`).toContain(`computed in ${name},`);
+        if (kind === 'low-thrust-transfer') expect(refusal, `${kind} of ${id}`).toContain('but not low-thrust transfers.');
+        else if (id !== 'ephemeris/1') expect(refusal, `${kind} of ${id}`).toContain(`computed in ${name},`);
       }
   });
 });

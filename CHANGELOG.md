@@ -58,7 +58,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
-- In CI, the job Runtime runs on a pull request only when the pull request changes a path that the tests of the runtime read, and on every push to `main` (#524). The test of comments in tracked files runs on every pull request, as `npm --prefix web run test:repository`.
+- In CI, the job Runtime runs on a pull request only when the pull request changes a path that the tests of the runtime read, and on every push to `main` (#524). A pull request that changes `site/` and none of the other paths runs only the tests in which a path into `site/` is written, as `npm --prefix web run test:site`. The test of comments in tracked files runs on every pull request, as `npm --prefix web run test:repository`.
 - A local run of the tests of the runtime uses at most 4 workers, and a run in CI as many as vitest chooses (#524).
 - In the issue form Idea, only the title and Hard requirements are required, and in the form Contribute an object, Method is optional (#524).
 - The tile of the Corrector on the landing page shows a sketch drawn around L1 of Pluto–Charon, corrected into a Lyapunov orbit, and one continuation run whose members shrink toward L1. The tiles of the Corrector and the Propagator draw the libration points as crosses. The tile of the Transfer optimizer shows a transfer that leaves the departure orbit along its motion, and the tile of the Propagator shows the initial velocity from the first frame, without the stray rings of the Mass ratio slider.

@@ -16,7 +16,7 @@ def job(name):
 
 
 @pytest.fixture
-def web_runs(tmp_path):
+def jobs_that_run(tmp_path):
     block = re.search(r"^        id: paths\n(?:        .*\n)*?        run: \|\n((?:          .*\n|\n)+)", job("changes"), re.MULTILINE)
     assert block is not None
     script = 'git() { printf "%s\\n" "$*" > git-call; printf "%s" "$TEST_CHANGED"; }\n' + textwrap.dedent(block[1])
@@ -36,7 +36,9 @@ def web_runs(tmp_path):
         assert result.returncode == 0, result.stderr
         if event == "pull_request":
             assert (tmp_path / "git-call").read_text() == "diff --name-only HEAD^1 HEAD\n"
-        return {"web=true\n": True, "web=false\n": False}[output.read_text()]
+        asked = dict(line.split("=") for line in output.read_text().splitlines())
+        assert set(asked.values()) <= {"true", "false"}
+        return {name for name, runs in asked.items() if runs == "true"}
 
     return run
 
@@ -46,7 +48,6 @@ def web_runs(tmp_path):
     [
         ["web/src/x.ts"],
         ["spec/scene.schema.json"],
-        ["site/build.py"],
         ["src/pytycho/scene.py"],
         ["examples/zeta/build.py"],
         ["docs/format.md"],
@@ -57,10 +58,25 @@ def web_runs(tmp_path):
         ["hatch_build.py"],
         ["THIRD_PARTY_NOTICES.md"],
         ["README.md", "web/package.json"],
+        ["site/build.py", "web/src/x.ts"],
     ],
 )
-def test_a_pull_request_that_changes_a_path_read_by_the_runtime_tests_runs_them(web_runs, changed):
-    assert web_runs(changed)
+def test_a_pull_request_that_changes_a_path_read_by_the_runtime_tests_runs_all_of_them(jobs_that_run, changed):
+    assert jobs_that_run(changed) == {"web"}
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        ["site/build.py"],
+        ["site/catalog/catalog.js", "CHANGELOG.md"],
+        ["site/site.css", "tests/test_site.py"],
+    ],
+)
+def test_a_pull_request_that_changes_the_site_and_no_other_path_of_the_runtime_tests_runs_only_those_that_read_the_site(
+    jobs_that_run, changed
+):
+    assert jobs_that_run(changed) == {"site"}
 
 
 @pytest.mark.parametrize(
@@ -72,28 +88,34 @@ def test_a_pull_request_that_changes_a_path_read_by_the_runtime_tests_runs_them(
         ["talk/editor/x.js"],
         [".github/workflows/pages.yml"],
         ["websites/x"],
+        ["tests/site/x.py"],
         [],
     ],
 )
-def test_a_pull_request_that_changes_only_other_paths_skips_the_runtime_tests(web_runs, changed):
-    assert not web_runs(changed)
+def test_a_pull_request_that_changes_only_other_paths_skips_the_runtime_tests(jobs_that_run, changed):
+    assert jobs_that_run(changed) == set()
 
 
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch"])
-def test_a_push_and_a_manual_run_run_the_runtime_tests(web_runs, event):
-    assert web_runs([], event=event)
+def test_a_push_and_a_manual_run_run_all_the_runtime_tests(jobs_that_run, event):
+    assert jobs_that_run([], event=event) == {"web"}
 
 
-def test_the_runtime_job_runs_only_when_the_paths_ask_for_it():
-    assert "    needs: [changes]\n    if: needs.changes.outputs.web == 'true'\n" in job("web")
+@pytest.mark.parametrize("name", ["web", "site"])
+def test_each_job_of_runtime_tests_runs_only_when_the_paths_ask_for_it(name):
+    assert f"    needs: [changes]\n    if: needs.changes.outputs.{name} == 'true'\n" in job(name)
 
 
-def test_the_required_check_allows_only_a_skip_of_the_runtime_job_and_needs_every_job():
+def test_the_job_of_the_site_runs_the_tests_that_read_the_site_by_the_npm_script_that_developers_run():
+    assert "      - run: npm run test:site\n" in job("site")
+
+
+def test_the_required_check_allows_only_a_skip_of_the_two_jobs_of_runtime_tests_and_needs_every_job():
     needed = re.search(r"^    needs: \[(.*)\]$", job("pass"), re.MULTILINE)
     assert needed is not None
     jobs = set(re.findall(r"^  ([a-z-]+):$", WORKFLOW.split("\njobs:\n")[1], re.MULTILINE)) - {"pass"}
     assert set(needed[1].split(", ")) == jobs
-    assert re.findall(r"^          allowed-skips: (.*)$", job("pass"), re.MULTILINE) == ["web"]
+    assert re.findall(r"^          allowed-skips: (.*)$", job("pass"), re.MULTILINE) == ["web, site"]
 
 
 def test_the_tests_over_every_tracked_file_run_on_every_pull_request_by_the_npm_script_that_developers_run():

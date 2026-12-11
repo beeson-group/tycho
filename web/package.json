@@ -48,6 +48,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json",
     "test": "vitest run",
     "test:repository": "vitest run test/comments.test.ts",
+    "test:site": "vitest run --config vitest.site.config.ts",
     "gen:types": "node scripts/gen-types.mjs",
     "fuzz": "node scripts/fuzz.mjs",
     "build:types": "tsc -p tsconfig.build.json",

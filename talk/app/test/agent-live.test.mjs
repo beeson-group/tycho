@@ -25,6 +25,7 @@ import {
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
 import { E, applyOn, caretAtEnd, front, sessionPage } from '../../test/helpers/apply.mjs';
 import { typeKeys } from '../../test/helpers/editor.mjs';
+import { copySlide, pasted, pasteSlides, status } from '../../test/helpers/cross-deck.mjs';
 import { entries } from '../../test/helpers/zip.mjs';
 import { zipOf } from '../../src/edit/zip.ts';
 import { addMediaBust as bustUrl, mediaPathOf, stripMediaBust as stripBust } from '../../src/media-bust.ts';
@@ -634,6 +635,37 @@ test('a live show and an editor reload an image supplied after the page loaded',
   await show.waitFor(loaded);
   await front(editor);
   await editor.waitFor(loaded);
+});
+
+test('a slide copied from one project is pasted into another with its files, without asking for a folder', async (t) => {
+  const { srv, alice } = lab;
+  const from = await liveProject('Copied From Talk');
+  const into = await liveProject('Pasted Into Talk');
+  assert.equal((await putFile(from.project, 'media/carried.png', ONE_PX_PNG)).status, 200);
+  retext(from.session, '<p>Start editing here.</p>', '<p>Start editing here.</p>\n  <img src="media/carried.png" alt="carried">');
+  const at = alice.cookie.indexOf('=');
+  const editor = async (project) => {
+    const page = await browser.newPage({ width: 1600, height: 1000 });
+    t.after(() => page.close());
+    await page.send('Network.setCookie', { name: alice.cookie.slice(0, at), value: alice.cookie.slice(at + 1), url: srv.url, path: '/' });
+    await page.goto(`${srv.url}/p/${project.id}/index.html?edit&still&edit-platform=other&session`);
+    await page.waitFor(`window.BeesonSession?.client?.()?.connection === 'online'`);
+    await page.waitFor(`document.querySelectorAll('.beeson-edit-nav .row').length === 2`);
+    return page;
+  };
+  const text = await copySlide(await editor(from.project), 'First slide');
+  assert.ok(text.includes('media/carried.png'), text.slice(0, 300));
+  const page = await editor(into.project);
+  await pasteSlides(page, 'First slide', text);
+  await page.waitFor(`window.__pasted !== false || !!document.querySelector('dialog.deck-folder[open]')`, 30000);
+  assert.equal(await page.evaluate(`!!document.querySelector('dialog.deck-folder[open]')`), false, 'the paste asked for the folder of the project it was copied from');
+  await pasted(page);
+  assert.equal((await status(page)).message?.includes('not copied') ?? false, false);
+  await page.waitFor(`[...document.querySelectorAll('.reveal img[alt="carried"]')].some((i) => i.naturalWidth > 0)`);
+  await page.waitFor(`window.BeesonEditor.render().includes('src="media/carried.png"')`);
+  const read = async () => (await fetch(`${srv.url}/api/projects/${into.project.id}/files/media/carried.png?raw=1`, { headers: { Cookie: alice.cookie } })).status;
+  for (let i = 0; i < 100 && (await read()) !== 200; i++) await new Promise((done) => setTimeout(done, 100));
+  assert.equal(await read(), 200);
 });
 
 test('a read-only agent turn leaves the local save of a person to the person', async () => {

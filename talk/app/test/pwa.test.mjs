@@ -171,7 +171,7 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   const FILE_MENU = `!!document.querySelector('.beeson-edit-menu[aria-label=File] .item')`;
   await until(async () => (await inDeck(FILE_MENU)) || (await inDeck(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'File').click()`), false), 'the File menu to open', 10_000);
   const items = await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
-  for (const label of ['Copy Slide From…', 'Files…']) assert.ok(items.includes(label), `${label} in ${items}`);
+  for (const label of ['Import Slide From…', 'Files…']) assert.ok(items.includes(label), `${label} in ${items}`);
   for (const label of ['Update Theme…', 'Git and GitHub…', 'Git and GitHub']) assert.equal(items.includes(label), false, `${label} in ${items}`);
   await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Files…').click()`);
   await page.waitFor(`${DIALOG_TITLE}.includes('Files')`, 5000);
@@ -208,6 +208,30 @@ test('an editor open past the life of its project cookie is given a new cookie b
   await inMainWorld(inDeck, `{ const c = BeesonSession.client(); c.transport.events(c.token, c.since, 0).then(() => (document.documentElement.dataset.after = 'ok'), (e) => (document.documentElement.dataset.after = String(e.status))); }`);
   await until(async () => !!(await inDeck(`document.documentElement.dataset.after`)), 'a request of the session after the cookie expired', 20_000);
   assert.equal(await inDeck(`document.documentElement.dataset.after`), 'ok');
+});
+
+test('a deck on an origin of its own reads the files of another project opened before, from which a paste carries them', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { deckPort: 0 });
+  const deck = new URL(running.deckOrigin).origin;
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  assert.equal(await pageSignIn(page, 'claudio'), 200);
+  const create = (title) => page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: ${JSON.stringify(title)} }) }).then((r) => r.json()).then((d) => d.project.id)`);
+  const [from, into] = [await create('Copied from'), await create('Pasted into')];
+  assert.equal(await page.evaluate(`fetch('/api/projects/${from}/files/media/carried.png', { method: 'PUT', headers: { 'x-slides-app': '1' }, body: new Uint8Array([137, 80, 78, 71]) }).then((r) => r.status)`), 200);
+  const visit = async (id) => {
+    await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+    const inDeck = await deckFrame(page, deck);
+    await until(() => inDeck(`document.readyState === 'complete' && location.pathname.startsWith('/p/${id}/')`), 'the deck to open');
+    return inDeck;
+  };
+  await visit(from);
+  const inDeck = await visit(into);
+  await inDeck(`void fetch('/p/${from}/media/carried.png').then((r) => (document.documentElement.dataset.carried = r.status))`);
+  await until(() => inDeck(`!!document.documentElement.dataset.carried`), 'the file of the other project to be read');
+  assert.equal(await inDeck(`document.documentElement.dataset.carried`), '200');
 });
 
 test('a talk on an older theme, whose editor has no menu of the app, offers the update of its theme in the frame of the app', { timeout: 120_000 }, async (t) => {

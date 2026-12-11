@@ -1,11 +1,12 @@
 import type { App } from '../app.ts';
 import { deckMacros } from '../math.ts';
-import { carryFiles } from '../media/carry.ts';
+import { carryFiles, listed } from '../media/carry.ts';
 import { nameMacros } from './macros.ts';
 import { MARK } from './slide.ts';
 
 export type OriginMacro = { name: string; body: string; args: number; default?: string };
-export type Origin = { deck: string; version: string; macros: OriginMacro[]; session?: boolean };
+export type Own = { classes: string[]; styles: string[]; scripts: string[] };
+export type Origin = { deck: string; version: string; macros: OriginMacro[]; session?: boolean; own?: Own };
 
 const OPEN = '<!--beeson-origin ';
 
@@ -43,10 +44,56 @@ function usedMacros(text: string): OriginMacro[] {
   return [...out.values()];
 }
 
+function ownFile(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const base = new URL('.', location.href).href;
+  const href = new URL(url, location.href).href.split(/[?#]/)[0];
+  const rel = href.startsWith(base) ? href.slice(base.length) : '';
+  return rel && !/^(theme|brand)\/|^tex\.js$/.test(rel) ? decodeURIComponent(rel) : null;
+}
+
+function selectorClasses(sheet: CSSStyleSheet): Set<string> {
+  const out = new Set<string>();
+  const walk = (rules: CSSRuleList) => {
+    for (const r of rules) {
+      if (r instanceof CSSStyleRule) for (const [, c] of r.selectorText.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) out.add(c);
+      if ('cssRules' in r && r.cssRules) walk(r.cssRules as CSSRuleList);
+    }
+  };
+  try {
+    walk(sheet.cssRules);
+  } catch {
+    return out;
+  }
+  return out;
+}
+
+const ownScripts = (): string[] => [...document.scripts].map((s) => ownFile(s.getAttribute('src') && s.src)).filter((f): f is string => !!f);
+
+function ownOf(text: string): Own | undefined {
+  const sheets = [...document.styleSheets].filter((s) => s.href);
+  const own = sheets.map((s) => ({ file: ownFile(s.href), sheet: s })).filter((s): s is { file: string; sheet: CSSStyleSheet } => !!s.file);
+  if (!own.length) return;
+  const used = new Set([...text.matchAll(/\sclass\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].flatMap((m) => (m[1] ?? m[2]).split(/\s+/).filter(Boolean)));
+  if (!used.size) return;
+  const theme = new Set(sheets.filter((s) => !ownFile(s.href)).flatMap((s) => [...selectorClasses(s)]));
+  const classes = new Set<string>();
+  const styles: string[] = [];
+  for (const { file, sheet } of own) {
+    const hits = [...selectorClasses(sheet)].filter((c) => used.has(c) && !theme.has(c));
+    if (!hits.length) continue;
+    styles.push(file);
+    for (const c of hits) classes.add(c);
+  }
+  return styles.length ? { classes: [...classes], styles, scripts: ownScripts() } : undefined;
+}
+
 const themeVersion = (): string => (window as unknown as { Beeson?: { version?: string } }).Beeson?.version ?? '';
 
 export function originComment(text: string): string {
-  const json = JSON.stringify({ deck: deckAddress(), version: themeVersion(), macros: usedMacros(text), ...(keyed() && { session: true }) } satisfies Origin);
+  const deck = deckAddress();
+  const own = ownOf(text);
+  const json = JSON.stringify({ deck, version: themeVersion(), macros: usedMacros(text), ...(deck !== location.href.split(/[?#]/)[0] && { session: true }), ...(own && { own }) } satisfies Origin);
   return `${OPEN}${json.replace(/[-<>]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}-->`;
 }
 
@@ -64,6 +111,8 @@ function contained(t: string, bracket = false): boolean {
   return !depth;
 }
 
+const FILE = /^[^<>"\\:]{1,200}$/;
+
 export function originOf(text: string): Origin | null {
   const at = text.indexOf(MARK);
   if (at < 0) return null;
@@ -77,7 +126,15 @@ export function originOf(text: string): Origin | null {
       (m: OriginMacro | null) => typeof m?.name === 'string' && /^[a-zA-Z]+$/.test(m.name) && typeof m.body === 'string' && contained(m.body) && Number.isInteger(m.args) && m.args >= 0 && m.args <= 9 && (m.default === undefined || (typeof m.default === 'string' && contained(m.default, true))),
     );
     const version = typeof o.version === 'string' && /^[\w.+-]{0,40}$/.test(o.version) ? o.version : '';
-    return { deck: o.deck, version, macros: macros.map(({ name, body, args, default: d }: OriginMacro) => ({ name, body, args, default: d })), ...(o.session === true && { session: true }) };
+    const names = (v: unknown, pattern: RegExp): string[] => (Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string' && pattern.test(n)).slice(0, 50) : []);
+    const own = o.own && { classes: names(o.own.classes, /^-?[_a-zA-Z][\w-]{0,80}$/), styles: names(o.own.styles, FILE), scripts: names(o.own.scripts, FILE) };
+    return {
+      deck: o.deck,
+      version,
+      macros: macros.map(({ name, body, args, default: d }: OriginMacro) => ({ name, body, args, default: d })),
+      ...(o.session === true && { session: true }),
+      ...(own?.classes.length && (own.styles.length || own.scripts.length) && { own }),
+    };
   } catch {
     return null;
   }
@@ -92,7 +149,23 @@ function nameTheme(_app: App, arrival: Arrival): void {
 }
 
 export const BEFORE: Step[] = [carryFiles];
-export const AFTER: Step[] = [nameMacros, nameTheme];
+function nameOwnFiles(_app: App, arrival: Arrival): void {
+  const own = arrival.origin.own;
+  if (!own) return;
+  const here = new Set([...[...document.styleSheets].map((s) => ownFile(s.href)), ...ownScripts()]);
+  const [styles, scripts] = [own.styles.filter((f) => !here.has(f)), own.scripts.filter((f) => !here.has(f))];
+  if (!styles.length && !scripts.length) return;
+  const n = own.classes.length > 1;
+  const shown = own.classes.length > 5 ? [...own.classes.slice(0, 5), `${own.classes.length - 5} more`] : own.classes;
+  const named = `The class${n ? 'es' : ''} ${listed(shown)} of the paste ${n ? 'are' : 'is'}`;
+  const by = (files: string[]) => `${files.length > 1 ? 'scripts' : 'script'} ${listed(files)}`;
+  const text = styles.length
+    ? `${named} styled by ${listed(styles)} of the deck that you copied from, which this deck does not load${scripts.length ? `, nor its ${by(scripts)}` : ''}.`
+    : `${named} styled by files of the deck that you copied from, and this deck does not load its ${by(scripts)}.`;
+  arrival.notes.push(`${text} Copy these files into the folder of this talk and link them in its head, or the paste is not drawn as in that deck.`);
+}
+
+export const AFTER: Step[] = [nameMacros, nameTheme, nameOwnFiles];
 
 export async function arrive<T>(app: App, text: string, texts: string[], insert: (texts: string[]) => Promise<T>): Promise<T> {
   const origin = originOf(text);

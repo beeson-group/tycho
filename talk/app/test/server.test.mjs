@@ -11,6 +11,7 @@ import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs
 import { loadConfig } from '../server/config.ts';
 import { blankDeckHtml, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
+import { transferSlideAssets } from '../server/transfer.ts';
 import { getFunctionName } from 'convex/server';
 import { convexToJson, jsonToConvex } from 'convex/values';
 import { ConvexStore, FileStore } from '../server/store.ts';
@@ -1700,4 +1701,22 @@ test('the file store and the Convex functions answer one scenario of three membe
   const convex = canonical(await contractScenario(convexStoreOver(fakeDb({}))));
   for (const [i, [name, answer]] of files.entries()) assert.deepEqual([name, convex[i][1]], [name, answer]);
   assert.equal(convex.length, files.length);
+});
+
+test('an imported slide styled by a stylesheet of its talk names the files of that talk that the other talk does not load', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-own-files-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [from, into] = [join(root, 'from'), join(root, 'into')];
+  for (const dir of [from, into]) mkdirSync(dir);
+  const head = (links) => `<!doctype html><html><head><link rel="stylesheet" href="theme/beeson.css">${links}</head><body><div class="reveal"><div class="slides"></div></div></body></html>`;
+  writeFileSync(join(from, 'index.html'), head('<link rel="stylesheet" href="talk.css"><script src="./talk.js"></script>'));
+  writeFileSync(join(from, 'talk.css'), '/* .commented { } */\n@media (min-width: 1px) { .reveal .orbit-frame { width: 400px; } }\n.reveal .figure-box p { margin: 0; }\n');
+  writeFileSync(join(into, 'index.html'), head(''));
+  const themeCss = join(root, 'beeson.css');
+  writeFileSync(themeCss, '.reveal .figure-box { margin: 0 auto; }\n');
+  const own = '<section><h2>A frame</h2><div class="orbit-frame figure-box commented"></div></section>';
+  assert.deepEqual((await transferSlideAssets(from, into, own, undefined, themeCss)).ownFiles, { classes: ['orbit-frame'], styles: ['talk.css'], scripts: ['talk.js'] });
+  assert.equal((await transferSlideAssets(from, into, '<section><h2>Plain</h2><p class="figure-box">A paragraph.</p></section>', undefined, themeCss)).ownFiles, null);
+  writeFileSync(join(into, 'index.html'), head('<link rel="stylesheet" href="talk.css"><script src="talk.js"></script>'));
+  assert.equal((await transferSlideAssets(from, into, own, undefined, themeCss)).ownFiles, null);
 });

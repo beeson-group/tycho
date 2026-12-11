@@ -103,11 +103,10 @@ function stillBox(viewer: Viewer, scale: number, ratio: number): HTMLElement {
   if (!viewer.offsetWidth) return box;
   box.style.width = `${viewer.offsetWidth}px`;
   box.style.height = `${viewer.offsetHeight}px`;
-  const { canvas, paintCanvas } = viewer;
-  if (!viewer.renderer || !canvas) return box;
+  if (!viewer.renderer || !viewer.canvas) return box;
   const host = viewer.getBoundingClientRect();
   const k = host.width / viewer.offsetWidth;
-  const r = canvas.getBoundingClientRect();
+  const r = viewer.canvas.getBoundingClientRect();
   const [w, h] = [r.width / k, r.height / k];
   if (w < 1 || h < 1) return box;
   const still = document.createElement('canvas');
@@ -123,7 +122,7 @@ function stillBox(viewer: Viewer, scale: number, ratio: number): HTMLElement {
       if (area < 1) return box;
       viewer.draw(Math.min(ratio, (2 * still.width) / area));
     }
-    shrinkByHalves(still, [canvas, paintCanvas].filter((c): c is HTMLCanvasElement => !!c?.width && !!c.height));
+    shrinkByHalves(still, [viewer.canvas, viewer.paintCanvas].filter((c): c is HTMLCanvasElement => !!c?.width && !!c.height));
     box.append(still);
   } catch {} finally {
     if (size) viewer.panelAreaSize = size;

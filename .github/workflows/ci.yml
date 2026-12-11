@@ -67,8 +67,84 @@ jobs:
           python-version: "3.10"
       - run: uv run --resolution lowest-direct pytest
 
+  changes:
+    name: Paths that the runtime tests read
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      web: ${{ steps.paths.outputs.web }}
+      site: ${{ steps.paths.outputs.site }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Every runtime test runs on a push, on a manual run, and on a pull request that changes a path that they read, and those that read the site run on a pull request that changes site/ alone
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          web=true
+          site=false
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD)
+            if ! grep -qE '^(web/|spec/|src/|examples/|docs/|talk/brand/)|^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|hatch_build\.py|LICENSE|NOTICE|AUTHORS|THIRD_PARTY_NOTICES\.md)$' <<< "$changed"; then
+              web=false
+              if grep -qE '^site/' <<< "$changed"; then site=true; fi
+            fi
+          fi
+          echo "web=$web" >> "$GITHUB_OUTPUT"
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+
+  repository:
+    name: Runtime tests that read every tracked file
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run test:repository
+
+  site:
+    name: Runtime tests that read the site
+    needs: [changes]
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - run: npm run test:site
+
   web:
     name: Runtime
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -93,15 +169,9 @@ jobs:
         run: npm pack
       - run: npx --yes publint@0.3 --strict
       - run: npx --yes @arethetypeswrong/cli@0.18 ./beeson-group-tycho-*.tgz --profile esm-only --exclude-entrypoints ./iife
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: runtime
-          path: src/pytycho/_static/tycho.js
-          if-no-files-found: error
 
   dist:
     name: Distributions
-    needs: [web]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -109,10 +179,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          name: runtime
-          path: src/pytycho/_static
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci && npm --prefix web run build
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
       - run: python3 .github/check_versions.py
       - run: uv build
@@ -149,7 +221,7 @@ jobs:
   pass:
     name: All checks pass
     if: always()
-    needs: [lint, tests, lowest, web, dist]
+    needs: [lint, tests, lowest, changes, repository, site, web, dist]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}
@@ -157,4 +229,5 @@ jobs:
       - name: Decide whether the needed jobs succeeded or failed
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35
         with:
+          allowed-skips: web, site
           jobs: ${{ toJSON(needs) }}

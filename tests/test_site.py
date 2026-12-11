@@ -113,6 +113,7 @@ def test_the_build_writes_the_runtime_the_landing_page_and_the_scene_of_its_view
     assert (out / "tycho.js").read_text(encoding="utf-8") == "var tycho = {};"
     assert (out / "index.html").is_file()
     assert not (out / "build.py").exists()
+    assert not (out / "preview.py").exists()
     assert not (out / "README.md").exists()
     data = (out / "hero" / "data.tyd").read_bytes()
     ty.Container(data)

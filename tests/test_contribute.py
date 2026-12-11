@@ -110,6 +110,16 @@ def submit(tmp_path, monkeypatch):
     return Submit(tmp_path / "contributions")
 
 
+def test_an_object_without_a_method_is_opened_as_a_pull_request_with_an_empty_method(submit):
+    halo = orbit("earth-moon-halo")
+    ident = ty.identifier(halo)
+    runner = submit(form(text(halo), method=""))
+    assert runner.code == 0
+    assert json.loads((submit.folder / f"{ident}.credit.json").read_text())["method"] == ""
+    (_, body), *_ = runner.named("gh", "pr", "create")
+    assert "### Method\n\n_No response_" in body
+
+
 def test_a_valid_periodic_orbit_is_opened_as_a_pull_request_with_the_author_as_co_author(submit):
     halo = orbit("earth-moon-halo")
     ident = ty.identifier(halo)

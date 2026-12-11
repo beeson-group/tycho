@@ -40,7 +40,9 @@ Hard invariants are never traded away for other goals. When a change would break
 
 ```sh
 npm --prefix web ci && npm --prefix web run build   # the runtime, into web/dist and src/pytycho/_static
-npm --prefix web test && npm --prefix web run typecheck
+npm --prefix web run typecheck                      # the fast check of a change in web/
+npm --prefix web test                               # every test of the runtime, which is run in CI on each pull request
+npm --prefix web run test:site                      # the tests of the runtime in which a path into site/ is written
 npm --prefix web run gen:types                      # web/src/scene.gen.ts, after a change of the schema
 uv run pytest
 uvx pre-commit run --all-files                      # every hook of .pre-commit-config.yaml
@@ -59,13 +61,36 @@ The fuzz run is not part of `npm --prefix web test`. Run it after a change of th
 
 ## Before you hand work over
 
-Verify: `npm --prefix web test && npm --prefix web run typecheck`
+Verify: `npm --prefix web run typecheck`
 
-The line above is the fast check of a change in `web/`. The list below is the full check.
+The line above is the fast check of a change in `web/`. The list below is the full check on your machine.
 
-- Run `uvx pre-commit run --all-files`, `uv run pytest`, `npm --prefix web test`, and `npm --prefix web run typecheck`. Hand work over only when all four pass.
+- Run `uvx pre-commit run --all-files`, `uv run pytest`, `npm --prefix web run typecheck`, and the test files of the code you changed, e.g. `npx vitest run test/controls.test.ts` from `web/`. Hand work over only when all four pass.
+- Leave `npm --prefix web test` to CI, where it is run on the pull request. A Chrome is started in about 70 of its test files, and a local run is therefore limited to 4 workers.
+- On a pull request that changes `site/` and no other path that the tests of the runtime read, only `npm --prefix web run test:site` is run in CI.
 - Also run `uvx nox -s docs` when you change `docs/`, `spec/`, or docstrings. Run `uv run --python 3.10 --resolution lowest-direct pytest` when you change a lower bound in `pyproject.toml`.
 - NEVER assume the failure was there before your change.
+
+## Modes
+
+A change is developed in one of two modes, a night shift or a dev loop. A night shift is the default. Nobody tests by hand in it, hence every rule of this file is followed, and a change is merged only when its checks are green. Work in a dev loop only when you were asked for one by the person you work for. This person then tests each change by hand on a preview. Where a rule of this section differs from a rule of a later section, follow the rule of this section.
+
+In a dev loop, follow these rules.
+
+- Make each change as one commit on one branch. An issue per change is not needed.
+- Build and serve the site of the branch with `uv run python site/preview.py`, as described in `site/README.md`. Give the person you work for the two addresses that are printed, one for this machine and one for the tailnet. Run the command again after each fix, and stop the preview with `--stop` after the merge.
+- Run `uvx pre-commit run --all-files`, the fast check, and the test files of the code you changed. Do not check the UI yourself, and do not wait for the review of `pr-agent`.
+- The person you work for answers each change with ship, fix, or drop. Remove a dropped change from the branch.
+- Once every change that is left has the answer ship, open one pull request for the branch. Take its before and after images from the preview.
+- The answer ship is the instruction to merge. Merge once `All checks pass` and `Build the site` are green, and never while a check is red.
+- As an admin of the repository, the person you work for may merge without the approval of a second person. Otherwise stop at the green checks and ask an admin to merge.
+
+In a night shift, follow these rules as well.
+
+- Check each change of the UI yourself in the preview, at the widths of a desktop and of a phone, in the light and the dark theme.
+- A night shift that an admin started is the instruction to merge each of its pull requests once `All checks pass` and `Build the site` are green. Never merge while a check is red.
+- A night shift that another person started ends with green pull requests, which an admin merges.
+- An issue that is written from the answers of the person you work for in an interview is filed without the attribution line, since each of its lines is a decision of this person.
 
 <!-- shared:begin -->
 ## Issues and branches

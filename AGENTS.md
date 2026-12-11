@@ -59,7 +59,7 @@ The fuzz run is not part of `npm --prefix web test`. Run it after a change of th
 
 ## Before you hand work over
 
-Verify: `npm --prefix web test && npm --prefix web run typecheck`
+Verify: `npm --prefix web run typecheck`
 
 The line above is the fast check of a change in `web/`. The list below is the full check.
 

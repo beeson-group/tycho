@@ -887,7 +887,13 @@ export async function startAppServer(
             writeJson(res, 403, { error: 'no read access to source project' });
             return;
           }
-          const transferred = await transferSlideAssets(pool.projectDir(sourceAccess.project.id), dir, slideHtml, targetSession);
+          let themeCss: string | undefined;
+          try {
+            themeCss = join(resolveTheme(config, sourceAccess.project.themeVersion).overlays.theme, 'beeson.css');
+          } catch {
+            themeCss = undefined;
+          }
+          const transferred = await transferSlideAssets(pool.projectDir(sourceAccess.project.id), dir, slideHtml, targetSession, themeCss);
           writeJson(res, 200, transferred);
         });
         return;

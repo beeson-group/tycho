@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants, lstatSync } from 'node:fs';
-import { mkdir, open, unlink } from 'node:fs/promises';
+import { mkdir, open, readFile, unlink } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { deckFigures, figureHash, figureScript, insideReader, parseFigure } from '../../scripts/figures.mjs';
 import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
@@ -15,6 +15,7 @@ export type TransferResult = {
   copiedFigures: { from: string; to: string }[];
   addedCitations: string[];
   addedMacros: string[];
+  ownFiles: { classes: string[]; styles: string[]; scripts: string[] } | null;
 };
 
 const ASSET_ATTRS: Record<string, string[]> = {
@@ -165,15 +166,68 @@ function findUsedMacros(slideHtml: string): Set<string> {
   return used;
 }
 
+function ownFilesOf(html: string): { styles: string[]; scripts: string[] } {
+  const styles: string[] = [];
+  const scripts: string[] = [];
+  for (const t of tokenize(html)) {
+    if (t.type !== 'start' || (t.name !== 'link' && t.name !== 'script')) continue;
+    const attr = (name: string) => {
+      const v = t.attrs.find((a) => a.name === name)?.value;
+      return v == null ? '' : decodeAttr(v).trim();
+    };
+    if (t.name === 'link' && !/(^|\s)stylesheet(\s|$)/i.test(attr('rel'))) continue;
+    const path = attr(t.name === 'link' ? 'href' : 'src').split(/[?#]/)[0].replace(/^\.\//, '');
+    if (!path || /^([a-z][a-z0-9+.-]*:|\/|\.\.\/)/i.test(path) || /^(theme|brand)\/|^tex\.js$/.test(path)) continue;
+    (t.name === 'link' ? styles : scripts).push(path);
+  }
+  return { styles, scripts };
+}
+
+function cssClasses(css: string): Set<string> {
+  const out = new Set<string>();
+  for (const [, selector] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{/g)) {
+    if (selector.trim().startsWith('@')) continue;
+    for (const [, c] of selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) out.add(c);
+  }
+  return out;
+}
+
+async function ownFilesNeeded(sourceRoot: string, targetHtml: string, slideHtml: string, themeCss?: string): Promise<TransferResult['ownFiles']> {
+  const source = (await readInside(sourceRoot, 'index.html'))?.toString('utf8') ?? '';
+  const own = ownFilesOf(source);
+  if (!own.styles.length) return null;
+  const used = new Set<string>();
+  for (const t of tokenize(slideHtml)) {
+    const v = t.type === 'start' ? t.attrs.find((a) => a.name === 'class')?.value : null;
+    if (v) for (const c of decodeAttr(v).split(/\s+/)) if (c) used.add(c);
+  }
+  const theme = themeCss ? cssClasses(await readFile(themeCss, 'utf8').catch(() => '')) : new Set<string>();
+  const classes = new Set<string>();
+  const styles: string[] = [];
+  for (const file of own.styles) {
+    const hits = [...cssClasses((await readInside(sourceRoot, file))?.toString('utf8') ?? '')].filter((c) => used.has(c) && !theme.has(c));
+    if (!hits.length) continue;
+    styles.push(file);
+    for (const c of hits) classes.add(c);
+  }
+  if (!styles.length) return null;
+  const here = ownFilesOf(targetHtml);
+  const missing = { classes: [...classes], styles: styles.filter((f) => !here.styles.includes(f)), scripts: own.scripts.filter((f) => !here.scripts.includes(f)) };
+  return missing.styles.length || missing.scripts.length ? missing : null;
+}
+
 export async function transferSlideAssets(
   sourceRoot: string,
   targetRoot: string,
   slideHtml: string,
   targetSession?: ProjectSession,
+  themeCss?: string,
 ): Promise<TransferResult> {
   const undo = undoLog();
   try {
-    return await transfer(sourceRoot, targetRoot, slideHtml, undo, targetSession);
+    const result = await transfer(sourceRoot, targetRoot, slideHtml, undo, targetSession);
+    const targetHtml = targetSession?.authority.text ?? (await readInside(targetRoot, 'index.html'))?.toString('utf8') ?? '';
+    return { ...result, ownFiles: await ownFilesNeeded(sourceRoot, targetHtml, slideHtml, themeCss).catch(() => null) };
   } catch (e) {
     await revert(targetRoot, undo);
     if (targetSession && undo.created.some((rel) => rel.startsWith('figures/'))) targetSession.figures.changed();
@@ -183,7 +237,7 @@ export async function transferSlideAssets(
 
 type Figure = Record<string, unknown> & { hash?: unknown; inputs?: unknown };
 
-async function transfer(sourceRoot: string, targetRoot: string, slideHtml: string, undo: Undo, targetSession?: ProjectSession): Promise<TransferResult> {
+async function transfer(sourceRoot: string, targetRoot: string, slideHtml: string, undo: Undo, targetSession?: ProjectSession): Promise<Omit<TransferResult, 'ownFiles'>> {
   const tokens = tokenize(slideHtml);
   const edits: { start: number; end: number; text: string }[] = [];
   const copiedMedia: { from: string; to: string }[] = [];

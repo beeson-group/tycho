@@ -240,7 +240,7 @@ export const api = {
       method: 'DELETE',
     }),
   transferSlide: (targetProjectId: string, sourceProjectId: string, slideHtml: string) =>
-    request<{ slideHtml: string; copiedMedia: { from: string; to: string }[]; copiedFigures: { from: string; to: string }[]; addedCitations: string[]; addedMacros: string[] }>(
+    request<{ slideHtml: string; copiedMedia: { from: string; to: string }[]; copiedFigures: { from: string; to: string }[]; addedCitations: string[]; addedMacros: string[]; ownFiles: { classes: string[]; styles: string[]; scripts: string[] } | null }>(
       `/api/projects/${encodeURIComponent(targetProjectId)}/transfer-slide`,
       { method: 'POST', body: JSON.stringify({ sourceProjectId, slideHtml }) },
     ),

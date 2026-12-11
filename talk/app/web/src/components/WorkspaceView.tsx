@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitPullResult, type Member, type Project } from '../api.ts';
 import { Action, Dialog, failure, NOTE_MS, Segmented, Toast } from './ui.tsx';
 
+const listed = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`);
+
 const SERVER_FILES = new Set(['project.json', 'tex.js']);
 
 type Props = {
@@ -318,6 +320,13 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
         } catch (err) {
           if (!(err instanceof HttpError && err.status === 412) || attempt >= COPY_ATTEMPTS) throw err;
         }
+      }
+      const own = transferred.ownFiles;
+      if (own) {
+        const files = [...own.styles, ...own.scripts];
+        const n = own.classes.length > 1;
+        const shown = own.classes.length > 5 ? [...own.classes.slice(0, 5), `${own.classes.length - 5} more`] : own.classes;
+        setError(`The class${n ? 'es' : ''} ${listed(shown)} of the imported slide ${n ? 'are' : 'is'} styled or drawn by ${listed(files)} of the other talk, which this talk does not load. Copy ${files.length > 1 ? 'these files' : 'this file'} into this talk and link ${files.length > 1 ? 'them' : 'it'} in its head, or the slide is not drawn as there.`);
       }
       return 'Imported at the end of the talk';
     } catch (err) {

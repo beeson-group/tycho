@@ -60,7 +60,13 @@ export const PARAMETER = {
     unit: (u) => u.velocityUnit,
     factor: (u) => u.velocity,
   },
-  member: { name: "member", long: "Member, n", log: false, unit: () => "", integer: true },
+  member: {
+    name: "member",
+    long: "Member, n",
+    log: false,
+    unit: () => "",
+    integer: true,
+  },
 };
 
 export function titled(parameter, u, of = "name") {
@@ -106,16 +112,14 @@ export const BIFURCATION = {
     label: "Krein",
     marker: "plus",
     name: "Krein collision",
-    detail:
-      "complex unstable on one side",
+    detail: "complex unstable on one side",
     collision: true,
   },
   hyperbolic: {
     label: "Hyperbolic",
     marker: "cross",
     name: "Collision of two hyperbolic pairs",
-    detail:
-      "complex unstable on one side",
+    detail: "complex unstable on one side",
     collision: true,
   },
 };
@@ -838,6 +842,7 @@ let styled = false;
 export class ParameterPanel {
   #data = null;
   #listed = "";
+  #fitted = "";
   #everyMember = new Int32Array(0);
   #legendListed = "";
   #onpick;
@@ -1008,6 +1013,26 @@ export class ParameterPanel {
       if (control.value !== this.axes[key]) control.value = this.axes[key];
     }
     this.#listed = listed;
+    if (this.#fitted !== listed) this.#fit(listed);
+  }
+
+  #fit(listed) {
+    const widths = ["x", "y"].map((key) => {
+      const control = this.menus[key];
+      const alone = control.cloneNode(true);
+      alone.removeAttribute("id");
+      alone.removeAttribute("name");
+      alone.style.cssText =
+        "position: absolute; visibility: hidden; width: auto; min-width: 0";
+      control.parentElement.append(alone);
+      const width = alone.getBoundingClientRect().width;
+      alone.remove();
+      return width;
+    });
+    if (widths.some((w) => w === 0)) return;
+    for (const [k, key] of ["x", "y"].entries())
+      this.menus[key].style.minWidth = `${Math.ceil(widths[k])}px`;
+    this.#fitted = listed;
   }
 
   draw(data) {
@@ -1289,7 +1314,9 @@ export class ParameterPanel {
             into.length < 3
               ? into.join(" and ")
               : `${into.slice(0, -1).join(", ")}, and ${into.at(-1)}`;
-          const tip = into.length ? `${name} into ${list}, displayed dashed` : `${name}${detail ? `: ${detail}` : ""}.`;
+          const tip = into.length
+            ? `${name} into ${list}, displayed dashed`
+            : `${name}${detail ? `: ${detail}` : ""}.`;
           return { x, y, tip, marker, hollow, collision, shown };
         }),
     );

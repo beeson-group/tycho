@@ -179,6 +179,46 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     await run('await settle();');
   }
 
+  it.each([
+    [1440, 900, false],
+    [390, 844, true],
+    [844, 390, true],
+  ])(
+    'at %i by %i px shows the whole name of each picked parameter in the menus of the chart, and moves no other part when another is picked',
+    async (width, height, phone) => {
+      await open(width, height, phone);
+      const seen = await run<{ cut: string[]; moved: string[]; outside: string[]; wide: number }>(`
+      const parts = () =>
+        [...document.querySelectorAll('#chart header *, #chart .chart-box')]
+          .filter((e) => e.tagName !== 'SELECT' && !e.closest('select'))
+          .map((e) => { const r = e.getBoundingClientRect(); return e.tagName + ' ' + [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });
+      const before = parts();
+      const cut = [];
+      const moved = [];
+      for (const key of ['x', 'y']) {
+        const menu = control('chart-' + key);
+        for (const option of [...menu.options]) {
+          await set(menu, option.value);
+          const alone = menu.cloneNode(false);
+          alone.removeAttribute('id');
+          alone.removeAttribute('name');
+          alone.style.cssText = 'position: absolute; visibility: hidden; width: auto; min-width: 0';
+          alone.append(new Option(option.textContent));
+          menu.parentElement.append(alone);
+          if (menu.getBoundingClientRect().width + 0.5 < alone.getBoundingClientRect().width) cut.push(key + ' ' + option.textContent);
+          alone.remove();
+          if (parts().some((p, k) => p !== before[k])) moved.push(key + ' ' + option.textContent);
+        }
+      }
+      const header = document.querySelector('#chart header');
+      const edge = header.getBoundingClientRect().right;
+      const outside = [...header.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > edge + 0.5).map((e) => e.tagName);
+      return { cut, moved, outside, wide: document.documentElement.scrollWidth - innerWidth };`);
+      expect(await errors()).toEqual([]);
+      expect(seen).toEqual({ cut: [], moved: [], outside: [], wide: 0 });
+    },
+  );
+
   it('makes a new viewer when its width crosses the width of a phone', async () => {
     await open(1440, 900, false);
     interface Viewer {

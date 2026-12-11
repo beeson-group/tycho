@@ -93,15 +93,9 @@ jobs:
         run: npm pack
       - run: npx --yes publint@0.3 --strict
       - run: npx --yes @arethetypeswrong/cli@0.18 ./beeson-group-tycho-*.tgz --profile esm-only --exclude-entrypoints ./iife
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: runtime
-          path: src/pytycho/_static/tycho.js
-          if-no-files-found: error
 
   dist:
     name: Distributions
-    needs: [web]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -109,10 +103,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          name: runtime
-          path: src/pytycho/_static
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci && npm --prefix web run build
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
       - run: python3 .github/check_versions.py
       - run: uv build

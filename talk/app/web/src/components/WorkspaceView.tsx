@@ -297,7 +297,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       setOtherProjects(others);
       if (others.length && !sourceProjectId) await loadCopySourceSlides(others[0].id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load projects for slide copy');
+      setError(err instanceof Error ? err.message : 'Could not load the talks to import from');
     }
   };
 
@@ -310,7 +310,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
         const current = await api.readFile(projectId, 'index.html');
         const deckText = current.text ?? '';
         const insertAt = slidesEnd(deckText);
-        if (insertAt < 0) throw new Error('The deck has no slides container to copy the slide into');
+        if (insertAt < 0) throw new Error('The deck has no slides container to import the slide into');
         const updated = `${deckText.slice(0, insertAt)}\n${transferred.slideHtml}\n${deckText.slice(insertAt)}`;
         try {
           await api.writeFile(projectId, 'index.html', updated, current.version);
@@ -319,9 +319,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
           if (!(err instanceof HttpError && err.status === 412) || attempt >= COPY_ATTEMPTS) throw err;
         }
       }
-      return 'Copied to the end of the talk';
+      return 'Imported at the end of the talk';
     } catch (err) {
-      throw err instanceof HttpError && err.status === 412 ? new Error('The deck kept changing while the slide was copied. Try again.') : err;
+      throw err instanceof HttpError && err.status === 412 ? new Error('The deck kept changing while the slide was imported. Try again.') : err;
     } finally {
       setCopying(false);
     }
@@ -679,9 +679,9 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       )}
 
       {showTransfer && (
-        <Dialog title="Copy a slide from another talk" onClose={() => setShowTransfer(false)}>
+        <Dialog title="Import a slide from another talk" onClose={() => setShowTransfer(false)}>
           {otherProjects.length === 0 ? (
-            <p className="muted">There is no other talk to copy from.</p>
+            <p className="muted">There is no other talk to import from.</p>
           ) : (
             <>
               <select className="field" value={sourceProjectId} disabled={copying} onChange={(e) => void loadCopySourceSlides(e.target.value)} aria-label="Talk">
@@ -698,13 +698,13 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
                     <span className="grow">
                       {sl.index + 1}. {sl.heading}
                     </span>
-                    <Action disabled={slidesLoading} run={() => copySlideIntoDeck(sl.html)} failed="The slide could not be copied">
-                      Copy
+                    <Action disabled={slidesLoading} run={() => copySlideIntoDeck(sl.html)} failed="The slide could not be imported">
+                      Import
                     </Action>
                   </div>
                 ))}
               </div>
-              <p className="muted">Its media, figures, citations, and macros are copied with it.</p>
+              <p className="muted">Its media, figures, citations, and macros are imported with it.</p>
             </>
           )}
           <div className="end">

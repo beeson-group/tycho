@@ -14,6 +14,7 @@ export {
   jacobi,
   librationPoints,
   LIBRATION_POINTS,
+  librationLayer,
   monodromy,
   propagate,
   stabilityIndex,

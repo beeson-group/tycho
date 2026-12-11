@@ -470,6 +470,22 @@ export const LIBRATION_POINTS = Object.freeze({
 } as const);
 
 /**
+ * The layer that draws the crosses of the libration points of the still trajectory set `set` in `color`. Each cross is the head of a hidden trajectory read
+ * in the context of the reference trajectory, so that it stays on its point in every frame, as a body does.
+ */
+export function librationLayer(set: string, color: string) {
+  return {
+    kind: 'trajectories' as const,
+    sets: { set },
+    members: 'all' as const,
+    opacity: 0,
+    read_from: 'reference' as const,
+    fit: false,
+    head: { ...LIBRATION_POINTS.marker, color },
+  };
+}
+
+/**
  * The five libration points of the CR3BP with the mass ratio `massRatio`, as `[x, y, z]` in the rotating frame, in the order L1 to L5. L1 lies between the
  * primary and the secondary, L2 beyond the secondary, and L3 beyond the primary. L4 leads the secondary at positive y, and L5 trails it.
  */

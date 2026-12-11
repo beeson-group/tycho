@@ -103,6 +103,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The crosses of the libration points stay on their points in an inertial panel, e.g. on the Object tool and the catalog pages, where they stood still while their labels turned with the clock (#505). `tycho.librationLayer` gives the layer that draws them.
 - The Object tool opens the objects sent to it with `tycho.session.send`, e.g. by Send to of the Corrector, where it opened empty before. After one Back, the tool they came from is shown again (#504).
 - The glow of the Sun no longer draws a line across the panel for a frame while the Sun is beside the camera, e.g. on the Mercury and Venus views of the Solar system page (#501).
 - The part after a divider with `collapsible="end"`, e.g. Global search or the second panel of a collapsible viewer, can be dragged below its least width down to nothing, and is removed on a release when it is narrow enough ([#494](https://github.com/beeson-group/tycho/issues/494)).

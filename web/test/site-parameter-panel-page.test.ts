@@ -88,7 +88,7 @@ const set = async (control, value) => {
   control.dispatchEvent(new Event('change', { bubbles: true }));
   await frames();
 };
-Object.assign(globalThis, { COLORMAP, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf });
+Object.assign(globalThis, { COLORMAP, UNITS, axisParameters, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf });
 </script>
 </body>
 </html>
@@ -667,6 +667,51 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           expect(back[0]).toBeCloseTo(0.1, 6);
           expect(back[1]).toBeCloseTo(0.9, 6);
         }
+      });
+
+      it('offers the member as an axis, numbered from 1 in the order of the family without a column of its own, with integer ticks', async () => {
+        const seen = await run<{ options: string[]; title: string; spacing: number[]; ticks: string[][]; one: number }>(`
+          const section = document.createElement('section');
+          section.id = 'members';
+          section.style.height = '300px';
+          document.querySelector('#side').append(section);
+          const other = new ParameterPanel(section, { x: 'member', y: 'member' });
+          const parameters = axisParameters(UNITS, ['member', 'period']);
+          const texts = [];
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+            if (this.canvas === other.canvas) texts.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          const ticks = [];
+          other.draw({ parameters, members: family(5), current: 0 });
+          await frames();
+          ticks.push(texts.splice(0));
+          const px = Array.from(other.hits.px);
+          other.draw({ parameters, members: family(1), current: 0 });
+          await frames();
+          ticks.push(texts.splice(0));
+          CanvasRenderingContext2D.prototype.fillText = fill;
+          const out = {
+            options: [...other.menus.x.options].map((o) => o.textContent),
+            title: parameters[0].title,
+            spacing: px.slice(1).map((x, k) => x - px[k]),
+            ticks: ticks.map((all) => all.filter((t) => /^[-−]?[0-9.,]+$/.test(t))),
+            one: other.hits.members.length,
+          };
+          section.remove();
+          return out;`);
+        expect(seen.options).toEqual(['member', 'T']);
+        expect(seen.title).toBe('Member, n');
+        expect(seen.spacing).toHaveLength(4);
+        expect(seen.spacing[0]).toBeGreaterThan(0);
+        for (const gap of seen.spacing) expect(gap).toBeCloseTo(seen.spacing[0], 3);
+        expect(seen.ticks[0].length).toBeGreaterThan(0);
+        for (const t of seen.ticks[0]) expect(Number(t)).toBeGreaterThanOrEqual(1);
+        for (const t of seen.ticks[0]) expect(Number(t)).toBeLessThanOrEqual(5);
+        expect(seen.ticks[1]).toContain('1');
+        for (const t of seen.ticks.flat()) expect(t).toMatch(/^[0-9]+$/);
+        expect(seen.one).toBe(1);
       });
 
       it('finds the marks of a family from its two stability indices with the rule that it exports', async () => {

@@ -626,7 +626,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             texts.push(String(text));
             return fill.call(this, text, ...rest);
           };
-          for (const [x, y] of [['y', 'z'], ['vx', 'vy'], ['vz', 'period'], ['jacobi', 'stability'], ['x', 'jacobi']]) {
+          for (const [x, y] of [['y', 'z'], ['vx', 'vy'], ['vz', 'period'], ['jacobi', 'stability'], ['member', 'period'], ['x', 'jacobi']]) {
             await set(control('chart-x'), x);
             await set(control('chart-y'), y);
           }
@@ -643,10 +643,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           'Period, T [TU]',
           'Jacobi constant, C',
           'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
+          'Member, n',
         ])
           expect(seen.texts).toContain(title);
         for (const short of ['stability', 'C', 'T [TU]', 'ẋ₀ [DU/TU]']) expect(seen.texts).not.toContain(short);
-        expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀', 'y₀', 'z₀', 'ẋ₀', 'ẏ₀', 'ż₀']);
+        expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀', 'y₀', 'z₀', 'ẋ₀', 'ẏ₀', 'ż₀', 'member']);
       });
 
       it('marks the bifurcations of the family on the parameter panel, and names each in a tooltip on hover or on a tap', async () => {

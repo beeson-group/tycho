@@ -271,7 +271,6 @@ export class Branch {
   value(parameter, i) {
     const component = STATE.indexOf(parameter);
     if (component >= 0) return this.state[6 * i + component];
-    if (parameter === 'member') return i;
     return this[parameter][i];
   }
 

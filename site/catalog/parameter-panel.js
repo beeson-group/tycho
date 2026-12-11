@@ -60,6 +60,7 @@ export const PARAMETER = {
     unit: (u) => u.velocityUnit,
     factor: (u) => u.velocity,
   },
+  member: { name: "member", long: "Member, n", log: false, unit: () => "", integer: true },
 };
 
 export function titled(parameter, u, of = "name") {
@@ -74,6 +75,7 @@ export function axisParameters(u, ids = Object.keys(PARAMETER)) {
     title: PARAMETER[id].axis ?? titled(id, u, "long"),
     log: PARAMETER[id].log,
     factor: PARAMETER[id].factor?.(u) ?? 1,
+    integer: PARAMETER[id].integer ?? false,
   }));
 }
 
@@ -403,7 +405,7 @@ export function scaleOf(log, lo, hi) {
   };
 }
 
-function ticksOf(log, lo, hi, count) {
+function ticksOf(log, lo, hi, count, integer = false) {
   if (log) {
     const out = [];
     for (
@@ -417,9 +419,11 @@ function ticksOf(log, lo, hi, count) {
   }
   const raw = (hi - lo) / Math.max(count, 2);
   const power = 10 ** Math.floor(Math.log10(raw));
-  const step =
+  const step = Math.max(
     power *
-    (raw / power >= 5 ? 10 : raw / power >= 2 ? 5 : raw / power >= 1 ? 2 : 1);
+      (raw / power >= 5 ? 10 : raw / power >= 2 ? 5 : raw / power >= 1 ? 2 : 1),
+    integer ? 1 : 0,
+  );
   const values = [];
   for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9 * step; k++)
     values.push(k * step || 0);
@@ -435,6 +439,19 @@ function ticksOf(log, lo, hi, count) {
         maximumFractionDigits: decimals,
       }),
   };
+}
+
+const ORDINALS = new WeakMap();
+
+function columnOf(members, id) {
+  if (members[id] !== undefined || id !== "member") return members[id];
+  let column = ORDINALS.get(members);
+  if (column === undefined) {
+    const count = Object.values(members)[0]?.length ?? 0;
+    column = Float64Array.from({ length: count }, (_, i) => i + 1);
+    ORDINALS.set(members, column);
+  }
+  return column;
 }
 
 function tipLines(tips) {
@@ -1026,20 +1043,28 @@ export class ParameterPanel {
     const extentOf = (id) => {
       if (data.extents?.[id]) return data.extents[id];
       let [lo, hi] = [Infinity, -Infinity];
-      for (const v of data.members[id] ?? []) {
+      for (const v of columnOf(data.members, id) ?? []) {
         if (v < lo) lo = v;
         if (v > hi) hi = v;
       }
       return lo <= hi ? [lo, hi] : [0, 1];
     };
     const axis = (key) => {
-      const { id, title, name, log, factor = 1 } = described(this.axes[key]);
+      const {
+        id,
+        title,
+        name,
+        log,
+        factor = 1,
+        integer,
+      } = described(this.axes[key]);
       const [lo, hi] = extentOf(id);
       const scale = scaleOf(log, lo * factor, hi * factor);
       const [from, to] = shownPart[key];
       return {
-        values: data.members[id] ?? [],
+        values: columnOf(data.members, id) ?? [],
         factor,
+        integer,
         log: scale.log,
         place: (v) =>
           (MARGIN + (1 - 2 * MARGIN) * scale.to(v) - from) / (to - from),
@@ -1063,11 +1088,16 @@ export class ParameterPanel {
     });
     const px = (v) => plot.left + ax.place(v) * (plot.right - plot.left);
     const py = (v) => plot.bottom - ay.place(v) * (plot.bottom - plot.top);
-    const yTicks = ticksOf(ay.log, ...ay.ends, Math.floor(box.height / 56));
+    const yTicks = ticksOf(
+      ay.log,
+      ...ay.ends,
+      Math.floor(box.height / 56),
+      ay.integer,
+    );
     let xTicks;
     let widths;
     for (let count = Math.floor((plot.right - plot.left) / 64); ; count--) {
-      xTicks = ticksOf(ax.log, ...ax.ends, count);
+      xTicks = ticksOf(ax.log, ...ax.ends, count, ax.integer);
       widths = xTicks.values.map((v) => g.measureText(xTicks.text(v)).width);
       const gaps = xTicks.values
         .slice(1)
@@ -1127,8 +1157,8 @@ export class ParameterPanel {
       g.setLineDash([4, 3]);
       for (const ghost of data.ghosts) {
         const [xs, ys] = [
-          ghost.members[this.axes.x],
-          ghost.members[this.axes.y],
+          columnOf(ghost.members, this.axes.x),
+          columnOf(ghost.members, this.axes.y),
         ];
         const breaks = new Set(ghost.pieces);
         g.beginPath();
@@ -1168,7 +1198,7 @@ export class ParameterPanel {
     let colorOf = () => ink;
     if (data.color) {
       const { parameter, colormap, truncate = [0, 1] } = data.color;
-      const values = data.members[parameter];
+      const values = columnOf(data.members, parameter);
       const scale = scaleOf(described(parameter)?.log, ...extentOf(parameter));
       colorOf = (i) => {
         const shade = Math.round(scale.to(values[i]) * SHADES);

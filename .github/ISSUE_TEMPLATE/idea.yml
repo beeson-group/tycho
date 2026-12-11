@@ -8,10 +8,10 @@ body:
   - type: textarea
     id: problem
     attributes:
-      label: Idea
+      label: Idea (optional)
       description: What you want to achieve, why you cannot achieve it today. Screenshots, videos or simple sketches are helpful.
     validations:
-      required: true
+      required: false
   - type: textarea
     id: hard
     attributes:

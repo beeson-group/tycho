@@ -38,7 +38,7 @@ body:
       label: Method
       description: How the object was computed, e.g. the corrector, the integrator, and the tolerances.
     validations:
-      required: true
+      required: false
   - type: textarea
     id: files
     attributes:

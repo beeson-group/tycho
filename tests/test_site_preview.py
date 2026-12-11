@@ -6,6 +6,7 @@ import json
 import socket
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -158,6 +159,13 @@ def test_nothing_is_published_without_a_running_tailscale(preview, tailscale):
     assert all(c[1] == "status" for c in tailscale.commands)
 
 
+def ended(preview, pid: int) -> bool:
+    deadline = time.monotonic() + 10
+    while preview.alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return not preview.alive(pid)
+
+
 def test_a_second_start_replaces_the_server_of_the_first_and_a_stop_ends_it(preview, tmp_path, capsys):
     port, folder, tailscale = free_port(), tmp_path / "preview", Tailscale()
     try:
@@ -166,13 +174,13 @@ def test_a_second_start_replaces_the_server_of_the_first_and_a_stop_ends_it(prev
         preview.start(port, folder, build=lambda out: write_site(out, "second"), run=tailscale)
         second = int((folder / "server.pid").read_text())
         assert first != second
-        assert not preview.alive(first)
+        assert ended(preview, first)
         assert preview.alive(second)
         assert get(port, "/")[2] == b"second"
         assert capsys.readouterr().out.splitlines()[-2:] == [f"http://127.0.0.1:{port}/", f"https://{NAME}:{port}/"]
     finally:
         preview.stop(port, folder, run=tailscale)
-    assert not preview.alive(second)
+    assert ended(preview, second)
     assert not (folder / "server.pid").exists()
     assert tailscale.commands[-1] == ["tailscale", "serve", f"--https={port}", "off"]
     with pytest.raises(ConnectionRefusedError):
@@ -183,7 +191,7 @@ def test_a_stop_leaves_alone_a_process_that_took_the_pid_of_a_server_that_is_gon
     other = subprocess.Popen(["sleep", "30"])
     try:
         (tmp_path / "server.pid").write_text(str(other.pid))
-        preview.stop_server(tmp_path)
+        preview.stop_server(free_port(), tmp_path)
         assert other.poll() is None
         assert not (tmp_path / "server.pid").exists()
     finally:

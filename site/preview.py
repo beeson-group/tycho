@@ -6,7 +6,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import socket
 import subprocess
 import sys
@@ -85,12 +84,26 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
-    def __init__(self, port: int, folder: Path) -> None:
+    def __init__(self, port: int, folder: Path, *, ends_without: Path | None = None) -> None:
         self.folder = folder
+        self.ends_without = ends_without
         super().__init__(("127.0.0.1", port), Handler)
+        if ends_without is not None:
+            ends_without.write_text(str(os.getpid()))
+
+    def service_actions(self) -> None:
+        if self.ends_without is not None and not names_this_process(self.ends_without):
+            raise SystemExit
 
     def current(self) -> Path:
         return self.folder / (self.folder / "current").read_text().strip()
+
+
+def names_this_process(pid_file: Path) -> bool:
+    try:
+        return pid_file.read_text() == str(os.getpid())
+    except FileNotFoundError:
+        return False
 
 
 def build_site(out: Path) -> None:
@@ -159,27 +172,16 @@ def alive(pid: int) -> bool:
     return True
 
 
-def serves(pid: int) -> bool:
-    command = run(["ps", "-p", str(pid), "-o", "command="]).stdout
-    return Path(__file__).name in command and "--serve" in command
-
-
 def listening(port: int) -> bool:
     with socket.socket() as s:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
-def stop_server(folder: Path) -> None:
-    pid_file = folder / "server.pid"
-    if not pid_file.exists():
-        return
-    pid = int(pid_file.read_text())
-    if alive(pid) and serves(pid):
-        os.kill(pid, signal.SIGTERM)
-        deadline = time.monotonic() + WAIT
-        while alive(pid) and time.monotonic() < deadline:
-            time.sleep(0.05)
-    pid_file.unlink()
+def stop_server(port: int, folder: Path) -> None:
+    (folder / "server.pid").unlink(missing_ok=True)
+    deadline = time.monotonic() + WAIT
+    while listening(port) and time.monotonic() < deadline:
+        time.sleep(0.05)
 
 
 def start(port: int, folder: Path, *, build: Builder = build_site, run: Runner = run) -> None:
@@ -188,7 +190,7 @@ def start(port: int, folder: Path, *, build: Builder = build_site, run: Runner =
         publish(folder, build)
     except subprocess.CalledProcessError as error:
         raise SystemExit(f"The build failed, and the old site is still served. Read {folder / 'build.log'}") from error
-    stop_server(folder)
+    stop_server(port, folder)
     log = folder / "server.log"
     pid = os.posix_spawn(
         sys.executable,
@@ -200,11 +202,10 @@ def start(port: int, folder: Path, *, build: Builder = build_site, run: Runner =
             (os.POSIX_SPAWN_DUP2, 1, 2),
         ],
     )
-    (folder / "server.pid").write_text(str(pid))
     deadline = time.monotonic() + WAIT
     while not listening(port):
         if not alive(pid) or time.monotonic() > deadline:
-            (folder / "server.pid").unlink()
+            (folder / "server.pid").unlink(missing_ok=True)
             raise SystemExit(f"The server did not start on port {port}. Read {log}")
         time.sleep(0.05)
     print(f"http://127.0.0.1:{port}/")
@@ -214,7 +215,7 @@ def start(port: int, folder: Path, *, build: Builder = build_site, run: Runner =
 
 
 def stop(port: int, folder: Path, *, run: Runner = run) -> None:
-    stop_server(folder)
+    stop_server(port, folder)
     unpublish_tailnet(port, run)
 
 
@@ -228,7 +229,7 @@ def main(argv: list[str] | None = None) -> None:
     folder = args.folder or CACHE / str(args.port)
     if args.serve:
         os.setsid()
-        Server(args.port, folder).serve_forever()
+        Server(args.port, folder, ends_without=folder / "server.pid").serve_forever(poll_interval=0.1)
     elif args.stop:
         stop(args.port, folder)
     else:

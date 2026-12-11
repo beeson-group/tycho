@@ -194,7 +194,6 @@ def start(port: int, folder: Path, *, build: Builder = build_site, run: Runner =
             (os.POSIX_SPAWN_OPEN, 1, str(log), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644),
             (os.POSIX_SPAWN_DUP2, 1, 2),
         ],
-        setsid=True,
     )
     (folder / "server.pid").write_text(str(pid))
     deadline = time.monotonic() + WAIT
@@ -223,6 +222,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     folder = args.folder or CACHE / str(args.port)
     if args.serve:
+        os.setsid()
         Server(args.port, folder).serve_forever()
     elif args.stop:
         stop(args.port, folder)

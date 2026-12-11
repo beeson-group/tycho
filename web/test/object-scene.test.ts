@@ -8,6 +8,9 @@ import { kindNoun, modelName, objectRefusal, objectScene } from '../src/object-s
 import { arrayReference, identifier, validateObject, type TychoObject } from '../src/objects';
 import { SCENE_MAJOR, SCENE_MINOR, type Scene } from '../src/scene';
 import { validate } from '../src/validate';
+import { MemoryArrays } from '../src/container';
+import { evaluate } from '../src/evaluate';
+import type { BodyLayerResult, LayerResult, PointsLayerResult, TrajectoriesLayerResult } from '../src/evaluate/types';
 
 const fixture = fileURLToPath(new URL('../../spec/catalog/fixture/', import.meta.url));
 const CATALOG = 'https://fixture.test/catalog/';
@@ -76,7 +79,7 @@ describe('objectScene', () => {
     expect(Object.keys(drawn.bodies)).toContain('L1');
     expect(drawn.trajectory_sets.orbit).toMatchObject({ frame: 'rotating', trajectories: 1 });
     expect(drawn.reference).toEqual({ sets: { set: 'orbit' }, member: { index: 0 } });
-    expect(drawn.layers.filter((l) => l.kind === 'trajectories' && 'head' in l)).toHaveLength(1);
+    expect(drawn.layers.filter((l) => l.kind === 'trajectories' && 'head' in l && l.opacity !== 0)).toHaveLength(1);
     expect(drawn.entries).toEqual([
       { id: 'show-0', label: 'Periodic orbit p15hh57n', hidden: false, line: {} },
       { id: 'show-points', label: 'Libration points', hidden: false, marker: { shape: 'cross', size: 7, edgeWidth: 1, color: '#8d8d88' } },
@@ -101,7 +104,9 @@ describe('objectScene', () => {
     const drawn = objectScene([{ object: { kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 0.1 } } }], { frame: 'rotating' });
     expect(Object.keys(drawn.bodies)).toEqual(['primary', 'secondary', 'L1', 'L2', 'L3', 'L4', 'L5']);
     expect(drawn.reference.sets).toEqual({ set: 'anchor' });
-    const marks = drawn.layers.filter((l) => l.kind === 'points').map((l) => [(l as { sets: { set: string } }).sets.set, (l as { marker: object }).marker]);
+    const marks = drawn.layers
+      .filter((l) => l.kind === 'trajectories' && l.opacity === 0)
+      .map((l) => [(l as { sets: { set: string } }).sets.set, (l as { head: object }).head]);
     expect(marks).toEqual([['points', { shape: 'cross', size: 7, edge_width: 1, color: '#8d8d88' }]]);
     expect(drawn.trajectory_sets.points!.trajectories).toBe(5);
     expect(drawn.entries.at(-1)).toEqual({
@@ -172,7 +177,7 @@ describe('objectScene', () => {
   it('draws each periodic orbit and its legend line in the color of its object', async () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const drawn = objectScene([{ object, color: '#ff8a3d' }], { frame: 'rotating' });
-    for (const layer of drawn.layers.filter((l) => l.kind === 'trajectories')) expect(layer).toMatchObject({ color: '#ff8a3d' });
+    for (const layer of drawn.layers.filter((l) => l.kind === 'trajectories' && l.opacity !== 0)) expect(layer).toMatchObject({ color: '#ff8a3d' });
     expect(drawn.entries[0]).toMatchObject({ line: { color: '#ff8a3d' } });
   });
 
@@ -194,10 +199,33 @@ describe('objectScene', () => {
         },
       ]);
       expect(drawn.layers).toContainEqual(
-        expect.objectContaining({ kind: 'points', marker: { shape: 'cross', size: 7, edge_width: 1, color: '#ff8a3d' }, visible: { input: 'e-show-0' } }),
+        expect.objectContaining({ kind: 'trajectories', head: { shape: 'cross', size: 7, edge_width: 1, color: '#ff8a3d' }, visible: { input: 'e-show-0' } }),
       );
     }
     expect(objectRefusal(object)).toBeNull();
+  });
+
+  it('keeps the cross of an equilibrium point on its body in an inertial panel at every clock time', async () => {
+    const { object: orbit } = await lookup(ORBIT, { catalog: CATALOG });
+    const mu = orbit.recipe.mass_ratio as number;
+    const point: TychoObject = { kind: 'equilibrium-point', recipe: { model: 'cr3bp/1', mass_ratio: mu, point: 4 } };
+    const drawn = objectScene([{ object: orbit }, { object: point }], { frame: 'rotating' });
+    const scene = sceneOf(drawn);
+    scene.frames.inertial = { parent: 'rotating', rotation: { axis: 'z', angle: { channel: 'time' } } } as Scene['frames'][string];
+    scene.panels.rotating!.frame = 'inertial';
+    for (const frame of [100, 400]) {
+      const { layers } = evaluate(scene, new MemoryArrays(drawn.arrays), scene.initial, frame).panels.p1 as { layers: LayerResult[] };
+      const labelled = layers.filter((l): l is BodyLayerResult => l.kind === 'body' && /^L[1-5]$/.test(drawn.bodies[(l as BodyLayerResult).body]!.label ?? ''));
+      const crosses = layers.flatMap((l, i) =>
+        JSON.stringify(drawn.layers[i]).includes('"cross"')
+          ? l.kind === 'points'
+            ? (l as PointsLayerResult).members.flatMap((m) => m.points)
+            : (l as TrajectoriesLayerResult).members.map((m) => m.head!)
+          : [],
+      );
+      expect(crosses).toHaveLength(labelled.length);
+      for (const c of crosses) expect(Math.min(...labelled.map((b) => Math.hypot(...c.map((x, k) => x - b.position![k]!))))).toBeLessThan(1e-9);
+    }
   });
 
   it('names every model in capitals, and keeps an unknown id as it is', () => {
@@ -304,6 +332,16 @@ describe('objectScene of a trajectory and a transfer of the CR3BP', () => {
     expect(time.at(-1)).toBeCloseTo(2.5, 12);
     expect(drawn.entries.map((e) => e.label)).toEqual([`Transfer ${identifier(transfer).slice(0, 8)}`, 'Libration points']);
     expect(drawn.reference.sets).toEqual({ set: 'orbit' });
+  });
+
+  it('draws the burns of a transfer in a pair frame with only the keys that the scene format gives points and arrows', () => {
+    const drawn = objectScene([{ object: transfer }], { frame: 'pair', pair: true });
+    const burnLayers = drawn.layers.filter((l) => 'sets' in l && (l.sets as { set: string }).set === 'burns-0') as Record<string, unknown>[];
+    expect(burnLayers.map((l) => [l.kind, 'read_from' in l, 'fit' in l])).toEqual([
+      ['points', false, true],
+      ['points', false, true],
+      ['arrow', false, false],
+    ]);
   });
 
   it('draws a trajectory propagated from its state over its duration, in a valid scene', () => {

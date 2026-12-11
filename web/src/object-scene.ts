@@ -1,6 +1,6 @@
 import type { Members } from './catalog.js';
 import { MemoryArrays, type ArrayInput } from './container.js';
-import { LIBRATION_POINTS, librationPoints, propagate, type PropagateOptions, type Propagation } from './cr3bp.js';
+import { LIBRATION_POINTS, librationLayer, librationPoints, propagate, type PropagateOptions, type Propagation } from './cr3bp.js';
 import { TychoError } from './errors.js';
 import { identifier, resolveArray, type ArrayReference, type TychoObject } from './objects.js';
 import type { LegendEntry } from './runtime/legend.js';
@@ -460,10 +460,10 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       channels: Object.fromEntries(['time', 'vx', 'vy', 'vz'].map((c) => [c, { array: `${id}/${c}` }])),
     };
     const color = shown.color ?? INK;
-    const burnSet = { sets: { set: id }, members: 'all' as const, fit: false, ...onPair, visible };
+    const burnSet = { sets: { set: id }, members: 'all' as const, visible };
     layers.push(
-      { kind: 'points', ...burnSet, marker: { shape: 'ring', size: RING, color } },
-      { kind: 'points', ...burnSet, marker: { size: DOT, color } },
+      { kind: 'points', ...burnSet, fit: false, marker: { shape: 'ring', size: RING, color } },
+      { kind: 'points', ...burnSet, fit: false, marker: { size: DOT, color } },
       {
         kind: 'arrow',
         ...burnSet,
@@ -498,14 +498,7 @@ export function objectScene(objects: readonly SceneObject[], options: ObjectScen
       [`${id}/positions`]: { data: positions, shape: [2 * ks.length, 3] },
       [`${id}/time`]: Float64Array.from({ length: 2 * ks.length }, (_, n) => n % 2),
     });
-    layers.push({
-      kind: 'points',
-      sets: { set: id },
-      members: 'all',
-      marker: { ...LIBRATION_POINTS.marker, color },
-      fit: false,
-      ...(visible ? { visible } : {}),
-    });
+    layers.push({ ...librationLayer(id, color), ...(visible ? { visible } : {}) });
   };
   objects.forEach((shown, n) => {
     if (shown.object.kind !== 'equilibrium-point') return;

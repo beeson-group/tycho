@@ -18,6 +18,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 - The Solar system page draws the ephemeris trajectory of Send to ephemeris as a solid line beside the dashed orbit of its object, in the color of the object (#360). It shows the view of the primary and sets the clock to the epoch. The legend names the object with "CR3BP" and the trajectory with "ephemeris" below the name, and each is hidden, shown, and removed on its own. Both stay in the browser until they are removed. A trajectory computed on other SPICE kernels, or from another object, is refused with a message.
 - Objects of the model `ephemeris/1`, trajectories propagated in the ephemeris model of the Solar system page with samples of time and state, are validated by pytycho and the runtime (#360). The [Objects](https://pytycho.readthedocs.io/en/latest/objects.html) page of the docs describes the model. `objectScene` draws them on the clock of a page, given with the option `clock`.
 - A `LegendEntry` of the runtime may have a `detail`, which the legend writes dimmed on a second line below its label (#360).
+- Send to ephemeris of the Single object page sends a transfer of the CR3BP, which is flown in the ephemeris model with its burns as one trajectory, without a new convergence (#505). The Solar system page keeps a transfer of the CR3BP beside its ephemeris trajectory.
 - On the Corrector, Continue in sets the parameter of a continuation in place of Held: the family, μ or σ at fixed T or C, or the homotopy parameter of a forced model.
 - On the Corrector, the arrows ←| and |→ continue in μ, σ, e, ε, or the Hill parameter, as Continue in sets, until Members per run or a bound of the parameter is reached, and the status gives the reason of the stop.
 - On the Corrector, Step size Δs is in a new Corrector menu and sets the first step of each continuation.
@@ -102,6 +103,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The crosses of the libration points stay on their points in an inertial panel, e.g. on the Object tool and the catalog pages, where they stood still while their labels turned with the clock (#505). `tycho.librationLayer` gives the layer that draws them.
 - The Object tool opens the objects sent to it with `tycho.session.send`, e.g. by Send to of the Corrector, where it opened empty before. After one Back, the tool they came from is shown again (#504).
 - The glow of the Sun no longer draws a line across the panel for a frame while the Sun is beside the camera, e.g. on the Mercury and Venus views of the Solar system page (#501).
 - The part after a divider with `collapsible="end"`, e.g. Global search or the second panel of a collapsible viewer, can be dragged below its least width down to nothing, and is removed on a release when it is narrow enough ([#494](https://github.com/beeson-group/tycho/issues/494)).

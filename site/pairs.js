@@ -1,5 +1,5 @@
 export const MASS_RATIO_SHARE = 0.05;
-export const DRAWN = ['system', 'equilibrium-point', 'periodic-orbit'];
+export const DRAWN = ['system', 'equilibrium-point', 'periodic-orbit', 'transfer'];
 
 const planetOf = (code) => (Number.isInteger(code) && code >= 1 && code <= 9 ? 100 * code + 99 : code);
 const share = (mu, pair) => Math.abs(mu - pair.mu) / pair.mu;

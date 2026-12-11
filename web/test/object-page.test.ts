@@ -722,12 +722,12 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     const secondsOf = (date: string) => (Date.parse(`${date}T00:00:00Z`) - Date.UTC(2000, 0, 1, 12)) / 1000;
     const TEXT = {
       duration:
-        'The duration is the time in days over which the object is propagated in the ephemeris model from the start date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, or the time of flight of a trajectory.',
+        'The duration is the time in days over which the object is propagated in the ephemeris model from the start date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, the time of flight of a trajectory, or the time from the departure state of a transfer to its arrival.',
       about:
         'The object is propagated from the start date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system page. The Solar system page is then opened with the ephemeris trajectory.',
       locked: 'The object is opened on the Single object page of the licensed site, for holders of a DyLAN license, and propagated there.',
       none: 'An object has not been opened.',
-      kind: 'Only periodic orbits and trajectories of the CR3BP are sent to the ephemeris model.',
+      kind: 'Only periodic orbits, trajectories, and transfers of the CR3BP are sent to the ephemeris model.',
       pair: 'The pair of bodies of this object is not one of the pairs of the Solar system page.',
       kernels: 'The propagator of this site was built with other SPICE kernels than the Solar system page.',
       start: 'The propagator could not be started in this browser.',
@@ -843,6 +843,29 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         expect(await row()).toMatchObject({ start: '2030-01-01', duration: '-10.5' });
         expect(keyed.errors).toEqual([]);
       }, 60_000);
+
+    it('offers a transfer of the CR3BP with the time from its departure state to its arrival in days, and sends the transfer to the worker', async () => {
+      propagator = fake({ from: '' });
+      const transfer = `await (async () => {
+        const o = ${member};
+        const end = { kind: o.kind, recipe: o.recipe };
+        return { kind: 'transfer', recipe: { model: 'cr3bp/1', mass_ratio: o.recipe.mass_ratio, departure: end, arrival: end,
+          burns: [{ time: 0.25, dv: [0, 0.01, 0] }, { time: 1, dv: [0, -0.01, 0] }], time_of_flight: 1.5 }, system: o.system };
+      })()`;
+      await open('');
+      await go(await linkOf(transfer));
+      await enabled();
+      const unit = await chrome.evaluate<number>(
+        `(async () => (await (await fetch('../solar-system/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301').period / (2 * Math.PI))()`,
+      );
+      expect(await row()).toMatchObject({ disabled: false, fields: false, info: TEXT.about, duration: String(Math.round(1.75 * unit * 100) / 100) });
+      await press();
+      await until(`window.__sent.length === 1`);
+      const sent = await chrome.evaluate<{ kind: string; burns: number; unit: number }>(
+        `(() => { const [o] = JSON.parse(window.__sent[0].object).objects; return { kind: o.kind, burns: o.recipe.burns.length, unit: window.__sent[0].unit }; })()`,
+      );
+      expect(sent).toEqual({ kind: 'transfer', burns: 2, unit: unit * DAY });
+    }, 60_000);
 
     it('keeps the start date and the duration inside the span of the worker, so that the epoch and its end both lie in it', async () => {
       propagator = fake({ span: JSON.stringify([secondsOf('2026-01-01'), secondsOf('2027-01-01')]) });

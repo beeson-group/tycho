@@ -375,7 +375,7 @@ function sceneOf(arrays) {
     },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8, true_size: view.bodies },
     { kind: 'body', body: 'secondary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 6, true_size: view.bodies },
-    { kind: 'points', ...visible('points'), sets: { set: 'points' }, members: 'all', marker: { ...tycho.LIBRATION_POINTS.marker, color: palette.dim }, fit: false },
+    { ...tycho.librationLayer('points', palette.dim), ...visible('points') },
     ...L.map((_, k) => ({ kind: 'body', ...visible('points'), body: `L${k + 1}`, size: 4, opacity: 0 })),
     { kind: 'axes' },
     { kind: 'grid' },

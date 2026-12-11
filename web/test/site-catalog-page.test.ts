@@ -407,7 +407,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
           const all = layers();
           const steps = [];
           const glyph = { ...legend().entries[2].marker };
-          const markers = v.scene.panels.rotating.layers.filter((l) => l.kind === 'points' && l.sets?.set === 'points').map((l) => ({ ...l.marker, trajectories: v.scene.trajectory_sets.points.trajectories }));
+          const markers = v.scene.panels.rotating.layers.filter((l) => l.kind === 'trajectories' && l.sets?.set === 'points').map((l) => ({ ...l.head, trajectories: v.scene.trajectory_sets.points.trajectories }));
           const labelled = v.scene.panels.rotating.layers.filter((l) => l.kind === 'body' && /^L[1-5]$/.test(l.body)).map((l) => [l.body, l.visible.input, l.opacity]);
           for (const k of [0, 1, 2]) {
             rows()[k].click();

@@ -179,6 +179,47 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     await run('await settle();');
   }
 
+  it.each([
+    [1440, 900, false],
+    [390, 844, true],
+    [320, 700, true],
+    [844, 390, true],
+  ])(
+    'at %i by %i px shows the whole name of each picked parameter in the menus of the chart, and moves no other part when another is picked',
+    async (width, height, phone) => {
+      await open(width, height, phone);
+      const seen = await run<{ cut: string[]; moved: string[]; outside: string[]; wide: number }>(`
+      const parts = () =>
+        [...document.querySelectorAll('#chart header *, #chart .chart-box')]
+          .filter((e) => e.tagName !== 'SELECT' && !e.closest('select'))
+          .map((e) => { const r = e.getBoundingClientRect(); return e.tagName + ' ' + [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });
+      const before = parts();
+      const cut = [];
+      const moved = [];
+      for (const key of ['x', 'y']) {
+        const menu = control('chart-' + key);
+        for (const option of [...menu.options]) {
+          await set(menu, option.value);
+          const alone = menu.cloneNode(false);
+          alone.removeAttribute('id');
+          alone.removeAttribute('name');
+          alone.style.cssText = 'position: absolute; visibility: hidden; width: auto; min-width: 0';
+          alone.append(new Option(option.textContent));
+          menu.parentElement.append(alone);
+          if (menu.getBoundingClientRect().width + 0.5 < alone.getBoundingClientRect().width) cut.push(key + ' ' + option.textContent);
+          alone.remove();
+          if (parts().some((p, k) => p !== before[k])) moved.push(key + ' ' + option.textContent);
+        }
+      }
+      const header = document.querySelector('#chart header');
+      const edge = header.getBoundingClientRect().right;
+      const outside = [...header.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > edge + 0.5).map((e) => e.tagName);
+      return { cut, moved, outside, wide: document.documentElement.scrollWidth - innerWidth };`);
+      expect(await errors()).toEqual([]);
+      expect(seen).toEqual({ cut: [], moved: [], outside: [], wide: 0 });
+    },
+  );
+
   it('makes a new viewer when its width crosses the width of a phone', async () => {
     await open(1440, 900, false);
     interface Viewer {
@@ -626,7 +667,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             texts.push(String(text));
             return fill.call(this, text, ...rest);
           };
-          for (const [x, y] of [['y', 'z'], ['vx', 'vy'], ['vz', 'period'], ['jacobi', 'stability'], ['x', 'jacobi']]) {
+          for (const [x, y] of [['y', 'z'], ['vx', 'vy'], ['vz', 'period'], ['jacobi', 'stability'], ['member', 'period'], ['x', 'jacobi']]) {
             await set(control('chart-x'), x);
             await set(control('chart-y'), y);
           }
@@ -643,10 +684,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           'Period, T [TU]',
           'Jacobi constant, C',
           'Stability index, ½(|λₘₐₓ| + 1/|λₘₐₓ|)',
+          'Member, n',
         ])
           expect(seen.texts).toContain(title);
         for (const short of ['stability', 'C', 'T [TU]', 'ẋ₀ [DU/TU]']) expect(seen.texts).not.toContain(short);
-        expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀', 'y₀', 'z₀', 'ẋ₀', 'ẏ₀', 'ż₀']);
+        expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀', 'y₀', 'z₀', 'ẋ₀', 'ẏ₀', 'ż₀', 'member']);
       });
 
       it('marks the bifurcations of the family on the parameter panel, and names each in a tooltip on hover or on a tap', async () => {

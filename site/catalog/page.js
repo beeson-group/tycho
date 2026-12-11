@@ -1,4 +1,4 @@
-import { Catalog, Slot, STATE, units, branchName, spread } from './catalog.js';
+import { Catalog, Slot, PARAMETERS, STATE, units, branchName, spread } from './catalog.js';
 import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, BIFURCATION, PHONE } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
@@ -1080,7 +1080,7 @@ function buildChart() {
 function columnsOf(branch) {
   let columns = drawn.columns.get(branch);
   if (columns === undefined) {
-    columns = Object.fromEntries(Object.keys(PARAMETER).map((p) => [p, Float64Array.from({ length: branch.count }, (_, i) => branch.value(p, i))]));
+    columns = Object.fromEntries([...PARAMETERS, ...STATE].map((p) => [p, Float64Array.from({ length: branch.count }, (_, i) => branch.value(p, i))]));
     drawn.columns.set(branch, columns);
   }
   return columns;
@@ -1097,7 +1097,7 @@ function drawChart() {
   ui.panel.draw({
     parameters: axisParameters(u),
     members: columnsOf(branch),
-    extents: Object.fromEntries(Object.keys(PARAMETER).map((id) => [id, extentOf(id)])),
+    extents: Object.fromEntries([...PARAMETERS, ...STATE].map((id) => [id, extentOf(id)])),
     shown: slot.members,
     pieces: branch.pieces,
     ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),

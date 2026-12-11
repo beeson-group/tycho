@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- The bifurcation diagram of the catalog page offers Member, n, the place of a member in its family counted from 1, as its abscissa and its ordinate, with integer ticks (#521). A host of the parameter panel adds it with the id `member` in `axisParameters`, without a column of its own.
 - Objects of the kind `low-thrust-transfer`, i.e. a transfer under the thrust of one engine, are validated by pytycho and the runtime. The recipe holds the departure and the arrival orbit as a transfer does, the thrust acceleration and the exhaust velocity of the engine in normalized units, and the thrust as a list of settings, each a throttle and a direction from a time on.
 - A page can keep the divider of the runtime as drawn on hover and drag by setting `--tycho-divider-active: 0`, and the line around a pressed panel by setting `--tycho-panel-pressed-line: 0`. The landing page of the site does both for its hero, whose separator now changes only the cursor. Its inertial view is raised above the heading on wide windows and at high zoom.
 - In a `tycho-table` with `hideable`, an eye in the header hides every row, or shows every row while all are hidden, and in a table whose action is a bin, a bin in the header deletes every row after a confirmation (#488).
@@ -104,6 +105,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Fixed
 
+- The Abscissa and Ordinate menus of the parameter panel are as wide as their longest entry, so that the picked name, e.g. stability, is no longer cut on phones, and go onto a second row of the header when the two do not fit on one (#521).
 - The crosses of the libration points stay on their points in an inertial panel, e.g. on the Object tool and the catalog pages, where they stood still while their labels turned with the clock (#505). `tycho.librationLayer` gives the layer that draws them.
 - The Object tool opens the objects sent to it with `tycho.session.send`, e.g. by Send to of the Corrector, where it opened empty before. After one Back, the tool they came from is shown again (#504).
 - The glow of the Sun no longer draws a line across the panel for a frame while the Sun is beside the camera, e.g. on the Mercury and Venus views of the Solar system page (#501).

@@ -24,6 +24,7 @@ const PAGE = `<!doctype html>
 body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-serif; }
 select, button { font: inherit; min-height: var(--control); }
 select { width: 100%; min-width: 0; }
+.field { display: grid; gap: 3px; min-width: 0; }
 p { margin: 0; padding: 4px 14px; }
 #page { display: flex; }
 #viewer { flex: 1; min-width: 0; height: 600px; }
@@ -88,7 +89,7 @@ const set = async (control, value) => {
   control.dispatchEvent(new Event('change', { bubbles: true }));
   await frames();
 };
-Object.assign(globalThis, { COLORMAP, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf });
+Object.assign(globalThis, { COLORMAP, UNITS, axisParameters, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf });
 </script>
 </body>
 </html>
@@ -667,6 +668,77 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           expect(back[0]).toBeCloseTo(0.1, 6);
           expect(back[1]).toBeCloseTo(0.9, 6);
         }
+      });
+
+      it('keeps its menus at the width of their longest entry inside its header, also in a narrow column, and moves no other part when another entry is picked', async () => {
+        const seen = await run<{ outside: string[][]; moved: string[] }>(`
+          const parameters = [...axisParameters(UNITS), ...PARAMETERS.slice(5)];
+          const header = document.querySelector('#chart header');
+          const outside = [];
+          const moved = [];
+          for (const width of [320, 420]) {
+            document.querySelector('#side').style.width = width + 'px';
+            panel.draw(given(20, { parameters }));
+            await frames();
+            const before = places().filter((p) => !p.startsWith('SELECT'));
+            for (const { id } of parameters) {
+              await set(panel.menus.x, id);
+              if (places().filter((p) => !p.startsWith('SELECT')).some((p, k) => p !== before[k])) moved.push(width + ' ' + id);
+            }
+            const edge = header.getBoundingClientRect().right;
+            outside.push([...header.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > edge + 0.5 || e.scrollWidth > e.clientWidth + 1).map((e) => width + ' ' + e.tagName));
+          }
+          document.querySelector('#side').style.width = '';
+          await set(panel.menus.x, 'jacobi');
+          panel.draw(given(20));
+          await frames();
+          return { outside, moved };`);
+        expect(seen).toEqual({ outside: [[], []], moved: [] });
+      });
+
+      it('offers the member as an axis, numbered from 1 in the order of the family without a column of its own, with integer ticks', async () => {
+        const seen = await run<{ options: string[]; title: string; spacing: number[]; ticks: string[][]; one: number }>(`
+          const section = document.createElement('section');
+          section.id = 'members';
+          section.style.height = '300px';
+          document.querySelector('#side').append(section);
+          const other = new ParameterPanel(section, { x: 'member', y: 'member' });
+          const parameters = axisParameters(UNITS, ['member', 'period']);
+          const texts = [];
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+            if (this.canvas === other.canvas) texts.push(String(text));
+            return fill.call(this, text, ...rest);
+          };
+          const ticks = [];
+          other.draw({ parameters, members: family(5), current: 0 });
+          await frames();
+          ticks.push(texts.splice(0));
+          const px = Array.from(other.hits.px);
+          other.draw({ parameters, members: family(1), current: 0 });
+          await frames();
+          ticks.push(texts.splice(0));
+          CanvasRenderingContext2D.prototype.fillText = fill;
+          const out = {
+            options: [...other.menus.x.options].map((o) => o.textContent),
+            title: parameters[0].title,
+            spacing: px.slice(1).map((x, k) => x - px[k]),
+            ticks: ticks.map((all) => all.filter((t) => /^[-−]?[0-9.,]+$/.test(t))),
+            one: other.hits.members.length,
+          };
+          section.remove();
+          return out;`);
+        expect(seen.options).toEqual(['member', 'T']);
+        expect(seen.title).toBe('Member, n');
+        expect(seen.spacing).toHaveLength(4);
+        expect(seen.spacing[0]).toBeGreaterThan(0);
+        for (const gap of seen.spacing) expect(gap).toBeCloseTo(seen.spacing[0], 3);
+        expect(seen.ticks[0].length).toBeGreaterThan(0);
+        for (const t of seen.ticks[0]) expect(Number(t)).toBeGreaterThanOrEqual(1);
+        for (const t of seen.ticks[0]) expect(Number(t)).toBeLessThanOrEqual(5);
+        expect(seen.ticks[1]).toContain('1');
+        for (const t of seen.ticks.flat()) expect(t).toMatch(/^[0-9]+$/);
+        expect(seen.one).toBe(1);
       });
 
       it('finds the marks of a family from its two stability indices with the rule that it exports', async () => {

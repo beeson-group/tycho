@@ -24,6 +24,7 @@ const PAGE = `<!doctype html>
 body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, sans-serif; }
 select, button { font: inherit; min-height: var(--control); }
 select { width: 100%; min-width: 0; }
+.field { display: grid; gap: 3px; min-width: 0; }
 p { margin: 0; padding: 4px 14px; }
 #page { display: flex; }
 #viewer { flex: 1; min-width: 0; height: 600px; }
@@ -667,6 +668,32 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
           expect(back[0]).toBeCloseTo(0.1, 6);
           expect(back[1]).toBeCloseTo(0.9, 6);
         }
+      });
+
+      it('keeps its menus at the width of their longest entry inside its header, also in a narrow column, and moves no other part when another entry is picked', async () => {
+        const seen = await run<{ outside: string[][]; moved: string[] }>(`
+          const parameters = [...axisParameters(UNITS), ...PARAMETERS.slice(5)];
+          const header = document.querySelector('#chart header');
+          const outside = [];
+          const moved = [];
+          for (const width of [320, 420]) {
+            document.querySelector('#side').style.width = width + 'px';
+            panel.draw(given(20, { parameters }));
+            await frames();
+            const before = places().filter((p) => !p.startsWith('SELECT'));
+            for (const { id } of parameters) {
+              await set(panel.menus.x, id);
+              if (places().filter((p) => !p.startsWith('SELECT')).some((p, k) => p !== before[k])) moved.push(width + ' ' + id);
+            }
+            const edge = header.getBoundingClientRect().right;
+            outside.push([...header.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > edge + 0.5 || e.scrollWidth > e.clientWidth + 1).map((e) => width + ' ' + e.tagName));
+          }
+          document.querySelector('#side').style.width = '';
+          await set(panel.menus.x, 'jacobi');
+          panel.draw(given(20));
+          await frames();
+          return { outside, moved };`);
+        expect(seen).toEqual({ outside: [[], []], moved: [] });
       });
 
       it('offers the member as an axis, numbered from 1 in the order of the family without a column of its own, with integer ticks', async () => {

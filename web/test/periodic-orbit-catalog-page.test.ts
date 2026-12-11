@@ -182,6 +182,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
   it.each([
     [1440, 900, false],
     [390, 844, true],
+    [320, 700, true],
     [844, 390, true],
   ])(
     'at %i by %i px shows the whole name of each picked parameter in the menus of the chart, and moves no other part when another is picked',

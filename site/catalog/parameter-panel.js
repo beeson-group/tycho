@@ -174,6 +174,7 @@ const STYLE = `
 
 .parameter-panel > header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-height: var(--control);
@@ -181,7 +182,7 @@ const STYLE = `
 
 .parameter-panel .field {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   align-items: center;
   gap: 6px;
 }

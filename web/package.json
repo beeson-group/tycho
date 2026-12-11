@@ -47,6 +47,7 @@
     "build:dev": "esbuild src/index.ts --bundle --format=iife --global-name=tycho --sourcemap=inline --target=es2022 --outfile=dist/tycho.dev.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json",
     "test": "vitest run",
+    "test:repository": "vitest run test/comments.test.ts",
     "gen:types": "node scripts/gen-types.mjs",
     "fuzz": "node scripts/fuzz.mjs",
     "build:types": "tsc -p tsconfig.build.json",

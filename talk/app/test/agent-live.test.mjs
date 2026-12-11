@@ -637,6 +637,49 @@ test('a live show and an editor reload an image supplied after the page loaded',
   await editor.waitFor(loaded);
 });
 
+test('an edit in an editor opened before a sync that changed a stylesheet of the head keeps the synced slides', async (t) => {
+  const { srv, alice } = lab;
+  const { project, session } = await liveProject('Stale Editor Talk');
+  const editor = await browser.newPage();
+  t.after(() => editor.close());
+  const at = alice.cookie.indexOf('=');
+  await editor.send('Network.setCookie', { name: alice.cookie.slice(0, at), value: alice.cookie.slice(at + 1), url: srv.url, path: `/p/${project.id}/` });
+  await editor.goto(`${srv.url}/p/${project.id}/index.html?edit&session`);
+  await editor.waitFor(`window.BeesonSession?.client?.()?.connection === 'online'`);
+
+  const before = session.authority.text;
+  const stylesheet = '<link rel="stylesheet" href="media/talk.css">';
+  const slide = '<section>\n  <h2>Synced slide</h2>\n  <p>Written by an agent.</p>\n</section>\n';
+  const synced = before.replace('<link rel="stylesheet" href="theme/beeson.css">', `<link rel="stylesheet" href="theme/beeson.css">\n${stylesheet}`).replace('</div>\n</div>', `${slide}</div>\n</div>`);
+  assert.notEqual(synced, before);
+  assert.equal((await putFile(project, 'index.html', synced)).status, 200);
+  await editor.waitFor(`window.BeesonSession.client().reloadPending`);
+
+  const served = async (words) => {
+    const deadline = Date.now() + 15_000;
+    while (!session.authority.text.includes(words) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 50));
+    await editor.waitFor(`window.BeesonSession.client().acked()`);
+    const text = session.authority.text;
+    assert.ok(text.includes(words), `the edit ${words} is saved`);
+    assert.ok(text.includes(stylesheet), 'the stylesheet of the sync is kept');
+    assert.ok(text.includes(slide), 'the slide of the sync is kept');
+  };
+  const typed = `document.querySelector('.reveal .slides > section:nth-child(2) p')`;
+  await editor.evaluate(`Reveal.slide(1)`);
+  await front(editor);
+  await caretAtEnd(editor, typed);
+  await typeKeys(editor, ' Now');
+  await served('Start editing here. Now');
+  await caretAtEnd(editor, typed);
+  await typeKeys(editor, ' again');
+  await served('Start editing here. Now again');
+
+  await editor.evaluate(`window.BeesonSession.client().reloadNow()`).catch((e) => assert.match(String(e), /navigated or closed/));
+  await editor.waitFor(`window.BeesonSession?.client?.()?.connection === 'online' && !!document.querySelector('link[href="media/talk.css"]')`);
+  assert.equal(await editor.evaluate(`[...document.querySelectorAll('.reveal .slides > section h2')].some((h) => h.textContent === 'Synced slide')`), true);
+  assert.equal(await editor.evaluate(`${typed}.textContent`), 'Start editing here. Now again');
+});
+
 test('a slide copied from one project is pasted into another with its files, without asking for a folder', async (t) => {
   const { srv, alice } = lab;
   const from = await liveProject('Copied From Talk');

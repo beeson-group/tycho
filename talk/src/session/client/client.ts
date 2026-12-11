@@ -374,7 +374,8 @@ export class Client {
           break;
         }
         let stale = false;
-        if (this.dirty) {
+        if (this.dirty && this.reloadPending) this.dirty = !this.capture();
+        else if (this.dirty) {
           this.dirty = false;
           const text = this.read();
           if (text !== null) {

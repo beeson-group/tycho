@@ -8,6 +8,7 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Added
 
+- `uv run python site/preview.py` builds the runtime and the site from the checkout and serves the site at `http://127.0.0.1:8137/`, and in the tailnet over HTTPS when Tailscale is running (#524). `--stop` stops the server. The server answers requests of byte ranges, hence Safari plays the videos of the tiles.
 - The bifurcation diagram of the catalog page offers Member, n, the place of a member in its family counted from 1, as its abscissa and its ordinate, with integer ticks (#521). A host of the parameter panel adds it with the id `member` in `axisParameters`, without a column of its own.
 - Objects of the kind `low-thrust-transfer`, i.e. a transfer under the thrust of one engine, are validated by pytycho and the runtime. The recipe holds the departure and the arrival orbit as a transfer does, the thrust acceleration and the exhaust velocity of the engine in normalized units, and the thrust as a list of settings, each a throttle and a direction from a time on.
 - A page can keep the divider of the runtime as drawn on hover and drag by setting `--tycho-divider-active: 0`, and the line around a pressed panel by setting `--tycho-panel-pressed-line: 0`. The landing page of the site does both for its hero, whose separator now changes only the cursor. Its inertial view is raised above the heading on wide windows and at high zoom.
@@ -57,6 +58,9 @@ The two file formats are versioned apart from the packages, i.e. either format v
 
 ### Changed
 
+- In CI, the job Runtime runs on a pull request only when the pull request changes a path that the tests of the runtime read, and on every push to `main` (#524). The test of comments in tracked files runs on every pull request, as `npm --prefix web run test:repository`.
+- A local run of the tests of the runtime uses at most 4 workers, and a run in CI as many as vitest chooses (#524).
+- In the issue form Idea, only the title and Hard requirements are required, and in the form Contribute an object, Method is optional (#524).
 - The tile of the Corrector on the landing page shows a sketch drawn around L1 of Pluto–Charon, corrected into a Lyapunov orbit, and one continuation run whose members shrink toward L1. The tiles of the Corrector and the Propagator draw the libration points as crosses. The tile of the Transfer optimizer shows a transfer that leaves the departure orbit along its motion, and the tile of the Propagator shows the initial velocity from the first frame, without the stray rings of the Mass ratio slider.
 - The libration points L1 to L5 are drawn alike on the catalog tool and the object pages, as crosses 7 px wide with a stroke 1 px wide. Each legend of these pages has the entry Libration points, with the same cross. The marker and the label are defined in `LIBRATION_POINTS` of the runtime.
 - The notice of the catalog reads "max 10 members", and a member file that cannot be fetched is no longer reported in it (#471).

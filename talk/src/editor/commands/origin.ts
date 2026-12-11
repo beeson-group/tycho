@@ -46,7 +46,8 @@ function usedMacros(text: string): OriginMacro[] {
 const themeVersion = (): string => (window as unknown as { Beeson?: { version?: string } }).Beeson?.version ?? '';
 
 export function originComment(text: string): string {
-  const json = JSON.stringify({ deck: deckAddress(), version: themeVersion(), macros: usedMacros(text), ...(keyed() && { session: true }) } satisfies Origin);
+  const deck = deckAddress();
+  const json = JSON.stringify({ deck, version: themeVersion(), macros: usedMacros(text), ...(deck !== location.href.split(/[?#]/)[0] && { session: true }) } satisfies Origin);
   return `${OPEN}${json.replace(/[-<>]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}-->`;
 }
 

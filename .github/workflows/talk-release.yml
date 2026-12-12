@@ -39,7 +39,7 @@ jobs:
           version=$(node -p "require('./talk/package.json').version")
           test "$TAG" = "talk-v$version" || { echo "::error::the tag $TAG is not talk-v$version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
           package-manager-cache: false

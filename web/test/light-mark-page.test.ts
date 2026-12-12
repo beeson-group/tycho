@@ -136,7 +136,7 @@ describe.skipIf(chromePath === null)('the mark of the light at the edge of a 3d 
     chrome.evaluate<Measure>(`(async () => { await show(${JSON.stringify(view)}, ${lit}); return measure(); })()`);
   const outside = { center: [10, 0, 0], width: 2, azimuth: -60, elevation: 30 };
 
-  it('is not drawn while the light is inside the panel', async () => {
+  it('is not displayed while the light is inside the panel', async () => {
     const m = await at({ center: [5, 0, 0], width: 16, azimuth: -90, elevation: 30 });
     expect(m.mark, JSON.stringify(m)).toBe(null);
   }, 30000);
@@ -175,7 +175,7 @@ describe.skipIf(chromePath === null)('the mark of the light at the edge of a 3d 
     }
   }, 30000);
 
-  it('is drawn in the color of the light, and no line is drawn from the body to it', async () => {
+  it('is displayed in the color of the light, and a line from the body to it is not displayed', async () => {
     const m = await at(outside);
     const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string };
     const lit = await chrome.evaluate<{ mark: number; line: number }>(`(async () => {
@@ -204,7 +204,7 @@ describe.skipIf(chromePath === null)('the mark of the light at the edge of a 3d 
     expect(Math.hypot(u[0] - m!.toward![0], u[1] - m!.toward![1]), message).toBeLessThan(0.01);
   }, 60000);
 
-  it('is not drawn while the light lies on the line of sight, before or behind the camera', async () => {
+  it('is not displayed while the light lies on the line of sight, before or behind the camera', async () => {
     const seen: Measure[] = [];
     for (const azimuth of [0, 90, 180, -90]) seen.push(await at({ center: [10, 0, 0], width: 2, azimuth, elevation: 0 }));
     const before = seen.find((m) => m.camera[0] > 10 + 1e-6);
@@ -222,7 +222,7 @@ describe.skipIf(chromePath === null)('the mark of the light at the edge of a 3d 
     expect(m.mark, JSON.stringify(m)).toBe(null);
   }, 30000);
 
-  it('is drawn in a video export as on the page', async () => {
+  it('is displayed in a video export as on the page', async () => {
     const m = await at(outside);
     const r = await chrome.evaluate<{ mark: number }>(`(async () => {
       const v = document.querySelector('tycho-viewer');

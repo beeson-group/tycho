@@ -352,7 +352,7 @@
   }
  },
  {
-  "name": "input: a parameter input holding a boolean",
+  "name": "input: a parameter input with a boolean value",
   "rule": "input",
   "scene": {
    "inputs": {

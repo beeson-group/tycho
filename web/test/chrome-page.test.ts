@@ -156,7 +156,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await read()).toEqual({ ...rest, hover: true });
   }, 30000);
 
-  it('draw every select with the chevron of the runtime, which the stylesheet turns down while the select is open', async () => {
+  it('display every select with the chevron of the runtime, which the stylesheet turns down while the select is open', async () => {
     await open();
     await chrome.evaluate(`v.shadowRoot.querySelector('.disclose').click()`);
     const selects = await chrome.evaluate<{ label: string; appearance: string; chevron: boolean; turn: string }[]>(`(() =>

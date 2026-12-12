@@ -1,6 +1,6 @@
 [
  {
-  "name": "views-control, toggle of planet false in panel full: the layer with the toggle as its visible is not drawn",
+  "name": "views-control, toggle of planet false in panel full: the layer with the toggle as its visible is hidden",
   "source": "analytic",
   "state": {
    "inputs": {
@@ -41,7 +41,7 @@
   }
  },
  {
-  "name": "views-control, toggle of sun false in panel moon: the layer with the toggle as its visible is not drawn",
+  "name": "views-control, toggle of sun false in panel moon: the layer with the toggle as its visible is hidden",
   "source": "analytic",
   "state": {
    "inputs": {

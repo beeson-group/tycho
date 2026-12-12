@@ -123,17 +123,17 @@ describe('an orbit repeated over the period of another', () => {
   });
 });
 
-describe('the pieces and the bifurcations of a branch among its drawn members', () => {
+describe('the pieces and the bifurcations of a branch among its displayed members', () => {
   const drawn = Uint32Array.of(0, 4, 9, 10, 15, 19);
   const at = (record: object) => onDrawn({ pieces: [], bifurcations: [], ...record }, drawn);
 
-  it('begins each piece at the first drawn member at or after its first row, and drops a piece without a drawn member after the first', () => {
+  it('begins each piece at the first displayed member at or after its first row, and drops a piece without a displayed member after the first', () => {
     expect(at({ pieces: [5, 10] }).pieces).toEqual([2, 3]);
     expect(at({ pieces: [11, 12] }).pieces).toEqual([4]);
     expect(at({ pieces: [16, 20] }).pieces).toEqual([5]);
   });
 
-  it('places a bifurcation between the drawn members before and after it, in proportion to its row', () => {
+  it('places a bifurcation between the displayed members before and after it, in proportion to its row', () => {
     const found = at({
       bifurcations: [
         { at: 2, type: 'fold', into: [] },
@@ -148,7 +148,7 @@ describe('the pieces and the bifurcations of a branch among its drawn members', 
     ]);
   });
 
-  it('keeps a bifurcation within its piece, at the drawn member of the piece nearest to it, and drops it in a piece without a drawn member', () => {
+  it('keeps a bifurcation within its piece, at the displayed member of the piece nearest to it, and drops it in a piece without a displayed member', () => {
     const found = at({ pieces: [6, 11, 15], bifurcations: [7, 12, 13, 18].map((row) => ({ at: row, type: 'fold', into: [] })) });
     expect(found.pieces).toEqual([2, 4]);
     expect(found.bifurcations.map((b: { at: number }) => b.at)).toEqual([2, 4.75]);

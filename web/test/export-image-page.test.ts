@@ -72,7 +72,7 @@ describe.skipIf(chromePath === null)('the image export of the viewer', () => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  it('draws the panel area and the caption into a PNG at the pixel ratio of the screen, or at the one given', async () => {
+  it('renders the panel area and the caption into a PNG at the pixel ratio of the screen, or at the one given', async () => {
     const area = await chrome.evaluate<{ w: number; h: number }>(`(() => {
       const r = viewer.shadowRoot.querySelector('.panel-area').getBoundingClientRect();
       return { w: Math.round(r.width), h: Math.round(r.height) };
@@ -86,7 +86,7 @@ describe.skipIf(chromePath === null)('the image export of the viewer', () => {
     expect(kiosk).toMatchObject({ width: 640, height: 480 });
   });
 
-  it('cuts the margins in which only the background is drawn with trim, and keeps what is drawn', async () => {
+  it('cuts the margins in which only the background is displayed with trim, and keeps what is displayed', async () => {
     const full = await chrome.evaluate<{ width: number; height: number; bright: number }>(`viewer.exportImage({ kiosk: true, pixelRatio: 1 }).then(measure)`);
     const cut = await chrome.evaluate<{ width: number; height: number; bright: number }>(
       `viewer.exportImage({ kiosk: true, pixelRatio: 1, trim: true }).then(measure)`,
@@ -180,7 +180,7 @@ describe.skipIf(chromePath === null)('the image export of the viewer', () => {
     expect(got).toEqual({ text: 'copy failed: the browser refused to write the image to the clipboard: Write permission denied.', cut: false, inside: true });
   });
 
-  it('rejects with the error of the export, and not with a refusal of the clipboard, when the image is not drawn', async () => {
+  it('rejects with the error of the export, and not with a refusal of the clipboard, when the image is not exported', async () => {
     await chrome.evaluate(
       clipboard(`() => Promise.reject(new DOMException('Failed to read or decode ClipboardItemData for type image/png.', 'DataError'))`, 'saved'),
     );

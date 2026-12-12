@@ -169,7 +169,7 @@ describe.skipIf(chromePath === null || !buildable)('the tooltips of the catalog 
         .map((line) => `${t.where}: ${line}`),
     );
 
-  it(`hold at most ${LONGEST} characters in each line on the catalog tool, for every branch of every family of every system, with the About section and the settings open`, async () => {
+  it(`have at most ${LONGEST} characters in each line on the catalog tool, for every branch of every family of every system, with the About section and the settings open`, async () => {
     const { states, tips } = await sweep('/catalog/', CATALOG);
     expect(states.length).toBeGreaterThan(3);
     expect(tips.map((t) => t.text)).toEqual(expect.arrayContaining(["DyLAN: continued past the ends of JPL's family", 'Settings']));
@@ -177,7 +177,7 @@ describe.skipIf(chromePath === null || !buildable)('the tooltips of the catalog 
     expect(tooLong(tips)).toEqual([]);
   });
 
-  it(`hold at most ${LONGEST} characters in each line on the Solar system page, in every view and with the Objects menu open`, async () => {
+  it(`have at most ${LONGEST} characters in each line on the Solar system page, in every view and with the Objects menu open`, async () => {
     const { states, tips } = await sweep('/solar-system/', SOLAR);
     expect(states.length).toBeGreaterThan(1);
     expect(tips.length).toBeGreaterThan(5);

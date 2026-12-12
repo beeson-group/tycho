@@ -88,7 +88,7 @@ describe('readout tiles', () => {
 });
 
 describe('frame rate', () => {
-  it('counts the draws presented in the last second, with the late ones and the refresh interval', () => {
+  it('counts the frames presented in the last second, with the late ones and the refresh interval', () => {
     const m = new FrameMeter();
     expect(m.report(0)).toBeNull();
     const step = 1000 / 120;
@@ -128,7 +128,7 @@ describe('frame rate', () => {
     m.reset();
     expect(m.report(1190)).toBeNull();
   });
-  it('counts late draws only during playback, since a draw on demand, e.g. during a drag, waits for the pointer', () => {
+  it('counts late frames only during playback, since a frame painted on demand, e.g. during a drag, waits for the pointer', () => {
     const m = new FrameMeter();
     const step = 1000 / 60;
     let now = 0;
@@ -233,7 +233,7 @@ describe('chrome tokens', () => {
     return source.slice(at, source.indexOf('}', at));
   };
 
-  it('draw every highlight outside the tool strip in the foreground, through --highlight, and never in the blue of interaction', () => {
+  it('display every highlight outside the tool strip in the foreground, through --highlight, and never in the blue of interaction', () => {
     for (const [part, selector] of HIGHLIGHTS) {
       const body = rule(runtimeSource(part), selector);
       expect(body, `${part}: ${selector}`).toContain('var(--highlight)');
@@ -255,7 +255,7 @@ describe('chrome tokens', () => {
     expect(PART_CSS).toContain('--highlight: var(--tycho-ui-highlight, var(--fg));');
   });
 
-  it('draw the pressed tool and the focus of the tool strip in the blue of interaction, in the dark and the light scheme', () => {
+  it('display the pressed tool and the focus of the tool strip in the blue of interaction, in the dark and the light scheme', () => {
     const strip = runtimeSource('tool-strip');
     expect(rule(strip, 'button[aria-pressed="true"]')).toContain('var(--interaction)');
     expect(rule(strip, 'button:focus-visible')).toContain('var(--interaction)');
@@ -477,7 +477,7 @@ describe('the chrome under a DOM stand-in', () => {
   });
   afterEach(() => uninstall());
 
-  it('draws icons as inline SVG from path strings, the Lucide ones on 24 px with a stroke and the transport ones filled on 16 px', () => {
+  it('makes icons as inline SVG from path strings, the Lucide ones on 24 px with a stroke and the transport ones filled on 16 px', () => {
     const house = icon('house') as unknown as FakeElement;
     expect(house.namespaceURI).toBe('http://www.w3.org/2000/svg');
     expect(house.getAttribute('viewBox')).toBe('0 0 24 24');
@@ -955,7 +955,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       await loaded(v);
       expect(titleOf(v)).toBe('own');
     });
-    it('falls back to the blocks with the old ids, with or without the selectors that older pages hold', async () => {
+    it('falls back to the blocks with the old ids, with or without the selectors that older pages have', async () => {
       const { bytes } = dressedBroucke();
       doc.body.append(block({ id: 'tycho-scene' }, titled('old page')), block({ id: 'tycho-data' }, bytes));
       for (const attributes of [{}, { scene: '#tycho-scene', data: '#tycho-data' }] as Record<string, string>[]) {
@@ -999,7 +999,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
   describe('the clock', () => {
     const steps = (v: { scene: Scene }) => v.scene.clock.frame_count;
 
-    it('does not draw while the element is out of the viewport or the page is hidden', async () => {
+    it('does not paint while the element is out of the viewport or the page is hidden', async () => {
       const raf = vi.fn(() => 7);
       g.requestAnimationFrame = raf;
       const { v } = await live();
@@ -1170,7 +1170,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       v.seek(-1);
       expect(v.currentStep).toBe('a');
     });
-    it('draws the frame again when Home or a digit seeks to the frame in which the clock was paused between two frames', async () => {
+    it('displays the frame again when Home or a digit seeks to the frame in which the clock was paused between two frames', async () => {
       const { v, L, steps } = await staged();
       const key = (k: string) =>
         v.onKey({ key: k, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {}, stopPropagation() {}, composedPath: () => [v] });
@@ -1230,7 +1230,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(v.time).toBeCloseTo(L / 2, 6);
       expect(v.next()).toBeNull();
     });
-    it('holds the end of the loop under "end": "stop", rather than starting the next', async () => {
+    it('stays at the end of the loop under "end": "stop", rather than starting the next', async () => {
       const { v, L, steps } = await staged('stop');
       v.goto('c');
       v.play();
@@ -1239,7 +1239,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(v.store.frame).toBe(steps - 1);
       expect(v.time).toBeCloseTo(L, 6);
     });
-    it('plays again from the start once a clock with "end": "stop" holds its end', async () => {
+    it('plays again from the start once a clock with "end": "stop" is at its end', async () => {
       const { v, L } = await staged('stop');
       v.goto('c');
       v.play();
@@ -1426,7 +1426,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       return { v, fps, events, drag };
     }
 
-    it('counts the draws of a drag outside playback, and fires tycho-fps when the text of the rate changes', async () => {
+    it('counts the frames of a drag outside playback, and fires tycho-fps when the text of the rate changes', async () => {
       const { v, fps, events, drag } = await metered();
       expect(v.store.playing).toBe(false);
       for (let i = 0; i < 51; i++) drag(20);
@@ -1445,7 +1445,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(events().at(-1)!.detail).toMatchObject({ drawn: 51, late: 0 });
     });
 
-    it('shows dashes and fires tycho-fps with null one second after the last draw, by one timer', async () => {
+    it('shows dashes and fires tycho-fps with null one second after the last frame, by one timer', async () => {
       const { fps, events, drag } = await metered();
       for (let i = 0; i < 51; i++) drag(20);
       events();
@@ -1459,7 +1459,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
-    it('does not count a pause in a drag as a late draw', async () => {
+    it('does not count a pause in a drag as a late frame', async () => {
       const { events, drag } = await metered();
       for (let i = 0; i < 25; i++) drag(20);
       drag(300);
@@ -1467,7 +1467,7 @@ describe('a viewer embedded on a page, under a DOM stand-in', () => {
       expect(events().at(-1)!.detail).toMatchObject({ late: 0 });
     });
 
-    it('counts the draws of a page over the viewer with countDraw, and a frame drawn by both of them once', async () => {
+    it('counts the frames of a page over the viewer with countDraw, and a frame painted by both of them once', async () => {
       const { v, fps, events, drag } = await metered();
       for (let i = 0; i < 51; i++) {
         vi.advanceTimersByTime(20);

@@ -71,7 +71,7 @@ function ephemeris(times: number[]): { object: TychoObject; arrays: Record<strin
 }
 
 describe('objectScene', () => {
-  it('draws a periodic orbit of cr3bp/1 opened by its address, with the Earth, the Moon, the nearby libration points, and a head on the orbit', async () => {
+  it('displays a periodic orbit of cr3bp/1 opened by its address, with the Earth, the Moon, the nearby libration points, and a head on the orbit', async () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const drawn = objectScene([{ object }], { frame: 'rotating' });
     expect(drawn.bodies.primary).toMatchObject({ label: 'Earth', frame: 'rotating' });
@@ -89,7 +89,7 @@ describe('objectScene', () => {
     expect(() => validate(sceneOf(drawn))).not.toThrow();
   });
 
-  it('draws a family of cr3bp/1 opened by its address, colored by its Jacobi constant, and keeps a hidden object hidden', async () => {
+  it('displays a family of cr3bp/1 opened by its address, colored by its Jacobi constant, and keeps a hidden object hidden', async () => {
     const found = await lookup(FAMILY, { catalog: CATALOG });
     const family = await members(found.path, { catalog: CATALOG, release: found.release });
     const drawn = objectScene([{ object: found.object, members: family, hidden: true }], { frame: 'rotating' });
@@ -100,7 +100,7 @@ describe('objectScene', () => {
     expect(() => validate(sceneOf(drawn))).not.toThrow();
   });
 
-  it('draws a system with its five libration points as crosses, listed and toggled in the legend', () => {
+  it('displays a system with its five libration points as crosses, listed and toggled in the legend', () => {
     const drawn = objectScene([{ object: { kind: 'system', recipe: { model: 'cr3bp/1', mass_ratio: 0.1 } } }], { frame: 'rotating' });
     expect(Object.keys(drawn.bodies)).toEqual(['primary', 'secondary', 'L1', 'L2', 'L3', 'L4', 'L5']);
     expect(drawn.reference.sets).toEqual({ set: 'anchor' });
@@ -149,7 +149,7 @@ describe('objectScene', () => {
     expect(() => validate(sceneOf(merged))).not.toThrow();
   });
 
-  it('draws an orbit in a pair frame of the page, on the clock of the pair, without bodies, and labeled by its identifier and its model', async () => {
+  it('displays an orbit in a pair frame of the page, on the clock of the pair, without bodies, and labeled by its identifier and its model', async () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const drawn = objectScene([{ object }], { frame: 'pair', pair: true });
     expect(drawn.bodies).toEqual({});
@@ -174,14 +174,14 @@ describe('objectScene', () => {
     expect(() => validate(scene)).not.toThrow();
   });
 
-  it('draws each periodic orbit and its legend line in the color of its object', async () => {
+  it('displays each periodic orbit and its legend line in the color of its object', async () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const drawn = objectScene([{ object, color: '#ff8a3d' }], { frame: 'rotating' });
     for (const layer of drawn.layers.filter((l) => l.kind === 'trajectories' && l.opacity !== 0)) expect(layer).toMatchObject({ color: '#ff8a3d' });
     expect(drawn.entries[0]).toMatchObject({ line: { color: '#ff8a3d' } });
   });
 
-  it('draws an equilibrium point as a marker in the color of its object, also in a pair frame', () => {
+  it('displays an equilibrium point as a marker in the color of its object, also in a pair frame', () => {
     const object: TychoObject = { kind: 'equilibrium-point', recipe: { model: 'cr3bp/1', mass_ratio: 0.1, point: 4 } };
     for (const pair of [false, true]) {
       const drawn = objectScene([{ object, color: '#ff8a3d' }], { frame: 'rotating', pair, prefix: 'e-' });
@@ -240,7 +240,7 @@ describe('objectScene', () => {
     ]);
   });
 
-  it('refuses an object of a model it does not draw, with a message that names the model', async () => {
+  it('refuses an object of a model it does not display, with a message that names the model', async () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const other: TychoObject = { kind: 'periodic-orbit', recipe: { ...object.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } };
     expect(objectRefusal(object)).toBeNull();
@@ -263,7 +263,7 @@ describe('objectScene', () => {
     expect(() => objectScene([{ object: other }], { frame: 'rotating' })).toThrow(/object-drawn.*the CR3BP with the secondary parameter σ/);
   });
 
-  it('lists the kinds that a page draws in the refusal of another kind, by default those that objectScene draws', () => {
+  it('lists the kinds that a page displays in the refusal of another kind, by default those that objectScene displays', () => {
     const family: TychoObject = { kind: 'family', recipe: { model: 'cr3bp/1' } };
     expect(objectRefusal(family)).toBeNull();
     expect(objectRefusal(family, ['system', 'equilibrium-point', 'periodic-orbit'])).toBe(
@@ -299,7 +299,7 @@ describe('objectScene of a trajectory and a transfer of the CR3BP', () => {
   };
   const trajectory: TychoObject = { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: MU, state: [0.82, 0, 0.2, 0, -0.2, 0], duration: 3 } };
 
-  it('draws a transfer as its arcs, its departure and arrival orbits, and a ring, a dot, and an arrow at each burn, in a valid scene', () => {
+  it('displays a transfer as its arcs, its departure and arrival orbits, and a ring, a dot, and an arrow at each burn, in a valid scene', () => {
     validateObject(transfer);
     const drawn = objectScene([{ object: transfer }], { frame: 'rotating' });
     expect(() => validate(sceneOf(drawn))).not.toThrow();
@@ -315,7 +315,7 @@ describe('objectScene of a trajectory and a transfer of the CR3BP', () => {
     expect(drawn.reference.sets).toEqual({ set: 'orbit' });
   });
 
-  it('draws the burns of a transfer in a pair frame with only the keys that the scene format gives points and arrows', () => {
+  it('displays the burns of a transfer in a pair frame with only the keys that the scene format gives points and arrows', () => {
     const drawn = objectScene([{ object: transfer }], { frame: 'pair', pair: true });
     const burnLayers = drawn.layers.filter((l) => 'sets' in l && (l.sets as { set: string }).set === 'burns-0') as Record<string, unknown>[];
     expect(burnLayers.map((l) => [l.kind, 'read_from' in l, 'fit' in l])).toEqual([
@@ -325,7 +325,7 @@ describe('objectScene of a trajectory and a transfer of the CR3BP', () => {
     ]);
   });
 
-  it('draws a trajectory propagated from its state over its duration, in a valid scene', () => {
+  it('displays a trajectory propagated from its state over its duration, in a valid scene', () => {
     validateObject(trajectory);
     const drawn = objectScene([{ object: trajectory }], { frame: 'rotating' });
     expect(() => validate(sceneOf(drawn))).not.toThrow();
@@ -339,7 +339,7 @@ describe('objectScene of an ephemeris trajectory', () => {
   const start = 9473.5 * DAY;
   const times = Array.from({ length: 41 }, (_, k) => start + k * DAY);
 
-  it('draws its path whole and solid in the color of its object, read at the reference of the panel, with a dot timed by the clock of the page in days', () => {
+  it('displays its path whole and solid in the color of its object, read at the reference of the panel, with a dot timed by the clock of the page in days', () => {
     const { object, arrays } = ephemeris(times);
     validateObject(object);
     const drawn = objectScene([{ object, arrays, color: '#ff8a3d' }], { frame: 'earth', prefix: 'e-', clock: { channel: 't', seconds: DAY } });

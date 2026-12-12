@@ -154,7 +154,7 @@ describe('the selection box', () => {
     close(scaleSelection(upright, [0, 1], box(upright), 2, 15, 20), [30, 10, 30, 70]);
   });
 
-  it('holds one point, which is moved, and which a rotation and a scaling leave in its place', () => {
+  it('contains one point, which is moved, and which a rotation and a scaling leave in its place', () => {
     const b = box([30, 30]);
     expect(hitSelectionBox(b, 34, 27, REACH)).toEqual({ zone: 'inside' });
     expect(hitSelectionBox(b, 41, 41, REACH)).toEqual({ zone: 'corner', corner: 2 });

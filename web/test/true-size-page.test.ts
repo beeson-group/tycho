@@ -165,7 +165,7 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
     expect(yellow(below!), `below the center ${below}`).toBe(true);
   }, 60000);
 
-  it('hides the part of the live orbit, the axes, and the grid behind or inside the sphere in a 3d panel, and draws the part of the orbit in front over it', async () => {
+  it('hides the part of the live orbit, the axes, and the grid behind or inside the sphere in a 3d panel, and displays the part of the orbit in front over it', async () => {
     await open('3d');
     const px = W / 3;
     const lift = Math.round(Math.sin((20 * Math.PI) / 180) * px);
@@ -179,7 +179,7 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
     expect(front.some(lit), `in front ${JSON.stringify(front)}`).toBe(true);
   }, 60000);
 
-  it('draws the sphere in the color of its body until its map is decoded, and then fades the map in over MAP_FADE_MS without a pop', async () => {
+  it('displays the sphere in the color of its body until its map is decoded, and then fades the map in over MAP_FADE_MS without a pop', async () => {
     await open('frozen');
     await chrome.evaluate(`(async () => { while (body().fadeFrom === null) await frame(); })()`);
     const { cx, cy } = await panel();
@@ -229,7 +229,7 @@ describe.skipIf(chromePath === null)('a body at its true size', () => {
     expect(l!.x).toBeCloseTo(lx + (1.05 * W) / 3 - rs - 3, 0);
   }, 60000);
 
-  it('draws only the dot while the sphere is smaller than the dot, with the label beside the dot', async () => {
+  it('displays only the dot while the sphere is smaller than the dot, with the label beside the dot', async () => {
     await open('far');
     const s = await state();
     expect(s.sphere).toBe(false);

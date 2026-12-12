@@ -1,6 +1,6 @@
 [
  {
-  "name": "read-from and revolutions: in inertial at frame 3, in revolution 0, the grid and the ring are transformed in the blended context of the reference trajectory's reading in its revolution, raised by the advance of the time channel, and every revolution of the ring is drawn in this context",
+  "name": "read-from and revolutions: in inertial at frame 3, in revolution 0, the grid and the ring are transformed in the blended context of the reference trajectory's reading in its revolution, raised by the advance of the time channel, and every revolution of the ring is displayed in this context",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -111,7 +111,7 @@
   }
  },
  {
-  "name": "read-from and revolutions: in inertial at frame 5, in revolution 1, the grid and the ring are transformed in the blended context of the reference trajectory's reading in its revolution, raised by the advance of the time channel, and every revolution of the ring is drawn in this context",
+  "name": "read-from and revolutions: in inertial at frame 5, in revolution 1, the grid and the ring are transformed in the blended context of the reference trajectory's reading in its revolution, raised by the advance of the time channel, and every revolution of the ring is displayed in this context",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -227,7 +227,7 @@
   }
  },
  {
-  "name": "read-from and revolutions: in inertial at frame 7, in revolution 1, the grid and the ring are transformed in the blended context of the reference trajectory's reading in its revolution, raised by the advance of the time channel, and every revolution of the ring is drawn in this context",
+  "name": "read-from and revolutions: in inertial at frame 7, in revolution 1, the grid and the ring are transformed in the blended context of the reference trajectory's reading in its revolution, raised by the advance of the time channel, and every revolution of the ring is displayed in this context",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -358,7 +358,7 @@
   }
  },
  {
-  "name": "read-from and revolutions: in rot at frame 5, in revolution 1, the grid and the ring are transformed in the blended context of the reference trajectory's reading in its revolution, raised by the advance of the time channel, and every revolution of the ring is drawn in this context",
+  "name": "read-from and revolutions: in rot at frame 5, in revolution 1, the grid and the ring are transformed in the blended context of the reference trajectory's reading in its revolution, raised by the advance of the time channel, and every revolution of the ring is displayed in this context",
   "source": "analytic",
   "state": {
    "inputs": {},

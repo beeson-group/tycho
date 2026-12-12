@@ -119,7 +119,7 @@ describe.skipIf(chromePath === null)('the zeta morph of a viewer on a page', () 
     return { ...ink, errors: await chrome.evaluate<string[]>('__errors'), panelError };
   }
 
-  it('compiles its shaders and draws its lines, its dashed line, and its region without an error on the console', async () => {
+  it('compiles its shaders and displays its lines, its dashed line, and its region without an error on the console', async () => {
     const half = await look(0.5);
     expect(half.errors).toEqual([]);
     expect(half.any).toBeGreaterThan(1000);
@@ -138,13 +138,13 @@ describe.skipIf(chromePath === null)('the zeta morph of a viewer on a page', () 
     expect(image.extent).toBeGreaterThan(60);
   });
 
-  it('draws the images of the greatest number of terms, 400, without an error', async () => {
+  it('displays the images of the greatest number of terms, 400, without an error', async () => {
     const most = await look(1, 400);
     expect(most.errors).toEqual([]);
     expect(most.cyan).toBeGreaterThan(300);
     expect(most.extent).toBeGreaterThan(60);
   });
-  it('shows a sample whose sum overflows as an error of the panel and draws nothing of the layer, as the evaluators reject it', async () => {
+  it('shows a sample whose sum overflows as an error of the panel and displays nothing of the layer, as the evaluators reject it', async () => {
     const line = { kind: 'line', from: [-800, 0], to: [-799, 0], samples: 2, color: '#38d0e8', width: 4 };
     const bad = await look(0.5, 400, [line]);
     expect(bad.panelError).toMatch(/^\[morph\] a sample of a zeta morph is at s = -800 \+ j 0/);

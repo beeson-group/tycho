@@ -102,7 +102,7 @@ describe('the light of a sphere (light)', () => {
     }
   });
 
-  it('draws a sphere under a 2d camera whose light needs a channel that the reference lacks, lit from the viewer', () => {
+  it('displays a sphere under a 2d camera whose light needs a channel that the reference lacks, lit from the viewer', () => {
     const scene = structuredClone(corpus.scene);
     scene.bodies!.lamp = { frame: 'planet_fixed', position: [1, 0, 0] };
     scene.light = 'lamp';

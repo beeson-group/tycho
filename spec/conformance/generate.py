@@ -425,7 +425,7 @@ def two_panels():
     fixed_tilt = L([rx(tilt) @ (rz(a) @ q - o) for q, a in zip(fixed_p, fixed_th, strict=True)])
     cases.append(
         {
-            "name": "a set drawn whole without the clock channel, and a path up to the root and down to an origin at a body",
+            "name": "a set displayed whole without the clock channel, and a path up to the root and down to an origin at a body",
             "source": "analytic",
             "state": state(),
             "frame_index": 0,
@@ -836,7 +836,7 @@ def edge_fraction():
             },
         },
         {
-            "name": "input: a parameter input holding a boolean",
+            "name": "input: a parameter input with a boolean value",
             "rule": "input",
             "scene": {
                 "inputs": {"k": {"kind": "parameter", "parameter": "@index", "default": 0}},
@@ -1094,7 +1094,7 @@ def revolutions():
         {
             "name": "revolutions: reveal none is three revolutions joined, 13 vertices, a head mid-revolution 2, trails across one "
             "and two revolution joints, "
-            "grow from revolution 0, a body trail across a joint, a nonperiodic set drawn once, members count 2 of 5 trajectories",
+            "grow from revolution 0, a body trail across a joint, a nonperiodic set displayed once, members count 2 of 5 trajectories",
             "source": "analytic",
             "state": state(),
             "frame_index": 19,
@@ -1366,7 +1366,7 @@ def read_from_reference():
             {
                 "name": f"read-from: in {display} at frame {i}, every grid vertex is transformed in the blended context of the "
                 "reference trajectory's reading, "
-                "a grown ring with a head is blended at its own reading, and the orbit is drawn in its own context",
+                "a grown ring with a head is blended at its own reading, and the orbit is displayed in its own context",
                 "source": "analytic",
                 "state": state(display),
                 "frame_index": i,
@@ -1545,7 +1545,7 @@ def read_from_reference_revolutions():
                 "are transformed in the blended "
                 "context of the reference trajectory's reading in its revolution, raised by the advance of the time channel, and "
                 "every revolution of the ring "
-                "is drawn in this context",
+                "is displayed in this context",
                 "source": "analytic",
                 "state": state(display),
                 "frame_index": i,
@@ -2046,7 +2046,7 @@ def inset_boxes():
             "scene": with_inset_box({"panel": "nowhere"}),
         },
         {
-            "name": "inset-box: an inset box layer names the panel that holds it",
+            "name": "inset-box: an inset box layer names the panel that contains it",
             "rule": "inset-box",
             "scene": with_inset_box({"panel": "rot"}),
         },
@@ -3427,7 +3427,7 @@ def true_size():
             "scene": body({"rings": {"inner": 0}}),
         },
         {
-            "name": "body-radius: a texture that the data container does not hold",
+            "name": "body-radius: a texture that is not in the data container",
             "rule": "body-radius",
             "scene": body({"texture": "b1/missing"}),
         },
@@ -4137,7 +4137,7 @@ def light():
             "scene": {"light": "globe", "bodies": {"globe": {"after": "hidden"}}},
         },
         {
-            "name": "light: a panel that can be shown under a 3d camera draws a sphere, and its reference lacks a channel of the light",
+            "name": "light: a panel that can be shown under a 3d camera displays a sphere, and its reference lacks a channel of the light",
             "rule": "light",
             "scene": {"light": "lamp", "bodies": {"lamp": {"frame": "planet_fixed", "position": [1.0, 0.0, 0.0]}}},
         },
@@ -4241,8 +4241,8 @@ def stars():
         "rot": "the stars are turned by the angle of the rotation, which is interpolated linearly between two samples",
         "tilted": "the origin and the scale on the path are not applied",
         "up": "the rotations are inverted on the way up the tree, and the channels of the origin and of the scale are not needed",
-        "flat": "the stars are not drawn under a 2d camera",
-        "alone": "without a reference trajectory, the stars are drawn only in the frame of their layer",
+        "flat": "the stars are not displayed under a 2d camera",
+        "alone": "without a reference trajectory, the stars are displayed only in the frame of their layer",
         "bare": "the reference trajectory does not need a channel when the path does not have a rotation",
     }
     cases = []
@@ -4468,7 +4468,7 @@ def inner_views():
             ]
             cases.append(
                 {
-                    "name": f"views-control, inner view {name}, frame {i}: the panel of an inner view is drawn as any declared panel",
+                    "name": f"views-control, inner view {name}, frame {i}: the panel of an inner view is displayed as any declared panel",
                     "source": "analytic",
                     "state": {**doc["initial"], "panels": {"p1": {"panel": name}}},
                     "frame_index": i,
@@ -4565,7 +4565,7 @@ def view_toggles():
     ):
         cases.append(
             {
-                "name": f"views-control, toggle of {hidden} false in panel {panel}: the layer with the toggle as its visible is not drawn",
+                "name": (f"views-control, toggle of {hidden} false in panel {panel}: the layer with the toggle as its visible is hidden"),
                 "source": "analytic",
                 "state": {**doc["initial"], "inputs": {f"show_{hidden}": False}, "panels": {"p1": {"panel": panel}}},
                 "frame_index": 0,
@@ -4627,7 +4627,7 @@ def view_values():
     moon["off"] = ["show_sun"]
     cases = [
         {
-            "name": "views-control, toggles of sun and moon2 false in panel planet, as the off of its view: the layers are not drawn",
+            "name": "views-control, toggles of sun and moon2 false in panel planet, as the off of its view: the layers are not displayed",
             "source": "analytic",
             "state": {**doc["initial"], "inputs": {"show_sun": False, "show_moon2": False}, "panels": {"p1": {"panel": "planet"}}},
             "frame_index": 0,
@@ -4711,7 +4711,7 @@ def legend_toggles():
     b = {"kind": "body", "body": "b", "position": [0.0, 2.0, 0.0]}
     cases = [
         {
-            "name": f"legend, show_a {sa} and show_b {sb}: the layers whose toggle an entry sets are drawn while it is true",
+            "name": f"legend, show_a {sa} and show_b {sb}: the layers whose toggle an entry sets are displayed while it is true",
             "source": "analytic",
             "state": {**doc["initial"], "inputs": {"show_a": sa, "show_b": sb}},
             "frame_index": 0,

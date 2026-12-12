@@ -20,9 +20,9 @@ const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css'
 const SIZES = [
   { name: 'a desktop', width: 1440, height: 900, phone: false, scene: 'tall' },
   { name: 'a phone', width: 390, height: 844, phone: true, scene: 'narrow' },
-  { name: 'a phone held sideways', width: 844, height: 390, phone: true, scene: 'wide' },
-  { name: 'a tablet held upright', width: 820, height: 1180, phone: true, scene: 'wide' },
-  { name: 'a tablet held sideways', width: 1280, height: 800, phone: true, scene: 'wide' },
+  { name: 'a sideways phone', width: 844, height: 390, phone: true, scene: 'wide' },
+  { name: 'an upright tablet', width: 820, height: 1180, phone: true, scene: 'wide' },
+  { name: 'a sideways tablet', width: 1280, height: 800, phone: true, scene: 'wide' },
 ];
 
 const DRAWN = `(async () => {
@@ -100,7 +100,7 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
   });
 
   for (const { name, width, height, phone, scene } of SIZES) {
-    it(`draws the viewer, and the preview of the solar system when it is built, on ${name}, without moving the text, a sideways scroll, an error, or a request to another origin`, async () => {
+    it(`displays the viewer, and the preview of the solar system when it is built, on ${name}, without moving the text, a sideways scroll, an error, or a request to another origin`, async () => {
       await emulate(width, height, phone);
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}` });
       const at = await chrome.evaluate<{
@@ -527,7 +527,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
 
   for (const { name, width, height, phone } of VIEWS) {
     for (const reduced of [false, true]) {
-      it(`keeps the claim, the bar, the tiles, the pip line, and the footer in place on ${name} while the phrase is ${reduced ? 'replaced at once under reduced motion' : 'typed, held, deleted, and replaced'}`, async () => {
+      it(`keeps the claim, the bar, the tiles, the pip line, and the footer in place on ${name} while the phrase is ${reduced ? 'replaced at once under reduced motion' : 'typed, kept, deleted, and replaced'}`, async () => {
         await emulate(width, height, phone, reduced);
         await open('public/');
         const seen = await run<{ moved: string[]; texts: string[]; lead: string[]; blink: string }>(`
@@ -995,7 +995,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   }
 
   for (const { name, width, height, phone } of VIEWS) {
-    it(`draws an ephemeris trajectory sent to the solar system page on ${name} beside its model, with two lines of one color in the legend, keeps every part outside the legend in place, keeps both after a reload, and forgets the samples when the model is removed`, async () => {
+    it(`displays an ephemeris trajectory sent to the solar system page on ${name} beside its model, with two lines of one color in the legend, keeps every part outside the legend in place, keeps both after a reload, and forgets the samples when the model is removed`, async () => {
       await emulate(width, height, phone);
       await open('public/solar-system/');
       await solarSystemReady();
@@ -1289,7 +1289,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
   }
 
   for (const { name, width, height, phone } of VIEWS) {
-    it(`draws every map of the maps page on ${name} at its own size, without moving a part while the maps arrive, without two labels on each other, and with each fact on one line inside its card`, async () => {
+    it(`displays every map of the maps page on ${name} at its own size, without moving a part while the maps arrive, without two labels on each other, and with each fact on one line inside its card`, async () => {
       await emulate(width, height, phone);
       slow.set('mars.webp', 1500);
       await open('public/maps/');
@@ -1464,7 +1464,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
     expect(await chrome.evaluate(`shown()`)).toBeNull();
   }, 60_000);
 
-  it('gives every entry of the header the same spacing in both builds, and draws a lock inside the space after its entry', async () => {
+  it('gives every entry of the header the same spacing in both builds, and displays a lock inside the space after its entry', async () => {
     await emulate(1440, 900, false);
     const seen: Record<string, { gaps: number[]; inside: boolean[] }> = {};
     for (const build of ['public', 'licensed']) {

@@ -106,7 +106,7 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
       );
 
       it.runIf(replay)(
-        `hold the ${name} preview on its last frame on ${size}, with one tycho-drawn, and replay it from the start without moving a part`,
+        `keep the ${name} preview on its last frame on ${size}, with one tycho-drawn, and replay it from the start without moving a part`,
         async () => {
           await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
           await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });

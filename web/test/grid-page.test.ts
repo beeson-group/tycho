@@ -164,7 +164,7 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     return (H / 2) * (1 - ((FADE_DISTANCES.gone - Math.cos(e)) * Math.sin(e)) / Math.tan((PERSPECTIVE_FOV_DEGREES * Math.PI) / 360));
   };
 
-  it('draws the plane of an orthographic camera into every corner of the panel at 30 degrees above it', async () => {
+  it('displays the plane of an orthographic camera into every corner of the panel at 30 degrees above it', async () => {
     const r = await rows(30);
     expect(r.corners, JSON.stringify(r)).toBeGreaterThan(400);
     expect(r.top, JSON.stringify(r)).toBeLessThan(40);
@@ -181,12 +181,12 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     }
   }, 60000);
 
-  it('draws no plane for an orthographic camera that looks along it', async () => {
+  it('does not display a plane for an orthographic camera that looks along it', async () => {
     const r = await rows(0);
     expect(r.grid, JSON.stringify(r)).toBeLessThan(1e-4);
   }, 30000);
 
-  it('is drawn under the data, also where the data lies below the plane', async () => {
+  it('is displayed under the data, also where the data lies below the plane', async () => {
     const a = [-1.5, -1, -0.6];
     const b = [1.5, 1, 0.6];
     const png = await shot(`await show(${JSON.stringify([a, b])}, { center: [0, 0, 0], width: 4, azimuth: -70, elevation: 25 }, 'perspective', 1)`);
@@ -199,7 +199,7 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     expect(mixed).toEqual([]);
   }, 30000);
 
-  it('is drawn in a video export as on the page', async () => {
+  it('is displayed in a video export as on the page', async () => {
     const png = await shot(`await show(${JSON.stringify(circle(0, 0, 1))}, { center: [0, 0, 0], width: 4, azimuth: -70, elevation: 20 })`);
     const r = await chrome.evaluate<{ mean: number; far: number; grid: number }>(`(async () => {
       const v = document.querySelector('tycho-viewer');
@@ -226,7 +226,7 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     expect(r.far, JSON.stringify(r)).toBeLessThan(1e-3);
   }, 60000);
 
-  it('draws the same picture near the Moon at 384400 km from the origin as 384000 km nearer to it', async () => {
+  it('displays the same picture near the Moon at 384400 km from the origin as 384000 km nearer to it', async () => {
     const near = async (x: number) => shot(`await show(${JSON.stringify(circle(x, 0, 20))}, { center: [${x}, 0, 0], width: 30, azimuth: -90, elevation: 30 })`);
     const [a, b] = [await near(400), await near(384400)];
     const r = await chrome.evaluate<{ mean: number; far: number; grid: number }>(`(async () => {
@@ -247,7 +247,7 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     expect(r.far, JSON.stringify(r)).toBeLessThan(1e-3);
   }, 60000);
 
-  it('draws the same lines in a fitted box 100000 times wider, with 3 to 20 lines across the panel at two zooms ten times apart, under both projections', async () => {
+  it('displays the same lines in a fitted box 100000 times wider, with 3 to 20 lines across the panel at two zooms ten times apart, under both projections', async () => {
     const small = [
       [-1, -1, 0],
       [1, 1, 0],

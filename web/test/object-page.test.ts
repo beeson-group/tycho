@@ -212,7 +212,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   });
 
   for (const size of SIZES) {
-    it(`draws an orbit of the catalog by its address on ${size.name}, without an error, a failed request, or a sideways scroll`, async () => {
+    it(`displays an orbit of the catalog by its address on ${size.name}, without an error, a failed request, or a sideways scroll`, async () => {
       const at = await open(`#${ADDRESS}`, size);
       expect(at.drawn).toBeGreaterThan(0);
       expect(at.viewer).toBe(true);
@@ -279,7 +279,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     expect(after[1]).toEqual([]);
   }, 60_000);
 
-  it('draws an orbit of a #tyo= link, finds it in the catalog, and follows a change of the fragment without a reload', async () => {
+  it('displays an orbit of a #tyo= link, finds it in the catalog, and follows a change of the fragment without a reload', async () => {
     await open('');
     await chrome.evaluate('window.__kept = true');
     const at = await go(await linkOf(member));
@@ -322,7 +322,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     expect(at.errors).toEqual([]);
   }, 60_000);
 
-  it('draws a family by its name, with its members', async () => {
+  it('displays a family by its name, with its members', async () => {
     const at = await open('#earth-moon/halo/L1/N');
     expect(at.kind).toBe('family');
     expect(at.members).toBe('41');
@@ -332,7 +332,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   }, 60_000);
 
   for (const size of SIZES) {
-    it(`draws a periodic orbit sent to it through the tab store from another page on ${size.name}, and goes back to that page in one step`, async () => {
+    it(`displays a periodic orbit sent to it through the tab store from another page on ${size.name}, and goes back to that page in one step`, async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
       await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: size.phone, maxTouchPoints: 5 });
       const at = await sendFromMaps(member);
@@ -349,7 +349,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     }, 60_000);
   }
 
-  it('draws an object sent to it through the tab store whose link is too long for the address, and keeps the address without a fragment', async () => {
+  it('displays an object sent to it through the tab store whose link is too long for the address, and keeps the address without a fragment', async () => {
     const long = `{ ...${member}, source: { name: 'a test', note: Array.from({ length: 600 }, () => Math.random()).join() } }`;
     const at = await sendFromMaps(long, 1800);
     expect(at.identifier).toBe(ORBIT);
@@ -362,7 +362,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     await landed('/maps/');
   }, 60_000);
 
-  it('draws a system with its five libration points', async () => {
+  it('displays a system with its five libration points', async () => {
     const at = await open('#earth-moon');
     expect(at.kind).toBe('system');
     expect(await chrome.evaluate<number>(`Object.keys(globalThis.objectPage.scene.bodies).length`)).toBe(7);
@@ -415,7 +415,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     60_000,
   );
 
-  it('draws an orbit of a dropped file, and writes its link into the address', async () => {
+  it('displays an orbit of a dropped file, and writes its link into the address', async () => {
     await open('');
     await drop(`tycho.write([${member}])`, 0);
     await chrome.evaluate(`new Promise((r) => { const t = setInterval(() => globalThis.objectPage.shown.length > 0 && (clearInterval(t), r()), 50); })`);
@@ -463,7 +463,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       'This periodic orbit was computed in the S2BP, but this page only supports the CR3BP.',
     ],
   ])(
-    'lists %s with its identifier and refuses to draw it, with a note below the Object menu that says why',
+    'lists %s with its identifier and refuses to display it, with a note below the Object menu that says why',
     async (_, object, kind, model, message) => {
       await open('');
       const refused = `await ${object}`;
@@ -506,7 +506,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
   })()`;
   const fact = (key: string) => chrome.evaluate<string>(`document.getElementById('facts').shadowRoot.querySelector('[data-key="${key}"] b').textContent`);
 
-  it('draws a transfer of the CR3BP with its arcs, its orbits, and its burns, and shows its time of flight and its total Δv', async () => {
+  it('displays a transfer of the CR3BP with its arcs, its orbits, and its burns, and shows its time of flight and its total Δv', async () => {
     await open('');
     const at = await go(await linkOf(TRANSFER));
     expect(at.refusal).toBeNull();
@@ -520,7 +520,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     expect(at.errors).toEqual([]);
   }, 60_000);
 
-  it('draws a trajectory of the CR3BP propagated from its state, and shows its kind and its model', async () => {
+  it('displays a trajectory of the CR3BP propagated from its state, and shows its kind and its model', async () => {
     await open('');
     const at = await go(await linkOf(TRAJECTORY));
     expect(at.refusal).toBeNull();
@@ -595,7 +595,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(moved).toEqual([]);
     }, 60_000);
 
-  it('saves every object shown as one .tyo file from the Object menu, and draws the objects that the menu loads', async () => {
+  it('saves every object shown as one .tyo file from the Object menu, and displays the objects that the menu loads', async () => {
     await open(`#${ADDRESS}`);
     const saved = await chrome.evaluate<{ prevented: boolean; names: string[] }>(`(async () => {
       const names = [];

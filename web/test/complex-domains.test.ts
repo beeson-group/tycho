@@ -600,7 +600,7 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     }
   });
 
-  it('keeps the poles and the gain that the state holds at the first sync of a new picker, and applies a preset that is chosen later', () => {
+  it('keeps the poles and the gain that the state has at the first sync of a new picker, and applies a preset that is chosen later', () => {
     const { doc, uninstall } = installDom();
     const prevDoc = globalThis.document;
     globalThis.document = doc as unknown as Document;
@@ -643,7 +643,7 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     }
   });
 
-  it('fails by rule `surface` in the draw, as the evaluator does, when a rational surface has more zeros than poles, and draws the next valid state', () => {
+  it('fails by rule `surface` in the renderer, as the evaluator does, when a rational surface has more zeros than poles, and displays the next valid state', () => {
     for (const kind of ['rational_s', 'rational_z'] as const) {
       const { scene, data } = minimalScene06();
       const layer = scene.panels.main!.layers[0] as SurfaceLayer;

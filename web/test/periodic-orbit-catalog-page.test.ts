@@ -342,7 +342,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.titles).toEqual(['Jacobi constant, C', 'Initial x, x₀ [DU]']);
       });
 
-      it('starts a planar family above its plane, with its drawn orbits, the secondary, and its libration point in view, and a spatial family as before', async () => {
+      it('starts a planar family above its plane, with its displayed orbits, the secondary, and its libration point in view, and a spatial family as before', async () => {
         interface Look {
           requires: string[];
           cameras: Record<string, { kind: string; keyframes?: { at: number; center: number[]; width: number; azimuth: number; elevation: number }[] }>;
@@ -565,7 +565,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(picked.shown).toBe(picked.member);
       });
 
-      it('reaches more members by a drag along the colorbar than the viewer draws', async () => {
+      it('reaches more members by a drag along the colorbar than the viewer displays', async () => {
         const at = await run<{ x: number; top: number; bottom: number; members: number; drawn: number; before: number }>(`
           scrollTo(0, 0);
           await set(control('family'), 'halo');
@@ -863,7 +863,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.sizes).toEqual([phone ? 42 : 18]);
       });
 
-      it('draws each kind of bifurcation with a shape of its own, the same on the chart and in its legend', async () => {
+      it('displays each kind of bifurcation with a shape of its own, the same on the chart and in its legend', async () => {
         const seen = await run<{ chart: [string, string][]; legend: [string, string][] }>(`
           const { slot } = catalogPage;
           const axes = [control('chart-x').value, control('chart-y').value];
@@ -898,7 +898,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(new Set(seen.chart.map(([, d]) => d)).size).toBe(7);
       });
 
-      it('draws a collision beside a bifurcation over its marker, and names both in the tooltip of the button of the bifurcation', async () => {
+      it('displays a collision beside a bifurcation over its marker, and names both in the tooltip of the button of the bifurcation', async () => {
         const seen = await run<{
           before: number;
           after: number;
@@ -1033,7 +1033,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         }
       });
 
-      it('draws the families born at the bifurcations as dashed ghosts, without changing the axes of the parameter panel', async () => {
+      it('displays the families born at the bifurcations as dashed ghosts, without changing the axes of the parameter panel', async () => {
         const seen = await run<{ ghosts: string[]; dashed: number; texts: string[]; bare: string[] }>(`
           const { ui, slot } = catalogPage;
           await set(control('chart-y'), 'stability');
@@ -1070,7 +1070,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.texts).toEqual(seen.bare);
       });
 
-      it('draws the ghosts of both mirror images born at a bifurcation where an axis is a component that the mirror changes in sign', async () => {
+      it('displays the ghosts of both mirror images born at a bifurcation where an axis is a component that the mirror changes in sign', async () => {
         const seen = await run<{ ghosts: string[][]; shown: number[] }>(`
           const { ui } = catalogPage;
           const axes = [control('chart-x').value, control('chart-y').value];
@@ -1318,7 +1318,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(after.family).toEqual([false, true, true]);
       });
 
-      it('draws the family on the parameter panel as a line through its members, broken at a gap of the family and at a member left out by a filter', async () => {
+      it('displays the family on the parameter panel as a line through its members, broken at a gap of the family and at a member left out by a filter', async () => {
         const seen = await run<{ apart: number; inside: boolean; clear: number; line: number; gap: number; filtered: number }>(`
           const { ui, slot } = catalogPage;
           await set(control('family'), 'halo');
@@ -1385,7 +1385,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.filtered).toBeGreaterThan(40);
       });
 
-      it('draws a component of the initial state that differs only by round-off as one value, in the middle of its axis, under short ticks', async () => {
+      it('displays a component of the initial state that differs only by round-off as one value, in the middle of its axis, under short ticks', async () => {
         const seen = await run<{ spots: number[][]; middle: number[]; ticks: string[][] }>(`
           const { ui } = catalogPage;
           const axes = [control('chart-x').value, control('chart-y').value];
@@ -1759,7 +1759,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         });
       });
 
-      it('draws the Earth and the Moon at their true size with their maps, and the near side of the Moon toward the Earth, until a switch in the settings turns them off, which moves nothing', async () => {
+      it('displays the Earth and the Moon at their true size with their maps, and the near side of the Moon toward the Earth, until a switch in the settings turns them off, which moves nothing', async () => {
         const seen = await run<{
           checked: boolean[];
           trueSize: string[][];
@@ -2163,7 +2163,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(at.small).toEqual([]);
         });
       else
-        it('holds the viewer on the left under the header of the site, and the form, the member, and the parameter panel in one column on its right, in the first screen', async () => {
+        it('has the viewer on the left under the header of the site, and the form, the member, and the parameter panel in one column on its right, in the first screen', async () => {
           await open(width, height, phone);
           const at = await run<{
             outside: string[];
@@ -2207,7 +2207,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(await run(`return document.querySelector('tycho-divider').getClientRects().length;`)).toBe(0);
         });
       else
-        it('sets the widths of its two columns by a drag of the line between them and by the arrow keys, and draws the viewer and the parameter panel again', async () => {
+        it('sets the widths of its two columns by a drag of the line between them and by the arrow keys, and paints the viewer and the parameter panel again', async () => {
           await open(width, height, phone);
           interface Columns {
             line: number;
@@ -2561,7 +2561,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       expect(await errors()).toEqual([]);
     }, 60_000);
 
-  it('saves the family of the current branch as a .tyo file of kind family from the files that the saved page holds', async () => {
+  it('saves the family of the current branch as a .tyo file of kind family from the files that the saved page contains', async () => {
     await open(1440, 900, false);
     const seen = await run<{ kind: string; same: boolean; name: string }>(`
       await set(control('family'), 'lyapunov');

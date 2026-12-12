@@ -103,7 +103,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
         expect(at.errors).toEqual([]);
       });
 
-      it('draws the critical line of the image in cyan at the end of the morph, and not at its start', async () => {
+      it('displays the critical line of the image in cyan at the end of the morph, and not at its start', async () => {
         const cyan = async (fraction: number): Promise<number> => {
           await run(`await seek(${fraction})`);
           const shot = (await chrome.send('Page.captureScreenshot', { format: 'png' })) as { data: string };

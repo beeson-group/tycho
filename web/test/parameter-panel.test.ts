@@ -157,7 +157,7 @@ describe('traceMembers', () => {
     };
     return { g, calls };
   };
-  it('draws the line through the members and a point at each, by color', () => {
+  it('displays the line through the members and a point at each, by color', () => {
     const { g, calls } = recorder();
     const [px, py] = [Float32Array.of(100, 110, 120, 130), Float32Array.of(100, 100, 100, 100)];
     traceMembers(g, px, py, Uint8Array.of(0, 0, 1, 1), Uint32Array.of(0, 1, 2, 3), ['a', 'b'], true, box);

@@ -36,7 +36,7 @@ const evaluateOrSkip = (scene: Scene, c: ReturnType<typeof loadCorpus>, state: S
 
 describe('trajectory geometry, revolution after revolution, is the reveal-none line of the evaluator (sample-context, revolutions)', () => {
   for (const name of names) {
-    it(`${name}: every trajectory set in every display frame it can be drawn in`, () => {
+    it(`${name}: every trajectory set in every display frame it can be displayed in`, () => {
       const c = loadCorpus(name);
       const geo = new GeometryCache(c.scene, c.data);
       const clockChannels = c.scene.clock.channels.filter((ch) => ch !== '@index');

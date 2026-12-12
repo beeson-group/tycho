@@ -160,7 +160,7 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
 
   const parts = () => chrome.evaluate<string[]>('parts()');
 
-  it.each(SIZES)('draws the legend of the scene as hide/show buttons of at least 24 px, and an entry without a toggle as text, on $name', async (size) => {
+  it.each(SIZES)('displays the legend of the scene as hide/show buttons of at least 24 px, and an entry without a toggle as text, on $name', async (size) => {
     await open(size);
     const rows = await chrome.evaluate<{ tag: string; text: string; pressed: string | null; h: number; w: number; sample: boolean }[]>(`(() =>
       [...sceneLegend().shadowRoot.querySelectorAll('.row')].map((r) => {
@@ -344,7 +344,7 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     }
   }, 30000);
 
-  it('draws the samples of a scene legend handle_length long, in units of its size', async () => {
+  it('displays the samples of a scene legend handle_length long, in units of its size', async () => {
     const rows = await corpus<Row[]>({ overlay: { size: 10, handle_length: 4 } }, 'rows()');
     expect(rows.map((r) => r.sample.width)).toEqual([40, 40, 40, 40]);
   }, 30000);
@@ -354,7 +354,7 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     expect(rows.map((r) => r.pad)).toEqual([15, 15, 15, 15]);
   }, 30000);
 
-  it('draws the marker of a scene legend entry size CSS pixels wide', async () => {
+  it('displays the marker of a scene legend entry size CSS pixels wide', async () => {
     const small = await corpus<Pixels>({}, 'pixels(0)');
     const large = await corpus<Pixels>({ entries: [{ marker: { shape: 'disc', color: '#ffffff', size: 16 } }] }, 'pixels(0)');
     expect(large.across).toBeGreaterThan(30);
@@ -370,19 +370,19 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     expect(thick.row.filter(red).length).toBeGreaterThan(thin.row.filter(red).length + 2);
   }, 30000);
 
-  it('draws the marker of a scene legend entry at its opacity', async () => {
+  it('displays the marker of a scene legend entry at its opacity', async () => {
     const half = await corpus<Pixels>({ entries: [{ marker: { color: '#ffffff', opacity: 0.4 } }] }, 'pixels(0)');
     expect(half.center[3]).toBeGreaterThan(90);
     expect(half.center[3]).toBeLessThan(115);
   }, 30000);
 
-  it('draws the marker of a scene legend entry on its line when the entry has both', async () => {
+  it('displays the marker of a scene legend entry on its line when the entry has both', async () => {
     const both = await corpus<Pixels>({ entries: [{ line: { color: '#00ff00' }, marker: { color: '#ffffff', size: 6 } }] }, 'pixels(0)');
     expect(both.row[4]!.slice(0, 2)).toEqual([0, 255]);
     expect(both.center.slice(0, 3)).toEqual([255, 255, 255]);
   }, 30000);
 
-  it('draws a line with band as a round-capped band 8 px wide, and a line with heads with that many arrowheads at its middle', async () => {
+  it('displays a line with band as a round-capped band 8 px wide, and a line with heads with that many arrowheads at its middle', async () => {
     await open(SIZES[0]);
     await chrome.evaluate(`viewer.setLegend('p1', [
       { id: 'band', label: 'Band', line: { color: '#ffffff', width: 2, opacity: 0.4, band: true } },

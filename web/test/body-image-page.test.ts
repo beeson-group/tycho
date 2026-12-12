@@ -107,7 +107,7 @@ describe.skipIf(chromePath === null)('the image of a body', () => {
   };
 
   it.each(['3d', 'perspective', '2d'])(
-    'stays drawn in a %s panel with a keyed camera when a toggle changes the layers shown while the clock is paused',
+    'stays displayed in a %s panel with a keyed camera when a toggle changes the layers shown while the clock is paused',
     async (name) => {
       await chrome.send('Page.navigate', { url: `file://${join(dir, name)}.html` });
       await chrome.evaluate(`new Promise((r) => { const t = () => (typeof ready === 'object' ? r(1) : setTimeout(t, 30)); t(); })`);

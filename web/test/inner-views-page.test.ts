@@ -304,7 +304,7 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
     expect(await chrome.evaluate('control()')).toMatchObject(expected('planet'));
   });
 
-  it('draws a control without inner views without the row of the inner views', async () => {
+  it('displays a control without inner views without the row of the inner views', async () => {
     await open('plain.html', SIZES[0]);
     expect(await chrome.evaluate(`v.shadowRoot.querySelectorAll('.inner, .viewrows').length`)).toBe(0);
     expect(await chrome.evaluate(`[...v.shadowRoot.querySelectorAll('.views button')].length`)).toBe(4);

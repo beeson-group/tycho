@@ -1008,7 +1008,7 @@
       "rule": "object-recipe"
     },
     {
-      "name": "a transfer whose arrival holds a block outside its recipe",
+      "name": "a transfer whose arrival has a block outside its recipe",
       "text": "{\"format\":\"tycho-objects\",\"version\":\"1.0\",\"objects\":[{\"kind\":\"transfer\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"departure\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.5,0.0,0.0,0.0,1.405595542387906,0.0],\"period\":2.2350616225295337}},\"arrival\":{\"kind\":\"periodic-orbit\",\"recipe\":{\"model\":\"s2bp/1\",\"mass_ratio\":0.01215058560962404,\"state\":[0.8,0.0,0.0,0.0,1.111220845731383,0.0],\"period\":4.523446680335895},\"source\":{\"name\":\"JPL\"}},\"burns\":[{\"time\":0.0,\"dv\":[0.0,0.15377270396385168,0.0]},{\"time\":1.6564355181337471,\"dv\":[0.0,-0.13661569176153432,0.0]}],\"time_of_flight\":1.6564355181337471}}]}",
       "rule": "object-recipe"
     },

@@ -79,7 +79,7 @@ describe('the camera that a shown panel shows (rule camera-switch)', () => {
 });
 
 describe('a panel whose camera was switched', () => {
-  it('shows the chosen plane of its display frame, fitted to what it draws, with the axes of a 2d camera', () => {
+  it('shows the chosen plane of its display frame, fitted to what it displays, with the axes of a 2d camera', () => {
     const { p, choose, axes } = panel({ kind: '3d' });
     expect(p.camera).toBeInstanceOf(THREE.PerspectiveCamera);
     expect([p.view, axes().ticks]).toEqual([null, false]);
@@ -102,7 +102,7 @@ describe('a panel whose camera was switched', () => {
     choose('xy');
     expect(p.cameraSpec).toBe(keyed);
   });
-  it('stretches what it draws only under the declared 3d camera', () => {
+  it('stretches what it displays only under the declared 3d camera', () => {
     const { p, choose } = panel({ kind: '3d', stretch: [1, 1, 5] });
     expect(p.scene.scale.toArray()).toEqual([1, 1, 5]);
     choose('xz');
@@ -116,7 +116,7 @@ describe('a panel whose camera was switched', () => {
   });
 });
 
-describe('what a panel draws in the plane of its camera, after a switch', () => {
+describe('what a panel displays in the plane of its camera, after a switch', () => {
   const fill = ({ p, stage, scene }: ReturnType<typeof panel>): number[][] => {
     stage.advance(p, scene.initial, 0);
     const draw = [...p.draws.values()].find((d: { fill?: THREE.Mesh | null }) => d.fill != null);
@@ -152,7 +152,7 @@ describe('what a panel draws in the plane of its camera, after a switch', () => 
     t.choose('xz');
     expect(length()).toBeCloseTo(Math.hypot(5, 1, 0) + Math.hypot(5, 1, 10), 4);
   });
-  it('keeps the draw of a trajectories layer with a dash or a fill through a switch that leaves what the draw holds as it is', () => {
+  it('keeps the `TrajectoryDraw` of a trajectories layer with a dash or a fill through a switch that leaves its content as it is', () => {
     const trajectories = ({ p }: ReturnType<typeof panel>) => [...p.draws.values()].find((d: object) => 'setPixels' in d);
     const dashed = panel({ kind: '2d' }, (scene) => Object.assign(scene.panels.main!.layers[0]!, { dash: [4, 2] }));
     const dash = trajectories(dashed);
@@ -260,7 +260,7 @@ describe('the place of a camera before a switch', () => {
 });
 
 describe('the transition of the camera switch', () => {
-  it('draws the panel as the camera before the switch showed it, then in between, and then with the chosen camera', () => {
+  it('displays the panel as the camera before the switch showed it, then in between, and then with the chosen camera', () => {
     for (const [declared, chosen, digits] of [
       [{ kind: '2d' }, '3d', 2],
       [{ kind: '3d' }, 'xz', 9],
@@ -294,7 +294,7 @@ describe('the transition of the camera switch', () => {
       expect(t.ends(), at).toEqual(close(after, 2));
     }
   });
-  it('starts a second switch from the picture that was drawn last', () => {
+  it('starts a second switch from the picture that was displayed last', () => {
     const t = panel({ kind: '2d' });
     t.stage.transitions = true;
     t.choose('3d');
@@ -321,7 +321,7 @@ describe('the transition of the camera switch', () => {
     unfitted.choose('3d');
     expect(unfitted.p.transition).toBeNull();
   });
-  it('draws each frame with its own camera, without the texts that the camera of the panel places, and asks for the next frame', () => {
+  it('displays each frame with its own camera, without the texts that the camera of the panel places, and asks for the next frame', () => {
     const t = panel({ kind: '2d' }, (scene) => scene.panels.main!.layers.push({ kind: 'label', text: 'A', at: { point: [5, 0.5, 0] } }));
     const cameras: THREE.Camera[] = [];
     const record = { render: (_: THREE.Object3D, camera: THREE.Camera) => void cameras.push(camera) };

@@ -140,7 +140,7 @@ describe.skipIf(chromePath === null)('the stars layer', () => {
 
   const expected = (d: number[]) => chrome.evaluate<{ x: number; y: number }>(`seen(${JSON.stringify(d)})`);
 
-  it('draws a star where the perspective camera of the view sees its direction, under both projections', async () => {
+  it('displays a star where the perspective camera of the view sees its direction, under both projections', async () => {
     const perspective = await spot(`await show([${JSON.stringify(STAR)}], { view: ${JSON.stringify(VIEW)} })`);
     const want = await expected(STAR.slice(0, 3));
     const orthographic = await spot(`await show([${JSON.stringify(STAR)}], { view: ${JSON.stringify(VIEW)}, projection: 'orthographic' })`);
@@ -150,7 +150,7 @@ describe.skipIf(chromePath === null)('the stars layer', () => {
     expect(Math.hypot(orthographic.x - want.x, orthographic.y - want.y), r).toBeLessThan(1.5);
   }, 30000);
 
-  it('does not draw a star under a 2d camera', async () => {
+  it('does not display a star under a 2d camera', async () => {
     const flat = await spot(`await show(${JSON.stringify(sphere(400))}, { kind: '2d' })`);
     const round = await spot(`await show(${JSON.stringify(sphere(400))}, { view: ${JSON.stringify(VIEW)} })`);
     expect(round.lit, JSON.stringify({ flat, round })).toBeGreaterThan(100);
@@ -189,7 +189,7 @@ describe.skipIf(chromePath === null)('the stars layer', () => {
     expect(Math.hypot(after.x - want.x, after.y - want.y), r).toBeLessThan(1.5);
   }, 30000);
 
-  it('draws a star darker than a light background, without a message of three.js in the console', async () => {
+  it('displays a star darker than a light background, without a message of three.js in the console', async () => {
     const said: string[] = [];
     await chrome.send('Runtime.enable');
     const stop = chrome.on('Runtime.consoleAPICalled', (e) => {
@@ -204,7 +204,7 @@ describe.skipIf(chromePath === null)('the stars layer', () => {
     expect(Math.hypot(light.x - want.x, light.y - want.y), JSON.stringify({ light, want })).toBeLessThan(1.5);
   }, 30000);
 
-  it('draws the stars in an exported image and in a video export as on the page', async () => {
+  it('displays the stars in an exported image and in a video export as on the page', async () => {
     const page = await spot(`await show([${JSON.stringify(STAR)}], { view: ${JSON.stringify(VIEW)} })`);
     const r = await chrome.evaluate<{ image: Spot; video: Spot }>(`(async () => {
       const v = document.querySelector('tycho-viewer');

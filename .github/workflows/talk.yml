@@ -116,7 +116,7 @@ jobs:
       - run: npm run build
       - run: npm run check
         if: ${{ matrix.browser == 'chrome' }}
-      - name: Check the deck in Firefox, in a virtual display, since Firefox on Linux draws WebGL in software only in a window
+      - name: Check the deck in Firefox, in a virtual display, since Firefox on Linux renders WebGL in software only in a window
         run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run check -- --browser firefox --out check/firefox
         if: ${{ matrix.browser == 'firefox' }}
       - run: sudo safaridriver --enable && npm run check -- --browser safari --out check/safari

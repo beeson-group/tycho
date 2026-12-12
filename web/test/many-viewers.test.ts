@@ -83,7 +83,7 @@ ${viewer.repeat(VIEWERS)}
     })()`);
   }
 
-  it('draws each viewer whenever it is scrolled into view, on the way down and back up', async () => {
+  it('displays each viewer whenever it is scrolled into view, on the way down and back up', async () => {
     const down: { shot: string; lost: boolean }[] = [];
     for (let i = 0; i < VIEWERS; i++) down.push(await show(i));
     const up: { shot: string; lost: boolean }[] = [];

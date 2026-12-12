@@ -1,6 +1,6 @@
 [
  {
-  "name": "legend, show_a True and show_b True: the layers whose toggle an entry sets are drawn while it is true",
+  "name": "legend, show_a True and show_b True: the layers whose toggle an entry sets are displayed while it is true",
   "source": "analytic",
   "state": {
    "inputs": {
@@ -51,7 +51,7 @@
   }
  },
  {
-  "name": "legend, show_a False and show_b True: the layers whose toggle an entry sets are drawn while it is true",
+  "name": "legend, show_a False and show_b True: the layers whose toggle an entry sets are displayed while it is true",
   "source": "analytic",
   "state": {
    "inputs": {
@@ -93,7 +93,7 @@
   }
  },
  {
-  "name": "legend, show_a True and show_b False: the layers whose toggle an entry sets are drawn while it is true",
+  "name": "legend, show_a True and show_b False: the layers whose toggle an entry sets are displayed while it is true",
   "source": "analytic",
   "state": {
    "inputs": {
@@ -135,7 +135,7 @@
   }
  },
  {
-  "name": "legend, show_a False and show_b False: the layers whose toggle an entry sets are drawn while it is true",
+  "name": "legend, show_a False and show_b False: the layers whose toggle an entry sets are displayed while it is true",
   "source": "analytic",
   "state": {
    "inputs": {

@@ -118,7 +118,7 @@ describe.skipIf(chromePath === null)('the head of a trajectory on the clock of a
       ['s', 3],
       ['s', 0.5],
     ] as const)
-      it(`is drawn in a view centered on body ${center}, ${width} wide, at a scale of ${scale}`, async () => {
+      it(`is displayed in a view centered on body ${center}, ${width} wide, at a scale of ${scale}`, async () => {
         const on = await chrome.evaluate<number>(`red('${center}', ${width * scale}, ${scale})`);
         expect(on).toBeGreaterThan(20);
       }, 60000);

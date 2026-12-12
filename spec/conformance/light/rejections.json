@@ -26,7 +26,7 @@
   }
  },
  {
-  "name": "light: a panel that can be shown under a 3d camera draws a sphere, and its reference lacks a channel of the light",
+  "name": "light: a panel that can be shown under a 3d camera displays a sphere, and its reference lacks a channel of the light",
   "rule": "light",
   "scene": {
    "light": "lamp",

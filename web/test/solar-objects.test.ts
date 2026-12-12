@@ -93,7 +93,7 @@ describe('the pair of an Object on the Solar system page', () => {
     expect(pairOf(orbit(4.7044e-5), PAIRS, tycho).pair?.secondary).toBe('io');
   });
 
-  it('is refused in words, without an identifier or a code, beyond 5%, for a pair not on the page, and for kinds and models that the page does not draw', () => {
+  it('is refused in words, without an identifier or a code, beyond 5%, for a pair not on the page, and for kinds and models that the page does not display', () => {
     const names = (body: string) => ({ earth: 'Earth', moon: 'Moon' })[body] ?? body;
     expect(pairOf(orbit(1.06 * EARTH_MOON), PAIRS, tycho).refusal).toBe(
       'This periodic orbit was computed with a mass ratio more than 5% away from the one of every pair of bodies on this page.',
@@ -161,7 +161,7 @@ describe('the shelf of the Objects of the Solar system page', () => {
     expect(new Shelf(null, KEY, identifier).items).toEqual([]);
   });
 
-  it('gives an added Object the first color that no kept Object holds, and a kept Object without a color one when it is read', () => {
+  it('gives an added Object the first color that no kept Object has, and a kept Object without a color one when it is read', () => {
     const store = storage();
     const states = [0.8, 0.81, 0.82].map((x) => ({ ...orbit(EARTH_MOON), recipe: { ...orbit(EARTH_MOON).recipe, state: [x, 0, 0, 0, 0.2, 0] } }));
     store.setItem(KEY, JSON.stringify([{ object: states[0], hidden: false }]));

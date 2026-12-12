@@ -106,7 +106,7 @@ describe('the calls of the board', () => {
     expect(events).toEqual([]);
   });
 
-  it('cannot fit a sketch on a panel that has not been drawn yet, which is not an error of a range', () => {
+  it('cannot fit a sketch on a panel that has not been displayed yet, which is not an error of a range', () => {
     const { board } = fake(panels(), () => null);
     let thrown: unknown;
     try {
@@ -234,7 +234,7 @@ describe('the calls of the board', () => {
     expect(events[1]!.join!.radius).toBeCloseTo(1.06 * events[0]!.join!.radius, 0);
   });
 
-  it('fit a sketch at the scale that the page gives, also on a panel that has not been drawn yet', () => {
+  it('fit a sketch at the scale that the page gives, also on a panel that has not been displayed yet', () => {
     const drawn = fake(panels()).board.add('flat', circle(0.5, 3));
     const { board, events } = fake(panels(), () => null);
     const given = board.add('flat', circle(0.5, 3), { pixelsPerUnit: [200, 200] });
@@ -541,7 +541,7 @@ describe('the sketch history of a board', () => {
     expect([board.sketches.flat, board.history('flat')]).toEqual([sketches, after]);
   });
 
-  it('holds 100 states to go back to, hence 101 drags leave 100 undos', () => {
+  it('keeps 100 states to go back to, hence 101 drags leave 100 undos', () => {
     const { board, stroke, dragPoint } = drawing();
     stroke(line(0));
     const first = board.sketches.flat;
@@ -775,7 +775,7 @@ describe('the options of a board, and the calls that replace and sample a sketch
     expect(classes.has('nostart')).toBe(false);
   });
 
-  it('draw the curve of a sketch as a translucent band of 10 px with the option sketchStyle band, and as a line of 2.75 px by default', () => {
+  it('display the curve of a sketch as a translucent band of 10 px with the option sketchStyle band, and as a line of 2.75 px by default', () => {
     const { board, stroke } = drawing();
     stroke(line(0.5));
     const strokes = (theme: (typeof PALETTES)['dark' | 'light']): { width: number; style: string; dash: number }[] => {
@@ -1173,7 +1173,7 @@ describe('the selection box of a board', () => {
     return { ...made, sketch, history: made.board.history('flat') };
   }
 
-  it('draws a selection box around two or more selected points, 12 px out from them, which turns and scales only when its shorter side reaches 66 px', () => {
+  it('displays a selection box around two or more selected points, 12 px out from them, which turns and scales only when its shorter side reaches 66 px', () => {
     const { board, stroke, sketch } = boxed();
     expect(board.selection('flat')).toEqual({ id: sketch.id, points: [0, 1, 2, 3, 4] });
     const box = board.selectionBox('flat')!;
@@ -1758,7 +1758,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     for (const key of ['x0', 'x1', 'y0', 'y1', 'left', 'top', 'width', 'height'] as const) expect(a[key], key).toBeCloseTo(b[key], 9);
   };
 
-  it('fits a closed sketch to a stroke that ends near its start, and sends it while it is drawn', async () => {
+  it('fits a closed sketch to a stroke that ends near its start, and sends it while it is traced', async () => {
     await open();
     await call(`v.setBoardMode('p1', 'sketch')`);
     const p = await view();
@@ -2178,7 +2178,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(thinned.added.join!.radius).toBeCloseTo(ends(long.flat()).radius, 3);
   }, 60000);
 
-  it('draws along x and z on a panel of the plane xz', async () => {
+  it('traces a sketch along x and z on a panel of the plane xz', async () => {
     await open('xz.html');
     await call(`v.setBoardMode('p1', 'sketch')`);
     const p = await view();
@@ -2248,7 +2248,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(log[3]!.pixelsPerUnit[0]).toBeCloseTo(fitted.width / (fitted.x1 - fitted.x0), 6);
   }, 60000);
 
-  it('draws with one finger on a phone, and gives both fingers to the camera when a second one is pressed', async () => {
+  it('traces a sketch with one finger on a phone, and gives both fingers to the camera when a second one is pressed', async () => {
     await open('page.html', true);
     await call(`v.setBoardMode('p1', 'sketch')`);
     const p = await view();
@@ -2440,7 +2440,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await chrome.evaluate('errors')).toEqual([]);
   }, 60000);
 
-  it('cancels the pull of a viewer that is removed from the page, and draws the next pull with a fresh finger once the viewer is back', async () => {
+  it('cancels the pull of a viewer that is removed from the page, and makes the next pull with a fresh finger once the viewer is back', async () => {
     await open('page.html', true);
     await call(`v.setBoardMode('p1', 'pull')`);
     const [cx, cy] = center(await view());
@@ -2819,7 +2819,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     }
   }, 60000);
 
-  it('does not draw and does not take the pointer on a kiosk viewer', async () => {
+  it('does not trace a sketch and does not take the pointer on a kiosk viewer', async () => {
     await open('kiosk.html');
     await call(`(v.pause(), v.setBoardMode('p1', 'sketch'))`);
     await frames();
@@ -3168,7 +3168,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     [0, 0],
   ];
 
-  it('draws the selection box, and rotates, scales, and moves the selection with the mouse, each as one state that the keys of the history undo and redo', async () => {
+  it('displays the selection box, and rotates, scales, and moves the selection with the mouse, each as one state that the keys of the history undo and redo', async () => {
     await open('pencil.html');
     await click(await middle(pencil()));
     const p = await view();
@@ -3422,7 +3422,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     ).toEqual([2, false, 0]);
   }, 60000);
 
-  it('gives the pencil and Select of the tool strip a touch target of at least 24 px on a phone, where a tap presses the pencil and one finger then draws', async () => {
+  it('gives the pencil and Select of the tool strip a touch target of at least 24 px on a phone, where a tap presses the pencil and one finger then traces a sketch', async () => {
     const rect = (element: string): Promise<{ left: number; right: number; top: number; bottom: number; width: number; height: number }> =>
       call(`((r) => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }))(${element}.getBoundingClientRect())`);
     await open('pencil.html', 'upright');
@@ -3698,7 +3698,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(found).toEqual([none, none, none, none, [[[true, good.points]], [], 'true', 'false', []], none]);
   }, 60000);
 
-  it('draws, releases the pencil, and resets the scene on a page whose storage throws', async () => {
+  it('traces a sketch, releases the pencil, and resets the scene on a page whose storage throws', async () => {
     await open('blocked.html');
     expect(await call(`(() => { try { return typeof localStorage; } catch (e) { return e.name; } })()`)).toBe('SecurityError');
     await click(await middle(pencil()));
@@ -3804,7 +3804,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await call(`errors`)).toEqual([]);
   }, 60000);
 
-  it('paints the overlay of a panel under the labels and the sketches and over them, in the px of the viewer, clipped to the panel, at each draw', async () => {
+  it('paints the overlay of a panel under the labels and the sketches and over them, in the px of the viewer, clipped to the panel, each time the viewer is painted', async () => {
     await open('page.html');
     await call(`v.setBoardMode('p1', 'sketch')`);
     await chrome.evaluate(`(() => {
@@ -3900,7 +3900,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(await call(`errors`)).toEqual([]);
   }, 60000);
 
-  it('samples the stroke under way by the id of its live events, which v.sketches does not hold until the release', async () => {
+  it('samples the stroke under way by the id of its live events, which is not in v.sketches until the release', async () => {
     await open('pencil.html');
     await click(await middle(pencil()));
     const [cx, cy] = center(await view());

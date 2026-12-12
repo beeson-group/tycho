@@ -110,7 +110,7 @@ describe('comments', () => {
     expect(bannedComments('web/src/runtime/icons.ts', text, new Map()).map((c) => c.text)).toEqual(['/* the @license of x */']);
   });
 
-  it('may hold the pragmas of zizmor in a workflow', () => {
+  it('may contain the pragmas of zizmor in a workflow', () => {
     const yaml = 'on:\n  pull_request_target: # zizmor: ignore[dangerous-triggers]\n# banned\n';
     expect(bannedComments('.github/workflows/x.yml', yaml, new Map()).map((c) => c.text)).toEqual(['# banned']);
   });

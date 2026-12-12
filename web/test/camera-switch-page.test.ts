@@ -376,7 +376,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
   }, 60000);
 
-  it('adds the stored sketches of a board with a pencil again only on the plane in which they were drawn', async () => {
+  it('adds the stored sketches of a board with a pencil again only on the plane in which they were traced', async () => {
     await open('pencil.html');
     await choose('p1', 'xz');
     await call(`${pencilOf()}.click()`);

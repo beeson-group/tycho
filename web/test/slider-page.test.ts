@@ -212,7 +212,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
   );
 
   it.each(['plain', 'colormap', 'stacked'])(
-    'draws a passed stop of a %s slider in one look that does not follow the value',
+    'displays a passed stop of a %s slider in one look that does not follow the value',
     async (form) => {
       await open(SIZES[0]!);
       const looks = await chrome.evaluate<string[][]>(`(async () => {
@@ -340,7 +340,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
         ]);
       }, 60000);
 
-      it('draws a range with a box for each value, the lower at the left of the track and the upper at the right', async () => {
+      it('displays a range with a box for each value, the lower at the left of the track and the upper at the right', async () => {
         await open(s);
         const look = await chrome.evaluate<{ boxes: string[]; low: number[]; rail: number[]; high: number[]; thumbs: number; values: number[] }>(`(() => {
           const x = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.right), Math.round(b.top + b.height / 2)]; };
@@ -518,7 +518,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(await moved(() => chrome.evaluate(`crowd.value = 0.123`))).toEqual([]);
       }, 60000);
 
-      it('draws a slider without stops in one row, with the tracks of a group starting at one place, and no docking dot or name at its ends', async () => {
+      it('displays a slider without stops in one row, with the tracks of a group starting at one place, and no docking dot or name at its ends', async () => {
         await open(s, 'forms.html');
         const rows = await chrome.evaluate<{ name: number; rail: number; box: number; left: number; right: number; dots: number; below: string }[]>(
           `['ga', 'ge', 'gw'].map((id) => {
@@ -609,7 +609,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
         ]);
       }, 60000);
 
-      it('draws a stacked slider with its label and box above a track of the full width, and the names of its stops under it', async () => {
+      it('displays a stacked slider with its label and box above a track of the full width, and the names of its stops under it', async () => {
         await open(s, 'forms.html');
         const mu = await chrome.evaluate<{ below: boolean; full: boolean; names: number; dots: number }>(`(() => {
           const e = document.getElementById('mu');
@@ -621,7 +621,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(await moved(() => chrome.evaluate(`${key('mu', 'End')} ${key('mu', 'Home')}`))).toEqual([]);
       }, 60000);
 
-      it('draws the filled track of a slider with a colormap in that colormap, and its thumb in the color of its value', async () => {
+      it('displays the filled track of a slider with a colormap in that colormap, and its thumb in the color of its value', async () => {
         await open(s, 'forms.html');
         const look = `(() => { const e = document.getElementById('member'); return [getComputedStyle(e.shadowRoot.querySelector('.thumb')).borderTopColor, getComputedStyle(e.shadowRoot.querySelector('.fill')).backgroundImage]; })()`;
         const [low, image] = await chrome.evaluate<[string, string]>(look);
@@ -666,7 +666,7 @@ describe.skipIf(chromePath === null)('the slider', () => {
         60000,
       );
 
-      it('draws a colormap given as a long list of colors with a color every 2 px of the track, so that no band of the list is skipped', async () => {
+      it('displays a colormap given as a long list of colors with a color every 2 px of the track, so that no band of the list is skipped', async () => {
         await open(s, 'forms.html');
         const drawn = await chrome.evaluate<{ track: number; stops: number; bands: number; seen: number }>(`(async () => {
           const colors = Array.from({ length: 1000 }, (_, i) => (Math.floor(i / 25) % 2 ? '#0000ff' : '#ff0000'));

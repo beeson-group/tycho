@@ -212,7 +212,7 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     expect(await call(`return [box('#cols')[3], scrollY];`)).toEqual([400, 0]);
   });
 
-  it('draws its line in the highlight, the foreground of the scheme of the page, while it is dragged or focused', async () => {
+  it('displays its line in the highlight, the foreground of the scheme of the page, while it is dragged or focused', async () => {
     await open('alone');
     const line = (scheme: string) =>
       call<[string, string]>(`
@@ -242,7 +242,7 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
   });
 
   for (const s of SIZES)
-    it(`draws the border between the panels of a viewer on a ${s.name} as a 1 px line in the color of lines, and its grip only on hover and focus`, async () => {
+    it(`displays the border between the panels of a viewer on a ${s.name} as a 1 px line in the color of lines, and its grip only on hover and focus`, async () => {
       await open('viewer', s);
       for (const theme of ['dark', 'light']) {
         const look = await call<{ width: number; band: string; line: string; hit: number; centered: boolean; grip: string }>(`

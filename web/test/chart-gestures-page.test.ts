@@ -305,7 +305,7 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     expect(await selecting()).toBe(false);
   });
 
-  it('cancels a box being drawn by Esc and keeps the selection, and toggles the select tool by S', async () => {
+  it('cancels a box being dragged by Esc and keeps the selection, and toggles the select tool by S', async () => {
     await key('s', 'KeyS');
     expect(await selecting()).toBe(true);
     await drag(at(290, 190), at(310, 210));

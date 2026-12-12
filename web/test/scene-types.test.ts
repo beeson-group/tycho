@@ -150,7 +150,7 @@ describe('validate', () => {
     scene.panels.main!.frame = 'b';
     expect(rule(() => validate(scene, data(), state()))).toBe('origin');
   });
-  it('a state shows every panel once without repeats and holds values that fit their inputs (2.8)', () => {
+  it('a state shows every panel once without repeats and has values that fit their inputs (2.8)', () => {
     const st = state();
     st.layout = { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p1' } };
     expect(rule(() => validate(baseScene(), data(), st))).toBe('state');
@@ -268,7 +268,7 @@ describe('validate', () => {
   });
 });
 
-describe('revolutions, counts, and the options for drawing (revolutions, members, head, 2.7)', () => {
+describe('revolutions, counts, and the options for display (revolutions, members, head, 2.7)', () => {
   const data = () =>
     new MemoryStore()
       .add('off', [0, 3], 'uint32')

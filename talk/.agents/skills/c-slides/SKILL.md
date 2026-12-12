@@ -1,6 +1,6 @@
 ---
 name: c-slides
-description: Use when someone wants new slides, a new talk, or an older deck converted into a talk, and when you write or change the slides of a Tycho Talk deck.
+description: Use when someone wants new slides, a new talk, or an older deck converted into a talk, and when you write or change the slides of a tycho.talk deck.
 ---
 
 # Write slides

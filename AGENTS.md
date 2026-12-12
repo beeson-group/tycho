@@ -100,5 +100,5 @@ Use the word that astrodynamics, NumPy, matplotlib, Plotly, or everyday English 
 | Board | A panel with a 2d camera on which the person at the page traces sketches. | "canvas", and "whiteboard" |
 | Control point | A point of a sketch that gives its B-spline curve. | "node", "vertex", and "handle" |
 
-## Releasing and Tycho Talk
-To release, follow the `release` skill (`.agents/skills/release/SKILL.md`). Tycho Talk, in the `talk/` folder, is a second work with its own license, as described in the file `LICENSING.md`, and you read `talk/AGENTS.md` before you change a file in it.
+## Releasing and tycho.talk
+To release, follow the `release` skill (`.agents/skills/release/SKILL.md`). The `talk/` folder contains tycho.talk, a second work with its own license, as described in the file `LICENSING.md`. Read `talk/AGENTS.md` before you change a file in it.

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This folder is the source of Tycho Talk, the tool of the Beeson group for talks as HTML slides on reveal.js. A talk is made from the template beeson-group/tycho-talk. Its deck is the page `index.html`, displayed with the theme in the `theme/` folder and edited in the browser with the URL parameter `edit`.
+This folder is the source of tycho.talk, the tool of the Beeson group for talks as HTML slides on reveal.js. A talk is made from the template beeson-group/tycho-talk. Its deck is the page `index.html`, displayed with the theme in the `theme/` folder and edited in the browser with the URL parameter `edit`.
 
 ## Hard invariants
 Hard invariants are never traded away for other goals. When a change would break one, stop and ask the person you work for.
@@ -78,7 +78,7 @@ Name things after the Term column, and do not use a word of the Avoid column. A 
 | Object List | The list of the elements of the current slide, from front to back. | `Objects pane` |
 | Version | A state of the deck kept by the edit command during a session. | `revision`, `snapshot`, `checkpoint` |
 
-## Changes to Tycho Talk
+## Changes to tycho.talk
 These rules are for changes to `talk/` of beeson-group/tycho, and they do not apply when you write a talk. TyCHO, outside `talk/`, has the `AGENTS.md` at the root of the repository.
 - Do not write code comments. What is not a name or a test is not written.
 - Most changes do not need a change to a Markdown file. Do not append to a README, to this file, or to a skill.

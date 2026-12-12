@@ -8,13 +8,13 @@ import { partStyle } from './tokens.js';
 export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triangle' | 'star' | 'cross' | 'plus';
 
 /**
- * An entry of a legend, with its `id`, its `label`, e.g. "Catalog family, L1 Lyapunov", and one sample of what the panel draws. A `detail`, e.g. "CR3BP",
- * is written in the dimmed color on a second line below the label. The `id` is sent back in the event `tycho-legend-toggle`. The sample is a `line`, a `marker`, a `marker` on a `line`, a set of `points` in the given colors, `colors` drawn as
+ * An entry of a legend, with its `id`, its `label`, e.g. "Catalog family, L1 Lyapunov", and one sample of what the panel displays. A `detail`, e.g. "CR3BP",
+ * is written in the dimmed color on a second line below the label. The `id` is sent back in the event `tycho-legend-toggle`. The sample is a `line`, a `marker`, a `marker` on a `line`, a set of `points` in the given colors, `colors` displayed as
  * short lines side by side in the width and the opacity of `line`, or a `colormap` bar of the range `[from, to]` of a colormap, which is `[0, 1]` by
  * default. A marker is `size` CSS pixels wide, 8 by default, and a filled shape is outlined in `edge` when it is given, `edgeWidth` CSS pixels wide. A color
  * is any CSS color, and the foreground of the legend by default. A `hidden` entry is shown with a crossed-out eye in place of its sample. An entry with
  * `fixed` is not a hide/show button. An entry with a `group`, e.g. "Objects", is shown below a heading with this name, which is written once before the
- * first entry of a run of entries of the same group. A `removable` entry has a remove button, a cross, after its label. A line with `band` is drawn as
+ * first entry of a run of entries of the same group. A `removable` entry has a remove button, a cross, after its label. A line with `band` is displayed as
  * a round-capped band 8 CSS pixels wide, e.g. for a translucent sketch band, and a line with `heads` gets that many filled arrowheads, 1 or 2, pointing
  * along it at its middle, e.g. to tell orbits apart by their arrowheads.
  */
@@ -160,7 +160,7 @@ function drawSample(c: HTMLCanvasElement, e: LegendEntry, color: Resolve, w: num
 }
 
 /**
- * The legend of a panel, `<tycho-legend>`, with one line per entry, each with a sample of what the panel draws and a label. The sample and the label of an
+ * The legend of a panel, `<tycho-legend>`, with one line per entry, each with a sample of what the panel displays and a label. The sample and the label of an
  * entry are one button, the hide/show button. A hidden entry is shown with a crossed-out eye in place of its sample and with a dimmed label. The entries are
  * collapsed and expanded from the title "Legend". The page gives the entries in {@link entries}, and the legend is hidden while it does not have any.
  *
@@ -172,7 +172,7 @@ function drawSample(c: HTMLCanvasElement, e: LegendEntry, color: Resolve, w: num
 export class TychoLegendElement extends Base {
   /** The panel of the legend, which is sent back in its events, and empty by default. */
   panel = '';
-  /** Whether the legend is drawn for an exported image or video, in which its hidden entries are left out. */
+  /** Whether the legend is displayed for an exported image or video, in which its hidden entries are left out. */
   picture = false;
   /** The number of columns, which the entries fill from the top down, 1 by default. */
   columns = 1;
@@ -263,7 +263,7 @@ export class TychoLegendElement extends Base {
     this.render();
   }
 
-  /** Draws the samples again, e.g. after a change of the colors of the page or of `columns`, `handleLength`, or `handlePad`. */
+  /** Paints the samples again, e.g. after a change of the colors of the page or of `columns`, `handleLength`, or `handlePad`. */
   repaint(): void {
     if (!this.isConnected) return;
     const em = parseFloat(getComputedStyle(this).fontSize) || 12;

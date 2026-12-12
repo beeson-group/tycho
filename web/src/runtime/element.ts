@@ -129,7 +129,7 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
   { keys: ['F'], does: 'reset' },
 ];
 
-/** The media query of a phone held sideways, i.e. a touch screen in landscape at most 500 px high, read by the viewer and by the pages of the site. */
+/** The media query of a phone turned sideways, i.e. a touch screen in landscape at most 500 px high, read by the viewer and by the pages of the site. */
 export const PHONE_SIDEWAYS = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 const PHONE = `(max-width: 720px), ${PHONE_SIDEWAYS}`;
 const onPhone = (): boolean => typeof matchMedia === 'function' && matchMedia(PHONE).matches;
@@ -155,7 +155,7 @@ const HOLD_RING_RADIUS = 14.5;
 const HOLD_RING_LENGTH = 2 * Math.PI * HOLD_RING_RADIUS;
 const RELEASED_BY = ['pointerdown', 'keydown', 'scroll'] as const;
 const PRESS_SHOWS = 'Press or Enter: show this view.';
-const HOLD_FLIPS = 'Hold or Space: show or hide this body.';
+const HOLD_FLIPS = 'Long press or Space: show or hide this body.';
 
 const STYLE = `
 :host { display: block; position: relative; background: var(--bg); color: var(--fg);
@@ -1253,7 +1253,7 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Shows a scene from arrays in memory, e.g. computed with a propagator compiled to WebAssembly, and resolves once the viewer holds it.
+   * Shows a scene from arrays in memory, e.g. computed with a propagator compiled to WebAssembly, and resolves once the viewer has it.
    * `scene` is the scene or its JSON text.
    *
    * The scene and the arrays are checked as by `load`. On a broken rule, the promise is rejected with a TychoError and the previous scene
@@ -1265,7 +1265,7 @@ export class TychoViewerElement extends Base {
    * built again, closing any open menu, unless the scenes differ only in their trajectory sets and layers. Scenes are compared as JSON
    * text, in which the order of the keys counts, and passing the same text again is cheapest.
    *
-   * Without `keepView`, each panel is fitted to what it draws. With `keepView: true`, the cameras, the views of the camera switch, and the
+   * Without `keepView`, each panel is fitted to what it displays. With `keepView: true`, the cameras, the views of the camera switch, and the
    * axes of parameter panels stay, unless a panel shows another declared panel, camera, or parameter. With `keepArrays: true`, the arrays
    * shown by the previous call of `loadArrays` or `updateArrays` are kept, and `arrays` adds to them or replaces those of the same name.
    *
@@ -1296,7 +1296,7 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Replaces the named arrays of the scene shown by `loadArrays`, whose lengths may change, and resolves once the viewer holds them. The
+   * Replaces the named arrays of the scene shown by `loadArrays`, whose lengths may change, and resolves once the viewer has them. The
    * views and the state stay. While the camera flies between two views of a views control, the arrays are replaced when the flight has
    * ended. On a failed check, without a scene of `loadArrays`, or when `loadArrays` showed another scene during the flight, the promise is
    * rejected with a TychoError and the viewer stays as it was.
@@ -1669,7 +1669,7 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * The current state (rule `state`), or null before a scene loads. It holds the shown panels, their layout and cameras, the input values,
+   * The current state (rule `state`), or null before a scene loads. It contains the shown panels, their layout and cameras, the input values,
    * and the clock channel.
    *
    * The state is kept in local storage under a hash of scene.tys, hence two pages of one scene on one site share it. A stored state is
@@ -1738,7 +1738,7 @@ export class TychoViewerElement extends Base {
     if (scene === null || store === null) fail('scene', 'setInput sets an input of the scene shown, and the viewer does not show one');
     const v = inputDef(scene, id);
     if (v === undefined) fail('input', `input ${JSON.stringify(id)} is not declared`);
-    if (!fits(v, value)) fail('input', `${v.kind} ${id} cannot hold ${JSON.stringify(value)}`);
+    if (!fits(v, value)) fail('input', `${v.kind} ${id} cannot have the value ${JSON.stringify(value)}`);
     if (v.scope === 'per_panel' && (panel === undefined || !Object.hasOwn(store.state.panels, panel)))
       fail(
         'input-scope',
@@ -1772,7 +1772,7 @@ export class TychoViewerElement extends Base {
    * other board is dropped, also when its panel is closed or switched to another declared panel or camera. Its stroke or pull under way is
    * then cancelled, and its sketches are cleared, in the plane of the dropped board. Its options and its sketch history are dropped with it.
    *
-   * Boards are not drawn under `kiosk` or in a video.
+   * Boards are not displayed under `kiosk` or in a video.
    *
    * @throws A RangeError for a panel that is not shown, for a 3d camera, for an unknown mode, and for an option that is not true or false.
    */
@@ -1793,7 +1793,7 @@ export class TychoViewerElement extends Base {
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera, for fewer than two finite points, or four with `controlPoints:
    * true`, for a `pixelsPerUnit` that is not positive, and for points too far apart in px to fit. An Error is thrown, without
-   * `pixelsPerUnit` and `controlPoints`, for a panel not yet drawn.
+   * `pixelsPerUnit` and `controlPoints`, for a panel not yet displayed.
    */
   addSketch(panel: string, points: ArrayLike<number>, options: SketchOptions = {}): Sketch {
     return this.board.add(panel, points, options);
@@ -1827,7 +1827,7 @@ export class TychoViewerElement extends Base {
    * closed sketch is returned as it is, without an event.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera, and for an unknown id. An Error is thrown for a panel not yet
-   * drawn.
+   * displayed.
    */
   closeSketch(panel: string, id: number): Sketch {
     return this.board.close(panel, id);
@@ -1898,7 +1898,7 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * The {@link PanelView} of a panel, or null for a 3d camera and for a panel not yet drawn, e.g. right after `load`.
+   * The {@link PanelView} of a panel, or null for a 3d camera and for a panel not yet displayed, e.g. right after `load`.
    *
    * @throws A RangeError for a panel that is not shown.
    */
@@ -1913,7 +1913,7 @@ export class TychoViewerElement extends Base {
    * view stays until the camera is moved or reset, also when the panel is resized.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera, and for a box that is not four finite numbers with `x0 < x1` and
-   * `y0 < y1`. An Error is thrown for a panel not yet drawn.
+   * `y0 < y1`. An Error is thrown for a panel not yet displayed.
    */
   setPanelView(panel: string, box: Pick<PanelView, 'x0' | 'x1' | 'y0' | 'y1'>): void {
     this.twoD(panel);
@@ -1924,10 +1924,10 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Paints `overlay` over a panel with a 2d camera at each draw of the viewer, in place of the overlay set before, or nothing with null. A
+   * Paints `overlay` over a panel with a 2d camera each time the viewer is painted, in place of the overlay set before, or nothing with null. A
    * page calls it again with the same overlay to paint it again, e.g. after its data changed. The overlay is kept until it is set again, and
    * it is painted while the panel is shown with a 2d camera, but not in a video or an exported image. An error thrown by the overlay is
-   * reported to the page as an uncaught error, and the viewer goes on drawing.
+   * reported to the page as an uncaught error, and the viewer goes on painting.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera, and for an overlay that is not an object or null, or whose `under`
    * or `over` is given and is not a function.
@@ -1944,7 +1944,7 @@ export class TychoViewerElement extends Base {
 
   /**
    * Shows the legend `<tycho-legend>` with `entries` at the bottom left of the shown panel `panel`, in place of the legend set before, or removes it with
-   * null or an empty list. The legend is kept while the panel is shown, and it is drawn in a video and an exported image without its hidden entries. When an
+   * null or an empty list. The legend is kept while the panel is shown, and it is displayed in a video and an exported image without its hidden entries. When an
    * entry is pressed, the event `tycho-legend-toggle` is sent from the viewer with the detail `{ panel, id, hidden }`, and the page shows or hides what the
    * entry stands for. A page that hides a part without a press calls this method again with the entry `hidden`. On a phone, the legend starts collapsed
    * under its title, and it stays as the user left it when this method is called again.
@@ -1992,7 +1992,7 @@ export class TychoViewerElement extends Base {
 
   /**
    * Presses or releases Select of a board in the mode `'sketch'`, as the button Select does, also on a board without a pencil. While Select
-   * is pressed, a press acts as a press with Shift held. A stroke or a drag under way on the board is cancelled first. Nothing is done on a
+   * is pressed, a press acts as a press with Shift pressed. A stroke or a drag under way on the board is cancelled first. Nothing is done on a
    * board in another mode, and Select is released when the board leaves the mode `'sketch'`.
    *
    * @throws A RangeError for a panel that is not shown or has a 3d camera, and for an `on` that is not true or false.
@@ -2192,8 +2192,8 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Counts a draw at `now`, the time of a requestAnimationFrame callback, in the frame rate of the Playback group (see {@link
-   * FrameReport}). A page that draws over the viewer calls it after each of its draws. A frame drawn by both the page and the viewer is
+   * Counts a frame at `now`, the time of a requestAnimationFrame callback, in the frame rate of the Playback group (see {@link
+   * FrameReport}). A page that paints over the viewer calls it after each of its frames. A frame painted by both the page and the viewer is
    * counted once.
    */
   countDraw(now: number): void {
@@ -2502,7 +2502,7 @@ export class TychoViewerElement extends Base {
     return i;
   }
 
-  /** Shows time `t` of the timeline (rule `timeline`), in seconds, paused. A time at the end of the loop holds its last picture. */
+  /** Shows time `t` of the timeline (rule `timeline`), in seconds, paused. A time at the end of the loop shows its last picture. */
   seek(t: number): void {
     const scene = this.scene;
     const store = this.store;
@@ -2703,7 +2703,7 @@ export class TychoViewerElement extends Base {
 
   /**
    * Returns each panel with camera keyframes to them (rule `camera-keyframes`), shows every member in each parameter panel, and fits every
-   * other panel to what it draws.
+   * other panel to what it displays.
    */
   fitAll(): void {
     this.renderer?.refitAll();
@@ -2874,7 +2874,7 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Draws the viewer as it is shown into a PNG, and resolves to it as a blob, e.g. for the figure of a contribution. The picture is painted, as a frame of
+   * Paints the viewer as it is shown into a PNG, and resolves to it as a blob, e.g. for the figure of a contribution. The picture is painted, as a frame of
    * {@link exportVideo} is, from a hidden copy of the viewer at its size. The options are described under {@link ImageOptions}. The promise is rejected
    * without a scene.
    */
@@ -3579,7 +3579,7 @@ export class TychoViewerElement extends Base {
   }
 
   /**
-   * Gives the keys of the clock to `clock`, a `<tycho-clock>` that the page draws outside the viewer for a scene without a playback control.
+   * Gives the keys of the clock to `clock`, a `<tycho-clock>` that the page displays outside the viewer for a scene without a playback control.
    * With the focus in the viewer or in `clock`, Space and `k` play and pause, the left and right arrows step one frame, Home goes to the first
    * frame, and a digit seeks to its tenth of the duration, as in the footer of a viewer with a playback control. ` (k)` is written after Play
    * or Pause in the name of its button. The page still plays, pauses, and seeks from the events of `clock`, and sets its value. With `null`,

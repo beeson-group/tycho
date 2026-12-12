@@ -81,7 +81,7 @@ describe.skipIf(chromePath === null)('the image export of the viewer', () => {
     expect(screen.type).toBe('image/png');
     expect(screen.width).toBe(2 * area.w);
     expect(screen.height).toBeGreaterThanOrEqual(2 * area.h);
-    expect(screen.bright, 'the white circle is drawn').toBeGreaterThan(0.002);
+    expect(screen.bright, 'the white circle is displayed').toBeGreaterThan(0.002);
     const kiosk = await chrome.evaluate<{ width: number; height: number }>(`viewer.exportImage({ kiosk: true, pixelRatio: 1 }).then(measure)`);
     expect(kiosk).toMatchObject({ width: 640, height: 480 });
   });

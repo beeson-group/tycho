@@ -233,9 +233,9 @@ def test_in_every_view_the_button_of_a_body_is_lit_exactly_while_the_body_is_dra
             always = [layer for layer in drawing if "visible" not in layer]
             toggled = [layer for layer in drawing if layer.get("visible") == {"input": button["toggle"]}]
             if button["toggle"] in read and (always or not toggled):
-                wrong.append(f"{view['panel']}: {button['body']} reads {button['toggle']} but is drawn always or never by it")
+                wrong.append(f"{view['panel']}: {button['body']} reads {button['toggle']} but is displayed always or never by it")
             if button["toggle"] not in read and not always:
-                wrong.append(f"{view['panel']}: {button['body']} is lit but not drawn")
+                wrong.append(f"{view['panel']}: {button['body']} is lit but not displayed")
     assert wrong == []
 
 

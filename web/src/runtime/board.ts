@@ -5,16 +5,16 @@ import { hitSelectionBox, rotateSelection, scaleSelection, selectionBox, selecti
 import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, LIVE_SAMPLES, samplePoints, SPACING, subsample, thin } from './sketch.js';
 
 /**
- * What a press on a board, i.e. a shown panel with a 2d camera, does, and whether its sketches are drawn. In `off`, the mode of every
- * panel at first, and in `show`, a press moves the camera. In `sketch`, it draws a {@link Sketch} or drags a control point. In `pull`, it
- * draws a pull ({@link PullDetail}).
+ * What a press on a board, i.e. a shown panel with a 2d camera, does, and whether its sketches are displayed. In `off`, the mode of every
+ * panel at first, and in `show`, a press moves the camera. In `sketch`, it traces a {@link Sketch} or drags a control point. In `pull`, it
+ * traces a pull ({@link PullDetail}).
  *
- * In `sketch` and `pull`, the left button and one finger draw, and the wheel, the other buttons, and two fingers move the camera. A second
+ * In `sketch` and `pull`, the left button and one finger trace, and the wheel, the other buttons, and two fingers move the camera. A second
  * finger, the removal of the viewer, and an error shown in place of the panels cancel a stroke or a pull under way.
  *
- * Sketches are drawn in `show` and in `sketch`, and are kept but hidden in `off` and `pull`. In `show`, only their curves are drawn. In
- * `sketch`, they are drawn with their control polygons, a press within 12 px of a control point with a mouse, or 22 px with a finger or a
- * pen, drags it, and any other press starts a stroke. The sketch pressed or drawn last is the active sketch, drawn stronger.
+ * Sketches are displayed in `show` and in `sketch`, and are kept but hidden in `off` and `pull`. In `show`, only their curves are displayed. In
+ * `sketch`, they are displayed with their control polygons, a press within 12 px of a control point with a mouse, or 22 px with a finger or a
+ * pen, drags it, and any other press starts a stroke. The sketch pressed or traced last is the active sketch, displayed stronger.
  *
  * In `sketch`, control points of one sketch are selected as well. A press with Shift, or any press while the button Select of the panel is
  * pressed, adds a control point to the selection or removes it, and a drag of such a press from empty space selects the control points
@@ -22,8 +22,8 @@ import { beziers, closure, DEGREE, deviation, ends, fitStroke, knots, LIVE_SAMPL
  * point moves every selected point, as one state of the {@link SketchHistory}. A press elsewhere without Shift empties the selection. The
  * selection is not stored, and it is emptied when the board leaves `sketch`.
  *
- * Two or more selected points are drawn in a selection box, 12 px out from them. A drag inside the box moves the selection, a drag of a
- * corner scales it about the opposite corner, with its proportions kept while Shift is held, and a drag in the rotation zone, i.e. outside
+ * Two or more selected points are displayed in a selection box, 12 px out from them. A drag inside the box moves the selection, a drag of a
+ * corner scales it about the opposite corner, with its proportions kept while Shift is pressed, and a drag in the rotation zone, i.e. outside
  * the box and within twice the reach of a control point from a corner, rotates it about the center of the box. A corner is pressed within
  * the reach of a control point, and a press within reach of both a corner and a selected point goes to the nearer one. A box whose shorter
  * side is under 66 px only moves. A rotation or a scaling drops the stroke to which the sketch was fitted, hence its `error` is 0 from then on.
@@ -66,9 +66,9 @@ export interface BoardOptions {
    */
   canStart?: ((point: Float64Array, pointerType: string) => boolean) | null;
   /**
-   * How the curve of each sketch is drawn. `line`, the default, draws a line of 2 px, or 2.75 px for the active sketch. `band` draws a
+   * How the curve of each sketch is displayed. `line`, the default, is a line of 2 px, or 2.75 px for the active sketch. `band` is a
    * round-capped sketch band of 10 px in the sketch color, at 35 % opacity in a dark theme and 25 % in a light one. The control points and
-   * the dashed control polygon are drawn in both styles.
+   * the dashed control polygon are displayed in both styles.
    */
   sketchStyle?: 'line' | 'band';
 }
@@ -83,7 +83,7 @@ export interface BoardOptions {
  *
  * 3. Any other stroke stays open, and so does every stroke shorter than 64 px.
  *
- * While a release would close the stroke, a ring of the closing radius is drawn around its start.
+ * While a release would close the stroke, a ring of the closing radius is displayed around its start.
  */
 export interface SketchJoin {
   /** `crossing` and `gap` are the first two cases of the closing rule, `button` is `closeSketch`, and `forced` is `addSketch` with `closed: true`. */
@@ -100,7 +100,7 @@ export interface SketchOptions {
   closed?: boolean;
   /**
    * The px per unit of the display frame at which the points are fitted, one number or two for across and up. By default, the current scale
-   * of the panel, which must have been drawn. A page that adds recorded strokes again gives the scale at which each was drawn.
+   * of the panel, which must have been displayed. A page that adds recorded strokes again gives the scale at which each was traced.
    */
   pixelsPerUnit?: number | [number, number];
   /**
@@ -111,7 +111,7 @@ export interface SketchOptions {
 }
 
 /**
- * A sketch, i.e. a uniform cubic B-spline in the display frame of its panel. Each sketch that the page gets holds its own arrays.
+ * A sketch, i.e. a uniform cubic B-spline in the display frame of its panel. Each sketch that the page gets has its own arrays.
  *
  * A stroke is the path of the pointer from press to release, sampled every 2 px. A spline with the fewest control points within 4 px of
  * every sample is fitted to it, with at least 4 and at most 128 control points. Above 64, a few more than the fewest may be taken. The
@@ -141,7 +141,7 @@ export interface Sketch {
 /**
  * The detail of the event `tycho-sketch`, fired when a sketch changes.
  *
- * A stroke fires `add` with `live: true` at most once per frame while it is drawn, and one `add` with `live: false` on release. A drag
+ * A stroke fires `add` with `live: true` at most once per frame while it is traced, and one `add` with `live: false` on release. A drag
  * of control points or of a selection box fires `edit` likewise. A cancelled stroke, or one of fewer than three samples, ends with `remove`. Method calls fire
  * with `live: false`, and only when something changed. The events of a change are fired once it is done, hence a listener may call the
  * board methods.
@@ -168,12 +168,12 @@ export interface SketchDetail {
 }
 
 /**
- * The sketch history of a board, i.e. the states of its sketches to which `undoSketch` goes back and `redoSketch` returns. A state holds
+ * The sketch history of a board, i.e. the states of its sketches to which `undoSketch` goes back and `redoSketch` returns. A state contains
  * every sketch of the board with its id, and which sketch is active.
  *
  * A state is kept after each stroke that became a sketch, after each drag of control points or of a selection box, and at each call of
  * `markSketchHistory`. A cancelled stroke or drag keeps none. Any other change by a call, e.g. of `addSketch` or `clearSketches`, becomes part of the present
- * state. A board holds the 100 states before the present one, and a newly kept state drops the states that `redoSketch` would return to.
+ * state. A board keeps the 100 states before the present one, and a newly kept state drops the states that `redoSketch` would return to.
  *
  * The history is dropped with its board and by `reset`, and is not stored over a reload.
  */
@@ -191,7 +191,7 @@ export interface SketchHistory {
 
 /**
  * The detail of the event `tycho-pull`. A pull is a vector from an origin, the point of the press unless moved with `setPullOrigin`, to the
- * pointer. It is drawn as a band while under way, and nothing of it is kept.
+ * pointer. It is displayed as a band while under way, and nothing of it is kept.
  */
 export interface PullDetail {
   /** The key of the panel in `state.panels`. */
@@ -240,7 +240,7 @@ export interface PanelView {
   /** The part of the display plane that the panel shows, from `y0` to `y1` along the up axis of the camera. */
   y0: number;
   y1: number;
-  /** The rectangle of the drawing in CSS px, measured from the top left corner of the viewer element. */
+  /** The rectangle in which the panel is displayed, in CSS px, measured from the top left corner of the viewer element. */
   left: number;
   top: number;
   width: number;
@@ -250,7 +250,7 @@ export interface PanelView {
 /**
  * What a page paints over a panel with a 2d camera, set with `setOverlay`. `under` is painted below the labels and the sketches of the panel,
  * and `over` above them. Both are given the 2d context of the viewer in CSS px, measured from the top left corner of the viewer element as
- * in {@link PanelView}, clipped to the panel, and the view of the panel at this draw.
+ * in {@link PanelView}, clipped to the panel, and the view of the panel at the time of painting.
  */
 export interface Overlay {
   under?(g: CanvasRenderingContext2D, view: PanelView): void;

@@ -13,7 +13,7 @@ export interface SliderStop {
   label?: string;
 }
 
-/** The colormap of the track of a `<tycho-slider>`, drawn from `range[0]` at `min` to `range[1]` at `max`, with `range` `[0, 1]` by default. */
+/** The colormap of the track of a `<tycho-slider>`, displayed from `range[0]` at `min` to `range[1]` at `max`, with `range` `[0, 1]` by default. */
 export interface SliderColormap {
   name: ColormapId;
   range?: readonly [number, number];
@@ -179,11 +179,11 @@ function decimalsOf(step: number): number {
 /**
  * The class of the `<tycho-slider>` element, the one slider of the viewer, of the site, and of the tools built on the runtime.
  *
- * The label, the track, and the box with the typed value are drawn in one row. The label is never cut or covered. When the label on one
- * line, a track of 96 px, and the box do not fit in the width of the slider, the label and the box are drawn above the track, and the
+ * The label, the track, and the box with the typed value are displayed in one row. The label is never cut or covered. When the label on one
+ * line, a track of 96 px, and the box do not fit in the width of the slider, the label and the box are displayed above the track, and the
  * attribute `narrow` is set. The label then takes the width that the box leaves and wraps onto further lines. The attribute `stacked` asks
  * for this form at any width, e.g. for a slider with many stops whose names need the full width. The sliders of a `<tycho-slider-group>` share the column of their labels, so that their tracks start at one place, and the group
- * decides the form of all of them together. An element with the attribute `slot="info"`, e.g. a `<tycho-info>`, is drawn after the label.
+ * decides the form of all of them together. An element with the attribute `slot="info"`, e.g. a `<tycho-info>`, is displayed after the label.
  *
  * The thumb snaps onto the stops, whose docking dots are placed at even distances along the track, and whose names are printed in a second
  * row under the track. The name of the stop on which the thumb is docked is bright. The ends have neither a docking dot nor a name, unless a
@@ -191,13 +191,13 @@ function decimalsOf(step: number): number {
  * `scale` is `log`. When the thumb comes onto a docking dot, the thumb and the dot are merged into one. The box is as wide as the widest value
  * that the slider can show, so that nothing moves while the thumb runs.
  *
- * The filled part of the track and the thumb are drawn in `--tone`, a color that a page may set, or else in the accent of the page. A slider
- * given a {@link TychoSliderElement.colormap} draws the filled part of its track in that colormap along the range, and its thumb in the color of
+ * The filled part of the track and the thumb are displayed in `--tone`, a color that a page may set, or else in the accent of the page. A slider
+ * given a {@link TychoSliderElement.colormap} displays the filled part of its track in that colormap along the range, and its thumb in the color of
  * its value. Only the thumb takes the color of the value. A docking dot looks the same on the filled and on the empty part of the track.
  *
  * A slider with the attribute `range` has two thumbs, which cannot cross, and two boxes. The lower value, {@link TychoSliderElement.low}, is
  * written in a box at the left of the track, and the upper value, `value`, in a box at the right. A pointer moves the thumb nearest to it.
- * The label is drawn above the track, and an element with the attribute `slot="above"`, e.g. a histogram, between the label and the track,
+ * The label is displayed above the track, and an element with the attribute `slot="above"`, e.g. a histogram, between the label and the track,
  * as wide as the track.
  *
  * Events `input` are fired while the value changes, and an event `change` when a value is committed by a drag, a key, or the typed value.
@@ -529,7 +529,7 @@ export class TychoSliderElement extends Base {
     if (v !== this._chars) this.change(() => (this._chars = v !== null && v > 0 ? Math.ceil(v) : null));
   }
 
-  /** Whether the label and the box are drawn above the track, which then takes the full width, at any width. The attribute is `stacked`. */
+  /** Whether the label and the box are displayed above the track, which then takes the full width, at any width. The attribute is `stacked`. */
   get stacked(): boolean {
     return this.hasAttribute('stacked');
   }
@@ -538,10 +538,10 @@ export class TychoSliderElement extends Base {
   }
 
   /**
-   * The colormap in which the filled part of the track is drawn along the range, with the thumb in the color of its value, or `null` for
+   * The colormap in which the filled part of the track is displayed along the range, with the thumb in the color of its value, or `null` for
    * one color. The name is one of the colormaps of the runtime, e.g. `plasma`, or a list of at least two `#rrggbb` colors at equal steps. The
    * attribute `colormap` takes the name of a colormap of the runtime. A name or a list that is not a colormap gives one color. The track of a
-   * list takes a color of the list every 2 px, and every color when the list is shorter. It is drawn again only when its width changes.
+   * list takes a color of the list every 2 px, and every color when the list is shorter. It is painted again only when its width changes.
    */
   get colormap(): SliderColormap | null {
     return this._colormap;
@@ -552,7 +552,7 @@ export class TychoSliderElement extends Base {
     this.render(false);
   }
 
-  /** Whether only the track is drawn, without the label, the box, and the names of the stops. The attribute is `compact`. */
+  /** Whether only the track is displayed, without the label, the box, and the names of the stops. The attribute is `compact`. */
   get compact(): boolean {
     return this.hasAttribute('compact');
   }
@@ -1007,9 +1007,9 @@ const GROUP_CSS = `
 `;
 
 /**
- * The class of the `<tycho-slider-group>` element, a group of `<tycho-slider>` elements drawn one below the other, whose labels share one
+ * The class of the `<tycho-slider-group>` element, a group of `<tycho-slider>` elements displayed one below the other, whose labels share one
  * column so that their tracks start at one place, and whose boxes share another. When the widest label, a track of 96 px, and the widest box
- * do not fit in the width of the group, or when the group has the attribute `stacked`, each slider of the group draws its label and its box
+ * do not fit in the width of the group, or when the group has the attribute `stacked`, each slider of the group displays its label and its box
  * above its track, and the group and its sliders get the attribute `narrow`. The form follows from the width only, never from a value.
  */
 export class TychoSliderGroupElement extends Base {

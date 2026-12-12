@@ -1,4 +1,4 @@
-/** The relative and the absolute tolerance of {@link propagate} by default, with which an orbit is drawn. */
+/** The relative and the absolute tolerance of {@link propagate} by default, with which an orbit is displayed. */
 export const INTEGRATOR_TOLERANCE = 1e-12;
 
 /** The relative and the absolute tolerance of {@link propagate} in {@link closure}, {@link monodromy}, and {@link distance}. */
@@ -461,7 +461,7 @@ function collinear(mu: number, x: number): number {
 }
 
 /**
- * The marker and the legend label of the libration points L1 to L5, as drawn on every page that marks them. The marker is a cross 7 CSS pixels wide, stroked
+ * The marker and the legend label of the libration points L1 to L5, as displayed on every page that marks them. The marker is a cross 7 CSS pixels wide, stroked
  * 1 CSS pixel wide. The color is left to the page.
  */
 export const LIBRATION_POINTS = Object.freeze({
@@ -470,7 +470,7 @@ export const LIBRATION_POINTS = Object.freeze({
 } as const);
 
 /**
- * The layer that draws the crosses of the libration points of the still trajectory set `set` in `color`. Each cross is the head of a hidden trajectory read
+ * The layer that displays the crosses of the libration points of the still trajectory set `set` in `color`. Each cross is the head of a hidden trajectory read
  * in the context of the reference trajectory, so that it stays on its point in every frame, as a body does.
  */
 export function librationLayer(set: string, color: string) {

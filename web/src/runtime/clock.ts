@@ -29,7 +29,7 @@ input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 5
 
 /**
  * The class of the `<tycho-clock>` element, the Play button and the scrubber of a clock, on a viewer and on the catalog. The clock is
- * played and paused with the button. Its frame is shown and set with the scrubber, a range input over the frames, which is drawn in the
+ * played and paused with the button. Its frame is shown and set with the scrubber, a range input over the frames, which is displayed in the
  * foreground color on every page.
  *
  * The element does not play a clock. A press of the button fires the event `tycho-play`, a `CustomEvent` with a {@link PlayDetail}, and

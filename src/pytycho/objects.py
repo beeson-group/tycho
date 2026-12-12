@@ -126,7 +126,7 @@ def _string(s: str, where: str) -> str:
     if s.startswith("="):
         _fail("object-canonical", f"{where}: the string {s!r} begins with =, which marks a number in canonical bytes")
     if any(c in '"\\' or not " " <= c <= "~" for c in s):
-        _fail("object-canonical", f'{where}: the string {s!r} holds a character outside printable ASCII, a ", or a \\')
+        _fail("object-canonical", f'{where}: the string {s!r} has a character outside printable ASCII, a ", or a \\')
     return s
 
 
@@ -363,7 +363,7 @@ def _check_recipe(kind: str, recipe: Mapping[str, Any]) -> None:
 def _check_tree(v: Any, where: str, level: int) -> None:
     if isinstance(v, str):
         if _SURROGATE.search(v):
-            _fail("object-envelope", f"{where}: a string holds a lone surrogate, which UTF-8 does not encode")
+            _fail("object-envelope", f"{where}: a string contains a lone surrogate, which UTF-8 does not encode")
     elif isinstance(v, Mapping):
         _too_deep(level, where, "object-envelope")
         for k, item in v.items():
@@ -385,7 +385,7 @@ def _check_json(v: Any, where: str) -> None:
         for item in v:
             _check_json(item, where)
     elif not (v is None or isinstance(v, (str, bool, np.bool_)) or _is_finite(v)):
-        _fail("object-envelope", f"{where}: {_shown(v)} is not a value that JSON text holds")
+        _fail("object-envelope", f"{where}: {_shown(v)} is not a value that JSON text contains")
 
 
 def _check_system_against_recipe(obj: Mapping[str, Any]) -> None:
@@ -428,7 +428,7 @@ def _check_blocks(obj: Mapping[str, Any]) -> None:
 
 
 def validate_object(obj: Any) -> None:
-    """Raises :class:`ObjectError` when ``obj`` is not an object that a ``.tyo`` file may hold.
+    """Raises :class:`ObjectError` when ``obj`` is not an object that a ``.tyo`` file may contain.
 
     The kind must be one of the frozen kinds ``system``, ``equilibrium-point``, ``periodic-orbit``, ``family``, ``trajectory``, and
     ``transfer`` (rule `object-kind`). The recipe must be the frozen recipe of its kind for one of the models ``cr3bp/1``, ``cr3bp/2``,
@@ -452,7 +452,7 @@ def validate_object(obj: Any) -> None:
 def _python_scalar(v: Any) -> Any:
     if isinstance(v, np.generic):
         return v.item()
-    raise TypeError(f"{v!r} is not a value that JSON text holds")
+    raise TypeError(f"{v!r} is not a value that JSON text contains")
 
 
 def _envelope_text(objects: Iterable[Mapping[str, Any]]) -> str:
@@ -588,7 +588,7 @@ def decode_link(link: str) -> list[dict[str, Any]]:
     """
     at = link.find(LINK)
     if at < 0:
-        _fail("object-link", f"the link does not hold {LINK}")
+        _fail("object-link", f"the link does not contain {LINK}")
     link_keys(link)
     end = link.find("&", at)
     payload = link[at + len(LINK) : None if end < 0 else end]
@@ -620,7 +620,7 @@ def array_reference(array: Any, dtype: str | None = None) -> dict[str, Any]:
         _fail("object-array", str(exc))
     if stored.dtype.kind == "f":
         if not np.isfinite(stored).all():
-            _fail("object-array", "the array holds NaN or an infinity, which a reference does not take")
+            _fail("object-array", "the array contains NaN or an infinity, which a reference does not take")
         stored = (stored + 0.0).astype(stored.dtype)
     return {"sha256": hashlib.sha256(stored.tobytes()).hexdigest(), "dtype": stored.dtype.name, "shape": [int(n) for n in stored.shape]}
 

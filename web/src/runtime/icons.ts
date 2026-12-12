@@ -179,7 +179,7 @@ export const GLYPHS = {
  * `upload`, an arrow out of a tray, `copy`, two overlapping squares, and `send`, a paper plane, are meant for buttons of a page as well.
  * So are the icons `redo`, an arrow bent forward, and `select`, a pointer in a dashed square, e.g. for a button that brings an undone
  * change back and for one that starts a selection. The icons `eye`, an eye, and `eyeOff`, a crossed-out eye, are meant for a button
- * that hides and shows a part of a page, drawn as `eye` while the part is shown.
+ * that hides and shows a part of a page, displayed as `eye` while the part is shown.
  * The icon `lock`, a padlock, is meant for a page, e.g. for an entry that leads to a tool that is not open to everyone.
  * The icon `bin`, a waste bin, is shown on the button that clears a panel and on the action that deletes a row of a table. The icon
  * `table`, a frame with an empty header row above three columns, is shown on the button that shows and hides a table. The icon `zoomIn`,

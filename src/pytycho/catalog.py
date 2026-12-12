@@ -114,7 +114,7 @@ def _blob(catalog: str, sha256: str) -> Container:
 def _object(catalog: str, ident: str) -> dict[str, Any]:
     objects = read(_fetch(catalog, f"object/{ident}.tyo"))
     if len(objects) != 1 or identifier(objects[0]) != ident:
-        raise ValueError(f"catalog-hash: object/{ident}.tyo does not hold one object with the identifier {ident}")
+        raise ValueError(f"catalog-hash: object/{ident}.tyo does not contain one object with the identifier {ident}")
     return objects[0]
 
 

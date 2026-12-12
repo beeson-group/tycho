@@ -165,7 +165,7 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
       const t0 = Date.now();
       const drawn = (v) => v?.state && v.renderer?.panels.get(Object.keys(v.state.panels)[0])?.plan;
       while (!location.search.endsWith('?${opened}') || !drawn(document.querySelector('tycho-viewer'))) {
-        if (Date.now() - t0 > 30000) throw new Error('the viewer did not draw');
+        if (Date.now() - t0 > 30000) throw new Error('the viewer did not display a frame');
         await new Promise((r) => setTimeout(r, 50));
       }
       window.v = document.querySelector('tycho-viewer');

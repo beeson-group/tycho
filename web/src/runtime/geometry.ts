@@ -203,9 +203,9 @@ export class GeometryCache {
   }
 
   bytes(name: string): Uint8Array {
-    if (!this.data.has(name)) fail('body', `the data container does not hold array ${JSON.stringify(name)}`);
+    if (!this.data.has(name)) fail('body', `the data container does not contain array ${JSON.stringify(name)}`);
     const v = this.data.array(name);
-    if (v.dtype !== 'uint8') fail('body', `array ${name} holds ${v.dtype}, not the uint8 bytes of an image`);
+    if (v.dtype !== 'uint8') fail('body', `array ${name} contains ${v.dtype}, not the uint8 bytes of an image`);
     return v.data as Uint8Array;
   }
 

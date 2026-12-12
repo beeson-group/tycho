@@ -95,7 +95,7 @@ def contribute(
     file is returned as ``attach``, and a :class:`UserWarning` is issued with its path, to be dragged into the field Files of the
     form. The form is opened in the browser unless ``browse`` is false. The author fills in the other fields and submits it.
 
-    A contribution needs a figure or a video of the objects, which pytycho DOES NOT draw. Open the objects on the object tool with
+    A contribution needs a figure or a video of the objects, which pytycho DOES NOT make. Open the objects on the object tool with
     :func:`show`, and save a picture or a video there with the export of the viewer.
     """
     objects = _checked(objects)

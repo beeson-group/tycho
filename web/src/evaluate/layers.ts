@@ -687,7 +687,7 @@ export function starRows(layer: StarsLayer, data: DataStore): Float32Array | Flo
   const rows = arr.data as Float32Array | Float64Array;
   for (let i = 0; i < rows.length; i += STAR_COLUMNS) {
     for (let j = 0; j < STAR_COLUMNS; j++)
-      if (!Number.isFinite(rows[i + j])) fail('stars', `row ${i / STAR_COLUMNS} of stars array ${layer.array} holds ${rows[i + j]}, which is not finite`);
+      if (!Number.isFinite(rows[i + j])) fail('stars', `row ${i / STAR_COLUMNS} of stars array ${layer.array} contains ${rows[i + j]}, which is not finite`);
     if (rows[i] === 0 && rows[i + 1] === 0 && rows[i + 2] === 0)
       fail('stars', `row ${i / STAR_COLUMNS} of stars array ${layer.array} has a direction of length zero`);
   }

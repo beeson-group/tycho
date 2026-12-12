@@ -70,7 +70,7 @@ input { display: none; }
  * `tycho-object-copy-image` and `tycho-object-contribute` with `{ object }`. A file that cannot be read is refused in the note below the button with
  * {@link fileRefusal}, and sends `tycho-object-error` with `{ error }`. Every event bubbles out of the shadow root.
  *
- * When a page does not draw a loaded Object, it passes the reason to {@link refuse}, and the reason is shown in a note below the button.
+ * When a page does not display a loaded Object, it passes the reason to {@link refuse}, and the reason is shown in a note below the button.
  */
 export class TychoObjectMenuElement extends Base {
   /** The name of the `.tyo` file that Save writes, by default `<identifier>.tyo`. */
@@ -203,7 +203,7 @@ export class TychoObjectMenuElement extends Base {
   }
 
   /**
-   * Shows `reason` in a note below the button, e.g. why a loaded Object is not drawn, or closes the note with null. The note is closed by the next press
+   * Shows `reason` in a note below the button, e.g. why a loaded Object is not displayed, or closes the note with null. The note is closed by the next press
    * anywhere, by Escape, and when the menu is opened.
    */
   refuse(reason: string | null): void {

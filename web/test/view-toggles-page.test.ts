@@ -417,8 +417,8 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
       const [first, ...told] = x.title.split('\n');
       expect(first).toBe(name);
       expect(told.join(' ')).toContain('Press');
-      expect(told.join(' ').includes('Hold')).toBe(name !== 'Moon two');
-      expect(x.description!.includes('Hold')).toBe(name !== 'Moon two');
+      expect(told.join(' ').includes('Long press')).toBe(name !== 'Moon two');
+      expect(x.description!.includes('Long press')).toBe(name !== 'Moon two');
       expect(x.description).toContain('Space'.repeat(name === 'Moon two' ? 0 : 1));
     }
   });
@@ -529,11 +529,11 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
         note(what, await moved());
       };
       const boxes = await chrome.evaluate<Record<string, Marks>>('marks()');
-      await held('hold', 'Planet');
+      await held('long press', 'Planet');
       expect(await chrome.evaluate('toggles().show_planet')).toBe(false);
-      await held('hold back', 'Planet');
+      await held('long press back', 'Planet');
       await pressed('press and flight', 'Planet', FLIGHT_MS + 300);
-      await held('hold of an inner view', 'Moon');
+      await held('long press of an inner view', 'Moon');
       expect(await chrome.evaluate('[shown(), toggles().show_planet, toggles().show_moon]')).toEqual(['planet', true, false]);
       await pressed('press and flight to an inner view', 'Moon two', 2 * FLIGHT_MS + 600);
       expect(await chrome.evaluate('shown()')).toBe('moon2');

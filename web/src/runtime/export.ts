@@ -55,7 +55,7 @@ export interface ExportSize {
   /** The size of the video in video pixels, as `width` and `height`. */
   width: number;
   height: number;
-  /** Video pixels per CSS pixel. The layout is made at width / pixelRatio CSS pixels, hence a higher ratio draws it at a higher density. */
+  /** Video pixels per CSS pixel. The layout is made at width / pixelRatio CSS pixels, hence a higher ratio displays it at a higher density. */
   pixelRatio: number;
 }
 
@@ -123,7 +123,7 @@ export class Mp4Writer {
   add(data: Uint8Array, key: boolean, timestamp: number, duration: number, meta?: EncodedVideoChunkMetadata): void {
     const config = meta?.decoderConfig;
     if (config !== undefined) {
-      if (!config.codec.startsWith('avc1.')) throw new Error(`an MP4 export holds H.264 only, not ${config.codec}`);
+      if (!config.codec.startsWith('avc1.')) throw new Error(`an MP4 export contains H.264 only, not ${config.codec}`);
       if (config.description === undefined) throw new Error('the H.264 encoder did not give an avcC record. Configure it with avc: { format: "avc" }');
     }
     this.muxer.addVideoChunkRaw(data, key ? 'key' : 'delta', timestamp, duration, meta);
@@ -141,13 +141,13 @@ export interface ExportOptions {
   size?: SizePreset | ExportSize;
   /** The frames per second. Defaults to 30. */
   fps?: number;
-  /** The number of loops of the clock that the video holds. Defaults to 1. */
+  /** The number of loops of the clock in the video. Defaults to 1. */
   loops?: number;
   /** The playback speed, by default that of the viewer. A loop lasts `clock.seconds`, or 8 s per revolution (rule `revolutions`), divided by the speed. */
   speed?: number;
   /** The frame index of the first frame. Defaults to 0. */
   start?: number;
-  /** Whether each frame holds the panel area alone, as on a kiosk page, rather than over the caption. Defaults to the attribute `kiosk` of the viewer. */
+  /** Whether each frame contains the panel area alone, as on a kiosk page, rather than over the caption. Defaults to the attribute `kiosk` of the viewer. */
   kiosk?: boolean;
   /** The longest export allowed, by default {@link EXPORT_LIMITS}. */
   limits?: ExportLimits;
@@ -229,11 +229,11 @@ function fullRangeVideoFrame(g: CanvasRenderingContext2D, width: number, height:
 export interface ImageOptions {
   /** Image pixels per CSS pixel, by default the whole ratio nearest `devicePixelRatio`, from 1 to 2. */
   pixelRatio?: number;
-  /** Whether the image holds the panel area alone, as on a kiosk page, rather than over the caption. Defaults to the attribute `kiosk` of the viewer. */
+  /** Whether the image contains the panel area alone, as on a kiosk page, rather than over the caption. Defaults to the attribute `kiosk` of the viewer. */
   kiosk?: boolean;
   /**
    * Whether the rows and the columns at the border of the image in which every pixel has the color of the background are cut, with a margin of 8 CSS
-   * pixels kept around what is drawn. The color of the top left pixel is taken as the background. Defaults to false.
+   * pixels kept around what is displayed. The color of the top left pixel is taken as the background. Defaults to false.
    */
   trim?: boolean;
 }

@@ -376,7 +376,7 @@ def pack(jpl: Path, added: Path | None, out: Path, map: Callable = map) -> dict:
         print(f"{branch['key']:32} mirror of {partner['key']}: {states:.2e} in the state, {stability:.2e} in the stability", flush=True)
         copy = plane == "z" and mirror_difference(branch, partner, "y")[0] <= MIRROR
         if copy:
-            print(f"{branch['key']:32} holds the orbits of {partner['key']}, and it is computed as their mirror image", flush=True)
+            print(f"{branch['key']:32} contains the orbits of {partner['key']}, and it is computed as their mirror image", flush=True)
         if copy or (states <= MIRROR and stability <= MIRROR_STABILITY):
             branch.update(mirror_of=partner["key"], mirror=plane, mirror_difference=[states, stability])
 

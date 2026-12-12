@@ -157,7 +157,7 @@
       }
     },
     "overlays": {
-      "description": "The overlays are texts and legends drawn over the whole panel area rather than in one panel.",
+      "description": "The overlays are texts and legends displayed over the whole panel area rather than in one panel.",
       "type": "array",
       "items": {
         "$ref": "#/$defs/overlay"
@@ -255,7 +255,7 @@
       ]
     },
     "scalar": {
-      "description": "A scalar is a number, an attribute, or a channel, and the field that holds it determines which forms are allowed. (rule `context-number`)",
+      "description": "A scalar is a number, an attribute, or a channel, and the field that contains it determines which forms are allowed. (rule `context-number`)",
       "anyOf": [
         {
           "type": "number"
@@ -452,25 +452,25 @@
           }
         },
         "before": {
-          "description": "\"clamp\", the default, holds a body with a trajectory at its first sample before its trajectory starts, and \"hidden\" hides it. (rule `body-trajectory`)",
+          "description": "\"clamp\", the default, keeps a body with a trajectory at its first sample before its trajectory starts, and \"hidden\" hides it. (rule `body-trajectory`)",
           "enum": [
             "clamp",
             "hidden"
           ]
         },
         "after": {
-          "description": "\"clamp\", the default, holds a body with a trajectory at its last sample after its trajectory ends, and \"hidden\" hides it. (rule `body-trajectory`)",
+          "description": "\"clamp\", the default, keeps a body with a trajectory at its last sample after its trajectory ends, and \"hidden\" hides it. (rule `body-trajectory`)",
           "enum": [
             "clamp",
             "hidden"
           ]
         },
         "color": {
-          "description": "The body is drawn in this color, and in the foreground of the theme by default.",
+          "description": "The body is displayed in this color, and in the foreground of the theme by default.",
           "$ref": "#/$defs/color"
         },
         "image": {
-          "description": "A uint8 array of the data container with this name holds a PNG, JPEG, or WebP image, which is drawn in place of the disc of the body.",
+          "description": "A uint8 array of the data container with this name contains a PNG, JPEG, or WebP image, which is displayed in place of the disc of the body.",
           "$ref": "#/$defs/name"
         },
         "radius": {
@@ -479,7 +479,7 @@
           "exclusiveMinimum": 0
         },
         "texture": {
-          "description": "A uint8 array of the data container with this name holds an equirectangular map of the surface as a PNG, JPEG, or WebP image, with longitude 0 at its center and the north pole at its top edge. (rule `body-radius`)",
+          "description": "A uint8 array of the data container with this name contains an equirectangular map of the surface as a PNG, JPEG, or WebP image, with longitude 0 at its center and the north pole at its top edge. (rule `body-radius`)",
           "$ref": "#/$defs/name"
         },
         "rings": {
@@ -503,13 +503,13 @@
               "exclusiveMinimum": 0
             },
             "texture": {
-              "description": "A uint8 array of the data container with this name holds a PNG or WebP image of a radial strip from the inner edge on the left to the outer edge on the right, whose alpha is the opacity of the rings.",
+              "description": "A uint8 array of the data container with this name contains a PNG or WebP image of a radial strip from the inner edge on the left to the outer edge on the right, whose alpha is the opacity of the rings.",
               "$ref": "#/$defs/name"
             }
           }
         },
         "portrait": {
-          "description": "The point of the surface at the center of the portrait, i.e. of the body drawn under a 2d camera, is given by its longitude and latitude. (rule `true-size`)",
+          "description": "The point of the surface at the center of the portrait, i.e. of the body displayed under a 2d camera, is given by its longitude and latitude. (rule `true-size`)",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -573,7 +573,7 @@
       "type": "string"
     },
     "trajectorySet": {
-      "description": "A trajectory set holds trajectories that share a frame and a meaning, e.g. the members of a family of periodic orbits. (rule `trajectory-set`)",
+      "description": "A trajectory set contains trajectories that share a frame and a meaning, e.g. the members of a family of periodic orbits. (rule `trajectory-set`)",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -584,7 +584,7 @@
       ],
       "properties": {
         "label": {
-          "description": "The name of the set is plain text. It is written by pytycho and not drawn by the runtime.",
+          "description": "The name of the set is plain text. It is written by pytycho and not displayed by the runtime.",
           "type": "string"
         },
         "frame": {
@@ -615,7 +615,7 @@
           "$ref": "#/$defs/name"
         },
         "positions": {
-          "description": "A float array of shape (S, 2) or (S, 3) with this name holds the position of every sample in the frame of the set, where S is the total number of samples. (rule `trajectory-set`)",
+          "description": "A float array of shape (S, 2) or (S, 3) with this name contains the position of every sample in the frame of the set, where S is the total number of samples. (rule `trajectory-set`)",
           "$ref": "#/$defs/name"
         },
         "channels": {
@@ -637,7 +637,7 @@
                 ],
                 "properties": {
                   "array": {
-                    "description": "An array of shape (S,) with this name holds one value of the channel per sample.",
+                    "description": "An array of shape (S,) with this name contains one value of the channel per sample.",
                     "$ref": "#/$defs/name"
                   },
                   "interp": {
@@ -701,7 +701,7 @@
             ],
             "properties": {
               "array": {
-                "description": "An array of shape (trajectories,) with this name holds one finite value of the parameter per trajectory.",
+                "description": "An array of shape (trajectories,) with this name contains one finite value of the parameter per trajectory.",
                 "$ref": "#/$defs/name"
               },
               "label": {
@@ -730,7 +730,7 @@
       "description": "An input is a value that the person at the page can change, of kind parameter, choice, or toggle. (rule `input`)",
       "oneOf": [
         {
-          "description": "An input of kind parameter holds a number, and the member whose value of the parameter is nearest to it is shown. (rule `members`)",
+          "description": "An input of kind parameter has a number, and the member whose value of the parameter is nearest to it is shown. (rule `members`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -744,7 +744,7 @@
               "const": "parameter"
             },
             "parameter": {
-              "description": "The input holds a value of the parameter with this name, or the number of a member with the built-in parameter @index. (rule `index-channel`)",
+              "description": "The input has a value of the parameter with this name, or the number of a member with the built-in parameter @index. (rule `index-channel`)",
               "$ref": "#/$defs/name"
             },
             "default": {
@@ -761,7 +761,7 @@
           }
         },
         {
-          "description": "An input of kind choice holds one of a list of strings, e.g. the name of a frame or of a colormap.",
+          "description": "An input of kind choice has one of a list of strings, e.g. the name of a frame or of a colormap.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -775,7 +775,7 @@
               "const": "choice"
             },
             "values": {
-              "description": "The strings that the input may hold are listed here, each once.",
+              "description": "The strings that the input may have are listed here, each once.",
               "type": "array",
               "items": {
                 "type": "string"
@@ -804,7 +804,7 @@
           }
         },
         {
-          "description": "An input of kind toggle holds true or false, e.g. whether a layer is visible.",
+          "description": "An input of kind toggle is true or false, e.g. whether a layer is visible.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -830,7 +830,7 @@
           }
         },
         {
-          "description": "An input of kind number holds a bounded finite number in [min, max]. (rule `number-input`)",
+          "description": "An input of kind number has a bounded finite number in [min, max]. (rule `number-input`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -871,7 +871,7 @@
           }
         },
         {
-          "description": "An input of kind points_2d holds a mutable list of [x, y] pairs. (rule `points-2d`)",
+          "description": "An input of kind points_2d has a mutable list of [x, y] pairs. (rule `points-2d`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -996,7 +996,7 @@
       ]
     },
     "memberRef": {
-      "description": "A member reference says which trajectories of a set are drawn: \"all\", one by index, an evenly spaced selection, or the one that an input of kind parameter selects. (rule `members`)",
+      "description": "A member reference says which trajectories of a set are displayed: \"all\", one by index, an evenly spaced selection, or the one that an input of kind parameter selects. (rule `members`)",
       "anyOf": [
         {
           "const": "all"
@@ -1017,7 +1017,7 @@
           }
         },
         {
-          "description": "An evenly spaced selection of trajectories is made, which always holds the last one. (rule `members`)",
+          "description": "An evenly spaced selection of trajectories is made, which always contains the last one. (rule `members`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1369,10 +1369,10 @@
       }
     },
     "layer": {
-      "description": "A layer is one thing drawn in a panel, and its kind says what.",
+      "description": "A layer is one thing displayed in a panel, and its kind says what.",
       "oneOf": [
         {
-          "description": "In a trajectories layer, the selected members of a set are drawn as lines.",
+          "description": "In a trajectories layer, the selected members of a set are displayed as lines.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1390,11 +1390,11 @@
               "$ref": "#/$defs/setQuery"
             },
             "members": {
-              "description": "The members of the set that are drawn are selected here. (rule `members`)",
+              "description": "The members of the set that are displayed are selected here. (rule `members`)",
               "$ref": "#/$defs/memberRef"
             },
             "reveal": {
-              "description": "With \"none\", the default, the whole trajectory is drawn. With \"grow\", it grows to the moving point, and with \"trail\", a trail follows the point. (rule `panel`)",
+              "description": "With \"none\", the default, the whole trajectory is displayed. With \"grow\", it grows to the moving point, and with \"trail\", a trail follows the point. (rule `panel`)",
               "enum": [
                 "none",
                 "grow",
@@ -1406,7 +1406,7 @@
               "$ref": "#/$defs/trail"
             },
             "head": {
-              "description": "With a head, the moving point is drawn as a marker. True gives the default marker, and false or an absent head gives none. (rule `head`)",
+              "description": "With a head, the moving point is displayed as a marker. True gives the default marker, and false or an absent head gives none. (rule `head`)",
               "anyOf": [
                 {
                   "type": "boolean"
@@ -1417,7 +1417,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "color": {
-                      "description": "The head is drawn in this color, and in the color of the layer at this point by default.",
+                      "description": "The head is displayed in this color, and in the color of the layer at this point by default.",
                       "$ref": "#/$defs/color"
                     },
                     "size": {
@@ -1458,7 +1458,7 @@
                       "$ref": "#/$defs/opacity"
                     },
                     "glow": {
-                      "description": "A disc is drawn behind the head while the channel of the member is positive, e.g. the plume of a thruster.",
+                      "description": "A disc is displayed behind the head while the channel of the member is positive, e.g. the plume of a thruster.",
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
@@ -1470,7 +1470,7 @@
                           "$ref": "#/$defs/name"
                         },
                         "color": {
-                          "description": "The glow is drawn in this color, and in #d62728 by default.",
+                          "description": "The glow is displayed in this color, and in #d62728 by default.",
                           "$ref": "#/$defs/color"
                         },
                         "size": {
@@ -1491,14 +1491,14 @@
               ]
             },
             "before": {
-              "description": "In mode epoch, \"clamp\", the default, holds a member at its first sample before it starts, and \"hidden\" hides it. (rule `before-after`)",
+              "description": "In mode epoch, \"clamp\", the default, keeps a member at its first sample before it starts, and \"hidden\" hides it. (rule `before-after`)",
               "enum": [
                 "clamp",
                 "hidden"
               ]
             },
             "after": {
-              "description": "In mode epoch, \"clamp\", the default, holds a member at its last sample after it ends, and \"hidden\" hides it. (rule `before-after`)",
+              "description": "In mode epoch, \"clamp\", the default, keeps a member at its last sample after it ends, and \"hidden\" hides it. (rule `before-after`)",
               "enum": [
                 "clamp",
                 "hidden"
@@ -1512,7 +1512,7 @@
               ]
             },
             "fit": {
-              "description": "With false, the layer is drawn but left out of the camera fit. The default is true.",
+              "description": "With false, the layer is displayed but left out of the camera fit. The default is true.",
               "type": "boolean"
             },
             "color": {
@@ -1529,7 +1529,7 @@
               "exclusiveMinimum": 0
             },
             "highlight": {
-              "description": "One member is drawn more prominently, the one that an input of kind parameter selects. (rule `members`)",
+              "description": "One member is displayed more prominently, the one that an input of kind parameter selects. (rule `members`)",
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -1585,7 +1585,7 @@
               "$ref": "#/$defs/layerClock"
             },
             "line": {
-              "description": "With false, only the heads are drawn, e.g. for a cloud of moving points. The default is true.",
+              "description": "With false, only the heads are displayed, e.g. for a cloud of moving points. The default is true.",
               "type": "boolean"
             },
             "group_opacity": {
@@ -1612,7 +1612,7 @@
                   "type": "number"
                 },
                 "color": {
-                  "description": "The fill is drawn in this color, and by default in the color of the layer when that is fixed, or in the foreground of the theme otherwise.",
+                  "description": "The fill is displayed in this color, and by default in the color of the layer when that is fixed, or in the foreground of the theme otherwise.",
                   "$ref": "#/$defs/color"
                 },
                 "opacity": {
@@ -1641,7 +1641,7 @@
           }
         },
         {
-          "description": "In an arrow layer, a vector stored along each member is drawn as an arrow from the moving point. (rule `arrow`)",
+          "description": "In an arrow layer, a vector stored along each member is displayed as an arrow from the moving point. (rule `arrow`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1660,7 +1660,7 @@
               "$ref": "#/$defs/setQuery"
             },
             "members": {
-              "description": "The members of the set that are drawn are selected here. (rule `members`)",
+              "description": "The members of the set that are displayed are selected here. (rule `members`)",
               "$ref": "#/$defs/memberRef"
             },
             "vector": {
@@ -1677,21 +1677,21 @@
               "$ref": "#/$defs/constantScalar"
             },
             "before": {
-              "description": "In mode epoch, \"clamp\", the default, holds a member at its first sample before it starts, and \"hidden\" hides it. (rule `before-after`)",
+              "description": "In mode epoch, \"clamp\", the default, keeps a member at its first sample before it starts, and \"hidden\" hides it. (rule `before-after`)",
               "enum": [
                 "clamp",
                 "hidden"
               ]
             },
             "after": {
-              "description": "In mode epoch, \"clamp\", the default, holds a member at its last sample after it ends, and \"hidden\" hides it. (rule `before-after`)",
+              "description": "In mode epoch, \"clamp\", the default, keeps a member at its last sample after it ends, and \"hidden\" hides it. (rule `before-after`)",
               "enum": [
                 "clamp",
                 "hidden"
               ]
             },
             "color": {
-              "description": "The arrow is drawn in this color, and in the foreground of the theme by default.",
+              "description": "The arrow is displayed in this color, and in the foreground of the theme by default.",
               "$ref": "#/$defs/color"
             },
             "opacity": {
@@ -1726,7 +1726,7 @@
           }
         },
         {
-          "description": "In an inset box layer, the outline of the rectangle that another panel shows is drawn. (rule `inset-box`)",
+          "description": "In an inset box layer, the outline of the rectangle that another panel shows is displayed. (rule `inset-box`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1743,7 +1743,7 @@
               "$ref": "#/$defs/id"
             },
             "color": {
-              "description": "The box is drawn in this color, and in the foreground of the theme by default.",
+              "description": "The box is displayed in this color, and in the foreground of the theme by default.",
               "$ref": "#/$defs/color"
             },
             "opacity": {
@@ -1777,7 +1777,7 @@
           }
         },
         {
-          "description": "In a body layer, a body is drawn at the fraction along the reference trajectory, or at the clock value along its own trajectory. (rule `body-layer`)",
+          "description": "In a body layer, a body is displayed at the fraction along the reference trajectory, or at the clock value along its own trajectory. (rule `body-layer`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1790,11 +1790,11 @@
               "const": "body"
             },
             "body": {
-              "description": "The body with this id is drawn.",
+              "description": "The body with this id is displayed.",
               "$ref": "#/$defs/id"
             },
             "trail": {
-              "description": "With a trail, the path of the body over the trail of the reference trajectory, or over its own trajectory, is drawn as well. (rule `body-layer`)",
+              "description": "With a trail, the path of the body over the trail of the reference trajectory, or over its own trajectory, is displayed as well. (rule `body-layer`)",
               "$ref": "#/$defs/trail"
             },
             "trail_origins": {
@@ -1810,7 +1810,7 @@
               "exclusiveMinimum": 0
             },
             "true_size": {
-              "description": "With true_size, the body is drawn at its radius, as its sphere under a 3d camera and as its portrait under a 2d camera. It is false by default. (rule `true-size`)",
+              "description": "With true_size, the body is displayed at its radius, as its sphere under a 3d camera and as its portrait under a 2d camera. It is false by default. (rule `true-size`)",
               "type": "boolean"
             },
             "visible": {
@@ -1824,7 +1824,7 @@
           }
         },
         {
-          "description": "In an axes layer, the coordinate axes of the display frame are drawn.",
+          "description": "In an axes layer, the coordinate axes of the display frame are displayed.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1836,7 +1836,7 @@
               "const": "axes"
             },
             "span": {
-              "description": "With \"full\", both directions of each axis are drawn across the panel, with \"positive\" only the positive half-axes, and with \"box\" a box around the plot under a 2d camera. The default is \"full\" under a 2d camera and \"positive\" under a 3d camera.",
+              "description": "With \"full\", both directions of each axis are displayed across the panel, with \"positive\" only the positive half-axes, and with \"box\" a box around the plot under a 2d camera. The default is \"full\" under a 2d camera and \"positive\" under a 3d camera.",
               "enum": [
                 "positive",
                 "full",
@@ -1879,7 +1879,7 @@
           }
         },
         {
-          "description": "In a grid layer, a grid of lines is drawn in the grid color of the theme.",
+          "description": "In a grid layer, a grid of lines is displayed in the grid color of the theme.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -1927,7 +1927,7 @@
               "$ref": "#/$defs/anchor"
             },
             "offset": {
-              "description": "The text is drawn [dx, dy] CSS pixels from the anchor, with dy pointing down the screen. The default is [0, 0].",
+              "description": "The text is displayed [dx, dy] CSS pixels from the anchor, with dy pointing down the screen. The default is [0, 0].",
               "type": "array",
               "items": {
                 "type": "number"
@@ -1958,7 +1958,7 @@
               "exclusiveMinimum": 0
             },
             "color": {
-              "description": "The text is drawn in this color, and in the foreground of the theme by default.",
+              "description": "The text is displayed in this color, and in the foreground of the theme by default.",
               "$ref": "#/$defs/color"
             },
             "weight": {
@@ -1974,7 +1974,7 @@
               "exclusiveMinimum": 0
             },
             "box": {
-              "description": "The text is drawn on a rectangle with this fill and edge.",
+              "description": "The text is displayed on a rectangle with this fill and edge.",
               "$ref": "#/$defs/box"
             },
             "opacity": {
@@ -1982,18 +1982,18 @@
               "$ref": "#/$defs/opacity"
             },
             "leader": {
-              "description": "With a leader, a line is drawn from the anchor toward the text. True gives the default line.",
+              "description": "With a leader, a line is displayed from the anchor toward the text. True gives the default line.",
               "anyOf": [
                 {
                   "type": "boolean"
                 },
                 {
-                  "description": "The leader is drawn with this color and width.",
+                  "description": "The leader is displayed with this color and width.",
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
                     "color": {
-                      "description": "The leader is drawn in this color, and in the color of the text by default.",
+                      "description": "The leader is displayed in this color, and in the color of the text by default.",
                       "$ref": "#/$defs/color"
                     },
                     "width": {
@@ -2016,7 +2016,7 @@
           }
         },
         {
-          "description": "In a points layer, the stored samples of the selected members are drawn as markers. (rule `points`)",
+          "description": "In a points layer, the stored samples of the selected members are displayed as markers. (rule `points`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -2034,29 +2034,29 @@
               "$ref": "#/$defs/setQuery"
             },
             "members": {
-              "description": "The members of the set that are drawn are selected here. (rule `members`)",
+              "description": "The members of the set that are displayed are selected here. (rule `members`)",
               "$ref": "#/$defs/memberRef"
             },
             "marker": {
-              "description": "The samples are drawn with this marker, 4 CSS pixels wide in the foreground of the theme by default.",
+              "description": "The samples are displayed with this marker, 4 CSS pixels wide in the foreground of the theme by default.",
               "$ref": "#/$defs/pointsMarker"
             },
             "reveal": {
-              "description": "With \"none\", the default, every sample is drawn. With \"grow\", the samples appear one after another as the clock passes them. (rule `points`)",
+              "description": "With \"none\", the default, every sample is displayed. With \"grow\", the samples appear one after another as the clock passes them. (rule `points`)",
               "enum": [
                 "none",
                 "grow"
               ]
             },
             "before": {
-              "description": "In mode epoch, \"clamp\", the default, holds a member at its first sample before it starts, and \"hidden\" hides it. (rule `before-after`)",
+              "description": "In mode epoch, \"clamp\", the default, keeps a member at its first sample before it starts, and \"hidden\" hides it. (rule `before-after`)",
               "enum": [
                 "clamp",
                 "hidden"
               ]
             },
             "after": {
-              "description": "In mode epoch, \"clamp\", the default, holds a member at its last sample after it ends, and \"hidden\" hides it. (rule `before-after`)",
+              "description": "In mode epoch, \"clamp\", the default, keeps a member at its last sample after it ends, and \"hidden\" hides it. (rule `before-after`)",
               "enum": [
                 "clamp",
                 "hidden"
@@ -2067,7 +2067,7 @@
               "$ref": "#/$defs/layerClock"
             },
             "fit": {
-              "description": "With false, the layer is drawn but left out of the camera fit. The default is true.",
+              "description": "With false, the layer is displayed but left out of the camera fit. The default is true.",
               "type": "boolean"
             },
             "opacity": {
@@ -2172,7 +2172,7 @@
           }
         },
         {
-          "description": "In a surface layer, a 3D height field is drawn over a 2D domain from a stored grid or a declared rational field. (rule `surface`)",
+          "description": "In a surface layer, a 3D height field is displayed over a 2D domain from a stored grid or a declared rational field. (rule `surface`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -2225,7 +2225,7 @@
               }
             },
             "grooves": {
-              "description": "The coordinate grid grooves drawn on the surface.",
+              "description": "The coordinate grid grooves displayed on the surface.",
               "$ref": "#/$defs/surfaceGrooves"
             },
             "roc": {
@@ -2233,11 +2233,11 @@
               "$ref": "#/$defs/surfaceRoc"
             },
             "slices": {
-              "description": "The continuous and discrete Fourier slices drawn on the surface.",
+              "description": "The continuous and discrete Fourier slices displayed on the surface.",
               "$ref": "#/$defs/surfaceSlices"
             },
             "markers": {
-              "description": "The live pole and zero markers drawn on the floor plane.",
+              "description": "The live pole and zero markers displayed on the floor plane.",
               "$ref": "#/$defs/surfaceMarkers"
             },
             "grow": {
@@ -2255,7 +2255,7 @@
           }
         },
         {
-          "description": "In a stars layer, the stars of a stored array are drawn behind the other layers of a panel, each in its direction. (rule `stars`)",
+          "description": "In a stars layer, the stars of a stored array are displayed behind the other layers of a panel, each in its direction. (rule `stars`)",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -2512,11 +2512,11 @@
               "const": "rational_s"
             },
             "poles": {
-              "description": "The points_2d input holding 1 to 6 s-plane poles.",
+              "description": "The points_2d input with 1 to 6 s-plane poles.",
               "$ref": "#/$defs/inputRef"
             },
             "zeros": {
-              "description": "The optional points_2d input holding 0 to 5 s-plane zeros.",
+              "description": "The optional points_2d input with 0 to 5 s-plane zeros.",
               "$ref": "#/$defs/inputRef"
             },
             "gain": {
@@ -2589,11 +2589,11 @@
               "const": "rational_z"
             },
             "poles": {
-              "description": "The points_2d input holding 1 to 6 s-plane poles.",
+              "description": "The points_2d input with 1 to 6 s-plane poles.",
               "$ref": "#/$defs/inputRef"
             },
             "zeros": {
-              "description": "The optional points_2d input holding 0 to 5 s-plane zeros.",
+              "description": "The optional points_2d input with 0 to 5 s-plane zeros.",
               "$ref": "#/$defs/inputRef"
             },
             "gain": {
@@ -2673,7 +2673,7 @@
       }
     },
     "surfaceGrooves": {
-      "description": "The coordinate grid grooves drawn on the surface.",
+      "description": "The coordinate grid grooves displayed on the surface.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -2719,7 +2719,7 @@
       }
     },
     "surfaceSlices": {
-      "description": "The continuous and discrete Fourier slices drawn on a rational surface.",
+      "description": "The continuous and discrete Fourier slices displayed on a rational surface.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -2784,7 +2784,7 @@
       }
     },
     "surfaceMarkers": {
-      "description": "The live pole and zero markers drawn on the floor plane of a rational surface.",
+      "description": "The live pole and zero markers displayed on the floor plane of a rational surface.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -3054,7 +3054,7 @@
           "type": "string"
         },
         "frame": {
-          "description": "The display frame, in which everything is drawn, is given by a frame id or by an input whose values are frame ids.",
+          "description": "The display frame, in which everything is displayed, is given by a frame id or by an input whose values are frame ids.",
           "anyOf": [
             {
               "$ref": "#/$defs/id"
@@ -3082,7 +3082,7 @@
           "$ref": "#/$defs/reference"
         },
         "layers": {
-          "description": "The layers are drawn in the order of this list, and a label layer is drawn above the others.",
+          "description": "The layers are displayed in the order of this list, and a label layer is displayed above the others.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/layer"
@@ -3093,7 +3093,7 @@
           "$ref": "#/$defs/opacity"
         },
         "margin": {
-          "description": "The camera does not draw into these fractions of the height or the width of the panel, e.g. to leave room for tick numbers.",
+          "description": "The camera does not display anything in these fractions of the height or the width of the panel, e.g. to leave room for tick numbers.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -3174,7 +3174,7 @@
           }
         },
         "layers": {
-          "description": "The layers are drawn in the order of this list.",
+          "description": "The layers are displayed in the order of this list.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/parameterLayer"
@@ -3313,7 +3313,7 @@
               "type": "string"
             },
             "color": {
-              "description": "An optional accent color #rrggbb drawn beside a toggle control.",
+              "description": "An optional accent color #rrggbb displayed beside a toggle control.",
               "$ref": "#/$defs/color"
             },
             "show_range": {
@@ -3342,7 +3342,7 @@
               "const": "points_2d"
             },
             "input": {
-              "description": "The primary points_2d input id, holding poles.",
+              "description": "The primary points_2d input id, with the poles.",
               "$ref": "#/$defs/id"
             },
             "label": {
@@ -3350,15 +3350,15 @@
               "type": "string"
             },
             "secondary_input": {
-              "description": "The optional points_2d input id holding zeros.",
+              "description": "The optional points_2d input id with the zeros.",
               "$ref": "#/$defs/id"
             },
             "gain_input": {
-              "description": "The optional number input id holding scalar gain.",
+              "description": "The optional number input id with the scalar gain.",
               "$ref": "#/$defs/id"
             },
             "period_input": {
-              "description": "The optional number input id holding sampling period T for live z-plane mapping.",
+              "description": "The optional number input id with the sampling period T for live z-plane mapping.",
               "$ref": "#/$defs/id"
             },
             "preset_input": {
@@ -3480,7 +3480,7 @@
       ]
     },
     "view": {
-      "description": "A view of a views control is a declared panel and the body whose image is drawn on its button. (rule `views-control`)",
+      "description": "A view of a views control is a declared panel and the body whose image is displayed on its button. (rule `views-control`)",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3493,11 +3493,11 @@
           "$ref": "#/$defs/id"
         },
         "body": {
-          "description": "The button is drawn as the image of the body with this id.",
+          "description": "The button is displayed as the image of the body with this id.",
           "$ref": "#/$defs/id"
         },
         "toggle": {
-          "description": "A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
+          "description": "A long press of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
           "$ref": "#/$defs/id"
         },
         "off": {
@@ -3519,7 +3519,7 @@
       }
     },
     "inner_view": {
-      "description": "An inner view of a view of a views control is a declared panel and the body whose image is drawn on its button, and it does not have inner views. (rule `views-control`)",
+      "description": "An inner view of a view of a views control is a declared panel and the body whose image is displayed on its button, and it does not have inner views. (rule `views-control`)",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -3532,11 +3532,11 @@
           "$ref": "#/$defs/id"
         },
         "body": {
-          "description": "The button is drawn as the image of the body with this id.",
+          "description": "The button is displayed as the image of the body with this id.",
           "$ref": "#/$defs/id"
         },
         "toggle": {
-          "description": "A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
+          "description": "A long press of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)",
           "$ref": "#/$defs/id"
         },
         "off": {
@@ -3575,10 +3575,10 @@
       }
     },
     "layout": {
-      "description": "A layout node holds one shown panel or splits its area into two parts.",
+      "description": "A layout node contains one shown panel or splits its area into two parts.",
       "oneOf": [
         {
-          "description": "A leaf holds one shown panel.",
+          "description": "A leaf contains one shown panel.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -3591,7 +3591,7 @@
               "const": "panel"
             },
             "id": {
-              "description": "The leaf holds the shown panel with this id.",
+              "description": "The leaf contains the shown panel with this id.",
               "$ref": "#/$defs/id"
             }
           }
@@ -3634,7 +3634,7 @@
               "$ref": "#/$defs/layout"
             },
             "keyframes": {
-              "description": "The ratio is given by keyframes over the timeline, with values in [0, 1], and a part whose share is 0 is not drawn.",
+              "description": "The ratio is given by keyframes over the timeline, with values in [0, 1], and a part whose share is 0 is not displayed.",
               "$ref": "#/$defs/keyframes"
             }
           }
@@ -3732,7 +3732,7 @@
           }
         },
         "layout": {
-          "description": "The shown panels are arranged by this tree of layout nodes, which holds each of them once.",
+          "description": "The shown panels are arranged by this tree of layout nodes, which contains each of them once.",
           "$ref": "#/$defs/layout"
         }
       }
@@ -3844,7 +3844,7 @@
       }
     },
     "marker": {
-      "description": "A marker is a shape drawn at a point, as matplotlib draws a marker.",
+      "description": "A marker is a shape displayed at a point, as in matplotlib.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -3940,7 +3940,7 @@
       }
     },
     "box": {
-      "description": "A box is a rectangle drawn behind a text.",
+      "description": "A box is a rectangle displayed behind a text.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -4366,7 +4366,7 @@
               ],
               "properties": {
                 "poles": {
-                  "description": "The points_2d input holding s-plane poles.",
+                  "description": "The points_2d input with the s-plane poles.",
                   "$ref": "#/$defs/inputRef"
                 },
                 "period": {
@@ -4515,7 +4515,7 @@
       ]
     },
     "overlay": {
-      "description": "An overlay is a text or a legend drawn over the whole panel area.",
+      "description": "An overlay is a text or a legend displayed over the whole panel area.",
       "oneOf": [
         {
           "description": "A text overlay is placed at a fraction of the panel area.",
@@ -4567,7 +4567,7 @@
               "exclusiveMinimum": 0
             },
             "color": {
-              "description": "The text is drawn in this color, and in the foreground of the theme by default.",
+              "description": "The text is displayed in this color, and in the foreground of the theme by default.",
               "$ref": "#/$defs/color"
             },
             "weight": {
@@ -4583,7 +4583,7 @@
               "exclusiveMinimum": 0
             },
             "box": {
-              "description": "The text is drawn on a rectangle with this fill and edge.",
+              "description": "The text is displayed on a rectangle with this fill and edge.",
               "$ref": "#/$defs/box"
             },
             "opacity": {
@@ -4630,12 +4630,12 @@
                     "$ref": "#/$defs/staticText"
                   },
                   "line": {
-                    "description": "The entry is drawn as a short line.",
+                    "description": "The entry is displayed as a short line.",
                     "type": "object",
                     "additionalProperties": false,
                     "properties": {
                       "color": {
-                        "description": "The line is drawn in this color.",
+                        "description": "The line is displayed in this color.",
                         "$ref": "#/$defs/color"
                       },
                       "width": {
@@ -4662,11 +4662,11 @@
                     }
                   },
                   "marker": {
-                    "description": "The entry is drawn as this marker.",
+                    "description": "The entry is displayed as this marker.",
                     "$ref": "#/$defs/marker"
                   },
                   "colors": {
-                    "description": "The entry is drawn as short lines side by side in these colors, e.g. one per member of a family.",
+                    "description": "The entry is displayed as short lines side by side in these colors, e.g. one per member of a family.",
                     "type": "array",
                     "items": {
                       "$ref": "#/$defs/color"
@@ -4674,7 +4674,7 @@
                     "minItems": 1
                   },
                   "colormap": {
-                    "description": "The entry is drawn as a bar of this colormap, e.g. for a family whose members are colored by a parameter.",
+                    "description": "The entry is displayed as a bar of this colormap, e.g. for a family whose members are colored by a parameter.",
                     "$ref": "#/$defs/colormap"
                   },
                   "toggle": {
@@ -4695,7 +4695,7 @@
               "exclusiveMinimum": 0
             },
             "color": {
-              "description": "The text is drawn in this color, and in the foreground of the theme by default.",
+              "description": "The text is displayed in this color, and in the foreground of the theme by default.",
               "$ref": "#/$defs/color"
             },
             "align": {

@@ -19,7 +19,7 @@ export interface TableColumn {
 
 /**
  * A row of a {@link TychoTableElement}, with its values by the key of their column and the color of the bar at its left edge. In a table
- * with the attribute `hideable`, a row with `hidden` is drawn with a crossed-out eye and dimmed text. A row with `action: false` is drawn
+ * with the attribute `hideable`, a row with `hidden` is displayed with a crossed-out eye and dimmed text. A row with `action: false` is displayed
  * without the action of the table. A row with `children` has a chevron in its first cell that unfolds its sub-rows below it and folds them.
  */
 export interface TableRow {
@@ -32,7 +32,7 @@ export interface TableRow {
 }
 
 /**
- * A sub-row of a {@link TableRow}, drawn below its row while the row is unfolded, with its values by the key of their column. A text
+ * A sub-row of a {@link TableRow}, displayed below its row while the row is unfolded, with its values by the key of their column. A text
  * value spans the shown columns to its right that the sub-row leaves without a value, and also the cell of the action when it reaches
  * the last column. Such a value is aligned to the left. The value of the first column is indented below the chevron of its row. A
  * sub-row cannot be selected.
@@ -41,7 +41,7 @@ export interface TableSubRow {
   values: Readonly<Record<string, number | string>>;
 }
 
-/** The action of every row of a {@link TychoTableElement}, drawn as a button with an icon and a label at the right end of the row. */
+/** The action of every row of a {@link TychoTableElement}, displayed as a button with an icon and a label at the right end of the row. */
 export interface TableAction {
   icon: IconName;
   label: string;
@@ -226,14 +226,14 @@ function textChars(text: string, font: string): number {
  * The class of the `<tycho-table>` element, the one Table of the pages and the tools of TyCHO. Its columns are set once with
  * {@link TychoTableElement.columns}, and its rows with {@link TychoTableElement.rows}. The first column stays in place while the others
  * scroll sideways. Every cell of a column has one width, since a number is written in the fixed format of its column. Only the rows in
- * sight are drawn, hence a table of a few thousand rows scrolls smoothly on a slow phone.
+ * sight are displayed, hence a table of a few thousand rows scrolls smoothly on a slow phone.
  *
  * The button Columns in the header of the table opens a chip for every column but the first, in lines given by the `group` of the
- * columns. The button, while its chips are open, and a chip of a shown column are drawn with their outline and their text in the color of
+ * columns. The button, while its chips are open, and a chip of a shown column are displayed with their outline and their text in the color of
  * the foreground. A click on a chip shows or hides its column. The chips keep their places when one is clicked. A hidden column does not take any space: the table is as wide as
  * its shown columns, up to {@link TychoTableElement.maxWidth}.
  *
- * Each row is drawn with a bar at its left edge in its `color`. A row is selected by a click or a tap, and the selected row is drawn on a
+ * Each row is displayed with a bar at its left edge in its `color`. A row is selected by a click or a tap, and the selected row is displayed on a
  * gray background. While the table has the focus, a row is selected with the arrow keys, Page Up, Page Down, Home, and End. A row may be
  * given an action, e.g. a bin that deletes it. A `CustomEvent` with `bubbles` and `composed` is fired for each of these: `tycho-select`
  * and `tycho-action` with a {@link TableRowDetail}, and `tycho-columns` with a {@link TableColumnsDetail}. An event is not fired when a
@@ -243,19 +243,19 @@ function textChars(text: string, font: string): number {
  * selection or takes it out, and a click with Shift selects the rows from the row clicked last. On a touch screen, a press of half a
  * second adds a row or takes it out. While the table has the focus, Shift with an arrow key extends the selection, Command or Control
  * with A selects every row, and Escape keeps only the primary row. The primary row is the selected row that was clicked last, and it is
- * drawn with a thin line above and below it. The action of a selected row acts on every selected row.
+ * displayed with a thin line above and below it. The action of a selected row acts on every selected row.
  * When the action has the icon `bin`, a bin in the header opens a dialog that asks for a confirmation, and only on confirmation fires
  * `tycho-action` with the identifiers of every row that has the action. Cancel, Escape, and a click outside the dialog close it.
  *
- * With the attribute `hideable`, each row has an eye at its left end, drawn as the eye of an entry of `<tycho-legend>`. A click on the eye
+ * With the attribute `hideable`, each row has an eye at its left end, displayed as the eye of an entry of `<tycho-legend>`. A click on the eye
  * hides or shows the row, or every selected row when the row is selected. The event `tycho-visibility` is then fired with a
  * {@link TableVisibilityDetail}, and the rows are kept as they were when the page calls `preventDefault` on it. The eye in the header hides every row while
  * one is shown, and shows every row otherwise, through the same event with the identifiers of every row. The page keeps the
- * `hidden` of its rows, since setting {@link TychoTableElement.rows} draws each row as its `hidden` says.
+ * `hidden` of its rows, since setting {@link TychoTableElement.rows} displays each row as its `hidden` says.
  *
  * A row with `children` has a chevron in its first cell. A click on the chevron unfolds the sub-rows of the row below it, or folds them,
  * and only the rows below it are moved. While the table has the focus, the arrow keys Right and Left unfold and fold the primary row.
- * Several rows may be unfolded at once, and {@link TychoTableElement.unfolded} holds them. A column is as wide as the widest of its header,
+ * Several rows may be unfolded at once, and {@link TychoTableElement.unfolded} contains them. A column is as wide as the widest of its header,
  * its fixed format, the text of its rows, and the text of their sub-rows, folded or not, hence no cell is cut off and unfolding a row
  * does not widen the table.
  *

@@ -1,16 +1,16 @@
 /** A position, as a plain array of three float64 numbers, which JSON.stringify writes as it is. */
 export type Vec3 = [number, number, number];
 
-/** One drawn member of a trajectories layer. */
+/** One displayed member of a trajectories layer. */
 export interface MemberResult {
   index: number;
-  /** The polyline that is drawn (rule `polyline`). */
+  /** The polyline that is displayed (rule `polyline`). */
   line: Vec3[];
   /** The position of the moving point, present only when the layer has `head: true`. Null while the trajectory is hidden. */
   head?: Vec3 | null;
 }
 
-/** The result of a trajectories layer, with the matched set and one result per drawn member. */
+/** The result of a trajectories layer, with the matched set and one result per displayed member. */
 export interface TrajectoriesLayerResult {
   kind: 'trajectories';
   /** Null when the set query does not match any trajectory set, and `members` is then empty. */
@@ -18,7 +18,7 @@ export interface TrajectoriesLayerResult {
   members: MemberResult[];
 }
 
-/** One drawn member of an arrow layer. */
+/** One displayed member of an arrow layer. */
 export interface ArrowMemberResult {
   index: number;
   /** The point at the reading. Null while the trajectory is hidden. */
@@ -27,7 +27,7 @@ export interface ArrowMemberResult {
   tip: Vec3 | null;
 }
 
-/** The result of an arrow layer, with the matched set and one result per drawn member. */
+/** The result of an arrow layer, with the matched set and one result per displayed member. */
 export interface ArrowLayerResult {
   kind: 'arrow';
   /** Null when the set query does not match any trajectory set, and `members` is then empty. */
@@ -76,14 +76,14 @@ export interface LabelLayerResult {
   position: Vec3 | null;
 }
 
-/** One drawn member of a points layer. */
+/** One displayed member of a points layer. */
 export interface PointsMemberResult {
   index: number;
-  /** The drawn samples in storage order (rule `points`). Empty while the member is hidden or before its first sample is reached. */
+  /** The displayed samples in storage order (rule `points`). Empty while the member is hidden or before its first sample is reached. */
   points: Vec3[];
 }
 
-/** The result of a points layer, with the matched set and one result per drawn member. */
+/** The result of a points layer, with the matched set and one result per displayed member. */
 export interface PointsLayerResult {
   kind: 'points';
   /** Null when the set query does not match any trajectory set, and `members` is then empty. */
@@ -126,7 +126,7 @@ export interface SurfaceLayerResult {
 /** The result of a stars layer (rule `stars`). */
 export interface StarsLayerResult {
   kind: 'stars';
-  /** The direction of each star in the display frame, of length 1, or null while the stars are not drawn. */
+  /** The direction of each star in the display frame, of length 1, or null while the stars are not displayed. */
   directions: Vec3[] | null;
 }
 
@@ -153,7 +153,7 @@ export interface CameraResult {
 
 /** The result of a panel with a camera, with one result per layer. */
 export interface PanelResult {
-  /** The display frame of the panel, i.e. the frame that it draws in. */
+  /** The display frame of the panel, i.e. the frame in which its content is displayed. */
   frame: string;
   layers: LayerResult[];
   /** Present only when the camera of the panel has keyframes, and null when the camera does not have a window at the frame (rule `camera-keyframes`). */

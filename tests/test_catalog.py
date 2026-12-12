@@ -466,7 +466,7 @@ def test_a_release_whose_drawn_members_leave_a_piece_out_is_refused(tmp_path, sa
     released = builder.released
     monkeypatch.setattr(builder, "released", lambda entry, keep: {**released(entry, keep), "pieces": [5]})
     monkeypatch.setattr(builder, "drawn_rows", lambda *_: np.array([0, 1]))
-    with pytest.raises(SystemExit, match=r"no drawn member is in the piece of .* that starts at member 5"):
+    with pytest.raises(SystemExit, match=r"no displayed member is in the piece of .* that starts at member 5"):
         builder.build(tmp_path / "out", sample_input, excluded=no_exclusions, corrected=no_corrections, releases=None, drawn=2)
 
 

@@ -57,7 +57,7 @@ const READY = `(async () => {
       .filter((e) => !e.closest('dd, option, .count, #settings, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
       .map((e) => {
         const r = e.getBoundingClientRect();
-        const box = e.getClientRects().length === 0 ? 'not drawn' : [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+        const box = e.getClientRects().length === 0 ? 'not displayed' : [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
         return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + box;
       });
   window.moved = (before) => places().filter((place, k) => place !== before[k]);

@@ -30,7 +30,7 @@ The s-plane morphed into the z-plane under `z = exp(s * T)`, built by [`examples
 ```
 :::
 
-:::{grid-item-card} JPL's Three-Body Periodic Orbit Catalog, continued with PyDyLAN
+:::{grid-item-card} JPL's Three-Body Periodic Orbit Catalog, continued with pydylan
 
 The periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) in seven systems, saved from the catalog tool by [`site/build.py`](https://github.com/beeson-group/tycho/blob/main/site/build.py).
 

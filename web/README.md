@@ -1,5 +1,5 @@
 # @beeson-group/tycho
-The browser runtime of [TyCHO](https://github.com/beeson-group/tycho), which draws astrodynamics trajectories as animated, interactive panels in the `<tycho-viewer>` element.
+The browser runtime of [TyCHO](https://github.com/beeson-group/tycho), with which astrodynamics trajectories are displayed as animated, interactive panels in the `<tycho-viewer>` element.
 ```sh
 npm install @beeson-group/tycho
 ```

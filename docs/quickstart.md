@@ -73,7 +73,7 @@ They raise {class}`~pytycho.SceneError` with one line per failure, which starts 
 [`examples/broucke/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/broucke/build.py) draws Broucke's (1969) families 7, 8, and 11 of periodic orbits of the planar elliptic restricted three-body problem, in the five frames of his figures.
 Its page is in the [gallery](gallery.md).
 
-The script reads `broucke-input.tyd`, a data container of about 85 MB with one period of each of the 1877 members, computed with PyDyLAN.
+The script reads `broucke-input.tyd`, a data container of about 85 MB with one period of each of the 1877 members, computed with pydylan.
 The file is attached to each [GitHub Release](https://github.com/beeson-group/tycho/releases).
 Download it from the release of your version and build the page.
 

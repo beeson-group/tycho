@@ -41,7 +41,7 @@ A night shift is the default. Nobody tests by hand in it, so every rule here app
 ## Conventions
 - Python lines run to 140 columns, formatted with ruff. TypeScript lines run to 160 columns with single quotes. Fix them with `npx prettier --write <file>` from `web/`.
 - Never edit `web/src/scene.gen.ts`. Start scene-format changes in `spec/scene.schema.json`, with a conformance case that the runtime passes.
-- Bump the version in `src/pytycho/__init__.py`, `web/package.json`, `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json` together. `python3 .github/check_versions.py` fails while they disagree.
+- Bump the version in `src/pytycho/__init__.py`, `web/package.json`, `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json` together. The check `python3 .github/check_versions.py` fails while they disagree.
 - Write a unit in square brackets after its label, as in `Period, T [TU]`.
 - A review finding names the hard invariant that it breaks. Changes to expected answers in the conformance corpus are right only together with the change that justifies them.
 
@@ -60,12 +60,12 @@ Use the word that astrodynamics, NumPy, matplotlib, Plotly, or everyday English 
 | Term | Meaning | Avoid |
 | --- | --- | --- |
 | Scene | What a page shows, from a scene document and a data container. | |
-| Scene document | The JSON file `scene.tys` that describes what is drawn, and how. | |
-| Data container | The binary file `data.tyd` that holds the named, typed arrays of a scene. | "data file", and "view" for an array |
+| Scene document | The JSON file `scene.tys` that describes what is displayed, and how. | |
+| Data container | The binary file `data.tyd` that contains the named, typed arrays of a scene. | "data file", and "view" for an array |
 | Array reference | The JSON `{"sha256", "dtype", "shape"}` by which an object refers to a stored array. | |
 | Page | The one offline HTML file that a user shares, with its scene and runtime embedded. | "visualization", "demo", "deliverable", "bundle" |
 | Tool | A page of tycho.observer whose runtime and catalog are fetched from the site. | |
-| Runtime | The JavaScript that draws a scene in the browser, published as `@beeson-group/tycho`. | |
+| Runtime | The JavaScript that displays a scene in the browser, published as the npm package `@beeson-group/tycho`. | |
 | Viewer | The `<tycho-viewer>` element in which a scene is shown on a page. | |
 | Panel | One picture on the page, with its own display frame, camera, reference trajectory, and layers. | "view", "plot", "subplot" |
 | View | What the camera of a panel shows, which the person at the page may move. | |
@@ -84,10 +84,10 @@ Use the word that astrodynamics, NumPy, matplotlib, Plotly, or everyday English 
 | Frame count | The number of frame indices in one loop. | "steps", and "frames" |
 | Loop | One cycle of the animation, after which the frame index starts over. | "loop" for a periodic trajectory |
 | Revolution | One traversal of a periodic trajectory. | "lap", and "period" |
-| Display frame | The reference frame in which a panel draws. | |
+| Display frame | The reference frame in which the content of a panel is displayed. | |
 | Light | The body from whose position spheres are lit under a 3d camera, e.g. the Sun. | "sun", and "lamp" |
 | Parameter panel | A panel that plots one parameter against another, with one point per member. | "chart", "scatter plot", and "family plot" |
-| Current member | The member whose orbit is drawn and whose values the readouts show. | |
+| Current member | The member whose orbit is displayed and whose values the readouts show. | |
 | Family | Periodic orbits that are continued from each other, e.g. the halo orbits of one point. | |
 | Branch | The part of a family that a symmetry or a resonance sets apart. | |
 | Candidate | A periodic orbit whose closure is too large for its monodromy norm or its extent. | "guess", and "arc" |
@@ -96,9 +96,9 @@ Use the word that astrodynamics, NumPy, matplotlib, Plotly, or everyday English 
 | Identifier | The 32 characters computed from the kind and the recipe of an object. | |
 | Hard invariant | A rule that is never traded away for another goal. | |
 | Convention | A rule that is followed by default and may be argued with. | |
-| Sketch | A curve drawn on a board, kept as a cubic B-spline fitted to the stroke. | "drawing", "path", and "curve" for the fitted spline |
-| Board | A panel with a 2d camera on which the person at the page draws. | "canvas", and "whiteboard" |
+| Sketch | A curve traced by hand on a board, kept as a cubic B-spline fitted to the stroke. | "drawing", "path", and "curve" for the fitted spline |
+| Board | A panel with a 2d camera on which the person at the page traces sketches. | "canvas", and "whiteboard" |
 | Control point | A point of a sketch that gives its B-spline curve. | "node", "vertex", and "handle" |
 
-## Releasing and Tycho Talk
-To release, follow `.agents/skills/release/SKILL.md`. Tycho Talk in `talk/` is a second work with its own license, as described in `LICENSING.md`, and you read `talk/AGENTS.md` before you change a file in it.
+## Releasing and tycho.talk
+To release, follow the `release` skill (`.agents/skills/release/SKILL.md`). The `talk/` folder contains tycho.talk, a second work with its own license, as described in the file `LICENSING.md`. Read `talk/AGENTS.md` before you change a file in it.

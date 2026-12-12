@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -103,4 +104,9 @@ test('the demo deck uses the new names', () => {
   const deck = read('index.html');
   const missing = ['class="figure-box"', 'data-backdrop="', 'class="label"', 'data-trajectories="', 'data-surface-state="', 'class="title-text"', 'data-surface-state="gravitational"'].filter((s) => !deck.includes(s));
   assert.deepEqual(missing, []);
+});
+
+test('the old name of tycho.talk is not written in a tracked file of talk/', () => {
+  const found = spawnSync('git', ['grep', '-n', '-i', '-I', '-e', 'tycho[ ]talk', '--', '.'], { cwd: root, encoding: 'utf8' });
+  assert.deepEqual([found.status, found.stdout], [1, '']);
 });

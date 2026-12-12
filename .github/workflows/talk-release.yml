@@ -58,6 +58,6 @@ jobs:
             prerelease=false
             if [[ "$VERSION" == *-* ]]; then prerelease=true; fi
             gh release create "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --prerelease="$prerelease" \
-              --title "Tycho Talk $VERSION" \
-              --notes "Tycho Talk $VERSION: the theme bundle that the launchers and the Pages workflow of a talk repository download for its themeVersion."
+              --title "tycho.talk $VERSION" \
+              --notes "tycho.talk $VERSION: the theme bundle that the launchers and the Pages workflow of a talk repository download for its themeVersion."
           fi

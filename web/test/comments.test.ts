@@ -11,7 +11,7 @@ const api = publicApi((path) => read(`web/${path}`));
 const lineOf = (text: string, at: number) => text.slice(0, at).split('\n').length;
 
 describe('comments', () => {
-  it('are found in no tracked file outside talk/, which keeps the rules of Tycho Talk, apart from the documentation of the public API, license notices, and the pragmas of zizmor', () => {
+  it('are found in no tracked file outside talk/, which keeps the rules of tycho.talk, apart from the documentation of the public API, license notices, and the pragmas of zizmor', () => {
     const tracked = execFileSync('git', ['ls-files', '-z', '--', ':!talk/'], { cwd: root, encoding: 'utf8' })
       .split('\0')
       .filter((f) => f && lstatSync(join(root, f)).isFile());

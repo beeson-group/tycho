@@ -36,7 +36,7 @@ export function Shell({ user, section, counts, onGo, onLogout, tools, children }
       <aside className="side">
         <div className="brand">
           <img src="/brand/favicon-192x192.png" alt="" />
-          Tycho Talk
+          tycho.talk
         </div>
         <nav aria-label="Talks">
           {item('all')}

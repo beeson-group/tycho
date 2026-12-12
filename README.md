@@ -14,7 +14,7 @@ You can check out live examples at our [gallery](https://pytycho.readthedocs.io/
 
 Each visualization is a single, portable HTML file, which we shall call _page_. You can open this page with a simple double click, from any machine that has a browser (mobile included), offline. Each page is interactive by design, with an intuitive user interface (UI) that needs no explanation or tutorial.
 
-You can also embed the page in a website, retaining the interactive UI elements, or on a slide of an HTML presentation (see our [slides repo](https://github.com/beeson-group/slides) for examples).
+You can also embed the page in a website, retaining the interactive UI elements, or on a slide of an HTML presentation (see [tycho.talk](https://github.com/beeson-group/slides) for examples).
 
 ## How TyCHO works
 

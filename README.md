@@ -14,7 +14,7 @@ You can check out live examples at our [gallery](https://pytycho.readthedocs.io/
 
 Each visualization is a single, portable HTML file, which we shall call _page_. You can open this page with a simple double click, from any machine that has a browser (mobile included), offline. Each page is interactive by design, with an intuitive user interface (UI) that needs no explanation or tutorial.
 
-You can also embed the page in a website, retaining the interactive UI elements, or on a slide of an HTML presentation (see our [slides repo](https://github.com/beeson-group/slides) for examples).
+You can also embed the page in a website, retaining the interactive UI elements, or on a slide of an HTML presentation (see [tycho.talk](https://github.com/beeson-group/slides) for examples).
 
 ## How TyCHO works
 
@@ -87,4 +87,4 @@ Before you open a pull request, please also read our group's [contributing guide
 
 TyCHO is licensed under [Apache-2.0](https://github.com/beeson-group/tycho/blob/main/LICENSE). We also bundle two MIT libraries: three.js (for the renderer), and mp4-muxer (for video exports). See [NOTICE](https://github.com/beeson-group/tycho/blob/main/NOTICE) and [THIRD_PARTY_NOTICES.md](https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md) for more information.
 
-Tycho Talk, our tool for HTML slides in [talk/](https://github.com/beeson-group/tycho/tree/main/talk), is licensed separately under [AGPL-3.0](https://github.com/beeson-group/tycho/blob/main/talk/LICENSE), with an exception for the slides of your talks. See [LICENSING.md](https://github.com/beeson-group/tycho/blob/main/LICENSING.md) for which files are under which license.
+tycho.talk, our tool for HTML slides in [talk/](https://github.com/beeson-group/tycho/tree/main/talk), is licensed separately under [AGPL-3.0](https://github.com/beeson-group/tycho/blob/main/talk/LICENSE), with an exception for the slides of your talks. See [LICENSING.md](https://github.com/beeson-group/tycho/blob/main/LICENSING.md) for which files are under which license.

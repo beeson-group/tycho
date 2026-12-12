@@ -30,15 +30,15 @@ The keys are described in the [scene reference](reference.md).
 
 - The frame `inertial` is the child of the root `rotating`.
   Each sample is turned about the z axis by its channel `angle`.
-- The trajectory set `loop` holds one ellipse of 400 samples, stored in the rotating frame.
+- The trajectory set `loop` contains one ellipse of 400 samples, stored in the rotating frame.
   With `periodic=True`, the last sample is the first one a period later, and a trail can reach back across the start.
-- The input `frame` is a choice held per panel, hence each panel can show a different frame.
+- The input `frame` is a choice stored per panel, hence each panel can show a different frame.
 - One loop of the clock runs through 200 frame indices.
   The head advances in equal steps of the clock channel, `angle` or the sample index `@index`.
-- The declared panel `main` draws the loop, then the loop again with a trail of 30 percent and a head, and then the axes.
+- The declared panel `main` displays the loop, then the loop again with a trail of 30 percent and a head, and then the axes.
   Bodies and readouts follow its reference trajectory, trajectory 0 of `loop`.
 - The shown panels `p1` and `p2` show `main` side by side.
-  Since `frame` is held per panel, its tabs appear in the header of each panel as a frame handle.
+  Since `frame` is stored per panel, its tabs appear in the header of each panel as a frame handle.
 
 ## What the page shows
 
@@ -70,7 +70,7 @@ They raise {class}`~pytycho.SceneError` with one line per failure, which starts 
 
 ## The example
 
-[`examples/broucke/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/broucke/build.py) draws Broucke's (1969) families 7, 8, and 11 of periodic orbits of the planar elliptic restricted three-body problem, in the five frames of his figures.
+[`examples/broucke/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/broucke/build.py) displays Broucke's (1969) families 7, 8, and 11 of periodic orbits of the planar elliptic restricted three-body problem, in the five frames of his figures.
 Its page is in the [gallery](gallery.md).
 
 The script reads `broucke-input.tyd`, a data container of about 85 MB with one period of each of the 1877 members, computed with pydylan.

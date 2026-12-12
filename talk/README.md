@@ -19,7 +19,7 @@ PRE-RELEASE: The template is currently still in beta. View the most up to date v
 
 ## Making a talk
 
-Talks are made from our template, [beeson-group/tycho-talk](https://github.com/beeson-group/tycho-talk), which holds your slides and a launcher, without the editor and the theme. This folder is where the editor and the theme themselves are developed.
+Talks are made from our template, [beeson-group/tycho-talk](https://github.com/beeson-group/tycho-talk), which contains your slides and a launcher, without the editor and the theme. This folder is where the editor and the theme themselves are developed.
 
 1. Follow the steps under [Using this template](https://github.com/beeson-group/tycho-talk#using-this-template) to create the repository of your talk. Its launcher (`run-macos.command`, `run-windows.cmd`, or `run-linux.sh`) downloads the theme next to your slides the first time you run it, and then opens the editor.
 2. Once the theme is downloaded, you can also create and edit your slides without the launcher: open `index.html` in your favorite browser. Then, press the `e` key on your keyboard. This will enter editor mode.

@@ -131,7 +131,7 @@ part, flat, with a soft edge. The filled parts are listed below.
 | `charon.webp` | PIA21860, the mosaic without topography, https://science.nasa.gov/photojournal/charons-surface-in-detail/ | NASA/JHUAPL/SwRI |
 
 NASA works are not protected by copyright in the United States, as stated at
-https://www.nasa.gov/nasa-brand-center/images-and-media/. The same holds for
+https://www.nasa.gov/nasa-brand-center/images-and-media/. The same applies to
 the works of the USGS, https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits,
 and of the Scientific Visualization Studio, https://svs.gsfc.nasa.gov/help/.
 JPL lets its images be used for any purpose with their credit, as stated at
@@ -167,5 +167,5 @@ Center (HEASARC), https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/bsc5p.html
 provides the catalog "solely for the purposes of scientific research" and
 states that the HEASARC does not own its copyright. The same page states that
 the 4th edition is copyright by Yale University Observatory, and that Yale
-University Observatory or the authors may hold the copyright of the 5th
+University Observatory or the authors may own the copyright of the 5th
 edition.

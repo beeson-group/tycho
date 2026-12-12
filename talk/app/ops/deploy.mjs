@@ -54,7 +54,7 @@ function versionOf(checkout) {
     const version = JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8')).version;
     if (typeof version === 'string' && VERSION.test(version) && !version.includes('..')) return version;
   } catch {}
-  throw new Stop(`${join(checkout, 'package.json')} does not give a theme version, hence ${checkout} is not a checkout of Tycho Talk.`);
+  throw new Stop(`${join(checkout, 'package.json')} does not give a theme version, hence ${checkout} is not a checkout of tycho.talk.`);
 }
 
 function filesOf(dir) {

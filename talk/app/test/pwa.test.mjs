@@ -58,11 +58,13 @@ async function signIn(base, login) {
 test('built PWA shell, manifest icons, service worker, config, and SPA routes are served cleanly', async (t) => {
   const running = await boot(t);
   const rootHtml = await (await fetch(`${running.url}/`)).text();
-  assert.match(rootHtml, /Tycho Talk/);
+  assert.match(rootHtml, /<title>tycho\.talk<\/title>/);
   assert.match(rootHtml, /manifest\.webmanifest/);
 
   const manifest = await (await fetch(`${running.url}/manifest.webmanifest`)).json();
   assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.name, 'tycho.talk');
+  assert.equal(manifest.short_name, 'tycho.talk');
   const sizes = manifest.icons.map((i) => i.sizes);
   assert.ok(sizes.includes('192x192') && sizes.includes('32x32'));
   for (const icon of manifest.icons) {

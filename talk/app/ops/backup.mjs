@@ -182,9 +182,9 @@ export function runBackup(options = {}) {
       const gitEnv = {
         ...env,
         GIT_TERMINAL_PROMPT: '0',
-        GIT_AUTHOR_NAME: 'Tycho Talk Backup',
+        GIT_AUTHOR_NAME: 'tycho.talk Backup',
         GIT_AUTHOR_EMAIL: 'tycho-talk-backup@users.noreply.github.com',
-        GIT_COMMITTER_NAME: 'Tycho Talk Backup',
+        GIT_COMMITTER_NAME: 'tycho.talk Backup',
         GIT_COMMITTER_EMAIL: 'tycho-talk-backup@users.noreply.github.com',
       };
       const git = (...a) => execFileSync('git', ['-C', stage, ...a], { env: gitEnv, encoding: 'utf8', stdio: 'pipe' });

@@ -20,7 +20,7 @@ const RESERVED = ['.session', '.slides-sync'];
 const REPO_SLUG = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const WRITE_ROLES = new Set(['admin', 'maintain', 'write']);
 const ENV_KEYS = ['PATH', 'Path', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT', 'SystemRoot', 'USERPROFILE', 'LANG', 'LC_ALL'];
-const BOT_NAME = 'Tycho Talk Auto-Backup';
+const BOT_NAME = 'tycho.talk Auto-Backup';
 const BOT_EMAIL = 'tycho-talk-bot@users.noreply.github.com';
 const API_VERSION = '2022-11-28';
 

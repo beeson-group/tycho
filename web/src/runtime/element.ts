@@ -880,9 +880,8 @@ export function oncePerFrame<T>(run: (value: T) => void): (value: T) => void {
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
 /**
- * The class of the `<tycho-viewer>` element. Its attributes, style, and events are described in the [JavaScript
- * guide](https://pytycho.readthedocs.io/en/stable/api/javascript.html). A scene that cannot be read shows its error, with the name of the
- * broken rule, in place of the panels.
+ * The class of the `<tycho-viewer>` element. A scene that cannot be read shows its error, with the name of the broken rule, in place of
+ * the panels.
  *
  * A child with `slot="title"` is shown beside the title. Children with `slot="status"` and `slot="action"` are shown at the right end of the
  * footer, or at the bottom right corner of the first panel of the bottom row when nothing else would be shown in the footer, which is then left out.

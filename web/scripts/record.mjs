@@ -236,7 +236,9 @@ try {
   }
   if (differ.length > 0) {
     process.exitCode = 1;
-    console.log('The record is measured on the runner of CI. How to replace it is described in site/README.md, under "The record of the page".');
+    console.log(
+      'The record is measured on the runner of CI. To replace it, download the artifact solar-system-record of the workflow of the site as site/record.json.',
+    );
   } else console.log(`the bytes and the draw calls of ${Object.keys(counts.views).length} views and the bytes of the runtime match ${recordPath}`);
   const times = base === null ? null : await frameTimes(chrome, [resolve(base), site]);
   if (times !== null) {

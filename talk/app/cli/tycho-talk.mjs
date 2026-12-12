@@ -12,7 +12,7 @@ const SYNC_DIRS = new Set(['figures', 'media']);
 const THEME_DIRS = new Set(['theme', 'brand']);
 const OWNED_DIRS = new Set([...THEME_DIRS, 'check']);
 const TEX_STYLE = 'styles/beeson-tikz.sty';
-const OWNED_FILES = new Set(['tex.js', 'project.json', 'AGENTS.md', 'REFERENCE.md', TEX_STYLE]);
+const OWNED_FILES = new Set(['tex.js', 'project.json', 'AGENTS.md', TEX_STYLE]);
 const VIDEO = /\.(mp4|m4v|webm|mov|ogv|avi|mkv)$/i;
 const LARGE_MEDIA_BYTES = 10 * 1024 * 1024;
 const MERGE_MAX_EDITS = 4000;
@@ -931,12 +931,10 @@ export async function openProjectCommand(projectRef, targetDir, env = process.en
   const same = previous && previous.serverUrl === origin && previous.projectId === project.id;
   writeSyncState(root, { serverUrl: origin, projectId: project.id, slug: project.slug, files: same ? previous.files : {}, turns: {} });
   const synced = await locked(root, () => syncLocked(root, origin, token, null));
-  for (const name of ['AGENTS.md', 'REFERENCE.md']) {
-    const { bytes } = await apiRaw(origin, token, `/api/docs/${name}`);
-    const { abs, exists } = contained(root, name);
-    if (exists) chmodSync(abs, 0o644);
-    writeContained(root, name, bytes, 0o444);
-  }
+  const { bytes: agents } = await apiRaw(origin, token, '/api/docs/AGENTS.md');
+  const { abs, exists } = contained(root, 'AGENTS.md');
+  if (exists) chmodSync(abs, 0o644);
+  writeContained(root, 'AGENTS.md', agents, 0o444);
   const themeOf = `/api/projects/${encodeURIComponent(project.id)}/theme`;
   const theme = await apiJson(origin, token, themeOf);
   for (const rel of theme.files ?? []) {

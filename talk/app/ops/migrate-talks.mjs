@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { unsafeEntries } from '../server/git.ts';
 
 export const TEMPLATE_DIRS = ['theme', 'brand', 'scripts', 'src', 'test', 'styles', '.github', '.agents', '.claude'];
-export const TEMPLATE_ROOT_FILES = ['Edit.command', 'Edit.cmd', 'Edit.sh', 'package.json', 'package-lock.json', 'tsconfig.json', 'build.mjs', 'AGENTS.md', 'REFERENCE.md', 'GLOSSARY.md'];
+export const TEMPLATE_ROOT_FILES = ['Edit.command', 'Edit.cmd', 'Edit.sh', 'package.json', 'package-lock.json', 'tsconfig.json', 'build.mjs', 'AGENTS.md'];
 const TEMPLATE_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
 const IGNORE_ENTRIES = ['.session/', '.slides-sync/', '.DS_Store'];
 

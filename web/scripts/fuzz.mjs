@@ -29,7 +29,7 @@ const viewports = [
   ['phone', 390, 844],
 ];
 const missing = pages.filter((page) => !existsSync(join(root, page.split('#')[0])));
-if (missing.length > 0) throw new Error(`the pages ${missing.join(', ')} are missing. Build the site as site/README.md describes.`);
+if (missing.length > 0) throw new Error(`the pages ${missing.join(', ')} are missing. Build the site with uv run python site/build.py --fetch.`);
 const types = {
   '.html': 'text/html',
   '.js': 'text/javascript',

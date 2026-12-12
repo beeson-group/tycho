@@ -5,32 +5,10 @@ description: Use when someone wants existing slides tightened, shortened, cleane
 
 # Refine existing slides
 
-Find the problems by looking at the deck, then fix them with the layout classes. `npm run check` reports the problems listed under [Tooling in `REFERENCE.md`](../../../REFERENCE.md#tooling), but not text that overlaps a figure, the footnote, or the running head.
+Run `npm run check`, then read the steps sheets `check/steps-dark-NN.png` and `check/steps-light-NN.png` of each slide, since the check does not see text that overlaps a figure, the footnote, or the running head.
 
-## Look at the complete slides
+First list the problems, slide by slide, before you change anything. Look for text cut off or close to a figure, a figure invisible or boxed in one mode, a figure without a caption, formulas in red, a repeated heading, more than about 50 words, and hand-written `style` attributes. Fix them with the classes `for-dark`, `for-light`, `white-figure`, `invert`, `narrow`, `wide`, `figure`, and `split`.
 
-Run `npm run check`, and read the steps sheet `check/steps-dark-NN.png` of each slide, where NN is the number of the slide. Steps sheets are described under Tooling in `REFERENCE.md`. Read the light sheets `check/steps-light-NN.png` as well, since a figure may be visible in one mode only.
+When the talk is too long, move the slides that the main point does not need behind the closing slide as backup slides. Do not change a number, claim, or formula, and write each changed sentence in the active voice of the `c-slides` skill.
 
-List what you find, slide by slide, before you change anything. Look for these problems.
-
-- Text that is cut off, or too close to a figure, the footnote, or the running head.
-- A figure that is invisible or boxed in white in one mode. Fix it with `for-dark` and `for-light`, `white-figure`, or `invert`.
-- A figure without a caption.
-- Equations shown in red, which is a MathJax error and is not reported in the console.
-- A repeated heading, or a topic in place of a finding. Write a finding only if it is shown on the slide, and otherwise a more specific topic.
-- More than about 50 words on a slide, or two ideas on a slide. Count the words rather than estimate them.
-- Hand-written `style` attributes. Replace them with `narrow`, `wide`, `figure`, or `split`.
-
-## Tighten without losing anything
-
-When the talk is too long, count one slide per minute, find the slides that are not needed for the main point, and move them behind the closing slide as backup slides. Treat what you cut from a slide by the rule on speaker notes in `AGENTS.md`. Do not change a number, a claim, or an equation.
-
-## Write in the voice of the group
-
-Make a person the subject of every active verb in the text that you write, headings included. A thing may be the subject only of "is", "becomes", or a passive, and a passive with a thing after "by" is the same fault. Write "We continue the family through the fold", not "The method tracks the fold", and "We stop the run early with the certificate", not "The run is ended early by the certificate". Write "the period of the orbit", not "the orbit's period". The common forms "Figure 3 shows" and "the bound holds" are fine.
-
-Reread every sentence that you wrote with a thing as its subject, and do not repair one by swapping its active verb for another. Do not use semicolons, em dashes, or bold labels in front of a list item.
-
-## Report
-
-Run `npm run check` at the end. Say in your last message what you changed per slide, what you moved to the notes or to the backup slides, what you cut, and what a person still has to decide.
+End with `npm run check`. Then report, per slide, what you changed, what you moved, and what the speaker still decides.

@@ -50,7 +50,7 @@ def jobs_that_run(tmp_path):
         ["spec/scene.schema.json"],
         ["src/pytycho/scene.py"],
         ["examples/zeta/build.py"],
-        ["docs/format.md"],
+        ["docs/quickstart.md"],
         ["talk/brand/logo.svg"],
         [".github/workflows/ci.yml"],
         ["pyproject.toml"],
@@ -69,7 +69,7 @@ def test_a_pull_request_that_changes_a_path_read_by_the_runtime_tests_runs_all_o
     "changed",
     [
         ["site/build.py"],
-        ["site/catalog/catalog.js", "CHANGELOG.md"],
+        ["site/catalog/catalog.js", "AGENTS.md"],
         ["site/site.css", "tests/test_site.py"],
     ],
 )
@@ -83,7 +83,7 @@ def test_a_pull_request_that_changes_the_site_and_no_other_path_of_the_runtime_t
     "changed",
     [
         ["README.md"],
-        ["CHANGELOG.md", "GLOSSARY.md"],
+        ["AGENTS.md", "LICENSING.md"],
         ["tests/test_scene.py"],
         ["talk/editor/x.js"],
         [".github/workflows/pages.yml"],

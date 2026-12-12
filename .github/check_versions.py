@@ -29,9 +29,6 @@ def main(argv: list[str]) -> str | None:
         tag = argv[0]
         if tag != f"v{version}":
             return f"tag {tag} does not name version {version}"
-        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        if f"## [{version}]" not in changelog:
-            return f"CHANGELOG.md does not have a section ## [{version}]"
     return None
 
 

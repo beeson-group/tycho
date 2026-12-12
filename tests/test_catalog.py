@@ -669,7 +669,9 @@ def test_each_shared_failure_is_raised_under_its_rule(tmp_path, case):
         run()
 
 
-@pytest.mark.skipif(not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as site/README.md describes")
+@pytest.mark.skipif(
+    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python site/build.py --fetch`"
+)
 def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     started = time.perf_counter()
     root = tmp_path / "catalog"
@@ -717,7 +719,9 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     print(f"built release 2026.12 in {elapsed:.1f} s, {summary['bytes']:,} bytes in {summary['files']} files")
 
 
-@pytest.mark.skipif(not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as site/README.md describes")
+@pytest.mark.skipif(
+    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python site/build.py --fetch`"
+)
 def test_a_member_whose_mirrored_member_is_a_candidate_is_left_out_when_the_corrector_does_not_close_both():
     container = ty.Container(builder.INPUT.read_bytes())
     mass_ratio = next(s["mass_ratio"] for s in container.meta["catalog"]["systems"] if s["id"] == "mars-phobos")
@@ -738,7 +742,9 @@ def test_a_member_whose_mirrored_member_is_a_candidate_is_left_out_when_the_corr
     )
 
 
-@pytest.mark.skipif(not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it as site/README.md describes")
+@pytest.mark.skipif(
+    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python site/build.py --fetch`"
+)
 def test_the_mirrored_member_of_every_corrected_member_is_not_a_candidate():
     meta = ty.Container(builder.INPUT.read_bytes()).meta["catalog"]
     mass_ratio = {s["id"]: s["mass_ratio"] for s in meta["systems"]}

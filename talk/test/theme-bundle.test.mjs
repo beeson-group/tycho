@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { themeFiles } from '../app/server/themes.ts';
@@ -77,6 +77,24 @@ test('the theme bundle holds theme/, brand/, and styles/ with the TikZ style tha
   );
 });
 
+test('the theme bundle carries AGENTS.md as theme/AGENTS.md and each skill of .agents/skills/ under theme/skills/, for the launcher of a talk', (t) => {
+  const { talk, paths } = unpacked(t);
+  const skills = readdirSync('.agents/skills', { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative('.agents/skills', join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
+  assert.ok(skills.includes('c-slides/SKILL.md') && skills.includes('refine-slides/SKILL.md'), skills.join(', '));
+  assert.deepEqual(paths.filter((p) => p.startsWith('theme/skills/')).sort(), skills.map((skill) => `theme/skills/${skill}`).sort());
+  for (const [path, source] of [['theme/AGENTS.md', 'AGENTS.md'], ...skills.map((skill) => [`theme/skills/${skill}`, `.agents/skills/${skill}`])]) {
+    assert.ok(paths.includes(path), `the archive has ${path}`);
+    assert.ok(readFileSync(join(talk, path)).equals(readFileSync(source)), `${path} is a copy of ${source}`);
+  }
+  assert.deepEqual(
+    paths.filter((p) => !/^(theme|brand|styles)\//.test(p)),
+    [],
+    'every entry is in theme/, brand/, or styles/, the folders that the launcher of a talk made before this bundle accepts',
+  );
+});
+
 function fakeRoot(t, files) {
   const root = mkdtempSync(join(tmpdir(), 'talk-bundle-root-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -87,6 +105,8 @@ function fakeRoot(t, files) {
     LICENSE: '',
     NOTICE: '',
     AUTHORS: '',
+    'AGENTS.md': '',
+    '.agents/skills/c-slides/SKILL.md': '',
     'brand/logo.png': '',
     'styles/beeson-tikz.sty': '',
     'theme/beeson.js': '',

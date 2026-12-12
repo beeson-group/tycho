@@ -35,6 +35,8 @@ function add(dir, rel) {
 add('theme', 'theme');
 add('brand', 'brand');
 add('styles', 'styles');
+add('.agents/skills', 'theme/skills');
+files.set('theme/AGENTS.md', 'AGENTS.md');
 for (const path of tooling()) files.set(`theme/${path}`, path);
 for (const license of ['LICENSE', 'NOTICE', 'AUTHORS']) if (!files.has(`theme/${license}`)) files.set(`theme/${license}`, license);
 

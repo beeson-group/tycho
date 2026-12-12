@@ -23,7 +23,7 @@ TyCHO is not a physics engine, but it does plot real data.
 The core idea is:
 1. Generate your data from your preferred choice of trajectory optimization software (as of [v0.3.0](https://github.com/beeson-group/tycho/releases/tag/v0.3.0), all of our demos were generated with [pydylan](https://github.com/beeson-group/pydylan));
 2. Call `pytycho`, our python package that takes your data and efficiently compresses it into a binary container, `data.tyd`, and a JSON scene document with metadata, `scene.tys`;
-3. Draw the scene in the browser with our runtime renderer (built on [three.js](https://threejs.org/)).
+3. Display the scene in the browser with our runtime renderer (built on [three.js](https://threejs.org/)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/_static/architecture-dark.svg">
@@ -59,7 +59,7 @@ npx skills add beeson-group/tycho
 
 ## Contributing
 
-This repository is made of two halves, the Python package `pytycho` (in `src/`) and a TypeScript renderer that draws the page (the runtime, in `web/`). Follow the steps below to set up both on your machine.
+This repository is made of two halves, the Python package `pytycho` (in `src/`) and a TypeScript renderer that displays the page (the runtime, in `web/`). Follow the steps below to set up both on your machine.
 
 1. Install [git](https://git-scm.com/downloads), [Node.js](https://nodejs.org/) version 24 or later (which comes with npm), and [uv](https://docs.astral.sh/uv/).
 2. Clone the repository, and move into it.

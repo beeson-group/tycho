@@ -134,7 +134,7 @@ const hex = (bytes: Uint8Array): string => Array.from(bytes, (b) => b.toString(1
 
 function canonicalString(s: string, where: string): string {
   if (s.startsWith('=')) fail('object-canonical', `${where}: the string ${JSON.stringify(s)} begins with =, which marks a number in canonical bytes`);
-  if (!/^[ !#-[\]-~]*$/.test(s)) fail('object-canonical', `${where}: the string ${JSON.stringify(s)} holds a character outside printable ASCII, a ", or a \\`);
+  if (!/^[ !#-[\]-~]*$/.test(s)) fail('object-canonical', `${where}: the string ${JSON.stringify(s)} has a character outside printable ASCII, a ", or a \\`);
   return `"${s}"`;
 }
 
@@ -356,7 +356,7 @@ function checkRecipe(kind: string, recipe: Record<string, unknown>): void {
 
 function checkTree(v: unknown, where: string, level: number): void {
   if (typeof v === 'string') {
-    if (/\p{Cs}/u.test(v)) fail('object-envelope', `${where}: a string holds a lone surrogate, which UTF-8 does not encode`);
+    if (/\p{Cs}/u.test(v)) fail('object-envelope', `${where}: a string contains a lone surrogate, which UTF-8 does not encode`);
   } else if (Array.isArray(v)) {
     tooDeep(level, where, 'object-envelope');
     for (const item of v) checkTree(item, where, level + 1);
@@ -373,7 +373,7 @@ function checkJson(v: unknown, where: string): void {
   if (Array.isArray(v)) for (const item of v) checkJson(item, where);
   else if (isObject(v)) for (const item of Object.values(v)) checkJson(item, where);
   else if (!(v === null || typeof v === 'string' || typeof v === 'boolean' || isFinite(v))) {
-    fail('object-envelope', `${where}: ${String(v)} is not a value that JSON text holds`);
+    fail('object-envelope', `${where}: ${String(v)} is not a value that JSON text contains`);
   }
 }
 
@@ -408,7 +408,7 @@ function checkBlocks(object: Record<string, unknown>): void {
 }
 
 /**
- * Throws a TychoError when `object` is not an object that a `.tyo` file may hold. The kind must be one of the frozen kinds `system`,
+ * Throws a TychoError when `object` is not an object that a `.tyo` file may contain. The kind must be one of the frozen kinds `system`,
  * `equilibrium-point`, `periodic-orbit`, `family`, `trajectory`, `transfer`, and `low-thrust-transfer` (rule `object-kind`), and the recipe must be the frozen recipe of its
  * kind for one of the models `cr3bp/1`, `cr3bp/2`, `s2bp/1`, `er3bp/1`, `bcr4bp/1`, `hr4bp/1`, and `ephemeris/1` (rule `object-recipe`).
  */
@@ -600,7 +600,7 @@ export function linkKeys(link: string): LinkKeys {
  */
 export async function decodeLink(link: string): Promise<TychoObject[]> {
   const at = link.indexOf(LINK);
-  if (at < 0) fail('object-link', `the link does not hold ${LINK}`);
+  if (at < 0) fail('object-link', `the link does not contain ${LINK}`);
   linkKeys(link);
   const end = link.indexOf('&', at);
   const payload = link.slice(at + LINK.length, end < 0 ? undefined : end);
@@ -617,7 +617,7 @@ export async function decodeLink(link: string): Promise<TychoObject[]> {
 export function arrayReference(array: ArrayInput): ArrayReference {
   const { dtype, shape, data: given } = new MemoryArrays({ array }).array('array');
   const float = given instanceof Float32Array || given instanceof Float64Array;
-  if (float && !given.every(Number.isFinite)) fail('object-array', 'the array holds NaN or an infinity, which a reference does not take');
+  if (float && !given.every(Number.isFinite)) fail('object-array', 'the array contains NaN or an infinity, which a reference does not take');
   const data = float ? given.map((x) => x + 0) : given;
   return { sha256: hex(sha256(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))), dtype, shape: [...shape] };
 }

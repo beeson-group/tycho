@@ -146,7 +146,7 @@ const clipboard = (answer: string) =>
 const until = (cond: string) => `for (let t = 0; t < 200 && !(${cond}); t++) await new Promise((r) => setTimeout(r, 50));`;
 const playUntilRate = `await new Promise((done, fail) => {
   let over = false;
-  const late = setTimeout(() => fail(new Error('the rate of the Playback group did not show in 10 s, i.e. fewer than 3 frames a second were drawn')), 10000);
+  const late = setTimeout(() => fail(new Error('the rate of the Playback group did not show in 10 s, i.e. fewer than 3 frames a second were displayed')), 10000);
   const end = () => {
     over = true;
     clearTimeout(late);

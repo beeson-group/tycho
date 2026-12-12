@@ -70,7 +70,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * The class of the `<tycho-readouts>` element, a grid of readouts with a label and a value in each cell. A page gives the items once,
  * with {@link TychoReadoutsElement.items}, and then sets only their values, with {@link TychoReadoutsElement.set}. The cells keep their
  * places and their widths when the values change, and a value is never wrapped onto a second line. The cells are placed in columns of
- * about 200 px, as many as the width of the element holds, in one column with the attribute `stack`, or in the count of columns given by
+ * about 200 px, as many as fit in the width of the element, in one column with the attribute `stack`, or in the count of columns given by
  * the attribute `columns`, which share the width of the element.
  *
  * @example

@@ -522,7 +522,7 @@ function checkPreset(scene: Scene, control: Points2dControl, preset: NonNullable
   const what = `preset ${JSON.stringify(preset?.id)} of a points_2d control`;
   const pairs = (v: unknown): v is [number, number][] => Array.isArray(v) && v.every((pt) => Array.isArray(pt) && pt.length === 2 && pt.every(finite));
   if (preset === null || typeof preset !== 'object' || !pairs(preset.poles) || (preset.zeros !== undefined && !pairs(preset.zeros)))
-    fail('control', `${what} does not hold lists of [x, y] pairs`);
+    fail('control', `${what} does not contain lists of [x, y] pairs`);
   const [poles, zeros] = [preset.poles.length, preset.zeros?.length ?? 0];
   if (poles < 1 || poles > 6 || zeros > 5) fail('control', `${what} has ${poles} poles and ${zeros} zeros, outside [1, 6] and [0, 5]`);
   if (zeros > poles) fail('control', `${what} has ${zeros} zeros and ${poles} poles, which is improper`);
@@ -578,7 +578,7 @@ function checkSurfaceLayer(scene: Scene, id: string, layer: SurfaceLayer, data?:
   if (layer.scale !== undefined && typeof layer.scale !== 'string') {
     checkInputRef(scene, layer.scale.input, 'choice', 'surface');
     const c = inputDef(scene, layer.scale.input);
-    if (c?.kind === 'choice' && c.values.some((v) => v !== 'linear' && v !== 'log')) fail('surface', `panel ${id}: surface scale choice must hold linear/log`);
+    if (c?.kind === 'choice' && c.values.some((v) => v !== 'linear' && v !== 'log')) fail('surface', `panel ${id}: surface scale choice must be linear/log`);
   } else if (typeof layer.scale === 'string' && layer.scale !== 'linear' && layer.scale !== 'log') {
     fail('surface', `panel ${id}: surface scale is ${JSON.stringify(layer.scale)}, not linear or log`);
   }
@@ -993,7 +993,7 @@ export function validate(scene: Scene, data?: DataStore, state?: State): string[
         if (texture !== undefined && (!data.has(texture) || data.array(texture).dtype !== 'uint8'))
           fail('body-radius', `body ${id} has texture ${JSON.stringify(texture)}, which is not an array of uint8 bytes of the data container`);
       if (b!.image === undefined) continue;
-      if (!data.has(b!.image)) fail('body', `body ${id} has image ${JSON.stringify(b!.image)}, which the data container does not hold`);
+      if (!data.has(b!.image)) fail('body', `body ${id} has image ${JSON.stringify(b!.image)}, which is not in the data container`);
       if (data.array(b!.image).dtype !== 'uint8') fail('body', `body ${id} has image ${b!.image}, which is not an array of uint8 bytes`);
     }
     const cache = new SetCache(scene, data);

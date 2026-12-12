@@ -74,7 +74,7 @@ const READY = `(async () => {
       .concat([...catalogPage.ui.readouts.shadowRoot.querySelectorAll('div, dd')])
       .map((e) => {
         const r = e.getBoundingClientRect();
-        const box = e.getClientRects().length === 0 ? 'not drawn' : [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+        const box = e.getClientRects().length === 0 ? 'not displayed' : [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
         return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + box;
       });
   window.moved = (before) => places().filter((place, k) => place !== before[k]);
@@ -438,8 +438,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.labels).toEqual(['Member', 'Family', 'Libration points']);
         expect(seen.glyph).toMatchObject({ shape: 'cross', size: 7, edgeWidth: 1 });
         expect(seen.markers).toEqual([expect.objectContaining({ shape: 'cross', size: 7, edge_width: 1, trajectories: 5 })]);
-        expect(seen.labelled, 'the labels L1 to L5 stay, and their discs are not drawn').toEqual([1, 2, 3, 4, 5].map((k) => [`L${k}`, 'show-points', 0]));
-        expect(seen.samples, 'the family is drawn as the colormap bar').toEqual([['line'], ['colormap'], ['marker']]);
+        expect(seen.labelled, 'the labels L1 to L5 stay, and their discs are not displayed').toEqual([1, 2, 3, 4, 5].map((k) => [`L${k}`, 'show-points', 0]));
+        expect(seen.samples, 'the family is displayed as the colormap bar').toEqual([['line'], ['colormap'], ['marker']]);
         expect(seen.stacked, 'one entry per line').toBe(true);
         expect(seen.corner).toBe(true);
         expect(seen.steps).toEqual([

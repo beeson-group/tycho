@@ -311,7 +311,7 @@ def release_files(source: Path, release: str, excluded: Path, corrected: Path, d
             start = undrawn_piece(facts[key]["pieces"], len(columns["period"]), rows)
             if start is not None:
                 raise SystemExit(
-                    f"{source}: no drawn member is in the piece of {key} that starts at member {start}. Draw more than {drawn} members"
+                    f"{source}: no displayed member is in the piece of {key} that starts at member {start}. Show more than {drawn} members"
                 )
             choices[key] = {"blob": blob, "count": len(rows)}
             if len(rows) < len(columns["period"]):

@@ -3,7 +3,7 @@
 Both files are embedded base64-encoded as text in ``<script type="application/octet-stream">``
 elements, so that a string of the scene cannot close a script tag. The container is embedded as it
 is, since its arrays are already compressed. The two blocks are children of the ``<tycho-viewer>``
-element, marked ``data-tycho="scene"`` and ``data-tycho="data"``, hence a page can hold several viewers.
+element, marked ``data-tycho="scene"`` and ``data-tycho="data"``, hence a page can contain several viewers.
 The browser inflates the container's encoded arrays with the native ``DecompressionStream``, and parses
 both with no library. The runtime itself is inlined by :func:`build_html`, so the page works offline,
 from disk, inside an iframe on a reveal.js slide, or anywhere else a single HTML file can go.
@@ -51,7 +51,7 @@ def _encoded(document: dict[str, Any] | str, container: bytes) -> tuple[str, str
     for what, encoded in (("scene", scene_b64), ("data", data_b64)):
         if len(encoded) > MAX_STRING:
             raise ValueError(
-                f"the base64 of the {what} is {len(encoded):,} characters, over the {MAX_STRING:,} that Chrome holds in one string, "
+                f"the base64 of the {what} is {len(encoded):,} characters, over the {MAX_STRING:,} that Chrome allows in one string, "
                 "and the page would stay empty. Thin the scene's trajectory sets, or store fewer channels or trajectories"
             )
     return scene_b64, data_b64
@@ -97,7 +97,7 @@ def build_html(
     :param autoplay: Start the clock when the page loads.
     :param minimal: Set the viewer's minimal attribute as a flag or a token string such as ``"slide"``.
     :param board: ID of a declared panel with a 2D camera. Each displayed copy gets a pencil
-        button for drawing sketches that the page can read from JavaScript.
+        button for tracing sketches that the page can read from JavaScript.
     :returns: The HTML page as a string, with the runtime, scene, and data embedded.
     :raises ValueError: If the encoded scene or data exceeds :data:`MAX_STRING`, the board is
         undeclared, is a parameter panel, or has a 3D camera, or the runtime contains a closing script tag.

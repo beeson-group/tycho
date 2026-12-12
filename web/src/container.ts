@@ -304,17 +304,17 @@ export class Container implements DataStore {
     return container;
   }
 
-  /** Whether the container holds an array named `name`. */
+  /** Whether an array named `name` is in the container. */
   has(name: string): boolean {
     return Object.hasOwn(this.header.arrays, name);
   }
 
-  /** The names of the arrays that the container holds. */
+  /** The names of the arrays in the container. */
   names(): string[] {
     return Object.keys(this.header.arrays);
   }
 
-  /** The array named `name`. It throws a TychoError for a name that the container does not hold. */
+  /** The array named `name`. It throws a TychoError for a name that is not in the container. */
   array(name: string): DataArray {
     const cached = this.cache.get(name);
     if (cached) return cached;

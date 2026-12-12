@@ -65,7 +65,7 @@ export function checkState(scene: Scene, state: State): void {
   const values = (vals: Record<string, unknown> | undefined, where: string) => {
     for (const [id, value] of Object.entries(vals ?? {})) {
       const v = inputDef(scene, id);
-      if (v !== undefined && !fits(v, value)) fail('input', `${where}: ${v.kind} ${id} cannot hold ${JSON.stringify(value)}`);
+      if (v !== undefined && !fits(v, value)) fail('input', `${where}: ${v.kind} ${id} cannot have the value ${JSON.stringify(value)}`);
     }
   };
   values(state.inputs, 'the state');
@@ -117,7 +117,7 @@ export function parameterMember(scope: PanelScope, ref: InputRef, set: SetData):
   const def = inputDef(scope.scene, ref.input);
   if (def === undefined || def.kind !== 'parameter') fail('members', `input ${ref.input} is not of kind parameter`);
   const value = inputValue(scope, ref.input);
-  if (typeof value !== 'number' || !Number.isFinite(value)) fail('input', `input ${ref.input} holds ${JSON.stringify(value)}, not a finite number`);
+  if (typeof value !== 'number' || !Number.isFinite(value)) fail('input', `input ${ref.input} has the value ${JSON.stringify(value)}, not a finite number`);
   const p = set.parameter(def.parameter, 'members');
   let best = 0;
   for (let i = 1; i < set.trajectories; i++) if (Math.abs(p[i]! - value) < Math.abs(p[best]! - value)) best = i;
@@ -193,6 +193,6 @@ export function layerVisible(scope: PanelScope, layer: Layer): boolean {
   const def = inputDef(scope.scene, layer.visible.input);
   if (def === undefined || def.kind !== 'toggle') fail('visible', `a layer's visible names ${layer.visible.input}, which is not a toggle`);
   const v = inputValue(scope, layer.visible.input);
-  if (typeof v !== 'boolean') fail('visible', `toggle ${layer.visible.input} holds ${JSON.stringify(v)}, not a boolean`);
+  if (typeof v !== 'boolean') fail('visible', `toggle ${layer.visible.input} has the value ${JSON.stringify(v)}, not a boolean`);
   return v;
 }

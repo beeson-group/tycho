@@ -10,11 +10,11 @@ Layout::
 
 The header is ``{"format": "tycho-data", "version": 2, "generator", "meta", "arrays"}``. An array is
 ``{"dtype", "shape", "encoding", ...}``, and its encoding determines how its bytes are stored. A
-``"raw"`` array also holds ``"offset"`` and ``"length"``, which locate its little-endian bytes in C
-order. A ``"shuffle-delta-deflate"`` array also holds ``"chunk_rows"`` and ``"chunks"``, a list of
+``"raw"`` array also has ``"offset"`` and ``"length"``, which locate its little-endian bytes in C
+order. A ``"shuffle-delta-deflate"`` array also has ``"chunk_rows"`` and ``"chunks"``, a list of
 ``[offset, length]`` pairs with one pair per chunk of ``chunk_rows`` rows. The bit patterns of each
 chunk are delta-coded along its rows, byte-shuffled, and compressed in the zlib format. Offsets count
-from the start of the payload, in bytes. The data container holds only named typed arrays, and their
+from the start of the payload, in bytes. The data container contains only named typed arrays, and their
 meaning is given in the scene document, ``scene.tys``.
 """
 
@@ -163,7 +163,7 @@ class ContainerWriter:
         :param name: Nonempty name of the array, unique within the writer.
         :param array: Array data with at least one dimension.
         :param dtype: Stored dtype, one of :data:`DTYPES`. Without it the dtype of ``array`` is kept (rule `array-dtype`).
-        :param chunk_rows: Number of rows in a chunk of an encoded array. The default chunk holds about 1 MiB
+        :param chunk_rows: Number of rows in a chunk of an encoded array. The default chunk contains about 1 MiB
             of the array's raw bytes, and at least one row.
         :returns: The name of the array.
         :raises ~pytycho.container.ContainerError: If ``name`` is empty or taken, ``chunk_rows`` is not a positive integer,
@@ -220,7 +220,7 @@ class ContainerWriter:
         """Returns the JSON header as a dict.
 
         The header has the keys ``format``, ``version``, ``generator``, ``meta``, and ``arrays``.
-        ``arrays`` holds one record per stored array, and each record follows the encoding rules of
+        ``arrays`` contains one record per stored array, and each record follows the encoding rules of
         this module, e.g. ``offset`` and ``length`` for ``raw`` and ``chunk_rows`` and ``chunks``
         for ``shuffle-delta-deflate``.
         """
@@ -236,13 +236,13 @@ class ContainerWriter:
         """Serializes the data container with every array added so far.
 
         :returns: The whole data container, i.e. its JSON header followed by its arrays.
-        :raises ~pytycho.container.ContainerError: If ``meta`` holds a NaN or an infinity.
-        :raises TypeError: If ``meta`` holds a value that the JSON header does not serialize.
+        :raises ~pytycho.container.ContainerError: If ``meta`` contains a NaN or an infinity.
+        :raises TypeError: If ``meta`` contains a value that the JSON header does not serialize.
         """
         try:
             header = json.dumps(self.header(), separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
         except ValueError as exc:
-            raise ContainerError(f"container: meta holds a NaN or an infinity, which the JSON header cannot encode: {exc}") from None
+            raise ContainerError(f"container: meta contains a NaN or an infinity, which the JSON header cannot encode: {exc}") from None
         head = MAGIC + struct.pack("<II", VERSION, len(header)) + header
         head += b"\0" * _pad(len(head))
         return head + b"".join(self._parts)
@@ -252,8 +252,8 @@ class ContainerWriter:
 
         :param path: Destination file. An existing file is overwritten.
         :raises OSError: If the file cannot be written.
-        :raises ~pytycho.container.ContainerError: If ``meta`` holds a NaN or an infinity.
-        :raises TypeError: If ``meta`` holds a value that the JSON header does not serialize.
+        :raises ~pytycho.container.ContainerError: If ``meta`` contains a NaN or an infinity.
+        :raises TypeError: If ``meta`` contains a value that the JSON header does not serialize.
         """
         with open(path, "wb") as fh:
             fh.write(self.to_bytes())
@@ -264,7 +264,7 @@ class Container:
 
     The constructor checks the record of every array, and raises :class:`~pytycho.container.ContainerError` on a version
     other than 2 (rule `container-version`). It also raises on an array with a key or an encoding that version 2 does not
-    define, or whose bytes run past the end of the file (rule `array-keys`). The same holds for an encoded array whose chunks
+    define, or whose bytes run past the end of the file (rule `array-keys`). The same applies to an encoded array whose chunks
     do not match its shape (rule `shuffle-delta-deflate`).
     A raw array is read without a copy. An encoded array is decoded on its first access and then cached, and a chunk that
     inflates to more or fewer bytes than its rows take is rejected on this access (rule `shuffle-delta-deflate`).

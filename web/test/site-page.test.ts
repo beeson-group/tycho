@@ -29,7 +29,7 @@ const DRAWN = `(async () => {
   const t0 = Date.now();
   const preview = () => document.querySelector('.preview tycho-viewer');
   while (document.readyState === 'loading' || window.__drawn === 0 || (preview() !== null && (window.__previews === 0 || preview().dataset.shown === undefined))) {
-    if (Date.now() - t0 > 30000) throw new Error('the viewer did not draw a frame');
+    if (Date.now() - t0 > 30000) throw new Error('the viewer did not display a frame');
     if (window.__drawn > 0) preview()?.scrollIntoView();
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -238,7 +238,7 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     const after = await chrome.evaluate<{ viewers: number; drawn: string[]; errors: string[] }>(`(async () => {
       const t0 = Date.now();
       while (!window.__drawnScenes.includes('hero/${phone!.scene}.tys')) {
-        if (Date.now() - t0 > 30000) throw new Error('the viewer did not draw the scene of the new shape');
+        if (Date.now() - t0 > 30000) throw new Error('the viewer did not display the scene of the new shape');
         await new Promise((r) => setTimeout(r, 50));
       }
       return { viewers: document.querySelectorAll('.hero tycho-viewer').length, drawn: window.__drawnScenes, errors: window.__errors };
@@ -257,7 +257,7 @@ describe.skipIf(chromePath === null || !built)('the landing page of the site, se
     const scenes = await chrome.evaluate<string[]>(`(async () => {
       const t0 = Date.now();
       while (!window.__drawnScenes.includes('hero/wide.tys')) {
-        if (Date.now() - t0 > 30000) throw new Error('the viewer did not draw the scene of a touch screen');
+        if (Date.now() - t0 > 30000) throw new Error('the viewer did not display the scene of a touch screen');
         await new Promise((r) => setTimeout(r, 50));
       }
       return window.__drawnScenes;
@@ -308,7 +308,7 @@ const HELPERS = `
 window.places = (selector) =>
   [...document.querySelectorAll(selector)].map((e, k) => {
     const r = e.getBoundingClientRect();
-    const box = e.getClientRects().length === 0 ? 'not drawn' : [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+    const box = e.getClientRects().length === 0 ? 'not displayed' : [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
     return k + ' ' + e.tagName + ': ' + box;
   });
 window.texts = (element) => {
@@ -1006,7 +1006,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
       const items = (count: number) => `
         const t0 = Date.now();
         while (${legend}.shadowRoot.querySelectorAll('.item').length !== ${count}) {
-          if (Date.now() - t0 > 30000) throw new Error('the legend does not hold ${count} Objects: ' + document.querySelector('tycho-object-menu').refusal);
+          if (Date.now() - t0 > 30000) throw new Error('the legend does not have ${count} Objects: ' + document.querySelector('tycho-object-menu').refusal);
           await new Promise((r) => setTimeout(r, 50));
         }
         solar.pause();
@@ -1640,7 +1640,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of the site and t
             const button = document.getElementById('copy-link');
             const t0 = Date.now();
             while (button.disabled || !objectPage.drawn) {
-              if (Date.now() - t0 > 30000) throw new Error('the object was not drawn');
+              if (Date.now() - t0 > 30000) throw new Error('the object was not displayed');
               await new Promise((r) => setTimeout(r, 50));
             }
             let written = null;

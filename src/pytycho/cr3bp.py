@@ -15,7 +15,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 INTEGRATOR_TOLERANCE = 1e-12
-"""The relative and the absolute tolerance of :func:`propagate` by default, with which an orbit is drawn."""
+"""The relative and the absolute tolerance of :func:`propagate` by default, with which an orbit is displayed."""
 
 CHECK_TOLERANCE = 1e-14
 """The relative and the absolute tolerance of :func:`propagate` in :func:`closure`, :func:`monodromy`, and :func:`distance`."""

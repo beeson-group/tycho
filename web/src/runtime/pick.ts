@@ -7,7 +7,7 @@ const POLL_MS = 300;
 /**
  * A member of the catalog, named by its system, family, libration point, branch, and member, as in `catalog/catalog.js` of the site. `point` is the
  * number of the libration point and `branch` is the id of the branch, each null for a family without one. `member` is the index of the member among the
- * drawn members of its branch.
+ * displayed members of its branch.
  */
 export interface CatalogRef {
   system: string;

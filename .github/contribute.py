@@ -81,11 +81,11 @@ def fenced(text: str) -> str:
 
 def fields(body: str) -> dict[str, str]:
     if len(body) > BODY_LIMIT:
-        raise Refused(f"The issue is longer than {BODY_LIMIT} characters, the most that an issue of GitHub holds.")
+        raise Refused(f"The issue is longer than {BODY_LIMIT} characters, the most that GitHub allows in an issue.")
     parts = re.split(r"^### (.*?)[ \t]*$", body.replace("\r\n", "\n"), flags=re.MULTILINE)
     if parts[0].strip() or tuple(parts[1::2]) != HEADINGS:
         raise Refused(
-            "The issue was not made from the form Contribute an object, or a field of it holds a line that starts with `###`. "
+            "The issue was not made from the form Contribute an object, or a field of it contains a line that starts with `###`. "
             "Open a new issue with the form, e.g. from `contribute` of pytycho."
         )
     values = (value.strip() for value in parts[2::2])
@@ -126,13 +126,13 @@ def references(obj: Mapping[str, Any]) -> bool:
 
 def parse(data: bytes) -> list[dict[str, Any]]:
     if len(data) > OBJECT_LIMIT:
-        raise Refused(f"The object is longer than {OBJECT_LIMIT} bytes, the most that a contribution without arrays holds.")
+        raise Refused(f"The object is longer than {OBJECT_LIMIT} bytes, the most that is allowed in a contribution without arrays.")
     try:
         objects = ty.read(data)
     except ty.ObjectError as exc:
         raise Refused("The object is not a valid `.tyo` text. pytycho says:\n\n" + fenced(cut(str(exc)))) from None
     if not objects:
-        raise Refused("The `.tyo` text holds no object.")
+        raise Refused("The `.tyo` text does not contain an object.")
     for obj in objects:
         if references(obj):
             raise ByHand(f"The object `{ty.identifier(obj)}` refers to arrays, which come only in the `.zip` that `contribute` writes.")
@@ -283,7 +283,7 @@ def decide(
     else:
         attached = [url for url in attachments if url.lower().endswith(".json")]
         if len(attached) != 1:
-            raise Refused("The field Object is empty, and the field Files does not hold exactly one `.json` file of the object.")
+            raise Refused("The field Object is empty, and the field Files does not contain exactly one `.json` file of the object.")
         try:
             data = fetch(attached[0])
         except OSError:

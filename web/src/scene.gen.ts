@@ -27,7 +27,7 @@ export type StaticText =
         }
     )[];
 /**
- * A scalar is a number, an attribute, or a channel, and the field that holds it determines which forms are allowed. (rule `context-number`)
+ * A scalar is a number, an attribute, or a channel, and the field that contains it determines which forms are allowed. (rule `context-number`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "scalar".
@@ -46,7 +46,7 @@ export type Input =
        */
       kind: 'parameter';
       /**
-       * The input holds a value of the parameter with this name, or the number of a member with the built-in parameter @index. (rule `index-channel`)
+       * The input has a value of the parameter with this name, or the number of a member with the built-in parameter @index. (rule `index-channel`)
        */
       parameter: Name;
       /**
@@ -64,7 +64,7 @@ export type Input =
        */
       kind: 'choice';
       /**
-       * The strings that the input may hold are listed here, each once.
+       * The strings that the input may have are listed here, each once.
        *
        * @minItems 1
        */
@@ -159,7 +159,7 @@ export type Input =
  */
 export type Id = string;
 /**
- * A layer is one thing drawn in a panel, and its kind says what.
+ * A layer is one thing displayed in a panel, and its kind says what.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "layer".
@@ -175,11 +175,11 @@ export type Layer =
        */
       sets: SetQuery;
       /**
-       * The members of the set that are drawn are selected here. (rule `members`)
+       * The members of the set that are displayed are selected here. (rule `members`)
        */
       members: MemberRef;
       /**
-       * With "none", the default, the whole trajectory is drawn. With "grow", it grows to the moving point, and with "trail", a trail follows the point. (rule `panel`)
+       * With "none", the default, the whole trajectory is displayed. With "grow", it grows to the moving point, and with "trail", a trail follows the point. (rule `panel`)
        */
       reveal?: 'none' | 'grow' | 'trail';
       /**
@@ -187,13 +187,13 @@ export type Layer =
        */
       trail?: Trail;
       /**
-       * With a head, the moving point is drawn as a marker. True gives the default marker, and false or an absent head gives none. (rule `head`)
+       * With a head, the moving point is displayed as a marker. True gives the default marker, and false or an absent head gives none. (rule `head`)
        */
       head?:
         | boolean
         | {
             /**
-             * The head is drawn in this color, and in the color of the layer at this point by default.
+             * The head is displayed in this color, and in the color of the layer at this point by default.
              */
             color?: Color;
             /**
@@ -217,7 +217,7 @@ export type Layer =
              */
             opacity?: Opacity;
             /**
-             * A disc is drawn behind the head while the channel of the member is positive, e.g. the plume of a thruster.
+             * A disc is displayed behind the head while the channel of the member is positive, e.g. the plume of a thruster.
              */
             glow?: {
               /**
@@ -225,7 +225,7 @@ export type Layer =
                */
               channel: Name;
               /**
-               * The glow is drawn in this color, and in #d62728 by default.
+               * The glow is displayed in this color, and in #d62728 by default.
                */
               color?: Color;
               /**
@@ -239,11 +239,11 @@ export type Layer =
             };
           };
       /**
-       * In mode epoch, "clamp", the default, holds a member at its first sample before it starts, and "hidden" hides it. (rule `before-after`)
+       * In mode epoch, "clamp", the default, keeps a member at its first sample before it starts, and "hidden" hides it. (rule `before-after`)
        */
       before?: 'clamp' | 'hidden';
       /**
-       * In mode epoch, "clamp", the default, holds a member at its last sample after it ends, and "hidden" hides it. (rule `before-after`)
+       * In mode epoch, "clamp", the default, keeps a member at its last sample after it ends, and "hidden" hides it. (rule `before-after`)
        */
       after?: 'clamp' | 'hidden';
       /**
@@ -251,7 +251,7 @@ export type Layer =
        */
       read_from?: 'own' | 'reference';
       /**
-       * With false, the layer is drawn but left out of the camera fit. The default is true.
+       * With false, the layer is displayed but left out of the camera fit. The default is true.
        */
       fit?: boolean;
       /**
@@ -267,7 +267,7 @@ export type Layer =
        */
       width?: number;
       /**
-       * One member is drawn more prominently, the one that an input of kind parameter selects. (rule `members`)
+       * One member is displayed more prominently, the one that an input of kind parameter selects. (rule `members`)
        */
       highlight?: {
         /**
@@ -305,7 +305,7 @@ export type Layer =
        */
       clock?: LayerClock;
       /**
-       * With false, only the heads are drawn, e.g. for a cloud of moving points. The default is true.
+       * With false, only the heads are displayed, e.g. for a cloud of moving points. The default is true.
        */
       line?: boolean;
       /**
@@ -328,7 +328,7 @@ export type Layer =
          */
         base?: number;
         /**
-         * The fill is drawn in this color, and by default in the color of the layer when that is fixed, or in the foreground of the theme otherwise.
+         * The fill is displayed in this color, and by default in the color of the layer when that is fixed, or in the foreground of the theme otherwise.
          */
         color?: Color;
         /**
@@ -347,7 +347,7 @@ export type Layer =
        */
       sets: SetQuery;
       /**
-       * The members of the set that are drawn are selected here. (rule `members`)
+       * The members of the set that are displayed are selected here. (rule `members`)
        */
       members: MemberRef;
       /**
@@ -362,15 +362,15 @@ export type Layer =
        */
       scale?: ConstantScalar;
       /**
-       * In mode epoch, "clamp", the default, holds a member at its first sample before it starts, and "hidden" hides it. (rule `before-after`)
+       * In mode epoch, "clamp", the default, keeps a member at its first sample before it starts, and "hidden" hides it. (rule `before-after`)
        */
       before?: 'clamp' | 'hidden';
       /**
-       * In mode epoch, "clamp", the default, holds a member at its last sample after it ends, and "hidden" hides it. (rule `before-after`)
+       * In mode epoch, "clamp", the default, keeps a member at its last sample after it ends, and "hidden" hides it. (rule `before-after`)
        */
       after?: 'clamp' | 'hidden';
       /**
-       * The arrow is drawn in this color, and in the foreground of the theme by default.
+       * The arrow is displayed in this color, and in the foreground of the theme by default.
        */
       color?: Color;
       /**
@@ -409,7 +409,7 @@ export type Layer =
        */
       panel: Id;
       /**
-       * The box is drawn in this color, and in the foreground of the theme by default.
+       * The box is displayed in this color, and in the foreground of the theme by default.
        */
       color?: Color;
       /**
@@ -442,11 +442,11 @@ export type Layer =
        */
       kind: 'body';
       /**
-       * The body with this id is drawn.
+       * The body with this id is displayed.
        */
       body: Id;
       /**
-       * With a trail, the path of the body over the trail of the reference trajectory, or over its own trajectory, is drawn as well. (rule `body-layer`)
+       * With a trail, the path of the body over the trail of the reference trajectory, or over its own trajectory, is displayed as well. (rule `body-layer`)
        */
       trail?: Trail;
       /**
@@ -458,7 +458,7 @@ export type Layer =
        */
       size?: number;
       /**
-       * With true_size, the body is drawn at its radius, as its sphere under a 3d camera and as its portrait under a 2d camera. It is false by default. (rule `true-size`)
+       * With true_size, the body is displayed at its radius, as its sphere under a 3d camera and as its portrait under a 2d camera. It is false by default. (rule `true-size`)
        */
       true_size?: boolean;
       /**
@@ -476,7 +476,7 @@ export type Layer =
        */
       kind: 'axes';
       /**
-       * With "full", both directions of each axis are drawn across the panel, with "positive" only the positive half-axes, and with "box" a box around the plot under a 2d camera. The default is "full" under a 2d camera and "positive" under a 3d camera.
+       * With "full", both directions of each axis are displayed across the panel, with "positive" only the positive half-axes, and with "box" a box around the plot under a 2d camera. The default is "full" under a 2d camera and "positive" under a 3d camera.
        */
       span?: 'positive' | 'full' | 'box';
       /**
@@ -535,7 +535,7 @@ export type Layer =
        */
       at: Anchor;
       /**
-       * The text is drawn [dx, dy] CSS pixels from the anchor, with dy pointing down the screen. The default is [0, 0].
+       * The text is displayed [dx, dy] CSS pixels from the anchor, with dy pointing down the screen. The default is [0, 0].
        *
        * @minItems 2
        * @maxItems 2
@@ -554,7 +554,7 @@ export type Layer =
        */
       size?: number;
       /**
-       * The text is drawn in this color, and in the foreground of the theme by default.
+       * The text is displayed in this color, and in the foreground of the theme by default.
        */
       color?: Color;
       /**
@@ -566,7 +566,7 @@ export type Layer =
        */
       linespacing?: number;
       /**
-       * The text is drawn on a rectangle with this fill and edge.
+       * The text is displayed on a rectangle with this fill and edge.
        */
       box?: Box;
       /**
@@ -574,13 +574,13 @@ export type Layer =
        */
       opacity?: Opacity;
       /**
-       * With a leader, a line is drawn from the anchor toward the text. True gives the default line.
+       * With a leader, a line is displayed from the anchor toward the text. True gives the default line.
        */
       leader?:
         | boolean
         | {
             /**
-             * The leader is drawn in this color, and in the color of the text by default.
+             * The leader is displayed in this color, and in the color of the text by default.
              */
             color?: Color;
             /**
@@ -607,23 +607,23 @@ export type Layer =
        */
       sets: SetQuery;
       /**
-       * The members of the set that are drawn are selected here. (rule `members`)
+       * The members of the set that are displayed are selected here. (rule `members`)
        */
       members: MemberRef;
       /**
-       * The samples are drawn with this marker, 4 CSS pixels wide in the foreground of the theme by default.
+       * The samples are displayed with this marker, 4 CSS pixels wide in the foreground of the theme by default.
        */
       marker?: PointsMarker;
       /**
-       * With "none", the default, every sample is drawn. With "grow", the samples appear one after another as the clock passes them. (rule `points`)
+       * With "none", the default, every sample is displayed. With "grow", the samples appear one after another as the clock passes them. (rule `points`)
        */
       reveal?: 'none' | 'grow';
       /**
-       * In mode epoch, "clamp", the default, holds a member at its first sample before it starts, and "hidden" hides it. (rule `before-after`)
+       * In mode epoch, "clamp", the default, keeps a member at its first sample before it starts, and "hidden" hides it. (rule `before-after`)
        */
       before?: 'clamp' | 'hidden';
       /**
-       * In mode epoch, "clamp", the default, holds a member at its last sample after it ends, and "hidden" hides it. (rule `before-after`)
+       * In mode epoch, "clamp", the default, keeps a member at its last sample after it ends, and "hidden" hides it. (rule `before-after`)
        */
       after?: 'clamp' | 'hidden';
       /**
@@ -631,7 +631,7 @@ export type Layer =
        */
       clock?: LayerClock;
       /**
-       * With false, the layer is drawn but left out of the camera fit. The default is true.
+       * With false, the layer is displayed but left out of the camera fit. The default is true.
        */
       fit?: boolean;
       /**
@@ -710,7 +710,7 @@ export type Layer =
        */
       color_range?: [number, number];
       /**
-       * The coordinate grid grooves drawn on the surface.
+       * The coordinate grid grooves displayed on the surface.
        */
       grooves?: SurfaceGrooves;
       /**
@@ -718,11 +718,11 @@ export type Layer =
        */
       roc?: SurfaceRoc;
       /**
-       * The continuous and discrete Fourier slices drawn on the surface.
+       * The continuous and discrete Fourier slices displayed on the surface.
        */
       slices?: SurfaceSlices;
       /**
-       * The live pole and zero markers drawn on the floor plane.
+       * The live pole and zero markers displayed on the floor plane.
        */
       markers?: SurfaceMarkers;
       /**
@@ -1010,7 +1010,7 @@ export type TextPart =
        */
       roc_status: {
         /**
-         * The points_2d input holding s-plane poles.
+         * The points_2d input with the s-plane poles.
          */
         poles: InputRef;
         /**
@@ -1208,7 +1208,7 @@ export type Control =
        */
       label: string;
       /**
-       * An optional accent color #rrggbb drawn beside a toggle control.
+       * An optional accent color #rrggbb displayed beside a toggle control.
        */
       color?: Color;
       /**
@@ -1225,7 +1225,7 @@ export type Control =
        */
       kind: 'points_2d';
       /**
-       * The primary points_2d input id, holding poles.
+       * The primary points_2d input id, with the poles.
        */
       input: Id;
       /**
@@ -1233,15 +1233,15 @@ export type Control =
        */
       label: string;
       /**
-       * The optional points_2d input id holding zeros.
+       * The optional points_2d input id with the zeros.
        */
       secondary_input?: Id;
       /**
-       * The optional number input id holding scalar gain.
+       * The optional number input id with the scalar gain.
        */
       gain_input?: Id;
       /**
-       * The optional number input id holding sampling period T for live z-plane mapping.
+       * The optional number input id with the sampling period T for live z-plane mapping.
        */
       period_input?: Id;
       /**
@@ -1316,7 +1316,7 @@ export type Control =
       kind: 'playback';
     };
 /**
- * An overlay is a text or a legend drawn over the whole panel area.
+ * An overlay is a text or a legend displayed over the whole panel area.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "overlay".
@@ -1351,7 +1351,7 @@ export type Overlay =
        */
       size?: number;
       /**
-       * The text is drawn in this color, and in the foreground of the theme by default.
+       * The text is displayed in this color, and in the foreground of the theme by default.
        */
       color?: Color;
       /**
@@ -1363,7 +1363,7 @@ export type Overlay =
        */
       linespacing?: number;
       /**
-       * The text is drawn on a rectangle with this fill and edge.
+       * The text is displayed on a rectangle with this fill and edge.
        */
       box?: Box;
       /**
@@ -1392,11 +1392,11 @@ export type Overlay =
          */
         label: StaticText;
         /**
-         * The entry is drawn as a short line.
+         * The entry is displayed as a short line.
          */
         line?: {
           /**
-           * The line is drawn in this color.
+           * The line is displayed in this color.
            */
           color?: Color;
           /**
@@ -1416,17 +1416,17 @@ export type Overlay =
           opacity?: number;
         };
         /**
-         * The entry is drawn as this marker.
+         * The entry is displayed as this marker.
          */
         marker?: Marker;
         /**
-         * The entry is drawn as short lines side by side in these colors, e.g. one per member of a family.
+         * The entry is displayed as short lines side by side in these colors, e.g. one per member of a family.
          *
          * @minItems 1
          */
         colors?: [Color, ...Color[]];
         /**
-         * The entry is drawn as a bar of this colormap, e.g. for a family whose members are colored by a parameter.
+         * The entry is displayed as a bar of this colormap, e.g. for a family whose members are colored by a parameter.
          */
         colormap?: Colormap;
         /**
@@ -1443,7 +1443,7 @@ export type Overlay =
        */
       size?: number;
       /**
-       * The text is drawn in this color, and in the foreground of the theme by default.
+       * The text is displayed in this color, and in the foreground of the theme by default.
        */
       color?: Color;
       /**
@@ -1538,7 +1538,7 @@ export type SetQuery =
       };
     };
 /**
- * A member reference says which trajectories of a set are drawn: "all", one by index, an evenly spaced selection, or the one that an input of kind parameter selects. (rule `members`)
+ * A member reference says which trajectories of a set are displayed: "all", one by index, an evenly spaced selection, or the one that an input of kind parameter selects. (rule `members`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "memberRef".
@@ -1646,11 +1646,11 @@ export type SurfaceSource =
        */
       kind: 'rational_s';
       /**
-       * The points_2d input holding 1 to 6 s-plane poles.
+       * The points_2d input with 1 to 6 s-plane poles.
        */
       poles: InputRef;
       /**
-       * The optional points_2d input holding 0 to 5 s-plane zeros.
+       * The optional points_2d input with 0 to 5 s-plane zeros.
        */
       zeros?: InputRef;
       /**
@@ -1689,11 +1689,11 @@ export type SurfaceSource =
        */
       kind: 'rational_z';
       /**
-       * The points_2d input holding 1 to 6 s-plane poles.
+       * The points_2d input with 1 to 6 s-plane poles.
        */
       poles: InputRef;
       /**
-       * The optional points_2d input holding 0 to 5 s-plane zeros.
+       * The optional points_2d input with 0 to 5 s-plane zeros.
        */
       zeros?: InputRef;
       /**
@@ -1963,7 +1963,7 @@ export type Camera =
       ];
     };
 /**
- * A layout node holds one shown panel or splits its area into two parts.
+ * A layout node contains one shown panel or splits its area into two parts.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "layout".
@@ -1975,7 +1975,7 @@ export type Layout =
        */
       kind: 'panel';
       /**
-       * The leaf holds the shown panel with this id.
+       * The leaf contains the shown panel with this id.
        */
       id: Id;
     }
@@ -2001,7 +2001,7 @@ export type Layout =
        */
       b: Layout;
       /**
-       * The ratio is given by keyframes over the timeline, with values in [0, 1], and a part whose share is 0 is not drawn.
+       * The ratio is given by keyframes over the timeline, with values in [0, 1], and a part whose share is 0 is not displayed.
        */
       keyframes?: Keyframes;
     };
@@ -2174,7 +2174,7 @@ export interface Scene {
     label?: string;
   }[];
   /**
-   * The overlays are texts and legends drawn over the whole panel area rather than in one panel.
+   * The overlays are texts and legends displayed over the whole panel area rather than in one panel.
    */
   overlays?: Overlay[];
 }
@@ -2321,19 +2321,19 @@ export interface Body {
     member: number;
   };
   /**
-   * "clamp", the default, holds a body with a trajectory at its first sample before its trajectory starts, and "hidden" hides it. (rule `body-trajectory`)
+   * "clamp", the default, keeps a body with a trajectory at its first sample before its trajectory starts, and "hidden" hides it. (rule `body-trajectory`)
    */
   before?: 'clamp' | 'hidden';
   /**
-   * "clamp", the default, holds a body with a trajectory at its last sample after its trajectory ends, and "hidden" hides it. (rule `body-trajectory`)
+   * "clamp", the default, keeps a body with a trajectory at its last sample after its trajectory ends, and "hidden" hides it. (rule `body-trajectory`)
    */
   after?: 'clamp' | 'hidden';
   /**
-   * The body is drawn in this color, and in the foreground of the theme by default.
+   * The body is displayed in this color, and in the foreground of the theme by default.
    */
   color?: Color;
   /**
-   * A uint8 array of the data container with this name holds a PNG, JPEG, or WebP image, which is drawn in place of the disc of the body.
+   * A uint8 array of the data container with this name contains a PNG, JPEG, or WebP image, which is displayed in place of the disc of the body.
    */
   image?: Name;
   /**
@@ -2341,7 +2341,7 @@ export interface Body {
    */
   radius?: number;
   /**
-   * A uint8 array of the data container with this name holds an equirectangular map of the surface as a PNG, JPEG, or WebP image, with longitude 0 at its center and the north pole at its top edge. (rule `body-radius`)
+   * A uint8 array of the data container with this name contains an equirectangular map of the surface as a PNG, JPEG, or WebP image, with longitude 0 at its center and the north pole at its top edge. (rule `body-radius`)
    */
   texture?: Name;
   /**
@@ -2357,12 +2357,12 @@ export interface Body {
      */
     outer: number;
     /**
-     * A uint8 array of the data container with this name holds a PNG or WebP image of a radial strip from the inner edge on the left to the outer edge on the right, whose alpha is the opacity of the rings.
+     * A uint8 array of the data container with this name contains a PNG or WebP image of a radial strip from the inner edge on the left to the outer edge on the right, whose alpha is the opacity of the rings.
      */
     texture: Name;
   };
   /**
-   * The point of the surface at the center of the portrait, i.e. of the body drawn under a 2d camera, is given by its longitude and latitude. (rule `true-size`)
+   * The point of the surface at the center of the portrait, i.e. of the body displayed under a 2d camera, is given by its longitude and latitude. (rule `true-size`)
    */
   portrait?: {
     /**
@@ -2376,14 +2376,14 @@ export interface Body {
   };
 }
 /**
- * A trajectory set holds trajectories that share a frame and a meaning, e.g. the members of a family of periodic orbits. (rule `trajectory-set`)
+ * A trajectory set contains trajectories that share a frame and a meaning, e.g. the members of a family of periodic orbits. (rule `trajectory-set`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "trajectorySet".
  */
 export interface TrajectorySet {
   /**
-   * The name of the set is plain text. It is written by pytycho and not drawn by the runtime.
+   * The name of the set is plain text. It is written by pytycho and not displayed by the runtime.
    */
   label?: string;
   /**
@@ -2411,7 +2411,7 @@ export interface TrajectorySet {
    */
   offsets: Name;
   /**
-   * A float array of shape (S, 2) or (S, 3) with this name holds the position of every sample in the frame of the set, where S is the total number of samples. (rule `trajectory-set`)
+   * A float array of shape (S, 2) or (S, 3) with this name contains the position of every sample in the frame of the set, where S is the total number of samples. (rule `trajectory-set`)
    */
   positions: Name;
   /**
@@ -2421,7 +2421,7 @@ export interface TrajectorySet {
     [k: string]:
       | {
           /**
-           * An array of shape (S,) with this name holds one value of the channel per sample.
+           * An array of shape (S,) with this name contains one value of the channel per sample.
            */
           array: Name;
           /**
@@ -2464,7 +2464,7 @@ export interface TrajectorySet {
     [k: string]:
       | {
           /**
-           * An array of shape (trajectories,) with this name holds one finite value of the parameter per trajectory.
+           * An array of shape (trajectories,) with this name contains one finite value of the parameter per trajectory.
            */
           array: Name;
           /**
@@ -2495,7 +2495,7 @@ export interface Panel {
    */
   label?: string;
   /**
-   * The display frame, in which everything is drawn, is given by a frame id or by an input whose values are frame ids.
+   * The display frame, in which everything is displayed, is given by a frame id or by an input whose values are frame ids.
    */
   frame: Id | InputRef;
   /**
@@ -2515,7 +2515,7 @@ export interface Panel {
    */
   reference: Reference;
   /**
-   * The layers are drawn in the order of this list, and a label layer is drawn above the others.
+   * The layers are displayed in the order of this list, and a label layer is displayed above the others.
    */
   layers: Layer[];
   /**
@@ -2523,7 +2523,7 @@ export interface Panel {
    */
   opacity?: Opacity;
   /**
-   * The camera does not draw into these fractions of the height or the width of the panel, e.g. to leave room for tick numbers.
+   * The camera does not display anything in these fractions of the height or the width of the panel, e.g. to leave room for tick numbers.
    */
   margin?: {
     /**
@@ -2596,7 +2596,7 @@ export interface ParameterPanel {
    */
   log?: Name[];
   /**
-   * The layers are drawn in the order of this list.
+   * The layers are displayed in the order of this list.
    */
   layers: ParameterLayer[];
 }
@@ -2701,7 +2701,7 @@ export interface Points2DPreset {
   gain?: number;
 }
 /**
- * A view of a views control is a declared panel and the body whose image is drawn on its button. (rule `views-control`)
+ * A view of a views control is a declared panel and the body whose image is displayed on its button. (rule `views-control`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "view".
@@ -2712,11 +2712,11 @@ export interface View {
    */
   panel: Id;
   /**
-   * The button is drawn as the image of the body with this id.
+   * The button is displayed as the image of the body with this id.
    */
   body: Id;
   /**
-   * A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
+   * A long press of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
    */
   toggle?: Id;
   /**
@@ -2731,7 +2731,7 @@ export interface View {
   views?: [InnerView, ...InnerView[]];
 }
 /**
- * An inner view of a view of a views control is a declared panel and the body whose image is drawn on its button, and it does not have inner views. (rule `views-control`)
+ * An inner view of a view of a views control is a declared panel and the body whose image is displayed on its button, and it does not have inner views. (rule `views-control`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "inner_view".
@@ -2742,11 +2742,11 @@ export interface InnerView {
    */
   panel: Id;
   /**
-   * The button is drawn as the image of the body with this id.
+   * The button is displayed as the image of the body with this id.
    */
   body: Id;
   /**
-   * A hold of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
+   * A long press of the button flips the toggle input with this id, which has the scope shared, and a press shows the view. Either every view and inner view of the control has a toggle or none has. (rule `views-control`)
    */
   toggle?: Id;
   /**
@@ -2889,7 +2889,7 @@ export interface SurfaceClamp {
   softness: number;
 }
 /**
- * The coordinate grid grooves drawn on the surface.
+ * The coordinate grid grooves displayed on the surface.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "surfaceGrooves".
@@ -2932,7 +2932,7 @@ export interface SurfaceRoc {
   opacity?: Opacity;
 }
 /**
- * The continuous and discrete Fourier slices drawn on a rational surface.
+ * The continuous and discrete Fourier slices displayed on a rational surface.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "surfaceSlices".
@@ -2986,7 +2986,7 @@ export interface SurfaceSlices {
   clip?: boolean;
 }
 /**
- * The live pole and zero markers drawn on the floor plane of a rational surface.
+ * The live pole and zero markers displayed on the floor plane of a rational surface.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "surfaceMarkers".
@@ -3070,7 +3070,7 @@ export interface State {
       | undefined;
   };
   /**
-   * The shown panels are arranged by this tree of layout nodes, which holds each of them once.
+   * The shown panels are arranged by this tree of layout nodes, which contains each of them once.
    */
   layout: Layout;
 }
@@ -3106,7 +3106,7 @@ export interface LayerClock {
   since?: number;
 }
 /**
- * A marker is a shape drawn at a point, as matplotlib draws a marker.
+ * A marker is a shape displayed at a point, as in matplotlib.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "marker".
@@ -3170,7 +3170,7 @@ export interface PointsMarker {
   opacity?: Opacity;
 }
 /**
- * A box is a rectangle drawn behind a text.
+ * A box is a rectangle displayed behind a text.
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "box".

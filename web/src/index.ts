@@ -121,7 +121,7 @@ export function exportVideo(element: TychoViewerElement, options?: ExportOptions
 }
 
 /**
- * An icon of the viewer as a new `<svg>`, for a page around the viewer. Its size is set in the stylesheet of the page, and it is drawn in
+ * An icon of the viewer as a new `<svg>`, for a page around the viewer. Its size is set in the stylesheet of the page, and it is displayed in
  * the text color. It is hidden from screen readers, hence its button carries the label, e.g. with `aria-label`.
  */
 export function icon(name: IconName): SVGSVGElement {

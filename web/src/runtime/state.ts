@@ -120,12 +120,12 @@ export function withInput(scene: Scene, state: State, id: string, value: InputVa
 }
 
 /**
- * The detail of the event `tycho-input`, fired once for each input whose value a control of the viewer changed, after `state` holds it. The
+ * The detail of the event `tycho-input`, fired once for each input whose value a control of the viewer changed, after `state` has it. The
  * controls are the sliders, tabs, menus, toggles, the pole-zero pad, the colorbars, the parameter panels, the keys, and the Reset scene
  * button.
  *
  * During a drag on a colorbar or a parameter panel, the event is fired at most once per frame, and on a colorbar it gives the value under
- * the pointer, also between the members drawn. It is not fired for `setInput`, `reset`, or values that `load` or `loadArrays` dropped.
+ * the pointer, also between the members displayed. It is not fired for `setInput`, `reset`, or values that `load` or `loadArrays` dropped.
  */
 export interface InputDetail {
   /** The id of the input. */

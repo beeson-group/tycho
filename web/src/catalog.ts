@@ -74,7 +74,7 @@ export interface CatalogSystem {
 
 /**
  * A branch of a release, as its manifest lists it. `period`, `jacobi`, and `stability` are the least and the largest values of its members, and `mirror` is
- * given only on a mirrored branch. `drawn` names the blob of the members that the catalog tool draws. `pieces` has the row of the first member of each piece
+ * given only on a mirrored branch. `drawn` names the blob of the members that the catalog tool displays. `pieces` has the row of the first member of each piece
  * after the first, `ends` the reason why the family ends at its first and at its last member, and `bifurcations` the bifurcations of the family, at
  * fractional rows, each with the paths of the branches that are born there.
  */
@@ -287,7 +287,7 @@ function locate(bytes: Uint8Array, key: number): { branch: number; row: number }
 async function objectFile(root: string, id: string): Promise<TychoObject> {
   const url = `${root}object/${id}.tyo`;
   const objects = await once(`object ${url}`, async () => read(await fetchBytes(url)));
-  if (objects.length !== 1 || identifier(objects[0]!) !== id) fail('catalog-hash', `${url} does not hold one object with the identifier ${id}`);
+  if (objects.length !== 1 || identifier(objects[0]!) !== id) fail('catalog-hash', `${url} does not contain one object with the identifier ${id}`);
   return objects[0]!;
 }
 
@@ -425,9 +425,9 @@ export async function manifest(options?: CatalogOptions): Promise<Manifest> {
 }
 
 /**
- * The members of the branch at `path`, e.g. `'earth-moon/halo/L1/S'`, as typed arrays, for the tools of the site that draw a whole family without one
+ * The members of the branch at `path`, e.g. `'earth-moon/halo/L1/S'`, as typed arrays, for the tools of the site that display a whole family without one
  * object being built per member. The state of a mirrored branch is computed from the blob of its partner. With the option `drawn`, only the members that
- * the catalog tool draws, which the release chooses, are given, and `row` tells where each is among all members.
+ * the catalog tool displays, which the release chooses, are given, and `row` tells where each is among all members.
  */
 export async function members(path: string, options?: CatalogOptions & { drawn?: boolean }): Promise<Members> {
   const root = rootOf(options);

@@ -123,7 +123,7 @@ TOOLS = (
         "at the positions of the SPICE kernels of NAIF and of JPL's Horizons. "
         "From 2050, Pioneer 10, Pioneer 11, and New Horizons follow a Kepler orbit about the Sun. "
         "A press of a button flies to its body. "
-        "A hold hides the body, or shows it again, except for a planet, Pluto, or a moon in its own view.",
+        "A long press hides the body, or shows it again, except for a planet, Pluto, or a moon in its own view.",
         False,
     ),
     Tool(
@@ -272,7 +272,7 @@ def literal(name: str):
         raise SystemExit(f"catalog/page.js does not declare the constant {name} at column zero")
     if re.search(r'\\|//|/\*|["`]', match[1]):
         raise SystemExit(
-            f"the constant {name} of catalog/page.js holds a comment, an escape, or a quote other than ', which cannot be read"
+            f"the constant {name} of catalog/page.js contains a comment, an escape, or a quote other than ', which cannot be read"
         )
     quoted = re.sub(r"([{,]\s*)([A-Za-z_$][\w$]*)\s*:", r'\1"\2":', match[1]).replace("'", '"')
     try:
@@ -804,7 +804,7 @@ def module(entry: Path, seen: tuple[Path, ...] = ()) -> str:
 
 def inlined(name: str, text: str, tag: str) -> str:
     if tag in text.lower():
-        raise SystemExit(f"{name} holds {tag}, which would end its element of the saved page")
+        raise SystemExit(f"{name} contains {tag}, which would end its element of the saved page")
     return text
 
 
@@ -872,7 +872,7 @@ def named_saved(out: Path) -> list[tuple[str, str, Callable[[Path], list[str]]]]
 
 def save(out: Path) -> None:
     if not (out / "tycho.js").is_file():
-        raise Skipped("the runtime was not built, and a saved page holds it")
+        raise Skipped("the runtime was not built, and a saved page contains it")
     for folder, name, data in (*SAVED, *named_saved(out)):
         if not (out / folder / "index.html").is_file():
             continue
@@ -1131,7 +1131,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--tools",
         type=Path,
-        help="a folder whose subfolders, each named after a tool of TOOLS and holding an index.html, are built as tools",
+        help="a folder whose subfolders, each named after a tool of TOOLS and with an index.html, are built as tools",
     )
     parser.add_argument(
         "--fetch",

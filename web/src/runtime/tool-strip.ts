@@ -96,7 +96,7 @@ svg { width: 16px; height: 16px; pointer-events: none; }
  *
  * A press of a tool sends the event `tycho-tool` with a {@link ToolDetail}. The event bubbles out of the shadow root and can be cancelled. A
  * toggle is switched before the event, and it is switched back when the event is cancelled. The built-in action of a tool of the viewer is
- * run after the event, unless the event is cancelled. A switched-on toggle is drawn in the color of interaction, `--tycho-interaction`. The
+ * run after the event, unless the event is cancelled. A switched-on toggle is displayed in the color of interaction, `--tycho-interaction`. The
  * label of each tool is shown as its tooltip, the one of {@link attachTip}.
  *
  * @example

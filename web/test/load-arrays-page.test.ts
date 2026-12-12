@@ -177,7 +177,7 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await differ(zoomed, fitted), 'the zoom changed the picture').toBeGreaterThan(0.005);
 
     const longer = await after(`await viewer.loadArrays(scene('first'), whole(), { keepView: true })`);
-    expect(await differ(longer, zoomed), 'the arrays of another length are drawn').toBeGreaterThan(0.005);
+    expect(await differ(longer, zoomed), 'the arrays of another length are displayed').toBeGreaterThan(0.005);
     expect(await differ(await after(`await viewer.loadArrays(scene('first'), half(), { keepView: true })`), zoomed)).toBeLessThan(0.002);
 
     expect(await differ(await after(`await viewer.updateArrays(whole())`), longer)).toBeLessThan(0.002);

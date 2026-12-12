@@ -66,7 +66,7 @@ function link(count: Element): void {
  * A page that places the count elsewhere, e.g. on a line of its own on a phone, does so with a {@link TychoMemberCountElement}.
  *
  * A page puts buttons of its own at the two ends of the strip, before Previous and after Next, as children with the attribute `slot` set
- * to `start` or `end`. They are drawn in the style of Previous and Next, and the page handles their presses.
+ * to `start` or `end`. They are displayed in the style of Previous and Next, and the page handles their presses.
  *
  * Events `input` are fired while the member changes, and an event `change` when a member is committed by a button, a drag, or a key.
  * Each event is a `CustomEvent` with a {@link MemberDetail}. A member set through {@link TychoMemberStripElement.value} does not fire an
@@ -211,7 +211,7 @@ export class TychoMemberStripElement extends Base {
 }
 
 /**
- * The class of the `<tycho-member-count>` element, the count `member n of N` of a {@link TychoMemberStripElement}, drawn where a page
+ * The class of the `<tycho-member-count>` element, the count `member n of N` of a {@link TychoMemberStripElement}, displayed where a page
  * places it rather than at the end of the strip. The attribute `for` is the `id` of the strip, in the same document or shadow root. The
  * count reads the member and the count of members from this strip, and the strip then leaves its own count out. Both counts are this
  * element, with the same text, digits, and width. The page may set the alignment of the text, e.g. `text-align: left`. A strip given its

@@ -2,11 +2,11 @@
 
 A :class:`Scene` records frames, bodies, trajectory sets, inputs, the clock, declared panels, shown
 panels, controls, and readouts, and writes them as the scene document and the data container of the
-scene format. It does not hold any dynamics or frame formula, and it never interpolates.
+scene format. It does not contain any dynamics or frame formula, and it never interpolates.
 
 Every builder checks what it can at the call and raises :class:`SceneError`, whose message refers to
 the broken rule. The checks that depend on the whole scene, i.e. the cross-references and the rules
-that must hold for every value the inputs can take, are made by :meth:`Scene.to_document`,
+that must be met for every value the inputs can take, are made by :meth:`Scene.to_document`,
 which reports every failure at once.
 """
 
@@ -1662,10 +1662,10 @@ def trajectories(
     ``read_from="reference"`` transforms every sample in the context of the reading of the panel's reference trajectory rather than
     in its own (rule `read-from`), so that a static polyline of one frame, e.g. a grid line, follows this frame in the display frame.
     Its set then does not need the channels of the frame edges. ``fit=False`` leaves the layer out of the camera fit, e.g. for a
-    whole curve drawn on a close-up whose camera is fitted to a window given by another layer.
+    whole curve displayed on a close-up whose camera is fitted to a window given by another layer.
 
     Section 2.11 adds ``clock``, a :func:`layer_clock` on which the layer takes its readings (rule `layer-clock`), ``line=False``,
-    which draws the heads alone, ``group_opacity=True``, which blends each pixel that the layer's lines cover once, as one
+    which displays the heads alone, ``group_opacity=True``, which blends each pixel that the layer's lines cover once, as one
     translucent path of a plot, rather than once per segment over it, ``dash=(on, off)`` in CSS pixels,
     ``fill={"base": b, "color": c, "opacity": o}``, which shades the area between the line and the value ``b`` of the plane's
     second axis where the line lies above it, a head with a ``shape``, ``edge``, ``edge_width``, ``opacity``, and ``glow``, keyframes
@@ -1723,7 +1723,7 @@ def arrow(
     visible: Any = None,
     clock: Any = None,
 ) -> dict[str, Any]:
-    """An arrow layer (rule `arrow`), drawn on each member at the reading from the point to the point displaced by ``scale`` times the
+    """An arrow layer (rule `arrow`), displayed on each member at the reading from the point to the point displaced by ``scale`` times the
     vector.
 
     ``vector`` names two or three channels of the set, e.g. ``("vx", "vy")``, which are read without the raise of the revolution. ``scale``
@@ -1759,14 +1759,14 @@ def inset_box(
     min_size: float | None = None,
     visible: Any = None,
 ) -> dict[str, Any]:
-    """An inset box layer (rule `inset-box`), which draws the rectangle that the first shown panel of the declared panel ``panel``
+    """An inset box layer (rule `inset-box`), which displays the rectangle that the first shown panel of the declared panel ``panel``
     shows, as the person at the page pans and zooms it.
 
     ``panel`` is the id of another declared panel with a 2d camera. The rectangle is mapped from the display frame of that panel into
-    the display frame of the panel that holds the layer, at the reading of the holder's reference trajectory, hence the set of the
+    the display frame of the panel that contains the layer, at the reading of this panel's reference trajectory, hence the set of the
     reference trajectory carries the channels of the frames between them. ``width`` is in CSS pixels, by default 1, ``dash`` is
     ``(on, off)`` in CSS pixels, and ``min_size`` is the least width and height of the inset box on the screen, by default 8 CSS
-    pixels. The inset box is not part of the camera fit, and it is not drawn while the layout does not show ``panel``.
+    pixels. The inset box is not part of the camera fit, and it is not displayed while the layout does not show ``panel``.
     """
     layer: dict[str, Any] = {"kind": "inset_box", "panel": panel}
     for key, value in (
@@ -1792,14 +1792,14 @@ def body(
     opacity: Any = None,
     trail_origins: str | None = None,
 ) -> dict[str, Any]:
-    """A body layer, with an optional trail fraction. A body with an image draws it ``size`` CSS pixels across.
+    """A body layer, with an optional trail fraction. The image of a body is displayed ``size`` CSS pixels across.
 
-    With ``true_size=True``, a body with a radius is drawn at its radius, as its sphere under a 3d camera and as its portrait under a
-    2d camera. The dot of ``size`` is drawn while the sphere is smaller than the dot on the screen.
+    With ``true_size=True``, a body with a radius is displayed at its radius, as its sphere under a 3d camera and as its portrait under a
+    2d camera. The dot of ``size`` is displayed while the sphere is smaller than the dot on the screen.
 
     With ``trail_origins="clock"``, the trail of a body with a trajectory takes every origin at a body with a trajectory at the clock
     value, and the other transforms at each vertex. The trail of a moon in a frame whose origin is the moon is thus its path about its
-    planet, drawn through the center of the moon. The default is ``"vertex"``.
+    planet, displayed through the center of the moon. The default is ``"vertex"``.
     """
     layer: dict[str, Any] = {"kind": "body", "body": _id(body)}
     for key, value in (
@@ -1846,7 +1846,7 @@ def grid(labels: bool | None = None, visible: Any = None, *, opacity: Any = None
     """A grid layer. ``labels`` numbers its lines, by default under a 2d camera.
 
     Under a 2d camera, the grid fills the visible rectangle, with square cells unless the aspect is free.
-    Under a 3d camera, the grid is a plane without an edge, drawn under the data.
+    Under a 3d camera, the grid is a plane without an edge, displayed under the data.
     The plane runs to the horizon and fades out with the distance from the camera.
     Under an orthographic camera, it fades out as under the perspective camera of the same view.
     """
@@ -1876,7 +1876,7 @@ def label(
 ) -> dict[str, Any]:
     """A label layer (rule `label`), which writes ``text`` at the anchor ``at`` (:func:`at_point`, :func:`at_member`, or :func:`at_screen`).
 
-    ``text`` is a string or a list of parts, e.g. ``["t = ", clock_value(factor=4.34, decimals=1), " days"]``. It is drawn ``offset``
+    ``text`` is a string or a list of parts, e.g. ``["t = ", clock_value(factor=4.34, decimals=1), " days"]``. It is displayed ``offset``
     CSS pixels from the anchor, ``(dx, dy)`` with ``dy`` down the screen, aligned by ``align`` (start, center, end) and ``baseline``
     (top, middle, bottom), ``size`` CSS pixels high, with a ``leader`` line from the anchor and a ``box`` behind it when given.
     ``opacity`` may be keyframes, e.g. :func:`fade`, and ``clock`` is the clock of a member anchor (rule `layer-clock`).
@@ -1915,9 +1915,9 @@ def points(
     opacity: Any = None,
     visible: Any = None,
 ) -> dict[str, Any]:
-    """A points layer (rule `points`), which draws the stored samples of its members as markers.
+    """A points layer (rule `points`), which displays the stored samples of its members as markers.
 
-    With ``reveal="grow"``, a sample is drawn once the reading passes it, so that points appear one after another. ``before`` and
+    With ``reveal="grow"``, a sample is displayed once the reading passes it, so that points appear one after another. ``before`` and
     ``after`` hide a member outside its range of clock values, as on a trajectories layer, and ``clock`` is a :func:`layer_clock`.
     """
     layer: dict[str, Any] = {"kind": "points", "sets": sets, "members": members}
@@ -2033,7 +2033,7 @@ def surface(
     opacity: Any = None,
     visible: Any = None,
 ) -> dict[str, Any]:
-    """A surface layer drawing a three-dimensional height field over a two-dimensional domain."""
+    """A surface layer, which displays a three-dimensional height field over a two-dimensional domain."""
     layer: dict[str, Any] = {"kind": "surface", "source": dict(source)}
     for key, value in (
         ("scale", scale),
@@ -2055,10 +2055,10 @@ def surface(
 
 
 def stars(array: str, *, frame: Any, opacity: Any = None, visible: Any = None) -> dict[str, Any]:
-    """A stars layer drawing stars at infinite distance behind the other layers of a 3d camera.
+    """A stars layer, which displays stars at infinite distance behind the other layers of a 3d camera.
 
     ``array`` is the name given to :meth:`Scene.array` for an array of shape ``(n, 5)``.
-    Each row holds a direction in ``frame``, the visual magnitude V, and the color index B-V of one star.
+    Each row contains a direction in ``frame``, the visual magnitude V, and the color index B-V of one star.
     Only the rotation from ``frame`` to the display frame turns the stars.
     """
     layer: dict[str, Any] = {"kind": "stars", "array": array, "frame": _id(frame)}
@@ -2071,7 +2071,7 @@ def stars(array: str, *, frame: Any, opacity: Any = None, visible: Any = None) -
 def bright_stars(axes: str = "equatorial") -> np.ndarray:
     """The 1630 stars of the Yale Bright Star Catalog with a visual magnitude V of at most 5.0, as a float32 array of shape ``(1630, 5)``.
 
-    Each row holds the unit direction of one star, its V, and its color index B-V, in the rows that :func:`stars` takes.
+    Each row contains the unit direction of one star, its V, and its color index B-V, in the rows that :func:`stars` takes.
     The directions are in the mean equator and equinox of J2000 for ``axes="equatorial"``.
     For ``axes="ecliptic"``, they are turned about x by the obliquity of J2000, 84381.448 arcseconds, into the axes of the ecliptic of
     J2000.
@@ -2384,9 +2384,9 @@ def entry(
     toggle: Any = None,
 ) -> dict[str, Any]:
     """A legend entry: ``label`` with a ``line`` (``{"color", "width", "dash", "opacity"}``), a :func:`marker`, ``colors``, a list of
-    colors drawn as short lines side by side, or ``colormap``, a colormap drawn as a bar, given by its name or as at least two colors.
-    With ``toggle``, a shared input of kind toggle, the entry is the hide/show button of the toggle, and it is shown as hidden while
-    the toggle is false."""
+    colors displayed as short lines side by side, or ``colormap``, a colormap displayed as a bar, given by its name or as at least two
+    colors. With ``toggle``, a shared input of kind toggle, the entry is the hide/show button of the toggle, and it is shown as hidden
+    while the toggle is false."""
     spec: dict[str, Any] = {"label": label}
     entries = (
         ("line", line),
@@ -2609,8 +2609,8 @@ class Scene:
     """A TyCHO scene under construction.
 
     With ``light``, a body or its id, the spheres of the bodies with a ``radius`` are lit from the position of this body under a 3d
-    camera, e.g. from the Sun, so that a planet has a day side and a night side. The sphere of this body is drawn bright over its whole
-    disc with a glow around it. The spheres under a 2d camera and all spheres without ``light`` are drawn unlit. The body is declared
+    camera, e.g. from the Sun, so that a planet has a day side and a night side. The sphere of this body is displayed bright over its whole
+    disc with a glow around it. The spheres under a 2d camera and all spheres without ``light`` are displayed unlit. The body is declared
     with :meth:`body` before the scene is written, and it cannot be hidden by ``before`` or ``after``.
     """
 
@@ -2778,14 +2778,14 @@ class Scene:
         point of this trajectory at the clock value, on an epoch clock. Its position and every channel are interpolated linearly
         between the two neighboring samples before the transforms, and the body is read in ``frame``, which is the frame of the set by
         default. A libration point is thus the trajectory of a moon in a frame that is scaled or rotated about the planet.
-        ``before`` and ``after`` are "clamp", the default, which holds the body at the end of its trajectory, or "hidden", which
+        ``before`` and ``after`` are "clamp", the default, which keeps the body at the end of its trajectory, or "hidden", which
         hides it. A body that can be hidden is not allowed as the origin of a frame.
 
         ``image`` is the path or the bytes of a PNG, JPEG, or WebP file, e.g. a photograph of the Earth, stored in the data container
-        and drawn in place of the body's disc. It is also the name of a map that TyCHO ships, and the image is then the disk of its
+        and displayed in place of the body's disc. It is also the name of a map that TyCHO ships, and the image is then the disk of its
         portrait, 128 by 128 pixels, i.e. the sphere seen from its portrait longitude and latitude with north up.
 
-        With a ``radius``, in the length unit of ``frame``, the body is also a sphere, which a body layer with ``true_size`` draws.
+        With a ``radius``, in the length unit of ``frame``, the body is also a sphere, which a body layer with ``true_size`` displays.
         Its surface is fixed in ``frame``, with the north pole on +z and longitude 0 on +x.
         ``texture`` is the equirectangular map of the surface, with longitude 0 at its center and north at its top. It is the name
         of a map that TyCHO ships ("sun", "mercury", "venus", "earth", "moon", "mars", "phobos", "deimos", "ceres", "jupiter",
@@ -2908,7 +2908,7 @@ class Scene:
         equatorial frame of J2000. ``prime_meridian`` is ``(W0, Wdot)``, and the angle of the prime meridian east of the node of the
         equator of the body on the equator of J2000 is ``W = W0 + Wdot * v`` at the clock value ``v``. On a clock in days from J2000,
         the IAU values go in directly, e.g. the Earth has the pole (0, pi/2) and the prime meridian (190.147 degrees, 360.9856235
-        degrees per day), both in radians. The pole is held at its value of J2000.
+        degrees per day), both in radians. The pole is kept at its value of J2000.
 
         The frame is the last of the frames ``id + "_node"``, ``id + "_equator"``, and ``id``, each turned about one axis against the
         one before, the last one by the channel ``spin``. The angle of the frame is linear in the clock value, hence it is stored at
@@ -2936,7 +2936,7 @@ class Scene:
             clock_channel = self._clock["channels"][0]
         clock_channel = _text(clock_channel, "a clock channel")
         if spin_set in self._sets and self._sets[spin_set].channels and set(self._sets[spin_set].channels[0]) != {"spin", clock_channel}:
-            raise SceneError(f"body-trajectory: trajectory set {spin_set!r} holds other channels than spin and {clock_channel!r}")
+            raise SceneError(f"body-trajectory: trajectory set {spin_set!r} has other channels than spin and {clock_channel!r}")
 
         def turn(p: np.ndarray, *steps: tuple[str, float, bool]) -> np.ndarray:
             for axis, angle, inverse in steps:
@@ -3203,9 +3203,9 @@ class Scene:
     ) -> str:
         """Declares a panel, given by a frame or a choice input over frames, a reference trajectory, and layers.
 
-        ``margin`` holds the fractions ``top``, ``right``, ``bottom``, and ``left`` of the panel that the camera does not draw into,
-        and ``opacity``, a number or keyframes, fades every shown copy of the panel (section 2.11). A declared panel is put on the
-        page by :meth:`show`, or by naming its id in the :meth:`layout`.
+        ``margin`` contains the fractions ``top``, ``right``, ``bottom``, and ``left`` of the panel in which the camera does not display
+        anything, and ``opacity``, a number or keyframes, fades every shown copy of the panel (section 2.11). A declared panel is put
+        on the page by :meth:`show`, or by naming its id in the :meth:`layout`.
 
         The header of a shown panel offers the camera switch, with which the person at the page chooses a 3d camera or a 2d camera of
         the plane xy, xz, or yz (rule `camera-switch`). With ``camera_switch=False`` the switch is left out, e.g. for data that have
@@ -3304,14 +3304,14 @@ class Scene:
         color: str = "#e69f00",
         size: float = 9.0,
     ) -> list[dict[str, Any]]:
-        """Declares a network diagram, a drawing of a feed-forward neural network, and returns its layers for the ``layers`` of a
+        """Declares a network diagram, a picture of a feed-forward neural network, and returns its layers for the ``layers`` of a
         :meth:`panel`.
 
         ``neurons`` gives the number of neurons of each column, from the inputs to the outputs, e.g. ``(3, 5, 5, 3)``. A neuron is
-        drawn as a circle ``size`` CSS pixels wide, and a connection, a straight line, joins it to every neuron of the next column.
+        displayed as a circle ``size`` CSS pixels wide, and a connection, a straight line, joins it to every neuron of the next column.
         In ``frame``, column ``k`` lies at ``x = 2.5 * k``, and the neurons of a column are 1 apart along y and centered on
         ``y = 0``. At rest, a neuron is filled with the background of the theme and outlined in its foreground, and the connections
-        are drawn faintly in the foreground.
+        are displayed faintly in the foreground.
 
         ``pulses`` are times in seconds of the timeline, at each of which a pulse starts and lights the diagram in ``color`` from
         the first column to the last. A pulse lasts ``duration`` seconds, or until the next pulse where this one starts sooner. The
@@ -3543,7 +3543,7 @@ class Scene:
         self._controls.append(ctrl)
 
     def views_control(self, views: Sequence[Any], *, label: str = "View") -> None:
-        """A views control, a row of round buttons, one per view ``(panel, body)``, each drawn as the ``image`` of its body.
+        """A views control, a row of round buttons, one per view ``(panel, body)``, each displayed as the ``image`` of its body.
 
         A press of a button shows the declared panel of its view in the first shown panel (rule `views-control`). Each panel has a 3d
         camera, and each body an image. The first view is the home view, e.g. the whole system, and the others are e.g. one view per
@@ -3557,8 +3557,8 @@ class Scene:
         A view may also be given as a mapping with the keys ``panel``, ``body``, ``toggle``, and ``views``, e.g.
         ``{"panel": "saturn", "body": saturn, "toggle": show_saturn, "views": [{"panel": "titan", "body": titan, "toggle": show_titan}]}``.
         The ``toggle`` is a toggle input with the scope shared, and either every view and inner view names a toggle or none does.
-        In a control with toggles, a press of a button shows its view, and a hold of the button flips its toggle, e.g. one that is
-        the ``visible`` of the body and its trail. The toggle does not need a control of its own. A hold does not flip a toggle that
+        In a control with toggles, a press of a button shows its view, and a long press of the button flips its toggle, e.g. one that is
+        the ``visible`` of the body and its trail. The toggle does not need a control of its own. A long press does not flip a toggle that
         no layer of the shown panel reads, e.g. the one of the body of the shown view, and its button is then marked as on.
 
         A view of a control with toggles may also name ``off``, a list of toggles of the control, e.g. ``{"panel": "mars", "body":
@@ -4085,12 +4085,12 @@ class Scene:
                 elif (target.get("camera") or {"kind": "2d"})["kind"] != "2d":
                     out.append(f"inset-box: an inset box layer of {where} names panel {layer['panel']!r}, whose camera is not a 2d camera")
             elif layer["kind"] == "body" and layer["body"] not in self._bodies:
-                out.append(f"body-layer: {where} draws {layer['body']!r}, which is not a body")
+                out.append(f"body-layer: {where} displays {layer['body']!r}, which is not a body")
             elif layer["kind"] == "body" and layer.get("true_size") and "radius" not in self._bodies[layer["body"]]:
-                out.append(f"true-size: a true_size layer of {where} draws {layer['body']!r}, which does not have a radius")
+                out.append(f"true-size: a true_size layer of {where} displays {layer['body']!r}, which does not have a radius")
             elif layer["kind"] == "body" and layer.get("trail_origins") == "clock" and "trajectory" not in self._bodies[layer["body"]]:
                 out.append(
-                    f"trail-origins: a trail_origins clock layer of {where} draws {layer['body']!r}, which does not have a trajectory"
+                    f"trail-origins: a trail_origins clock layer of {where} displays {layer['body']!r}, which does not have a trajectory"
                 )
             elif layer["kind"] == "points":
                 out += self._check_query(layer["sets"], f"set-query: a points layer of {where}")
@@ -4137,7 +4137,7 @@ class Scene:
                     sc_iid = layer["scale"]["input"]
                     out += self._check_input(sc_iid, "choice", f"surface: scale of {where}")
                     if sc_iid in self._inputs and any(v not in ("linear", "log") for v in self._inputs[sc_iid].get("values", [])):
-                        out.append(f"surface: {where} scale choice {sc_iid!r} may only hold 'linear' or 'log'")
+                        out.append(f"surface: {where} scale choice {sc_iid!r} may only contain 'linear' or 'log'")
                 if "roc" in layer and "visible" in layer["roc"]:
                     out += self._check_input(layer["roc"]["visible"]["input"], "toggle", f"visible: roc of {where}")
                 if "markers" in layer and "visible" in layer["markers"]:

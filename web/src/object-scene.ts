@@ -7,8 +7,8 @@ import type { LegendEntry } from './runtime/legend.js';
 import type { Body, Input, Layer, Reference, TrajectorySet } from './scene.js';
 
 /**
- * An object to draw, with the members of a family when they are known, whether its legend entry starts hidden, and the color of its periodic orbit.
- * The `arrays` of an ephemeris trajectory hold the bytes of its samples under their SHA-256.
+ * An object to display, with the members of a family when they are known, whether its legend entry starts hidden, and the color of its periodic orbit.
+ * The `arrays` of an ephemeris trajectory contain the bytes of its samples under their SHA-256.
  */
 export interface SceneObject {
   object: TychoObject;
@@ -19,12 +19,12 @@ export interface SceneObject {
 }
 
 /**
- * The id of the frame in which every part is placed, and the number of the object whose periodic orbit is drawn bold with a head. Every id of
- * the parts starts with `prefix`. With `pair`, the frame is a pair frame of the page, whose bodies are drawn by the page: the orbits are read
- * at the reference of the panel and dashed, the head follows the clock of the pair, no body is drawn, and each label is the first eight characters
+ * The id of the frame in which every part is placed, and the number of the object whose periodic orbit is displayed bold with a head. Every id of
+ * the parts starts with `prefix`. With `pair`, the frame is a pair frame of the page, whose bodies are displayed by the page: the orbits are read
+ * at the reference of the panel and dashed, the head follows the clock of the pair, no body is displayed, and each label is the first eight characters
  * of the identifier of its object, with the detail `CR3BP`.
  *
- * An ephemeris trajectory is drawn only with `clock`, the channel of the epoch clock of the page and the seconds of TDB in one of its units, counted
+ * An ephemeris trajectory is displayed only with `clock`, the channel of the epoch clock of the page and the seconds of TDB in one of its units, counted
  * from J2000. Its frame is then the frame of the page in km about its center, with the axes of ECLIPJ2000. Its label is the first eight characters of the
  * identifier of the object from which it was propagated, with the detail `ephemeris`.
  */
@@ -37,7 +37,7 @@ export interface ObjectSceneOptions {
 }
 
 /**
- * The parts of a scene in which objects are drawn. A page places them into its scene, and gives the arrays to `loadArrays` and the entries
+ * The parts of a scene in which objects are displayed. A page places them into its scene, and gives the arrays to `loadArrays` and the entries
  * to `setLegend`. The input of the same id is toggled by each legend entry, and the camera of the page is fitted to `points`.
  */
 export interface ObjectScene {
@@ -127,9 +127,9 @@ const inWords = (model: string) => IN_WORDS[model] ?? (Object.hasOwn(MODEL_NAMES
 const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')}, and ${words.at(-1)}`);
 
 /**
- * Returns null for an object that a page draws, and otherwise the reason why it is not drawn, as a sentence for the reader of the page.
- * `drawn` lists the kinds that the page draws, by default the kinds that {@link objectScene} draws: systems, equilibrium points, periodic orbits,
- * periodic orbit families, trajectories, and transfers. Objects of the CR3BP alone are drawn.
+ * Returns null for an object that a page displays, and otherwise the reason why it is not displayed, as a sentence for the reader of the page.
+ * `drawn` lists the kinds that the page displays, by default the kinds that {@link objectScene} displays: systems, equilibrium points, periodic orbits,
+ * periodic orbit families, trajectories, and transfers. Objects of the CR3BP alone are displayed.
  */
 export function objectRefusal(object: TychoObject, drawn: string[] = DRAWN_KINDS): string | null {
   if (!drawn.includes(object.kind)) return `This page supports ${listed(drawn.map((kind) => kindNoun(kind, true)))}, but not ${kindNoun(object.kind, true)}.`;
@@ -307,8 +307,8 @@ function ephemerisScene(objects: readonly SceneObject[], options: ObjectSceneOpt
 
 /**
  * Returns the bodies, the trajectory sets, the layers, and the legend entries of one or more valid objects of one mass ratio, all placed in the frame
- * `options.frame`. A `TychoError` of the rule `object-drawn`, with the message of {@link objectRefusal}, is thrown for an object that is not drawn.
- * Ephemeris trajectories are drawn together, without objects of the CR3BP, on the clock of `options.clock`. The path of each is drawn whole, and its
+ * `options.frame`. A `TychoError` of the rule `object-drawn`, with the message of {@link objectRefusal}, is thrown for an object that is not displayed.
+ * Ephemeris trajectories are displayed together, without objects of the CR3BP, on the clock of `options.clock`. The path of each is displayed whole, and its
  * dot follows the clock within the span of its samples and is hidden outside it.
  */
 export function objectScene(objects: readonly SceneObject[], options: ObjectSceneOptions): ObjectScene {

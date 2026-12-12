@@ -732,7 +732,7 @@ def test_build_html_refuses_a_page_over_the_string_limit(monkeypatch):
     scene = rotating_loop()
     document, data = scene.to_document(), scene.to_container()
     monkeypatch.setattr(pytycho.html, "MAX_STRING", 100)
-    with pytest.raises(ValueError, match=r"base64 of the scene is .* over the 100 that Chrome holds"):
+    with pytest.raises(ValueError, match=r"base64 of the scene is .* over the 100 that Chrome allows"):
         ty.build_html(document, data, runtime="")
     scene_chars = len(base64.b64encode(json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode()))
     monkeypatch.setattr(pytycho.html, "MAX_STRING", scene_chars)

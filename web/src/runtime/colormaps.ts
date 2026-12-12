@@ -94,7 +94,7 @@ function stopsOf(id: ColormapId): number[][] {
 /**
  * The color of the colormap `id` at the position `t`, clamped to [0, 1], as its red, green, and blue components in [0, 1]. The color
  * is written into `out` when it is given. The stops of a colormap lie at equal steps, and each component is interpolated linearly
- * between them. A legend or a plot outside the viewer drawn with this function thus matches the colors of the viewer.
+ * between them. A legend or a plot outside the viewer made with this function thus matches the colors of the viewer.
  */
 export function colormap(id: ColormapId, t: number, out: number[] = [0, 0, 0]): number[] {
   const stops = stopsOf(id);

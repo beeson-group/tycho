@@ -141,5 +141,5 @@ html_theme_options = {
 
 llms_txt_summary = (
     "TyCHO writes animated, interactive astrodynamics pages, each one self-contained HTML file: "
-    "pytycho declares a scene over NumPy arrays, and the browser runtime draws it."
+    "pytycho declares a scene over NumPy arrays, and the browser runtime displays it."
 )

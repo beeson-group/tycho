@@ -40,7 +40,7 @@ function untar(archive, into) {
 
 const bundle = (root, out) => execFileSync(process.execPath, [join(root, 'scripts/bundle.mjs'), out], { encoding: 'utf8' });
 
-test('the theme bundle holds theme/, brand/, and styles/ with the TikZ style that the route /theme serves, the reference, and the licenses, and two builds give identical bytes', async (t) => {
+test('the theme bundle holds theme/, brand/, and styles/ with the TikZ style that the route /theme serves, and the licenses, and two builds give identical bytes', async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), 'talk-bundle-'));
   t.after(() => rmSync(tmp, { recursive: true, force: true }));
   bundle(resolve('.'), join(tmp, 'a'));
@@ -60,7 +60,6 @@ test('the theme bundle holds theme/, brand/, and styles/ with the TikZ style tha
     assert.ok(paths.includes(path), `the archive has ${path}`);
   }
   for (const [path, source] of [
-    ['theme/REFERENCE.md', 'REFERENCE.md'],
     ['styles/beeson-tikz.sty', 'styles/beeson-tikz.sty'],
     ['theme/beeson.js', 'theme/beeson.js'],
     ['theme/LICENSE', 'LICENSE'],
@@ -85,7 +84,6 @@ function fakeRoot(t, files) {
   cpSync(resolve('scripts/bundle.mjs'), join(root, 'scripts/bundle.mjs'));
   const base = {
     'package.json': '{"version": "1.2.3"}',
-    'REFERENCE.md': '',
     LICENSE: '',
     NOTICE: '',
     AUTHORS: '',

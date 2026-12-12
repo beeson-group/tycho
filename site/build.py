@@ -463,7 +463,7 @@ def hero(out: Path) -> None:
 
 def catalog(out: Path, *, sample: bool = False) -> None:
     if not sample and not CATALOG_INPUT.is_file():
-        raise Skipped(f"{CATALOG_INPUT} does not exist. Download it with --fetch, as site/README.md describes")
+        raise Skipped(f"{CATALOG_INPUT} does not exist. Download it with --fetch")
     folder = out / "catalog"
     if sample:
         shutil.copytree(CATALOG_FIXTURE, folder)
@@ -624,7 +624,7 @@ def solar_system(out: Path, *, sample: bool = False) -> None:
     folder = out / SOLAR_SYSTEM
     if not sample and not SOLAR_SYSTEM_INPUT.is_file():
         shutil.rmtree(folder)
-        raise Skipped(f"{SOLAR_SYSTEM_INPUT} does not exist. Download it with --fetch, as site/README.md describes")
+        raise Skipped(f"{SOLAR_SYSTEM_INPUT} does not exist. Download it with --fetch")
     if sample:
         scene, pairs = sample_solar_system(), SAMPLE_PAIRS
     else:

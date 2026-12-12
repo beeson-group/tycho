@@ -38,7 +38,7 @@ Homepage = "https://github.com/beeson-group/tycho"
 Documentation = "https://pytycho.readthedocs.io/"
 "Bug Tracker" = "https://github.com/beeson-group/tycho/issues"
 Discussions = "https://github.com/beeson-group/tycho/discussions"
-Changelog = "https://github.com/beeson-group/tycho/blob/main/CHANGELOG.md"
+Changelog = "https://github.com/beeson-group/tycho/releases"
 
 [dependency-groups]
 test = [

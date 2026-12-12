@@ -635,7 +635,9 @@ def test_the_sample_is_never_written_without_its_flag(built):
     assert not (out / "catalog" / "index.html").exists()
 
 
-@pytest.mark.skipif(not CATALOG_INPUT.is_file(), reason=f"{CATALOG_INPUT} is missing. Download it as site/README.md describes")
+@pytest.mark.skipif(
+    not CATALOG_INPUT.is_file(), reason=f"{CATALOG_INPUT} is missing. Download it with `uv run python site/build.py --fetch`"
+)
 def test_the_catalog_step_writes_the_pinned_release(site, tmp_path, monkeypatch):
     monkeypatch.setattr(site, "CATALOG_INPUT", CATALOG_INPUT)
     without_hero(site, monkeypatch)
@@ -784,7 +786,7 @@ def test_an_ephemeris_written_before_the_spice_kernels_skips_the_solar_system(si
 
 @pytest.mark.skipif(
     not EPHEMERIS.is_file() or "kernels" not in ty.Container.read(EPHEMERIS).meta,
-    reason=f"{EPHEMERIS} is missing or older than the SPICE kernels. Download it as site/README.md describes",
+    reason=f"{EPHEMERIS} is missing or older than the SPICE kernels. Download it with `uv run python site/build.py --fetch`",
 )
 def test_the_home_file_of_the_solar_system_stays_under_2_mb_and_the_files_of_the_views_complete_every_array(site, tmp_path, monkeypatch):
     monkeypatch.setattr(site, "SOLAR_SYSTEM_INPUT", EPHEMERIS)

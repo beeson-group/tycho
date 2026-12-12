@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import gzip
 import importlib.util
 import os
 import shutil
@@ -11,7 +10,6 @@ import urllib.request
 from pathlib import Path
 
 from sphinx.util import logging
-from sphinx.util.docutils import SphinxDirective
 from sphinx.util.tags import Tags
 
 tags: Tags = globals()["tags"]
@@ -111,14 +109,8 @@ myst_substitutions = {
 }
 for _page in EXAMPLE_PAGES:
     _jinja_name = _page.replace("-", "_")
-    _path = EXAMPLES / f"{_page}.html"
-    if _path.is_file():
-        _bytes = _path.read_bytes()
+    if (EXAMPLES / f"{_page}.html").is_file():
         tags.add(f"{_jinja_name}_page")
-        myst_substitutions[f"{_jinja_name}_size"] = f"{len(_bytes) / 1e6:.1f} MB"
-        myst_substitutions[f"{_jinja_name}_transfer"] = f"{len(gzip.compress(_bytes, 6)) / 1e6:.1f} MB"
-    else:
-        myst_substitutions[f"{_jinja_name}_size"] = myst_substitutions[f"{_jinja_name}_transfer"] = "unknown"
     if (EXAMPLES / f"{_page}.png").is_file():
         tags.add(f"{_jinja_name}_poster")
 
@@ -151,19 +143,3 @@ llms_txt_summary = (
     "TyCHO writes animated, interactive astrodynamics pages, each one self-contained HTML file: "
     "pytycho declares a scene over NumPy arrays, and the browser runtime draws it."
 )
-
-
-class IncludeIfPresent(SphinxDirective):
-    required_arguments = 1
-    has_content = True
-
-    def run(self):
-        rel, path = self.env.relfn2path(self.arguments[0], self.env.docname)
-        self.env.note_dependency(rel)
-        if Path(path).is_file():
-            return self.parse_text_to_nodes(Path(path).read_text(encoding="utf-8"), allow_section_headings=True)
-        return self.parse_content_to_nodes(allow_section_headings=True)
-
-
-def setup(app):
-    app.add_directive("include-if-present", IncludeIfPresent)

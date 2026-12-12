@@ -26,7 +26,7 @@ The script below writes `loop.html`, a page of one looping trajectory in a rotat
 :end-before: "```"
 ````
 
-The terms are defined in the [glossary](glossary.md), and the keys in the [scene reference](reference.md).
+The keys are described in the [scene reference](reference.md).
 
 - The frame `inertial` is the child of the root `rotating`.
   Each sample is turned about the z axis by its channel `angle`.
@@ -45,7 +45,7 @@ The terms are defined in the [glossary](glossary.md), and the keys in the [scene
 Open `loop.html` in a browser, from disk or from a web server.
 In the left panel, the ellipse stays put in the rotating frame.
 In the right panel, the same samples are turned by their stored angles and trace another closed curve.
-Between two samples, the runtime transforms both and then interpolates linearly (rule `segment` of the [scene format](format.md)).
+Between two samples, the runtime transforms both and then interpolates linearly.
 
 | Action | Control |
 |---|---|
@@ -66,7 +66,7 @@ While the light of the scene is outside a 3d panel or behind its camera, a sun m
 
 A scene that breaks a rule is not written.
 Every builder checks its arguments, and `write_html`, `write`, and `to_document` check the whole scene for every value its inputs can take.
-They raise {class}`~pytycho.SceneError` with one line per failure, which starts with the name of the broken rule of the [scene format](format.md), e.g. `transform-channels`.
+They raise {class}`~pytycho.SceneError` with one line per failure, which starts with the name of the broken rule, e.g. `transform-channels`.
 
 ## The example
 

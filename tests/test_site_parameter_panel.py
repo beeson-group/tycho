@@ -95,7 +95,7 @@ def test_the_rule_in_javascript_leaves_out_what_the_python_rule_leaves_out_in_a_
     assert len({json.dumps(marks) for marks in expected}) == len(expected)
 
 
-@pytest.mark.skipif(not INPUT.is_file(), reason=f"{INPUT} is missing. Download it as site/README.md describes")
+@pytest.mark.skipif(not INPUT.is_file(), reason=f"{INPUT} is missing. Download it with `uv run python site/build.py --fetch`")
 @pytest.mark.parametrize("key", REAL)
 def test_the_rule_in_javascript_finds_the_marks_of_the_python_rule_on_a_planar_family_of_the_catalog(key):
     data = Container.read(INPUT)

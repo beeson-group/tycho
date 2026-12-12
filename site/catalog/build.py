@@ -387,7 +387,7 @@ def build(
     drawn: int = DRAWN,
 ) -> dict[str, Any]:
     if not source.is_file():
-        raise FileNotFoundError(f"{source} does not exist. Download it as site/README.md describes")
+        raise FileNotFoundError(f"{source} does not exist. Download it with `uv run python site/build.py --fetch`")
     files = release_files(source, release, excluded, corrected, drawn)
     manifest = sha256(files[f"{release}/manifest.json"])
     if releases is None:

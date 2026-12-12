@@ -5,47 +5,28 @@ import { test } from 'node:test';
 import { codeTexts, deckTexts, docTexts, walk } from './helpers/texts.mjs';
 
 const root = join(import.meta.dirname, '..');
-const glossary = readFileSync(join(root, 'GLOSSARY.md'), 'utf8');
+const lines = readFileSync(join(root, 'AGENTS.md'), 'utf8').split('\n');
 
-const entries = glossary
-  .split(/^## /m)
-  .slice(1)
-  .map((block) => {
-    const [name, ...rest] = block.split('\n');
-    return { name, paragraphs: rest.join('\n').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean) };
-  });
-
-const LIST = /^(?:,? (?:and |or )?"[^"]+")*/;
-
-function avoided() {
-  const out = [];
-  for (const { name, paragraphs } of entries) {
-    for (const sentence of paragraphs.join(' ').split(/(?<=\.)\s+(?=[A-Z"`])/)) {
-      if (!/\bavoid\b/i.test(sentence)) continue;
-      for (const m of sentence.matchAll(/"([^"]+)"/g)) {
-        const rest = sentence.slice(m.index + m[0].length).replace(LIST, '').trim();
-        if (rest === '' || rest === '.' || /^,? and avoid\b/.test(rest)) out.push({ word: m[1], use: name });
-      }
-    }
-  }
-  return out;
+const HEADER = '| Term | Meaning | Avoid |';
+const rows = [];
+for (let i = lines.indexOf(HEADER) + 2; i < lines.length && lines[i].startsWith('|'); i++) {
+  const [term, meaning, avoid] = lines[i].split('|').slice(1, -1).map((cell) => cell.trim());
+  rows.push({ term, meaning, avoid: [...avoid.matchAll(/`([^`]+)`/g)].map((m) => m[1]) });
 }
 
-const AVOIDED = avoided();
+const AVOIDED = rows.flatMap(({ term, avoid }) => avoid.map((word) => ({ word, use: term })));
 
 const TEXTS = [
   ...codeTexts(root, [...walk(root, 'src', ['.ts']), ...walk(root, 'scripts', ['.mjs', '.js'])]),
-  ...docTexts(root, ['REFERENCE.md', 'AGENTS.md', 'src/AGENTS.md', ...readdirSync(join(root, '.agents/skills'), { recursive: true }).filter((f) => f.endsWith('.md')).map((f) => `.agents/skills/${f.replaceAll('\\', '/')}`)]),
+  ...docTexts(root, ['AGENTS.md', ...readdirSync(join(root, '.agents/skills'), { recursive: true }).filter((f) => f.endsWith('.md')).map((f) => `.agents/skills/${f.replaceAll('\\', '/')}`)]),
   ...deckTexts(root, 'index.html'),
 ];
 
 const EXCEPTIONS = [
-  { word: 'drawing', pattern: /drawing buffer/, why: 'the drawing buffer of WebGL' },
   { word: 'drawing', pattern: /Beeson\.drawing/, why: 'the function that a file of a built-in backdrop calls' },
   { word: 'picture', pattern: /^Save as Picture…$/, why: 'the command of PowerPoint' },
   { word: 'picture', pattern: /every picture\//, why: 'the key of TikZ' },
   { word: 'block', pattern: /\b(?:double )?block arrow|error-correction block|\bblock:\s*['"]|:\s*block\b/i, why: 'a shape, a QR code, scrollIntoView, and CSS' },
-  { word: 'object', pattern: /Object List|(?:Next|Previous) Object|JSON object|\ban object\b(?: of (?:mark|panel) ids)? is expected|object-(?:fit|position)|objects of the pages|\bObject\.\w/i, why: 'the names of Keynote, JSON, CSS, and PDF' },
 ];
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -73,20 +54,20 @@ function scan() {
 
 const { hits, used } = scan();
 
-test('the glossary names at least the avoided words of its main entries', () => {
+test('the table names the avoided words of its main entries', () => {
   const words = new Set(AVOIDED.map((a) => a.word));
-  assert.deepEqual(['drawing', 'picture', 'block', 'card', 'glue', 'slide list', 'computer of the host'].filter((w) => !words.has(w)), []);
+  assert.deepEqual(['drawing', 'picture', 'block', 'zone', 'veil', 'slide list', 'computer of the host'].filter((w) => !words.has(w)), []);
 });
 
-test('each entry of the glossary opens with its definition, not with what to avoid', () => {
-  const bad = entries.filter((e) => !e.paragraphs.length || /^Avoid\b/.test(e.paragraphs[0])).map((e) => e.name);
-  assert.deepEqual(bad, []);
+test('the table has at most 40 rows, and each meaning has at most 15 words', () => {
+  assert.ok(rows.length <= 40, `${rows.length} rows`);
+  assert.deepEqual(rows.filter((r) => !r.meaning || r.meaning.split(/\s+/).length > 15).map((r) => r.term), []);
 });
 
-test('the texts that a person reads use no word that the glossary says to avoid', () => {
+test('the texts that a person reads use no word that the table says to avoid', () => {
   assert.deepEqual(hits, []);
 });
 
-test('every exception to the glossary still excuses a text', () => {
+test('every exception to the table still excuses a text', () => {
   assert.deepEqual(EXCEPTIONS.filter((x) => !used.has(x)).map((x) => `${x.word}: ${x.why}`), []);
 });

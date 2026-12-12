@@ -432,7 +432,7 @@ export async function startAppServer(
       return;
     }
 
-    const docMatch = /^\/api\/docs\/(AGENTS\.md|REFERENCE\.md)$/.exec(path);
+    const docMatch = /^\/api\/docs\/(AGENTS\.md)$/.exec(path);
     if (docMatch && method === 'GET') {
       const docPath = join(config.repoRoot, docMatch[1]);
       if (!existsSync(docPath)) {

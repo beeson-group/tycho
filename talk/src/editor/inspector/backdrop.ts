@@ -98,7 +98,7 @@ export function backdropPane(app: App, run: Run): Control[] {
           checked: (el?.getAttribute('data-trajectories-colormap') ?? null) === c,
           run: () => run('backdrop.colormap', { value: c, el }),
         })), on),
-        note(() => 'The trajectories are chosen and colored in the data-trajectories attributes of the file, as described in REFERENCE.md.'),
+        note(() => 'The trajectories are chosen and colored in the data-trajectories attributes of the file.'),
       ]),
     ]),
     section('Window', [

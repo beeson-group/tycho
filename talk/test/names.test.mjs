@@ -73,13 +73,14 @@ const PROSE = [
   /`block`/, /inline blocks/, /Format tab/, /Steps tab/, /\bblocks?\b/i,
 ];
 
-test('REFERENCE.md, AGENTS.md, and the skills use the words of the glossary', () => {
-  const docs = ['REFERENCE.md', 'AGENTS.md', ...readdirSync(join(root, '.agents/skills'), { recursive: true }).filter((f) => f.endsWith('.md')).map((f) => join('.agents/skills', f))];
+test('AGENTS.md and the skills use the words of the Terms table', () => {
+  const docs = ['AGENTS.md', ...readdirSync(join(root, '.agents/skills'), { recursive: true }).filter((f) => f.endsWith('.md')).map((f) => join('.agents/skills', f))];
   const hits = docs.flatMap((f) =>
     read(f)
       .replace(/error-correction block|double block arrow|block arrow/gi, '')
       .split('\n')
       .map((line, i) => [line, i])
+      .filter(([line]) => !line.startsWith('|'))
       .flatMap(([line, i]) => PROSE.filter((p) => p.test(line)).map((p) => `${f}:${i + 1}: ${p}`)),
   );
   assert.deepEqual(hits, []);

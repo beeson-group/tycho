@@ -129,7 +129,7 @@ test('CLI sync, agent hooks, agent presence, per-turn history, and warm Chrome c
   await assert.rejects(openProjectCommand(project.slug, busy, env), /not empty/);
 
   const opened = await openProjectCommand(project.slug, localDir, env);
-  for (const file of ['index.html', 'AGENTS.md', 'REFERENCE.md', '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.agents/hooks.json']) assert.ok(existsSync(join(localDir, file)), file);
+  for (const file of ['index.html', 'AGENTS.md', '.claude/settings.local.json', '.codex/hooks.json', '.cursor/hooks.json', '.agents/hooks.json']) assert.ok(existsSync(join(localDir, file)), file);
   assert.ok(opened.downloaded.includes('index.html'));
 
   const preHook = await hookCommand(

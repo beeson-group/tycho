@@ -129,9 +129,12 @@ export class TychoReadoutsElement extends Base {
   set(key: string, value: number | string, warn = false): void {
     const entry = this.cells.get(key);
     if (entry === undefined) throw new Error(`tycho-readouts does not have an item ${JSON.stringify(key)}`);
-    const text = typeof value === 'number' && entry.item.format !== undefined ? formatFixed(value, entry.item.format) : String(value);
+    const number = typeof value === 'number' && entry.item.format !== undefined ? formatFixed(value, entry.item.format) : null;
+    const text = number ?? String(value);
+    const title = number === null ? text : '';
     if (entry.cell.value.textContent !== text) entry.cell.value.textContent = text;
-    if (entry.item.format === undefined && entry.cell.value.title !== text) entry.cell.value.title = text;
+    if (entry.cell.value.title !== title) entry.cell.value.title = title;
+    entry.cell.root.classList.toggle('text', number === null);
     entry.cell.value.classList.toggle('warn', warn);
   }
 

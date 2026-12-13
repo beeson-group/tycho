@@ -63,7 +63,7 @@ const ITEMS = [
   { key: 'impact', label: 'Impact', chars: 9 },
 ];
 for (const id of ['wide', 'narrow']) document.getElementById(id).items = ITEMS;
-document.getElementById('text').items = [{ key: 'source', label: 'Source', chars: 16 }, { key: 'path', label: 'Path', chars: 60 }];
+document.getElementById('text').items = [{ key: 'source', label: 'Source', chars: 16 }, { key: 'path', label: 'Path', chars: 60 }, ITEMS[3]];
 window.texts = () => [...document.getElementById('text').shadowRoot.querySelectorAll('dl > div')].map((cell) => {
   const b = cell.querySelector('b'), range = document.createRange();
   range.selectNodeContents(b);
@@ -195,7 +195,7 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
       const first = await chrome.evaluate<string[]>('boxes()');
       for (const text of ['Astrodynamics propagator', 'Astrodynamics propagator and Astrodynamics propagator', 'none', '']) {
         await chrome.evaluate(
-          `(() => { const g = document.getElementById('text'); g.set('source', ${JSON.stringify(text)}); g.set('path', ${JSON.stringify(text)}); })()`,
+          `(() => { const g = document.getElementById('text'); for (const key of ['source', 'path', 'period']) g.set(key, ${JSON.stringify(text)}); })()`,
         );
         expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
         for (const cell of await chrome.evaluate<{ text: string; title: string; lines: number; past: number }[]>('texts()')) {
@@ -203,6 +203,9 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
           expect(cell.past).toBeLessThanOrEqual(0.5);
         }
       }
+      await chrome.evaluate(`document.getElementById('text').set('period', 6.2832)`);
+      expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
+      expect(await chrome.evaluate<string>(`texts()[2].title`)).toBe('');
       expect(await chrome.evaluate<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')).toBeLessThanOrEqual(0);
     }, 60_000);
   }

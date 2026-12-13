@@ -52,6 +52,8 @@ const GRID_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="
 <script src="tycho.js"></script></head><body>
 <div class="card" style="width: 687px"><tycho-readouts id="wide"></tycho-readouts><div class="after"></div></div>
 <div class="card" style="width: 358px"><tycho-readouts id="narrow"></tycho-readouts><div class="after"></div></div>
+<div class="card" style="width: 358px"><tycho-readouts id="text" stack></tycho-readouts><div class="after"></div></div>
+<div class="card" style="width: 358px; container-type: inline-size"><tycho-readouts id="column" stack></tycho-readouts><div class="after"></div></div>
 <script>
 const ITEMS = [
   { key: 'closure', label: 'Closure', format: { digits: 2 }, info: 'Distance between the state at the start and the state after one period.' },
@@ -62,6 +64,17 @@ const ITEMS = [
   { key: 'impact', label: 'Impact', chars: 9 },
 ];
 for (const id of ['wide', 'narrow']) document.getElementById(id).items = ITEMS;
+const TEXTS = ['text', 'column'].map((id) => document.getElementById(id));
+for (const grid of TEXTS)
+  grid.items = [{ key: 'source', label: 'Source', chars: 16 }, { key: 'path', label: 'Path', chars: 60 }, ITEMS[3], { key: 'zeros', label: 'Jacobi constant, C', chars: 30 }];
+window.setTexts = (keys, value) => { for (const grid of TEXTS) for (const key of keys) grid.set(key, value); };
+window.texts = () => TEXTS.flatMap((grid) => [...grid.shadowRoot.querySelectorAll('dl > div')].map((cell) => {
+  const b = cell.querySelector('b'), range = document.createRange();
+  range.selectNodeContents(b);
+  const box = b.getBoundingClientRect(), drawn = range.getBoundingClientRect();
+  const right = getComputedStyle(b).overflowX === 'visible' ? Math.max(box.right, drawn.right) : box.right;
+  return { grid: grid.id, key: cell.dataset.key, spare: cell.getBoundingClientRect().width - box.width, text: b.textContent, title: b.title, lines: b.getClientRects().length, past: right - grid.getBoundingClientRect().right, whole: drawn.width <= box.width + 0.5 };
+}));
 window.fill = (values) => {
   for (const id of ['wide', 'narrow']) for (const [k, v] of Object.entries(values)) document.getElementById(id).set(k, v);
 };
@@ -78,7 +91,7 @@ window.shown = () => { const t = document.getElementById('tycho-tip'); return t 
 window.tipBox = () => { const b = document.getElementById('tycho-tip').getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: innerWidth, height: innerHeight }; };
 window.lines = () => [...document.querySelectorAll('tycho-readouts')].flatMap((r) => [...r.shadowRoot.querySelectorAll('dl > div')].map((cell) => {
   const dt = cell.querySelector('dt').getBoundingClientRect(), b = cell.querySelector('b').getBoundingClientRect();
-  return { lines: cell.querySelector('b').getClientRects().length, tall: b.height, overlap: dt.right > b.left + 0.5 && b.right > dt.left };
+  return { lines: cell.querySelector('b').getClientRects().length, tall: b.height, overlap: dt.right > b.left + 0.5 && b.right > dt.left && dt.bottom > b.top + 0.5 && b.bottom > dt.top };
 }));
 </script></body></html>`;
 
@@ -174,6 +187,35 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
           expect(cell.overlap).toBe(false);
         }
       }
+    }, 60_000);
+  }
+
+  for (const [size, width, height, mobile] of [
+    ['desktop', 1200, 800, false],
+    ['phone', 390, 844, true],
+  ] as const) {
+    it(`cuts off a text wider than its cell with an ellipsis inside the grid, shows the whole text in its tooltip, and moves nothing, at the size of a ${size}`, async () => {
+      await open('grid.html', width, height, mobile);
+      await chrome.evaluate(`setTexts(['zeros'], '0'.repeat(30))`);
+      const first = await chrome.evaluate<string[]>('boxes()');
+      for (const text of ['Astrodynamics propagator', 'Astrodynamics propagator and Astrodynamics propagator', 'none', '']) {
+        await chrome.evaluate(`setTexts(['source', 'path', 'period'], ${JSON.stringify(text)})`);
+        expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
+        for (const cell of await chrome.evaluate<
+          { grid: string; key: string; spare: number; text: string; title: string; lines: number; past: number; whole: boolean }[]
+        >('texts()')) {
+          const shown = cell.key === 'zeros' ? '0'.repeat(30) : text;
+          expect([cell.key, cell.text, cell.title, cell.lines]).toEqual([cell.key, shown, shown, 1]);
+          expect(cell.past).toBeLessThanOrEqual(0.5);
+          if (cell.key === 'zeros') expect(cell.whole, 'a text that fits its reserved width beside a long label is not cut').toBe(true);
+          if (cell.key === 'path' && text.length > 30)
+            expect(cell.spare, 'a cut text spans its cell, less the gap beside the label in a row').toBeCloseTo(cell.grid === 'column' ? 0 : 12, 0);
+        }
+      }
+      await chrome.evaluate(`setTexts(['period'], 6.2832)`);
+      expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
+      expect(await chrome.evaluate<string[]>(`texts().filter((c) => c.key === 'period').map((c) => c.title)`)).toEqual(['', '']);
+      expect(await chrome.evaluate<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')).toBeLessThanOrEqual(0);
     }, 60_000);
   }
 

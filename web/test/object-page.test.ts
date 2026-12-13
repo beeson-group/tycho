@@ -79,7 +79,7 @@ const SETTLED = `(async () => {
     errors: window.__errors,
     failed: fetched.filter((e) => e.responseStatus >= 400).map((e) => e.name),
     outside: fetched.map((e) => e.name).filter((u) => !u.startsWith(location.origin + '${PREFIX}') && !u.startsWith('data:')),
-    wide: document.documentElement.scrollWidth - innerWidth,
+    wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   };
 })()`;
 
@@ -227,6 +227,50 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(at.failed).toEqual([]);
       expect(at.outside).toEqual([]);
       expect(at.wide).toBeLessThanOrEqual(0);
+    }, 60_000);
+
+    it(`shows the longest kind, low-thrust transfer, whole in Helvetica or Arial on ${size.name}`, async () => {
+      await open('', size);
+      await go(await linkOf(member));
+      const whole = await chrome.evaluate<boolean>(`(() => {
+        document.documentElement.style.setProperty('--tycho-font', 'Helvetica, Arial, sans-serif');
+        const facts = document.getElementById('facts');
+        facts.set('kind', 'low-thrust transfer');
+        const b = facts.shadowRoot.querySelector('[data-key="kind"] b');
+        const range = document.createRange();
+        range.selectNodeContents(b);
+        return range.getBoundingClientRect().width <= b.getBoundingClientRect().width + 0.5;
+      })()`);
+      expect(whole).toBe(true);
+    }, 60_000);
+
+    it(`ends a source longer than its cell with an ellipsis inside the side column on ${size.name}, keeps its full text in the title, and moves no part`, async () => {
+      await open('', size);
+      const empty = await places();
+      for (const source of [{ name: 'Astrodynamics propagator' }, { name: 'Astrodynamics propagator', continued: 'Astrodynamics propagator' }]) {
+        const full = source.continued === undefined ? source.name : `${source.name} and ${source.continued}`;
+        const at = await go(await linkOf(`{ ...${member}, source: ${JSON.stringify(source)} }`));
+        expect(at.errors).toEqual([]);
+        expect(at.wide, 'no sideways scroll').toBeLessThanOrEqual(0);
+        const fact = await chrome.evaluate<{ text: string; title: string; lines: number; past: number; whole: boolean }>(`(() => {
+          const b = document.getElementById('facts').shadowRoot.querySelector('[data-key="source"] b');
+          const range = document.createRange();
+          range.selectNodeContents(b);
+          const box = b.getBoundingClientRect();
+          const drawn = getComputedStyle(b).overflowX === 'visible' ? range.getBoundingClientRect().right : box.right;
+          return {
+            text: b.textContent,
+            title: b.title,
+            lines: Math.round(box.height / parseFloat(getComputedStyle(b).lineHeight)),
+            past: drawn - document.querySelector('.side').getBoundingClientRect().right,
+            whole: range.getBoundingClientRect().width <= box.width + 0.5,
+          };
+        })()`);
+        expect(fact.past, 'the source ends inside the side column').toBeLessThanOrEqual(0.5);
+        expect([fact.text, fact.title, fact.lines]).toEqual([full, full, 1]);
+        if (source.continued === undefined) expect(fact.whole, 'a source of one name is shown whole').toBe(true);
+        expect(await places()).toEqual(empty);
+      }
     }, 60_000);
   }
 

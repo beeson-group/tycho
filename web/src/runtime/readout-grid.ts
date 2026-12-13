@@ -4,7 +4,7 @@ import { partStyle } from './tokens.js';
 export const GRID_CSS = `
 .rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 200px)); gap: 2px 24px; margin: 0; }
 .rgrid.stack { grid-template-columns: minmax(0, 1fr); gap: 0; }
-@container (max-width: 380px) { .rgrid.stack > div { flex-direction: column; align-items: flex-start; gap: 0; } }
+@container (max-width: 380px) { .rgrid.stack > div { flex-direction: column; align-items: flex-start; gap: 0; } .rgrid.stack .text dd { max-width: 100%; } }
 .rgrid[hidden] { display: none; }
 .rgrid > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; min-height: 24px; }
 .rgrid.stack > div { min-height: 20px; }
@@ -15,6 +15,8 @@ export const GRID_CSS = `
 .rgrid b { display: block; height: 1.25em; overflow: visible; font-size: 13px; font-weight: 500; line-height: 1.25; text-align: right; white-space: pre;
   font-variant-numeric: lining-nums tabular-nums; }
 .rgrid b.warn { color: var(--accent); }
+.rgrid .text dd { max-width: calc(100% - 12px); }
+.rgrid .text b { overflow: hidden; text-overflow: ellipsis; }
 `;
 
 export interface GridCell {
@@ -51,7 +53,8 @@ export function reserveChars(value: HTMLElement, chars: number): void {
  *
  * The label is written with its `unit` in square brackets, as in `Period [TU]`, and followed by an info icon when the item has `info`. A number is written in the format `format`, and the cell
  * of the value is given the width of {@link fixedChars} of the format. A value that is text, e.g. `none`, is given a width of `chars`
- * characters, which is the length of the longest text of the item.
+ * characters, which is the length of the longest text of the item. A text wider than its cell is cut off with an ellipsis. The whole
+ * text is shown in the tooltip of the value.
  */
 export interface ReadoutItem {
   /** The name by which the value of the item is set with {@link TychoReadoutsElement.set}. */
@@ -107,6 +110,7 @@ export class TychoReadoutsElement extends Base {
       reserveChars(cell.value, item.format !== undefined ? fixedChars(item.format) : (item.chars ?? 1));
       cell.value.textContent = item.format !== undefined ? formatFixed(NaN, item.format) : '';
       cell.root.dataset.key = item.key;
+      cell.root.classList.toggle('text', item.format === undefined);
       if (item.info !== undefined) {
         const info = document.createElement('tycho-info');
         info.setAttribute('text', item.info);
@@ -125,8 +129,12 @@ export class TychoReadoutsElement extends Base {
   set(key: string, value: number | string, warn = false): void {
     const entry = this.cells.get(key);
     if (entry === undefined) throw new Error(`tycho-readouts does not have an item ${JSON.stringify(key)}`);
-    const text = typeof value === 'number' && entry.item.format !== undefined ? formatFixed(value, entry.item.format) : String(value);
+    const number = typeof value === 'number' && entry.item.format !== undefined ? formatFixed(value, entry.item.format) : null;
+    const text = number ?? String(value);
+    const title = number === null ? text : '';
     if (entry.cell.value.textContent !== text) entry.cell.value.textContent = text;
+    if (entry.cell.value.title !== title) entry.cell.value.title = title;
+    entry.cell.root.classList.toggle('text', number === null);
     entry.cell.value.classList.toggle('warn', warn);
   }
 

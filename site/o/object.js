@@ -35,7 +35,11 @@ const RANGE = " – ";
 const rangeChars = (format) => 2 * tycho.fixedChars(format) + RANGE.length;
 const FACTS = [
   { key: "identifier", label: "Identifier", chars: 33 },
-  { key: "kind", label: "Kind", chars: 14 },
+  {
+    key: "kind",
+    label: "Kind",
+    chars: Math.max(...Object.values(KINDS).map((kind) => kind.length)),
+  },
   { key: "model", label: "Model", chars: 12 },
   {
     key: "closure",
@@ -78,7 +82,7 @@ const FACTS = [
     unit: "VU",
     chars: tycho.fixedChars(FORMATS.dv),
   },
-  { key: "source", label: "Source", chars: 16 },
+  { key: "source", label: "Source", chars: 24 },
   { key: "release", label: "Release", chars: 7 },
   { key: "path", label: "Path", chars: 24 },
 ];

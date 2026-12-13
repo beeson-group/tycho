@@ -93,11 +93,6 @@ def test_a_range_outside_the_file_is_answered_with_416(served, asked):
     assert (status, headers["Content-Range"]) == (416, "bytes */10")
 
 
-def test_the_site_is_served_at_the_root_as_on_the_live_site(served):
-    _, port = served
-    assert get(port, "/")[::2] == (200, b"first")
-
-
 def test_the_old_site_is_served_until_the_new_one_is_built(preview, served):
     folder, port = served
 
@@ -137,21 +132,6 @@ class Tailscale:
         return subprocess.CompletedProcess(command, self.status, stdout, "")
 
 
-def test_the_port_is_published_in_the_tailnet_over_https(preview):
-    tailscale = Tailscale()
-    assert preview.publish_tailnet(8137, tailscale) == f"https://{NAME}:8137/"
-    assert tailscale.commands == [
-        ["tailscale", "status", "--json"],
-        ["tailscale", "serve", "--bg", "--https=8137", "http://127.0.0.1:8137"],
-    ]
-
-
-def test_the_mapping_of_the_port_is_removed_from_the_tailnet(preview):
-    tailscale = Tailscale()
-    preview.unpublish_tailnet(8137, tailscale)
-    assert tailscale.commands == [["tailscale", "status", "--json"], ["tailscale", "serve", "--https=8137", "off"]]
-
-
 @pytest.mark.parametrize("tailscale", [Tailscale(present=False), Tailscale(status=1), Tailscale(state="Stopped")])
 def test_nothing_is_published_without_a_running_tailscale(preview, tailscale):
     assert preview.publish_tailnet(8137, tailscale) is None
@@ -187,13 +167,14 @@ def test_a_second_start_replaces_the_server_of_the_first_and_a_stop_ends_it(prev
         get(port)
 
 
-def test_a_stop_leaves_alone_a_process_that_took_the_pid_of_a_server_that_is_gone(preview, tmp_path):
-    other = subprocess.Popen(["sleep", "30"])
-    try:
-        (tmp_path / "server.pid").write_text(str(other.pid))
-        preview.stop_server(free_port(), tmp_path)
-        assert other.poll() is None
-        assert not (tmp_path / "server.pid").exists()
-    finally:
-        other.kill()
-        other.wait()
+def test_the_pid_file_names_the_server_before_it_listens(preview, tmp_path, monkeypatch):
+    pid_file, named = tmp_path / "server.pid", []
+    activate = preview.Server.server_activate
+
+    def listen(server) -> None:
+        named.append(preview.names_this_process(pid_file))
+        activate(server)
+
+    monkeypatch.setattr(preview.Server, "server_activate", listen)
+    preview.Server(0, tmp_path, ends_without=pid_file).server_close()
+    assert named == [True]

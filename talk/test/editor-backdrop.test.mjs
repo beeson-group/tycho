@@ -273,7 +273,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal(await page.evaluate('Beeson.backdrops.every((b) => !b.raf)'), true);
     });
 
-    if (platform === 'other') test(`Media > Backdrop… adds a backdrop from the gallery, or replaces the `data-backdrop` in its start tag (${platform})`, async () => {
+    if (platform === 'other') test(`Media > Backdrop… adds a backdrop from the gallery, or replaces the 'data-backdrop' in its start tag (${platform})`, async () => {
       let page = await backdropPage(platform, 2);
       await leave(page);
       assert.equal((await state(page, 'insert.backdrop')).label, 'Backdrop…');

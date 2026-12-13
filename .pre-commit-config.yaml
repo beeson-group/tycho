@@ -61,7 +61,7 @@ repos:
       - id: disallow-caps
         name: Disallow improper capitalization
         language: pygrep
-        entry: PyBind|Numpy|Cmake|CCache|Github|PyTest|PyDylan|Pydylan|PyTycho|Tycho Talk
+        entry: PyBind|Numpy|Cmake|CCache|Github|PyTest|PyDyLAN|pyDyLAN|PyDylan|Pydylan|pyDylan|PyTycho|Tycho Talk
         exclude: ^\.pre-commit-config\.yaml$
 
   - repo: https://github.com/abravalheri/validate-pyproject

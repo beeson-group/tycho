@@ -1,6 +1,6 @@
 [
  {
-  "name": "family-7-periapsis, every derived frame against PyDyLAN",
+  "name": "family-7-periapsis, every derived frame against pydylan",
   "source": "pydylan",
   "state": {
    "inputs": {
@@ -4028,7 +4028,7 @@
   }
  },
  {
-  "name": "family-7-apoapsis, every derived frame against PyDyLAN",
+  "name": "family-7-apoapsis, every derived frame against pydylan",
   "source": "pydylan",
   "state": {
    "inputs": {
@@ -8056,7 +8056,7 @@
   }
  },
  {
-  "name": "family-8-periapsis, every derived frame against PyDyLAN",
+  "name": "family-8-periapsis, every derived frame against pydylan",
   "source": "pydylan",
   "state": {
    "inputs": {
@@ -12084,7 +12084,7 @@
   }
  },
  {
-  "name": "family-8-apoapsis, every derived frame against PyDyLAN",
+  "name": "family-8-apoapsis, every derived frame against pydylan",
   "source": "pydylan",
   "state": {
    "inputs": {

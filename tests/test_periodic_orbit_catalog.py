@@ -174,7 +174,7 @@ def test_added_members_continue_the_family_from_the_end_where_they_start(tmp_pat
                 "family": "lyapunov",
                 "libr": 1,
                 "branch": None,
-                "generator": "PyDyLAN, made up for a test",
+                "generator": "pydylan, made up for a test",
                 "fields": list(pack.FIELDS),
                 "ends": [
                     {"start_index": first, "reason": "the libration point", "detail": "d0", "members": []},
@@ -186,7 +186,7 @@ def test_added_members_continue_the_family_from_the_end_where_they_start(tmp_pat
     meta = pack.pack(folder, added, tmp_path / "added.tyd")
     branch = meta["branches"][0]
     data = Container.read(tmp_path / "added.tyd")
-    assert meta["added_by"] == "PyDyLAN, made up for a test"
+    assert meta["added_by"] == "pydylan, made up for a test"
     assert (branch["whole"], branch["jpl"], branch["added"]) == (alone["whole"] + 2, alone["whole"], 2)
     assert branch["ends"] == [{"reason": "the libration point", "detail": "d0"}, {"reason": "period cap", "detail": "d1"}]
     assert data.array("earth-moon/lyapunov/L1/source").tolist() == [0] * alone["whole"] + [1, 1]

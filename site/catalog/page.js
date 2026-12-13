@@ -22,7 +22,7 @@ const END = {
   'natural: returned to the family': "JPL's rows past a planar orbit are mirror images in the plane z = 0",
   'natural: surface of the primary': "JPL's end member passes below the surface of the primary",
   'natural: surface of the secondary': "JPL's end member passes below the surface of the secondary",
-  'corrector failed': "PyDyLAN did not close JPL's end member as a seed",
+  'corrector failed': "pydylan did not close JPL's end member as a seed",
   'libration point': 'The continuation shrank to the libration point',
   'returned to the family': "The continuation came back to JPL's catalog",
   'left the family': 'The continuation left the family, and its members are left out',

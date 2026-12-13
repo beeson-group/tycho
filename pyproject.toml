@@ -71,7 +71,7 @@ strict = true
 filterwarnings = ["error"]
 log_level = "INFO"
 testpaths = ["tests", "src/pytycho"]
-markers = ["pydylan: requires a built PyDyLAN"]
+markers = ["pydylan: requires a built pydylan"]
 
 [tool.ruff]
 line-length = 140

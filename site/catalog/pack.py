@@ -464,7 +464,7 @@ def pack(jpl: Path, added: Path | None, out: Path, map: Callable = map) -> dict:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--jpl", type=Path, default=HERE / "data" / "jpl", help="the folder of JPL's answers that fetch.py keeps")
-    parser.add_argument("--added", type=Path, default=None, help="the folder of the members computed with PyDyLAN")
+    parser.add_argument("--added", type=Path, default=None, help="the folder of the members computed with pydylan")
     parser.add_argument("--out", type=Path, default=OUT, help="the container to write")
     args = parser.parse_args(argv)
     with ProcessPoolExecutor() as pool:

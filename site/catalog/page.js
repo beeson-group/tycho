@@ -899,7 +899,7 @@ function readoutItems(u) {
   return [
     { key: 'jacobi', label: PARAMETER.jacobi.name, format: { decimals: 8, signed: true }, info: TIP.jacobi },
     { key: 'period', label: PARAMETER.period.name, unit: u.timeUnit, format: { decimals: 7, integers: 3 } },
-    { key: 'source', label: 'source', chars: 5, info: TIP.source },
+    { key: 'source', label: 'source', chars: 6, info: TIP.source },
     { key: 'mu', label: 'μ', format: { decimals: 10 } },
   ];
 }

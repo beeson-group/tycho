@@ -2093,6 +2093,17 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(moves).toEqual([]);
       });
 
+      it('shows the source DyLAN of a member whole', async () => {
+        const whole = await run<boolean>(`
+          const g = catalogPage.ui.readouts;
+          g.set('source', 'DyLAN');
+          const b = g.shadowRoot.querySelector('[data-key=source] b');
+          const range = document.createRange();
+          range.selectNodeContents(b);
+          return range.getBoundingClientRect().width <= b.getBoundingClientRect().width + 0.5;`);
+        expect(whole).toBe(true);
+      });
+
       if (phone)
         it('opens an explanation by a tap on its info icon, which is a target of at least 24 px', async () => {
           const info = await run<{ coarse: boolean; x: number; y: number; tip: string }>(`

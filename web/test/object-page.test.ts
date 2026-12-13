@@ -229,6 +229,21 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(at.wide).toBeLessThanOrEqual(0);
     }, 60_000);
 
+    it(`shows the longest kind, low-thrust transfer, whole in Helvetica or Arial on ${size.name}`, async () => {
+      await open('', size);
+      await go(await linkOf(member));
+      const whole = await chrome.evaluate<boolean>(`(() => {
+        document.documentElement.style.setProperty('--tycho-font', 'Helvetica, Arial, sans-serif');
+        const facts = document.getElementById('facts');
+        facts.set('kind', 'low-thrust transfer');
+        const b = facts.shadowRoot.querySelector('[data-key="kind"] b');
+        const range = document.createRange();
+        range.selectNodeContents(b);
+        return range.getBoundingClientRect().width <= b.getBoundingClientRect().width + 0.5;
+      })()`);
+      expect(whole).toBe(true);
+    }, 60_000);
+
     it(`ends a source longer than its cell with an ellipsis inside the side column on ${size.name}, keeps its full text in the title, and moves no part`, async () => {
       await open('', size);
       const empty = await places();

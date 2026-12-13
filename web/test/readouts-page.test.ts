@@ -73,7 +73,7 @@ window.texts = () => TEXTS.flatMap((grid) => [...grid.shadowRoot.querySelectorAl
   range.selectNodeContents(b);
   const box = b.getBoundingClientRect(), drawn = range.getBoundingClientRect();
   const right = getComputedStyle(b).overflowX === 'visible' ? Math.max(box.right, drawn.right) : box.right;
-  return { key: cell.dataset.key, text: b.textContent, title: b.title, lines: b.getClientRects().length, past: right - grid.getBoundingClientRect().right, whole: drawn.width <= box.width + 0.5 };
+  return { grid: grid.id, key: cell.dataset.key, spare: cell.getBoundingClientRect().width - box.width, text: b.textContent, title: b.title, lines: b.getClientRects().length, past: right - grid.getBoundingClientRect().right, whole: drawn.width <= box.width + 0.5 };
 }));
 window.fill = (values) => {
   for (const id of ['wide', 'narrow']) for (const [k, v] of Object.entries(values)) document.getElementById(id).set(k, v);
@@ -201,11 +201,15 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
       for (const text of ['Astrodynamics propagator', 'Astrodynamics propagator and Astrodynamics propagator', 'none', '']) {
         await chrome.evaluate(`setTexts(['source', 'path', 'period'], ${JSON.stringify(text)})`);
         expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
-        for (const cell of await chrome.evaluate<{ key: string; text: string; title: string; lines: number; past: number; whole: boolean }[]>('texts()')) {
+        for (const cell of await chrome.evaluate<
+          { grid: string; key: string; spare: number; text: string; title: string; lines: number; past: number; whole: boolean }[]
+        >('texts()')) {
           const shown = cell.key === 'zeros' ? '0'.repeat(30) : text;
           expect([cell.key, cell.text, cell.title, cell.lines]).toEqual([cell.key, shown, shown, 1]);
           expect(cell.past).toBeLessThanOrEqual(0.5);
           if (cell.key === 'zeros') expect(cell.whole, 'a text that fits its reserved width beside a long label is not cut').toBe(true);
+          if (cell.key === 'path' && text.length > 30)
+            expect(cell.spare, 'a cut text spans its cell, less the gap beside the label in a row').toBeCloseTo(cell.grid === 'column' ? 0 : 12, 0);
         }
       }
       await chrome.evaluate(`setTexts(['period'], 6.2832)`);

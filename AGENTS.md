@@ -14,10 +14,11 @@ Hard invariants are never traded away for other goals. When a change would break
 8. There is one source of truth for every part and every value. A part that is shown on more than one page, such as a slider, a legend, a table, or a readout, is implemented once, in the runtime. This implementation is used on every page, with one design and one placement. Each value is stored once, and this one copy is read for every part on which the value is shown.
 
 ## Commands
-Before you hand over, run `npm --prefix web run typecheck`, `uv run pytest`, and `uvx pre-commit run --all-files`, plus the test files of the code you changed, e.g. `npx vitest run test/controls.test.ts` from `web/`. Hand over only when all pass, and never assume a failure was there before your change.
+Verify: `npm --prefix web run typecheck`
+
+The line above is the fast check. Before you hand over, run it with `uv run pytest` and `uvx pre-commit run --all-files`, plus the test files of the code you changed, e.g. `npx vitest run test/controls.test.ts` from `web/`. Hand over only when all pass, and never assume a failure was there before your change. Leave the full suite `npm --prefix web test` to CI, where it is run on each pull request.
 ```sh
 npm --prefix web run build          # the runtime, which pytycho needs before it can write pages
-npm --prefix web test               # the full runtime suite, which CI runs on each pull request
 npm --prefix web run test:site      # the runtime tests that read a path into site/
 npm --prefix web run gen:types      # web/src/scene.gen.ts, after a change of the schema
 uvx nox -s docs                     # after a change of docs/, spec/, or docstrings
@@ -27,6 +28,8 @@ Start Chrome only with `Chrome.launch` from `web/test/chrome-driver.ts` or the s
 
 ## Modes
 A night shift is the default. Nobody tests by hand in it, so every rule here applies, and a change is merged only when its checks are green. In a night shift, check each UI change at desktop and phone widths, in the light and the dark theme. Work in a dev loop only when the person you work for asks for one. Make one commit on one branch, serve it with `uv run python site/preview.py`, and open one PR once the person answers ship. Stop the preview with `--stop` after the merge.
+
+The answer ship in a dev loop, and a night shift that an admin of the repository started, are each the instruction to merge. Merge once `All checks pass` and `Build the site` are green, and never while a check is red. An admin merges without the approval of a second person. For anyone else, stop at the green checks and ask an admin to merge.
 
 <!-- shared:begin -->
 ## Commits and pull requests

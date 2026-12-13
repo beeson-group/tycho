@@ -87,9 +87,9 @@ class Server(ThreadingHTTPServer):
     def __init__(self, port: int, folder: Path, *, ends_without: Path | None = None) -> None:
         self.folder = folder
         self.ends_without = ends_without
-        super().__init__(("127.0.0.1", port), Handler)
         if ends_without is not None:
             ends_without.write_text(str(os.getpid()))
+        super().__init__(("127.0.0.1", port), Handler)
 
     def service_actions(self) -> None:
         if self.ends_without is not None and not names_this_process(self.ends_without):

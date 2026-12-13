@@ -6,7 +6,7 @@ import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, center, click, clickText, drag, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 
-describe('the rotate handle drawn above the frame', () => {
+describe('the rotate handle displayed above the frame', () => {
   const PLATFORMS = ['mac', 'other'];
   const FIGURE = 4;
   const IMG = '.reveal section.present figure.figure-box > img';
@@ -79,7 +79,7 @@ describe('the rotate handle drawn above the frame', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of ['dark', 'light']) {
-      test(`the text of a panel fitted by Change Layout to Split is drawn in the color of the panel in ${mode} mode (${platform})`, async (t) => {
+      test(`the text of a panel fitted by Change Layout to Split is displayed in the color of the panel in ${mode} mode (${platform})`, async (t) => {
         const page = await load(t, platform, { mode });
         await exec(page, 'slide.layout.split');
         await sleep(300);
@@ -131,7 +131,7 @@ describe('the rotate handle drawn above the frame', () => {
   ];
 
   for (const platform of ['other']) {
-    test(`the rotate grip of a text block is drawn on a stem above its frame, and the block handle clear of its grips (${platform})`, async (t) => {
+    test(`the rotate grip of a text block is displayed on a stem above its frame, and the block handle clear of its grips (${platform})`, async (t) => {
       const page = await load(t, platform);
       for (const [n, words] of STACKED) {
         await page.evaluate(`Reveal.slide(${n})`);
@@ -270,7 +270,7 @@ describe('the rotate handle drawn above the frame', () => {
 })()`;
 
   for (const platform of PLATFORMS) {
-    test(`a thumbnail of the navigator is drawn only from typeset formulas (${platform})`, async (t) => {
+    test(`a thumbnail of the navigator is made only from typeset formulas (${platform})`, async (t) => {
       const page = await load(t, platform, { mode: 'light', watch: true });
       await sleep(150);
       await click(page, IMG);
@@ -536,7 +536,7 @@ describe('a figure with a caption turned as one', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a group selected with another object is drawn as one frame, beside the frame of the other object (${platform})`, async (t) => {
+    test(`a group selected with another object is displayed as one frame, beside the frame of the other object (${platform})`, async (t) => {
       const page = await load(t, platform);
       await groupOnFigures(page, platform);
       const alone = (await overlay(page)).frames;
@@ -776,7 +776,7 @@ describe('groups with a turned member, and cancelled turns', () => {
   }
 });
 
-describe('the hold at multiples of 45 degrees', () => {
+describe('the snap at multiples of 45 degrees', () => {
   const PLATFORMS = ['mac', 'other'];
   const DECK = 'test/pages/editor-r20-5.html';
   const SHIFT = 8;
@@ -853,7 +853,7 @@ describe('the hold at multiples of 45 degrees', () => {
   const near = (a, b, d = 2) => Math.abs(a.x - b.x) <= d && Math.abs(a.y - b.y) <= d;
 
   for (const platform of PLATFORMS) {
-    test(`a turn by 43 degrees is held at 45 with an angle guide through the center (${platform})`, async (t) => {
+    test(`a turn by 43 degrees is snapped to 45 with an angle guide through the center (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await clickText(page, `.reveal ${QR}`);
       await frames(page);
@@ -873,7 +873,7 @@ describe('the hold at multiples of 45 degrees', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a turn on from 43 to 50 degrees leaves the hold and follows the pointer to the degree (${platform})`, async (t) => {
+    test(`a turn on from 43 to 50 degrees leaves the snap and follows the pointer to the degree (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await clickText(page, `.reveal ${QR}`);
       const release = await turnBy(page, await center(page, `.reveal ${QR}`), 43);
@@ -885,7 +885,7 @@ describe('the hold at multiples of 45 degrees', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the free modifier turns the hold off, and Shift keeps its steps of 15 degrees (${platform})`, async (t) => {
+    test(`the free modifier turns the snap off, and Shift keeps its steps of 15 degrees (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await clickText(page, `.reveal ${QR}`);
       const c = await center(page, `.reveal ${QR}`);
@@ -903,7 +903,7 @@ describe('the hold at multiples of 45 degrees', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the hold acts on the absolute angle, and a turn back to 0 gives back the file (${platform})`, async (t) => {
+    test(`the snap acts on the absolute angle, and a turn back to 0 gives back the file (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await clickText(page, `.reveal ${QR}`);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
@@ -922,7 +922,7 @@ describe('the hold at multiples of 45 degrees', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a group is held by the angle of its first member, and its other member keeps its angle to it (${platform})`, async (t) => {
+    test(`a group is snapped by the angle of its first member, and its other member keeps its angle to it (${platform})`, async (t) => {
       const page = await load(t, platform, 1);
       await clickText(page, `.reveal ${P}`);
       await frames(page);
@@ -942,7 +942,7 @@ describe('the hold at multiples of 45 degrees', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a multiple selection is held by its first object, and the other object turns by the same delta (${platform})`, async (t) => {
+    test(`a multiple selection is snapped by its first object, and the other object turns by the same delta (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await clickText(page, `.reveal ${P}`);
       await press(page, 'Escape');
@@ -961,7 +961,7 @@ describe('the hold at multiples of 45 degrees', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Esc during a drag held at 45 degrees puts the page and the file back (${platform})`, async (t) => {
+    test(`Esc during a drag snapped to 45 degrees puts the page and the file back (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await clickText(page, `.reveal ${QR}`);
       const release = await turnBy(page, await center(page, `.reveal ${QR}`), 43);

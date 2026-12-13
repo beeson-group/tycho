@@ -262,7 +262,7 @@ test('the slides of a version are numbered as the status bar numbers them', { ti
   });
 });
 
-test('the marks of a version hold who changed each range last, moved by later operations', { timeout: 60_000 }, () => {
+test('the marks of a version show who changed each range last, moved by later operations', { timeout: 60_000 }, () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides history-')));
   try {
     const { authority, history } = open(dir, DECK.replace('</body>', '<section>\n  <h2>Three</h2>\n  <p>Kept</p>\n  <p>Removed by Ann</p>\n</section>\n</body>'));
@@ -749,7 +749,7 @@ test('the text of every version is right after the file is written anew with tex
   again.history.stopSync();
 });
 
-test('an unreadable history.jsonl that another program holds open is copied aside, or else not written over', { timeout: 60_000 }, async (t) => {
+test('an unreadable history.jsonl that another program keeps open is copied aside, or else not written over', { timeout: 60_000 }, async (t) => {
   const content = 'not a history\n';
   const real = { renameSync: fs.renameSync, copyFileSync: fs.copyFileSync };
   const busy = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
@@ -1020,7 +1020,7 @@ test('a change of the history while the edit command stops is refused', { timeou
   await stopped;
 });
 
-test('a change of index.html from outside is a version of its own, and the version before it holds the text of the people', { timeout: 60_000 }, (t) => {
+test('a change of index.html from outside is a version of its own, and the version before it contains the text of the people', { timeout: 60_000 }, (t) => {
   const { authority, history } = open(sessionDir(t), DECK);
   replace(authority, 'Two', 'Zwei', 'file');
   replace(authority, 'One', 'Uno', ANN);

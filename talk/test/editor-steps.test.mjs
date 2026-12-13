@@ -496,7 +496,7 @@ describe('Play From, code line steps, and Delay', () => {
   const options = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-complete [role=option]')].map((o) => ({ text: o.querySelector('.name').textContent, glyph: !!o.querySelector('.glyph svg') }))`);
 
   for (const platform of ['other']) {
-    test(`the TeX completion list draws the glyph of each command beside its name, typeset once on ${platform}`, async (t) => {
+    test(`the TeX completion list displays the glyph of each command beside its name, typeset once on ${platform}`, async (t) => {
       const page = await open(t, platform, { at: 'div.math[data-keep]' });
       await clickText(page, 'div.math[data-keep] mjx-container');
       await sleep(200);
@@ -878,7 +878,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Center acts on a list and a display selected as objects, on a caption, and on a small paragraph, and draws the display centered (${platform})`, async (t) => {
+    test(`Center acts on a list and a display selected as objects, on a caption, and on a small paragraph, and shows the display centered (${platform})`, async (t) => {
       const page = await load(t, platform);
       await selectTextElement(page, 'ul');
       await selectTextElement(page, 'div.math', 'Shift');
@@ -923,7 +923,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Faint writes the class ghost on a figure, a block, and a line, and each is drawn at the ghost opacity (${platform})`, async (t) => {
+    test(`Faint writes the class ghost on a figure, a block, and a line, and each is displayed at the ghost opacity (${platform})`, async (t) => {
       const page = await load(t, platform);
       await selectFigure(page, '.reveal section.present figure img');
       await selectTextElement(page, 'p', 'Shift');
@@ -948,7 +948,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Reset Slide keeps the class ghost, and a ghosted step is drawn ghosted in the editor (${platform})`, async (t) => {
+    test(`Reset Slide keeps the class ghost, and a ghosted step is displayed ghosted in the editor (${platform})`, async (t) => {
       const page = await load(t, platform);
       await selectTextElement(page, 'p');
       await exec(page, 'arrange.faint');
@@ -961,7 +961,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Dim of the Steps pane writes semi-fade-out, and Preview Steps draws the element dimmed from its step on (${platform})`, async (t) => {
+    test(`Dim of the Steps pane writes semi-fade-out, and Preview Steps displays the element dimmed from its step on (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await still(page);
       await selectTextElement(page, 'p:nth-of-type(4)');
@@ -1125,7 +1125,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
     assert.deepEqual(page.errors, []);
   });
 
-  test('a semi-fade-out fragment is drawn at the ghost opacity from its step on, and on the complete slide', { timeout: 60000 }, async (t) => {
+  test('a semi-fade-out fragment is displayed at the ghost opacity from its step on, and on the complete slide', { timeout: 60000 }, async (t) => {
     const page = await browser.newPage();
     t.after(() => page.close().catch(() => {}));
     await still(page);
@@ -1142,7 +1142,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
     assert.deepEqual(page.errors, []);
   });
 
-  test('a ghosted fragment is drawn at the ghost opacity at its step, after it, with data-complete, and in the print view', { timeout: 90000 }, async (t) => {
+  test('a ghosted fragment is displayed at the ghost opacity at its step, after it, with data-complete, and in the print view', { timeout: 90000 }, async (t) => {
     const page = await browser.newPage();
     t.after(() => page.close().catch(() => {}));
     await still(page);
@@ -1226,7 +1226,7 @@ describe('a dimmed step in the presenter display', () => {
   const opacities = (page, host, words) => page.evaluate(opacitiesOf(host, words));
 
   for (const platform of PLATFORMS) {
-    test(`V14 ${platform}: the presenter display draws a step set to Dim at the ghost opacity from its step on`, async (t) => {
+    test(`V14 ${platform}: the presenter display shows a step set to Dim at the ghost opacity from its step on`, async (t) => {
       const page = await load(t, platform, 'test/pages/editor-r20-8.html', 2);
       await page.evaluate('(() => { window.open = () => null; return true; })()');
       await press(page, 'Alt+Enter');
@@ -1245,7 +1245,7 @@ describe('a dimmed step in the presenter display', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`V14 ${platform}: Preview Transition draws a step set to Dim at the ghost opacity on the slide it leaves`, async (t) => {
+    if (platform === 'other') test(`V14 ${platform}: Preview Transition displays a step set to Dim at the ghost opacity on the slide it leaves`, async (t) => {
       const page = await load(t, platform, 'test/pages/editor-r20-8.html', 2);
       const dim = await readAtPlay(page, opacitiesOf('.beeson-edit-preview .shot', ['Zeta', 'Eta', 'Theta']), () => exec(page, 'slide.previewTransition'));
       assert.deepEqual(dim, [GHOST, '1', '1']);
@@ -1289,7 +1289,7 @@ describe('a dimmed step in the presenter display', () => {
 
   const KINDS = [['chevrons', '<ul class="center">\n    <li>Alpha'], ['dots', '<ul class="dots center">'], ['dashes', '<ul class="dashes center">'], ['numbers', '<ol start="4" class="center">']];
   for (const platform of ['other']) {
-    test(`V15 ${platform}: Center draws the mark of each item of a list of chevrons, dots, dashes, or numbers beside its centered words`, async (t) => {
+    test(`V15 ${platform}: Center keeps the mark of each item of a list of chevrons, dots, dashes, or numbers beside its centered words`, async (t) => {
       const page = await load(t, platform, 'test/pages/editor-r20-4.html');
       for (const [n, [kind, written]] of KINDS.entries()) {
         const before = await marks(page, n);

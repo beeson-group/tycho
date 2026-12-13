@@ -119,7 +119,7 @@ test('without O_NOFOLLOW, a file swapped for a link after it was examined is ref
   assert.equal(readFileSync(join(dir, 'outside.json'), 'utf8'), 'secret\n');
 });
 
-test('a backward jump of the wall clock does not hold back the writes while typing goes on', { timeout: 60_000 }, async (t) => {
+test('a backward jump of the wall clock does not delay the writes while typing goes on', { timeout: 60_000 }, async (t) => {
   const now = Date.now;
   t.after(() => (Date.now = now));
   let writtenAt = null;
@@ -531,7 +531,7 @@ async function stallsOnChain(t, texts) {
   return { merge, stop };
 }
 
-test('a merge and a stop on a chain of 5000 texts of the demo deck hold the event loop no longer than on a chain of 50 texts', { timeout: 300_000 }, async (t) => {
+test('a merge and a stop on a chain of 5000 texts of the demo deck block the event loop no longer than on a chain of 50 texts', { timeout: 300_000 }, async (t) => {
   let short, long;
   for (let tries = 0; tries < 3; tries++) {
     short = await stallsOnChain(t, 50);
@@ -582,7 +582,7 @@ test('a write that keeps failing is reported with the number of unwritten operat
   }
 });
 
-test('a stop that a paused relay and an unfinished request hold past 3 s exits nonzero while an operation is unwritten', { timeout: 120_000, skip: noChmod }, async (t) => {
+test('a stop that a paused relay and an unfinished request delay past 3 s exits nonzero while an operation is unwritten', { timeout: 120_000, skip: noChmod }, async (t) => {
   const secret = 'the secret of the group for this test';
   const env = { ...process.env, SLIDES_RELAY_SECRET: secret };
   const relay = spawn(process.execPath, ['scripts/relay.mjs', '--port', '0', '--host', '127.0.0.1'], { env, stdio: ['ignore', 'pipe', 'ignore'] });

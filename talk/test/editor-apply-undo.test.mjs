@@ -136,7 +136,7 @@ test('the nudges after an apply that dropped the entry of their run are a new en
 const CHROME = `[...document.querySelectorAll('.reveal ul.outline, .reveal .run[data-generated]')].map((e) => e.textContent)`;
 const HEADING = `Reveal.getCurrentSlide().querySelector('h2')`;
 
-test('a Markdown substitution in the heading of a section slide, its undo, and its redo draw the outlines and the running heads again', async (t) => {
+test('a Markdown substitution in the heading of a section slide, its undo, and its redo show the outlines and the running heads again', async (t) => {
   const a = await sessionPage(browser);
   t.after(() => a.close());
   await showSlide(a, 'Chapter two');

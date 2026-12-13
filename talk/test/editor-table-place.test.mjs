@@ -601,7 +601,7 @@ describe('a new table off the backdrop orbit', () => {
 })()`);
 
   for (const platform of ['other']) {
-    test(`a new table on the figure slide with a backdrop lies off the drawn orbit and the words (${platform})`, async (t) => {
+    test(`a new table on the figure slide with a backdrop lies off the displayed orbit and the words (${platform})`, async (t) => {
       const page = await load(t, platform, LAYOUTS, 9);
       assert.ok(await page.evaluate(`!!document.querySelector('.reveal section.present.figure > .backdrop canvas')`), 'slide 10 is not the figure slide with a backdrop');
       const before = await render(page);
@@ -669,7 +669,7 @@ describe('a new table off the backdrop orbit', () => {
   }
 });
 
-describe('drawn backdrop cells read at any zoom', () => {
+describe('backdrop cells with ink read at any zoom', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
 
   let browser;
@@ -763,7 +763,7 @@ describe('drawn backdrop cells read at any zoom', () => {
   };
 
   for (const platform of ['other']) {
-    test(`a new table on the figure slide with a backdrop at 200 percent reads a small copy of the canvases, and lies off the drawn orbit (${platform})`, async (t) => {
+    test(`a new table on the figure slide with a backdrop at 200 percent reads a small copy of the canvases, and lies off the displayed orbit (${platform})`, async (t) => {
       const page = await load(t, platform, LAYOUTS, 9);
       await zoom(page, 2);
       await page.evaluate(`(() => {

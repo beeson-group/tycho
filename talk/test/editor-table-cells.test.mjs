@@ -290,7 +290,7 @@ describe('popovers, the fill handle, and cell frames', () => {
 })()`);
 
   for (const platform of ['other']) {
-    test(`the frame of a selected cell is drawn outside its text, and the bars of a new table are kept off the placeholder (${platform})`, async (t) => {
+    test(`the frame of a selected cell is displayed outside its text, and the bars of a new table are kept off the placeholder (${platform})`, async (t) => {
       const page = await load(t, platform);
       await tableSlide(page);
       const holder = await rectOf(page, '.reveal section.present > p:empty');
@@ -814,7 +814,7 @@ describe('formulas kept in cut and pasted cells', () => {
       assert.equal(await render(page), page.source);
     });
 
-    if (platform === 'other') test(`a pasted table of another app is plain text, with a formula drawn again (${platform})`, async (t) => {
+    if (platform === 'other') test(`a pasted table of another app is plain text, with a formula typeset again (${platform})`, async (t) => {
       const page = await load(t, platform);
       await range(page, [3, 0], [3, 1]);
       await paste(page, 'Io\t\\(4.7\\)', '<table><tr><td><strong>Io</strong></td><td>\\(4.7\\)</td></tr></table>');

@@ -76,7 +76,7 @@ const headPixels = `(() => {
   return [b.raf > 0, n];
 })()`;
 
-test('a head is drawn on the path of a spacecraft alone', { timeout: 60000 }, async (t) => {
+test('a head is displayed on the path of a spacecraft alone', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ motion: true });
@@ -432,7 +432,7 @@ test('a backdrop that is a step is traced from its step on', { timeout: 60000 },
   assert.deepEqual(await page.evaluate(state), { tracing: false, done: false, opacity: '0' });
 });
 
-test('Beeson.remount, Beeson.preview, and Beeson.fitWindow draw a backdrop for the editor', { timeout: 60000 }, async (t) => {
+test('Beeson.remount, Beeson.preview, and Beeson.fitWindow display a backdrop for the editor', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -471,7 +471,7 @@ test('Beeson.remount, Beeson.preview, and Beeson.fitWindow draw a backdrop for t
   assert.ok(out.fitted && out.fitted.half > 0 && Number.isFinite(out.fitted.cx), JSON.stringify(out.fitted));
 });
 
-test('a drawing of a file that is taken out of the page before the load is redrawn without an error', { timeout: 60000 }, async (t) => {
+test('a backdrop from a file that is taken out of the page before the load is displayed again without an error', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -577,7 +577,7 @@ test('the tori of data-tori, the system of data-system, and the plane of data-pl
   assert.equal(planeOf('yz'), 'xy');
 });
 
-test('the file of a Poincaré section or of the tori is loaded once, and only by a deck that draws it', { timeout: 60000 }, async (t) => {
+test('the file of a Poincaré section or of the tori is loaded once, and only by a deck that displays it', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const files = `[...document.querySelectorAll('script[src*="/backdrops/"]')].map((s) => s.src.split('/').pop()).sort()`;
@@ -592,7 +592,7 @@ test('the file of a Poincaré section or of the tori is loaded once, and only by
   assert.deepEqual(page.errors, []);
 });
 
-test('a Poincaré section and the tori are drawn inside their boxes in both modes', { timeout: 120000 }, async (t) => {
+test('a Poincaré section and the tori are displayed inside their boxes in both modes', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -663,7 +663,7 @@ test('a Poincaré section is built up once to its still, and the tori run withou
   assert.deepEqual(page.errors, []);
 });
 
-test('the saddle is drawn from its file of theme/backdrops, loaded once, on the clock of the file in seconds and fitted to its box', { timeout: 120000 }, async (t) => {
+test('the saddle is displayed from its file of theme/backdrops, loaded once, on the clock of the file in seconds and fitted to its box', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -795,7 +795,7 @@ function assertSaddle(drawn, label) {
   assert.equal(drawn.corners, 0, `${label}: the drawing is not faded toward the edge of its box`);
 }
 
-test('the normal form without a state or a file is drawn complete in standard coordinates in both modes', { timeout: 120000 }, async (t) => {
+test('the normal form without a state or a file is displayed complete in standard coordinates in both modes', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -857,7 +857,7 @@ test('the normal form of a section slide is traced, carried into the coordinates
   assert.deepEqual(page.errors, []);
 });
 
-test('each page of the print view draws the normal form complete', { timeout: 120000 }, async (t) => {
+test('each page of the print view displays the normal form complete', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -912,7 +912,7 @@ const ORDERED = [
   { h1: 'over', 'p.sub': 'over', qr: 'under' },
 ];
 
-test('headings and text are drawn over the backdrop on every kind of slide, in both modes and in the print view, and a QR code under it', { timeout: 120000 }, async (t) => {
+test('headings and text are displayed over the backdrop on every kind of slide, in both modes and in the print view, and a QR code under it', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();

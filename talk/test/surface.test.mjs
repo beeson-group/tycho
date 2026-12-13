@@ -75,7 +75,7 @@ const surfaces = (title = TITLE) => `Promise.all([...document.querySelectorAll('
   return { state: s.dataset.shown, drawn: drawn / (data.length / 4), digest: [...digest.slice(0, 8)].join('.') };
 }))`;
 
-test('the surface of the demo deck is drawn at each of its states, live and in the print view', { timeout: 120000 }, async (t) => {
+test('the surface of the demo deck is displayed at each of its states, live and in the print view', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const states = ['zero', 'gravitational', 'centrifugal', 'effective', 'extrema', 'cut'];
@@ -129,7 +129,7 @@ test('the surface of the demo deck is drawn at each of its states, live and in t
 const RUNTIME_WITH_AN_EARLY_RETURN_IN_CORNER = readFileSync(new URL('../theme/vendor/tycho/tycho.js', import.meta.url), 'utf8').includes('vb.z >= 0.0) return');
 const ANGLE_ON_WINDOWS_WARNS_OF_THE_EARLY_RETURN = /^THREE\.WebGLProgram: Program Info Log: (?:\(\d+,\d+\): warning X4000: use of potentially uninitialized variable \(f_corner\)\s*)+$/;
 
-test('a deck with a TyCHO scene draws its surface with the three.js of TyCHO, the one copy of three.js that it loads', { timeout: 120000 }, async (t) => {
+test('a deck with a TyCHO scene displays its surface with the three.js of TyCHO, the one copy of three.js that it loads', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -149,7 +149,7 @@ test('a deck with a TyCHO scene draws its surface with the three.js of TyCHO, th
   assert.ok(surface?.drawn > 0.1, `the surface is ${JSON.stringify(surface)}`);
 });
 
-test('the points of the surface are drawn on it or hidden at every step, forward to cut and back to gravitational', { timeout: 120000 }, async (t) => {
+test('the points of the surface are displayed on it or hidden at every step, forward to cut and back to gravitational', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();

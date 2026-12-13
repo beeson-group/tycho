@@ -151,7 +151,7 @@ describe('the Preview button of the toolbar', () => {
       await unchanged(page);
     });
 
-    if (platform === 'other') test(`Play Steps draws each step as the show draws it, one per step delay, and the slide complete after the last (${platform})`, async () => {
+    if (platform === 'other') test(`Play Steps displays each step as the show displays it, one per step delay, and the slide complete after the last (${platform})`, async () => {
       const page = await previewPage(platform, STEPS, { step: 300 });
       const drawn = () => page.evaluate(`[...document.querySelectorAll('section.present > *')].map((el) => [el.className, el.getAttribute('style'), getComputedStyle(el).opacity])`);
       const before = await drawn();
@@ -288,7 +288,7 @@ describe('the Preview button of the toolbar', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`each entry of the Shape menu has the icon of what it draws, drawn from the geometry of src/shapes.ts (${platform})`, async () => {
+    test(`each entry of the Shape menu has the icon of what it displays, displayed from the geometry of src/shapes.ts (${platform})`, async () => {
       const page = await previewPage(platform, NEITHER);
       const command = await page.evaluate(`document.querySelector('.beeson-edit-top [data-command^="insert.shape."]').dataset.command`);
       const labels = (await splitMenu(page, command)).filter((l) => l !== '-');
@@ -596,7 +596,7 @@ describe('a preview runs until the backdrop is traced', () => {
   }
 });
 
-describe('no selection frame drawn during a preview', () => {
+describe('no selection frame displayed during a preview', () => {
   const DECK = 'test/pages/editor-r32-3.html';
   const PLATFORMS = ['mac', 'other'];
   const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
@@ -723,7 +723,7 @@ describe('no selection frame drawn during a preview', () => {
 
   for (const platform of ['other']) {
     for (const id of PREVIEWS) {
-      test(`nothing of the selection is drawn while ${id} plays, and Esc draws the same selection again (${platform})`, async () => {
+      test(`nothing of the selection is displayed while ${id} plays, and Esc displays the same selection again (${platform})`, async () => {
         const page = await previewPage(platform);
         await longMove(page);
         for (const kind of Object.keys(SELECTIONS)) {
@@ -746,7 +746,7 @@ describe('no selection frame drawn during a preview', () => {
       });
     }
 
-    test(`the selection is drawn again at the end of each preview and at Stop (${platform})`, async () => {
+    test(`the selection is displayed again at the end of each preview and at Stop (${platform})`, async () => {
       const page = await previewPage(platform);
       for (const id of PREVIEWS) {
         const before = await select(page, 'shape');
@@ -979,7 +979,7 @@ describe('table bars and zoom keys during a preview', () => {
 
   for (const platform of PLATFORMS) {
     for (const id of PREVIEWS) {
-      if (platform === 'other') test(`nothing of a table selection is drawn while ${id} plays, and Esc draws the same selection again (${platform})`, async () => {
+      if (platform === 'other') test(`nothing of a table selection is displayed while ${id} plays, and Esc displays the same selection again (${platform})`, async () => {
         const page = await previewPage(platform);
         for (const kind of Object.keys(SELECTIONS)) {
           const before = await select(page, kind);
@@ -1135,7 +1135,7 @@ describe('Preview of the Backdrop pane', () => {
   }
 
   for (const platform of ['other']) {
-    test(`nothing of the selection is drawn while Preview of the Backdrop pane traces, and Esc draws the same selection again (${platform})`, async () => {
+    test(`nothing of the selection is displayed while Preview of the Backdrop pane traces, and Esc displays the same selection again (${platform})`, async () => {
       const page = await previewPage(platform);
       const before = await selectBackdrop(page);
       assert.deepEqual(before.selection, ['backdrop']);
@@ -1155,7 +1155,7 @@ describe('Preview of the Backdrop pane', () => {
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
     });
 
-    test(`the selection is drawn again at the end of the trace of Preview of the Backdrop pane (${platform})`, async () => {
+    test(`the selection is displayed again at the end of the trace of Preview of the Backdrop pane (${platform})`, async () => {
       const page = await previewPage(platform);
       const before = await selectBackdrop(page);
       await startPane(page);
@@ -1169,7 +1169,7 @@ describe('Preview of the Backdrop pane', () => {
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
     });
 
-    test(`a press on the slide during Preview of the Backdrop pane draws the selection again (${platform})`, async () => {
+    test(`a press on the slide during Preview of the Backdrop pane displays the selection again (${platform})`, async () => {
       const page = await previewPage(platform);
       const before = await selectBackdrop(page);
       await startPane(page);

@@ -212,7 +212,7 @@ test('a removed element or slide longer than 4 kB is kept as its check, by which
     assert.deepEqual(move(v2, v0, r2.items).items, items);
   });
 
-  await t.test('a picture whose start tag holds 12,000 characters keeps 256 of them in its check', () => {
+  await t.test('a picture whose start tag contains 12,000 characters keeps 256 of them in its check', () => {
     const img = `<img src="data:image/png;base64,${'A'.repeat(12_000)}">`;
     const v0 = deck(['<h2>Alpha</h2>', img, '<p>After</p>']);
     const items = [onElement(v0, '<img')];
@@ -435,7 +435,7 @@ test('a thread of a removed slide is attached again only inside a re-insertion o
   assert.deepEqual(move(v1, v0, [empty, gone]).items, items);
 });
 
-test('anchors checked against a text that does not hold their start tags fall back', () => {
+test('anchors checked against a text that does not contain their start tags fall back', () => {
   const text = deck(['<h2>Alpha</h2>', '<p>One</p>']);
   const good = onElement(text, '<p>One');
   const slide = onSlide(text, 'Alpha');
@@ -960,7 +960,7 @@ test('a restore that brings back a removed element longer than 4 kB and removes 
   assert.ok(twenty < 2 * one, `20 threads read ${twenty} characters, and one thread ${one}`);
 });
 
-test('a restore that brings back removed columns longer than 4 kB reads each of them a few times, however many removed slides hold a column', () => {
+test('a restore that brings back removed columns longer than 4 kB reads each of them a few times, however many removed slides contain a column', () => {
   for (const [len, kinds] of [
     [200_000, 1],
     [50_000, 10],

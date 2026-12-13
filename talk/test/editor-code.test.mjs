@@ -238,7 +238,7 @@ const numberLayout = (page) => page.evaluate(`[...document.querySelectorAll('.re
   };
 })`);
 
-test('the line numbers of a code box are drawn on its lines whatever the padding of the box, in both modes', async (t) => {
+test('the line numbers of a code box are displayed on its lines whatever the padding of the box, in both modes', async (t) => {
   const page = await editorPage(browser, { deck: 'test/pages/editor-code-padding.html', page: { width: 1600, height: 1000 } });
   t.after(() => page.close());
   for (const mode of ['dark', 'light']) {

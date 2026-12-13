@@ -170,7 +170,7 @@ const toastTime = (page, ms) => page.evaluate(`(() => { const o = window.BeesonS
 
 const elapse = (page, ms) => page.evaluate(`(() => { window.__until = performance.now() + ${ms}; return true; })()`).then(() => page.waitFor('performance.now() > window.__until', ms + 15_000));
 
-test('a held text element takes a comment from the context menu, and its thread opens with the element selected and without a bubble', { timeout: 300_000 }, async (t) => {
+test('a locked text element takes a comment from the context menu, and its thread opens with the element selected and without a bubble', { timeout: 300_000 }, async (t) => {
   const { pages: [a, b] } = await pair(t);
   const p = el(0, 'p');
   await show(a, 'One');
@@ -184,7 +184,7 @@ test('a held text element takes a comment from the context menu, and its thread 
   await caretAtEnd(b, p);
   await until(async () => (await a.evaluate(HOLDER(p))) === 'Ben', 'the hold of Ben on the paragraph to reach the page of Ann');
 
-  await t.test('the item Comment of the context menu of a held element anchors the draft on it', async () => {
+  await t.test('the item Comment of the context menu of a locked element anchors the draft on it', async () => {
     await front(a);
     await click(a, '.reveal .slides > section:nth-child(1) p', { button: 'right' });
     await menu(a, 'Comment');
@@ -194,7 +194,7 @@ test('a held text element takes a comment from the context menu, and its thread 
     await a.waitFor(`!document.querySelector('${PANE} .draft')`);
   });
 
-  await t.test('a thread of a held element opens with its slide shown, the thread focused, and the element selected, without a bubble', async () => {
+  await t.test('a thread of a locked element opens with its slide shown, the thread focused, and the element selected, without a bubble', async () => {
     await show(a, 'Two');
     await a.evaluate(`document.querySelector('.beeson-bubble')?.remove()`);
     await click(a, `${ARTICLE(id)} .text`);
@@ -1404,7 +1404,7 @@ for (const scheme of ['dark', 'light']) {
   });
 }
 
-test('the accessibility tree of Chrome holds the field of a mention as a combobox, the list without a role, a thread described by its text, and the toast region before its first toast', { timeout: 300_000 }, async (t) => {
+test('the accessibility tree of Chrome lists the field of a mention as a combobox, the list without a role, a thread described by its text, and the toast region before its first toast', { timeout: 300_000 }, async (t) => {
   const { pages: [a, b] } = await pair(t);
   await front(a);
   await axIs(a, '.beeson-session-toast', { role: 'status', ignored: false, props: { live: 'polite' } }, 'the toast region before the first toast');
@@ -1425,7 +1425,7 @@ test('the accessibility tree of Chrome holds the field of a mention as a combobo
 });
 
 for (const scheme of ['dark', 'light']) {
-  test(`in ${scheme} mode, a button of a thread that is disabled offline is drawn dimmer than when it is enabled`, { timeout: 300_000 }, async (t) => {
+  test(`in ${scheme} mode, a button of a thread that is disabled offline is displayed dimmer than when it is enabled`, { timeout: 300_000 }, async (t) => {
     const browser = await launch({ offline: false });
     t.after(() => browser.close());
     const server = await talk(t);
@@ -1883,7 +1883,7 @@ ${places.map(([x, y], k) => `  <p style="position: absolute; left: ${x}px; top: 
   clean(a);
 });
 
-test('a letter typed by another person before the anchors of many threads does not draw the open pane again', { timeout: 300_000 }, async (t) => {
+test('a letter typed by another person before the anchors of many threads does not render the open pane again', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talkWith(t, Array.from({ length: 20 }, (_, k) => `<section>

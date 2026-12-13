@@ -130,7 +130,7 @@ test('Change Name is seen on the other page, also for one word and an emoji, and
     assert.equal((await avatars(ann)).at(-1).text, initials);
   }
 
-  await t.test('a name held by another person asks, and Use another name keeps the dialog', async () => {
+  await t.test('a name taken by another person asks, and Use another name keeps the dialog', async () => {
     await rename('ben carter');
     await ann.waitFor(`[...document.querySelectorAll('dialog[open] h3')].some((h) => h.textContent === 'Ben Carter has joined this deck before. Is this you?')`);
     await press(ann, dialogButton('beeson-edit-dialog', 'Use another name'));
@@ -231,7 +231,7 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
   assert.equal(await host.evaluate(`document.querySelector('${SHARE} p').textContent`), 'Anyone with this link can edit the deck while the session runs.');
   assert.deepEqual(await host.evaluate(`[...document.querySelectorAll('${SHARE} .row button')].map((b) => b.textContent)`), ['End session', 'Done']);
 
-  await t.test('the QR code holds the link, black on white with a quiet zone of four modules', async () => {
+  await t.test('the QR code carries the link, black on white with a quiet zone of four modules', async () => {
     const drawn = await host.evaluate(`(() => {
       const svg = document.querySelector('${SHARE} .qr svg');
       const r = svg.getBoundingClientRect();
@@ -328,7 +328,7 @@ test('on a phone of 390 px the controls of the session are in view with a hit ar
   const menus = await phone.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].map((b) => ({ name: b.textContent, ...${HIT}(b) }))`);
   for (const m of menus) assert.ok(m.inside && m.hit, `the menu ${m.name} is in view and not covered`);
 
-  await t.test('a tap and a hold of 500 ms open the menu of an avatar', async () => {
+  await t.test('a tap and a press of 500 ms open the menu of an avatar', async () => {
     await tap(phone, '.beeson-session-people .me');
     await phone.waitFor(`!!${item('Change Name…')}`);
     await key(phone, 'Escape');

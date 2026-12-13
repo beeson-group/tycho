@@ -15,7 +15,7 @@ test('the citations of a slide are numbered from 1 in the order of their first c
   assert.deepEqual(citedOf([], known), { labels: [], missing: [], keys: [] });
 });
 
-test('the tex.js of the deck holds the references of the cited entries, and the key without an entry is named', () => {
+test('the tex.js of the deck contains the references of the cited entries, and the key without an entry is named', () => {
   const fresh = deckTex(PAGE);
   assert.deepEqual(Object.keys(fresh.tex.references), ['gomez2004', 'koon2000', 'szebehely1967']);
   assert.deepEqual(fresh.missing, ['lost1999']);

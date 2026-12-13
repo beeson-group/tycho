@@ -488,7 +488,7 @@ const HIDDEN = [['<section>\n  <h2>Two</h2>', '<section data-visibility="hidden"
 const inSlide = (heading, selector) => `[...document.querySelectorAll('.reveal .slides > section')].find((s) => s.querySelector('h2')?.textContent === ${JSON.stringify(heading)}).querySelector(${JSON.stringify(selector)})`;
 
 for (const [heading, place] of [['Two', ' on slide 2'], ['Hid', '']]) {
-  test(`a refused undo of typing on ${heading}, in a deck with a hidden slide, names the slide by the number that the navigator draws, and a hidden slide by none, at the top of the window`, { timeout: 300_000 }, async (t) => {
+  test(`a refused undo of typing on ${heading}, in a deck with a hidden slide, names the slide by the number that the navigator displays, and a hidden slide by none, at the top of the window`, { timeout: 300_000 }, async (t) => {
     const { server, pages } = await session(t, ['Ana', 'Ben'], { edits: HIDDEN });
     const [ana, ben] = pages;
     for (const page of pages) {
@@ -865,7 +865,7 @@ const slideOf = (text, i) => text.match(/<section>[^]*?<\/section>/g)[i];
 const REMOVE_LIST = `${C}.app.doc.remove(${el(1, 'ul')})`;
 
 for (const [z, removal] of [[null], ['start'], ['end'], ['start', true]]) {
-  test(`a key of another person that a composition held back is kept when the next composition starts while the history is busy${z ? `, also with a key at the ${z} of the paragraph during it` : ''}${removal ? ' and a removal of another element of the slide in the transaction' : ''}`, { timeout: 300_000 }, async (t) => {
+  test(`a key of another person that a composition delayed is kept when the next composition starts while the history is busy${z ? `, also with a key at the ${z} of the paragraph during it` : ''}${removal ? ' and a removal of another element of the slide in the transaction' : ''}`, { timeout: 300_000 }, async (t) => {
     const { server, pages } = await pair(t);
     const [ana, ben] = pages;
     await front(ana);

@@ -51,7 +51,7 @@ const chipLook = (page, chip) => page.evaluate(`(() => {
 })()`);
 
 for (const theme of ['dark', 'light']) {
-  test(`the chip Draft is drawn on a draft, on its thumbnail, and on its tile in Slide Sorter, and can be read in the ${theme} mode`, { timeout: 120000 }, async (t) => {
+  test(`the chip Draft is displayed on a draft, on its thumbnail, and on its tile in Slide Sorter, and can be read in the ${theme} mode`, { timeout: 120000 }, async (t) => {
     const page = await open(t, { theme });
     await showNavigator(page);
     assert.equal(await page.evaluate(`${SLIDE_CHIP}.hidden`), true);
@@ -75,7 +75,7 @@ for (const theme of ['dark', 'light']) {
   });
 }
 
-test('the chip Draft is drawn over the slide, inside the canvas, on a phone', { timeout: 120000 }, async (t) => {
+test('the chip Draft is displayed over the slide, inside the canvas, on a phone', { timeout: 120000 }, async (t) => {
   const page = await open(t, { page: { width: 390, height: 844, mobile: true } });
   await page.evaluate('Reveal.slide(1)');
   await page.waitFor(`!${SLIDE_CHIP}.hidden`);
@@ -131,7 +131,7 @@ test('a duplicate of a draft is a draft, and a draft cut and pasted stays a draf
   assert.deepEqual(page.errors, []);
 });
 
-test('a draft is shown in the show like any other slide, and the theme does not draw the chip', { timeout: 120000 }, async (t) => {
+test('a draft is shown in the show like any other slide, and the theme does not display the chip', { timeout: 120000 }, async (t) => {
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.goto(deckUrl(DECK, 'still'));

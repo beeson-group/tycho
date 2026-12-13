@@ -234,7 +234,7 @@ describe('layer commands for an element in the flow', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`${platform}: a list sent behind the paragraph before it is drawn in the show and in the print view`, async (t) => {
+    test(`${platform}: a list sent behind the paragraph before it is displayed in the show and in the print view`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, P);
       await press(page, 'Escape');
@@ -561,7 +561,7 @@ describe('layers in the order of the Object List', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: a text of the text column of a split slide sent to the back is drawn over the panel`, async (t) => {
+    test(`${platform}: a text of the text column of a split slide sent to the back is displayed over the panel`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: SPLIT });
       await press(page, LIST_KEY[platform]);
       await frames(page);
@@ -585,7 +585,7 @@ describe('layers in the order of the Object List', () => {
       await checkEdit(page, await render(page), page.source);
     });
 
-    test(`${platform}: a subtitle of the title slide sent to the back is drawn and clicked`, async (t) => {
+    test(`${platform}: a subtitle of the title slide sent to the back is displayed and clicked`, async (t) => {
       const page = await load(t, platform, { n: TITLE });
       await press(page, LIST_KEY[platform]);
       await frames(page);
@@ -798,7 +798,7 @@ describe('Bring Forward and Send Backward pass one row', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: the order of the heading of the closing slide and the QR code is drawn as the object list shows it (G5)`, async (t) => {
+    test(`${platform}: the order of the heading of the closing slide and the QR code is displayed as the object list shows it (G5)`, async (t) => {
       const page = await load(t, platform, CLOSING);
       const pair = { h1: CLOSE_EL.h1, qr: CLOSE_EL.qr };
       const at = await overlap(page, CLOSE_EL.h1, CLOSE_EL.qr);
@@ -890,7 +890,7 @@ describe('Bring Forward and Send Backward pass one row', () => {
   }
 });
 
-describe('layers change the drawn order, not the steps', () => {
+describe('layers change the display order, not the steps', () => {
   const SOURCE = readFileSync('test-deck.html', 'utf8');
   const slideOf = (text, has) => [...text.matchAll(/<section[\s\S]*?<\/section>/g)].findIndex((m) => has(m[0]));
   const STEPS = slideOf(SOURCE, (s) => s.includes('Show your steps one at a time'));
@@ -1029,7 +1029,7 @@ describe('layers change the drawn order, not the steps', () => {
       assert.deepEqual(await stepsOf(t, text, STEPS, `.r18-1-${platform}-show-b.html`), source, 'Send Backward changes the order of the steps in the show');
     });
 
-    if (platform === 'other') test(`${platform}: three Send Backward and three Bring Forward of the foot of slide 3 give the file back, drawn as listed at each step (C2, C3)`, async (t) => {
+    if (platform === 'other') test(`${platform}: three Send Backward and three Bring Forward of the foot of slide 3 give the file back, displayed as listed at each step (C2, C3)`, async (t) => {
       const page = await load(t, platform, OVERLAPS, STEPS);
       const pair = { foot: STEP_EL.foot, ul: STEP_EL.ul };
       const at = await overlap(page, STEP_EL.foot, STEP_EL.ul);

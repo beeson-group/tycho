@@ -212,7 +212,7 @@ const heldFlip = (ms) => `(async () => {
   return { toLight, r, x, y, box: { left: box.left, top: box.top, right: box.right, bottom: box.bottom } };
 })()`;
 
-test('a traced backdrop is drawn on under the old view of a flip, in both directions', { timeout: 120000 }, async (t) => {
+test('a traced backdrop is painted while still under the old view of a flip, in both directions', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ motion: true });

@@ -9,7 +9,7 @@ import { until } from './helpers/session.mjs';
 const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
 const SETTLED = `(${ONLINE} && ${C}.acked()) ? ${TEXT} : null`;
 
-test('during a composition on one page, a change of index.html into the composing text is held back, the edit of the other person reaches the file and both pages, and the composing text takes the change at its end and is sent then', { timeout: 120_000 }, async (t) => {
+test('during a composition on one page, a change of index.html into the composing text is delayed, the edit of the other person reaches the file and both pages, and the composing text takes the change at its end and is sent then', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -54,7 +54,7 @@ test('a save in the same task as an edit resolves once the edit is acknowledged 
   assert.deepEqual(a.errors, []);
 });
 
-test('a save while an apply holds onChange back resolves once the edit of the person is acknowledged', { timeout: 120_000 }, async (t) => {
+test('a save while an apply delays onChange resolves once the edit of the person is acknowledged', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);

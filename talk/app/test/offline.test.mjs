@@ -100,7 +100,7 @@ test('tycho-talk open writes the theme, the brand, and the TikZ style of the pin
   assert.equal(existsSync(join(srv.pool.projectDir(project.id), 'styles')), false);
 });
 
-test('tycho-talk open writes every file that a commit of the project holds but the videos over 10 MiB, and the Files drawer lists the same files', async () => {
+test('tycho-talk open writes every file that a commit of the project contains but the videos over 10 MiB, and the Files drawer lists the same files', async () => {
   const { project, dir, remote, opened } = await makeProject(true, 'demo');
   const served = srv.pool.projectDir(project.id);
   const committed = git(remote, 'ls-tree', '-r', '--name-only', 'main').split('\n').filter((rel) => !['.gitignore', 'project.json'].includes(rel));

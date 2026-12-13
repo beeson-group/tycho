@@ -15,7 +15,7 @@ function points(d) {
   return out;
 }
 
-test('the path of each geometry is drawn inside its box, inset by half the outline', () => {
+test('the path of each geometry is displayed inside its box, inset by half the outline', () => {
   assert.deepEqual(DRAWN, ['triangle', 'arrow', 'arrow-both', 'brace', 'plus', 'equals']);
   assert.equal(shapePath('triangle', 200, 160, 3), 'M100 1.5L198.5 158.5L1.5 158.5Z');
   for (const kind of DRAWN) {
@@ -107,7 +107,7 @@ test('a tall brace is extensible, with hooks and a cusp sized by its width, and 
   }
 });
 
-test('a brace under about 8 widths high is the brace of this height drawn lower, with a tight cusp', () => {
+test('a brace under about 8 widths high is the brace of this height placed lower, with a tight cusp', () => {
   for (const [w, h] of [[80, 160], [80, 240], [80, 400], [160, 240], [40, 200]]) {
     const segs = segments(shapePath('brace', w, h, 3)), size = `${w} by ${h}`, half = h / 2 - 1.5;
     assert.deepEqual(segs.map((s) => s.kind), ['C', 'L', 'C', 'C', 'L', 'C'], `${size}: a short brace has its stems`);
@@ -142,7 +142,7 @@ const looks = (page) => page.evaluate(`[...Reveal.getCurrentSlide().querySelecto
 const token = (page, name) => page.evaluate(`(() => { const d = document.createElement('div'); d.style.color = 'var(${name})'; Reveal.getCurrentSlide().append(d); const c = getComputedStyle(d).color; d.remove(); return c; })()`);
 const mixed = (page, tone, pct, over) => page.evaluate(`(() => { const d = document.createElement('div'); d.style.color = 'color-mix(in srgb, var(${tone}) ${pct}%, ${over})'; Reveal.getCurrentSlide().append(d); const c = getComputedStyle(d).color; d.remove(); return c; })()`);
 
-test('each geometry of the test deck is drawn in both modes, with the outline in the tone over its tint', { timeout: 60000 }, async (t) => {
+test('each geometry of the test deck is displayed in both modes, with the outline in the tone over its tint', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -186,7 +186,7 @@ test('each geometry of the test deck is drawn in both modes, with the outline in
   }
 });
 
-test('a shape is drawn again at a change of its size and class, and a shape added after the start by Beeson.mount', async (t) => {
+test('a shape is displayed again at a change of its size and class, and a shape added after the start by Beeson.mount', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -222,7 +222,7 @@ test('a shape is drawn again at a change of its size and class, and a shape adde
   assert.deepEqual(page.errors, []);
 });
 
-test('a shape without words narrower or lower than the padding of a shape keeps its written box, and is drawn the same before and after it is shown', async (t) => {
+test('a shape without words narrower or lower than the padding of a shape keeps its written box, and is displayed the same before and after it is shown', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -251,7 +251,7 @@ test('a shape without words narrower or lower than the padding of a shape keeps 
   assert.deepEqual(page.errors, []);
 });
 
-test('every printed page carries the shapes of its slide, with the svg of each drawn geometry', { timeout: 60000 }, async (t) => {
+test('every printed page carries the shapes of its slide, with the svg of each displayed geometry', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();

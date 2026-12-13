@@ -106,7 +106,7 @@ test('the TeX typed into a shown formula is typeset once the caret leaves it, an
   assert.equal(line(await render(page)), LINE);
 });
 
-test('a selection across an inline formula draws the formula selected', async (t) => {
+test('a selection across an inline formula shows the formula selected', async (t) => {
   const page = await load(t);
   await caretAtStart(page);
   const transparent = `getComputedStyle(${P}.querySelector('mjx-container')).backgroundColor`;

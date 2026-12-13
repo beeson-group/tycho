@@ -334,7 +334,7 @@ describe('the tiles of the layout chooser', () => {
       ['layout chooser', 'slide.layoutChooser', '.beeson-edit-layouts'],
       ['New Slide gallery', 'slide.gallery', '.beeson-edit-gallery:not(.beeson-edit-layouts)'],
     ]) {
-      test(`the tiles Content and Content, Narrow of the ${name} draw the place of their figure, and Content, Wide is without one (${platform})`, async (t) => {
+      test(`the tiles Content and Content, Narrow of the ${name} display the place of their figure, and Content, Wide is without one (${platform})`, async (t) => {
         const page = await load(t, platform, SLIDES.content);
         await exec(page, command);
         await frames(page);
@@ -356,7 +356,7 @@ describe('the tiles of the layout chooser', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the well Slide Layout draws the block of the figure for Content and Content, Narrow, and not for Content, Wide (${platform})`, async (t) => {
+    test(`the well Slide Layout displays the block of the figure for Content and Content, Narrow, and not for Content, Wide (${platform})`, async (t) => {
       const page = await load(t, platform, SLIDES.content);
       const blocks = () => page.evaluate(`(() => {
       const svg = document.querySelector('.beeson-edit-inspector .ed-chooser .thumb svg');
@@ -479,7 +479,7 @@ describe('a QR code kept across Closing', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Closing to Title keeps the drawn place and size of a placed QR code, in one entry of the history (${platform})`, async (t) => {
+    test(`Closing to Title keeps the displayed place and size of a placed QR code, in one entry of the history (${platform})`, async (t) => {
       const page = await placed(t, platform, CLOSING, { x: 700, y: 300 });
       const { before, was } = await keeps(page, 'slide.layout.title', 200);
       assert.match(await layout(page), /\btitle\b/);
@@ -490,7 +490,7 @@ describe('a QR code kept across Closing', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`Title to Closing keeps the drawn place and size of a placed QR code, in one entry of the history (${platform})`, async (t) => {
+    if (platform === 'other') test(`Title to Closing keeps the displayed place and size of a placed QR code, in one entry of the history (${platform})`, async (t) => {
       const page = await placed(t, platform, TITLE, { x: 1300, y: 200 });
       await keeps(page, 'slide.layout.closing', 320);
       assert.match(await layout(page), /\bclosing\b/);
@@ -656,7 +656,7 @@ describe('a QR code without a px translate', () => {
   for (const platform of ['other']) {
     for (const translate of TRANSLATES) {
       for (const layout of ['title', 'section']) {
-        test(`Closing to ${layout} keeps the drawn place of a QR code with the translate ${translate} (${platform})`, async (t) => {
+        test(`Closing to ${layout} keeps the displayed place of a QR code with the translate ${translate} (${platform})`, async (t) => {
           const page = await load(t, platform, translate);
           const before = await render(page);
           const was = await code(page);

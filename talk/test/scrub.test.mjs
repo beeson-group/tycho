@@ -38,7 +38,7 @@ const look = `(() => {
   return { height: bar.height, opacity: bar.opacity, color: getComputedStyle(document.querySelector('.reveal .progress span')).backgroundColor, band: band.visibility };
 })()`;
 
-test('the progress line is left as drawn until the mouse rests at the bottom of the window', { timeout: 60000 }, async (t) => {
+test('the progress line stays as displayed until the mouse rests at the bottom of the window', { timeout: 60000 }, async (t) => {
   const { page, mouse } = await openDeck(t);
   const before = await page.evaluate(look);
   assert.equal(before.height, '3px');

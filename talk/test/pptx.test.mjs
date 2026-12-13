@@ -512,7 +512,7 @@ test('a surface is recorded as a loop of one turn in its box, and a step that ch
   assert.deepEqual(kinds(parts, 5), ['Step']);
 });
 
-test('a plot is recorded at each step as a loop of its pass and its hold, at twice the size of its box', { timeout: 300000 }, () => {
+test('a plot is recorded at each step as a loop of its pass and its pause, at twice the size of its box', { timeout: 300000 }, () => {
   const { parts } = animationsDeck();
   const [one] = playedOf(parts, 3);
   const [two] = playedOf(parts, 4);
@@ -552,7 +552,7 @@ test('while a surface or a plot is recorded, only its page of the print view is 
   }
 });
 
-test('the frames of a surface are drawn and encoded a second per DevTools call, and at twice the pixel ratio in about the time of the same frames at one', { timeout: 600000 }, async (t) => {
+test('the frames of a surface are rendered and encoded a second per DevTools call, and at twice the pixel ratio in about the time of the same frames at one', { timeout: 600000 }, async (t) => {
   const browser = await launch({ wholeFrames: true });
   t.after(() => browser.close());
   const record = async (scale) => {

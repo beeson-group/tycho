@@ -142,7 +142,7 @@ test('the mentions of a thread are read from the texts of its comments, and an e
   assert.deepEqual(comments.remove(thread.id, CY, { reply: reply.id }).mentions, []);
 });
 
-test('a deck holds at most 2000 threads', (t) => {
+test('a deck keeps at most 2000 threads', (t) => {
   const { authority, comments } = open(sessionDir(t), DECK);
   for (let i = 0; i < 2000; i++) assert.ok(comments.add(ANN, onDeck(authority, `t${i}`)).id);
   assert.equal(comments.add(ANN, onDeck(authority, 'one too many')).status, 409);

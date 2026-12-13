@@ -120,7 +120,7 @@ test('a slide with steps and without a stack is shown at its last tab on arrival
   assert.deepEqual(page.errors, []);
 });
 
-test('the tabs fit beside the slide on a phone held across', { timeout: 120000 }, async (t) => {
+test('the tabs fit beside the slide on a phone in landscape', { timeout: 120000 }, async (t) => {
   const page = await open(t, { width: 844, height: 390, mobile: true });
   assert.deepEqual(await tabs(page), ['Up to step 2', '*From step 3']);
   await assertPlaced(page);

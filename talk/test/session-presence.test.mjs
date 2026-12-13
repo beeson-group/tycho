@@ -271,7 +271,7 @@ const xAt = (page, expression, n) => page.evaluate(`(() => {
   return null;
 })()`);
 
-test('a caret sent before the typing of another person reaches the page of this person is drawn at its characters', { timeout: 240_000 }, async (t) => {
+test('a caret sent before the typing of another person reaches the page of this person is displayed at its characters', { timeout: 240_000 }, async (t) => {
   const { pages: [ana, ben] } = await session(t);
   await show(ana, 'Two');
   await show(ben, 'Two');
@@ -293,7 +293,7 @@ test('a caret sent before the typing of another person reaches the page of this 
   clean(ben);
 });
 
-test('the caret of a person whose browser holds a space as a no-break space is drawn at its characters while the next state is on its way', { timeout: 240_000 }, async (t) => {
+test('the caret of a person whose browser turns a space into a no-break space is displayed at its characters while the next state is on its way', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -327,7 +327,7 @@ test('the caret of a person whose browser holds a space as a no-break space is d
 
 const MATHJAX = '<script src="theme/mathjax-config.js"></script>\n<script src="theme/vendor/mathjax/tex-svg.js"></script>\n</head>';
 
-test('the caret and the selection of another person in a paragraph with a formula are drawn without a lookup of the formulas of the whole deck', { timeout: 300_000 }, async (t) => {
+test('the caret and the selection of another person in a paragraph with a formula are displayed without a lookup of the formulas of the whole deck', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -383,7 +383,7 @@ test('a page sends its state again at a new version when another page could not 
   clean(ben);
 });
 
-test('the speaker notes that another page types in are held, and not framed', { timeout: 300_000 }, async (t) => {
+test('the speaker notes that another page types in are locked, and not framed', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t);
   writeFileSync(server.file, server.read().replace('<p>First slide</p>', '<p>First slide</p>\n  <aside class="notes">Notes of one</aside>'));
   await converge(server, [ana, ben]);
@@ -406,7 +406,7 @@ test('the speaker notes that another page types in are held, and not framed', { 
 
 const later = (page, ms) => page.evaluate(`(() => { ${P}.skew += ${ms}; return true; })()`);
 
-test('a text element is held while the caret of another person is in it and this person was active in the last 30 s', { timeout: 300_000 }, async (t) => {
+test('a text element is locked while the caret of another person is in it and this person was active in the last 30 s', { timeout: 300_000 }, async (t) => {
   const { pages: [ana, ben] } = await session(t);
   await show(ana, 'Two');
   await show(ben, 'Two');
@@ -816,7 +816,7 @@ test('a selected element whose start tag another change renames is not read as t
   clean(ben);
 });
 
-test('a caret at the start of a line after a line break is drawn at the start of this line', { timeout: 240_000 }, async (t) => {
+test('a caret at the start of a line after a line break is displayed at the start of this line', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -845,7 +845,7 @@ test('a caret at the start of a line after a line break is drawn at the start of
   clean(ben);
 });
 
-test('a person idle for 30 s does not hold the element of the caret on a page whose clock was set back', { timeout: 240_000 }, async (t) => {
+test('a person idle for 30 s does not lock the element of the caret on a page whose clock was set back', { timeout: 240_000 }, async (t) => {
   const { pages: [ana, ben] } = await session(t);
   await show(ana, 'Two');
   await show(ben, 'Two');
@@ -876,7 +876,7 @@ test('a listener of the client that throws is reported, and the page goes on pol
 
 const TIMERS = `(() => { const p = ${P}; return [p.timer, p.restTimer, p.typingTimer].filter((id) => id !== 0).length; })()`;
 
-test('after Leave Session and after the end of the session, no element stays held, and no timer of presence runs', { timeout: 360_000 }, async (t) => {
+test('after Leave Session and after the end of the session, no element stays locked, and no timer of presence runs', { timeout: 360_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { env: { SLIDES_POLL_HOLD_MS: '1000' } });
@@ -1067,7 +1067,7 @@ test('a state whose POST failed is sent again while the page stays online', { ti
   clean(ben, [/status of 500 .*\/\.session\/presence/]);
 });
 
-test('a person with two pages sees neither the caret nor the hold of the other page', { timeout: 300_000 }, async (t) => {
+test('a person with two pages sees neither the caret nor the lock of the other page', { timeout: 300_000 }, async (t) => {
   const { browser, server, pages: [ana, ben] } = await session(t);
   const person = await ana.evaluate(`${C}.person`);
   assert.ok(person, 'the page of Ana has a person id');

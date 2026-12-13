@@ -163,7 +163,7 @@ test('a pgfplots figure from a CSV file is fitted to its box, with its curves as
   assert.throws(() => readFileSync(join(dir, 'figures', 'decay.js')));
 });
 
-test('a drawing is fitted to its box by a scale of its coordinates, up or down, with its text at 36 px', { skip: WITHOUT_TEX }, async (t) => {
+test('a TikZ figure is fitted to its box by a scale of its coordinates, up or down, with its text at 36 px', { skip: WITHOUT_TEX }, async (t) => {
   const dir = folder(t, { 'figures/orbit.tex': ORBIT });
   const natural = (await compileFigure({ dir, name: 'orbit' })).figure;
   assert.deepEqual(natural.parts, ['moon']);
@@ -192,7 +192,7 @@ test('a figure is compiled without blocking the event loop', { skip: WITHOUT_TEX
   assert.ok(ticks > 0, 'a timer ran while TeX ran');
 });
 
-test('a drawing without a width or a height is compiled in its box without an error', { skip: WITHOUT_TEX }, async (t) => {
+test('a TikZ figure without a width or a height is compiled in its box without an error', { skip: WITHOUT_TEX }, async (t) => {
   const sources = { empty: '\\begin{tikzpicture}\n\\end{tikzpicture}\n', flat: '\\begin{tikzpicture}\n\\draw[line width=0pt] (0,0) -- (2,0);\n\\end{tikzpicture}\n' };
   const dir = folder(t, Object.fromEntries(Object.entries(sources).map(([name, text]) => [`figures/${name}.tex`, text])));
   for (const name of Object.keys(sources)) {

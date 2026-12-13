@@ -68,7 +68,7 @@ async function page(t, edit, options = {}) {
   return p;
 }
 
-test('Edit Source shows the source, draws a preview on a pause in typing, lists its errors at their lines, and draws the output again at Cancel', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
+test('Edit Source shows the source, renders a preview on a pause in typing, lists its errors at their lines, and renders the output again at Cancel', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
   const { edit, read } = await session(t);
   const p = await page(t, edit);
   await click(p, await center(p, FIGURE));

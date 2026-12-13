@@ -62,7 +62,7 @@ for (const [slide, selector] of [[0, '.reveal section.present h1'], [TEXT, '.rev
 }
 
 for (const esc of [true, false]) {
-  test(`the frame and the grips of a heading are drawn during the drag of its east grip (${esc ? 'selected by Esc' : 'caret'})`, async (t) => {
+  test(`the frame and the grips of a heading are displayed during the drag of its east grip (${esc ? 'selected by Esc' : 'caret'})`, async (t) => {
     const page = await editorPage(browser, { deck: DECK, page: { width: 1600, height: 1000 }, clear: true });
     t.after(() => page.close().catch(() => {}));
     await page.evaluate(`Reveal.slide(${TEXT})`);

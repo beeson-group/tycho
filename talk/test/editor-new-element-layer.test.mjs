@@ -82,7 +82,7 @@ describe('layers of new elements and repeated pastes', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    test(`1: a text box far from a shape is layered over it, and a rectangle drawn over it is in front (${platform})`, async (t) => {
+    test(`1: a text box far from a shape is layered over it, and a rectangle displayed over it is in front (${platform})`, async (t) => {
       const page = await load(t, platform, FAR);
       const b = await textBox(page);
       const typed = await render(page);
@@ -361,7 +361,7 @@ describe('fast layer commands and new elements in front', () => {
       });
     }
 
-    test(`a new text box dragged onto a shape is drawn in front of it (${platform})`, async (t) => {
+    test(`a new text box dragged onto a shape is displayed in front of it (${platform})`, async (t) => {
       const page = await load(t, platform, DECK_SOURCE, ROOM);
       await click(page, '.beeson-edit-top [data-command="insert.text"]');
       await sleep(200);
@@ -378,7 +378,7 @@ describe('fast layer commands and new elements in front', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new formula dragged onto a shape is drawn in front of it, and its undo gives the file back (${platform})`, async (t) => {
+    test(`a new formula dragged onto a shape is displayed in front of it, and its undo gives the file back (${platform})`, async (t) => {
       const page = await load(t, platform, DECK_SOURCE, ROOM);
       await exec(page, 'insert.formula');
       await sleep(300);
@@ -395,7 +395,7 @@ describe('fast layer commands and new elements in front', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new figure dragged onto a shape is drawn in front of it (${platform})`, { timeout: 60000 }, async (t) => {
+    test(`a new figure dragged onto a shape is displayed in front of it (${platform})`, { timeout: 60000 }, async (t) => {
       const page = await load(t, platform, DECK_SOURCE, ROOM);
       await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
       await page.evaluate(`window.__done = window.BeesonEditor.exec('insert.image').then(() => true); 0`);
@@ -413,7 +413,7 @@ describe('fast layer commands and new elements in front', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Send to Back of a shape over the words of the text column draws the words over it and keeps the layout (${platform})`, async (t) => {
+    test(`Send to Back of a shape over the words of the text column displays the words over it and keeps the layout (${platform})`, async (t) => {
       const page = await load(t, platform, DECK_SOURCE, UNDER);
       const shape = `${S} > .shape`;
       const els = [`${S} > h2`, `${S} > p`, `${S} > ul`, shape];

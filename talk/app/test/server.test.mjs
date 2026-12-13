@@ -771,7 +771,7 @@ test('show links are served from an origin of their own, without the speaker not
   assert.equal((await jsonReq(show, '/')).status, 404);
 });
 
-test('a show link loads its live script when the path of the repository holds a link', async (t) => {
+test('a show link loads its live script when the path of the repository contains a link', async (t) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides-repo-link-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   symlinkSync(REPO_ROOT, join(dir, 'repo'), 'junction');

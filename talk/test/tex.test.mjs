@@ -49,7 +49,7 @@ test('the keys of a deck are those of its citations, each once, without those of
   assert.deepEqual(citedKeys('<section></section>'), []);
 });
 
-test('the script holds the macros, the kinds, and only the cited entries, as references in the house form', () => {
+test('the script contains the macros, the kinds, and only the cited entries, as references in the house form', () => {
   const { tex: content, missing } = texOf(readPreamble(PREAMBLE), readBibtex(BIB), DECK.replace('szebehely1967, koon2000', 'szebehely1967, nokey, koon2000'));
   assert.deepEqual(content, {
     macros: { vb: ['\\boldsymbol{#1}', 1], R: '\\mathbb{R}' },

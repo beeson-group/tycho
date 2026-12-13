@@ -39,7 +39,7 @@ test('a box snaps to the edges and the center of the slide, and to the guides of
   assert.equal(snapMove(box(1192, 400, 300, 200), targets, T).dx, 8);
 });
 
-test('the nearest line wins, and the guide of an element is drawn across both boxes', () => {
+test('the nearest line wins, and the guide of an element is displayed across both boxes', () => {
   const a = box(500, 600, 200, 100);
   const b = box(503, 100, 60, 50);
   const s = snapMove(box(506, 300, 40, 40), { boxes: [a, b], slide }, T);
@@ -83,7 +83,7 @@ test('a corner keeps the aspect and follows the diagonal, and an edge changes th
   assert.equal(resizeBox(from, 'se', -1000, -1000, { aspect: 2, center: false }).height, 16);
 });
 
-test('a resize snaps the moved edge to a line and keeps the aspect, and the guides are drawn there', () => {
+test('a resize snaps the moved edge to a line and keeps the aspect, and the guides appear there', () => {
   const from = box(100, 100, 400, 200);
   const targets = { boxes: [], slide, layout: LAYOUT_GUIDES };
   const raw = resizeBox(from, 'se', 694, 347, { aspect: 2, center: false });

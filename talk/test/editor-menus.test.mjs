@@ -207,7 +207,7 @@ describe('clipboard commands and keys in the menus', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Shape draws a rounded rectangle from its main part and an arrow from its list, and is pressed while one is drawn (${platform})`, async (t) => {
+    test(`Shape displays a rounded rectangle from its main part and an arrow from its list, and is pressed while one is displayed (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS });
       await page.evaluate(`Reveal.slide(${MATH})`);
       await sleep(200);
@@ -1349,7 +1349,7 @@ describe('Save as Picture…, Grid and Guides, Spelling', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a second right-click in a text, or a right-click with ${mac ? '⌥' : 'Alt'} held, opens the menu of the browser (${platform})`, async (t) => {
+    test(`a second right-click in a text, or a right-click with ${mac ? '⌥' : 'Alt'} pressed, opens the menu of the browser (${platform})`, async (t) => {
       const page = await load(t, platform, { record: true });
       const at = await point(page, P, 0.1);
       await clickText(page, at);

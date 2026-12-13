@@ -377,7 +377,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   }
 
   for (const platform of ['other']) {
-    test(`Customize Toolbar dims the items that the toolbar holds (${platform})`, async (t) => {
+    test(`Customize Toolbar dims the items that the toolbar has (${platform})`, async (t) => {
       const page = await load(t, platform);
       await run(page, 'view.customizeToolbar');
       const item = (id) => page.evaluate(`(() => { const i = document.querySelector('.beeson-edit-customize .item[data-item="${id}"]'); return { disabled: i.getAttribute('aria-disabled'), opacity: Number(getComputedStyle(i).opacity) }; })()`);
@@ -560,7 +560,7 @@ describe('the cuts and the View button', () => {
 
   for (const platform of PLATFORMS) {
 
-    if (platform === 'other') test(`a toolbar customized with the Accessibility button is drawn without it (${platform})`, async (t) => {
+    if (platform === 'other') test(`a toolbar customized with the Accessibility button is displayed without it (${platform})`, async (t) => {
       const key = `beeson-edit-toolbar:/${LAYOUTS}`;
       const page = await load(t, platform, { storage: { [key]: js({ items: ['toolbar.view', 'view.accessibility', 'separator', 'edit.undo', 'file.open'], show: 'both' }) } });
       const ids = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top .tb')].filter((b) => b.getClientRects().length).map((b) => b.dataset.command)`);

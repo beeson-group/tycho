@@ -326,7 +326,7 @@ test('a guest downloads the talk folder through the relay with its last edit, an
   let guestZip = null;
   let deckFile = null;
 
-  await t.test('the guest chooses File > Export To > Talk Folder… right after an edit, and the zip holds the edit', { timeout: 420_000 }, async () => {
+  await t.test('the guest chooses File > Export To > Talk Folder… right after an edit, and the zip contains the edit', { timeout: 420_000 }, async () => {
     const guest = await editorOn(browser, server.guestUrl, { name: 'Ben' });
     assert.equal(await guest.evaluate(`${C}.host`), false);
     const dir = join(server.root, 'guest downloads');

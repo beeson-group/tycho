@@ -8,7 +8,7 @@ const DECK = 'test/pages/bundle.html';
 const STATES = ['', 'a', 'a b'];
 const bundle = `Beeson.surfaces.find((s) => s.el.matches('[data-bundle]'))`;
 
-test('a bundle that cannot be drawn is reported with the reason', () => {
+test('a bundle that cannot be displayed is reported with the reason', () => {
   assert.match(parseBundle('{'), /malformed/);
   assert.match(parseBundle('{"orbit": [[0, 0, 0]], "strips": []}'), /fewer than three/);
   const orbit = [[0, 0, 0], [1, 0, 0], [0, 1, 0]];
@@ -103,7 +103,7 @@ const live = (page) => page.evaluate(`new Promise((done) => {
   window.gl.canvas.addEventListener('webglcontextrestored', () => requestAnimationFrame(() => done()), { once: true });
 })`);
 
-test('a bundle is drawn at each of its states, live and in the print view, with its compass toward its arrow', { timeout: 120000 }, async (t) => {
+test('a bundle is displayed at each of its states, live and in the print view, with its compass toward its arrow', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
 
@@ -158,7 +158,7 @@ const sample = (step) => `new Promise((done) => {
   requestAnimationFrame(frame);
 })`;
 
-test('a bundle is drawn again when the context of WebGL is restored, at the state of a step taken while it was lost', { timeout: 120000 }, async (t) => {
+test('a bundle is displayed again when the context of WebGL is restored, at the state of a step taken while it was lost', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -182,7 +182,7 @@ test('a bundle is drawn again when the context of WebGL is restored, at the stat
   assert.deepEqual(page.errors, []);
 });
 
-test('a bundle is drawn after a crash of the GPU process, at a step taken once the context is restored', { timeout: 120000 }, async (t) => {
+test('a bundle is displayed after a crash of the GPU process, at a step taken once the context is restored', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -279,7 +279,7 @@ const point = `Promise.all([...document.querySelectorAll('.surface[data-bundle]'
   };
 }))`;
 
-test('a moving point is drawn at each of its states, live and in the print view, with its labels at its start and past its arrow', { timeout: 120000 }, async (t) => {
+test('a moving point is displayed at each of its states, live and in the print view, with its labels at its start and past its arrow', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
 
@@ -391,7 +391,7 @@ const frame = (plot, value) => `(() => {
   return ${families};
 })()`;
 
-test('the families of a bundle are drawn up to the clock of the plot of their slide, and no other', { timeout: 60000 }, async (t) => {
+test('the families of a bundle are displayed up to the clock of the plot of their slide, and no other', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();

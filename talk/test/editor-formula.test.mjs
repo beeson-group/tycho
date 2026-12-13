@@ -848,7 +848,7 @@ describe('the TeX popover by the keyboard', () => {
 
   const CANVAS = `(() => { const c = document.querySelector('.beeson-edit-canvas'), v = window.BeesonEditorShell.stage.viewport; return { x: c.scrollLeft, y: c.scrollTop, zoomed: c.classList.contains('zoomed'), left: v.left, top: v.top, width: v.width, height: v.height }; })()`;
   for (const platform of ['other']) {
-    test(`a marquee held at the edge of a zoomed canvas scrolls it, and selects what it covers at the release (${platform})`, async (t) => {
+    test(`a marquee kept at the edge of a zoomed canvas scrolls it, and selects what it covers at the release (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: MATH, size: { width: 1600, height: 600 } });
       await exec(page, 'zoom.actual');
       await frames(page);

@@ -218,7 +218,7 @@ test('a code is read back to its text by the rules of ISO/IEC 18004, for texts o
   assert.ok(versions.includes(10) && versions.includes(1) && versions.some((v) => v >= 7 && v < 10), `versions ${versions}`);
 });
 
-test('a text longer than version 10 holds is refused', () => {
+test('a text too long for version 10 is refused', () => {
   assert.equal(read(qr(filler(capacity(10)))), filler(capacity(10)));
   assert.throws(() => qr(filler(capacity(10) + 1)), /holds at most 213/);
 });

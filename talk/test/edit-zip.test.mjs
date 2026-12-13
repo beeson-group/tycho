@@ -100,7 +100,7 @@ function filesBelow(talk, dir = []) {
 
 const byName = (zip, top = 'talk') => new Map(entries(zip).map((e) => [e.name.slice(top.length + 1), e]));
 
-test('the zip holds every file that the edit command serves, with its bytes and its mode, and nothing else', { timeout: 120_000 }, async (t) => {
+test('the zip contains every file that the edit command serves, with its bytes and its mode, and nothing else', { timeout: 120_000 }, async (t) => {
   const { root, talk } = talkFolder(t);
   put(talk, 'notes.txt', 'a line of the notes of the talk\n'.repeat(200));
   put(talk, 'empty.txt', '');
@@ -179,7 +179,7 @@ test('the zip holds every file that the edit command serves, with its bytes and 
   if (unix) assert.equal(statSync(join(out, 'talk', 'Edit.command')).mode & 0o111, 0o111, 'Edit.command is run after the unzip');
 });
 
-test('links are followed inside the talk folder only, and a link to its own folder does not hold up the zip', { skip: !unix, timeout: 60_000 }, async (t) => {
+test('links are followed inside the talk folder only, and a link to its own folder does not delay the zip', { skip: !unix, timeout: 60_000 }, async (t) => {
   const { root, talk } = talkFolder(t);
   put(talk, 'sub/a.txt', 'a');
   put(talk, 'notes.txt', 'notes');
@@ -379,7 +379,7 @@ test('tex.js of the zip is the one of the text of the session, before the edit c
   assert.equal(readFileSync(join(talk, 'tex.js'), 'utf8'), tex);
 });
 
-test('a tex.js that the talk folder holds under a name in another case, or with a long s that the disk of a Mac reads as an s, is zipped as tex.js on a disk that does not tell the cases apart', { timeout: 60_000 }, async (t) => {
+test('a tex.js that the talk folder contains under a name in another case, or with a long s that the disk of a Mac reads as an s, is zipped as tex.js on a disk that does not tell the cases apart', { timeout: 60_000 }, async (t) => {
   for (const name of ['Tex.js', 'tex.j\u017f']) {
     const { root, talk } = talkFolder(t, DECK.replace('</body>', '<section><p>A paper <cite data-key="ann2020"></cite></p></section>\n</body>'));
     put(talk, 'references.bib', '@article{ann2020,\n  author = {Ann Author},\n  title = {The first paper},\n  journal = {Journal of Tests},\n  year = {2020}\n}\n');
@@ -583,7 +583,7 @@ test('a page downloads its zip in pieces, which a second request, a DELETE, or a
   assert.equal((await pieceOf(port, key, ann, id, 0)).status, 404);
 });
 
-test('a zip that is kept holds about its bytes in memory, also the zip of a folder of many small files', { timeout: 120_000 }, async (t) => {
+test('a zip that is kept uses about its bytes in memory, also the zip of a folder of many small files', { timeout: 120_000 }, async (t) => {
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc');
   const { root, talk } = talkFolder(t);
@@ -615,7 +615,7 @@ test('a zip that is kept holds about its bytes in memory, also the zip of a fold
   assert.equal((await dropZip(port, key, token, id)).status, 200);
 });
 
-test('a zip of a video larger than 64 MB holds under 1 MB in memory, and its pieces are read from the disk', { timeout: 120_000 }, async (t) => {
+test('a zip of a video larger than 64 MB uses under 1 MB in memory, and its pieces are read from the disk', { timeout: 120_000 }, async (t) => {
   setFlagsFromString('--expose-gc');
   const gc = runInNewContext('gc');
   const { root, talk } = talkFolder(t);
@@ -698,7 +698,7 @@ test('a zip is dropped once its page has not asked for a piece during SLIDES_ZIP
   await until(async () => (await pieceOf(edit.port, edit.key, token, id, size)).status === 404, 'the zip to be dropped');
 });
 
-test('a folder over the limit is refused with its size, and the bytes that the zips kept hold at one time are capped', { timeout: 60_000 }, async (t) => {
+test('a folder over the limit is refused with its size, and the bytes that the zips keep at one time are capped', { timeout: 60_000 }, async (t) => {
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   put(talk, 'notes.txt', text(2 * MB));
@@ -891,7 +891,7 @@ test('through the relay, a folder over 64 MB is downloaded, and a download gives
   await until(() => relay.held() === 0, 'the relay to hold nothing');
 });
 
-test('a folder of more files than a zip holds is refused', { skip: !unix && '65,535 files take minutes on Windows', timeout: 900_000 }, async (t) => {
+test('a folder of more files than a zip can take is refused', { skip: !unix && '65,535 files take minutes on Windows', timeout: 900_000 }, async (t) => {
   const FILES_A_ZIP_HOLDS = 65_535;
   const { root, talk } = talkFolder(t);
   for (let n = 0; n < FILES_A_ZIP_HOLDS - 1; n++) {

@@ -157,7 +157,7 @@ test('a citation typed with its closing brace in a session is taken back by two 
   clean(ben, MISSING);
 });
 
-test('a macro added to preamble.tex on disk is written into tex.js, and is drawn on a page of the host and on a page of a guest through the relay', { timeout: 240_000 }, async (t) => {
+test('a macro added to preamble.tex on disk is written into tex.js, and is displayed on a page of the host and on a page of a guest through the relay', { timeout: 240_000 }, async (t) => {
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
   t.after(() => relay.close());
   const server = await texTalk(t);
@@ -176,7 +176,7 @@ test('a macro added to preamble.tex on disk is written into tex.js, and is drawn
   clean(guest, MISSING);
 });
 
-test('a formula of an open Edit Formula field is applied after the macro that it uses is added to preamble.tex on disk, which draws the formula again', { timeout: 300_000 }, async (t) => {
+test('a formula of an open Edit Formula field is applied after the macro that it uses is added to preamble.tex on disk, which renders the formula again', { timeout: 300_000 }, async (t) => {
   const server = await texTalk(t);
   const [ann] = await pages(t, server, [sessionUrl(server.edit)]);
   await show(ann, 'Macros');
@@ -352,7 +352,7 @@ test('the list of Insert Citation closes when another person removes its text el
   clean(ben, MISSING);
 });
 
-test('a tex.js replaced from outside, as npm run tex writes it, draws its macros and kinds of theorem on both pages', { timeout: 300_000 }, async (t) => {
+test('a tex.js replaced from outside, as npm run tex writes it, shows its macros and kinds of theorem on both pages', { timeout: 300_000 }, async (t) => {
   const server = await texTalk(t);
   const [ann, ben] = await pages(t, server);
   await onEvery([ann, ben], `${RED} && ${HEAD} === 'conjecture.'`);
@@ -368,7 +368,7 @@ test('a tex.js replaced from outside, as npm run tex writes it, draws its macros
   clean(ben, MISSING);
 });
 
-test('a tex.js read cut off while a program writes it is not run, and the page draws the whole tex.js once it is written', { timeout: 300_000 }, async (t) => {
+test('a tex.js read cut off while a program writes it is not run, and the page takes the whole tex.js once it is written', { timeout: 300_000 }, async (t) => {
   const server = await texTalk(t);
   const [ann] = await pages(t, server, [sessionUrl(server.edit)]);
   await onEvery([ann], `${RED} && ${HEAD} === 'conjecture.'`);
@@ -383,7 +383,7 @@ test('a tex.js read cut off while a program writes it is not run, and the page d
   clean(ann, [...MISSING, CUT]);
 });
 
-test('a page that stays open across a kill and a start of the edit command draws a tex.js changed after the start, also when the new count of the changes reaches the count of the page', { timeout: 300_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
+test('a page that stays open across a kill and a start of the edit command takes a tex.js changed after the start, also when the new count of the changes reaches the count of the page', { timeout: 300_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
   const server = await texTalk(t);
   const page = await tab(browser, sessionUrl(server.edit));
   t.after(() => page.close());
@@ -426,7 +426,7 @@ test('a page shows that tex.js cannot be written on the host machine, until a wr
   clean(ann, MISSING);
 });
 
-test('a page whose fetch of a changed tex.js fails fetches it again, and draws it', { timeout: 300_000 }, async (t) => {
+test('a page whose fetch of a changed tex.js fails fetches it again, and shows it', { timeout: 300_000 }, async (t) => {
   const server = await texTalk(t, { env: { SLIDES_POLL_HOLD_MS: '1000' } });
   const script = `{
     window.__texFetches = 0;
@@ -574,7 +574,7 @@ async function holdSaves(page) {
   };
 }
 
-test('File > Preamble… of a guest of the relay and of the host saves preamble.tex through the edit command, and every page draws the new macro and kind of theorem', { timeout: 300_000 }, async (t) => {
+test('File > Preamble… of a guest of the relay and of the host saves preamble.tex through the edit command, and every page shows the new macro and kind of theorem', { timeout: 300_000 }, async (t) => {
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
   t.after(() => relay.close());
   const server = await texTalk(t);

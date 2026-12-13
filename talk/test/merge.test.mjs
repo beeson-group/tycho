@@ -414,7 +414,7 @@ test('the merge of an apply in a session keeps an insertion of another person tw
   assert.equal(mergeTexts(f, s, t), wrap('toward unstablexyz point'));
 });
 
-test('the merge of an apply in a session moves a deletion off an insertion of another person to a side where the letters repeat and no other edit is held, and otherwise puts the insertion at the end of the deletion', () => {
+test('the merge of an apply in a session moves a deletion off an insertion of another person to a side where the letters repeat and no other edit is touched, and otherwise puts the insertion at the end of the deletion', () => {
   const wrap = (p) => `<section>\n  <h2>Two</h2>\n  <p>${p}</p>\n</section>\n`;
   for (const [p, mine, others, want, unread] of [
     ['go go go', [[0, 3, '']], [[1, 1, 'X']], 'gXo go'],
@@ -896,7 +896,7 @@ test('a paragraph that two people move into one slide, which one of them also mo
   for (const [a, b] of [[one, two], [two, one]]) assert.equal(applyPatches(base, mergePatches(diff(base, a), diff(base, b), 'ours', base).patches), two);
 });
 
-test('a paragraph removed from a slide that another person moves is not moved into a copy of another slide that holds its words, in both orders', () => {
+test('a paragraph removed from a slide that another person moves is not moved into a copy of another slide that contains its words, in both orders', () => {
   const s = (h, ps) => `<section>\n  <h2>${h}</h2>\n${ps.map((p) => `  ${p}\n`).join('')}</section>\n`;
   const two = (p = []) => s('Same words 2', ['<ul>', '  <li>Halo 23</li>', '</ul>', '<p>Moon 21</p>', ...p]);
   const base = s('Moon 1', ['<p>Same words</p>']) + two() + '\n';
@@ -923,7 +923,7 @@ test('a slide moved before two slides, one of them with a key, is the removal an
   for (const [x, y] of [[moved, keyed], [keyed, moved]]) assert.equal(mergeTexts(base, x, y), moved.replace('Intro 31', 'Intro 31 k30'));
 });
 
-test('the removal of a long paragraph that holds most of the text, next to a letter removed in the heading above it, is two patches of whole lines and of the letter', () => {
+test('the removal of a long paragraph that contains most of the text, next to a letter removed in the heading above it, is two patches of whole lines and of the letter', () => {
   const base = `<section>\n  <h2>Halo 2</h2>\n  <p>Data 23</p>\n  <p>Orbit 22 ${'orbit x &lt; y R&amp;D halo '.repeat(80)}</p>\n  <ul>\n    <li>Moon 21</li>\n  </ul>\n</section>\n`;
   const gone = '<section>\n  <h2>Halo </h2>\n  <ul>\n    <li>Moon 21</li>\n  </ul>\n</section>\n';
   const at = base.indexOf('2</h2>'), from = base.indexOf('  <p>Data'), to = base.indexOf('  <ul>');

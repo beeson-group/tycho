@@ -53,7 +53,7 @@ const due = (i) => `document.querySelectorAll('.beeson-edit-nav .row .pic')[${i}
 
 const drawn = (page, i) => page.waitFor(`${state(i)}.drawn > 0`, 60000).then(() => true, () => false);
 
-test('the thumbnail of a slide that was never shown draws its backdrop and its labels, as after the slide was shown', { timeout: 600000 }, async (t) => {
+test('the thumbnail of a slide that was never shown displays its backdrop and its labels, as after the slide was shown', { timeout: 600000 }, async (t) => {
   const page = await editorPage(browser, { query: `edit&still&theme=dark#/${LAST}`, clear: true });
   t.after(() => page.close().catch(() => {}));
   const at = await page.evaluate(found);
@@ -79,7 +79,7 @@ test('the thumbnail of a slide that was never shown draws its backdrop and its l
   assert.deepEqual(page.errors, []);
 });
 
-test('after a flip of the mode, the backdrop of a thumbnail is drawn in the new mode, on a slide that was shown and on a slide that was not', { timeout: 600000 }, async (t) => {
+test('after a flip of the mode, the backdrop of a thumbnail is displayed in the new mode, on a slide that was shown and on a slide that was not', { timeout: 600000 }, async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&theme=dark', clear: true });
   t.after(() => page.close().catch(() => {}));
   const at = await page.evaluate(found);
@@ -101,7 +101,7 @@ test('after a flip of the mode, the backdrop of a thumbnail is drawn in the new 
   assert.deepEqual(page.errors, []);
 });
 
-test('a thumbnail that is due while the navigator is hidden draws its backdrop once the navigator is shown again', { timeout: 300000 }, async (t) => {
+test('a thumbnail that is due while the navigator is hidden displays its backdrop once the navigator is shown again', { timeout: 300000 }, async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&theme=dark', clear: true });
   t.after(() => page.close().catch(() => {}));
   const at = await page.evaluate(found);
@@ -122,7 +122,7 @@ test('a thumbnail that is due while the navigator is hidden draws its backdrop o
   assert.deepEqual(page.errors, []);
 });
 
-test('a thumbnail that is due while its slide is hidden in the show draws its backdrop once the slide is shown in the list again', { timeout: 300000 }, async (t) => {
+test('a thumbnail that is due while its slide is hidden in the show displays its backdrop once the slide is shown in the list again', { timeout: 300000 }, async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&theme=dark', clear: true });
   t.after(() => page.close().catch(() => {}));
   const at = await page.evaluate(found);
@@ -166,7 +166,7 @@ test('the backdrop of a slide that was never shown fills its box in a tile of th
   assert.deepEqual(page.errors, []);
 });
 
-test('the backdrop of a slide that is not shown is drawn again in its tile of the slide sorter in the new mode', { timeout: 300000 }, async (t) => {
+test('the backdrop of a slide that is not shown is displayed again in its tile of the slide sorter in the new mode', { timeout: 300000 }, async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&theme=dark', clear: true });
   t.after(() => page.close().catch(() => {}));
   const at = await page.evaluate(found);
@@ -183,7 +183,7 @@ test('the backdrop of a slide that is not shown is drawn again in its tile of th
   assert.deepEqual(page.errors, []);
 });
 
-test('the copy of a slide that was never shown, beside its hovered row, draws its backdrop', { timeout: 300000 }, async (t) => {
+test('the copy of a slide that was never shown, beside its hovered row, displays its backdrop', { timeout: 300000 }, async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&theme=dark', clear: true });
   t.after(() => page.close().catch(() => {}));
   const at = await page.evaluate(found);

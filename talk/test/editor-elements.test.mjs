@@ -314,7 +314,7 @@ test('a QR code is put into an empty zone', async (t) => {
 
 const framedCount = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length`);
 
-test('a press on the pasteboard around the slide clears the selection, and a drag from it draws a marquee', async (t) => {
+test('a press on the pasteboard around the slide clears the selection, and a drag from it shows a marquee', async (t) => {
   const page = await open('mac');
   t.after(() => page.close?.());
   await show(page, '.reveal .slides figure.figure-box');

@@ -94,7 +94,7 @@ const EARLY = (busy) => `(() => {
   return true;
 })()`;
 
-for (const [when, busy] of [['as the dialog opens', 0], ['after a long task without a frame', 600]]) test(`Stop pressed ${when}, before the dialog is drawn, does not stop the reads`, async (t) => {
+for (const [when, busy] of [['as the dialog opens', 0], ['after a long task without a frame', 600]]) test(`Stop pressed ${when}, before the dialog is displayed, does not stop the reads`, async (t) => {
   const { b } = await heldPaste(t, EARLY(busy), 'window.__early === 1');
   hold = false;
   release();

@@ -257,7 +257,7 @@ test('the mirrors leave out only the exports and the live Convex database, refus
   assert.deepEqual(mirrorArgs(dataDir), { rsync: rsync.slice(0, -3), restic: restic.slice(2) });
 });
 
-test('the Convex database is snapshot by sqlite3 into a folder whose path holds quotes and spaces', (t) => {
+test('the Convex database is snapshot by sqlite3 into a folder whose path contains quotes and spaces', (t) => {
   try {
     execFileSync('sqlite3', ['-version'], { stdio: 'pipe' });
   } catch {
@@ -393,7 +393,7 @@ function skillLink(dir) {
 
 const trackedLinks = (dir) => git(dir, 'ls-files', '-s').split('\n').filter((entry) => entry.startsWith('120000 '));
 
-test('the template blobs of a template in a folder of a larger repository hold the earlier versions of its files under their paths in the template', (t) => {
+test('the template blobs of a template in a folder of a larger repository contain the earlier versions of its files under their paths in the template', (t) => {
   const root = scratch(t, 'migrate-subfolder');
   const template = join(root, 'talk');
   mkdirSync(join(template, 'theme'), { recursive: true });
@@ -489,7 +489,7 @@ test('a submodule of the talk fails the migration with the rule of the pull, and
   assert.equal(git(dst, 'rev-list', '--count', 'HEAD'), '1');
 });
 
-test('the mirrors hold the snapshot of the Convex database in place of the live one, and fail when the database cannot be snapshot', (t) => {
+test('the mirrors keep the snapshot of the Convex database in place of the live one, and fail when the database cannot be snapshot', (t) => {
   try {
     execFileSync('sqlite3', ['-version'], { stdio: 'pipe' });
     execFileSync('rsync', ['--version'], { stdio: 'pipe' });

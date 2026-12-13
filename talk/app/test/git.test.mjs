@@ -272,7 +272,7 @@ test('co-authors are counted from the last commit on, across compaction of the h
   }
 });
 
-test('the environment of git holds no secret of the server', () => {
+test('the environment of git contains no secret of the server', () => {
   const before = process.env.TYCHO_TALK_GITHUB_APP_PRIVATE_KEY;
   process.env.TYCHO_TALK_GITHUB_APP_PRIVATE_KEY = 'secret-key';
   try {
@@ -719,7 +719,7 @@ function pausingGit(t, root) {
 
 const unixOnly = { skip: process.platform === 'win32' && 'the git wrapper is a shell script' };
 
-test('a live edit made while git stages the deck is credited to the commit that holds it', unixOnly, async (t) => {
+test('a live edit made while git stages the deck is credited to the commit that contains it', unixOnly, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-staged-edit-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const { srv } = await gitServer(t, join(root, 'data'));
@@ -853,7 +853,7 @@ test('a live edit written during a fast-forward pull is committed and merged ins
   assert.ok(deck.includes('Remote group') && deck.includes('Injected slide'));
 });
 
-test('a pull takes a remote change to index.html while the file on disk holds conflict markers that the open session refuses, since the deck of the session is the one in HEAD, and is written back to disk after the merge', async (t) => {
+test('a pull takes a remote change to index.html while the file on disk contains conflict markers that the open session refuses, since the deck of the session is the one in HEAD, and is written back to disk after the merge', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-markers-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const { srv } = await gitServer(t, join(root, 'data'));

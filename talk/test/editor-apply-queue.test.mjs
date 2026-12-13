@@ -228,7 +228,7 @@ test('a key typed before the engine of the port is loaded is kept by its first a
 const PLAN = (text) => once(text, 'Design the complete', 'Plan the complete');
 const compose = (page, type) => page.evaluate(`${P1}.dispatchEvent(new CompositionEvent(${JSON.stringify(type)}, { bubbles: true, data: '' }))`);
 
-test('during a composition, an apply into the composing text resolves at once and holds back only this text, which takes the change at the end of the composition', async (t) => {
+test('during a composition, an apply into the composing text resolves at once and delays only this text, which takes the change at the end of the composition', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
   await showSlide(b, 'Show your steps');
@@ -294,7 +294,7 @@ const SAFARI_COMMIT = (key) => `(async () => {
   return true;
 })()`;
 
-test('a change held back across a tag is applied after the input that Safari sends after the end of the composition, and the committed text is kept', async (t) => {
+test('a change delayed across a tag is applied after the input that Safari sends after the end of the composition, and the committed text is kept', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
   await showSlide(b, 'Show your steps');
@@ -331,7 +331,7 @@ test('a key typed at the point of a remote insertion that waits for its turn is 
   assert.deepEqual(b.errors, []);
 });
 
-test('an insertion held back at the end of the composing word is kept with the committed word', async (t) => {
+test('an insertion delayed at the end of the composing word is kept with the committed word', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
   await showSlide(b, 'Show your steps');
@@ -349,7 +349,7 @@ test('an insertion held back at the end of the composing word is kept with the c
   assert.deepEqual(b.errors, []);
 });
 
-test('a composing text that loses the focus without the end of its composition takes the change held back, and is read from then on', async (t) => {
+test('a composing text that loses the focus without the end of its composition takes the delayed change, and is read from then on', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
   await showSlide(b, 'Show your steps');
@@ -369,7 +369,7 @@ test('a composing text that loses the focus without the end of its composition t
   assert.deepEqual(b.errors, []);
 });
 
-test('a composing text that loses the focus without the end of its composition while nothing is held back is told to the client', async (t) => {
+test('a composing text that loses the focus without the end of its composition while nothing is delayed is told to the client', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
   await showSlide(b, 'Show your steps');
@@ -385,7 +385,7 @@ test('a composing text that loses the focus without the end of its composition w
   assert.deepEqual(b.errors, []);
 });
 
-test('a composing text on a page that is hidden without the end of its composition takes the change held back, and is read from then on', async (t) => {
+test('a composing text on a page that is hidden without the end of its composition takes the delayed change, and is read from then on', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
   await showSlide(b, 'Show your steps');
@@ -408,7 +408,7 @@ test('a composing text on a page that is hidden without the end of its compositi
   assert.deepEqual(b.errors, []);
 });
 
-test('a change held back during a composition that cannot be made in full at its end loads the page again through onReload', async (t) => {
+test('a change delayed during a composition that cannot be made in full at its end loads the page again through onReload', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
   await b.evaluate(`(() => {

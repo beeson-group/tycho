@@ -216,7 +216,7 @@ test('a backdrop that is a step is recorded from its step', { timeout: 120000 },
   assert.equal(tops.length, 1);
 });
 
-test('a traced backdrop that is not drawn is not live, and its slide is not recorded', { timeout: 120000 }, async () => {
+test('a traced backdrop without `data-live` is not live, and its slide is not recorded', { timeout: 120000 }, async () => {
   const p = await edgesPage();
   const steps = await stepsOf('A backdrop that is not drawn', p);
   const live = await rec.live(p);

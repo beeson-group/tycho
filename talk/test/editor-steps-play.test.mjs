@@ -344,7 +344,7 @@ for (const platform of PLATFORMS) {
     sameText(await rendered(page), source, 'an undo does not give the file before the drop');
   });
 
-  if (platform === 'other') test(`${platform}: the hint of the QR pane says when a text is drawn without the logo`, async (t) => {
+  if (platform === 'other') test(`${platform}: the hint of the QR pane says "drawn without the logo" when a text is displayed without the logo`, async (t) => {
     const page = await open(t, platform, { slide: 2, pane: 'format' });
     const source = page.source;
     await click(page, '.reveal section.present .qr');
@@ -459,7 +459,7 @@ for (const platform of PLATFORMS) {
     assert.equal(await checkOf(page, 'figure.startOnClick'), undefined);
   });
 
-  if (platform === 'other') test(`${platform}: a preview of the steps holds a viewer of the style play at its first frame until its step, and plays it from its start`, async (t) => {
+  if (platform === 'other') test(`${platform}: a preview of the steps keeps a viewer of the style play at its first frame until its step, and plays it from its start`, async (t) => {
     const page = await open(t, platform, { deck: VIEWERS, motion: true });
     await page.waitFor(`!!document.getElementById('play').state`);
     await page.waitFor(`document.getElementById('play').playing`);

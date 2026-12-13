@@ -41,7 +41,7 @@ async function until(page, id, expected) {
   return state;
 }
 
-test('a kiosk viewer of the style play holds the first frame of its scene until its step, and is played from its start at it', { timeout: 120000 }, async (t) => {
+test('a kiosk viewer of the style play keeps the first frame of its scene until its step, and is played from its start at it', { timeout: 120000 }, async (t) => {
   const page = await open(t, '/0');
   const held = { playing: false, time: 0, opacity: '1' };
   await until(page, 'play', held);
@@ -102,7 +102,7 @@ async function checkRestart(page, waitBeforeRead = '') {
   assert.deepEqual(restarts[0], { before: 0, playing: true, time: 0 }, 'it is played again from its start');
 }
 
-test('a viewer in a fragment of the style play is not dimmed at a later step, and it is held at its first frame when its slide is left', { timeout: 120000 }, async (t) => {
+test('a viewer in a fragment of the style play is not dimmed at a later step, and it is kept at its first frame when its slide is left', { timeout: 120000 }, async (t) => {
   const page = await open(t, '/2');
   assert.equal(await page.evaluate(`Reveal.getCurrentSlide().querySelector('[data-restore]')`), null);
   await until(page, 'inside', { playing: false, time: 0 });

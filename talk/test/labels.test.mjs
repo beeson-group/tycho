@@ -6,7 +6,7 @@ import { labelTex, plotTex, wordsTex } from '../src/drawn-text.ts';
 import { byteExact, center, click, editorPage, press, type } from './helpers/editor.mjs';
 import { freshDeck } from './helpers/fresh.mjs';
 
-test('the words of a drawn text are set in \\text, with the characters that TeX reads escaped', () => {
+test('the words of a displayed text are set in \\text, with the characters that TeX reads escaped', () => {
   assert.equal(wordsTex('Moon'), '\\text{Moon}');
   assert.equal(wordsTex('a {b} $5'), '\\text{a }\\{\\text{b}\\}\\text{ }\\$\\text{5}');
   assert.equal(wordsTex('C:\\x'), '\\text{C:}\\backslash \\text{x}');
@@ -33,7 +33,7 @@ const LABELS = `[...document.querySelectorAll('section.present .backdrop > .labe
   italic: getComputedStyle(l).fontStyle,
 }))`;
 
-describe('the labels of a drawing', () => {
+describe('the labels of a backdrop', () => {
   const DECK = 'test/pages/editor-layouts.html';
   const SLIDE = 2;
   const LABEL = 'section.present .backdrop > .label';

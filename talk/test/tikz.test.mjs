@@ -38,7 +38,7 @@ const figures = `[...Reveal.getCurrentSlide().querySelectorAll('.tikz')].map((el
 
 const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${a} against ${b}`);
 
-test('a TikZ figure is drawn from its output in the mode of the deck, centered in its box at its size, and again after a flip', { timeout: 60000 }, async (t) => {
+test('a TikZ figure is displayed from its output in the mode of the deck, centered in its box at its size, and again after a flip', { timeout: 60000 }, async (t) => {
   const page = await open(t, 'theme=light', '/1');
   const [light] = await page.evaluate(figures);
   assert.ok(light.ids.length > 0, 'the figure is not drawn');
@@ -61,7 +61,7 @@ test('a TikZ figure is drawn from its output in the mode of the deck, centered i
   assert.deepEqual(errors(page), []);
 });
 
-test('reveal.js is started at once by Beeson.start, before the outputs of the figures are loaded, and a settled deck has its figures drawn', { timeout: 60000 }, async (t) => {
+test('reveal.js is started at once by Beeson.start, before the outputs of the figures are loaded, and a settled deck has its figures displayed', { timeout: 60000 }, async (t) => {
   const page = await open(t, '', '/1');
   assert.equal(await page.evaluate('window.startedAtOnce'), true);
   assert.equal(await page.evaluate(`document.querySelectorAll('.tikz > svg').length`), 3);
@@ -139,7 +139,7 @@ test('the print view has a page for each step of a part, with the parts of the s
   assert.deepEqual(errors(page), []);
 });
 
-test('a figure is drawn in the mode of the deck when the mode is flipped while its output loads', { timeout: 60000 }, async (t) => {
+test('a figure is displayed in the mode of the deck when the mode is flipped while its output loads', { timeout: 60000 }, async (t) => {
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.goto(deckUrl('test/pages/tikz-late.html'));

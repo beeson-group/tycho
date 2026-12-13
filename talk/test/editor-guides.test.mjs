@@ -88,7 +88,7 @@ test('the steps of a ruler, the merge of guides, the spacing of the grid, and th
   assert.deepEqual([p.dx, p.dy], [2, 3]);
 });
 
-test('the angle of a rotate drag is held at the multiples of 45 degrees', () => {
+test('the angle of a rotate drag is snapped to the multiples of 45 degrees', () => {
   const free = { steps: false, free: false };
   const cases = [
     [41, free, 45, true], [49, free, 45, true], [40.4, free, 40, false], [49.6, free, 50, false],
@@ -190,7 +190,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`View > Gridlines draws the grid, and Snap to Grid snaps a figure at the spacing of Grid Settings, on ${platform}`, async () => {
+  test(`View > Gridlines displays the grid, and Snap to Grid snaps a figure at the spacing of Grid Settings, on ${platform}`, async () => {
     const page = await guidesPage(platform);
     assert.equal(await box(page, '.beeson-grid'), null);
     await pressQuote(page, platform);

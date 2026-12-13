@@ -192,7 +192,7 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  if (platform === 'other') test(`Hold through the next step takes data-keep off the display (${platform})`, async (t) => {
+  if (platform === 'other') test(`'Hold through the next step' takes data-keep off the display (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
     await selectDisplay(page);

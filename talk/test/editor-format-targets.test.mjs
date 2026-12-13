@@ -67,7 +67,7 @@ for (const how of ['caret', 'word']) {
   });
 }
 
-test('Center on a cell set at the right takes off its text-align, so that the cell is drawn centered', async (t) => {
+test('Center on a cell set at the right takes off its text-align, so that the cell is displayed centered', async (t) => {
   const page = await open(t, 's-table');
   await caretOn(page, 'tr:nth-child(3) td:nth-child(2)', '2');
   await exec(page, 'text.align.center');

@@ -8,7 +8,7 @@ import { ELEMENT_KINDS, elementText } from '../src/editor/model/templates.ts';
 import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { shapePath } from '../src/shapes.ts';
 
-describe('shapes drawn by Insert > Shape', () => {
+describe('shapes made by Insert > Shape', () => {
   const DECK = 'test/pages/editor-r20-2.html';
   const PLATFORMS = ['mac', 'other'];
   const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
@@ -122,7 +122,7 @@ describe('shapes drawn by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a drag in the mode of Insert Shape draws the box, with Shift a square, a click a shape of 240 px, and Esc leaves the mode, on ${platform}`, async () => {
+    test(`a drag in the mode of Insert Shape makes the box, with Shift a square, a click a shape of 240 px, and Esc leaves the mode, on ${platform}`, async () => {
       const page = await shapePage(platform);
       await exec(page, 'insert.shape.ellipse');
       assert.equal((await state(page, 'insert.shape.ellipse')).checked, true);
@@ -161,7 +161,7 @@ describe('shapes drawn by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the grips resize a shape with a free aspect, Shift on a corner keeps it, the fields W and H write each side, and a flip turns a drawn geometry, on ${platform}`, async () => {
+    test(`the grips resize a shape with a free aspect, Shift on a corner keeps it, the fields W and H write each side, and a flip turns a shape's geometry, on ${platform}`, async () => {
       const page = await shapePage(platform);
       await exec(page, 'insert.shape.rounded', { box: { left: 400, top: 300, width: 400, height: 200 } });
       await frames(page);
@@ -710,7 +710,7 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`V3: an outline of 6 or 8 px set on a veil is drawn, and the Outline control reads the drawn outline of a veil, on ${platform}`, async () => {
+    if (platform === 'other') test(`V3: an outline of 6 or 8 px set on a veil is displayed, and the Outline control reads the displayed outline of a veil, on ${platform}`, async () => {
       const page = await shapePage(platform, TRANSLUCENT);
       const border = () => page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape.fill-translucent:not(.equals)')).borderTopWidth`);
       const stroke = () => page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape.equals > svg path')).strokeWidth`);
@@ -738,7 +738,7 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`V4: a press anywhere on the drawn outline of a shape without a fill, and within 6 px of it, hits the shape at each weight, on ${platform}`, async () => {
+    if (platform === 'other') test(`V4: a press anywhere on the displayed outline of a shape without a fill, and within 6 px of it, hits the shape at each weight, on ${platform}`, async () => {
       const page = await shapePage(platform, FRAME);
       for (const [id, w] of [['none', 0], ['3', 3], ['6', 6], ['8', 8]]) {
         await clickShape(page);
@@ -778,7 +778,7 @@ describe('braces, double clicks, and lists in shapes', () => {
 
   const js = (v) => JSON.stringify(v);
 
-  test('a brace of an empty box, e.g. of a shape taken off the slide, is drawn without a number that is not one', () => {
+  test('a brace of an empty box, e.g. of a shape taken off the slide, is made without a number that is not one', () => {
     for (const [w, h, s] of [[0, 0, 0], [0, 0, 3], [3, 3, 3]]) assert.ok(!shapePath('brace', w, h, s).includes('NaN'), `${w} by ${h} with ${s}: ${shapePath('brace', w, h, s)}`);
   });
 
@@ -967,7 +967,7 @@ describe('braces, double clicks, and lists in shapes', () => {
   const mouse = (page, type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
 
   for (const platform of ['other']) {
-    test(`a shape is drawn with its geometry from the first move of the drag that draws it, with the readout (${platform})`, async (t) => {
+    test(`a shape is displayed with its geometry from the first move of the drag that makes it, with the readout (${platform})`, async (t) => {
       const page = await load(t, platform, 3);
       const box = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().getBoundingClientRect(); return { x: r.left, y: r.top, scale: r.width / 1920 }; })()`);
       let n = 0;

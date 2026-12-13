@@ -5,32 +5,32 @@ import { resolve } from '../src/steps.ts';
 
 const step = (index, visible, more = {}) => ({ index, visible, keep: null, highlight: [], unhighlight: [], tone: 'accent', holds: [], ...more });
 
-test('a fragment with an empty data-keep is held through the next step of the slide', () => {
+test('a fragment with an empty data-keep is kept through the next step of the slide', () => {
   const steps = [step(1, true, { keep: 'next' }), step(4, true), step(6, true)];
   assert.deepEqual(resolve(steps, 4).held, [true, false, false]);
   assert.deepEqual(resolve(steps, 6).held, [false, false, false]);
 });
 
-test('a fragment with a data-keep of a number is held through that step', () => {
+test('a fragment with a data-keep of a number is kept through that step', () => {
   const steps = [step(1, true, { keep: 3 }), step(2, true), step(3, true), step(4, true)];
   assert.deepEqual(resolve(steps, 3).held, [true, false, false, false]);
   assert.deepEqual(resolve(steps, 4).held, [false, false, false, false]);
 });
 
-test('the current fragment and a hidden fragment are not held', () => {
+test('the current fragment and a hidden fragment are not kept', () => {
   const steps = [step(1, true, { keep: 'next' }), step(2, false)];
   assert.deepEqual(resolve(steps, 1).held, [false, false]);
   assert.deepEqual(resolve([step(1, false, { keep: 'next' }), step(2, false)], -1).held, [false, false]);
 });
 
-test('a fragment is held while the current step highlights a class in it', () => {
+test('a fragment is kept while the current step highlights a class in it', () => {
   const steps = [step(1, true, { holds: ['a'] }), step(2, true), step(3, true, { highlight: ['a'] }), step(4, true)];
   assert.deepEqual(resolve(steps, 2).held, [false, false, false, false]);
   assert.deepEqual(resolve(steps, 3).held, [true, false, false, false]);
   assert.deepEqual(resolve(steps, 4).held, [false, false, false, false]);
 });
 
-test('from the step of a fragment with data-focus on, every shown fragment is held', () => {
+test('from the step of a fragment with data-focus on, every shown fragment is kept', () => {
   const steps = (current) => [1, 2, 3, 4].map((i) => step(i, i <= current, { focus: i === 3 }));
   assert.deepEqual(resolve(steps(2), 2).held, [false, false, false, false]);
   assert.deepEqual(resolve(steps(3), 3).held, [true, true, false, false]);
@@ -79,7 +79,7 @@ const EXPECTED = [
   { display: ['1', false], sentence: '1', first: [ACCENT, ACCENT], second: VIOLET },
 ];
 
-test('a display is held and its symbols are colored step by step', { timeout: 60000 }, async (t) => {
+test('a display is kept and its symbols are colored step by step', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -96,7 +96,7 @@ test('a display is held and its symbols are colored step by step', { timeout: 60
   assert.deepEqual(page.errors, []);
 });
 
-test('the print view shows the held display and the colors of each step', { timeout: 60000 }, async (t) => {
+test('the print view shows the kept display and the colors of each step', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -249,7 +249,7 @@ const NESTED = [
   ['1.00', '1.00', '1.00', '1.00'],
 ];
 
-test('a step nested in an earlier step is drawn at full opacity while it is the current step, in the show and in print', { timeout: 120000 }, async (t) => {
+test('a step nested in an earlier step is displayed at full opacity while it is the current step, in the show and in print', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -283,7 +283,7 @@ const CLOSING_RULE = (section) => `(() => {
   };
 })()`;
 
-test('the closing rule of a table whose rows are steps is drawn under the last row shown, in the show and in print', { timeout: 120000 }, async (t) => {
+test('the closing rule of a table whose rows are steps is displayed under the last row shown, in the show and in print', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const expected = [{ shown: 1, rule: 0 }, { shown: 2, rule: 1 }, { shown: 3, rule: 2 }, { shown: 4, rule: 'table' }];

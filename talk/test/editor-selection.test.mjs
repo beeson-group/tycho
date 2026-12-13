@@ -1341,7 +1341,7 @@ describe('nested groups, Regroup, and the group tree', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the menu of an element holds the layer items, the turns, and the submenus Group, Align, and Distribute (${platform})`, async (t) => {
+    test(`the menu of an element contains the layer items, the turns, and the submenus Group, Align, and Distribute (${platform})`, async (t) => {
       const page = await load(t, platform, SOURCE, 1);
       await clickText(page, 'section.present img[alt="A turned figure"]');
       await click(page, 'section.present img[alt="A turned figure"]', { button: 'right' });
@@ -1558,7 +1558,7 @@ describe('turns, Regroup, and layers of inner groups', () => {
     const hit = (page, p) => page.evaluate(`document.elementFromPoint(${p.x}, ${p.y})?.closest('.shape, .backdrop')?.classList.value.replace(/ beeson-[\\w-]+/g, '') ?? null`);
     const backs = async (page) => [(await state(page, 'arrange.order.backward')).enabled, (await state(page, 'arrange.order.back')).enabled];
 
-    if (platform === 'other') test(`V20: a shape written with z-index -1 is drawn over the backdrop, and Send to Back keeps it there, where a click selects it (${platform})`, async (t) => {
+    if (platform === 'other') test(`V20: a shape written with z-index -1 is displayed over the backdrop, and Send to Back keeps it there, where a click selects it (${platform})`, async (t) => {
       const page = await load(t, platform, BACKDROP);
       const late = '.shape.rounded';
       const alone = await at(page, late, 0.85, 0.5);
@@ -1662,7 +1662,7 @@ describe('turns, Regroup, and layers of inner groups', () => {
   }
 });
 
-test('selected words on a slide are drawn on a tint of the mode of the deck, with every tone readable on it, whatever the mode of the system', { timeout: 120000 }, async (t) => {
+test('selected words on a slide are displayed on a tint of the mode of the deck, with every tone readable on it, whatever the mode of the system', { timeout: 120000 }, async (t) => {
   const { contrast } = await import('./helpers/editor.mjs');
   const browser = await launch();
   t.after(() => browser.close());
@@ -1819,7 +1819,7 @@ describe('the padlock of each kind of element', () => {
     assert.deepEqual(page.errors, []);
   });
 
-  test('on a phone, the padlocks of a tycho viewer in a plate and of a PDF figure in a stack are drawn at their frames', { timeout: 120000 }, async (t) => {
+  test('on a phone, the padlocks of a tycho viewer in a plate and of a PDF figure in a stack are placed at their frames', { timeout: 120000 }, async (t) => {
     const page = await editorPage(browser, { deck: DECK, query: 'edit&still', page: { width: 390, height: 844, mobile: true }, clear: true });
     t.after(() => page.close().catch(() => {}));
     for (const [what, selector] of [['a tycho viewer in the plate of a figure slide', '.plated tycho-viewer'], ['a PDF figure in a stack of a wide slide', '.stacked-pdf img']]) {

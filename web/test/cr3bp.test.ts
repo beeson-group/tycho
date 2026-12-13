@@ -233,7 +233,7 @@ describe('the integrator', () => {
     }
   });
 
-  it('gives the states of PyDyLAN after half a period and after a period within 1e-9, for JPL members and for members that PyDyLAN added', () => {
+  it('gives the states of pydylan after half a period and after a period within 1e-9, for JPL members and for members that pydylan added', () => {
     expect(reference.orbits.filter((o) => o.source === 'jpl').length).toBeGreaterThan(20);
     expect(reference.orbits.filter((o) => o.source === 'pydylan').length).toBeGreaterThan(10);
     expect(new Set(reference.orbits.map((o) => o.system)).size).toBe(7);

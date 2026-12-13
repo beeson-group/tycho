@@ -116,7 +116,7 @@ def test_the_manifest_gives_the_systems_the_branches_and_the_mirrors(catalog, sa
     assert manifest["format"] == "tycho-catalog"
     assert manifest["release"] == "2026.12"
     assert manifest["input"] == hashlib.sha256(sample_input.read_bytes()).hexdigest()
-    assert manifest["sources"] == ["JPL", "PyDyLAN"]
+    assert manifest["sources"] == ["JPL", "pydylan"]
     assert manifest["excluded"] == []
     assert manifest["corrected"] == []
     (system,) = manifest["systems"]

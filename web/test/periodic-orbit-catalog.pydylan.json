@@ -1,6 +1,6 @@
 {
- "description": "Periodic orbits of the circular restricted three-body problem, nondimensional and in the rotating frame, propagated with PyDyLAN from the given state over half the period and over the full period. JPL's members are from the Three-Body Periodic Orbit Catalog, https://ssd.jpl.nasa.gov/tools/periodic_orbits.html, and the others were continued with PyDyLAN.",
- "integrator": "Dormand-Prince 8(7) of PyDyLAN with an adaptive step",
+ "description": "Periodic orbits of the circular restricted three-body problem, nondimensional and in the rotating frame, propagated with pydylan from the given state over half the period and over the full period. JPL's members are from the Three-Body Periodic Orbit Catalog, https://ssd.jpl.nasa.gov/tools/periodic_orbits.html, and the others were continued with pydylan.",
+ "integrator": "Dormand-Prince 8(7) of pydylan with an adaptive step",
  "tolerance": 1e-13,
  "orbits": [
   {"system": "earth-moon", "family": "lyapunov", "libr": 3, "branch": null, "source": "jpl", "mass_ratio": 0.01215058560962404, "state": [-0.9180378572221018, 1.5394236743511273e-23, -6.61074092741413e-24, 2.45323762475305e-13, -0.18004133361691924, -2.4917917889715775e-23], "period": 6.21867228411579, "half_state": [-1.0920191487339566, -8.89769161127596e-13, 7.495185316177505e-24, -2.996812867306353e-13, 0.1722777935215102, 2.0995519364012517e-23], "full_state": [-0.9180378572220461, -1.6266848978929715e-13, -5.957166266770857e-24, 2.7856363049583166e-13, -0.18004133361700808, -2.5154583853714536e-23]},

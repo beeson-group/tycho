@@ -203,7 +203,7 @@ describe('members', () => {
     const orbits = await query({ sys: 'earth-moon', family: 'halo', libr: 1, branch: 'N' }, { catalog: root });
     expect(columns.count).toBe(orbits.length);
     expect(columns.release).toBe('2026.12');
-    expect(columns.sources).toEqual(['JPL', 'PyDyLAN']);
+    expect(columns.sources).toEqual(['JPL', 'pydylan']);
     expect(columns.massRatio).toBe(0.01215058560962404);
     orbits.forEach((o, i) => {
       expect(Array.from(columns.state.subarray(6 * i, 6 * i + 6))).toEqual(o.recipe.state);
@@ -234,7 +234,7 @@ describe('manifest', () => {
     const root = rootFor();
     const found = await manifest({ catalog: root });
     expect(found.release).toBe('2026.12');
-    expect(found.sources).toEqual(['JPL', 'PyDyLAN']);
+    expect(found.sources).toEqual(['JPL', 'pydylan']);
     expect(found.systems.map((s) => s.name)).toEqual(['earth-moon']);
     expect(found.branches.find((b) => b.path === 'earth-moon/halo/L1/S')?.mirror).toEqual({ of: 'earth-moon/halo/L1/N', negate: [2, 5] });
     expect(found).toEqual(JSON.parse(new TextDecoder().decode(FILES.get('2026.12/manifest.json'))));

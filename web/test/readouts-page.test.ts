@@ -52,6 +52,7 @@ const GRID_PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="
 <script src="tycho.js"></script></head><body>
 <div class="card" style="width: 687px"><tycho-readouts id="wide"></tycho-readouts><div class="after"></div></div>
 <div class="card" style="width: 358px"><tycho-readouts id="narrow"></tycho-readouts><div class="after"></div></div>
+<div class="card" style="width: 358px"><tycho-readouts id="text" stack></tycho-readouts><div class="after"></div></div>
 <script>
 const ITEMS = [
   { key: 'closure', label: 'Closure', format: { digits: 2 }, info: 'Distance between the state at the start and the state after one period.' },
@@ -62,6 +63,14 @@ const ITEMS = [
   { key: 'impact', label: 'Impact', chars: 9 },
 ];
 for (const id of ['wide', 'narrow']) document.getElementById(id).items = ITEMS;
+document.getElementById('text').items = [{ key: 'source', label: 'Source', chars: 16 }, { key: 'path', label: 'Path', chars: 60 }];
+window.texts = () => [...document.getElementById('text').shadowRoot.querySelectorAll('dl > div')].map((cell) => {
+  const b = cell.querySelector('b'), range = document.createRange();
+  range.selectNodeContents(b);
+  const box = b.getBoundingClientRect();
+  const right = getComputedStyle(b).overflowX === 'visible' ? Math.max(box.right, range.getBoundingClientRect().right) : box.right;
+  return { text: b.textContent, title: b.title, lines: b.getClientRects().length, past: right - document.getElementById('text').getBoundingClientRect().right };
+});
 window.fill = (values) => {
   for (const id of ['wide', 'narrow']) for (const [k, v] of Object.entries(values)) document.getElementById(id).set(k, v);
 };
@@ -174,6 +183,27 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
           expect(cell.overlap).toBe(false);
         }
       }
+    }, 60_000);
+  }
+
+  for (const [size, width, height, mobile] of [
+    ['desktop', 1200, 800, false],
+    ['phone', 390, 844, true],
+  ] as const) {
+    it(`cuts off a text wider than its cell with an ellipsis inside the grid, shows the whole text in its tooltip, and moves nothing, at the size of a ${size}`, async () => {
+      await open('grid.html', width, height, mobile);
+      const first = await chrome.evaluate<string[]>('boxes()');
+      for (const text of ['Astrodynamics propagator', 'Astrodynamics propagator and Astrodynamics propagator', 'none', '']) {
+        await chrome.evaluate(
+          `(() => { const g = document.getElementById('text'); g.set('source', ${JSON.stringify(text)}); g.set('path', ${JSON.stringify(text)}); })()`,
+        );
+        expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
+        for (const cell of await chrome.evaluate<{ text: string; title: string; lines: number; past: number }[]>('texts()')) {
+          expect([cell.text, cell.title, cell.lines]).toEqual([text, text, 1]);
+          expect(cell.past).toBeLessThanOrEqual(0.5);
+        }
+      }
+      expect(await chrome.evaluate<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')).toBeLessThanOrEqual(0);
     }, 60_000);
   }
 

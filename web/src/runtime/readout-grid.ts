@@ -15,6 +15,8 @@ export const GRID_CSS = `
 .rgrid b { display: block; height: 1.25em; overflow: visible; font-size: 13px; font-weight: 500; line-height: 1.25; text-align: right; white-space: pre;
   font-variant-numeric: lining-nums tabular-nums; }
 .rgrid b.warn { color: var(--accent); }
+.rgrid .text dd { flex: 0 1 auto; min-width: 0; }
+.rgrid .text b { overflow: hidden; text-overflow: ellipsis; }
 `;
 
 export interface GridCell {
@@ -51,7 +53,8 @@ export function reserveChars(value: HTMLElement, chars: number): void {
  *
  * The label is written with its `unit` in square brackets, as in `Period [TU]`, and followed by an info icon when the item has `info`. A number is written in the format `format`, and the cell
  * of the value is given the width of {@link fixedChars} of the format. A value that is text, e.g. `none`, is given a width of `chars`
- * characters, which is the length of the longest text of the item.
+ * characters, which is the length of the longest text of the item. A text wider than its cell is cut off with an ellipsis. The whole
+ * text is shown in the tooltip of the value.
  */
 export interface ReadoutItem {
   /** The name by which the value of the item is set with {@link TychoReadoutsElement.set}. */
@@ -107,6 +110,7 @@ export class TychoReadoutsElement extends Base {
       reserveChars(cell.value, item.format !== undefined ? fixedChars(item.format) : (item.chars ?? 1));
       cell.value.textContent = item.format !== undefined ? formatFixed(NaN, item.format) : '';
       cell.root.dataset.key = item.key;
+      cell.root.classList.toggle('text', item.format === undefined);
       if (item.info !== undefined) {
         const info = document.createElement('tycho-info');
         info.setAttribute('text', item.info);
@@ -127,6 +131,7 @@ export class TychoReadoutsElement extends Base {
     if (entry === undefined) throw new Error(`tycho-readouts does not have an item ${JSON.stringify(key)}`);
     const text = typeof value === 'number' && entry.item.format !== undefined ? formatFixed(value, entry.item.format) : String(value);
     if (entry.cell.value.textContent !== text) entry.cell.value.textContent = text;
+    if (entry.item.format === undefined && entry.cell.value.title !== text) entry.cell.value.title = text;
     entry.cell.value.classList.toggle('warn', warn);
   }
 

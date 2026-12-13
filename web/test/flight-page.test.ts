@@ -265,7 +265,7 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     expect(new Set(got.paused).size).toBe(1);
   }, 60000);
 
-  it('flies from one planet to another through the home view, with at most two panels drawn, and queues a press made during a flight', async () => {
+  it('flies from one planet to another through the home view, with at most two panels displayed, and queues a press made during a flight', async () => {
     await open(SIZES[0]);
     await chrome.evaluate(`fly(1, ${STEPS + 2})`);
     const legs = await chrome.evaluate<Sample[]>(`(async () => {

@@ -657,7 +657,7 @@ describe.skipIf(chromePath === null)('the layout of a page', () => {
   }
 
   for (const s of SIZES) {
-    it(`holds the tools of the strip in the top left panel, below its header, without an overlap, at the size of a ${s.size}`, async () => {
+    it(`keeps the tools of the strip in the top left panel, below its header, without an overlap, at the size of a ${s.size}`, async () => {
       await open(pages[0]!.path, s);
       const first = await chrome.evaluate<string>(`Object.keys(v.state.panels)[0]`);
       const sound = { panel: first, tools: ['Sketch (E)', 'Select', 'Undo', 'Redo', 'Clear', 'Reset views (F)', 'Zoom to a box'], faults: [] };

@@ -286,7 +286,7 @@ describe('arrows (arrow)', () => {
     );
   });
 
-  it('checks the drawing keys, and the attribute of the scale on the set', () => {
+  it('checks the display keys, and the attribute of the scale on the set', () => {
     expect(rule(() => validate(scene({ color: 'white' }), data(), state()))).toBe('arrow');
     expect(rule(() => validate(scene({ head: { size: 0 } }), data(), state()))).toBe('arrow');
     expect(rule(() => validate(scene({ opacity: 2 }), data(), state()))).toBe('panel');
@@ -295,7 +295,7 @@ describe('arrows (arrow)', () => {
   });
 });
 
-describe('drawing keys of a trajectories layer (2.11)', () => {
+describe('display keys of a trajectories layer (2.11)', () => {
   it('rejects a dash that is not two positive lengths with the rule that pytycho cites', () => {
     const data = new MemoryStore()
       .add('off', [0, 2], 'uint32')
@@ -343,7 +343,7 @@ describe('the scope of an input', () => {
   });
 });
 
-describe('the drawing keys of the timeline section', () => {
+describe('the display keys of the timeline section', () => {
   const data = () =>
     new MemoryStore()
       .add('off', [0, 2], 'uint32')
@@ -446,7 +446,7 @@ describe('scenes of one trajectory (transform, set-query, clock-channel-carried,
     scene.panels.main!.layers = [{ kind: 'trajectories', sets: { tags: { a: 'x' } }, members: 'all' }];
     expect(ruleOf(() => evaluate(scene, data, state('main', '@index'), 0))).toBe('set-query');
   });
-  it('a set without the clock channel is drawn whole, but cannot take a head, a grow, a hidden before, or be the reference trajectory', () => {
+  it('a set without the clock channel is displayed whole, but cannot take a head, a grow, a hidden before, or be the reference trajectory', () => {
     const [scene, data] = oneTrajectory(
       [
         [0, 0, 0],

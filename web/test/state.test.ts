@@ -281,7 +281,7 @@ describe('the inputs whose values differ between two states', () => {
     expect(inputChanges(s, after, after)).toEqual([]);
   });
 
-  it('take the default of an input for a value that a state does not hold', () => {
+  it('take the default of an input for a value that a state does not have', () => {
     const s = scene();
     expect(inputChanges(s, s.initial, withInput(s, s.initial, 'e', 0.2))).toEqual([]);
     expect(inputChanges(s, stored(), s.initial)).toContainEqual({ id: 'e', value: 0.2, panel: null });

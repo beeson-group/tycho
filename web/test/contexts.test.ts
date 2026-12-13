@@ -22,7 +22,7 @@ function scrolled(pool: ContextPool, n: number): Holder[] {
 }
 
 describe('the pool of WebGL contexts', () => {
-  it('keeps every context while no more holders than its budget hold one', () => {
+  it('keeps every context while no more holders than its budget have one', () => {
     const hs = scrolled(new ContextPool(3), 3);
     expect(hs.map((h) => h.live)).toEqual([true, true, true]);
   });
@@ -46,7 +46,7 @@ describe('the pool of WebGL contexts', () => {
     expect(hs.map((h) => h.live)).toEqual([true, false, false, true]);
   });
 
-  it('asks a shown holder that lost its context to draw again once fewer than its budget of other shown holders hold one', () => {
+  it('asks a shown holder that lost its context to paint again once fewer than its budget of other shown holders have one', () => {
     const pool = new ContextPool(2);
     const hs = Array.from({ length: 4 }, () => new Holder());
     for (const h of hs) pool.use(h, true);

@@ -15,7 +15,7 @@ const SIZES = [
   { name: 'a wide desktop', width: 1707, height: 960, mobile: false },
   { name: 'a desktop', width: 1100, height: 800, mobile: false },
   { name: 'an upright phone', width: 390, height: 844, mobile: true },
-  { name: 'a phone held sideways', width: 844, height: 390, mobile: true },
+  { name: 'a sideways phone', width: 844, height: 390, mobile: true },
 ] as const;
 type Size = (typeof SIZES)[number];
 

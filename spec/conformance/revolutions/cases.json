@@ -1,6 +1,6 @@
 [
  {
-  "name": "revolutions: reveal none is three revolutions joined, 13 vertices, a head mid-revolution 2, trails across one and two revolution joints, grow from revolution 0, a body trail across a joint, a nonperiodic set drawn once, members count 2 of 5 trajectories",
+  "name": "revolutions: reveal none is three revolutions joined, 13 vertices, a head mid-revolution 2, trails across one and two revolution joints, grow from revolution 0, a body trail across a joint, a nonperiodic set displayed once, members count 2 of 5 trajectories",
   "source": "analytic",
   "state": {
    "inputs": {},

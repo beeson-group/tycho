@@ -165,7 +165,7 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       return c.length === 1 && c[0].kept === true && !c[0].getContext('webgl2').isContextLost();
     })()`);
 
-  it('keeps the WebGL context and the cameras, fits the panels when the views are not kept, and draws arrays of another length', async () => {
+  it('keeps the WebGL context and the cameras, fits the panels when the views are not kept, and displays arrays of another length', async () => {
     const fitted = await after('');
     const at = await chrome.evaluate<{ x: number; y: number }>(`(() => {
       const r = viewer.shadowRoot.querySelector('.panel').getBoundingClientRect();
@@ -241,13 +241,13 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await sameContext()).toBe(true);
   }, 120000);
 
-  it('deletes the buffers of the arrays that it replaces while a toggle hides the layers that drew them', async () => {
+  it('deletes the buffers of the arrays that it replaces while a toggle hides the layers that displayed them', async () => {
     await after(`await viewer.loadArrays(toggled('toggled'), half())`);
     expect(await chrome.evaluate<number>('swapHidden(viewer)')).toBe(0);
     expect(await sameContext()).toBe(true);
   }, 120000);
 
-  it('deletes the buffers of hidden layers that a panel with opacity 0 built before the panel that drew them', async () => {
+  it('deletes the buffers of hidden layers that a panel with opacity 0 built before the panel that displayed them', async () => {
     const grew = await chrome.evaluate<number>(`(async () => {
       const v = await second((s) => {
         s.panels.faded = { ...s.panels.main, opacity: 0 };
@@ -260,7 +260,7 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(grew).toBe(0);
   }, 120000);
 
-  it('keeps the buffers that a panel still draws while a toggle hides the layers of the other panel over the same arrays', async () => {
+  it('keeps the buffers that a panel still displays while a toggle hides the layers of the other panel over the same arrays', async () => {
     const grew = await chrome.evaluate<number[]>(`(async () => {
       const v = await second((s) => {
         s.panels.other = scene('').panels.main;
@@ -327,7 +327,7 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(result).toEqual({ same: true, grew: 0, error: 0 });
   }, 120000);
 
-  it('takes and gives back the WebGL context between a call of updateArrays and the next draw without a WebGL error', async () => {
+  it('takes and gives back the WebGL context between a call of updateArrays and the next frame without a WebGL error', async () => {
     const result = await chrome.evaluate<{ same: boolean; error: number }>(`(async () => {
       const v = await second();
       show(v, false);
@@ -399,7 +399,7 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(result).toEqual({ same: true, errors: [0, 0], picture: true });
   }, 120000);
 
-  it('draws a dashed trajectory under a free aspect from the same buffers when the width of its panel changes', async () => {
+  it('displays a dashed trajectory under a free aspect from the same buffers when the width of its panel changes', async () => {
     const result = await chrome.evaluate<{ same: boolean; differ: boolean; grew: number[]; error: number }>(`(async () => {
       const v = await second((s) => {
         s.panels.main.camera = { kind: '2d', aspect: 'free' };
@@ -436,7 +436,7 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(result).toEqual({ same: true, differ: true, grew: [0, 0], error: 0 });
   }, 120000);
 
-  it('draws a dashed trajectory under a free aspect in a paused viewer after it is shown and after the width of its panel changes', async () => {
+  it('displays a dashed trajectory under a free aspect in a paused viewer after it is shown and after the width of its panel changes', async () => {
     const result = await chrome.evaluate<{ shown: number[]; resized: number[] }>(`(async () => {
       const v = await second((s) => {
         s.panels.main.camera = { kind: '2d', aspect: 'free' };

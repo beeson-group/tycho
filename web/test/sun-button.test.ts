@@ -169,7 +169,7 @@ describe.skipIf(chromePath === null)('the Sun button of a panel header', () => {
     expect(after.parts).toEqual(before.parts);
   });
 
-  it('is drawn in the highlight, the foreground, while it is switched on, and without its underline while it is off', async () => {
+  it('is displayed in the highlight, the foreground, while it is switched on, and without its underline while it is off', async () => {
     const colors = `(() => {
       const b = button('near');
       const v = viewer();

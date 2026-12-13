@@ -236,7 +236,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
   const far = { center: [0, 0, 0], width: 6000, azimuth: -60, elevation: 30 };
   const fromPlanet = (azimuth: number, elevation: number): object => ({ center: [10, 0, 0], width: 2, azimuth, elevation });
 
-  it('is drawn around the body that is the light, and not around the same body in a scene without a light', async () => {
+  it('is displayed around the body that is the light, and not around the same body in a scene without a light', async () => {
     const lit = await at(near);
     expect(lit.radius, JSON.stringify(lit)).toBeGreaterThan(20);
     const glow = await red(lit, 1.5 * lit.radius!);
@@ -246,7 +246,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(glow, JSON.stringify(lit)).toBeGreaterThan(80);
   }, 60000);
 
-  it('draws the light as an emitter, bright up to its limb', async () => {
+  it('displays the light as an emitter, bright up to its limb', async () => {
     const lit = await at(near);
     const limb = await red(lit, 0.9 * lit.radius!);
     const unlit = await at(near, false);
@@ -270,7 +270,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
   );
 
   it.each([10, 5, 2.4, 1])(
-    'draws no bright line on the limb of the light in a view %f wide',
+    'does not display a bright line on the limb of the light in a view %f wide',
     async (width) => {
       const m = await at({ center: [0, 0, 0], width, azimuth: -60, elevation: 30 });
       expect(m.radius, JSON.stringify(m)).toBeGreaterThan(20);
@@ -341,7 +341,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     );
   };
 
-  it('draws a smooth limb of the light, with no dark pixel between it and the glow, from 1.0001 radii from its center', async () => {
+  it('displays a smooth limb of the light, with no dark pixel between it and the glow, from 1.0001 radii from its center', async () => {
     const m = await closeUp([0.00465435035168344, 0.0000959415193938332, 0]);
     const belowTheReadout = [m.panel[0], m.panel[1] + 30, m.panel[2], m.panel[3]];
     await chrome.evaluate('hideText()');
@@ -356,7 +356,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(found.dark, JSON.stringify({ m, found })).toBe(0);
   }, 60000);
 
-  it('draws the sphere of the light whole, uncut by the near plane, from 1.0001 radii from its center with a far target', async () => {
+  it('displays the sphere of the light whole, uncut by the near plane, from 1.0001 radii from its center with a far target', async () => {
     const m = await closeUp([0.004818517584172003, 0.00479707596969166, 0]);
     await chrome.evaluate('hideText()');
     const dark = await chrome.evaluate<number[][]>(`(async () => {
@@ -385,12 +385,12 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(core, JSON.stringify({ core })).toBeGreaterThan(200);
   }, 60000);
 
-  it('is found by the count of warm pixels of the panel, in which the text of the page is not drawn', async () => {
+  it('is found by the count of warm pixels of the panel, in which the text of the page is not displayed', async () => {
     const m = await at(near);
     expect(await warmOutside(m, []), warm).toBeGreaterThan(1000);
   }, 60000);
 
-  it('is not drawn while the light is behind the camera', async () => {
+  it('is not displayed while the light is behind the camera', async () => {
     let m: Measure | null = null;
     for (const azimuth of [0, 90, 180, -90]) {
       const r = await at(fromPlanet(azimuth, 10));
@@ -405,7 +405,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(await warmOutside(m!, [[m!.mark![0], m!.mark![1], 10]]), warm).toBe(0);
   }, 90000);
 
-  it('draws no line across the panel while the light straddles the plane of the camera off the panel', async () => {
+  it('does not display a line across the panel while the light straddles the plane of the camera off the panel', async () => {
     const camera = [10, -2, 0.5];
     const target = [12.1, 8, 0.5];
     const m = await chrome.evaluate<Measure>(
@@ -424,7 +424,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(bright, JSON.stringify(m)).toBe(0);
   }, 90000);
 
-  it('is not drawn while a nearer body covers the light', async () => {
+  it('is not displayed while a nearer body covers the light', async () => {
     let m: Measure | null = null;
     for (const azimuth of [0, 90, 180, -90]) {
       const r = await at(fromPlanet(azimuth, 0));
@@ -438,7 +438,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(await warmOutside(m!, []), warm).toBe(0);
   }, 90000);
 
-  it('is not drawn while the light is below the horizon of a sphere whose center is behind the camera, and is drawn above it', async () => {
+  it('is not displayed while the light is below the horizon of a sphere whose center is behind the camera, and is displayed above it', async () => {
     const PLANET_RADIUS = 0.2;
     const ALTITUDE = 0.005;
     const from = async (degreesFromTheLight: number): Promise<Measure> => {
@@ -460,7 +460,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(await warmOutside(above, []), warm).toBeGreaterThan(1000);
   }, 90000);
 
-  it('hides the dot of the light behind a nearer sphere, and draws it in front of a farther one', async () => {
+  it('hides the dot of the light behind a nearer sphere, and displays it in front of a farther one', async () => {
     const small = 0.03;
     let behind: Measure | null = null;
     for (const azimuth of [0, 90, 180, -90]) {
@@ -486,7 +486,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(await red(before!, 2), JSON.stringify(before)).toBeGreaterThan(200);
   }, 90000);
 
-  it('is not drawn on a light background', async () => {
+  it('is not displayed on a light background', async () => {
     const m = await at(near, true, '#ffffff');
     const { data } = { data: await shot() };
     const ringColor = await chrome.evaluate<number[]>(`(async () => {
@@ -497,7 +497,7 @@ describe.skipIf(chromePath === null)('the glow of the light in a 3d panel', () =
     expect(ringColor, JSON.stringify(m)).toEqual([255, 255, 255]);
   }, 60000);
 
-  it('is drawn in a video export as on the page', async () => {
+  it('is displayed in a video export as on the page', async () => {
     const m = await at(near);
     const r = await chrome.evaluate<number | null>(`(async () => {
       const v = document.querySelector('tycho-viewer');

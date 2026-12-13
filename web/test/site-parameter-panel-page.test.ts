@@ -98,7 +98,7 @@ Object.assign(globalThis, { COLORMAP, UNITS, axisParameters, PARAMETERS, Paramet
 const DEVICES = [
   { name: 'a desktop', width: 1280, height: 800, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
-  { name: 'a phone held sideways', width: 844, height: 390, phone: true },
+  { name: 'a sideways phone', width: 844, height: 390, phone: true },
 ];
 
 const MARKS = `[{ type: 'doubling', at: 12.25 }, { type: 'quadrupling', at: 30 }, { type: 'hyperbolic', at: 47.5, into: ['Halo L1', 'Axial L1'] }]`;
@@ -152,7 +152,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         await run('await frames();');
       }
 
-      it('holds the place of its menus before the first members are given, and takes its height from its container', async () => {
+      it('keeps the place of its menus before the first members are given, and takes its height from its container', async () => {
         const seen = await run<{
           menus: { disabled: boolean; options: string[] }[];
           home: boolean;
@@ -358,7 +358,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         ]);
       });
 
-      it('draws each member once, colored by the parameter of the colors with the truncated colormap, and marks the current member', async () => {
+      it('displays each member once, colored by the parameter of the colors with the truncated colormap, and marks the current member', async () => {
         const seen = await run<{ points: [number, number, string][]; rings: number[][]; hits: number[][]; ends: string[]; texts: string[] }>(`
           const points = [];
           const rings = [];
@@ -421,7 +421,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         expect(seen).toEqual([41, 18, 16, 18]);
       });
 
-      it('draws a diamond, a hollow circle, and a cross at their fractional places among the members, and opens the tooltip of a mark from the mark', async () => {
+      it('displays a diamond, a hollow circle, and a cross at their fractional places among the members, and opens the tooltip of a mark from the mark', async () => {
         const seen = await run<{ marks: { classes: string; tip: string; label: string; off: number; size: number }[]; spot: number[]; tip: boolean }>(`
           entry('quadrupling').click();
           panel.draw(given(60, { marks: [...${MARKS}, { type: 'unknown', at: 3 }] }));
@@ -754,7 +754,7 @@ describe.skipIf(chromePath === null)('the parameter panel of the site, alone on 
         expect(seen.marks).toHaveLength(2);
       });
 
-      it(`redraws 500 members with their marks in less than ${REDRAW_BUDGET_MS} ms`, async () => {
+      it(`paints 500 members again with their marks in less than ${REDRAW_BUDGET_MS} ms`, async () => {
         const cost = await run<{ draw: number; flushed: number; growing: number }>(`
           const marks = [{ type: 'tangent', at: 120.4 }, { type: 'doubling', at: 200.2 }, { type: 'tripling', at: 300 }, { type: 'krein', at: 410.5 }];
           const timed = (count, step) => {

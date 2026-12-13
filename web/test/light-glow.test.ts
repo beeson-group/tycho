@@ -24,12 +24,12 @@ describe('the strength of the glow of the light', () => {
   });
 });
 
-describe('the bright core that the glow draws over the disc of the light', () => {
+describe('the bright core that the glow displays over the disc of the light', () => {
   it('covers the whole disc while the disc is at most 16 px in radius, so that the dot and the sphere of the light are one bright disc', () => {
     for (const radius of [0, 5, 10.7, 16]) expect(lightGlowCore(radius)).toBe(1);
   });
 
-  it('fades out up to a radius of 48 px, from where the map of the light is drawn alone', () => {
+  it('fades out up to a radius of 48 px, from where the map of the light is displayed alone', () => {
     const fading = [20, 32, 44].map(lightGlowCore);
     expect(fading[0]).toBeLessThan(1);
     expect(fading[1]).toBeCloseTo(0.5, 12);
@@ -186,7 +186,7 @@ describe('the outline of a sphere on the screen of a perspective camera', () => 
     expect(o.x).toBeGreaterThan((focal * 3) / 10 + 10);
   });
 
-  it('is not given for a sphere that holds the camera, or that reaches the plane of the camera', () => {
+  it('is not given for a sphere that contains the camera, or that reaches the plane of the camera', () => {
     expect(sphereOutline([0, 0, -1], 2, focal)).toBeNull();
     expect(sphereOutline([5, 0, -1], 2, focal)).toBeNull();
     expect(sphereOutline([0, 0, 3], 1, focal)).toBeNull();

@@ -16,7 +16,7 @@ vi.mock('../src/evaluate/complex', async (importOriginal) => {
 });
 const zeta = complex.zeta;
 
-describe('the drawing of a morph layer (rule `morph`)', () => {
+describe('the display of a morph layer (rule `morph`)', () => {
   it('blends each pixel of a solid line once, since the quads of its segments overlap at their joints', () => {
     const scene = baseScene({ version: '0.6' });
     const ctx = { scene, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() } as unknown as DrawContext;
@@ -64,7 +64,7 @@ describe('the drawing of a morph layer (rule `morph`)', () => {
   };
   const image = (u: number, v: number): [number, number] => zeta(u, v, 24)!;
 
-  it('draws a zeta morph from the images of its samples, which are summed once when the layer is built', () => {
+  it('displays a zeta morph from the images of its samples, which are summed once when the layer is built', () => {
     const { ctx, env } = zetaContext();
     const layer = zetaLayer({ alpha: 0.5 });
     const draw = new MorphDraw(ctx, layer, 'key', 0);
@@ -112,7 +112,7 @@ describe('the drawing of a morph layer (rule `morph`)', () => {
     draw.dispose();
   });
 
-  it('sums the images of a layer once, however often its draw is built again', () => {
+  it('sums the images of a layer once, however often its `MorphDraw` is built again', () => {
     const { ctx } = zetaContext();
     const layer = zetaLayer();
     zetaCalls.n = 0;

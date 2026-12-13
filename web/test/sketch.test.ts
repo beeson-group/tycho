@@ -326,7 +326,7 @@ describe('the closing rule', () => {
     expect(cut.gap).toBeCloseTo(Math.hypot(50, 50), 12);
     expect(cut.radius).toBeCloseTo(96, 12);
   });
-  it('cuts a loop that is drawn past its start and across it, at a point on its start', () => {
+  it('cuts a loop that is traced past its start and across it, at a point on its start', () => {
     const count = 260;
     const stroke: number[] = [];
     for (let i = 0; i < count; i++) {
@@ -430,7 +430,7 @@ describe('the thinning of points', () => {
   it('keeps the first point and every point that is at least 2 px from the last one kept', () => {
     expect([...thin([0, 0, 1, 0, 1.9, 0, 2, 0, 3, 0, 4.5, 0, 4.6, 0])]).toEqual([0, 0, 2, 0, 4.5, 0]);
   });
-  it('leaves 1000 samples at most of a stroke that is still drawn, namely every k-th sample and the last', () => {
+  it('leaves 1000 samples at most of a stroke that is still traced, namely every k-th sample and the last', () => {
     expect(LIVE_SAMPLES).toBe(1000);
     const line = (count: number): number[] => Array.from({ length: count }, (_, i) => [3 * i, i % 7]).flat();
     const whole = line(1000);

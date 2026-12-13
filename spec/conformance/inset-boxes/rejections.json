@@ -31,7 +31,7 @@
   }
  },
  {
-  "name": "inset-box: an inset box layer names the panel that holds it",
+  "name": "inset-box: an inset box layer names the panel that contains it",
   "rule": "inset-box",
   "scene": {
    "panels": {

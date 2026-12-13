@@ -197,7 +197,7 @@ describe('the underlay shared by the panels', () => {
       'p2',
     ],
   ] as const) {
-    it(`draws a panel's own static layers after ${name} covered its region, across a seek (section 2.11)`, () => {
+    it(`paints a panel's own static layers after ${name} covered its region, across a seek (section 2.11)`, () => {
       const { at, shows } = pixelStage(split(keys));
       at(6);
       expect([shows('p1'), shows('p2')]).toEqual([[1], [2]]);
@@ -208,7 +208,7 @@ describe('the underlay shared by the panels', () => {
     });
   }
 
-  it('does not draw the static layers of a panel again when nothing covered its region', () => {
+  it('does not paint the static layers of a panel again when nothing covered its region', () => {
     const { at, panels } = pixelStage(split([[0, 0.6]]));
     at(1);
     const rebuilt = [...panels.values()].map((p) => p.rebuiltAt);
@@ -248,7 +248,7 @@ describe('a points layer that the clock does not change', () => {
     return { at, drawn, colors, tinted, marker, fills };
   }
 
-  it('draws the member that a parameter input selects again when the input moves', () => {
+  it('paints the member that a parameter input selects again when the input moves', () => {
     const { at, drawn } = rowStage();
     at(0, { k: 0 });
     expect(drawn()).toEqual([0, 0, 0, 1, 0, 0]);
@@ -288,7 +288,7 @@ describe('a points layer that the clock does not change', () => {
     expect(colors()).toEqual([1, 0, 0, 0, 0, 1]);
   });
 
-  it('colors only the samples that a reveal by growth draws', () => {
+  it('colors only the samples that a reveal by growth displays', () => {
     const { at, drawn, colors } = rowStage({ reveal: 'grow', marker: { color: { channel: 'time', thresholds: [0.5], colors: ['#ff0000', '#0000ff'] } } });
     at(0, { k: 0 });
     expect(drawn()).toEqual([0, 0, 0]);
@@ -305,13 +305,13 @@ describe('a points layer that the clock does not change', () => {
     expect(fills()).toBe(once);
   });
 
-  it('draws a fixed color into the texture of its marker, without a color per point', () => {
+  it('paints a fixed color into the texture of its marker, without a color per point', () => {
     const { at, tinted } = rowStage({ marker: { color: '#ff0000' } });
     at(0, { k: 0 });
     expect(tinted()).toBe(false);
   });
 
-  it('draws a marker without a color in the foreground of the theme', () => {
+  it('displays a marker without a color in the foreground of the theme', () => {
     const { at, marker, tinted } = rowStage();
     at(0, { k: 0 });
     expect(tinted()).toBe(false);

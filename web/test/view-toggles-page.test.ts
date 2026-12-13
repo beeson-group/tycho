@@ -238,7 +238,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     });
 
   for (const how of ['click', 'tap'] as const)
-    it(`flips the toggle while ${pointer(how)} holds the button, shows no view at the release, and shows it with a later ${how}`, async () => {
+    it(`flips the toggle during a long press of ${pointer(how)} on the button, shows no view at the release, and shows it with a later ${how}`, async () => {
       await open(device(how));
       const at = await center('Planet');
       await down(how, at);
@@ -255,13 +255,13 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     });
 
   for (const how of ['click', 'tap'] as const)
-    it(`shows the view when a hold of ${pointer(how)} is released early`, async () => {
+    it(`shows the view when a long press of ${pointer(how)} is released early`, async () => {
       await open(device(how));
       await hold(how, 'Planet', 200);
       expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['planet', true]);
     });
 
-  it('flips the toggle once, at the end of the hold, when the browser sends its menu during the hold of a finger and after it, and opens no menu', async () => {
+  it('flips the toggle once, at the end of the long press, when the browser sends its menu during the long press of a finger and after it, and opens no menu', async () => {
     await open(SIZES[1]);
     const menu = `button('Planet').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true }))`;
     await touch('touchStart', await center('Planet'));
@@ -299,7 +299,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['planet', false]);
   });
 
-  it('cancels a hold when the mouse leaves the button', async () => {
+  it('cancels a long press when the mouse leaves the button', async () => {
     await open(SIZES[0]);
     const at = await center('Planet');
     const away = { x: at.x, y: at.y + 80 };
@@ -313,7 +313,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', true]);
   });
 
-  it('cancels a hold when the finger moves away from the button', async () => {
+  it('cancels a long press when the finger moves away from the button', async () => {
     await open(SIZES[1]);
     const at = await center('Planet');
     await touch('touchStart', at);
@@ -326,7 +326,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', true]);
   });
 
-  it('cancels a hold when the pointer is canceled', async () => {
+  it('cancels a long press when the pointer is canceled', async () => {
     await open(SIZES[1]);
     await touch('touchStart', await center('Planet'));
     await expect.poll(() => chrome.evaluate('charging("Planet")')).toBe(true);
@@ -337,7 +337,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     expect(await chrome.evaluate('[shown(), toggles().show_planet]')).toEqual(['full', true]);
   });
 
-  it('lets a hold select no text of a button and start no callout of Safari', async () => {
+  it('lets a long press select no text of a button and start no callout of Safari', async () => {
     await open(SIZES[1]);
     const parts = `[button('Planet'), button('Planet').querySelector('img'), button('Planet').querySelector('.hold')]`;
     expect(await chrome.evaluate(`${parts}.map((e) => getComputedStyle(e).userSelect)`)).toEqual(['none', 'none', 'none']);
@@ -345,7 +345,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     expect(await chrome.evaluate(`${rule}.test(v.shadowRoot.querySelector('style').textContent)`)).toBe(true);
   });
 
-  it('fills a ring in the color of the body around a held button, from 120 ms after it went down until the hold takes effect', async () => {
+  it('fills a ring in the color of the body around a pressed button, from 120 ms after it went down until the long press takes effect', async () => {
     await open(SIZES[0]);
     await chrome.evaluate(`watch('Planet')`);
     await hold('click', 'Planet');
@@ -408,7 +408,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     expect(await chrome.evaluate(`v.shadowRoot.querySelector('.views').getAttribute('aria-label')`)).toBe('View');
   });
 
-  it('tells of the press in the tooltip of every button under the name of its view, and of the hold only where the hold flips a toggle', async () => {
+  it('tells of the press in the tooltip of every button under the name of its view, and of the long press only where the long press flips a toggle', async () => {
     await open(SIZES[0]);
     await press('click', 'Planet');
     await press('click', 'Moon');
@@ -423,7 +423,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
     }
   });
 
-  it('draws the rings of a button 1 px wide', async () => {
+  it('displays the rings of a button 1 px wide', async () => {
     await open(SIZES[0]);
     await press('click', 'Planet');
     const m = await chrome.evaluate<Record<string, Marks>>('marks()');
@@ -433,7 +433,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
   });
 
   for (const s of SIZES)
-    it(`draws the whole ring of the shown view above the panel area of a kiosk page with the word views, at the size of a ${s.size}`, async () => {
+    it(`displays the whole ring of the shown view above the panel area of a kiosk page with the word views, at the size of a ${s.size}`, async () => {
       await open(s, true, false, 'kiosk.html');
       const how = s.mobile ? 'tap' : 'click';
       for (const name of ['Home', 'Planet', 'Moon', 'Moon two']) {
@@ -452,7 +452,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
       }
     });
 
-  it('marks as on a button whose toggle no layer of the shown panel reads, fills no ring around it, and flips nothing with a hold, a press with Shift, a secondary press, or Space', async () => {
+  it('marks as on a button whose toggle no layer of the shown panel reads, fills no ring around it, and flips nothing with a long press, a press with Shift, a secondary press, or Space', async () => {
     await open(SIZES[0]);
     await press('click', 'Planet');
     await hold('click', 'Moon two');
@@ -506,7 +506,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
   });
 
   for (const s of SIZES)
-    it(`does not move the other parts or resize the buttons over a hold with its filling ring, a press, and a flight, at the size of a ${s.size}`, async () => {
+    it(`does not move the other parts or resize the buttons over a long press with its filling ring, a press, and a flight, at the size of a ${s.size}`, async () => {
       await open(s, false);
       const how = s.mobile ? 'tap' : 'click';
       const found: string[] = [];

@@ -36,7 +36,7 @@ const rule = (f: () => unknown): string => {
 };
 
 describe('eases (rule `ease`)', () => {
-  it('run from 0 to 1, the smooth one as smoothstep and in-out as the cubic of both halves, and hold stays at 0', () => {
+  it('run from 0 to 1, the smooth one as smoothstep and in-out as the cubic of both halves, and `hold` stays at 0', () => {
     for (const name of ['linear', 'smooth', 'in', 'out', 'in-out']) {
       expect(ease(name, 0)).toBe(0);
       expect(ease(name, 1)).toBe(1);
@@ -63,12 +63,12 @@ describe('lists of keyframes (rule `keyframes`)', () => {
     ],
     'a keyframes',
   );
-  it('hold the first value before the first key and the last after the last key', () => {
+  it('keep the first value before the first key and the last after the last key', () => {
     expect(keyframesValue(keys, -5)).toBe(0);
     expect(keyframesValue(keys, 1)).toBe(0);
     expect(keyframesValue(keys, 99)).toBe(30);
   });
-  it('blend with the ease of the later key, jump at two keys of one time, and hold under hold', () => {
+  it('blend with the ease of the later key, jump at two keys of one time, and stay flat under `hold`', () => {
     expect(keyframesValue(keys, 2)).toBe(5);
     expect(keyframesValue(keys, 1.5)).toBeCloseTo(10 * ease('smooth', 0.25), 15);
     expect(keyframesValue(keys, 3)).toBe(20);
@@ -76,7 +76,7 @@ describe('lists of keyframes (rule `keyframes`)', () => {
     expect(keyframesValue(keys, 5.99)).toBe(20);
     expect(keyframesValue(keys, 6)).toBe(30);
   });
-  it('hold before the first key, blend smoothly, hold flat, jump at two keys of one time, and blend linearly after the jump', () => {
+  it('stay flat before the first key, blend smoothly, stay flat, jump at two keys of one time, and blend linearly after the jump', () => {
     const jump = checkKeyframes(
       [
         [1, 0],
@@ -248,7 +248,7 @@ describe('formats of a number part (rule `timeline-parts`)', () => {
   });
 });
 
-describe('drawing helpers (section 2.11)', () => {
+describe('display helpers (section 2.11)', () => {
   it('spaces the lines of a text as matplotlib does, by its linespacing', () => {
     expect(linePitch()).toBeCloseTo(1.15, 12);
     expect(linePitch(1.5)).toBeCloseTo(1.15 + 0.3 * 0.757, 12);
@@ -449,7 +449,7 @@ describe('a clock of keyframes read by layers, cameras, labels, and points (rule
     expect(layers[1]).toEqual({ kind: 'label', position: [0, 1, 0] });
     expect(layers[2]).toEqual({ kind: 'label', position: null });
   });
-  it('points appear as the reading passes them, and a member drawn whole keeps every sample', () => {
+  it('points appear as the reading passes them, and a member displayed whole keeps every sample', () => {
     const { scene, data } = timelineScene([
       {
         kind: 'points',

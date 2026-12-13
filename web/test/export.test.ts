@@ -39,7 +39,7 @@ describe('frame schedule', () => {
     expect([fast.count, fast.duration]).toEqual([480, 8]);
     expect(fast.index(1)).toBe(4);
   });
-  it('draws the exact progress at each frame, between frame indices at a slow speed', () => {
+  it('displays the exact progress at each frame, between frame indices at a slow speed', () => {
     const slow = frameSchedule(480, 30, 1, 0.25);
     expect([0, 1, 2, 3].map(slow.progress)).toEqual([0, 0.5 / 480, 1 / 480, 1.5 / 480]);
     expect([0, 1, 2, 3].map(slow.index)).toEqual([0, 0, 1, 1]);
@@ -83,7 +83,7 @@ describe('export size and codec', () => {
     expect(sizePreset('panels', { w: 801, h: 451 }, 2)).toEqual({ width: 1600, height: 900, pixelRatio: 2 });
     expect(sizePreset('panels', { w: 1, h: 1 }, 3)).toEqual({ width: 4, height: 4, pixelRatio: 2 });
   });
-  it('takes the lowest H.264 level that holds the size and the rate', () => {
+  it('takes the lowest H.264 level that allows the size and the rate', () => {
     expect(avcCodec(1280, 720, 30)).toBe('avc1.64001f');
     expect(avcCodec(1280, 720, 60)).toBe('avc1.640020');
     expect(avcCodec(1920, 1080, 30)).toBe('avc1.640028');

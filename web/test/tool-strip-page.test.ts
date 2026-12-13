@@ -125,7 +125,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(await call(`return [v.toolStrip.hidden, v.toolStrip.getClientRects().length];`)).toEqual([true, 0]);
   }, 60000);
 
-  it('draws the pressed pencil, Select, and Zoom in the color of interaction, and never in the accent', async () => {
+  it('displays the pressed pencil, Select, and Zoom in the color of interaction, and never in the accent', async () => {
     await open('board');
     const colors = () => call<string[]>(`await frames(); return ['pencil', 'select', 'zoom'].map((id) => getComputedStyle(tool(id)).color);`);
     const [pencil, select, zoom] = await colors();
@@ -328,7 +328,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     }, 30000);
   }
 
-  it('draws the scrubber of the clock as a filled dot in the foreground color, not in the accent, on a thin track', async () => {
+  it('displays the scrubber of the clock as a filled dot in the foreground color, not in the accent, on a thin track', async () => {
     await open('plain');
     await call(`v.seekFrame(0); await frames();`);
     const at = await call<{
@@ -349,7 +349,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect(center).not.toEqual([255, 128, 0]);
   }, 30000);
 
-  it('draws Play and Pause in the foreground color, not in the accent, on dark and light themes', async () => {
+  it('displays Play and Pause in the foreground color, not in the accent, on dark and light themes', async () => {
     await open('plain');
     for (const theme of ['dark', 'light']) {
       const looks = await call<{ fg: string; paused: string; playing: string; label: string }>(`v.setAttribute('theme', '${theme}'); v.pause(); await frames(2);
@@ -410,7 +410,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
     expect([back, frame]).toEqual([t0, 0]);
   }, 30000);
 
-  it('draws the hover of Play only for a pointer that hovers, so that a tap leaves no background on the button', async () => {
+  it('displays the hover of Play only for a pointer that hovers, so that a tap leaves no background on the button', async () => {
     await open('plain');
     expect(
       await call(`const rules = (list) => [...list].flatMap((r) => (r.cssRules ? [r, ...rules(r.cssRules)] : [r]));

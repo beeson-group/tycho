@@ -32,7 +32,7 @@ describe('the sphere on the screen', () => {
     for (const radius of [23, 95, 383, 1535, 6000]) expect(radius * (1 - Math.cos(Math.PI / sphereSegments(radius)))).toBeLessThan(0.5);
   });
 
-  it('is not drawn below one dot size, and takes over from the dot by two dot sizes', () => {
+  it('is not displayed below one dot size, and takes over from the dot by two dot sizes', () => {
     expect(dotFade(8, 3.9)).toBeNull();
     expect(dotFade(8, 4)).toBe(0);
     expect(dotFade(8, 6)).toBe(0.5);
@@ -123,7 +123,7 @@ describe('the decode of a map', () => {
     expect(drawn).toEqual([[0, 0, 4096, 2048]]);
   });
 
-  it('decodes a map once while it is held and released again and again, and frees its texture and bitmap after the grace time without a holder', async () => {
+  it('decodes a map once while `holdMap` and `releaseMap` are called on it again and again, and frees its texture and bitmap after the grace time without a holder', async () => {
     vi.useFakeTimers();
     const made: FakeBitmap[] = [];
     vi.stubGlobal('createImageBitmap', () => {

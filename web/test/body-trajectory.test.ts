@@ -52,8 +52,8 @@ describe('the segment of a body with a trajectory (body-trajectory)', () => {
   });
 });
 
-describe('the drawing of a body with a trajectory is the evaluator body (body-layer)', () => {
-  it('draws the point and the trail of the evaluator, and hides both while the body is hidden', () => {
+describe('a body with a trajectory is displayed as the evaluator body (body-layer)', () => {
+  it('displays the point and the trail of the evaluator, and hides both while the body is hidden', () => {
     const scene = structuredClone(corpus.scene);
     scene.panels.ecl!.layers = scene.panels.ecl!.layers.map((l) => ({ ...l, trail: { fraction: 0.25 } }) as BodyLayer);
     const geo = new GeometryCache(scene, corpus.data);

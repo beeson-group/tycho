@@ -170,7 +170,7 @@ function restartsAt(scene: Scene, data: MemoryStore, qs: number[]): Float32Array
 describe('the restarts of the dashes of a trajectory in a pair frame under a still 3d camera', () => {
   for (const readFrom of [false, true])
     for (const reveal of [false, true]) {
-      it(`follow the drawn geometry from one clock reading to the next${readFrom ? ', read from the reference' : ''}${reveal ? ', with a trail reveal' : ''}`, () => {
+      it(`follow the displayed geometry from one clock reading to the next${readFrom ? ', read from the reference' : ''}${reveal ? ', with a trail reveal' : ''}`, () => {
         const { scene, data } = pairScene(reveal, readFrom);
         const fresh = restartsAt(scene, data, [0.6]);
         expect(fresh.some((v) => v !== 0)).toBe(true);

@@ -62,7 +62,7 @@
   }
  },
  {
-  "name": "body-radius: a texture that the data container does not hold",
+  "name": "body-radius: a texture that is not in the data container",
   "rule": "body-radius",
   "scene": {
    "bodies": {

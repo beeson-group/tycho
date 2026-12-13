@@ -87,7 +87,7 @@ const dirs = existsSync(ROOT)
 
 describe('conformance corpus', () => {
   if (dirs.length === 0) {
-    it.skip(`the conformance cases are missing, since ${ROOT} does not hold a <scene>/cases.json directory`, () => {});
+    it.skip(`the conformance cases are missing, since ${ROOT} does not contain a <scene>/cases.json directory`, () => {});
     return;
   }
   for (const dir of dirs) {

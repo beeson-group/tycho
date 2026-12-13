@@ -69,7 +69,7 @@ describe('identifiers', () => {
     expect(identifier({ ...obj, parameters: { jacobi: 3 } })).toBe(identifier(obj));
   });
 
-  it('refuse a value that JSON text cannot hold', async () => {
+  it('refuse a value that JSON text cannot contain', async () => {
     expect(await ruleOf(() => canonicalBytes({ kind: 'x', recipe: { a: NaN } }))).toBe('object-canonical');
     expect(await ruleOf(() => canonicalBytes({ kind: 'x', recipe: { a: undefined } }))).toBe('object-canonical');
   });

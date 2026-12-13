@@ -107,7 +107,7 @@ tycho-viewer { position: absolute; left: 0; top: 0; width: 480px; height: 360px;
     })()`);
   }
 
-  it('draws the picture of the viewer on the page, within the antialiasing of text', async () => {
+  it('displays the picture of the viewer on the page, within the antialiasing of text', async () => {
     const results = [];
     for (const index of [0, 21, 50]) results.push({ index, ...(await compare(index)) });
     for (const r of results) {

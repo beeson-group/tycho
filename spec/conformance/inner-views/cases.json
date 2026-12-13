@@ -1,6 +1,6 @@
 [
  {
-  "name": "views-control, inner view moon, frame 0: the panel of an inner view is drawn as any declared panel",
+  "name": "views-control, inner view moon, frame 0: the panel of an inner view is displayed as any declared panel",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -57,7 +57,7 @@
   }
  },
  {
-  "name": "views-control, inner view moon, frame 12: the panel of an inner view is drawn as any declared panel",
+  "name": "views-control, inner view moon, frame 12: the panel of an inner view is displayed as any declared panel",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -114,7 +114,7 @@
   }
  },
  {
-  "name": "views-control, inner view moon2, frame 0: the panel of an inner view is drawn as any declared panel",
+  "name": "views-control, inner view moon2, frame 0: the panel of an inner view is displayed as any declared panel",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -171,7 +171,7 @@
   }
  },
  {
-  "name": "views-control, inner view moon2, frame 12: the panel of an inner view is drawn as any declared panel",
+  "name": "views-control, inner view moon2, frame 12: the panel of an inner view is displayed as any declared panel",
   "source": "analytic",
   "state": {
    "inputs": {},

@@ -395,7 +395,7 @@ describe.skipIf(chromePath === null)('the table', () => {
         expect((await chrome.evaluate<string[]>(button))[0]).not.toBe(foreground);
       }, 60000);
 
-      it('docks to the bottom right corner of the panel below the tool strip, grows to the left as columns are shown, draws only the rows in sight, and keeps its scroll when it is moved', async () => {
+      it('docks to the bottom right corner of the panel below the tool strip, grows to the left as columns are shown, displays only the rows in sight, and keeps its scroll when it is moved', async () => {
         await open('viewer.html#bottom-300', s);
         const box = await chrome.evaluate<{ panel: DOMRect; table: DOMRect; strip: DOMRect; rows: number; drawn: number; row: number }>(`(() => {
           const panel = ${rect(`table.parentElement`)}, strip = ${rect(`table.parentElement.querySelector('[data-tool-strip]')`)};

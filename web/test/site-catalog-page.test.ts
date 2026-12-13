@@ -134,7 +134,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         await chrome.evaluate(READY);
       }, 60_000);
 
-      it('draws the first branch from the blobs of its drawn members and of the branches that it bifurcates into, without an error, a failed request, a sideways scroll, or a request to another origin', async () => {
+      it('displays the first branch from the blobs of its displayed members and of the branches that it bifurcates into, without an error, a failed request, a sideways scroll, or a request to another origin', async () => {
         const seen = await run<{ drawn: boolean; wide: number; requests: string[]; failed: string[]; blobs: string[]; needed: string[]; box: number[] }>(`
           const v = document.querySelector('tycho-viewer');
           const box = v.getBoundingClientRect();
@@ -162,7 +162,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.requests.filter((url) => !url.startsWith(`${origin}${PREFIX}`) && !url.startsWith('data:'))).toEqual([]);
       });
 
-      it('plays and pauses with one button left of the scrubber of the clock bar, a range input drawn as a filled dot, and keeps Play out of the strip', async () => {
+      it('plays and pauses with one button left of the scrubber of the clock bar, a range input displayed as a filled dot, and keeps Play out of the strip', async () => {
         const look = `
           const v = document.querySelector('tycho-viewer');
           const clock = document.querySelector('#clock tycho-clock');
@@ -384,7 +384,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.inside).toBe(true);
       });
 
-      it('lists Member, Family, and the libration points, drawn as crosses, in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
+      it('lists Member, Family, and the libration points, displayed as crosses, in the legend at the bottom left of the panel, each hidden and shown by its hide/show button without moving a part', async () => {
         const seen = await run<{
           labels: string[];
           corner: boolean;
@@ -453,7 +453,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(await errors()).toEqual([]);
       });
 
-      it('fetches the blobs of the drawn members of a branch and of the branches that it bifurcates into when the branch is first shown, and not again', async () => {
+      it('fetches the blobs of the displayed members of a branch and of the branches that it bifurcates into when the branch is first shown, and not again', async () => {
         const seen = await run<{
           after: number;
           again: number;
@@ -490,7 +490,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
         expect(seen.count).toBeGreaterThan(1);
       });
 
-      it('draws several members with Command or Control in the Table and the chart, a range with Shift, and one member on a plain click, and moves no part', async () => {
+      it('displays several members with Command or Control in the Table and the chart, a range with Shift, and one member on a plain click, and moves no part', async () => {
         const seen = await run<{
           steps: { what: string; selected: number[]; current: number; drawn: number; colored: boolean; table: string[]; moved: string[]; top: number }[];
           capped: string;
@@ -846,7 +846,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
     }
   });
 
-  it('draws the member and its legend sample in the foreground of the site, which pins the dark scheme', async () => {
+  it('displays the member and its legend sample in the foreground of the site, which pins the dark scheme', async () => {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
     await chrome.evaluate(READY);
@@ -962,8 +962,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of the site
     }, 60_000);
 
     for (const query of ['', '?pick=departure&tool=optimizer']) {
-      it(`places the clock bar in a row of its own, clear of the legend, and keeps the footer of the viewer inside the page on a phone held sideways, at catalog/${query}`, async () => {
-        await at(`${origin}${PREFIX}catalog/${query}`, { name: 'a phone held sideways', width: 844, height: 390, phone: true });
+      it(`places the clock bar in a row of its own, clear of the legend, and keeps the footer of the viewer inside the page on a sideways phone, at catalog/${query}`, async () => {
+        await at(`${origin}${PREFIX}catalog/${query}`, { name: 'a sideways phone', width: 844, height: 390, phone: true });
         await chrome.evaluate(READY);
         const seen = await run<{ row: boolean; clear: boolean; inside: boolean; wide: number }>(`
           await settle();

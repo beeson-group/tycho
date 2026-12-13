@@ -59,7 +59,7 @@ describe('when a panel refits', () => {
 });
 
 describe('fitBox', () => {
-  it('holds every sample of every member of every trajectories layer, and is not larger', () => {
+  it('contains every sample of every member of every trajectories layer, and is not larger', () => {
     const c = broucke();
     for (const frame of ['rotating-pulsating', 'rotating', 'barycentric-inertial', 'inertial-m1', 'inertial-m2']) {
       const st = withInput(c.scene, withInput(c.scene, c.scene.initial, 'family', '8'), 'frame', frame, 'p1');
@@ -85,7 +85,7 @@ describe('fitBox', () => {
     view.layers = view.layers.map((l) => (l.kind === 'trajectories' ? { ...l, fit: false } : l));
     expect(box()).toBeNull();
   });
-  it('is null when the trajectories layers do not draw anything', () => {
+  it('is null when the trajectories layers do not display anything', () => {
     const c = broucke();
     c.scene.panels.main!.layers = c.scene.panels.main!.layers.filter((l) => l.kind !== 'trajectories');
     expect(fitBox(planPanel(c.scene, c.geometry, c.scene.initial, 'p1'), c.geometry)).toBeNull();
@@ -174,7 +174,7 @@ function boxPanel(camera: Camera, edit: (scene: Scene) => void = () => {}) {
 }
 
 describe('the fit of a 3d camera in perspective', () => {
-  it('shows the bounding sphere of what the panel draws within its height and its width, whatever the shape of the panel', () => {
+  it('shows the bounding sphere of what the panel displays within its height and its width, whatever the shape of the panel', () => {
     const distance = (w: number, h: number) => {
       const { stage, p } = boxPanel({ kind: '3d' });
       p.rect = { x: 0, y: 0, w, h };
@@ -193,7 +193,7 @@ describe('the fit of a 3d camera in perspective', () => {
 
 describe("an 3d camera's stretch and turn (2.7)", () => {
   const near = (v: THREE.Vector3) => v.toArray().map((x) => expect.closeTo(x, 9));
-  it('stretches what the panel draws, fits the stretched box, and draws every axis at one length after the stretch', () => {
+  it('stretches what the panel displays, fits the stretched box, and displays every axis at one length after the stretch', () => {
     const { p } = boxPanel({ kind: '3d', stretch: [1, 1, 5] });
     expect(p.scene.scale.toArray()).toEqual([1, 1, 5]);
     expect(p.staticScene.scale.toArray()).toEqual([1, 1, 5]);
@@ -377,7 +377,7 @@ describe('a 2d camera with a free aspect (2.7)', () => {
     expect(ys[1]! - ys[0]!).toBeCloseTo(step, 6);
     expect([xs[0]! - x0, x1 - xs.at(-1)!, ys[0]! - y0, y1 - ys.at(-1)!].every((gap) => gap >= -1e-6 && gap < step)).toBe(true);
   });
-  it('draws positive half-axes as long as a round fraction of the box along each axis', () => {
+  it('displays positive half-axes as long as a round fraction of the box along each axis', () => {
     const tips = (camera: Camera) =>
       widePanel(camera, [{ kind: 'axes', span: 'positive' }])
         .p.draws.get(1)
@@ -408,7 +408,7 @@ describe('lazy geometry and per-trajectory buffers', () => {
       expect(Array.from(fresh.trajectory(t, false))).toEqual(Array.from(whole.positions.subarray(3 * s, 3 * (s + m))));
     }
   });
-  it('a trajectory pass draws the same pairs as its part of the whole-set pass', () => {
+  it('a trajectory pass displays the same pairs as its part of the whole-set pass', () => {
     const c = broucke();
     const g = c.geometry.geometry('family-8-apoapsis', 'rotating');
     const set = g.set;
@@ -488,7 +488,7 @@ describe('a panel plan of the grammar of 0.2', () => {
     expect(() => planPanel(c.scene, c.geometry, c.scene.initial, 'p1')).toThrow(/\[revolutions\]/);
   });
 
-  it('fits every revolution the loop draws', () => {
+  it('fits every revolution the loop displays', () => {
     const c = revolutions();
     const box = fitBox(planPanel(c.scene, c.geometry, c.scene.initial, 'p1'), c.geometry)!;
     const g = c.geometry.geometry('loop', 'inertial');
@@ -910,7 +910,7 @@ describe('the labels of two bodies that overlap', () => {
     ]);
     expect(shown()).toEqual(['Moon']);
   });
-  it('keep the label of the body drawn larger when both have a radius, as Uranus over Titania', () => {
+  it('keep the label of the body displayed larger when both have a radius, as Uranus over Titania', () => {
     const { shown } = pixelPanel([
       { label: 'Titania', at: [100, 0], size: 4, radius: 1 },
       { label: 'Uranus', at: [100, 10], size: 10, radius: 2 },
@@ -994,7 +994,7 @@ describe('a tick number under the text of a label layer', () => {
     expect(over({ kind: 'label', text: 'L5', at: { point: [60, -172, 0] } })).toBe(false);
     expect(over({ kind: 'label', text: 'L5', at: { point: [60, -172, 0] }, offset: [30, 0] })).toBe(true);
   });
-  it('is shown while the text is not drawn, at an opacity of 0', () => {
+  it('is shown while the text is not displayed, at an opacity of 0', () => {
     const { stage, p } = pixelPanel([], true, [{ kind: 'label', text: 'L5', at: { point: [100, -172, 0] }, opacity: 0 }]);
     expect(ticks(stage, p)).toEqual(['100', '200', '300']);
   });
@@ -1023,7 +1023,7 @@ describe('an axis title under the text of a label layer', () => {
     expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -190, 0] } })).toEqual(['y']);
     expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -100, 0] } })).toEqual(['x', 'y']);
   });
-  it('is shown while the text is not drawn, as for an anchor just below the bottom edge', () => {
+  it('is shown while the text is not displayed, as for an anchor just below the bottom edge', () => {
     expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -202, 0] } })).toEqual(['x', 'y']);
   });
 });
@@ -1035,7 +1035,7 @@ describe('the label of a body under the text of a label layer', () => {
     expect(pixelPanel(moon, false, [saturn()]).shown()).toEqual([]);
     expect(pixelPanel(moon, false, [saturn({ at: { point: [112, 40, 0] } })]).shown()).toEqual(['Enceladus']);
   });
-  it('is shown while the text is not drawn, at an opacity of 0', () => {
+  it('is shown while the text is not displayed, at an opacity of 0', () => {
     expect(pixelPanel(moon, false, [saturn({ opacity: 0 })]).shown()).toEqual(['Enceladus']);
   });
   it('returns once it is 2 px clear of the text, so that it does not flicker at its edge', () => {
@@ -1082,7 +1082,7 @@ describe('the label of a body over the disc of another body', () => {
 });
 
 describe('the revolutions of a reveal-none layer (revolutions)', () => {
-  it('draw a pass each, where the revolutions coincide as where they do not, as the evaluator draws every revolution', () => {
+  it('display a pass each, where the revolutions coincide as where they do not, as the evaluator displays every revolution', () => {
     const c = loadCorpus('revolutions');
     const geometry = new GeometryCache(c.scene, c.data);
     const ctx = { scene: c.scene, geometry, shared: new Shared(), theme: sceneTheme(c.scene), disc: new THREE.Texture() };
@@ -1144,7 +1144,7 @@ describe('a trajectories layer in the reference trajectory context (read-from)',
     return { plan, layer, env };
   };
   for (const camera of [{ kind: '2d', plane: 'xy' }, { kind: '3d' }] as Camera[]) {
-    it(`is drawn from its own frame by a model matrix where the evaluator draws it, inside the fit, under a ${camera.kind} camera`, () => {
+    it(`is displayed from its own frame by a model matrix where the evaluator displays it, inside the fit, under a ${camera.kind} camera`, () => {
       const scene = structuredClone(c.scene);
       scene.panels.v!.camera = camera;
       const own = geometry.geometry('grid', 'pulsating').positions;
@@ -1278,7 +1278,7 @@ describe('a body with an image (section 2.11)', () => {
     }
   });
 
-  it('shows its image from the first frame of a scene whose arrays hold the bytes that an earlier scene decoded', async () => {
+  it('shows its image from the first frame of a scene whose arrays contain the bytes that an earlier scene decoded', async () => {
     vi.stubGlobal('createImageBitmap', () => Promise.resolve({}));
     try {
       const scene = baseScene({ version: '0.4', bodies: { moon: { frame: 'a', position: [0, 0, 0], image: 'moon' } } });

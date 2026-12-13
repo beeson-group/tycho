@@ -88,7 +88,7 @@ describe('the shared cases of spec/catalog', () => {
     const where = options(rootFor(c.corrupt), c.release);
     expect(await ruleOf(() => (c.get !== undefined ? get(c.get, where) : query(c.query!, where)))).toBe(rule);
   });
-  it.each(CASES.drawn.map((c) => [c.path, c] as const))('gives the members of %s that the case draws, with the option drawn', async (path, c) => {
+  it.each(CASES.drawn.map((c) => [c.path, c] as const))('gives the displayed members of %s that the case lists, with the option `drawn`', async (path, c) => {
     const root = rootFor();
     const [all, drawn] = await Promise.all([members(path, { catalog: root }), members(path, { catalog: root, drawn: true })]);
     expect(drawn.count).toBe(c.rows.length);

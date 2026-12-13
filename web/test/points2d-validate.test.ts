@@ -48,7 +48,7 @@ describe('the points of a rational surface (rules `points-2d`, `surface`, and `c
     }
   });
 
-  it('rejects a preset that is improper or outside the counts of the inputs that hold it', () => {
+  it('rejects a preset that is improper or outside the counts of the inputs that it sets', () => {
     const control = (preset: Record<string, unknown>): Picker =>
       ({ kind: 'points_2d', input: 'poles', secondary_input: 'zeros', label: 'Poles', presets: [{ id: 'a', label: 'A', ...preset }] }) as Picker;
     const withPreset = (preset: Record<string, unknown>, edit?: (poles: Points, zeros: Points) => void) => {

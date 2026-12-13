@@ -502,7 +502,7 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     expect(await named()).toBe(204);
   });
 
-  it('is drawn in a video export', async () => {
+  it('is displayed in a video export', async () => {
     await open(SIZES[0], 40, 'plot');
     const yellow = await chrome.evaluate<number>(`(async () => {
       const stop = new AbortController();

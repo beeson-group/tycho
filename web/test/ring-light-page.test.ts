@@ -133,14 +133,14 @@ describe.skipIf(chromePath === null)('the rings of a sphere under a light (light
     })()`);
   };
 
-  it('draws the rings in the shadow of the sphere at the night level, and the rest of the face toward the light at full brightness', async () => {
+  it('displays the rings in the shadow of the sphere at the night level, and the rest of the face toward the light at full brightness', async () => {
     const [lit, shadow, beside] = await colors('above', [LIT_SIDE, IN_SHADOW, BESIDE_SHADOW]);
     expect(lit, 'on the side of the light').toEqual(RING);
     expect(beside, 'beside the shadow').toEqual(RING);
     expect(gray(shadow!), `in the shadow ${shadow}`).toBeLessThan(0.2 * gray(RING));
   }, 60000);
 
-  it('draws the face of the rings away from the light dimmer', async () => {
+  it('displays the face of the rings away from the light dimmer', async () => {
     const [above] = await colors('above', [LIT_SIDE]);
     const [below] = await colors('below', [LIT_SIDE]);
     expect(gray(below!), `below ${below}, above ${above}`).toBeLessThan(0.6 * gray(above!));
@@ -152,7 +152,7 @@ describe.skipIf(chromePath === null)('the rings of a sphere under a light (light
     expect(gray(under!), `under the rings ${under}, outside ${outside}`).toBeLessThan(0.6 * gray(outside!));
   }, 60000);
 
-  it('draws the rings in front of a perspective camera while their sphere lies wholly behind it', async () => {
+  it('displays the rings in front of a perspective camera while their sphere lies wholly behind it', async () => {
     const [ring] = await colors(
       'perspective',
       [[1, 0, 0]],
@@ -164,7 +164,7 @@ describe.skipIf(chromePath === null)('the rings of a sphere under a light (light
     expect(ring).toEqual(RING);
   }, 60000);
 
-  it('draws the rings on the panel of a perspective camera while their sphere lies beside the panel', async () => {
+  it('displays the rings on the panel of a perspective camera while their sphere lies beside the panel', async () => {
     const [ring] = await colors(
       'perspective',
       [[1.1, 0, 0]],
@@ -176,7 +176,7 @@ describe.skipIf(chromePath === null)('the rings of a sphere under a light (light
     expect(ring).toEqual(RING);
   }, 60000);
 
-  it('draws the rings of a scene without a light in the colors of their map on both faces', async () => {
+  it('displays the rings of a scene without a light in the colors of their map on both faces', async () => {
     for (const name of ['unlit-above', 'unlit-below']) for (const c of await colors(name, [LIT_SIDE, IN_SHADOW, BESIDE_SHADOW])) expect(c, name).toEqual(RING);
   }, 60000);
 });

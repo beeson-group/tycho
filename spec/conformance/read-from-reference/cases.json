@@ -1,6 +1,6 @@
 [
  {
-  "name": "read-from: in inertial at frame 1, every grid vertex is transformed in the blended context of the reference trajectory's reading, a grown ring with a head is blended at its own reading, and the orbit is drawn in its own context",
+  "name": "read-from: in inertial at frame 1, every grid vertex is transformed in the blended context of the reference trajectory's reading, a grown ring with a head is blended at its own reading, and the orbit is displayed in its own context",
   "source": "analytic",
   "state": {
    "inputs": {
@@ -166,7 +166,7 @@
   }
  },
  {
-  "name": "read-from: in rotating at frame 3, every grid vertex is transformed in the blended context of the reference trajectory's reading, a grown ring with a head is blended at its own reading, and the orbit is drawn in its own context",
+  "name": "read-from: in rotating at frame 3, every grid vertex is transformed in the blended context of the reference trajectory's reading, a grown ring with a head is blended at its own reading, and the orbit is displayed in its own context",
   "source": "analytic",
   "state": {
    "inputs": {
@@ -337,7 +337,7 @@
   }
  },
  {
-  "name": "read-from: in inertial-m1 at frame 6, every grid vertex is transformed in the blended context of the reference trajectory's reading, a grown ring with a head is blended at its own reading, and the orbit is drawn in its own context",
+  "name": "read-from: in inertial-m1 at frame 6, every grid vertex is transformed in the blended context of the reference trajectory's reading, a grown ring with a head is blended at its own reading, and the orbit is displayed in its own context",
   "source": "analytic",
   "state": {
    "inputs": {
@@ -513,7 +513,7 @@
   }
  },
  {
-  "name": "read-from: in pulsating at frame 5, every grid vertex is transformed in the blended context of the reference trajectory's reading, a grown ring with a head is blended at its own reading, and the orbit is drawn in its own context",
+  "name": "read-from: in pulsating at frame 5, every grid vertex is transformed in the blended context of the reference trajectory's reading, a grown ring with a head is blended at its own reading, and the orbit is displayed in its own context",
   "source": "analytic",
   "state": {
    "inputs": {

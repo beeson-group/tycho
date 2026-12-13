@@ -163,7 +163,7 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           expect(await errors()).toEqual([]);
         });
 
-        it('draws a branch of more than one piece on the parameter panel as separate lines, without a line across a gap', async () => {
+        it('displays a branch of more than one piece on the parameter panel as separate lines, without a line across a gap', async () => {
           const seen = await run<{ pieces: number[]; across: number; within: number }>(`
             await show('dpo');
             const { ui, slot } = catalogPage;
@@ -219,7 +219,7 @@ describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces,
           expect(await errors()).toEqual([]);
         });
 
-        it('draws the Earth and the Moon with their maps when the camera is near them', async () => {
+        it('displays the Earth and the Moon with their maps when the camera is near them', async () => {
           const seen = await run<{ textured: number[]; maps: string[]; textures: string[] }>(`
             await show('halo', '1', 'N');
             const v = document.querySelector('tycho-viewer');

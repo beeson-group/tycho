@@ -245,7 +245,7 @@
   }
  },
  {
-  "name": "stars, panel flat, frame 0: the stars are not drawn under a 2d camera",
+  "name": "stars, panel flat, frame 0: the stars are not displayed under a 2d camera",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -279,7 +279,7 @@
   }
  },
  {
-  "name": "stars, panel alone, frame 0: without a reference trajectory, the stars are drawn only in the frame of their layer",
+  "name": "stars, panel alone, frame 0: without a reference trajectory, the stars are displayed only in the frame of their layer",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -638,7 +638,7 @@
   }
  },
  {
-  "name": "stars, panel flat, frame 1: the stars are not drawn under a 2d camera",
+  "name": "stars, panel flat, frame 1: the stars are not displayed under a 2d camera",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -672,7 +672,7 @@
   }
  },
  {
-  "name": "stars, panel alone, frame 1: without a reference trajectory, the stars are drawn only in the frame of their layer",
+  "name": "stars, panel alone, frame 1: without a reference trajectory, the stars are displayed only in the frame of their layer",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -1031,7 +1031,7 @@
   }
  },
  {
-  "name": "stars, panel flat, frame 4: the stars are not drawn under a 2d camera",
+  "name": "stars, panel flat, frame 4: the stars are not displayed under a 2d camera",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -1065,7 +1065,7 @@
   }
  },
  {
-  "name": "stars, panel alone, frame 4: without a reference trajectory, the stars are drawn only in the frame of their layer",
+  "name": "stars, panel alone, frame 4: without a reference trajectory, the stars are displayed only in the frame of their layer",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -1424,7 +1424,7 @@
   }
  },
  {
-  "name": "stars, panel flat, frame 6: the stars are not drawn under a 2d camera",
+  "name": "stars, panel flat, frame 6: the stars are not displayed under a 2d camera",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -1458,7 +1458,7 @@
   }
  },
  {
-  "name": "stars, panel alone, frame 6: without a reference trajectory, the stars are drawn only in the frame of their layer",
+  "name": "stars, panel alone, frame 6: without a reference trajectory, the stars are displayed only in the frame of their layer",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -1817,7 +1817,7 @@
   }
  },
  {
-  "name": "stars, panel flat, frame 7: the stars are not drawn under a 2d camera",
+  "name": "stars, panel flat, frame 7: the stars are not displayed under a 2d camera",
   "source": "analytic",
   "state": {
    "inputs": {},
@@ -1851,7 +1851,7 @@
   }
  },
  {
-  "name": "stars, panel alone, frame 7: without a reference trajectory, the stars are drawn only in the frame of their layer",
+  "name": "stars, panel alone, frame 7: without a reference trajectory, the stars are displayed only in the frame of their layer",
   "source": "analytic",
   "state": {
    "inputs": {},

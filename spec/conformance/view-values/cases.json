@@ -1,6 +1,6 @@
 [
  {
-  "name": "views-control, toggles of sun and moon2 false in panel planet, as the off of its view: the layers are not drawn",
+  "name": "views-control, toggles of sun and moon2 false in panel planet, as the off of its view: the layers are not displayed",
   "source": "analytic",
   "state": {
    "inputs": {

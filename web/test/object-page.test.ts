@@ -237,7 +237,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         const at = await go(await linkOf(`{ ...${member}, source: ${JSON.stringify(source)} }`));
         expect(at.errors).toEqual([]);
         expect(at.wide, 'no sideways scroll').toBeLessThanOrEqual(0);
-        const fact = await chrome.evaluate<{ text: string; title: string; lines: number; past: number }>(`(() => {
+        const fact = await chrome.evaluate<{ text: string; title: string; lines: number; past: number; whole: boolean }>(`(() => {
           const b = document.getElementById('facts').shadowRoot.querySelector('[data-key="source"] b');
           const range = document.createRange();
           range.selectNodeContents(b);
@@ -248,10 +248,12 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
             title: b.title,
             lines: Math.round(box.height / parseFloat(getComputedStyle(b).lineHeight)),
             past: drawn - document.querySelector('.side').getBoundingClientRect().right,
+            whole: range.getBoundingClientRect().width <= box.width + 0.5,
           };
         })()`);
         expect(fact.past, 'the source ends inside the side column').toBeLessThanOrEqual(0.5);
         expect([fact.text, fact.title, fact.lines]).toEqual([full, full, 1]);
+        if (source.continued === undefined) expect(fact.whole, 'a source of one name is shown whole').toBe(true);
         expect(await places()).toEqual(empty);
       }
     }, 60_000);

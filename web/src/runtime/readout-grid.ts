@@ -15,7 +15,7 @@ export const GRID_CSS = `
 .rgrid b { display: block; height: 1.25em; overflow: visible; font-size: 13px; font-weight: 500; line-height: 1.25; text-align: right; white-space: pre;
   font-variant-numeric: lining-nums tabular-nums; }
 .rgrid b.warn { color: var(--accent); }
-.rgrid .text dd { flex: 0 1 auto; min-width: 0; }
+.rgrid .text dd { max-width: calc(100% - 12px); }
 .rgrid .text b { overflow: hidden; text-overflow: ellipsis; }
 `;
 

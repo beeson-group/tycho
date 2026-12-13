@@ -78,7 +78,7 @@ const FACTS = [
     unit: "VU",
     chars: tycho.fixedChars(FORMATS.dv),
   },
-  { key: "source", label: "Source", chars: 16 },
+  { key: "source", label: "Source", chars: 24 },
   { key: "release", label: "Release", chars: 7 },
   { key: "path", label: "Path", chars: 24 },
 ];

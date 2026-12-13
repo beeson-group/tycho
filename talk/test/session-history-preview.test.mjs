@@ -178,7 +178,7 @@ test('the preview of a deck with a hidden slide, a changed step, and changed not
     assert.equal(await ann.evaluate(`document.querySelector('${BAR} .notes')?.textContent`), 'Notes of Slide 2 changed');
   });
 
-  await t.test('in the preview the arrows move through its slides, the keys of reveal.js are held, and Esc leaves Version History', async () => {
+  await t.test('in the preview the arrows move through its slides, the keys of reveal.js are ignored, and Esc leaves Version History', async () => {
     const r = await ann.evaluate(`(() => { const r = ${FRAME}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await click(ann, r);
     await ann.waitFor(`document.activeElement === ${FRAME}`);
@@ -450,7 +450,7 @@ test('a version that changes only the start tag of a slide outlines the slide it
   clean(ann);
 });
 
-test('the preview draws neither the switch of the mode, the slide number, nor the progress bar of the show', { timeout: 180_000 }, async (t) => {
+test('the preview displays neither the switch of the mode, the slide number, nor the progress bar of the show', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { env: HELD });

@@ -27,7 +27,7 @@ test('a plot is read with its defaults', () => {
   assert.deepEqual(plot.tabs[0].panels, {});
 });
 
-test('a trace is drawn with its ghost unless ghost is false', () => {
+test('a trace is displayed with its ghost unless ghost is false', () => {
   const spec = minimal();
   spec.marks = [{ id: 'm', panel: 'p', kind: 'trace' }, { id: 'n', panel: 'p', kind: 'trace', ghost: false }];
   spec.tabs[0].data = { m: [[0, 0], [1, 1]], n: [[1, 0], [0, 1]] };
@@ -171,7 +171,7 @@ test('a trace ends between two frames', () => {
   assert.deepEqual(traceTo(path, 9), path);
 });
 
-test('the loop runs over the frames, holds the last one, and starts again', () => {
+test('the loop runs over the frames, keeps the last one, and starts again', () => {
   assert.equal(loopFrame(0, 11, 2, 1), 0);
   assert.equal(loopFrame(1, 11, 2, 1), 5);
   assert.equal(loopFrame(2.5, 11, 2, 1), 10);
@@ -192,7 +192,7 @@ test('the frames of a tab with times are shown at their times, and the loop runs
   assert.equal(frameAt(3, 3, 4, null), 1.5);
 });
 
-test('the moving marks are held through the hold and faded in at the start of the next pass', () => {
+test('the moving marks are kept through the pause and faded in at the start of the next pass', () => {
   assert.equal(loopFade(0, 2, 1, 0.5), 1);
   assert.equal(loopFade(2.4, 2, 1, 0.5), 1);
   assert.equal(loopFade(2.99, 2, 1, 0.5), 1);
@@ -284,7 +284,7 @@ test('a plot is played while its slide is shown, and its steps show a panel and 
   assert.deepEqual(page.errors.filter((e) => !e.includes('"missing"')), []);
 });
 
-test('a step with data-plot-once plays its tab once and holds the last frame, with an iris on a region and a wipe on a curve', { timeout: 60000 }, async (t) => {
+test('a step with data-plot-once plays its tab once and keeps the last frame, with an iris on a region and a wipe on a curve', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ motion: true });
@@ -353,7 +353,7 @@ test('a step with data-plot-hide hides an item of a plot by its id, and the item
   assert.deepEqual(page.errors, []);
 });
 
-test('a trace with tones and a fade is drawn in the tone of each frame and faded behind its head', { timeout: 60000 }, async (t) => {
+test('a trace with tones and a fade is displayed in the tone of each frame and faded behind its head', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ motion: true });
@@ -446,7 +446,7 @@ const reveals = (id) => `(() => {
   };
 })()`;
 
-test('a plot is held until its cue, offers the tabs of its element and of the steps shown, and draws a tab with its own axis', { timeout: 60000 }, async (t) => {
+test('a plot waits for its cue, offers the tabs of its element and of the steps shown, and shows a tab with its own axis', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ motion: true });
@@ -488,7 +488,7 @@ test('a plot is held until its cue, offers the tabs of its element and of the st
   assert.deepEqual(page.errors, []);
 });
 
-test('a held plot is printed at its still frame before its cue and at its last frame from the cue on', { timeout: 60000 }, async (t) => {
+test('a plot waiting for its cue is printed at its still frame before its cue and at its last frame from the cue on', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();

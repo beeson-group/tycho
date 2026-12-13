@@ -394,7 +394,7 @@ test('every view offers CLI tokens, New talk names its choices, the admin tables
   assert.match(await phone.evaluate(`getComputedStyle(document.querySelector('.admin .table td[data-label]'), '::before').content`), /Theme/);
 });
 
-test('the Git pane of the cloud menu and its diff say only what holds, each of its buttons says how it went, the Share dialog follows an accepted invite, and Remove asks first (#329)', { timeout: 180_000 }, async (t) => {
+test('the Git pane of the cloud menu and its diff say only what is true, each of its buttons says how it went, the Share dialog follows an accepted invite, and Remove asks first (#329)', { timeout: 180_000 }, async (t) => {
   const running = await boot(t);
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -979,7 +979,7 @@ test('a conditional write paused before its write is not undone by a rename of i
   assert.equal(after.data.text, wrote.status === 200 ? 'edited\n' : 'original\n');
 });
 
-test('a lost event stream rejoins while a canceled decision holds a full deck', async (t) => {
+test('a lost event stream rejoins while a canceled decision has a full deck pending', async (t) => {
   const saved = { location: globalThis.location, window: globalThis.window, document: globalThis.document };
   t.after(() => Object.assign(globalThis, saved));
   globalThis.location = { href: 'https://slides.test/p/x/index.html?edit&session' };

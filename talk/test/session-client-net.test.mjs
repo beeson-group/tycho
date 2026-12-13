@@ -273,7 +273,7 @@ test('a page whose theme/session.js does not load either, or whose theme/editor-
   clean(broken, [/a broken engine/]);
 });
 
-test('a page is online as soon as a request after an outage succeeds, while the edit command holds its poll', { timeout: 120_000 }, async (t) => {
+test('a page is online as soon as a request after an outage succeeds, while the edit command pauses its poll', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -359,7 +359,7 @@ async function reload(page) {
   return accepted;
 }
 
-test('a page asks before it unloads until the copy in this browser holds its newest edit, which a reload right after the edit thus does not lose without a prompt', { timeout: 180_000 }, async (t) => {
+test('a page asks before it unloads until the copy in this browser contains its newest edit, which a reload right after the edit thus does not lose without a prompt', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -378,7 +378,7 @@ test('a page asks before it unloads until the copy in this browser holds its new
   assert.ok(kept,`the edit is in index.html after the reload, or the page asked before it left: ${JSON.stringify(before)}`);
 });
 
-test('a page whose copy holds its edit does not ask before a reload, and its edit reaches index.html', { timeout: 180_000 }, async (t) => {
+test('a page whose copy contains its edit does not ask before a reload, and its edit reaches index.html', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -396,7 +396,7 @@ test('a page whose copy holds its edit does not ask before a reload, and its edi
 
 const LACKS = (part) => `(${ROWS}).then((rows) => rows.length > 0 && !rows.some((r) => r.mine.includes(${JSON.stringify(part)})))`;
 
-test('a page asks before it unloads after an Undo of an edit that the edit command may hold, also once its copy holds the Undo', { timeout: 300_000 }, async (t) => {
+test('a page asks before it unloads after an Undo of an edit that the edit command may still be sending, also once its copy contains the Undo', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -453,7 +453,7 @@ async function undone(t) {
   return page;
 }
 
-test('a page asks before it unloads after a Redo that follows an offline Undo, until its copy holds the Redo', { timeout: 240_000 }, async (t) => {
+test('a page asks before it unloads after a Redo that follows an offline Undo, until its copy contains the Redo', { timeout: 240_000 }, async (t) => {
   const page = await undone(t);
   await page.evaluate(AT_REDO);
   await press(page, REDO);
@@ -495,7 +495,7 @@ const LATE_WRITES = `{
   };
 }`;
 
-test('a page asks before it unloads after an Undo while its copy holds the undone edit, from a write that ended while the next one failed', { timeout: 240_000 }, async (t) => {
+test('a page asks before it unloads after an Undo while its copy contains the undone edit, from a write that ended while the next one failed', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -563,7 +563,7 @@ test('a page asks before it unloads after an Undo and a Redo of an acknowledged 
   assert.equal(await page.evaluate('window.__asking'), true, 'the page asks once it read the Redo');
 });
 
-test('an edit of another person does not make a page ask before it unloads while its copy holds the edit of the page', { timeout: 240_000 }, async (t) => {
+test('an edit of another person does not make a page ask before it unloads while its copy contains the edit of the page', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -619,7 +619,7 @@ test('an edit of another person does not stop a page from asking before it unloa
   assert.deepEqual(await page.evaluate(`(${ASKED(' More')}).then((x) => ({ ...x, asking: window.__asking }))`), { asking: true, copied: false });
 });
 
-test('an edit of another person does not make a page that waits to load again ask before it unloads while its copy holds the edit of the page', { timeout: 240_000 }, async (t) => {
+test('an edit of another person does not make a page that waits to load again ask before it unloads while its copy contains the edit of the page', { timeout: 240_000 }, async (t) => {
   const { server, page } = await waiting(t);
   await page.waitFor(`(${ASKED(' slow')}).then((x) => x.copied && !x.asking)`);
   await page.evaluate(`window.__asked = []; window.__clock = setInterval(() => ${C}.asking && window.__asked.push(Math.round(performance.now())), 10); true`);
@@ -629,7 +629,7 @@ test('an edit of another person does not make a page that waits to load again as
   assert.deepEqual(await page.evaluate('clearInterval(window.__clock), window.__asked'), []);
 });
 
-test('a page asks before it unloads from the moment that it is told of an edit, also while its copy holds an earlier edit', { timeout: 240_000 }, async (t) => {
+test('a page asks before it unloads from the moment that it is told of an edit, also while its copy contains an earlier edit', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -645,7 +645,7 @@ test('a page asks before it unloads from the moment that it is told of an edit, 
   assert.deepEqual(await page.evaluate('window.__told'), { asking: true, read: false });
 });
 
-test('a page that waits for the answer of its hello asks before it unloads from the moment of an edit until its copy holds the edit, and not after', { timeout: 240_000 }, async (t) => {
+test('a page that waits for the answer of its hello asks before it unloads from the moment of an edit until its copy contains the edit, and not after', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -678,7 +678,7 @@ const SLOW_RESTORE = `{
 }`;
 const TOLD = `window.__told = new Promise((done) => { const off = ${C}.port.onChange(() => { off(); done({ asking: ${C}.asking, hellos: __net.count('/.session/hello') }); }); }); true`;
 
-test('a page asks before it unloads for an edit typed while it reads its copies, until its copy holds the edit', { timeout: 180_000 }, async (t) => {
+test('a page asks before it unloads for an edit typed while it reads its copies, until its copy contains the edit', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -746,7 +746,7 @@ const HELD = `{
   };
 }`;
 
-test('a page asks before it unloads after a Redo of an Undo that the edit command applied, until its copy holds the Redo', { timeout: 240_000 }, async (t) => {
+test('a page asks before it unloads after a Redo of an Undo that the edit command applied, until its copy contains the Redo', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -909,7 +909,7 @@ test('a page whose edits are acknowledged at once does not ask before it unloads
   assert.equal(await reload(page), false, 'the page did not ask');
 });
 
-test('the operations of the answer that ends the session are taken before its dialog, which then holds every acknowledged edit', { timeout: 120_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
+test('the operations of the answer that ends the session are taken before its dialog, which then contains every acknowledged edit', { timeout: 120_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -1173,7 +1173,7 @@ test('Save and Saving… wait for the answer and the broadcast of every operatio
 
 const LAST_POLL = `__net.log.filter((l) => l.url.includes('/.session/events')).at(-1)`;
 
-test('an idle page polls from the version of the last answer, hence the edit command holds its poll after a burst of operations', { timeout: 120_000 }, async (t) => {
+test('an idle page polls from the version of the last answer, hence the edit command pauses its poll after a burst of operations', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -1194,7 +1194,7 @@ test('an idle page polls from the version of the last answer, hence the edit com
   clean(b);
 });
 
-test('a seventh page of a session in one browser comes online, and an edit of the first page reaches all seven, while the polls of the others are held', { timeout: 180_000 }, async (t) => {
+test('a seventh page of a session in one browser comes online, and an edit of the first page reaches all seven, while the polls of the others are paused', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { env: { SLIDES_POLL_HOLD_MS: '40000' } });

@@ -580,7 +580,7 @@ describe('Align of groups, and slides shown by undo', () => {
         assert.deepEqual(page.errors, []);
       });
     }
-    if (platform === 'other') test(`a held corner grip keeps its diagonal cursor through the resize (${platform})`, async (t) => {
+    if (platform === 'other') test(`a corner grip being dragged keeps its diagonal cursor through the resize (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await clickText(page, 'section.present figure img.for-light');
       const grip = await page.evaluate(`(() => { const g = [...document.querySelectorAll('.beeson-grip[data-handle="se"]')].find((g) => g.getClientRects().length && !g.hidden); const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -670,7 +670,7 @@ describe('Align of groups, and slides shown by undo', () => {
     });
   }
 
-  test('the marks of equal gaps are drawn clear of the guides along the same axis', () => {
+  test('the marks of equal gaps are displayed clear of the guides along the same axis', () => {
     const box = (left, top, width, height) => ({ left, top, width, height });
     const slide = { width: 1920, height: 1080 };
     for (const [moved, boxes] of [

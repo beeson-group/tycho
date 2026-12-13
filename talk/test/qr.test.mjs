@@ -34,7 +34,7 @@ function raster(code, scale = 4) {
 
 const filler = (n) => Array.from({ length: n }, (_, i) => 'abcdefghijklmnopqrstuvwxyz0123456789-./?='[(i * 7) % 41]).join('');
 
-test('a text as long as each version holds is encoded in that version, and decoded back, at versions 1 to 40', () => {
+test('a text as long as each version allows is encoded in that version, and decoded back, at versions 1 to 40', () => {
   for (let version = 1; version <= 40; version++) {
     const text = filler(capacity(version));
     const code = encode(text);
@@ -153,7 +153,7 @@ test('each code of the test deck is read back from the slide in both modes, dark
   }
 });
 
-test('a code added to a slide after the start is drawn by Beeson.mount on the code itself', async (t) => {
+test('a code added to a slide after the start is rendered by Beeson.mount on the code itself', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -170,7 +170,7 @@ test('a code added to a slide after the start is drawn by Beeson.mount on the co
   assert.deepEqual(page.errors, []);
 });
 
-test('every printed page of the test deck carries the code of its slide, as drawn in the slides', { timeout: 60000 }, async (t) => {
+test('every printed page of the test deck carries the code of its slide, as displayed in the slides', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -228,7 +228,7 @@ test('the code of the demo deck is read back, moved by a drag in the editor, and
   assert.equal(await page.evaluate('window.BeesonEditor.render()'), deckText.replace(tag, '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -60px -40px">'));
 });
 
-test('with the logo switched off, a code is drawn at level M without it, and read back', { timeout: 60000 }, async (t) => {
+test('with the logo switched off, a code is rendered at level M without it, and read back', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();

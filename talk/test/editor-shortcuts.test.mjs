@@ -763,7 +763,7 @@ describe('the key of each menu item runs it', () => {
 
   for (const platform of PLATFORMS) {
 
-    test(`View > Navigator is checked only while the navigator is drawn (${platform})`, async (t) => {
+    test(`View > Navigator is checked only while the navigator is displayed (${platform})`, async (t) => {
       const page = await load(t, platform, { width: 800, height: 900 });
       const checks = async () => {
         await openBar(page, 'View');

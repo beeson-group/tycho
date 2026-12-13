@@ -22,7 +22,7 @@ const output = (hash, mark) => {
 };
 const MARKS = `[...document.querySelectorAll('.reveal .slides .tikz[data-figure="orbit"] > svg')].map((svg) => svg.dataset.mark).join(' ')`;
 
-test('a new output of a figure on disk is drawn on every page, in each instance of the figure', { timeout: 120_000 }, async (t) => {
+test('a new output of a figure on disk is displayed on every page, in each instance of the figure', { timeout: 120_000 }, async (t) => {
   const folder = talkFolder(t, DECK);
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
   mkdirSync(join(folder.talk, 'figures'));

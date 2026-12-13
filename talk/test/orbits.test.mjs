@@ -83,7 +83,7 @@ const arc = (count, r, span) => Float32Array.from({ length: 2 * count }, (_, k) 
 });
 const offCircle = (r, [x, y]) => Math.abs(Math.hypot(x, y) - r);
 
-test('a trajectory of sparse points is drawn as the centripetal Catmull–Rom spline of Yuksel et al. 2011 through them, on the arc they sample', () => {
+test('a trajectory of sparse points is displayed as the centripetal Catmull–Rom spline of Yuksel et al. 2011 through them, on the arc they sample', () => {
   for (const span of [Math.PI, 2 * Math.PI]) {
     const path = pathOf(arc(13, 200, span));
     assert.ok(path.ctl, 'the segments are curves');
@@ -112,7 +112,7 @@ test('a trajectory of sparse points is drawn as the centripetal Catmull–Rom sp
   }
 });
 
-test('a trajectory of dense points is drawn straight, with the points within 0.1 px of a line left out', () => {
+test('a trajectory of dense points is displayed straight, with the points within 0.1 px of a line left out', () => {
   const px = arc(2001, 200, Math.PI), path = pathOf(px);
   assert.equal(path.ctl, null);
   assert.ok(path.keep.length < 200, `${path.keep.length} of 2001 points kept`);

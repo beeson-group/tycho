@@ -153,7 +153,7 @@ test('a name that the edit command gives is written only into the edits of the p
     await ben.close();
   });
 
-  await t.test('an image that the authority holds keeps the name of the file in media/', async (t) => {
+  await t.test('an image whose upload the authority delays keeps the name of the file in media/', async (t) => {
     const server = await talk(t);
     leftover(server, 'plot.png', DARK);
     const p = await proxy(t, server.edit);

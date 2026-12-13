@@ -145,7 +145,7 @@ test('a change of data-figure on a TikZ figure is a reload that leaves the port 
   assert.equal(await b.evaluate(`${E}.session.text()`), parted, 'the port reads as before the reload');
 });
 
-test('a TikZ figure placed by an apply is drawn in a deck without MathJax', async (t) => {
+test('a TikZ figure placed by an apply is displayed in a deck without MathJax', async (t) => {
   const b = await sessionPage(browser, { deck: 'test/pages/tikz.html' });
   t.after(() => b.close());
   assert.equal(await b.evaluate('typeof MathJax'), 'undefined', 'the deck loads MathJax');

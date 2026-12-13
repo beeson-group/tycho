@@ -409,7 +409,7 @@ describe('the chevron, ring, and dash of lists', () => {
     for (const m of [arrow, dot]) assert.ok(Math.abs(m.middle - dash.middle) < 0.75, `the mark of ${m.text} is not centered on the dash: ${m.middle} and ${dash.middle}`);
   }
 
-  test('the theme draws a chevron, a ring, and a dash in --accent in both modes, in the show and in the print view', async (t) => {
+  test('the theme displays a chevron, a ring, and a dash in --accent in both modes, in the show and in the print view', async (t) => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     for (const [query, items] of [['still', '.reveal .slides section li'], ['print-pdf&still', '.pdf-page li']]) {
@@ -568,7 +568,7 @@ describe('the chevron, ring, and dash of lists', () => {
       await roundTrip(page);
     });
 
-    test(`the Text pane chooses the kind of text and the bullet in two selectors, and the bullets are drawn large (${platform})`, async (t) => {
+    test(`the Text pane chooses the kind of text and the bullet in two selectors, and the bullets are displayed large (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
       const textPane = async () => {
         if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');

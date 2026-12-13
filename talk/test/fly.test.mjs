@@ -8,7 +8,7 @@ const probe = `(() => {
     held: document.getElementById('before').hasAttribute('data-held') };
 })()`;
 
-test('a step flies its element in from the box of its source and then clears the transition, and a step with data-focus holds every step shown', { timeout: 60000 }, async (t) => {
+test('a step flies its element in from the box of its source and then clears the transition, and a step with data-focus keeps every step shown', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ motion: true });
@@ -36,7 +36,7 @@ test('a step flies its element in from the box of its source and then clears the
   assert.deepEqual(page.errors, []);
 });
 
-test('in a deck drawn still, the element of a fly is shown in its place', { timeout: 60000 }, async (t) => {
+test('in a deck in still mode, the element of a fly is shown in its place', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ motion: true });

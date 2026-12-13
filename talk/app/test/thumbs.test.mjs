@@ -29,7 +29,7 @@ test('the TeX of a thumbnail, a check, or an export reads only files inside the 
   assert.doesNotMatch(text ?? '', /secret/);
 });
 
-test('a thumbnail is drawn again once a file of its talk changes, not only its index.html', async (t) => {
+test('a thumbnail is rendered again once a file of its talk changes, not only its index.html', async (t) => {
   const { root, cache } = folder(t);
   let drawn = 0;
   const thumbs = new Thumbs(cache, async () => Buffer.from(`image ${++drawn}`));

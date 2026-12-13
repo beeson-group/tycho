@@ -93,7 +93,7 @@ async function menuOf(page, name) {
 }
 
 for (const platform of PLATFORMS) {
-  test(`the Play menu holds Present and the presenter view, and Mod+Enter plays the saved deck in place at the current slide on ${platform}`, async () => {
+  test(`the Play menu contains Present and the presenter view, and Mod+Enter plays the saved deck in place at the current slide on ${platform}`, async () => {
     const page = await reviewPage(platform, 4);
     const titles = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [aria-haspopup="menu"]')].map((b) => b.textContent)`);
     assert.deepEqual(titles.slice(-3), ['View', 'Play', 'Help']);
@@ -571,7 +571,7 @@ describe('Present in place over the editor', () => {
   const TAB = `window.__shows.at(-1)`;
 
   for (const platform of PLATFORMS) {
-    test(`the presenter view counts and draws the steps of each slide as the show plays them, the restore step included (${platform})`, async (t) => {
+    test(`the presenter view counts and displays the steps of each slide as the show plays them, the restore step included (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       await press(page, 'Alt+Enter');
       await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open]') && !!${TAB}?.Reveal?.isReady()`, 20000);

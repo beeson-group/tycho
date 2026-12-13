@@ -654,7 +654,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Add Slide popover draws its tiles 120 px wide in three columns, as in Keynote (${platform})`, async (t) => {
+    test(`the Add Slide popover displays its tiles 120 px wide in three columns, as in Keynote (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: DECK, n: 4 });
       await click(page, '.beeson-edit-top [data-command="slide.gallery"]');
       await frames(page);

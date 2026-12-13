@@ -182,7 +182,7 @@ test('an edit of the preamble defines a macro and a kind of theorem on the open 
   assert.deepEqual(errors(page), []);
 });
 
-test('File > Bibliography… lists the entries as references with a search, and an edit of an entry redraws its reference on the slide', { timeout: 120000 }, async (t) => {
+test('File > Bibliography… lists the entries as references with a search, and an edit of an entry updates its reference on the slide', { timeout: 120000 }, async (t) => {
   const page = await open();
   t.after(() => page.close());
   await sheet(page, 'file.bibliography');

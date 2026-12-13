@@ -72,7 +72,7 @@ test('a figure pasted alone from another deck carries its file', async (t) => {
   assert.deepEqual(errors(b), []);
 });
 
-test('a backdrop pasted from another deck carries its trajectory file and says when it is drawn', async (t) => {
+test('a backdrop pasted from another deck carries its trajectory file and says when it is displayed', async (t) => {
   const a = await deck(A);
   t.after(() => a.close());
   const text = await copySlide(a, BACKDROP);

@@ -564,7 +564,7 @@ describe('Magic Move glide, formula key, and list marks', () => {
   const LISTS = [['ul', 'A chevron', '""'], ['ul', '', 'none'], ['ul.dots', '', 'none'], ['ul.dashes', '', 'none'], ['ol', '', 'none']];
 
   for (const platform of ['other']) {
-    test(`G7: an empty list item is drawn without its mark in the show and in the print view, and with it in the editor (${platform})`, async (t) => {
+    test(`G7: an empty list item is displayed without its mark in the show and in the print view, and with it in the editor (${platform})`, async (t) => {
       const page = await show(t, 4);
       assert.deepEqual(await page.evaluate(marks(`document.querySelector(${js(SLIDE)})`)), LISTS);
       assert.deepEqual(page.errors, []);
@@ -591,7 +591,7 @@ describe('Magic Move glide, formula key, and list marks', () => {
 })()`);
 
   for (const platform of ['other']) {
-    test(`G8: Oval on a picture drawn smaller than its box gives the ellipse of the picture, for both pictures of a pair (${platform})`, async (t) => {
+    test(`G8: Oval on a picture displayed smaller than its box gives the ellipse of the picture, for both pictures of a pair (${platform})`, async (t) => {
       const page = await load(t, platform, 5);
       const before = await drawn(page);
       assert.notDeepEqual(before.box, before.picture.slice(2), 'the picture is not letterboxed');
@@ -621,7 +621,7 @@ describe('Magic Move glide, formula key, and list marks', () => {
   });
 
   for (const platform of ['other']) {
-    test(`G1: Text Color > Text draws the words of a small paragraph, a caption, and a footnote in the text color (${platform})`, async (t) => {
+    test(`G1: Text Color > Text displays the words of a small paragraph, a caption, and a footnote in the text color (${platform})`, async (t) => {
       let page;
       for (const [selector, tag] of [['p.small', '<p class="small">Small words here.</p>'], ['p.caption', '<p class="caption">Caption words here.</p>'], ['div.foot', '<div class="foot">Footnote words here.</div>']]) {
         page = await load(t, platform, 6);

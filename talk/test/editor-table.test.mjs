@@ -319,7 +319,7 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`Rule Below draws a thin rule under the selected cells, and again takes it off (${platform})`, async (t) => {
+  if (platform === 'other') test(`Rule Below displays a thin rule under the selected cells, and again takes it off (${platform})`, async (t) => {
     const page = await open(platform, LAYOUTS_DECK);
     t.after(() => page.close?.());
     await show(page, '.reveal .slides table');
@@ -366,7 +366,7 @@ for (const platform of ['mac', 'other']) {
     assert.equal(await render(page), page.source, 'Bigger does not take the small words back');
   });
 
-  if (platform === 'other') test(`Boxed draws a box around the words selected in a cell, in the color of the words (${platform})`, async (t) => {
+  if (platform === 'other') test(`Boxed displays a box around the words selected in a cell, in the color of the words (${platform})`, async (t) => {
     const page = await open(platform, LAYOUTS_DECK);
     t.after(() => page.close?.());
     await show(page, '.reveal .slides table');
@@ -1775,7 +1775,7 @@ describe('a table selected as an object', () => {
   const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
   for (const platform of PLATFORMS) {
-    test(`the move handle of a selected table is drawn clear of its bars, and its drag moves the table (${platform})`, async (t) => {
+    test(`the move handle of a selected table is displayed clear of its bars, and its drag moves the table (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       await newTable(page);
       for (const what of ['with the caret in a cell', 'with a cell selected as a block', 'with the table selected as an object']) {
@@ -1835,7 +1835,7 @@ describe('a table selected as an object', () => {
   const pressed = (page) => page.evaluate(`(() => { const b = document.querySelector(${js(TABLE_BUTTON)}); return { pressed: b.getAttribute('aria-pressed'), expanded: b.getAttribute('aria-expanded') }; })()`);
 
   for (const [platform, mode] of [['mac', 'light'], ['other', 'dark']]) {
-    test(`the Table button is drawn pressed under its open grid, and the other insert buttons stay enabled (${platform})`, async (t) => {
+    test(`the Table button is shown pressed under its open grid, and the other insert buttons stay enabled (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 6, mode });
       const was = await page.evaluate(INSERTS);
       assert.ok(Object.values(was).filter(Boolean).length >= 4, `the insert buttons are not enabled before the grid opens: ${js(was)}`);
@@ -1889,7 +1889,7 @@ describe('a table selected as an object', () => {
   }
 
   for (const platform of ['other']) {
-    test(`the frame of a range of cells and of a merged cell is drawn on their edges, clear of the text beside them (${platform})`, async (t) => {
+    test(`the frame of a range of cells and of a merged cell is displayed on their edges, clear of the text beside them (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test/pages/editor-tables.html', n: 1 });
       await clickText(page, cellOf(1, 0));
       await clickText(page, cellOf(2, 1), { modifiers: 'Shift' });

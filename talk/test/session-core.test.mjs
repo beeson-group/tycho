@@ -302,7 +302,7 @@ test('no edit is duplicated or lost over restarts of the edit command, lost answ
   assert.ok(total.restarts > 800 && total.lost > 2500 && total.appliedRefused > 1000 && total.restartFlights > 1500, JSON.stringify(total));
 });
 
-test('after a restart of the edit command, a resync keeps an operation in flight that the new text lacks, and does not repeat one that it holds', () => {
+test('after a restart of the edit command, a resync keeps an operation in flight that the new text lacks, and does not repeat one that it has already applied', () => {
   const base = '<p>Hello world</p>\n';
   const sent = () => {
     const r = new Replica('me', base, 'E.0');
@@ -358,7 +358,7 @@ test('after a restart, a resync neither repeats nor reverts an applied operation
   assert.equal(a.outgoing(), null);
 });
 
-test('a resync that does not know whether the text holds an operation in flight keeps it, also when someone else inserted similar markup at the same place', () => {
+test('a resync that does not know whether the text already contains an operation in flight keeps it, also when someone else inserted similar markup at the same place', () => {
   const base = '<ul>\n    <li>Design</li>\n  </ul>\n';
   const relay = base.replace('  </ul>', '    <li>Test the relay</li>\n  </ul>');
   const editor = base.replace('  </ul>', '    <li>Test the editor</li>\n  </ul>');

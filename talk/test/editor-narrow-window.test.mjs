@@ -704,7 +704,7 @@ describe('the inspector and toolbar fit the window', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the keyboard sheet is drawn under the menu bar and inside the window at every size (${platform})`, async (t) => {
+    test(`the keyboard sheet is displayed under the menu bar and inside the window at every size (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2, width: 1600, height: 1000 });
       for (const [width, height] of [[1600, 1000], [1280, 800], [1366, 768], [1920, 1200], [1440, 900], [1024, 768]]) {
         await resize(page, width, height);
@@ -1090,7 +1090,7 @@ describe('Slide Only twice, and the last small texts', () => {
 
   for (const platform of PLATFORMS) {
     for (const width of [390, 360]) {
-      test(`on a phone ${width} px wide, the top bar of Presenter View holds the clock on one line, beside Reset and the title${width > 360 ? ', without cutting them' : ''} (${platform})`, async (t) => {
+      test(`on a phone ${width} px wide, the top bar of Presenter View keeps the clock on one line, beside Reset and the title${width > 360 ? ', without cutting them' : ''} (${platform})`, async (t) => {
         const page = await load(t, platform, 'dark', { width, height: 844 });
         await exec(page, 'play.rehearse');
         await page.waitFor(`!!document.querySelector(${js(DISPLAY)})`);
@@ -1228,7 +1228,7 @@ describe('the width of the navigator when narrow', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a drag of the edge of the navigator past its widest drawn width stores the drawn width (${platform})`, async (t) => {
+    if (platform === 'other') test(`a drag of the edge of the navigator past its widest displayed width stores the displayed width (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES, size: { width: 1000, height: 900 } });
       await page.evaluate(`document.documentElement.classList.contains('beeson-format') || window.BeesonEditor.exec('shell.format'), true`);
       await frames(page);
@@ -1308,7 +1308,7 @@ describe('the editor on a phone', () => {
     return { format: window.BeesonEditor.state('shell.format').checked, inspector: shown('.beeson-edit-inspector') ? box('.beeson-edit-inspector') : null, slide: box('.reveal .slides'), scale: Reveal.getScale(), width: innerWidth };
   })()`);
 
-  test('on a phone, the slide is drawn at the width of the screen, and the Format pane opens below it only when asked (#326)', { timeout: 120000 }, async (t) => {
+  test('on a phone, the slide is displayed at the width of the screen, and the Format pane opens below it only when asked (#326)', { timeout: 120000 }, async (t) => {
     const page = await editorPage(browser, { deck: 'test-deck.html', clear: true, page: { width: 390, height: 844, mobile: true, scale: 2 } });
     t.after(() => page.close().catch(() => {}));
     await page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');

@@ -112,7 +112,7 @@ describe('a backdrop selected, moved, and deleted', () => {
   });
 
   for (const platform of PLATFORMS) {
-    test(`a click selects a backdrop with a frame and grips, and a drag from it draws a marquee (${platform})`, async () => {
+    test(`a click selects a backdrop with a frame and grips, and a drag from it displays a marquee (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
       await click(page, await at(page, 0.7, 0.6));
       assert.deepEqual(await selected(page), ['backdrop']);
@@ -141,7 +141,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal(await render(page), page.source);
     });
 
-    if (platform === 'other') test(`Delete removes a backdrop, an undo draws it again, and a lock turns Delete off (${platform})`, async () => {
+    if (platform === 'other') test(`Delete removes a backdrop, an undo displays it again, and a lock turns Delete off (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
       await click(page, await at(page, 0.7, 0.6));
       await exec(page, 'element.delete');
@@ -202,7 +202,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`the pane Backdrop writes the window, the drawing, the labels, and the motion (${platform})`, async () => {
+    test(`the pane Backdrop writes the window, the backdrop, the labels, and the motion (${platform})`, async () => {
       let page = await backdropPage(platform, 1);
       await showFormat(page);
       await click(page, await at(page, 0.7, 0.6));
@@ -273,7 +273,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal(await page.evaluate('Beeson.backdrops.every((b) => !b.raf)'), true);
     });
 
-    if (platform === 'other') test(`Media > Backdrop… adds a backdrop from the gallery, or replaces the drawing in its start tag (${platform})`, async () => {
+    if (platform === 'other') test(`Media > Backdrop… adds a backdrop from the gallery, or replaces the 'data-backdrop' in its start tag (${platform})`, async () => {
       let page = await backdropPage(platform, 2);
       await leave(page);
       assert.equal((await state(page, 'insert.backdrop')).label, 'Backdrop…');
@@ -307,7 +307,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.equal((await live(page)).count, 1);
     });
 
-    if (platform === 'other') test(`a grip resizes the box of a backdrop and keeps the drawing in place (${platform})`, async () => {
+    if (platform === 'other') test(`a grip resizes the box of a backdrop and keeps the backdrop in place (${platform})`, async () => {
       const page = await backdropPage(platform, 1);
       await click(page, await at(page, 0.7, 0.6));
       const moon = `(() => {
@@ -533,7 +533,7 @@ describe('turns, Align, and fields leave a backdrop', () => {
       assert.equal(backTag(await render(page)), TUBES);
     });
 
-    if (platform === 'other') test(`Reset Slide draws a resized backdrop again at the size of its box, and so do its undo and redo (${platform})`, async () => {
+    if (platform === 'other') test(`Reset Slide displays a resized backdrop again at the size of its box, and so do its undo and redo (${platform})`, async () => {
       const page = await backdropPage(platform, 0);
       await clickText(page, await at(page, 0.7, 0.6));
       const fit = () => page.evaluate(`(() => { const el = document.querySelector('${BACK}'); return { box: Math.round(el.getBoundingClientRect().width * devicePixelRatio), canvas: el.querySelector(':scope > canvas').width }; })()`);
@@ -753,7 +753,7 @@ describe('the list of backdrops of Media > Backdrop…', () => {
   const tagOf = (text, heading) => text.match(new RegExp(`${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?(<div class="backdrop"[^>]*>)`))[1];
 
   for (const platform of PLATFORMS) {
-    test(`the list names the drawings as the owner asked, with Beeson Logo and one entry Broucke Families (${platform})`, async () => {
+    test(`the list names the backdrops as the owner asked, with Beeson Logo and one entry Broucke Families (${platform})`, async () => {
       const page = await deckPage(platform, DEMO, 1);
       const list = await openList(page, LIST.length);
       assert.deepEqual(list.map((e) => e[1]), LIST);
@@ -830,7 +830,7 @@ describe('the list of backdrops of Media > Backdrop…', () => {
       assert.equal((await saveAndReopen(page)).text, text);
     });
 
-    test(`a drawing of a deck is named by its scene, its file, and the pick of its selection (${platform})`, async () => {
+    test(`a backdrop of a deck is named by its scene, its file, and the pick of its selection (${platform})`, async () => {
       const page = await deckPage(platform, DECK, 0);
       assert.deepEqual(await rowNames(page, [0, 1, 2, 3, 4, 5]), [
         'Backdrop: Cislunar Manifolds',
@@ -842,7 +842,7 @@ describe('the list of backdrops of Media > Backdrop…', () => {
       ]);
     });
 
-    test(`an entry whose file is not next to the deck is left out, and a drawing of the deck with a missing file is dimmed with the reason (${platform})`, async () => {
+    test(`an entry whose file is not next to the deck is left out, and a backdrop of the deck with a missing file is dimmed with the reason (${platform})`, async () => {
       const page = await deckPage(platform, DECK, 6);
       const list = await openList(page, 8);
       assert.deepEqual(list.map((e) => e[1]), [
@@ -982,7 +982,7 @@ describe('Broucke Families and the names of colormaps', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    test(`the list and the Drawing popup have one entry Broucke Families, checked for a backdrop of any family (${platform})`, async (t) => {
+    test(`the list and the Backdrop popup have one entry Broucke Families, checked for a backdrop of any family (${platform})`, async (t) => {
       const page = await load(t, platform, DEMO, 1);
       const list = await openList(page, LIST.length);
       assert.deepEqual(list.map((e) => e[1]), LIST);
@@ -1027,7 +1027,7 @@ describe('Broucke Families and the names of colormaps', () => {
       assert.equal((await saveAndReopen(page)).text, text);
     });
 
-    test(`Broucke Families put on a scene draws 7P, and on a Broucke backdrop keeps its selection (${platform})`, async (t) => {
+    test(`Broucke Families put on a scene displays 7P, and on a Broucke backdrop keeps its selection (${platform})`, async (t) => {
       const page = await load(t, platform, DEMO, 2);
       await selectBackdrop(page);
       await popupItems(page, 'Backdrop');
@@ -1072,7 +1072,7 @@ describe('Broucke Families and the names of colormaps', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`a drawing of a file put in place of a scene takes off the labels of the scene in the same entry (${platform})`, async (t) => {
+    test(`a backdrop of a file put in place of a scene takes off the labels of the scene in the same entry (${platform})`, async (t) => {
       const page = await load(t, platform, DEMO, 2);
       const LOGO = /^<div class="backdrop"[^>]*data-trajectories="brand\/transfer\.js"[^>]*>\s*<\/div>$/;
       assert.match(backdropOf(page.source, STEPS), /class="label"/);
@@ -1101,7 +1101,7 @@ describe('Broucke Families and the names of colormaps', () => {
       assert.equal((await saveAndReopen(page)).text, text);
     });
 
-    test(`the Backdrop pane is built again when the drawing changes between a scene and a file (${platform})`, async (t) => {
+    test(`the Backdrop pane is built again when the backdrop changes between a scene and a file (${platform})`, async (t) => {
       const page = await load(t, platform, DEMO, 2);
       await selectBackdrop(page);
       const builtIn = { secs: ['Backdrop', 'Window', 'Labels', 'Motion'], colormap: false, family: false, note: false };
@@ -1150,7 +1150,7 @@ describe('Broucke Families and the names of colormaps', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`an entry of the Drawing popup chosen on a backdrop with more drawing attributes than the entry draws the entry (${platform})`, async (t) => {
+    test(`an entry of the Backdrop popup chosen on a backdrop with more backdrop attributes than the entry displays the entry (${platform})`, async (t) => {
       const page = await load(t, platform, SELECTIONS, 4);
       await selectBackdrop(page);
       await popupItems(page, 'Backdrop');
@@ -1297,7 +1297,7 @@ describe('the Family, Frame, and Branch popups', () => {
   const tagOf = (text, heading) => text.match(new RegExp(`${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?(<div class="backdrop"[^>]*>)`))[1];
 
   for (const platform of PLATFORMS) {
-    test(`the Family, Frame, and Branch popups show the pick of each drawing by the records it draws, and Custom for any other selection (${platform})`, async (t) => {
+    test(`the Family, Frame, and Branch popups show the pick of each backdrop by the records it displays, and Custom for any other selection (${platform})`, async (t) => {
       const page = await load(t, platform, PICKS, 0);
       for (const [n, shown] of SHOWN.entries()) {
         await page.evaluate(`Reveal.slide(${n})`);
@@ -1381,7 +1381,7 @@ describe('the Family, Frame, and Branch popups', () => {
       assert.equal(tagOf(await render(page), '<h2>Every record'), '<div class="backdrop" data-trajectories="../../demo/broucke-sample.js" data-trajectories-color="family" data-trajectories-ramp="e" data-trajectories-select="family=11,frame=pulsating">');
     });
 
-    test(`Broucke Families is listed when the first drawing of its file in the deck is missing and a later one is found (${platform})`, async (t) => {
+    test(`Broucke Families is listed when the first backdrop of its file in the deck is missing and a later one is found (${platform})`, async (t) => {
       const page = await load(t, platform, MISSING, 2);
       await selectBackdrop(page);
       const items = (await popupItems(page, 'Backdrop')).map((i) => i[0]);
@@ -1400,7 +1400,7 @@ describe('the Family, Frame, and Branch popups', () => {
   }
 });
 
-describe('the window kept at a change of drawing', () => {
+describe('the window kept at a change of the backdrop', () => {
   const DEMO = 'test-deck.html';
   const PLATFORMS = ['mac', 'other'];
   const PANEL = '#beeson-edit-panel-format';
@@ -1560,7 +1560,7 @@ describe('the window kept at a change of drawing', () => {
       await checkHistory(page, text);
     });
 
-    test(`a scene chosen on a drawing of a file in a box of the size of the box of its entry writes the window of the entry (${platform})`, async (t) => {
+    test(`a scene chosen on a backdrop of a file in a box of the size of the box of its entry writes the window of the entry (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await selectBackdrop(page);
       assert.deepEqual(await page.evaluate('[window.BeesonEditor.selection()[0].offsetWidth, window.BeesonEditor.selection()[0].offsetHeight]'), [1920, 1080]);
@@ -1572,7 +1572,7 @@ describe('the window kept at a change of drawing', () => {
       await checkHistory(page, text);
     });
 
-    test(`after Broucke Families is chosen in the Drawing popup, the Family and Colormap popups write only their attribute (${platform})`, async (t) => {
+    test(`after Broucke Families is chosen in the Backdrop popup, the Family and Colormap popups write only their attribute (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Broucke Families', page.source);
@@ -1593,7 +1593,7 @@ describe('the window kept at a change of drawing', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`between two named scenes the Drawing popup keeps the window, the labels, and the motion (${platform})`, async (t) => {
+    test(`between two named scenes the Backdrop popup keeps the window, the labels, and the motion (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Earth Manifolds', page.source);
@@ -1708,7 +1708,7 @@ describe('picks in the popups give back the bytes', () => {
       assert.equal((await saveAndReopen(page)).text, page.source);
     });
 
-    test(`Broucke Families chosen on slide 3 while slide 2 draws family 7 writes 7P, and Inertial writes 7P about m2 there alone (${platform})`, async (t) => {
+    test(`Broucke Families chosen on slide 3 while slide 2 displays family 7 writes 7P, and Inertial writes 7P about m2 there alone (${platform})`, async (t) => {
       const page = await load(t, platform, DEMO, 1);
       const seven = await pick(page, 'Family', '7', 'Undo Family');
       await go(page, 2);
@@ -1730,7 +1730,7 @@ describe('picks in the popups give back the bytes', () => {
       assert.equal((await saveAndReopen(page)).text, inertial);
     });
 
-    test(`Broucke Families stays in the Drawing popup of a deck in another folder once every drawing of the file is replaced, and draws the file of the deck (${platform})`, async (t) => {
+    test(`Broucke Families stays in the Backdrop popup of a deck in another folder once every backdrop of the file is replaced, and displays the file of the deck (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 1);
       for (const n of [1, 2, 3]) {
         await go(page, n);
@@ -1840,7 +1840,7 @@ describe('built-in backdrops whose file is not found', () => {
       assert.equal(failures(page, 'brand/transfer.js'), 1, page.errors.join('\n'));
     });
 
-    test(`in a talk without the files, the Drawing popup lists Beeson Logo and Broucke Families disabled, and neither is chosen by the pointer, a key, or the command (${platform})`, async (t) => {
+    test(`in a talk without the files, the Backdrop popup lists Beeson Logo and Broucke Families disabled, and neither is chosen by the pointer, a key, or the command (${platform})`, async (t) => {
       const page = await load(t, platform, TALK, 0);
       await selectBackdrop(page);
       const items = await popupItems(page, 'Backdrop');
@@ -1880,7 +1880,7 @@ describe('built-in backdrops whose file is not found', () => {
       assert.equal(failures(page, 'demo/broucke-sample.js'), 1, page.errors.join('\n'));
     });
 
-    test(`a talk with a Broucke drawing of its own file offers Broucke Families from this file, with the popups of the drawing of the deck as they were (${platform})`, async (t) => {
+    test(`a talk with a Broucke backdrop of its own file offers Broucke Families from this file, with the popups of the backdrop of the deck as they were (${platform})`, async (t) => {
       const page = await load(t, platform, OWN, 1);
       const list = await openList(page);
       assert.deepEqual(list.map((e) => e.name), LIST);
@@ -1912,7 +1912,7 @@ describe('built-in backdrops whose file is not found', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`the demo deck offers every entry, none dimmed, in the gallery and in the Drawing popup (${platform})`, async (t) => {
+    test(`the demo deck offers every entry, none dimmed, in the gallery and in the Backdrop popup (${platform})`, async (t) => {
       const page = await load(t, platform, DEMO, 2);
       const list = await openList(page);
       assert.deepEqual(list.map((e) => e.key), KEYS);
@@ -2045,7 +2045,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Normal Form put on the Earth Manifolds is drawn without a file or labels (${platform})`, async (t) => {
+    test(`the Normal Form put on the Earth Manifolds is displayed without a file or labels (${platform})`, async (t) => {
       const page = await load(t, platform);
       const normal = await choose(page, 'Backdrop', 'Normal Form');
       assert.equal(tagOf(normal, CHAPTER), '<div class="backdrop" data-backdrop="normalForm">');
@@ -2128,7 +2128,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the tiles Poincaré Sections, Invariant Tori, Saddle Manifolds, and Normal Form are drawn in the gallery, and a tile adds its backdrop fitted to its box (${platform})`, async (t) => {
+    if (platform === 'other') test(`the tiles Poincaré Sections, Invariant Tori, Saddle Manifolds, and Normal Form are displayed in the gallery, and a tile adds its backdrop fitted to its box (${platform})`, async (t) => {
       const page = await load(t, platform);
       await press(page, 'Delete');
       const bare = await render(page);

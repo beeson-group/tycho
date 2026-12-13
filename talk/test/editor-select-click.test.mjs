@@ -153,7 +153,7 @@ test('a drag of a display formula does not open its TeX, and Alt-click reaches t
   assert.deepEqual(page.errors, []);
 });
 
-test('Alt-click on an inline formula of the text that has the caret reaches the element behind, while Alt is held and repeats', async (t) => {
+test('Alt-click on an inline formula of the text that has the caret reaches the element behind, while Alt is pressed and repeats', async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&edit-platform=other' });
   t.after(() => page.close().catch(() => {}));
   const LEAD = '.reveal section.present > p:nth-of-type(1)', WHERE = '.reveal section.present > p:nth-of-type(2)';

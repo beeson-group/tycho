@@ -347,7 +347,7 @@ test('the dots of the people on each slide in the navigator and the Slide Sorter
   const size = await ann.evaluate(`(() => { const r = ${C}.app.nav.rowOf(Reveal.getSlides()[1]).querySelector('.beeson-session-dots i').getBoundingClientRect(); return [r.width, r.height]; })()`);
   assert.deepEqual(size, [10, 10]);
 
-  await t.test('a tile of the Slide Sorter holds circles of 16 px with initials, and +N', async () => {
+  await t.test('a tile of the Slide Sorter shows circles of 16 px with initials, and +N', async () => {
     await front(ann);
     await ann.evaluate(`${C}.app.commands.run('view.lightTable')`);
     await untilDots('tile', 'Two', ['BC|Ben Carter', 'CD|Cleo Diaz', 'DE|Dan Evans']);

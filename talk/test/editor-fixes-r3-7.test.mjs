@@ -62,7 +62,7 @@ const frameOf = (page) => boxOf(page, '.beeson-frame.selected:not([hidden])');
 const gripsOf = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-grip')].filter((g) => !g.hidden).map((g) => { const r = g.getBoundingClientRect(); return { handle: g.dataset.handle, x: r.left + r.width / 2, y: r.top + r.height / 2, live: getComputedStyle(g).pointerEvents !== 'none' }; })`);
 
 for (const platform of ['other']) {
-  test(`${platform}: a figure, selected with one click on its image, is resized by its grips at the corners of its frame, which holds the picture and the caption`, async () => {
+  test(`${platform}: a figure, selected with one click on its image, is resized by its grips at the corners of its frame, which contains the picture and the caption`, async () => {
     const page = await editor(platform);
     await slideOf(page, '.reveal .slides .figure-box > img');
     await clickText(page, IMG);
@@ -624,7 +624,7 @@ const constrainOf = (page) => page.evaluate(`(() => {
 })()`);
 
 for (const platform of PLATFORMS) {
-  test(`${platform}: the Arrange pane has a Constrain Proportions switch beside the size fields, free for an image and held on for a QR code`, async () => {
+  test(`${platform}: the Arrange pane has a Constrain Proportions switch beside the size fields, free for an image and forced on for a QR code`, async () => {
     const page = await editor(platform, MULTI);
     await page.evaluate(`localStorage.setItem('beeson-edit-constrain-qr', 'off')`);
     await selectFigure(page, FIGURE_BOX_IMG);

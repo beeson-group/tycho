@@ -116,7 +116,7 @@ test('a selected group is framed once, with one flag, around its members', { tim
   clean(ben);
 });
 
-test('a frame below the slide is not drawn over the speaker notes', { timeout: 120_000 }, async (t) => {
+test('a frame below the slide is not displayed over the speaker notes', { timeout: 120_000 }, async (t) => {
   const { pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [onOne(shape('low', 700, 900, 400, 500))] });
   await show(ana, 'One');
   await show(ben, 'One');
@@ -135,7 +135,7 @@ test('a frame below the slide is not drawn over the speaker notes', { timeout: 1
   clean(ben);
 });
 
-test('the flag of an element at the top edge of the slide is drawn whole in a landscape phone', { timeout: 120_000 }, async (t) => {
+test('the flag of an element at the top edge of the slide is displayed whole in a landscape phone', { timeout: 120_000 }, async (t) => {
   const { pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [onOne(shape('top', 800, 0, 300, 100))], pages: [{}, { width: 844, height: 390, mobile: true }] });
   await show(ana, 'One');
   await show(ben, 'One');
@@ -180,7 +180,7 @@ test('the caret of a person has a name flag at its top, unless the frame of the 
   clean(ben);
 });
 
-test('two carets in one paragraph are drawn as two bars with the name flags of their people, and a selection of one of them as a highlight outside the text', { timeout: 120_000 }, async (t) => {
+test('two carets in one paragraph are displayed as two bars with the name flags of their people, and a selection of one of them as a highlight outside the text', { timeout: 120_000 }, async (t) => {
   const { server, pages: [ana, ben, cy] } = await session(t, ['Ana', 'Ben', 'Cy']);
   for (const page of [ana, ben, cy]) await show(page, 'Two');
   const p = el(1, 'p');

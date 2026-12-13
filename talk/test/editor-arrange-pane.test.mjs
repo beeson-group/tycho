@@ -80,7 +80,7 @@ describe('a figure with a caption in the fields', () => {
   }
 
   for (const platform of ['other']) {
-    test(`the fields and the frame of a figure give its drawn picture with its caption (${platform})`, async (t) => {
+    test(`the fields and the frame of a figure give its displayed picture with its caption (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await clickText(page, 'section.present figure img.for-light');
       const g = await geometry(page);

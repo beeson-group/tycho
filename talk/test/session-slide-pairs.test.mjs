@@ -137,7 +137,7 @@ test('a slide replaced by another is removed, and slides moved or edited in plac
     assert.deepEqual(changes(one, two), { slides: [2], removed: { slides: [2], elements: 0 } });
     assert.deepEqual(changes(two, one), { slides: [2], removed: { slides: [2], elements: 0 } });
   });
-  await t.test('a slide of a short heading replaced by one that holds the two short words of its middle', () => {
+  await t.test('a slide of a short heading replaced by one that contains the two short words of its middle', () => {
     const one = deck(INTRO, slide('End of the talk'), QUESTIONS);
     const two = deck(INTRO, slide('Results', '<p>The transfer costs a third less than a direct one of the same duration.</p>'), QUESTIONS);
     assert.deepEqual(paired(one, two), [[0, 0], [2, 2]]);

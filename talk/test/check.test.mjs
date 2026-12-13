@@ -104,7 +104,7 @@ async function safariCheck(t, options) {
 
 const safariMissing = (run) => /did not start|session not created|remote automation|the page is hidden/i.test(run.stderr) && !run.stdout.includes('slides saved');
 
-test('in Safari, the check runs the steps in the first mode only and draws their sheets in Chrome, since each copy of a WebGL canvas into another canvas can wait 15 s in Safari on a slow macOS runner', safari, async (t) => {
+test('in Safari, the check runs the steps in the first mode only and renders their sheets in Chrome, since each copy of a WebGL canvas into another canvas can wait 15 s in Safari on a slow macOS runner', safari, async (t) => {
   const run = await safariCheck(t);
   if (safariMissing(run)) return t.skip(`Safari did not run: ${run.stderr.trim().split('\n').slice(-6).join(' ')}`);
   assert.equal(run.status, 1, run.stdout + run.stderr);
@@ -119,7 +119,7 @@ test('in Safari, the check runs the steps in the first mode only and draws their
   assert.match(run.stdout, /^light: steps not run, since Safari runs them in the first mode only$/m);
 });
 
-test('in Safari without Chrome, the check draws the sheets of the steps in Safari', safari, async (t) => {
+test('in Safari without Chrome, the check renders the sheets of the steps in Safari', safari, async (t) => {
   const run = await safariCheck(t, { env: { ...process.env, CHROME_PATH: join(tmpdir(), 'no-chrome-here') } });
   if (safariMissing(run)) return t.skip(`Safari did not run: ${run.stderr.trim().split('\n').slice(-6).join(' ')}`);
   assert.doesNotMatch(run.stderr, /Chrome not found/);
@@ -149,7 +149,7 @@ test('the check fails on text off the slide at the last step of its slide, unles
   assert.match(allowed(run, 'slide 3 (#/2/0)').join('\n'), /at the last step, "A line below the slide on purpose\." runs \d+ px off the slide/);
 });
 
-test('the check notes text drawn over the parts of a figure, the marks of a plot, the picture of a contained image, or the drawing of a canvas, but not text in the empty part of their boxes or in the leading of a line', { timeout: 300000 }, async (t) => {
+test('the check notes text displayed over the parts of a figure, the marks of a plot, the picture of a contained image, or the painting of a canvas, but not text in the empty part of their boxes or in the leading of a line', { timeout: 300000 }, async (t) => {
   const run = await check(t, 'check-overlaps.html');
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const noted = (where) => run.stdout.split('\n').filter((line) => line.startsWith(`overlap notice: ${where}`));

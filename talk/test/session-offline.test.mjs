@@ -345,7 +345,7 @@ async function probeOf(browser, server) {
   return probe;
 }
 
-test('the save state says that an edit made offline is kept only once a copy holds it, and a crash of the page then keeps it', { timeout: 120_000 }, async (t) => {
+test('the save state says that an edit made offline is kept only once a copy contains it, and a crash of the page then keeps it', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);

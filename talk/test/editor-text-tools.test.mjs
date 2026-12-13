@@ -235,7 +235,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`Underline is set by its key and by the U of the Text pane, drawn in the color of the text, and taken off again on ${platform}`, async () => {
+  if (platform === 'other') test(`Underline is set by its key and by the U of the Text pane, displayed in the color of the text, and taken off again on ${platform}`, async () => {
     const page = await textPage(platform);
     await select(page, P, 'A paragraph', 2, 11);
     await press(page, 'Mod+U');

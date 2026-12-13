@@ -49,7 +49,7 @@ test('a missing /favicon.ico is answered with no content, which a page without a
   }
 });
 
-test('a page of Safari in a hidden window, e.g. minimized or behind a locked screen, fails its load at once with the reason, since it draws no frames', { skip: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only', timeout: 120_000 }, async (t) => {
+test('a page of Safari in a hidden window, e.g. minimized or behind a locked screen, fails its load at once with the reason, since it displays no frames', { skip: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only', timeout: 120_000 }, async (t) => {
   const { origin, close } = await serve('test/pages');
   t.after(close);
   let browser;

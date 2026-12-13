@@ -228,7 +228,7 @@ describe('the keys after a click on a control', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`a group of the figure of an image and a paragraph is written on the figure and holds in the other mode (${platform})`, async (t) => {
+    test(`a group of the figure of an image and a paragraph is written on the figure and stays in effect in the other mode (${platform})`, async (t) => {
       const page = await load(t, platform);
       assert.equal(await theme(page), 'dark');
       await clickText(page, IMG);
@@ -253,7 +253,7 @@ describe('the keys after a click on a control', () => {
       await roundTrip(page);
     });
 
-    test(`a lock of the figure of an image is written on the figure and holds in the other mode (${platform})`, async (t) => {
+    test(`a lock of the figure of an image is written on the figure and stays in effect in the other mode (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, IMG);
       await frames(page);

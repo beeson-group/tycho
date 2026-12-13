@@ -312,7 +312,7 @@ test('a person keeps an id, a name, and a tone, kept in .session/people.json', {
   assert.equal(ann.color, 0);
   assert.deepEqual(ann.known, [{ person: ann.person, name: 'Ann', color: 0 }]);
 
-  await t.test('a name held by another person is refused, unless it is claimed', async () => {
+  await t.test('a name taken by another person is refused, unless it is claimed', async () => {
     const other = 'B'.repeat(22);
     assert.deepEqual(await hello({ name: ' aNN ', person: other }), { taken: { name: 'Ann' } });
     assert.deepEqual(await hello({ name: 'ann', person: other, token: ann.token }), { taken: { name: 'Ann' } });
@@ -326,7 +326,7 @@ test('a person keeps an id, a name, and a tone, kept in .session/people.json', {
     await post(edit.port, api('bye'), { token: second.token });
   });
 
-  await t.test('a new person gets the tone that the fewest people present hold, and keeps it', async () => {
+  await t.test('a new person gets the tone that the fewest people present have, and keeps it', async () => {
     const bo = await hello({ name: 'Bo' });
     const cy = await hello({ name: 'Cy' });
     const di = await hello({ name: 'Di' });
@@ -365,7 +365,7 @@ test('a person keeps an id, a name, and a tone, kept in .session/people.json', {
     assert.equal((await post(edit.port, api('name'), { token: 'n'.repeat(22), name: 'X' })).status, 404);
   });
 
-  await t.test('people.json holds every person who joined, and survives a restart', async () => {
+  await t.test('people.json contains every person who joined, and survives a restart', async () => {
     const file = join(talk, '.session', 'people.json');
     const people = await until(() => {
       try {
@@ -723,7 +723,7 @@ test('guests cannot fill the places of a session, and a page that never polls is
     await until(async () => !(await hello({ name: 'Wes', person: watcher.person, token: watcher.token })).people.some((p) => p.client === quiet.client), 'the page that never polls to be dropped', 15_000);
   });
 
-  await t.test('one person through the relay holds a few pages at most', async () => {
+  await t.test('one person through the relay keeps a few pages at most', async () => {
     const person = 'P'.repeat(22);
     let last;
     for (let i = 0; i < 20; i++) last = await guest({ name: 'Pat', person });
@@ -1051,7 +1051,7 @@ test('a media upload through the relay is limited to 16 MB, and one of the host 
   assert.deepEqual(readdirSync(join(talk, 'media')), ['big.mp4']);
 });
 
-test('a page whose last poll was held is dropped 40 s after this poll arrived, not 40 s after its answer', { timeout: 180_000 }, async (t) => {
+test('a page whose last poll was delayed is dropped 40 s after this poll arrived, not 40 s after its answer', { timeout: 180_000 }, async (t) => {
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, SLIDES_POLL_HOLD_MS: '2000', SLIDES_GONE_MS: '6000' } });

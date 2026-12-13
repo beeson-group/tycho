@@ -872,7 +872,7 @@ describe('the caption moved with its image', () => {
   }
 
   for (const platform of ['other']) {
-    test(`a table is drawn without a rotate handle, and no rotation acts on it (${platform})`, async (t) => {
+    test(`a table is displayed without a rotate handle, and no rotation acts on it (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: TABLES, n: 1 });
       const rotor = () => page.evaluate(`(() => { const r = document.querySelector('.beeson-rotor'); return !!r && !r.hidden && getComputedStyle(r).display !== 'none'; })()`);
       const cell = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;

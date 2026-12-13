@@ -486,7 +486,7 @@ async function menuLabels(page, bar) {
 
 for (const platform of PLATFORMS) {
   for (const scheme of ['light', 'dark']) {
-    test(`the keyboard sheet is drawn in the chrome, with every menu in its order and without a blank band (${platform}, ${scheme})`, async (t) => {
+    test(`the keyboard sheet is displayed in the chrome, with every menu in its order and without a blank band (${platform}, ${scheme})`, async (t) => {
       const page = await load(t, platform, { n: 3, scheme });
       const edit = await menuLabels(page, 'Edit');
       await exec(page, 'help.keys');

@@ -123,7 +123,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`a drag in the mode of Insert > Line draws a line, with Shift at 45 degrees, and Esc leaves the mode, on ${platform}`, async () => {
+  test(`a drag in the mode of Insert > Line displays a line, with Shift at 45 degrees, and Esc leaves the mode, on ${platform}`, async () => {
     const page = await linePage(platform);
     await exec(page, 'insert.line');
     assert.equal((await state(page, 'insert.line')).checked, true);
@@ -417,7 +417,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await press(page, 'Escape');
     });
 
-    test(`a drag in the mode of Curved Arrow draws a curve with its bend, and of Elbow Arrow an elbow, on ${platform}`, async (t) => {
+    test(`a drag in the mode of Curved Arrow displays a curve with its bend, and of Elbow Arrow an elbow, on ${platform}`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'insert.curve');
       assert.equal((await state(page, 'insert.curve')).checked, true);
@@ -840,7 +840,7 @@ describe('line ends attached to elements', () => {
   const lineTag = (text) => /<svg class="line"[^>]*>/.exec(text)?.[0];
 
   for (const platform of ['other']) {
-    test(`F78: a curved arrow drawn between two boxes follows a nudge of the first box (${platform})`, async (t) => {
+    test(`F78: a curved arrow displayed between two boxes follows a nudge of the first box (${platform})`, async (t) => {
       const page = await load(t, platform, EMPTY);
       await exec(page, 'insert.shape.rounded', { box: { left: 279, top: 463, width: 241, height: 148 } });
       await exec(page, 'insert.shape.rounded', { box: { left: 1186, top: 463, width: 241, height: 148 } });
@@ -870,7 +870,7 @@ describe('line ends attached to elements', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`rule 1: the ends of a drawn line are glued at the pointer or at the middle of an edge (${platform})`, async (t) => {
+    test(`rule 1: the ends of a displayed line are glued at the pointer or at the middle of an edge (${platform})`, async (t) => {
       const page = await load(t, platform, GLUED);
       const k = await scale(page);
       await exec(page, 'insert.arrow');

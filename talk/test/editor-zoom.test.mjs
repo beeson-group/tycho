@@ -473,7 +473,7 @@ describe('the lag of the zoom slider', () => {
       });
     }
 
-    test(`after a drag of the zoom slider, the canvas is drawn as the same zooms set through the stage draw it (${platform})`, async (t) => {
+    test(`after a drag of the zoom slider, the canvas is displayed as it is when the same zooms are set through the stage (${platform})`, async (t) => {
       const dragged = await open(t, platform);
       await loaded(dragged);
       const { zooms } = await dragSlider(dragged);

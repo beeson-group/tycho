@@ -290,7 +290,7 @@ for (const [what, change, slow] of [
   ['is rejected', rejected],
   ['is rejected on a busy page', rejected, true],
 ]) {
-  test(`a word committed at the end of a composition whose held-back change ${what} reaches index.html after both pages load again`, { timeout: 360_000 }, async (t) => {
+  test(`a word committed at the end of a composition whose delayed change ${what} reaches index.html after both pages load again`, { timeout: 360_000 }, async (t) => {
     const browser = await launch({ offline: false });
     t.after(() => browser.close());
     const server = await talk(t);
@@ -394,7 +394,7 @@ for (const [name, move] of Object.entries(MOVES)) {
   });
 }
 
-test('a name held by another person asks whether it is this person, says what continuing does, and Yes, continue takes the person over', { timeout: 120_000 }, async (t) => {
+test('a name taken by another person asks whether it is this person, says what continuing does, and Yes, continue takes the person over', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);

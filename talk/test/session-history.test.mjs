@@ -76,7 +76,7 @@ const recordToasts = (page) => page.evaluate(`(() => {
 const TONES = [2, 3, 5, 7];
 const toneIn = (doc, color) => `(() => { const d = ${doc}; const p = d.createElement('span'); p.style.color = 'var(--data-${TONES[color]})'; d.body.append(p); const c = d.defaultView.getComputedStyle(p).color; p.remove(); return c; })()`;
 
-test('the versions of a host and a guest are listed live, fold, are named, and the mode holds the edits of the person', { timeout: 300_000 }, async (t) => {
+test('the versions of a host and a guest are listed live, fold, are named, and the mode keeps the edits of the person', { timeout: 300_000 }, async (t) => {
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, idleMs: 600, pullMs: 1000, guestMs: 5000 });
   t.after(() => relay.close());
   const browser = await launch({ offline: false });
@@ -551,7 +551,7 @@ test('on a phone of 390 px the slide of the canvas is above the sheet, and the p
   clean(ann);
 });
 
-test('on a phone with the notes open, the slide of the canvas and the preview of a version are drawn above the sheet', { timeout: 300_000 }, async (t) => {
+test('on a phone with the notes open, the slide of the canvas and the preview of a version are displayed above the sheet', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { env: HELD });
@@ -645,7 +645,7 @@ test('Tag this version shows the name that a save replaces, an empty name under 
   const field = `(() => { const i = ${FIELD}; return i && { value: i.value, start: i.selectionStart, end: i.selectionEnd, focused: i === document.activeElement }; })()`;
   const save = `document.querySelector('${DIALOG} .row button.primary')`;
 
-  await t.test('under Current version the field holds the name of the newest version, selected, while no edit was made since', async () => {
+  await t.test('under Current version the field contains the name of the newest version, selected, while no edit was made since', async () => {
     await press$(ann, PANE, 'Tag this version');
     await ann.waitFor(`${field}?.focused`);
     assert.deepEqual(await ann.evaluate(field), { value: 'Draft for Ben', start: 0, end: 13, focused: true });
@@ -693,7 +693,7 @@ test('Tag this version shows the name that a save replaces, an empty name under 
     assert.equal((await versionsOf(ann)).at(-1).name, undefined);
   });
 
-  await t.test('Save of a version without a name is off while the field is empty or holds more than 80 characters', async () => {
+  await t.test('Save of a version without a name is off while the field is empty or contains more than 80 characters', async () => {
     await press$(ann, BAR, 'Tag this version');
     await ann.waitFor(`${field}?.focused`);
     assert.equal(await ann.evaluate(`${FIELD}.value`), '');
@@ -1002,7 +1002,7 @@ test('the day headings of an open pane move on at midnight', { timeout: 300_000 
   clean(ann);
 });
 
-test('an apply that needs a reload is held while the mode is on, which the row Current version says, and the page is loaded again when it ends', { timeout: 300_000 }, async (t) => {
+test('an apply that needs a reload is delayed while the mode is on, which the row Current version says, and the page is loaded again when it ends', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { env: HELD });
@@ -1462,7 +1462,7 @@ async function tintsOf(t, cases) {
   return seen;
 }
 
-test('Show changes tints a paragraph only where the page holds as many paragraphs in its slide as the text does', { timeout: 360_000 }, async (t) => {
+test('Show changes tints a paragraph only where the page has as many paragraphs in its slide as the text does', { timeout: 360_000 }, async (t) => {
   const seen = await tintsOf(t, [
     { name: 'p-closed', html: '<p>Same<ul><li>x</li></ul></p>\n  <p>Same</p>\n  <p>Same</p>', marks: [['Same', 2]] },
     { name: 'p-same', html: '<p>Same</p>\n  <p>Same</p>', marks: [['Same', 1]] },

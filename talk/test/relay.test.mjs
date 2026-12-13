@@ -197,7 +197,7 @@ test('the relay does not forward Service-Worker-Allowed or Set-Cookie', { timeou
   for (const name of ['service-worker-allowed', 'set-cookie', 'clear-site-data']) assert.ok(!names.includes(name), name);
 });
 
-test('the relay holds the bodies of slow uploads and slow readers within its memory cap', { timeout: 60_000 }, async (t) => {
+test('the relay keeps the bodies of slow uploads and slow readers within its memory cap', { timeout: 60_000 }, async (t) => {
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, memoryBytes: 24 * 1024 * 1024, bodyBytes: 16 * 1024 * 1024, sessionShare: 1 });
   t.after(() => relay.close());
   const key = 'm'.repeat(22);
@@ -411,7 +411,7 @@ test('a push that the relay refuses is answered to the guest at once, and pushes
     assert.equal(answer.headers['retry-after'], '1');
   });
 
-  await t.test('a push holds its whole length from its start, so that the push that started first goes through', async () => {
+  await t.test('a push keeps its whole length from its start, so that the push that started first goes through', async () => {
     const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, memoryBytes: 64 * MB });
     t.after(() => relay.close());
     const key = 's'.repeat(22);

@@ -82,7 +82,7 @@ test('a slide that becomes a vertical stack, and back, looks as on a fresh page'
   ]);
 });
 
-test('the code box of a slide made a stack on a page in the background is numbered before the page draws a frame', async (t) => {
+test('the code box of a slide made a stack on a page in the background is numbered before the page paints a frame', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
   const other = await editorPage(browser);

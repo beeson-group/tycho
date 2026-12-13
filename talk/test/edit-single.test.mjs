@@ -104,7 +104,7 @@ const drawn = `(() => {
   });
 })()`;
 
-test('the single web page of a talk, opened alone from a file without a network, draws every step of the deck in both modes', { timeout: 900_000 }, async (t) => {
+test('the single web page of a talk, opened alone from a file without a network, displays every step of the deck in both modes', { timeout: 900_000 }, async (t) => {
   const { root, talk } = testTalk(t);
   const running = await start({ folder: talk, port: 0, log: () => {} });
   t.after(() => running.close());
@@ -146,7 +146,7 @@ test('the single web page of a talk, opened alone from a file without a network,
   }
 });
 
-test('the single web page names the files of the deck that are not in the talk folder or are over 384 MB, and holds none of the editor', { timeout: 120_000 }, async (t) => {
+test('the single web page names the files of the deck that are not in the talk folder or are over 384 MB, and contains none of the editor', { timeout: 120_000 }, async (t) => {
   const deck = ['<!doctype html>', '<html>', '<head>', '<link rel="stylesheet" href="style.css">', '</head>', '<body>', '<section>', '  <img src="here.png">', '  <img src="gone.png">', '  <video src="gone.mp4"></video>', '  <video src="huge.mp4"></video>', '  <a href="elsewhere.html">a link</a>', '</section>', '</body>', '</html>', ''].join('\n');
   const { root, talk } = talkFolder(t, deck);
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -212,7 +212,7 @@ test('through the relay, a guest gets the single web page of the host, with a vi
   await until(() => relay.held() === 0, 'the relay to hold nothing');
 });
 
-test('a single web page of a video larger than 64 MB holds under 1 MB in memory', { timeout: 120_000 }, async (t) => {
+test('a single web page of a video larger than 64 MB stays under 1 MB in memory', { timeout: 120_000 }, async (t) => {
   const { root, talk } = talkFolder(t, '<!doctype html>\n<html><head></head><body><video src="media/clip.mp4"></video></body></html>\n');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   truncateSync(put(talk, 'media/clip.mp4', ''), 65 * MB);
@@ -233,7 +233,7 @@ test('a single web page of a video larger than 64 MB holds under 1 MB in memory'
   assert.ok(grown < MB, `the single web page holds ${(grown / MB).toFixed(2)} MB`);
 });
 
-test('the single web page of a deck with each built-in backdrop of a data file, opened from a file without a network, draws it, and holds no data of a backdrop that the deck does not use', { timeout: 300_000 }, async (t) => {
+test('the single web page of a deck with each built-in backdrop of a data file, opened from a file without a network, displays it, and contains no data of a backdrop that the deck does not use', { timeout: 300_000 }, async (t) => {
   const lines = readFileSync('test-deck.html', 'utf8').split('\n');
   const open = lines.findIndex((l) => l === '<div class="slides">');
   const close = lines.findIndex((l, i) => i > open && l === '</div>');

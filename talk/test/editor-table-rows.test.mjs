@@ -176,7 +176,7 @@ describe('rows of a new table, and Sort', () => {
   const buttonOf = (page, label) => rect(page, `${PLACEHOLDER} button[aria-label="${label}"]`);
 
   for (const platform of ['other']) {
-    test(`an empty zone or plate is drawn with a placeholder of the editor only, which a save does not write (${platform})`, async (t) => {
+    test(`an empty zone or plate displays a placeholder of the editor only, which a save does not write (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: EMPTY, n: 0 });
       for (const n of [0, 1, 2]) {
         await page.evaluate(`Reveal.slide(${n})`);
@@ -204,7 +204,7 @@ describe('rows of a new table, and Sort', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the QR Code icon of a placeholder inserts a QR code into its zone, and an undo draws the placeholder again (${platform})`, async (t) => {
+    test(`the QR Code icon of a placeholder inserts a QR code into its zone, and an undo displays the placeholder again (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: EMPTY, n: 0 });
       await click(page, await buttonOf(page, 'Insert QR Code'));
       await page.waitFor(`!!document.querySelector('.reveal section.present .figure-box > .qr')`);
@@ -683,7 +683,7 @@ describe('Start at, and rows moved by their bars', () => {
 
   const START = '.beeson-edit-inspector input[name="Start at"]';
 
-  test('the theme draws a numbered list from its attribute start, in the show and in the print view', async (t) => {
+  test('the theme displays a numbered list from its attribute start, in the show and in the print view', async (t) => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     await page.goto(deckUrl(DECK, 'still'));
@@ -1179,7 +1179,7 @@ describe('the drop line, and body cells pasted', () => {
 
   for (const platform of ['other']) {
     for (const theme of ['dark', 'light']) {
-      test(`the drop line of a row dragged by its bar is drawn over the lifted copy, in ${theme} mode (${platform})`, async (t) => {
+      test(`the drop line of a row dragged by its bar is displayed over the lifted copy, in ${theme} mode (${platform})`, async (t) => {
         const page = await load(t, platform, BARS, 1, theme);
         const m = await pressRow(page, 'A2', 1, 1.4);
         const drop = await shown(page, DROP);

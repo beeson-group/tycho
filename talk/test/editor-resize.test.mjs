@@ -6,7 +6,7 @@ import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { byteExact, click, clickText, drag, press, render, saveAndReopen, selectFigure, selectPicture, state, type, undo } from './helpers/editor.mjs';
 
-describe('pictures drawn at the size written', () => {
+describe('pictures displayed at the size written', () => {
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const PLATFORMS = ['mac', 'other'];
   const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -135,7 +135,7 @@ describe('pictures drawn at the size written', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`${platform}: a picture sized past the box of its zone or plate is drawn at the size in its tag, with and without the editor`, async () => {
+    test(`${platform}: a picture sized past the box of its zone or plate is displayed at the size in its tag, with and without the editor`, async () => {
       const page = await editor(platform);
       await selectFigureBoxFigure(page);
       await arrange(page);
@@ -168,7 +168,7 @@ describe('pictures drawn at the size written', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`${platform}: W and H of the Arrange pane give the size of the drawn picture, not of the box of the image`, async () => {
+    test(`${platform}: W and H of the Arrange pane give the size of the displayed picture, not of the box of the image`, async () => {
       const page = await editor(platform);
       await selectFigureBoxFigure(page);
       const fields = await arrange(page);
@@ -218,7 +218,7 @@ describe('pictures drawn at the size written', () => {
   const release = (page, at) => page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
 
   for (const platform of ['other']) {
-    test(`${platform}: a dragged figure snaps to the end and the middle of a line, with the guide drawn`, async () => {
+    test(`${platform}: a dragged figure snaps to the end and the middle of a line, with the guide displayed`, async () => {
       const page = await editor(platform);
       await addLine(page, { x: 1100, y: 300 }, { x: 1100, y: 700 });
       const drawn = await render(page);
@@ -246,7 +246,7 @@ describe('pictures drawn at the size written', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: a dragged line snaps by its end to the middle of a figure and to the end of another line, with the guides drawn`, async () => {
+    test(`${platform}: a dragged line snaps by its end to the middle of a figure and to the end of another line, with the guides displayed`, async () => {
       const page = await editor(platform);
       await addLine(page, { x: 1300, y: 1000 }, { x: 1450, y: 1000 });
       const k = (await screen(page, 1, 0)).x - (await screen(page, 0, 0)).x;
@@ -465,7 +465,7 @@ describe('pictures drawn at the size written', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: a video is stretched with its switch off, and a QR code keeps its square with its switch held on`, async () => {
+    test(`${platform}: a video is stretched with its switch off, and a QR code keeps its square with its switch forced on`, async () => {
       let page = await editor(platform, SPLIT);
       const VIDEO = '.reveal section.present .figure-box > video';
       await clickText(page, VIDEO);
@@ -687,7 +687,7 @@ describe('pictures drawn at the size written', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    test(`${platform}: a selected group is drawn with one frame and one set of grips around its members, which scale them together`, async () => {
+    test(`${platform}: a selected group is displayed with one frame and one set of grips around its members, which scale them together`, async () => {
       const page = await editor(platform);
       await selectFigure(page, FIGURE_BOX_IMG);
       const lead = await page.evaluate(`(() => { const r = ${LEAD}.getBoundingClientRect(); return { x: r.right + 3, y: r.top + r.height / 2 }; })()`);
@@ -811,7 +811,7 @@ describe('pictures drawn at the size written', () => {
   }
 });
 
-describe('the width written by a grip is drawn', () => {
+describe('the width written by a grip is displayed', () => {
   const PLATFORMS = ['mac', 'other'];
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const SECTIONS = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].map((m) => m[0]);
@@ -878,7 +878,7 @@ describe('the width written by a grip is drawn', () => {
 
   for (const platform of ['other']) {
     for (const c of CASES) {
-      test(`${platform}: the width that a grip writes on ${c.name} is the width drawn, also past the box of its zone`, async () => {
+      test(`${platform}: the width that a grip writes on ${c.name} is the width displayed, also past the box of its zone`, async () => {
         const page = await editor(platform, c.slide);
         const selector = c.text ? `${c.selector}[data-r67]` : c.selector;
         if (c.text) {
@@ -1328,7 +1328,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
 })()`);
 
   for (const platform of ['other']) {
-    test(`the frame of a figure selected from its image holds its caption (${platform})`, async (t) => {
+    test(`the frame of a figure selected from its image includes its caption (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test-deck.html', n: 4 });
       await selectPicture(page, FIGURE_IMG);
       await frames(page);

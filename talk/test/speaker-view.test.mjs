@@ -152,7 +152,7 @@ test('a key pressed in the frame of the upcoming slide of the speaker view reach
   assert.equal(await page.evaluate(`${UP}.Reveal.getIndices().f ?? -1`), start, 'the key steps the preview of the upcoming slide');
 });
 
-test('the page of the speaker view finishes loading, so that Firefox does not hold back the messages of the deck to it', { timeout: 60000 }, async (t) => {
+test('the page of the speaker view finishes loading, so that Firefox does not delay the messages of the deck to it', { timeout: 60000 }, async (t) => {
   const page = await browser.newPage({ width: 1280, height: 800 });
   t.after(() => page.evaluate('(window.__speaker?.close(), true)').catch(() => {}).then(() => page.close()));
   await page.goto(`${server.origin}/${DECK}?still`);

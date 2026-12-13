@@ -217,7 +217,7 @@ describe('a text over a figure after Change Layout', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a new Content slide holds the paragraph and the list of its tile (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new Content slide contains the paragraph and the list of its tile (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS });
       const before = await render(page);
       await exec(page, 'slide.new.content');
@@ -245,7 +245,7 @@ describe('a text over a figure after Change Layout', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a new content slide changed to Figure holds the plate, the heading, and the caption of a new figure slide (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new content slide changed to Figure contains the plate, the heading, and the caption of a new figure slide (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS });
       await exec(page, 'slide.new.content');
       await frames(page);
@@ -388,7 +388,7 @@ describe('empty captions and the report of a table', () => {
   }
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`the empty caption of the Caption switch is drawn under the picture with its prompt and the caret (${platform})`, async (t) => {
+    if (platform === 'other') test(`the empty caption of the Caption switch is displayed under the picture with its prompt and the caret (${platform})`, async (t) => {
       const page = await load(t, platform, STEPS);
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
@@ -419,7 +419,7 @@ describe('empty captions and the report of a table', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a new table drawn over a text is reported (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new table displayed over a text is reported (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
       await frames(page);
@@ -495,7 +495,7 @@ describe('empty captions and the report of a table', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a footnote drawn over a code box is marked with the code box (${platform})`, async (t) => {
+    if (platform === 'other') test(`a footnote displayed over a code box is marked with the code box (${platform})`, async (t) => {
       const page = await load(t, platform, 'Code boxes, you guessed it...');
       await exec(page, 'slide.layout.section');
       await frames(page);
@@ -699,7 +699,7 @@ describe('when and how an overlap is reported', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a text drawn over a picture after a change of layout is named before the picture (${platform})`, async (t) => {
+    test(`a text displayed over a picture after a change of layout is named before the picture (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await clickText(page, await lineStart(page, '.reveal section.present > p'));
       await press(page, 'Escape');

@@ -246,7 +246,7 @@ for (const platform of PLATFORMS) {
     await roundTrip(page);
   });
 
-  if (platform === 'other') test(`${platform}: a video is held still on the canvas while the deck is edited`, async (t) => {
+  if (platform === 'other') test(`${platform}: a video is kept still on the canvas while the deck is edited`, async (t) => {
     for (const mode of ['light', 'dark']) {
       const page = await load(t, platform, { n: VIDEO, mode, query: 'edit' });
       const VIDEOS = `[...document.querySelectorAll('.reveal:not(.beeson-peek) .slides > section.present video')].filter((v) => v.getBoundingClientRect().width > 0).map((v) => ({ paused: v.paused, time: v.currentTime }))`;
@@ -342,7 +342,7 @@ for (const platform of ['other']) {
 }
 
 for (const platform of ['other']) {
-  test(`${platform}: a redo of Insert Line selects the line drawn`, async (t) => {
+  test(`${platform}: a redo of Insert Line selects the line displayed`, async (t) => {
     const page = await load(t, platform, { n: 5 });
     await exec(page, 'insert.line');
     const at = await page.evaluate(`(() => { const r = document.querySelector('.reveal .slides > section.present').getBoundingClientRect(); return { x: r.left + r.width * 0.3, y: r.top + r.height * 0.85 }; })()`);
@@ -651,7 +651,7 @@ const TAGGED = `(() => {
 })()`;
 
 for (const platform of ['other']) {
-  test(`${platform}: the tag of a file dragged over an empty zone is not drawn over the buttons of its placeholder`, async (t) => {
+  test(`${platform}: the tag of a file dragged over an empty zone is not displayed over the buttons of its placeholder`, async (t) => {
     const path = 'test/pages/editor-empty-figure-box.html';
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));

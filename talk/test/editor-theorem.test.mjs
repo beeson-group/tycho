@@ -88,7 +88,7 @@ const onTop = (page) => page.evaluate(`(() => {
 })()`);
 const heads = (page, title) => page.evaluate(`[...${slideOf(title)}.querySelectorAll('p.theorem')].map((p) => p.dataset.head)`);
 
-test('a shape drawn over a theorem, sent behind it, grouped with it, and dragged is saved with the theorem over it', async (t) => {
+test('a shape placed over a theorem, sent behind it, grouped with it, and dragged is saved with the theorem over it', async (t) => {
   const page = await open();
   t.after(() => page.close?.());
   await show(page, 'Theorems');
@@ -217,7 +217,7 @@ async function setName(page, value) {
   await settle(page);
 }
 
-test('the section Theorem of the Text pane sets the kind and the name of a theorem, each undone, with the heads drawn again', async (t) => {
+test('the section Theorem of the Text pane sets the kind and the name of a theorem, each undone, with the heads shown again', async (t) => {
   const page = await open();
   t.after(() => page.close?.());
   await show(page, 'Theorems');

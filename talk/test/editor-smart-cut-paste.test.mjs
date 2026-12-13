@@ -352,7 +352,7 @@ describe('Paste of the menus sets the spaces', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Drawing popup opened before the list of Media > Backdrop… lists an entry whose file is not found at its place (${platform})`, async (t) => {
+    test(`the Backdrop popup opened before the list of Media > Backdrop… lists an entry whose file is not found at its place (${platform})`, async (t) => {
       const page = await load(t, platform, LAYOUTS, BACKDROP);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await exec(page, 'backdrop.select');
@@ -668,7 +668,7 @@ describe('a word pasted by a break or formula', () => {
   const marks = (root) => `[...${root}.querySelectorAll('li, p')].map((el) => [el.localName, el.innerHTML, el.localName === 'li' ? getComputedStyle(el, '::before').content : '', Math.round(el.getBoundingClientRect().height) > 0])`;
 
   for (const platform of ['other']) {
-    test(`3: an item and a paragraph emptied in the editor are saved empty, and the item is drawn without its dash outside the editor (${platform})`, async (t) => {
+    test(`3: an item and a paragraph emptied in the editor are saved empty, and the item is displayed without its dash outside the editor (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 0);
       for (const [selector, needle] of [[`${SLIDE} li`, 'Two'], [`${SLIDE} > p`, 'Gone soon']]) {
         const at = await page.evaluate(`(() => { const r = ${textElementOf(selector, needle)}.getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 }; })()`);
@@ -703,7 +703,7 @@ describe('a word pasted by a break or formula', () => {
   }
 
   for (const platform of ['other']) {
-    test(`3: a nested item emptied in the editor is saved empty, and it is drawn without its dash outside the editor (${platform})`, async (t) => {
+    test(`3: a nested item emptied in the editor is saved empty, and it is displayed without its dash outside the editor (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 5);
       await empty(page, `${SLIDE} li li`, 'Nested item');
       const edited = await roundTrip(page);
@@ -795,7 +795,7 @@ describe('a word pasted by a break or formula', () => {
 
   for (const platform of ['other']) {
     for (const where of ['show', 'editor']) {
-      test(`5: the mark of each item of a centered list, a nested list, and a list in a shape is drawn beside its words (${where}, ${platform})`, async (t) => {
+      test(`5: the mark of each item of a centered list, a nested list, and a list in a shape is displayed beside its words (${where}, ${platform})`, async (t) => {
         const page = where === 'editor' ? await load(t, platform, DECK, 2) : await show(t, readFileSync(DECK, 'utf8'), 2);
         const centered = await placed(page, `document.querySelector(${js(SLIDE)})`);
         assert.deepEqual(centered.map((m) => [m.text, m.gap, m.drop]), CENTERED, `a mark is not beside its words: ${js(centered)}`);

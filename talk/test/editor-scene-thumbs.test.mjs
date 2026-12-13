@@ -75,7 +75,7 @@ test('the thumbnail of the current slide shows a still of its tycho scene in bot
   assert.deepEqual(page.errors, []);
 });
 
-test('a still is drawn from a slide that is not laid out, drawn again after a seek of the scene, and the viewer draws at its own resolution once shown', { timeout: 300000 }, async (t) => {
+test('a still is taken from a slide that is not laid out, taken again after a seek of the scene, and the viewer renders at its own resolution once shown', { timeout: 300000 }, async (t) => {
   const page = await open(t, 'light');
   assert.equal(await page.evaluate(`${VIEWER}.offsetWidth`), 0, 'the slide with the viewer is laid out, and the case is not checked');
   await page.waitFor(`(() => { const s = ${STILL}; return !!s && s.drawn > 0.5; })()`, 60000);
@@ -95,7 +95,7 @@ test('a still is drawn from a slide that is not laid out, drawn again after a se
   assert.deepEqual(page.errors, []);
 });
 
-test('a still is drawn from a viewer whose WebGL context was released, on a deck with more viewers than live contexts', { timeout: 300000 }, async (t) => {
+test('a still is taken from a viewer whose WebGL context was released, on a deck with more viewers than live contexts', { timeout: 300000 }, async (t) => {
   const source = readFileSync('test-deck.html', 'utf8');
   const at = source.indexOf('<tycho-viewer');
   const [from, to] = [source.lastIndexOf('<section', at), source.indexOf('</section>', at) + '</section>'.length];

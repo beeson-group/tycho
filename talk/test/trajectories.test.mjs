@@ -152,7 +152,7 @@ test('a trajectory is colored by the pair of its family and the ramp along e', (
   assert.ok(both.every((s) => s.ink.at === 0));
 });
 
-test('a trajectory is drawn in a shade of the first color of its pair along e, lighter at the smallest e', () => {
+test('a trajectory is displayed in a shade of the first color of its pair along e, lighter at the smallest e', () => {
   const chosen = select(sample.families, 'frame=pulsating');
   const shaded = trajectoriesOf(sample, chosen, 'family', undefined, 'e');
   assert.deepEqual(
@@ -197,7 +197,7 @@ test('each color of the palette, of its ramps, and of its shades keeps a contras
   }
 });
 
-test('each color of a colormap between its ends keeps a contrast of 3:1 against the background as drawn, in both modes', () => {
+test('each color of a colormap between its ends keeps a contrast of 3:1 against the background as displayed, in both modes', () => {
   assert.equal(MAP_ALPHA, 1);
   for (const mode of ['dark', 'light']) {
     const bg = token(mode, 'bg');
@@ -232,7 +232,7 @@ const MATPLOTLIB = {
   magma: { 0: '#000004', 0.18: '#331067', 0.25: '#51127c', 0.5: '#b73779', 0.62: '#e44f64', 0.85: '#feb77e', 0.88: '#fec68a', 1: '#fcfdbf' },
 };
 
-test('a colormap is drawn within 1 of matplotlib in OKLab distance times 100', () => {
+test('a colormap is displayed within 1 of matplotlib in OKLab distance times 100', () => {
   for (const [name, colors] of Object.entries(MATPLOTLIB)) {
     for (const [x, color] of Object.entries(colors)) {
       const d = distance(colormapAt(name, +x), color);
@@ -273,7 +273,7 @@ test('an end of a colormap short of 3:1 against the background is moved toward t
   assert.equal(colormapColor(colormapOf('viridis'), 1, '#faf8f3'), colormapAt('viridis', 0.57));
 });
 
-test('a trajectory is colored from a colormap along e within the group of its family, or of the whole drawing', () => {
+test('a trajectory is colored from a colormap along e within the group of its family, or of the whole selection', () => {
   const chosen = select(sample.families, 'frame=pulsating'),
     viridis = colormapOf('viridis');
   const grouped = trajectoriesOf(sample, chosen, 'family', 'e', 'e', viridis);
@@ -373,7 +373,7 @@ function measure(trajectories, box, view) {
   return { held: held / trajectories.length, x0, x1 };
 }
 
-test('a fitted window holds the fill of tubes, and keeps the drawing clear of an inner side', () => {
+test('a fitted window contains the fill of tubes, and keeps the trajectories clear of an inner side', () => {
   const slide = { width: 1920, height: 1080 };
   const trajectories = trajectoriesOf(sample, select(sample.families, 'frame=pulsating'));
   const plate = { left: 0, top: 0, width: 1920, height: 1080 };
@@ -388,7 +388,7 @@ test('a fitted window holds the fill of tubes, and keeps the drawing clear of an
   assert.equal(fitView([], plate, slide), null);
 });
 
-test('the bodies are drawn only when every chosen member puts them at the same positions', () => {
+test('the bodies are displayed only when every chosen member puts them at the same positions', () => {
   const at = (spec) => bodiesOf(sample, select(sample.families, spec)).map((d) => `${d.x} ${d.mass}`);
   assert.deepEqual(at('family=7,frame=pulsating'), ['-0.0122 0.987845', '0.9878 0.012155']);
   assert.deepEqual(at('family=11,frame=pulsating'), ['-0.5 0.5', '0.5 0.5']);

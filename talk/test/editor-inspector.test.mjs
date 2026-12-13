@@ -277,7 +277,7 @@ test('Edit Alt Text… of the context menu shows the Image pane with its descrip
   assert.deepEqual(page.errors, []);
 });
 
-test('the text of a QR code is written into its data-qr and drawn again, also after an undo', async () => {
+test('the text of a QR code is written into its data-qr and displayed again, also after an undo', async () => {
   const page = await inspectorPage('mac', 0);
   await click(page, '.reveal section.present .qr');
   assert.equal(await pane(page), 'qr');
@@ -653,7 +653,7 @@ describe('the Text and Code panes in new boxes', () => {
       await saved(page);
     });
 
-    test(`the size of a code box is live in the Text pane, and the formats it cannot hold are dimmed on ${platform}`, async () => {
+    test(`the size of a code box is live in the Text pane, and the formats it cannot take are dimmed on ${platform}`, async () => {
       const page = await editor(platform, 5);
       const PRE = '<pre><code class="language-python" data-line-numbers="1|2">';
       await caretAtEnd(page, '.reveal section.present pre code');
@@ -717,7 +717,7 @@ describe('the Text and Code panes in new boxes', () => {
   })()`);
 
   for (const platform of ['other']) {
-    test(`a code box is drawn with numbered lines while Number the lines is on, and the switch numbers them on ${platform}`, async () => {
+    test(`a code box is displayed with numbered lines while Number the lines is on, and the switch numbers them on ${platform}`, async () => {
       const page = await editor(platform, 5);
       await caretAtEnd(page, '.reveal section.present pre code');
       await frames(page);

@@ -131,7 +131,7 @@ const PLOT_TALK = TALK.replace('<link rel="stylesheet" href="theme/beeson.css">'
   <div class="plot figure-box" data-plot="one"></div>
   <script type="application/json" id="one">{ "panels": [{ "id": "p", "x": { "range": [0, 1], "title": "$x$" }, "y": { "range": [0, 1] } }], "tabs": [{ "name": "a", "values": [0] }] }</script>`);
 
-test('in a session, a text of a plot edited on one page is written into index.html and drawn on the other pages', { timeout: 180_000 }, async (t) => {
+test('in a session, a text of a plot edited on one page is written into index.html and displayed on the other pages', { timeout: 180_000 }, async (t) => {
   const server = await talk(t, { deck: PLOT_TALK });
   const browser = await launch({ offline: false });
   t.after(() => browser.close());

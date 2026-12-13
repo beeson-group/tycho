@@ -524,7 +524,7 @@ describe('commands on a figure or its picture', () => {
 
   for (const platform of ['other']) {
     for (const mode of MODES) {
-      test(`a copy of the plate of a figure slide is drawn on its slide, as a zone where the layout does not have a plate, on ${platform} in ${mode} mode`, async (t) => {
+      test(`a copy of the plate of a figure slide is displayed on its slide, as a zone where the layout does not have a plate, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [PLATE_PAIR, PLATE_ONE]) {
           for (const from of ['figure', 'picture']) {
             const page = await load(t, platform, mode, n);

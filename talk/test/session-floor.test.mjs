@@ -14,7 +14,7 @@ const TABLE = `  <p>First slide</p>
   </table>`;
 const tableOf = (text) => text.match(/<table>[\s\S]*?<\/table>/)?.[0];
 
-test('a held table cell refuses Delete Column, Delete Row, and a paste of cells from another cell of its table, by the menu or by the key, and takes a paste of plain text', { timeout: 240_000 }, async (t) => {
+test('a locked table cell refuses Delete Column, Delete Row, and a paste of cells from another cell of its table, by the menu or by the key, and takes a paste of plain text', { timeout: 240_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>First slide</p>', TABLE]] });
   await show(ana, 'One');
   await show(ben, 'One');
@@ -57,7 +57,7 @@ const caretAtStart = async (page, expression) => {
 };
 const listOf = (page) => page.evaluate(`${el(1, 'ul')}.outerHTML`);
 
-test('a held list item refuses Backspace and Delete from the item beside it, and Tab from the item after it', { timeout: 420_000 }, async (t) => {
+test('a locked list item refuses Backspace and Delete from the item beside it, and Tab from the item after it', { timeout: 420_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['    <li>Beta</li>', '    <li>Beta</li>\n    <li>Gamma</li>']] });
   await show(ana, 'Two');
   await show(ben, 'Two');
@@ -239,7 +239,7 @@ test('an undo of a person who typed in a text element together with another pers
 
 const ORDER = `[...document.querySelectorAll('.reveal .slides > section')].map((s) => s.querySelector('h2').textContent).join(',')`;
 
-test('an undo or a redo of a move of the slide of a held text element, or of a nudge of an element around it, is refused', { timeout: 360_000 }, async (t) => {
+test('an undo or a redo of a move of the slide of a locked text element, or of a nudge of an element around it, is refused', { timeout: 360_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>Second slide</p>', '  <div class="group"><p>Second slide</p><p>Other</p></div>']] });
   await show(ana, 'Two');
   await show(ben, 'Two');
@@ -289,7 +289,7 @@ test('an undo or a redo of a move of the slide of a held text element, or of a n
 
 const browserStep = (page, expression, inputType) => page.evaluate(`${expression}.dispatchEvent(new InputEvent('beforeinput', { inputType: '${inputType}', bubbles: true, cancelable: true }))`);
 
-test('an undo or a redo of the browser that would move the element around a held text element is refused, as one of the Edit menu is', { timeout: 300_000 }, async (t) => {
+test('an undo or a redo of the browser that would move the element around a locked text element is refused, as one of the Edit menu is', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>Second slide</p>', '  <div class="group"><p>Second slide</p><p>Other</p></div>']] });
   await show(ana, 'Two');
   await show(ben, 'Two');
@@ -331,7 +331,7 @@ test('an undo or a redo of the browser that would move the element around a held
   clean(ben);
 });
 
-test('an undo or a redo of a nudge of two elements, the second around a held text element, is refused, and an undo of a delete of another element of its slide is taken', { timeout: 300_000 }, async (t) => {
+test('an undo or a redo of a nudge of two elements, the second around a locked text element, is refused, and an undo of a delete of another element of its slide is taken', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>Second slide</p>', '  <p>Box</p>\n  <div class="group"><p>Second slide</p><p>Other</p></div>\n  <p>Spare</p>']] });
   await show(ana, 'Two');
   await show(ben, 'Two');
@@ -424,7 +424,7 @@ test('the bubble of a refusal for a text element on another slide names the slid
 const HIDDEN = [['<section>\n  <h2>Two</h2>', '<section data-visibility="hidden">\n  <h2>Hid</h2>\n  <p>Hidden words</p>\n</section>\n\n<section>\n  <h2>Two</h2>']];
 
 for (const [heading, place] of [['Two', ' on slide 2'], ['Hid', '']]) {
-  test(`the bubble of a refusal for a text element on ${heading}, in a deck with a hidden slide, names the slide by the number that the navigator draws, and a hidden slide by none`, { timeout: 240_000 }, async (t) => {
+  test(`the bubble of a refusal for a text element on ${heading}, in a deck with a hidden slide, names the slide by the number that the navigator displays, and a hidden slide by none`, { timeout: 240_000 }, async (t) => {
     const { pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: HIDDEN });
     const slide = `[...document.querySelectorAll('.reveal .slides > section')].find((s) => s.querySelector('h2')?.textContent === ${JSON.stringify(heading)})`;
     await show(ana, heading);
@@ -475,7 +475,7 @@ const PLATE = `  <p>First slide</p>
     <figure id="second"><img src="brand/logo.png" alt="B"><figcaption class="caption">The second figure.</figcaption></figure>
   </div>`;
 
-test('a figure of a plate is selected and dragged by itself while the caption of another figure of the plate is held', { timeout: 240_000 }, async (t) => {
+test('a figure of a plate is selected and dragged by itself while the caption of another figure of the plate is locked', { timeout: 240_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>First slide</p>', PLATE]] });
   await show(ana, 'One');
   await show(ben, 'One');
@@ -503,7 +503,7 @@ const tap = async (page, selector) => {
   await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 };
 
-test('a click and a tap on a figure of a plate select the figure while the caption of another figure of the plate is held, and a second click selects its picture', { timeout: 300_000 }, async (t) => {
+test('a click and a tap on a figure of a plate select the figure while the caption of another figure of the plate is locked, and a second click selects its picture', { timeout: 300_000 }, async (t) => {
   const { pages: [ana, ben, cy] } = await session(t, ['Ana', 'Ben', 'Cy'], { edits: [['  <p>First slide</p>', PLATE]], pages: [{}, {}, { width: 844, height: 390, mobile: true }] });
   for (const page of [ana, ben, cy]) await show(page, 'One');
   const caption = el(0, '#first figcaption');
@@ -529,7 +529,7 @@ test('a click and a tap on a figure of a plate select the figure while the capti
   clean(cy);
 });
 
-test('a text element that a page moved, or moved back with Undo, is held on this page when another person puts the caret in it', { timeout: 240_000 }, async (t) => {
+test('a text element that a page moved, or moved back with Undo, is locked on this page when another person puts the caret in it', { timeout: 240_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t);
   await show(ana, 'Two');
   await show(ben, 'Two');

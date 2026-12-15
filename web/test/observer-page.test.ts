@@ -1214,6 +1214,75 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }, 60_000);
   }
 
+  for (const [width, height, phone] of [
+    [1440, 900, false],
+    [390, 844, true],
+  ] as const) {
+    it(`moves the focus by Tab from the Tools button through its open menu at ${width} px, and closes the menu when the focus leaves the header`, async () => {
+      await emulate(width, height, phone);
+      await open('public/');
+      await run(`const menu = document.querySelector('.observer-menu'); menu.focus(); menu.click();`);
+      const reached: { tag: string; text: string; inHeader: boolean; open: boolean }[] = [];
+      for (let k = 0; k < 20; k++) {
+        await key('Tab', 9);
+        const now = await chrome.evaluate<{ tag: string; text: string; inHeader: boolean; open: boolean }>(`(() => {
+          const e = document.activeElement;
+          return { tag: e.tagName, text: e.textContent.trim(), inHeader: !!e.closest('header.observer'), open: document.querySelector('header.observer').hasAttribute('data-open') };
+        })()`);
+        reached.push(now);
+        if (!now.inHeader) break;
+      }
+      expect(reached.filter((r) => r.tag === 'A').map((r) => r.text)).toEqual([
+        'Solar system ephemeris',
+        'Periodic orbit catalog',
+        'Astrodynamics propagator',
+        'Differential corrector',
+        'Transfer optimizer',
+        'Surface maps',
+        'Documentation',
+        'GitHub',
+      ]);
+      expect(reached.slice(0, -1).every((r) => r.inHeader && r.open)).toBe(true);
+      expect(reached.at(-1)).toMatchObject({ inHeader: false, open: false });
+    }, 60_000);
+  }
+
+  for (const path of ['solar-system-ephemeris/', 'catalog/']) {
+    it(`keeps the open Tools menu inside a landscape phone over ${path}, scrolled within itself, without a scroll bar of the page or a move of the header`, async () => {
+      await emulate(844, 390, true);
+      await open(`public/${path}`);
+      const seen = await run<{ moved: string[]; grown: number; bottom: number; last: number; height: number }>(`
+        const parts = '.observer-mark, .observer-logo, .observer-menu';
+        const before = places(parts);
+        const tall = document.documentElement.scrollHeight;
+        document.querySelector('.observer-menu').click();
+        const links = document.querySelector('.observer-links');
+        links.scrollTop = links.scrollHeight;
+        const last = [...links.querySelectorAll('a')].at(-1).getBoundingClientRect().bottom;
+        return { moved: places(parts).filter((place, k) => place !== before[k]), grown: document.documentElement.scrollHeight - tall, bottom: links.getBoundingClientRect().bottom, last, height: innerHeight };`);
+      expect(seen.moved).toEqual([]);
+      expect(seen.grown).toBe(0);
+      expect(seen.bottom).toBeLessThanOrEqual(seen.height);
+      expect(seen.last).toBeLessThanOrEqual(seen.height);
+    }, 60_000);
+  }
+
+  for (const path of ['public/', 'licensed/catalog/']) {
+    for (const width of [305, 320]) {
+      it(`ends the Tools button and its open menu at the right gutter at ${width} px over ${path}`, async () => {
+        await emulate(width, 667, true);
+        await open(path);
+        const seen = await run<{ menu: number; links: number; gutter: number }>(`
+          const menu = document.querySelector('.observer-menu');
+          menu.click();
+          const gutter = innerWidth - parseFloat(getComputedStyle(document.querySelector('header.observer')).paddingRight);
+          return { menu: menu.getBoundingClientRect().right, links: document.querySelector('.observer-links').getBoundingClientRect().right, gutter };`);
+        expect(seen.menu).toBeCloseTo(seen.gutter, 1);
+        expect(seen.links).toBeCloseTo(seen.gutter, 1);
+      }, 60_000);
+    }
+  }
+
   for (const width of [320, 390, 768, 820, 1024, 1440, ONE_ROW - 1, ONE_ROW]) {
     it(`keeps the labels of the header of a DyLAN-licensed tool apart and inside the window at ${width} px, beside its Save as HTML link, with the Tools menu closed and open`, async () => {
       await emulate(width, 900, width < 500);

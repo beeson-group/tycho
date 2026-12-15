@@ -11,6 +11,9 @@ const startObserverHeader = () => {
     header.toggleAttribute('data-open', open);
   };
   menu?.addEventListener('click', () => openMenu(menu.getAttribute('aria-expanded') !== 'true'));
+  header?.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !header.contains(event.relatedTarget)) openMenu(false);
+  });
   const more = header?.querySelector('.observer-more');
   const moreButton = more?.querySelector('.observer-more-button');
   const openMore = (open) => {

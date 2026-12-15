@@ -961,10 +961,10 @@ def observer_header(root: str, current: str, present: set[str], *, logo: bool, p
     )
     return (
         f'<header class="observer">\n<a class="observer-mark" href="{root or "./"}"{mark}>{OBSERVER_NAME}</a>\n'
-        f'<span class="observer-logo">{picture}</span>\n'
+        f'<span class="observer-logo">{picture}</span>\n{menu}\n'
         f'<div class="observer-links" id="observer-links">\n<nav class="observer-tools" aria-label="Tools"><ul>{entries}</ul></nav>\n'
         f'<div class="observer-page" data-gap="{TITLE_GAP}">{page}</div>\n{more(root, current, present)}'
-        f'<nav class="observer-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n{menu}\n</header>'
+        f'<nav class="observer-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n</header>'
     )
 
 

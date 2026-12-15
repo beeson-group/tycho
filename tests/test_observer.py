@@ -372,6 +372,8 @@ def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(o
         ("astrodynamics-propagator", "Astrodynamics propagator · tycho.observer"),
         ("catalog", "Periodic orbit catalog · tycho.observer"),
         ("access", "DyLAN access verification · tycho.observer"),
+        ("maps", "Surface maps · tycho.observer"),
+        ("o", "Single object · tycho.observer"),
     ):
         assert re.findall(r"<title>([^<]*)</title>", (out / folder / "index.html").read_text(encoding="utf-8")) == [title]
     assert 'class="tile locked"' not in landing

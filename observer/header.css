@@ -1,0 +1,389 @@
+.observer {
+  color-scheme: dark;
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 48px;
+  margin: 0;
+  padding: 0 var(--gutter);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 14px/1.2 var(--sans);
+  letter-spacing: normal;
+}
+
+:root[data-preview] .observer {
+  display: none;
+}
+
+.observer * {
+  box-sizing: border-box;
+}
+
+.observer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.observer a:focus-visible,
+.observer button:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.observer ul {
+  display: flex;
+  gap: 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.observer li {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.observer-tools ul {
+  gap: 30px;
+}
+
+.observer-mark {
+  order: 1;
+  flex: none;
+  margin-right: 10px;
+  font: 400 1.25rem/1 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
+  letter-spacing: 0.02em;
+}
+
+.observer-logo {
+  order: 2;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: 20px;
+}
+
+.observer-logo img {
+  display: block;
+  width: 28px;
+  height: 28px;
+}
+
+.observer-links {
+  display: contents;
+}
+
+.observer-tools {
+  order: 3;
+  flex: none;
+}
+
+.observer-tools a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 47px;
+  white-space: nowrap;
+}
+
+.observer-tools a[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--fg);
+}
+
+.observer-locked a {
+  color: var(--dim);
+}
+
+.observer-page {
+  order: 4;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-self: stretch;
+  align-items: center;
+  padding: 0 22px;
+}
+
+.observer-more {
+  order: 5;
+  position: relative;
+  flex: none;
+  margin-right: 22px;
+}
+
+.observer-more-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 47px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  cursor: pointer;
+}
+
+.observer-more-button:hover,
+.observer-more-button[aria-expanded='true'] {
+  color: var(--fg);
+}
+
+.observer-more-button .observer-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.observer-more-button[data-current]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--fg);
+}
+
+.observer .observer-more ul {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  display: none;
+  flex-direction: column;
+  gap: 0;
+  min-width: 11rem;
+  padding: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.observer .observer-more[data-open] ul {
+  display: flex;
+}
+
+.observer-more a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  height: 40px;
+  padding: 0 16px;
+  white-space: nowrap;
+}
+
+.observer-more a[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 2px;
+  background: var(--fg);
+}
+
+.observer-elsewhere {
+  order: 6;
+  flex: none;
+}
+
+.observer-elsewhere a {
+  color: var(--dim);
+}
+
+.observer-elsewhere a:hover,
+.observer-locked a:hover {
+  color: var(--fg);
+}
+
+.observer-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+}
+
+.observer-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.observer-info {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  cursor: help;
+}
+
+.observer-info:hover,
+.observer-info:focus-visible {
+  color: var(--fg);
+}
+
+.observer-tools .observer-lock {
+  position: absolute;
+  top: 50%;
+  left: 100%;
+  width: 20px;
+  margin: -12px 0 0 2px;
+}
+
+.observer-lock .observer-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.observer-menu {
+  order: 7;
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+}
+
+.observer-menu .observer-icon {
+  width: 14px;
+  height: 14px;
+}
+
+@media (max-width: 1099px) {
+  .observer-links {
+    position: absolute;
+    top: 100%;
+    right: var(--gutter);
+    display: none;
+    flex-direction: column;
+    min-width: 12rem;
+    margin-top: 6px;
+    padding: 6px 0;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+
+  .observer[data-open] .observer-links {
+    display: flex;
+  }
+
+  .observer-links ul {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .observer-links li,
+  .observer-page {
+    padding: 0 12px 0 16px;
+  }
+
+  .observer-tools .observer-lock {
+    position: static;
+    margin: 0 0 0 2px;
+  }
+
+  .observer-links a,
+  .observer-page > a {
+    flex: 1;
+    height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .observer-tools a[aria-current='page']::after {
+    top: 12px;
+    bottom: 12px;
+    left: -16px;
+    right: auto;
+    width: 2px;
+    height: auto;
+  }
+
+  .observer-more {
+    order: 4;
+    margin: 6px 0 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+
+  .observer-more-button {
+    display: none;
+  }
+
+  .observer .observer-more ul {
+    position: static;
+    display: flex;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .observer-more a {
+    padding: 0;
+  }
+
+  .observer-more a[aria-current='page']::after {
+    top: 12px;
+    bottom: 12px;
+    left: -16px;
+  }
+
+  .observer-elsewhere {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+
+  .observer-page {
+    order: 7;
+    flex: none;
+    justify-content: flex-start;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+
+  .observer-page:empty {
+    display: none;
+  }
+
+  .observer-menu {
+    display: inline-flex;
+    margin-left: auto;
+  }
+}

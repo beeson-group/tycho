@@ -120,7 +120,7 @@ def load(name, path):
     return module
 
 out = Path(sys.argv[1])
-site = load("site_build", Path("site/build.py"))
+observer = load("observer_build", Path("observer/build.py"))
 folder = out / "catalog"
 listed = json.loads((folder / "releases.json").read_text())
 release = listed["releases"][-1]
@@ -131,7 +131,7 @@ text = json.dumps(manifest).encode()
 (folder / release["release"] / "manifest.json").write_bytes(text)
 release["manifest"] = hashlib.sha256(text).hexdigest()
 (folder / "releases.json").write_text(json.dumps(listed))
-site.save_as_html(out, "catalog", "periodic-orbit-catalog.html", site.catalog_data(folder, families=True))
+observer.save_as_html(out, "catalog", "periodic-orbit-catalog.html", observer.catalog_data(folder, families=True))
 `;
 
 const DEVICES = [
@@ -146,7 +146,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-catalog-'));
-    execFileSync('uv', ['run', 'python', 'site/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
+    execFileSync('uv', ['run', 'python', 'observer/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
     execFileSync('uv', ['run', 'python', '-c', WITH_EVERY_MEMBER_DRAWN, dir], { cwd: root, stdio: 'pipe' });
     page = `file://${join(dir, 'catalog', 'periodic-orbit-catalog.html')}`;
     chrome = await Chrome.launch(chromePath!);
@@ -413,7 +413,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return {
             sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
             untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
-            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark, .site *), [title]:not([name=settings], [name=home], [name=play])').length,
+            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark, .observer *), [title]:not([name=settings], [name=home], [name=play])').length,
             first: [...infos.filter((i) => i.closest('#first')), ...catalogPage.ui.readouts.shadowRoot.querySelectorAll('tycho-info')].map((i) => i.getAttribute('aria-label') ?? i.getAttribute('label')),
             icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
@@ -2174,7 +2174,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(at.small).toEqual([]);
         });
       else
-        it('has the viewer on the left under the header of the site, and the form, the member, and the parameter panel in one column on its right, in the first screen', async () => {
+        it('has the viewer on the left under the header of tycho.observer, and the form, the member, and the parameter panel in one column on its right, in the first screen', async () => {
           await open(width, height, phone);
           const at = await run<{
             outside: string[];
@@ -2182,7 +2182,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             left: Record<string, number>;
             top: Record<string, number>;
             viewer: number[];
-            site: number;
+            observer: number;
             overflow: number;
           }>(`
             const r = (s) => document.querySelector(s).getBoundingClientRect();
@@ -2193,7 +2193,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               left: Object.fromEntries([...parts, '#choose', '#look'].map((s) => [s, Math.round(r(s).left)])),
               top: Object.fromEntries(parts.map((s) => [s, Math.round(r(s).top)])),
               viewer: [r('#stage').width, r('#stage').height, r('#stage').top, r('#stage').bottom],
-              site: r('.site').bottom,
+              observer: r('.observer').bottom,
               overflow: document.documentElement.scrollWidth - innerWidth,
             };`);
           expect(await errors()).toEqual([]);
@@ -2201,7 +2201,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           expect(at.table).toBeGreaterThanOrEqual(height);
           expect(at.overflow).toBeLessThanOrEqual(0);
           expect(at.viewer[0]).toBeGreaterThan(900);
-          expect(at.viewer[2]).toBe(at.site);
+          expect(at.viewer[2]).toBe(at.observer);
           expect(at.viewer[3]).toBe(height);
           const { left, top } = at;
           expect(left['#stage']).toBe(0);

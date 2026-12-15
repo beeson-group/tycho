@@ -8,10 +8,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const built = join(root, 'site/_build');
+const built = join(root, 'observer/_build');
 const chromePath = findChrome();
-const fullSite = existsSync(join(built, 'catalog/index.html')) && existsSync(join(built, 'solar-system/index.html'));
-const buildable = fullSite || (existsSync(join(root, 'web/dist/tycho.js')) && spawnSync('uv', ['--version']).status === 0);
+const fullObserver = existsSync(join(built, 'catalog/index.html')) && existsSync(join(built, 'solar-system-ephemeris/index.html'));
+const buildable = fullObserver || (existsSync(join(root, 'web/dist/tycho.js')) && spawnSync('uv', ['--version']).status === 0);
 
 const LONGEST = 80;
 const TYPES: Record<string, string> = {
@@ -93,17 +93,17 @@ const CATALOG = `(async () => {
   return branches;
 })()`;
 
-const SOLAR = `(async () => {
+const SOLAR_SYSTEM_EPHEMERIS = `(async () => {
   const t0 = Date.now();
   let v;
-  while (!(v = document.querySelector('tycho-viewer[data-arrays]'))?.state || !window.solarSystemPage?.history || v.dataset.shown === undefined) {
-    if (Date.now() - t0 > 30000) throw new Error('the Solar system page did not load');
+  while (!(v = document.querySelector('tycho-viewer[data-arrays]'))?.state || !window.solarSystemEphemerisPage?.history || v.dataset.shown === undefined) {
+    if (Date.now() - t0 > 30000) throw new Error('the Solar system ephemeris page did not load');
     await new Promise((r) => setTimeout(r, 50));
   }
   const settle = async () => {
-    await solarSystemPage.settled();
+    await solarSystemEphemerisPage.settled();
     for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
-    await solarSystemPage.settled();
+    await solarSystemEphemerisPage.settled();
   };
   const views = () => [...v.shadowRoot.querySelectorAll('.views button[aria-label]')].map((b) => b.getAttribute('aria-label'));
   collect('the first view');
@@ -120,23 +120,23 @@ const SOLAR = `(async () => {
   return [...seen];
 })()`;
 
-describe.skipIf(chromePath === null || !buildable)('the tooltips of the catalog tool and of the Solar system page', { timeout: 600_000 }, () => {
+describe.skipIf(chromePath === null || !buildable)('the tooltips of the catalog tool and of the Solar system ephemeris page', { timeout: 600_000 }, () => {
   let chrome: Chrome;
   let server: Server;
   let origin: string;
   let scratch: string | null = null;
 
   beforeAll(async () => {
-    let site = built;
-    if (!fullSite) {
+    let observer = built;
+    if (!fullObserver) {
       scratch = mkdtempSync(join(tmpdir(), 'tycho-tooltips-'));
-      site = join(scratch, 'site');
-      execFileSync('uv', ['run', 'python', 'site/build.py', '--sample', '--out', site], { cwd: root, stdio: 'pipe' });
+      observer = join(scratch, 'observer');
+      execFileSync('uv', ['run', 'python', 'observer/build.py', '--sample', '--out', observer], { cwd: root, stdio: 'pipe' });
     }
     server = createServer((req, res) => {
-      let file = join(site, decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname));
+      let file = join(observer, decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-      if (!file.startsWith(site) || !existsSync(file)) return void res.writeHead(404).end();
+      if (!file.startsWith(observer) || !existsSync(file)) return void res.writeHead(404).end();
       res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -173,12 +173,12 @@ describe.skipIf(chromePath === null || !buildable)('the tooltips of the catalog 
     const { states, tips } = await sweep('/catalog/', CATALOG);
     expect(states.length).toBeGreaterThan(3);
     expect(tips.map((t) => t.text)).toEqual(expect.arrayContaining(["DyLAN: continued past the ends of JPL's family", 'Settings']));
-    if (fullSite) expect(tips.some((t) => t.text.includes('bifurcation'))).toBe(true);
+    if (fullObserver) expect(tips.some((t) => t.text.includes('bifurcation'))).toBe(true);
     expect(tooLong(tips)).toEqual([]);
   });
 
-  it(`have at most ${LONGEST} characters in each line on the Solar system page, in every view and with the Objects menu open`, async () => {
-    const { states, tips } = await sweep('/solar-system/', SOLAR);
+  it(`have at most ${LONGEST} characters in each line on the Solar system ephemeris page, in every view and with the Objects menu open`, async () => {
+    const { states, tips } = await sweep('/solar-system-ephemeris/', SOLAR_SYSTEM_EPHEMERIS);
     expect(states.length).toBeGreaterThan(1);
     expect(tips.length).toBeGreaterThan(5);
     expect(tooLong(tips)).toEqual([]);

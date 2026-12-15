@@ -1,15 +1,15 @@
 import { encodeLink, identifier, validateObject, write, type TychoObject } from './objects.js';
 import type { TychoViewerElement } from './runtime/element.js';
 
-export const SITE = 'https://tycho.observer/';
+export const OBSERVER = 'https://tycho.observer/';
 export const LINK_LIMIT = 1800;
 export const FORM = 'https://github.com/beeson-group/tycho/issues/new?template=contribute-object.yml';
 export const FORM_LIMIT = 6000;
 
 /** The options of {@link show}. */
 export interface ShowOptions {
-  /** The site whose object tool is opened, by default `https://tycho.observer/`. */
-  site?: string;
+  /** The address of tycho.observer whose object tool is opened, by default `https://tycho.observer/`. */
+  observer?: string;
   /** The browsing context in which the object tool is opened, as the target of `window.open`, by default `_blank`. With null, nothing is opened or saved. */
   target?: string | null;
 }
@@ -26,7 +26,7 @@ function checked(objects: readonly TychoObject[]): void {
   for (const object of objects) validateObject(object);
 }
 
-const pageOf = (site: string): string => `${site.replace(/\/+$/, '')}/o/`;
+const pageOf = (observer: string): string => `${observer.replace(/\/+$/, '')}/o/`;
 
 export function save(blob: Blob, name: string): void {
   const a = document.createElement('a');
@@ -37,16 +37,16 @@ export function save(blob: Blob, name: string): void {
 }
 
 /**
- * The link of `objects` on the object tool of the site, `<site>o/#tyo=...`, which is opened with `window.open` in `options.target`. The objects are written into
+ * The link of `objects` on the object tool of tycho.observer, `<observer>o/#tyo=...`, which is opened with `window.open` in `options.target`. The objects are written into
  * the fragment of the link with {@link encodeLink}. A link longer than 1,800 characters is not built. The objects are then saved as the download
- * `<identifier>.tyo`, where the identifier is that of the first object, and the object tool `<site>o/` is returned and opened without them, for the file to be
+ * `<identifier>.tyo`, where the identifier is that of the first object, and the object tool `<observer>o/` is returned and opened without them, for the file to be
  * dropped on it. A caller can thus tell from a returned link without `#tyo=` that the file was saved. It throws a TychoError on an invalid object, and an Error on an empty
  * list.
  */
 export async function show(objects: readonly TychoObject[], options: ShowOptions = {}): Promise<string> {
   checked(objects);
   const target = options.target === undefined ? '_blank' : options.target;
-  const page = pageOf(options.site ?? SITE);
+  const page = pageOf(options.observer ?? OBSERVER);
   let link = page + (await encodeLink(objects));
   if (link.length > LINK_LIMIT) {
     link = page;

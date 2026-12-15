@@ -16,7 +16,7 @@ env:
 
 jobs:
   build:
-    name: Build the site
+    name: Build tycho.observer
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -34,31 +34,33 @@ jobs:
           enable-cache: false
       - name: NumPy knows each CPU feature that NPY_DISABLE_CPU_FEATURES names
         run: uv run python -W error::ImportWarning -c "import numpy"
-      - name: Download each input of the site from its GitHub Release, check its SHA-256, and build the site
-        run: uv run python site/build.py --fetch
+      - name: Download each input of tycho.observer from its GitHub Release, check its SHA-256, and build tycho.observer
+        run: uv run python observer/build.py --fetch
       - name: The landing page, the catalog tool with its release, and the object tool display their viewers under a path prefix, on a desktop and on a phone
         working-directory: web
-        run: npx vitest run test/site-page.test.ts test/site-catalog-page.test.ts test/periodic-orbit-catalog-release.test.ts test/object-page.test.ts
-      - name: Build the runtime and the Solar system page of the base of the pull request
+        run: npx vitest run test/observer-page.test.ts test/observer-catalog-page.test.ts test/periodic-orbit-catalog-release.test.ts test/object-page.test.ts
+      - name: Build the runtime and the Solar system ephemeris page of the base of the pull request
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           git fetch --no-tags --depth 1 origin "$BASE"
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
-          cp examples/solar-system/ephemeris.tyd "$RUNNER_TEMP/base/examples/solar-system/"
-          cp site/catalog/periodic-orbit-catalog-input.tyd "$RUNNER_TEMP/base/site/catalog/"
+          if [ -d "$RUNNER_TEMP/base/observer" ]; then o=observer e=solar-system-ephemeris; else o=site e=solar-system; fi
+          cp examples/solar-system-ephemeris/ephemeris.tyd "$RUNNER_TEMP/base/examples/$e/"
+          cp observer/catalog/periodic-orbit-catalog-input.tyd "$RUNNER_TEMP/base/$o/catalog/"
           npm --prefix "$RUNNER_TEMP/base/web" ci
           npm --prefix "$RUNNER_TEMP/base/web" run build
-          cd "$RUNNER_TEMP/base" && uv run python site/build.py --fetch --out "$RUNNER_TEMP/base-site"
-      - name: The Solar system page matches its record of bytes and draw calls, and its frame time is not slower than on the base
+          cd "$RUNNER_TEMP/base" && uv run python "$o/build.py" --fetch --out "$RUNNER_TEMP/base-observer"
+          [ "$e" = solar-system-ephemeris ] || mv "$RUNNER_TEMP/base-observer/$e" "$RUNNER_TEMP/base-observer/solar-system-ephemeris"
+      - name: The Solar system ephemeris page matches its record of bytes and draw calls, and its frame time is not slower than on the base
         env:
-          BASE_SITE: ${{ github.event_name == 'pull_request' && format('{0}/base-site', runner.temp) || '' }}
-        run: node web/scripts/record.mjs --out "$RUNNER_TEMP/record/record.json" ${BASE_SITE:+--base "$BASE_SITE"}
+          BASE_OBSERVER: ${{ github.event_name == 'pull_request' && format('{0}/base-observer', runner.temp) || '' }}
+        run: node web/scripts/record.mjs --out "$RUNNER_TEMP/record/record.json" ${BASE_OBSERVER:+--base "$BASE_OBSERVER"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:
-          name: solar-system-record
+          name: solar-system-ephemeris-record
           path: ${{ runner.temp }}/record/record.json
       - name: Find whether the push changes the release of the catalog or the rule of a candidate
         id: release
@@ -67,21 +69,21 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           git fetch --no-tags --depth 1 origin "$BEFORE"
-          if git diff --quiet "$BEFORE" HEAD -- site/catalog/releases.json site/catalog/excluded.json site/catalog/corrected.json site/catalog/build.py site/catalog/scan.mjs web/src/cr3bp.ts web/src/catalog.ts; then
+          if git diff --quiet "$BEFORE" HEAD -- observer/catalog/releases.json observer/catalog/excluded.json observer/catalog/corrected.json observer/catalog/build.py observer/catalog/scan.mjs web/src/cr3bp.ts web/src/catalog.ts; then
             echo changed=false >> "$GITHUB_OUTPUT"
           else
             echo changed=true >> "$GITHUB_OUTPUT"
           fi
       - name: No member of the release of the catalog, mirrored branches included, is a candidate
         if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || steps.release.outputs.changed == 'true')
-        run: node site/catalog/scan.mjs
+        run: node observer/catalog/scan.mjs
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
-          path: site/_build
+          path: observer/_build
 
   deploy:
-    name: Deploy the site
+    name: Deploy tycho.observer
     needs: [build]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

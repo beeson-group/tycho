@@ -74,7 +74,7 @@ const MODEL_NAMES: Record<string, string> = {
 };
 const IN_WORDS: Record<string, string> = {
   'cr3bp/2': 'the CR3BP with the secondary parameter σ',
-  [EPHEMERIS]: 'the ephemeris model on the SPICE kernels of the Solar system page',
+  [EPHEMERIS]: 'the ephemeris model on the SPICE kernels of the Solar system ephemeris page',
 };
 const KINDS: Record<string, string> = {
   'equilibrium-point': 'equilibrium point',

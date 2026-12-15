@@ -46,7 +46,7 @@ describe.skipIf(chromePath === null)('the gestures of a chart, attached to a bar
     dir = mkdtempSync(join(tmpdir(), 'tycho-chart-gestures-'));
     writeFileSync(
       join(dir, 'index.html'),
-      PAGE.replace('MODULE', () => readFileSync(join(root, 'site/catalog/parameter-panel.js'), 'utf8')),
+      PAGE.replace('MODULE', () => readFileSync(join(root, 'observer/catalog/parameter-panel.js'), 'utf8')),
     );
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');
@@ -203,7 +203,7 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(
       join(dir, 'index.html'),
-      FREE_PAGE.replace('MODULE', () => readFileSync(join(root, 'site/catalog/parameter-panel.js'), 'utf8')),
+      FREE_PAGE.replace('MODULE', () => readFileSync(join(root, 'observer/catalog/parameter-panel.js'), 'utf8')),
     );
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');

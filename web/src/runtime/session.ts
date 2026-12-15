@@ -279,14 +279,14 @@ function navigateTo(to: string | number): void {
 }
 
 /**
- * The saved state of the pages of the site and of its tools, e.g. the catalog tool, kept per tab in IndexedDB under an id of the tab that
+ * The saved state of the pages of tycho.observer and of its tools, e.g. the catalog tool, kept per tab in IndexedDB under an id of the tab that
  * is stored in sessionStorage. The state survives a reload, a visit to another page in the same tab, Back, and the reopening of a closed
  * tab. A new tab starts without a state. The entries of tabs not seen for 7 days are deleted when any page first uses `session`. Pages
  * written by pytycho do not use `session`.
  *
  * A page is unsaved while the `tyo` of its last `session.save` differs from the `tyo` at its last `session.markSaved`, or from
  * the first `tyo` saved in the tab when it was never marked. While a page of the tab is unsaved, a `beforeunload` listener is attached, and
- * the browser shows its leave dialog on a reload and on the close of the tab. The dialog is skipped for the navigations started by the site, i.e. by `session.navigate`, by
+ * the browser shows its leave dialog on a reload and on the close of the tab. The dialog is skipped for the navigations started by tycho.observer, i.e. by `session.navigate`, by
  * `session.send`, and by a plain click on a link to the same origin. It is skipped for Back as well. At the first pointerdown or keydown, the
  * session puts a marker entry with the address of the page on the history of the tab, below the entries of the undo steps of `tycho.history`.
  * A Back from the marker lands on the entry of the page without unloading it, and the session then moves the tab one entry back without the
@@ -302,7 +302,7 @@ function navigateTo(to: string | number): void {
  */
 export const session = {
   /**
-   * Keeps the state of `page`, a name that is unique within the site, e.g. `catalog`. The state is written 500 ms after the last call and
+   * Keeps the state of `page`, a name that is unique within tycho.observer, e.g. `catalog`. The state is written 500 ms after the last call and
    * when the page is hidden, and the promise resolves once it is written. The view is copied at the call.
    */
   save(page: string, state: SessionState): Promise<void> {

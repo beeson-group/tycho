@@ -1,4 +1,4 @@
-"""The object tool of the site, opened with :func:`show`, and their contribution to the catalog, prepared with :func:`contribute`.
+"""The object tool of tycho.observer, opened with :func:`show`, and their contribution to the catalog, prepared with :func:`contribute`.
 
 Both calls are described in the section Showing and contributing objects of the page Objects of the docs.
 """
@@ -17,7 +17,7 @@ from urllib.parse import quote
 from .container import ContainerWriter
 from .objects import _envelope_text, _fail, array_reference, encode_link, identifier, validate_object, write
 
-SITE = "https://tycho.observer/"
+OBSERVER = "https://tycho.observer/"
 LINK_LIMIT = 1800
 FORM = "https://github.com/beeson-group/tycho/issues/new?template=contribute-object.yml"
 FORM_LIMIT = 6000
@@ -42,27 +42,29 @@ def _checked(objects: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return objects
 
 
-def _page(site: str) -> str:
-    return site.rstrip("/") + "/o/"
+def _page(observer: str) -> str:
+    return observer.rstrip("/") + "/o/"
 
 
-def show(objects: Iterable[Mapping[str, Any]], path: str | os.PathLike[str] | None = None, *, site: str = SITE, browse: bool = True) -> str:
-    """The link of ``objects`` on the object tool of the site, ``<site>o/#tyo=...``, opened in the browser unless ``browse`` is false.
+def show(
+    objects: Iterable[Mapping[str, Any]], path: str | os.PathLike[str] | None = None, *, observer: str = OBSERVER, browse: bool = True
+) -> str:
+    """The link of ``objects`` on the object tool, ``<observer>o/#tyo=...``, opened in the browser unless ``browse`` is false.
 
     The objects are written into the fragment of the link with :func:`encode_link`. A link longer than ``LINK_LIMIT``, i.e. 1,800
     characters, is not built. The objects are then written to the ``.tyo`` file at ``path``, by default ``<identifier>.tyo`` in the
-    current directory, where the identifier is that of the first object. The object tool ``<site>o/`` is returned and opened without
-    the objects, and a :class:`UserWarning` is issued with the path of the file to drop on this tool. The site is
-    ``https://tycho.observer/`` unless ``site`` is given.
+    current directory, where the identifier is that of the first object. The object tool ``<observer>o/`` is returned and opened without
+    the objects, and a :class:`UserWarning` is issued with the path of the file to drop on this tool. The address of tycho.observer is
+    ``https://tycho.observer/`` unless ``observer`` is given.
 
     Raises :class:`~pytycho.ObjectError` on an invalid object, and :class:`ValueError` on an empty list.
     """
     objects = _checked(objects)
-    link = _page(site) + encode_link(objects)
+    link = _page(observer) + encode_link(objects)
     if len(link) > LINK_LIMIT:
         target = Path(path) if path is not None else Path(f"{identifier(objects[0])}.tyo")
         write(target, objects)
-        link = _page(site)
+        link = _page(observer)
         warnings.warn(
             f"the link of the objects would be longer than {LINK_LIMIT} characters, hence they are written to {target}. "
             f"Open {link} and drop the file on it",

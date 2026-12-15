@@ -50,7 +50,7 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the page of
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-catalog-undo-'));
-    execFileSync('uv', ['run', 'python', 'site/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
+    execFileSync('uv', ['run', 'python', 'observer/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
     page = `file://${join(dir, 'catalog', 'periodic-orbit-catalog.html')}`;
     chrome = await Chrome.launch(chromePath!);
     await chrome.send('Page.enable');

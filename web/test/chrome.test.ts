@@ -264,8 +264,8 @@ describe('chrome tokens', () => {
     expect(PART_CSS).toContain(`light-dark(${INTERACTION.light}, ${INTERACTION.dark})`);
   });
 
-  it('keep the blue of interaction only in the runtime, so that the site takes it from there', () => {
-    const css = readFileSync(new URL('../../site/tokens.css', import.meta.url), 'utf8');
+  it('keep the blue of interaction only in the runtime, so that tycho.observer takes it from there', () => {
+    const css = readFileSync(new URL('../../observer/tokens.css', import.meta.url), 'utf8');
     for (const blue of Object.values(INTERACTION)) expect(css.toLowerCase()).not.toContain(blue);
   });
 

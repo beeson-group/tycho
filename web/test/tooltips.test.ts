@@ -22,7 +22,7 @@ function objectTips(text: string, name: string): string[] {
   return [...block.matchAll(new RegExp(String.raw`^\s+(?:\w+|'[^']*'):\s*${STRING},?$`, 'gm'))].map((m) => unquote(m[1]!));
 }
 
-const sources = execFileSync('git', ['ls-files', '--', 'site/*.js', 'site/**/*.js', 'site/*.html', 'site/**/*.html', 'web/src/runtime/*.ts'], {
+const sources = execFileSync('git', ['ls-files', '--', 'observer/*.js', 'observer/**/*.js', 'observer/*.html', 'observer/**/*.html', 'web/src/runtime/*.ts'], {
   cwd: root,
   encoding: 'utf8',
 })
@@ -30,7 +30,7 @@ const sources = execFileSync('git', ['ls-files', '--', 'site/*.js', 'site/**/*.j
   .filter(Boolean);
 
 function bifurcationTips(): string[] {
-  const text = read('site/catalog/parameter-panel.js');
+  const text = read('observer/catalog/parameter-panel.js');
   const block = text.slice(text.indexOf('export const BIFURCATION = {'), text.indexOf('\n};', text.indexOf('export const BIFURCATION = {')));
   return block
     .split(/\n {2}\w+: \{/)
@@ -45,18 +45,18 @@ function bifurcationTips(): string[] {
 describe('tooltips', () => {
   const tips = [
     ...sources.flatMap((file) => literalTips(read(file)).map((tip) => ({ file, tip }))),
-    ...['TIP', 'END'].flatMap((name) => objectTips(read('site/catalog/page.js'), name).map((tip) => ({ file: 'site/catalog/page.js', tip }))),
-    ...bifurcationTips().map((tip) => ({ file: 'site/catalog/parameter-panel.js', tip })),
+    ...['TIP', 'END'].flatMap((name) => objectTips(read('observer/catalog/page.js'), name).map((tip) => ({ file: 'observer/catalog/page.js', tip }))),
+    ...bifurcationTips().map((tip) => ({ file: 'observer/catalog/parameter-panel.js', tip })),
   ];
 
-  it('are found on the pages of the site', () => {
+  it('are found on the pages of tycho.observer', () => {
     expect(tips.length).toBeGreaterThan(10);
     expect(tips.map((t) => t.tip)).toEqual(
       expect.arrayContaining(["DyLAN: continued past the ends of JPL's family", 'The continuation stopped at its time limit']),
     );
   });
 
-  it(`are at most ${LONGEST} characters long on every page of the site`, () => {
+  it(`are at most ${LONGEST} characters long on every page of tycho.observer`, () => {
     expect(tips.filter((t) => [...t.tip].length > LONGEST).map((t) => `${t.file}: ${t.tip}`)).toEqual([]);
   });
 });

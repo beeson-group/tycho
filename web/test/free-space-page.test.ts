@@ -9,17 +9,17 @@ import { Chrome, findChrome } from './chrome-driver';
 import { FREE_SPACE } from './free-space';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const built = join(root, 'site/_build');
+const built = join(root, 'observer/_build');
 const chromePath = findChrome();
-const fullSite = existsSync(join(built, 'catalog/index.html')) && existsSync(join(built, 'solar-system/index.html'));
-const buildable = fullSite || (existsSync(join(root, 'web/dist/tycho.js')) && spawnSync('uv', ['--version']).status === 0);
+const fullObserver = existsSync(join(built, 'catalog/index.html')) && existsSync(join(built, 'solar-system-ephemeris/index.html'));
+const buildable = fullObserver || (existsSync(join(root, 'web/dist/tycho.js')) && spawnSync('uv', ['--version']).status === 0);
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
 const SIZES = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
-const PAGES = ['catalog/', 'solar-system/'];
+const PAGES = ['catalog/', 'solar-system-ephemeris/'];
 
 const LOADED = `(async () => {
   const t0 = Date.now();
@@ -33,23 +33,23 @@ const LOADED = `(async () => {
   for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
 })()`;
 
-describe.skipIf(chromePath === null || !buildable)('the landing view of the pages of the site', () => {
+describe.skipIf(chromePath === null || !buildable)('the landing view of the pages of tycho.observer', () => {
   let chrome: Chrome;
   let server: Server;
   let origin: string;
   let scratch: string | null = null;
 
   beforeAll(async () => {
-    let site = built;
-    if (!fullSite) {
+    let observer = built;
+    if (!fullObserver) {
       scratch = mkdtempSync(join(tmpdir(), 'tycho-free-space-'));
-      site = join(scratch, 'site');
-      execFileSync('uv', ['run', 'python', 'site/build.py', '--sample', '--out', site], { cwd: root, stdio: 'pipe' });
+      observer = join(scratch, 'observer');
+      execFileSync('uv', ['run', 'python', 'observer/build.py', '--sample', '--out', observer], { cwd: root, stdio: 'pipe' });
     }
     server = createServer((req, res) => {
-      let file = join(site, decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname));
+      let file = join(observer, decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-      if (!file.startsWith(site) || !existsSync(file)) return void res.writeHead(404).end();
+      if (!file.startsWith(observer) || !existsSync(file)) return void res.writeHead(404).end();
       res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

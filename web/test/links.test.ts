@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { contribute, FORM, FORM_LIMIT, LINK_LIMIT, show, SITE } from '../src/links';
+import { contribute, FORM, FORM_LIMIT, LINK_LIMIT, show, OBSERVER } from '../src/links';
 import { arrayReference, decodeLink, identifier, read, type TychoObject } from '../src/objects';
 
 interface Cases {
-  site: string;
+  observer: string;
   link_limit: number;
   form: string;
   form_limit: number;
-  show: { name: string; objects: TychoObject[]; site: string; fits: boolean }[];
+  show: { name: string; objects: TychoObject[]; observer: string; fits: boolean }[];
   contribute: { name: string; objects: TychoObject[]; link: string; attach: boolean }[];
 }
 
@@ -32,14 +32,14 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('show', () => {
   it('has the constants of the shared cases', () => {
-    expect([SITE, LINK_LIMIT, FORM, FORM_LIMIT]).toEqual([CASES.site, CASES.link_limit, CASES.form, CASES.form_limit]);
+    expect([OBSERVER, LINK_LIMIT, FORM, FORM_LIMIT]).toEqual([CASES.observer, CASES.link_limit, CASES.form, CASES.form_limit]);
   });
 
   for (const c of CASES.show) {
     it(`puts the objects in the link of the page, or in a file above the limit: ${c.name}`, async () => {
       const { opened, saved } = browser();
-      const link = await show(c.objects, { site: c.site });
-      const page = `${c.site}o/`;
+      const link = await show(c.objects, { observer: c.observer });
+      const page = `${c.observer}o/`;
       if (c.fits) {
         expect(link.startsWith(`${page}#tyo=`)).toBe(true);
         expect(link.length).toBeLessThanOrEqual(LINK_LIMIT);
@@ -53,10 +53,10 @@ describe('show', () => {
     });
   }
 
-  it('opens nothing and saves nothing when the target is null, and takes a site without its last slash', async () => {
+  it('opens nothing and saves nothing when the target is null, and takes an address of tycho.observer without its last slash', async () => {
     const { opened, saved } = browser();
-    expect(await show(CASES.show[2]!.objects, { target: null })).toBe(`${SITE}o/`);
-    expect((await show(HALO, { site: 'http://localhost:8000', target: '_self' })).startsWith('http://localhost:8000/o/#tyo=')).toBe(true);
+    expect(await show(CASES.show[2]!.objects, { target: null })).toBe(`${OBSERVER}o/`);
+    expect((await show(HALO, { observer: 'http://localhost:8000', target: '_self' })).startsWith('http://localhost:8000/o/#tyo=')).toBe(true);
     expect(saved).toEqual([]);
     expect(opened.map(([, target]) => target)).toEqual(['_self']);
   });

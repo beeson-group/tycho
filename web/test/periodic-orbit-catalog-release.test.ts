@@ -6,10 +6,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const built = join(root, 'site/_build');
+const built = join(root, 'observer/_build');
 const saved = join(built, 'catalog/periodic-orbit-catalog.html');
 const chromePath = findChrome();
-const fullSite = existsSync(join(built, 'catalog/index.html')) && existsSync(saved);
+const fullObserver = existsSync(join(built, 'catalog/index.html')) && existsSync(saved);
 
 const PREFIX = '/tycho/';
 const TYPES: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
@@ -53,7 +53,7 @@ const READY = `(async () => {
     if (branch !== undefined) await set(control('branch'), branch);
   };
   window.places = () =>
-    [...document.querySelectorAll('.site *, #first *')]
+    [...document.querySelectorAll('.observer *, #first *')]
       .filter((e) => !e.closest('dd, option, .count, #settings, .marks, .fill, .bins i') && e.tagName !== 'TYCHO-VIEWER')
       .map((e) => {
         const r = e.getBoundingClientRect();
@@ -72,7 +72,7 @@ const READY = `(async () => {
   await settle();
 })()`;
 
-describe.skipIf(chromePath === null || !fullSite)('the bifurcations, the pieces, the ends, and the maps of release 2026.12 in the catalog tool', () => {
+describe.skipIf(chromePath === null || !fullObserver)('the bifurcations, the pieces, the ends, and the maps of release 2026.12 in the catalog tool', () => {
   let chrome: Chrome;
   let server: Server;
   let origin: string;

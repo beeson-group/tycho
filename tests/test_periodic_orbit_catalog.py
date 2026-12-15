@@ -24,7 +24,7 @@ import pytycho as ty
 from pytycho.container import Container
 
 ROOT = Path(__file__).resolve().parents[1]
-HERE = ROOT / "site" / "catalog"
+HERE = ROOT / "observer" / "catalog"
 SAMPLE = HERE / "sample"
 INPUT = HERE / "periodic-orbit-catalog-input.tyd"
 
@@ -38,11 +38,11 @@ def _load(name: str, path: Path):
     return module
 
 
-pack = _load("site_catalog_pack", HERE / "pack.py")
-builder = _load("site_catalog_build", HERE / "build.py")
-fetch = _load("site_catalog_fetch", HERE / "fetch.py")
-bifurcations = _load("site_catalog_bifurcations", HERE / "bifurcations.py")
-site_build = _load("site_build", ROOT / "site" / "build.py")
+pack = _load("observer_catalog_pack", HERE / "pack.py")
+builder = _load("observer_catalog_build", HERE / "build.py")
+fetch = _load("observer_catalog_fetch", HERE / "fetch.py")
+bifurcations = _load("observer_catalog_bifurcations", HERE / "bifurcations.py")
+observer_build = _load("observer_build", ROOT / "observer" / "build.py")
 
 
 @pytest.fixture(scope="session")
@@ -345,7 +345,7 @@ def test_thinning_keeps_the_ends_and_respects_the_cap_with_repeated_points():
 def _join(tmp_path: Path, catalog: str, page: str) -> str:
     (tmp_path / "catalog.js").write_text(catalog, encoding="utf-8")
     (tmp_path / "page.js").write_text(page, encoding="utf-8")
-    return site_build.module(tmp_path / "page.js")
+    return observer_build.module(tmp_path / "page.js")
 
 
 def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build(tmp_path):
@@ -405,7 +405,7 @@ def test_the_joined_module_executes_across_a_semicolonless_boundary(tmp_path):
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to parse the joined module")
 def test_the_module_of_the_page_is_parsed_by_node():
-    joined = site_build.module(HERE / "page.js")
+    joined = observer_build.module(HERE / "page.js")
     command = ["node", "--check", "--input-type=module"]
     result = subprocess.run(command, input=joined, text=True, capture_output=True, check=False)
     assert result.returncode == 0, result.stderr
@@ -415,7 +415,7 @@ def test_the_module_of_the_page_is_parsed_by_node():
 
 def test_a_family_is_framed_without_the_false_warnings_of_matmul_on_apple_silicon():
     points = np.random.default_rng(0).normal(size=(5120, 3))
-    keyframe = site_build.framing(points, **site_build.HERO_VIEW, aspect=16 / 9)
+    keyframe = observer_build.framing(points, **observer_build.HERO_VIEW, aspect=16 / 9)
     assert np.isfinite(keyframe["center"]).all()
     assert keyframe["width"] > 0
 
@@ -423,14 +423,14 @@ def test_a_family_is_framed_without_the_false_warnings_of_matmul_on_apple_silico
 @pytest.mark.parametrize("value", ["['it\\'s']", '["it\'s"]', "{ a: 1, // the first\n  b: 2 }", "{ a: 1, /* the first */ b: 2 }", "[`a`]"])
 def test_a_constant_of_the_page_that_is_not_a_plain_literal_is_refused_by_name(tmp_path, monkeypatch, value):
     (tmp_path / "page.js").write_text(f"const ODD = {value};\n", encoding="utf-8")
-    monkeypatch.setattr(site_build, "CATALOG", tmp_path)
+    monkeypatch.setattr(observer_build, "CATALOG", tmp_path)
     with pytest.raises(SystemExit, match="ODD"):
-        site_build.literal("ODD")
+        observer_build.literal("ODD")
 
 
 def test_a_member_on_the_landing_page_is_sampled_as_the_catalog_tool_samples_it_with_the_propagator_of_pytycho():
     state, options = np.array([0.8, 0, 0, 0, 0.1, 0]), {"rtol": 1e-9, "atol": 1e-12, "minSamples": 96, "maxSamples": 160}
-    positions, time = site_build.sampled(state, 3.0, 0.01215, options)
+    positions, time = observer_build.sampled(state, 3.0, 0.01215, options)
     run = ty.propagate(state, 0.01215, 3.0, rtol=1e-9, atol=1e-12, min_samples=96, max_samples=160)
     assert positions.tolist() == run.states[:, :3].tolist()
     assert time.tolist() == run.time.tolist()
@@ -442,7 +442,7 @@ def test_a_member_on_the_landing_page_is_sampled_over_one_period_on_its_orbit():
     row = [float(v) for v in answer["data"][len(answer["data"]) // 2]]
     state, period = np.array(row[:6]), row[answer["fields"].index("period")]
     options = {"rtol": 1e-9, "minSamples": 96, "maxSamples": 160}
-    positions, time = site_build.sampled(state, period, mu, options)
+    positions, time = observer_build.sampled(state, period, mu, options)
     assert 96 <= len(time) <= 160
     assert time[0] == 0
     assert time[-1] == pytest.approx(period, rel=1e-12)

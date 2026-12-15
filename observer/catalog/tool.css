@@ -1,0 +1,41 @@
+:root[data-theme='dark'] {
+  --observer: 48px;
+}
+
+:root[data-preview] {
+  --observer: 0px;
+}
+
+.observer .single {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+
+.observer .single:hover {
+  color: var(--fg);
+}
+
+#title h1 {
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif;
+  font-size: 1.25rem;
+  font-weight: 400;
+}
+
+@media (min-width: 1001px) {
+  #first {
+    height: calc(100dvh - var(--observer));
+  }
+}
+
+@media (max-width: 360px) {
+  #title {
+    gap: 4px;
+  }
+
+  #title h1 {
+    font-size: 1.0625rem;
+  }
+}

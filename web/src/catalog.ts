@@ -416,7 +416,7 @@ export async function query(parameters: Query, options?: CatalogOptions): Promis
 
 /**
  * The manifest of a release, or of the latest release without the option `release`, checked against the SHA-256 that the list of releases pins. The tools
- * of the site fill their menus of systems and branches from it.
+ * of tycho.observer fill their menus of systems and branches from it.
  */
 export async function manifest(options?: CatalogOptions): Promise<Manifest> {
   const root = rootOf(options);
@@ -425,7 +425,7 @@ export async function manifest(options?: CatalogOptions): Promise<Manifest> {
 }
 
 /**
- * The members of the branch at `path`, e.g. `'earth-moon/halo/L1/S'`, as typed arrays, for the tools of the site that display a whole family without one
+ * The members of the branch at `path`, e.g. `'earth-moon/halo/L1/S'`, as typed arrays, for the tools of tycho.observer that display a whole family without one
  * object being built per member. The state of a mirrored branch is computed from the blob of its partner. With the option `drawn`, only the members that
  * the catalog tool displays, which the release chooses, are given, and `row` tells where each is among all members.
  */

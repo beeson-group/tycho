@@ -228,7 +228,7 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     expect(await line('light')).toEqual([rgb(PALETTES.light.foreground), '1']);
   });
 
-  it('keeps its line hidden while it is dragged when the page sets --tycho-divider-active to 0, as the landing page of the site does', async () => {
+  it('keeps its line hidden while it is dragged when the page sets --tycho-divider-active to 0, as the landing page of tycho.observer does', async () => {
     await open('alone');
     const opacity = await call<string>(`
       const d = document.getElementById('v');

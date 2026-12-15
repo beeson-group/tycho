@@ -15,9 +15,9 @@ const PREVIEWS = [
   { name: 's-to-z', args: ['examples/s-to-z/build.py', '--preview', '--out'], out: '', page: 's-to-z-preview.html', input: null, replay: true },
   {
     name: 'periodic-orbit-catalog',
-    args: ['site/build.py', '--sample', '--out'],
-    out: 'site',
-    page: 'site/catalog/periodic-orbit-catalog.html?preview',
+    args: ['observer/build.py', '--sample', '--out'],
+    out: 'observer',
+    page: 'observer/catalog/periodic-orbit-catalog.html?preview',
     input: null,
     replay: false,
   },
@@ -65,7 +65,7 @@ const STATE = `(async () => {
     advanced: v.time !== start,
     drawn: window.__drawn,
     exports: parts.filter((e) => shown(e) && /export/i.test(e.getAttribute('aria-label') ?? e.textContent ?? '') && !e.children.length).length,
-    shown: ['.site', '#title', '#filters', '#clock', '#table', '#about', 'tycho-divider'].filter((s) => document.querySelector(s) && shown(document.querySelector(s))),
+    shown: ['.observer', '#title', '#filters', '#clock', '#table', '#about', 'tycho-divider'].filter((s) => document.querySelector(s) && shown(document.querySelector(s))),
     overflow: [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight],
   };
 })()`;
@@ -153,7 +153,7 @@ describe.skipIf(chromePath === null || !buildable)('the saved catalog as the pre
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'tycho-stage-'));
-    execFileSync('uv', ['run', 'python', 'site/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
+    execFileSync('uv', ['run', 'python', 'observer/build.py', '--sample', '--out', dir], { cwd: root, stdio: 'pipe' });
     writeFileSync(join(dir, 'stage.html'), '<!doctype html><iframe src="catalog/periodic-orbit-catalog.html?preview" width="1024" height="576"></iframe>');
     server = createServer((request, response) => {
       try {
@@ -177,7 +177,7 @@ describe.skipIf(chromePath === null || !buildable)('the saved catalog as the pre
   it('gives the page of the stage the canvas of the viewer through the document of its iframe, in the mode of the preview', async () => {
     const { port } = server.address() as { port: number };
     await chrome.send('Page.navigate', { url: `http://127.0.0.1:${port}/stage.html` });
-    const at = await chrome.evaluate<{ canvas: boolean; preview: boolean; site: boolean; fetched: string[] }>(`(async () => {
+    const at = await chrome.evaluate<{ canvas: boolean; preview: boolean; observer: boolean; fetched: string[] }>(`(async () => {
       const t0 = Date.now();
       const frame = () => document.querySelector('iframe').contentWindow.document;
       while (!document.querySelector('iframe')?.contentWindow?.document.querySelector('tycho-viewer')?.shadowRoot?.querySelector('canvas')) {
@@ -187,10 +187,10 @@ describe.skipIf(chromePath === null || !buildable)('the saved catalog as the pre
       return {
         canvas: frame().querySelector('tycho-viewer').shadowRoot.querySelector('canvas').tagName === 'CANVAS',
         preview: frame().documentElement.hasAttribute('data-preview'),
-        site: frame().querySelector('.site').checkVisibility(),
+        observer: frame().querySelector('.observer').checkVisibility(),
         fetched: document.querySelector('iframe').contentWindow.performance.getEntriesByType('resource').map((e) => e.name),
       };
     })()`);
-    expect(at).toEqual({ canvas: true, preview: true, site: false, fetched: [] });
+    expect(at).toEqual({ canvas: true, preview: true, observer: false, fetched: [] });
   }, 60_000);
 });

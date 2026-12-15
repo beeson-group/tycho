@@ -209,7 +209,7 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     ]);
   });
 
-  it('keeps a page unsaved on the other pages of the tab, and skips the leave dialog for navigate and for a link of the site', async () => {
+  it('keeps a page unsaved on the other pages of the tab, and skips the leave dialog for navigate and for a link of tycho.observer', async () => {
     await fresh();
     await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
     const activate = async () => {

@@ -15,8 +15,8 @@ const WRITTEN_AS_D = [
 const writtenAsD = (line: string) => WRITTEN_AS_D.some((pattern) => pattern.test(line));
 
 describe('the unit of days', () => {
-  it('is spelled out as days, and never written as d, in the tracked sources of site/ and web/src/', () => {
-    const tracked = execFileSync('git', ['ls-files', '-z', '--', 'site', 'web/src'], { cwd: root, encoding: 'utf8' })
+  it('is spelled out as days, and never written as d, in the tracked sources of observer/ and web/src/', () => {
+    const tracked = execFileSync('git', ['ls-files', '-z', '--', 'observer', 'web/src'], { cwd: root, encoding: 'utf8' })
       .split('\0')
       .filter((file) => SOURCES.test(file));
     const hits = tracked.flatMap((file) =>

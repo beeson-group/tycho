@@ -177,7 +177,7 @@ function decimalsOf(step: number): number {
 }
 
 /**
- * The class of the `<tycho-slider>` element, the one slider of the viewer, of the site, and of the tools built on the runtime.
+ * The class of the `<tycho-slider>` element, the one slider of the viewer, of tycho.observer, and of the tools built on the runtime.
  *
  * The label, the track, and the box with the typed value are displayed in one row. The label is never cut or covered. When the label on one
  * line, a track of 96 px, and the box do not fit in the width of the slider, the label and the box are displayed above the track, and the

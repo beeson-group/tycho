@@ -21,7 +21,7 @@ You can also embed the page in a website, retaining the interactive UI elements,
 TyCHO is not a physics engine, but it does plot real data.
 
 The core idea is:
-1. Generate your data from your preferred choice of trajectory optimization software (e.g. [pydylan](https://github.com/beeson-group/pydylan), with which we computed the Broucke families of our gallery);
+1. Generate your data from your preferred choice of trajectory optimization software;
 2. Call `pytycho`, our python package that takes your data and efficiently compresses it into a binary container, `data.tyd`, and a JSON scene document with metadata, `scene.tys`;
 3. Display the scene in the browser with our runtime renderer (built on [three.js](https://threejs.org/)).
 
@@ -39,7 +39,7 @@ Install `pytycho` with the command below. The only requirements are Python and N
 pip install pytycho
 ```
 
-The script below writes a page, `loop.html`, with one closed loop in two panels side by side. The loop is displayed in a rotating frame on the left, and in an inertial frame on the right.
+Below is a minimal script to write a simple looping orbit in rotating (left) and inertial (right) frames.
 
 <!-- minimal-scene:start -->
 ```python

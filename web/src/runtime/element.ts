@@ -129,7 +129,7 @@ const ORBIT_KEYS: readonly { keys: readonly string[]; does: string; turn?: true 
   { keys: ['F'], does: 'reset' },
 ];
 
-/** The media query of a phone turned sideways, i.e. a touch screen in landscape at most 500 px high, read by the viewer and by the pages of the site. */
+/** The media query of a phone turned sideways, i.e. a touch screen in landscape at most 500 px high, read by the viewer and by the pages of tycho.observer. */
 export const PHONE_SIDEWAYS = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
 const PHONE = `(max-width: 720px), ${PHONE_SIDEWAYS}`;
 const onPhone = (): boolean => typeof matchMedia === 'function' && matchMedia(PHONE).matches;

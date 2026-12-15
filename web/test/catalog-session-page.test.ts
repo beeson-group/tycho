@@ -9,10 +9,10 @@ import { chromeArgs } from '../scripts/chrome.mjs';
 import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const built = join(root, 'site/_build');
+const built = join(root, 'observer/_build');
 const chromePath = findChrome();
-const fullSite = existsSync(join(built, 'catalog/index.html'));
-const buildable = fullSite || (existsSync(join(root, 'web/dist/tycho.js')) && spawnSync('uv', ['--version']).status === 0);
+const fullObserver = existsSync(join(built, 'catalog/index.html'));
+const buildable = fullObserver || (existsSync(join(root, 'web/dist/tycho.js')) && spawnSync('uv', ['--version']).status === 0);
 
 const PREFIX = '/tycho/';
 const TYPES: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
@@ -58,24 +58,24 @@ const disabled = (feature: string) => {
 describe.skipIf(chromePath === null || !buildable)('the state of the catalog tool in the tab store', { timeout: 60_000 }, () => {
   let server: Server;
   let origin: string;
-  let site: string;
+  let observer: string;
   let scratch: string | null = null;
 
   beforeAll(async () => {
-    site = built;
-    if (!fullSite) {
-      scratch = mkdtempSync(join(tmpdir(), 'tycho-site-'));
-      site = join(scratch, 'site');
-      execFileSync('uv', ['run', 'python', 'site/build.py', '--sample', '--out', site], { cwd: root, stdio: 'pipe' });
+    observer = built;
+    if (!fullObserver) {
+      scratch = mkdtempSync(join(tmpdir(), 'tycho-observer-'));
+      observer = join(scratch, 'observer');
+      execFileSync('uv', ['run', 'python', 'observer/build.py', '--sample', '--out', observer], { cwd: root, stdio: 'pipe' });
     }
     const bundle = readFileSync(inject('tychoBundle'));
     server = createServer((req, res) => {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       if (!path.startsWith(PREFIX)) return void res.writeHead(404).end();
       if (path === `${PREFIX}tycho.js`) return void res.writeHead(200, { 'content-type': 'text/javascript' }).end(bundle);
-      let file = join(site, path.slice(PREFIX.length));
+      let file = join(observer, path.slice(PREFIX.length));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-      if (!file.startsWith(site) || !existsSync(file)) return void res.writeHead(404).end();
+      if (!file.startsWith(observer) || !existsSync(file)) return void res.writeHead(404).end();
       res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -90,7 +90,7 @@ describe.skipIf(chromePath === null || !buildable)('the state of the catalog too
   }, 30_000);
 
   for (const cache of [false, true]) {
-    it(`restores the controls after another page of the site and Back, with the back-forward cache ${cache ? 'enabled' : 'disabled'}`, async () => {
+    it(`restores the controls after another page of tycho.observer and Back, with the back-forward cache ${cache ? 'enabled' : 'disabled'}`, async () => {
       const chrome = await Chrome.launch(chromePath!, cache ? [] : [disabled('BackForwardCache')]);
       try {
         await chrome.send('Page.enable');

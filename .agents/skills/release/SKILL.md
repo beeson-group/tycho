@@ -10,34 +10,34 @@ pytycho and `@beeson-group/tycho` are released together from one tag, and both p
 ## Release a version
 
 1. Set the version `X.Y.Z` in `src/pytycho/__init__.py`, `web/package.json`, `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json`, and run `python3 .github/check_versions.py`, which fails while the four disagree.
-2. Print the hashes of the example inputs with `shasum -a 256 examples/*/*-input.tyd examples/solar-system/ephemeris.tyd`. Set `INPUT_SHA256` in `examples/broucke/build.py`, `examples/manifolds/build.py`, and `examples/solar-system/build.py` to the hashes of the `broucke-input.tyd`, the `manifolds-input.tyd`, and the `ephemeris.tyd` that you will attach to the release, so that each page is built only from its released input. The input of the catalog, `periodic-orbit-catalog-input.tyd`, is downloaded from the previous release into the `site/catalog/` folder with `uv run python site/build.py --fetch`, unless it was packed again with the script `site/catalog/pack.py`. The ephemeris of the solar system is downloaded from the previous release likewise, unless it was written again with the script `examples/solar-system/fetch.py`.
+2. Print the hashes of the example inputs with `shasum -a 256 examples/*/*-input.tyd examples/solar-system-ephemeris/ephemeris.tyd`. Set `INPUT_SHA256` in `examples/broucke/build.py`, `examples/manifolds/build.py`, and `examples/solar-system-ephemeris/build.py` to the hashes of the `broucke-input.tyd`, the `manifolds-input.tyd`, and the `ephemeris.tyd` that you will attach to the release, so that each page is built only from its released input. The input of the catalog, `periodic-orbit-catalog-input.tyd`, is downloaded from the previous release into the `observer/catalog/` folder with `uv run python observer/build.py --fetch`, unless it was packed again with the script `observer/catalog/pack.py`. The ephemeris of the solar system is downloaded from the previous release likewise, unless it was written again with the script `examples/solar-system-ephemeris/fetch.py`.
 3. For a release candidate, i.e. a trial version published before the release, set the version to `X.Y.ZrcN` in the four files and run `cd.yml` by hand. Once a person approves the environment `testpypi`, pytycho is uploaded to TestPyPI, the test instance of PyPI. Nothing is published to npm, since a test registry does not exist on npm. Install the release candidate in a clean environment, open a page that it writes, and set the version back to `X.Y.Z`.
 4. Once the pull request with steps 1 and 2 is merged into `main`, tag `vX.Y.Z` on the `main` branch and publish a GitHub Release from the tag, with the notes generated on GitHub. The release notes are the titles of the merged pull requests, hence each title is written for a user. The pull requests of Dependabot and pre-commit.ci are left out of them, as configured in `.github/release.yml`.
 5. When you publish the release, `cd.yml` is started, and the tag and the four versions are checked against each other in it. The runtime is then built once, tested, and packed, and both packages are published after a person approves the environment `pypi` or `npm`.
 
 ## Attach the examples and the GIF
 
-Run the steps below from the repository root of a checkout of the tag, with the runtime built, the four inputs of step 2 in `examples/broucke/`, `examples/manifolds/`, `examples/solar-system/`, and `site/catalog/`, and Google Chrome and ffmpeg installed.
+Run the steps below from the repository root of a checkout of the tag, with the runtime built, the four inputs of step 2 in `examples/broucke/`, `examples/manifolds/`, `examples/solar-system-ephemeris/`, and `observer/catalog/`, and Google Chrome and ffmpeg installed.
 
-1. Build the example pages, the slide variant of s-to-z, the preview variant of each example, i.e. the page that claudiovestini.com shows in an iframe, and the site, whose catalog tool is saved as HTML into `site/_build/catalog/periodic-orbit-catalog.html`. The saved catalog is its own preview, with `?preview` in its address.
+1. Build the example pages, the slide variant of s-to-z, the preview variant of each example, i.e. the page that claudiovestini.com shows in an iframe, and tycho.observer, whose catalog tool is saved as HTML into `observer/_build/catalog/periodic-orbit-catalog.html`. The saved catalog is its own preview, with `?preview` in its address.
    ```sh
    uv run python examples/broucke/build.py
    uv run python examples/manifolds/build.py
    uv run python examples/s-to-z/build.py
    uv run python examples/s-to-z/build.py --slide
-   uv run python examples/solar-system/build.py
+   uv run python examples/solar-system-ephemeris/build.py
    uv run python examples/broucke/build.py --preview
    uv run python examples/manifolds/build.py --preview
    uv run python examples/s-to-z/build.py --preview
-   uv run python site/build.py
+   uv run python observer/build.py
    ```
 2. Take the poster of each page, i.e. the still shown above the link to the page in the gallery of the docs, at 1920 by 1080 in the middle of the loop.
    ```sh
    node web/scripts/poster.mjs examples/broucke/broucke.html examples/broucke/broucke.png
    node web/scripts/poster.mjs examples/manifolds/manifolds.html examples/manifolds/manifolds.png
    node web/scripts/poster.mjs examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png
-   node web/scripts/poster.mjs examples/solar-system/solar-system.html examples/solar-system/solar-system.png
-   node web/scripts/poster.mjs site/_build/catalog/periodic-orbit-catalog.html site/_build/catalog/periodic-orbit-catalog.png
+   node web/scripts/poster.mjs examples/solar-system-ephemeris/solar-system-ephemeris.html examples/solar-system-ephemeris/solar-system-ephemeris.png
+   node web/scripts/poster.mjs observer/_build/catalog/periodic-orbit-catalog.html observer/_build/catalog/periodic-orbit-catalog.png
    ```
 3. Convert the screen recording of the Broucke page to the GIF of the README. Claudio Vestini records this video for each release, while he uses the page in a full-screen browser, hence ask him for the file. The picture of the README is loaded from `https://github.com/beeson-group/tycho/releases/latest/download/broucke.gif`, hence it is broken whenever this file is missing from the latest release. Add `-t SECONDS` before each `-i recording.mov` to cut the end of the recording, where the browser bar or the recording controls come into view.
    ```sh
@@ -51,8 +51,8 @@ Run the steps below from the repository root of a checkout of the tag, with the 
      examples/manifolds/manifolds.html examples/manifolds/manifolds.png examples/manifolds/manifolds-preview.html \
      examples/manifolds/manifolds-input.tyd \
      examples/s-to-z/s-to-z.html examples/s-to-z/s-to-z.png examples/s-to-z/s-to-z-slide.html examples/s-to-z/s-to-z-preview.html \
-     examples/solar-system/solar-system.html examples/solar-system/solar-system.png examples/solar-system/ephemeris.tyd \
-     site/_build/catalog/periodic-orbit-catalog.html site/_build/catalog/periodic-orbit-catalog.png site/catalog/periodic-orbit-catalog-input.tyd \
+     examples/solar-system-ephemeris/solar-system-ephemeris.html examples/solar-system-ephemeris/solar-system-ephemeris.png examples/solar-system-ephemeris/ephemeris.tyd \
+     observer/_build/catalog/periodic-orbit-catalog.html observer/_build/catalog/periodic-orbit-catalog.png observer/catalog/periodic-orbit-catalog-input.tyd \
      --clobber --repo beeson-group/tycho
    gh release upload vX.Y.Z broucke.gif --repo beeson-group/tycho
    ```

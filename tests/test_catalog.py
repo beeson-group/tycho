@@ -21,7 +21,7 @@ from pytycho import cr3bp
 from pytycho.catalog import _mirrored
 
 ROOT = Path(__file__).resolve().parents[1]
-CATALOG = ROOT / "site" / "catalog"
+CATALOG = ROOT / "observer" / "catalog"
 SHARED = ROOT / "spec" / "catalog"
 CASES = json.loads((SHARED / "cases.json").read_text(encoding="utf-8"))
 FIXTURE = SHARED / CASES["catalog"]
@@ -38,9 +38,9 @@ def _load(name: str, path: Path):
     return module
 
 
-builder = _load("site_catalog_build", ROOT / "site" / "catalog" / "build.py")
-corrector = _load("site_catalog_correct", ROOT / "site" / "catalog" / "correct.py")
-pack = _load("site_catalog_pack_for_the_catalog", CATALOG / "pack.py")
+builder = _load("observer_catalog_build", ROOT / "observer" / "catalog" / "build.py")
+corrector = _load("observer_catalog_correct", ROOT / "observer" / "catalog" / "correct.py")
+pack = _load("observer_catalog_pack_for_the_catalog", CATALOG / "pack.py")
 
 
 def _files(root: Path) -> dict[str, bytes]:
@@ -670,7 +670,7 @@ def test_each_shared_failure_is_raised_under_its_rule(tmp_path, case):
 
 
 @pytest.mark.skipif(
-    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python site/build.py --fetch`"
+    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python observer/build.py --fetch`"
 )
 def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     started = time.perf_counter()
@@ -720,7 +720,7 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
 
 
 @pytest.mark.skipif(
-    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python site/build.py --fetch`"
+    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python observer/build.py --fetch`"
 )
 def test_a_member_whose_mirrored_member_is_a_candidate_is_left_out_when_the_corrector_does_not_close_both():
     container = ty.Container(builder.INPUT.read_bytes())
@@ -743,7 +743,7 @@ def test_a_member_whose_mirrored_member_is_a_candidate_is_left_out_when_the_corr
 
 
 @pytest.mark.skipif(
-    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python site/build.py --fetch`"
+    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python observer/build.py --fetch`"
 )
 def test_the_mirrored_member_of_every_corrected_member_is_not_a_candidate():
     meta = ty.Container(builder.INPUT.read_bytes()).meta["catalog"]

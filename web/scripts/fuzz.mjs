@@ -13,23 +13,23 @@ const bombadil = '@antithesishq/bombadil@0.8.1';
 const durations = process.argv.slice(2).filter((arg) => /^\d+[smh]?$/.test(arg));
 const named = process.argv.slice(2).filter((arg) => !durations.includes(arg));
 const limit = durations[0] ?? '60s';
-const sitePages = [
-  'site/_build/catalog/index.html',
-  'site/_build/o/index.html#p15hh57n9yv9yfjb9k1y17bx05b9ab22@2026.12/earth-moon/halo/L1/N',
-  'site/_build/solar-system/index.html',
-  'site/_build/maps/index.html',
+const observerPages = [
+  'observer/_build/catalog/index.html',
+  'observer/_build/o/index.html#p15hh57n9yv9yfjb9k1y17bx05b9ab22@2026.12/earth-moon/halo/L1/N',
+  'observer/_build/solar-system-ephemeris/index.html',
+  'observer/_build/maps/index.html',
 ];
-const pages = (named.length > 0 ? named : ['web/dev/index.html']).flatMap((page) => (page === 'site' ? sitePages : [page]));
+const pages = (named.length > 0 ? named : ['web/dev/index.html']).flatMap((page) => (page === 'observer' ? observerPages : [page]));
 const specs = {
   'web/dev/index.html': 'fuzz-spec-dev.mjs',
-  'site/_build/solar-system/index.html': 'fuzz-spec-solar-system.mjs',
+  'observer/_build/solar-system-ephemeris/index.html': 'fuzz-spec-solar-system-ephemeris.mjs',
 };
 const viewports = [
   ['desktop', 1280, 800],
   ['phone', 390, 844],
 ];
 const missing = pages.filter((page) => !existsSync(join(root, page.split('#')[0])));
-if (missing.length > 0) throw new Error(`the pages ${missing.join(', ')} are missing. Build the site with uv run python site/build.py --fetch.`);
+if (missing.length > 0) throw new Error(`the pages ${missing.join(', ')} are missing. Build tycho.observer with uv run python observer/build.py --fetch.`);
 const types = {
   '.html': 'text/html',
   '.js': 'text/javascript',

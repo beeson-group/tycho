@@ -1,5 +1,5 @@
 {
- "site": "https://tycho.observer/",
+ "observer": "https://tycho.observer/",
  "link_limit": 1800,
  "form": "https://github.com/beeson-group/tycho/issues/new?template=contribute-object.yml",
  "form_limit": 6000,
@@ -31,11 +31,11 @@
      }
     }
    ],
-   "site": "https://tycho.observer/",
+   "observer": "https://tycho.observer/",
    "fits": true
   },
   {
-   "name": "halo on another site",
+   "name": "halo on another build of tycho.observer",
    "objects": [
     {
      "kind": "periodic-orbit",
@@ -61,7 +61,7 @@
      }
     }
    ],
-   "site": "http://localhost:8000/",
+   "observer": "http://localhost:8000/",
    "fits": true
   },
   {
@@ -468,7 +468,7 @@
      }
     }
    ],
-   "site": "https://tycho.observer/",
+   "observer": "https://tycho.observer/",
    "fits": false
   },
   {
@@ -499,7 +499,7 @@
      }
     }
    ],
-   "site": "https://tycho.observer/",
+   "observer": "https://tycho.observer/",
    "fits": true
   }
  ],

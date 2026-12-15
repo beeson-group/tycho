@@ -7,18 +7,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const site = join(root, 'site/_build');
+const observer = join(root, 'observer/_build');
 const fixture = join(root, 'spec/catalog/fixture');
-const built = existsSync(join(site, 'o/index.html')) && existsSync(join(site, 'tycho.js'));
+const built = existsSync(join(observer, 'o/index.html')) && existsSync(join(observer, 'tycho.js'));
 const chromePath = findChrome();
-if (!built) console.warn('the test of the object tool is skipped, since site/_build/o is missing. Build it with `uv run python site/build.py`');
+if (!built) console.warn('the test of the object tool is skipped, since observer/_build/o is missing. Build it with `uv run python observer/build.py`');
 
 const PREFIX = '/tycho/';
 const FAKE_PROPAGATOR = join(root, 'web/test/fake-propagator.js');
 const KERNELS = createHash('sha256')
-  .update(readFileSync(join(root, 'examples/solar-system/kernels.json')))
+  .update(readFileSync(join(root, 'examples/solar-system-ephemeris/kernels.json')))
   .digest('hex');
-const pairsFile = join(site, 'solar-system/pairs.json');
+const pairsFile = join(observer, 'solar-system-ephemeris/pairs.json');
 const EARTH_MOON =
   existsSync(pairsFile) && (JSON.parse(readFileSync(pairsFile, 'utf-8')) as { pairs: { naif: number[] }[] }).pairs.some((p) => p.naif.join() === '399,301');
 const ORBIT = 'p15hh57n9yv9yfjb9k1y17bx05b9ab22';
@@ -89,14 +89,14 @@ const valueOf = (text: string) => Number(text.replace('−', '-'));
 
 const PLACES = `(() => {
   const cells = [...document.getElementById('facts').shadowRoot.querySelectorAll('dt, dd')];
-  const parts = [...document.querySelectorAll('.site, .stage, .side h1, tycho-object-menu, .pick, .facts, .actions button, .open, .open input, .status, .foot, .send label, .send input, .send button, .send tycho-info'), ...cells];
+  const parts = [...document.querySelectorAll('.observer, .stage, .side h1, tycho-object-menu, .pick, .facts, .actions button, .open, .open input, .status, .foot, .send label, .send input, .send button, .send tycho-info'), ...cells];
   return parts.map((p) => { const r = p.getBoundingClientRect(); return [p.className || p.tagName, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); });
 })()`;
 
 const fake = (query: Record<string, string> = {}) =>
   `../ephemeris/worker.js?${new URLSearchParams({ kernels: KERNELS, from: ORBIT, ...query }).toString().replace(/&/g, '&amp;')}`;
 
-describe.skipIf(chromePath === null || !built)('the object tool of the site, served under a path prefix with the fixture catalog', () => {
+describe.skipIf(chromePath === null || !built)('the object tool of tycho.observer, served under a path prefix with the fixture catalog', () => {
   let chrome: Chrome;
   let server: Server;
   let origin: string;
@@ -164,19 +164,19 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       if (!path.startsWith(PREFIX)) return void res.writeHead(404).end();
       const licensed = path.startsWith(`${PREFIX}licensed/`);
       const inner = path.slice(PREFIX.length).replace(/^licensed\//, '');
-      if (inner === 'solar-system/pairs.json' && pairsRefused > 0) {
+      if (inner === 'solar-system-ephemeris/pairs.json' && pairsRefused > 0) {
         pairsRefused--;
         return void res.writeHead(503).end();
       }
       if (inner === 'ephemeris/worker.js') return void res.writeHead(200, { 'content-type': 'text/javascript' }).end(readFileSync(FAKE_PROPAGATOR));
       if (inner === 'o/' || inner === 'o/index.html') {
         const worker = licensed ? fake({ hold: '0.42' }) : propagator;
-        const page = readFileSync(join(site, 'o/index.html'), 'utf-8')
+        const page = readFileSync(join(observer, 'o/index.html'), 'utf-8')
           .replace(/data-licensed="[^"]*"/, `data-licensed="${origin}${PREFIX}licensed/o/"`)
           .replace('<main class="object"', worker === null ? '<main class="object"' : `<main class="object" data-propagator="${worker}"`);
         return void res.writeHead(200, { 'content-type': 'text/html' }).end(page);
       }
-      const base = inner.startsWith('catalog/') ? fixture : site;
+      const base = inner.startsWith('catalog/') ? fixture : observer;
       let file = join(base, inner.startsWith('catalog/') ? inner.slice('catalog/'.length) : inner);
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(base) || !existsSync(file)) return void res.writeHead(404).end();
@@ -594,7 +594,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(await places()).toEqual(empty);
     }, 60_000);
 
-  const SOLAR_REFUSALS = [
+  const SOLAR_SYSTEM_EPHEMERIS_REFUSALS = [
     'This periodic orbit was computed for Saturn and Mimas, a pair of bodies not shown on this page.',
     'This system was computed for a pair of bodies not shown on this page.',
     'This periodic orbit was computed with a mass ratio more than 5% away from the one of Earth and Moon on this page.',
@@ -610,7 +610,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         const menu = document.getElementById('menu');
         const status = document.getElementById('status');
         const height = status.getBoundingClientRect().height;
-        const texts = [...${JSON.stringify(SOLAR_REFUSALS)}, tycho.LINK_REFUSAL, tycho.fileRefusal('periodic-orbit-catalog-export.tyo')];
+        const texts = [...${JSON.stringify(SOLAR_SYSTEM_EPHEMERIS_REFUSALS)}, tycho.LINK_REFUSAL, tycho.fileRefusal('periodic-orbit-catalog-export.tyo')];
         for (const drawn of [undefined, ['system', 'equilibrium-point', 'periodic-orbit']])
           for (const kind of ${JSON.stringify(kinds)})
             for (const model of ${JSON.stringify(models)}) {
@@ -768,15 +768,15 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       duration:
         'The duration is the time in days over which the object is propagated in the ephemeris model from the start date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, the time of flight of a trajectory, or the time from the departure state of a transfer to its arrival.',
       about:
-        'The object is propagated from the start date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system page. The Solar system page is then opened with the ephemeris trajectory.',
-      locked: 'The object is opened on the Single object page of the licensed site, for holders of a DyLAN license, and propagated there.',
+        'The object is propagated from the start date over the duration in the ephemeris model. The positions of the Sun, the planets, and the moons are read from the SPICE kernels of the Solar system ephemeris page. The Solar system ephemeris page is then opened with the ephemeris trajectory.',
+      locked: 'The object is opened on the Single object page of the licensed build, for holders of a DyLAN license, and propagated there.',
       none: 'An object has not been opened.',
       kind: 'Only periodic orbits, trajectories, and transfers of the CR3BP are sent to the ephemeris model.',
-      pair: 'The pair of bodies of this object is not one of the pairs of the Solar system page.',
-      kernels: 'The propagator of this site was built with other SPICE kernels than the Solar system page.',
+      pair: 'The pair of bodies of this object is not one of the pairs of the Solar system ephemeris page.',
+      kernels: 'The propagator of this build of tycho.observer was built with other SPICE kernels than the Solar system ephemeris page.',
       start: 'The propagator could not be started in this browser.',
-      ready: 'The ephemeris trajectory is ready. The Solar system page is being opened.',
-      from: 'The propagator returned the ephemeris trajectory of another object, hence the Solar system page is not opened.',
+      ready: 'The ephemeris trajectory is ready. The Solar system ephemeris page is being opened.',
+      from: 'The propagator returned the ephemeris trajectory of another object, hence the Solar system ephemeris page is not opened.',
     };
     interface Row {
       run: string;
@@ -839,7 +839,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     const fourPeriods = () =>
       chrome.evaluate<string>(`(async () => {
         const o = await tycho.get(${JSON.stringify(ORBIT)}, { catalog: '../catalog/' });
-        const pair = (await (await fetch('../solar-system/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301');
+        const pair = (await (await fetch('../solar-system-ephemeris/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301');
         return String(Math.round(((4 * o.recipe.period * pair.period) / (2 * Math.PI)) * 100) / 100);
       })()`);
     const press = () => chrome.evaluate(`document.getElementById('send-button').click()`);
@@ -900,7 +900,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       await go(await linkOf(transfer));
       await enabled();
       const unit = await chrome.evaluate<number>(
-        `(async () => (await (await fetch('../solar-system/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301').period / (2 * Math.PI))()`,
+        `(async () => (await (await fetch('../solar-system-ephemeris/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301').period / (2 * Math.PI))()`,
       );
       expect(await row()).toMatchObject({ disabled: false, fields: false, info: TEXT.about, duration: String(Math.round(1.75 * unit * 100) / 100) });
       await press();
@@ -999,7 +999,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
     }, 60_000);
 
-    it('keeps the object and its ephemeris trajectory in IndexedDB, asks for the view of the primary, ignores a later message of the worker, and moves to the Solar system page, which shelves both and drops #tyk= from the address', async () => {
+    it('keeps the object and its ephemeris trajectory in IndexedDB, asks for the view of the primary, ignores a later message of the worker, and moves to the Solar system ephemeris page, which shelves both and drops #tyk= from the address', async () => {
       propagator = fake({ step: '5', late: '0.5', gate: 'asked' });
       await open(`#${ADDRESS}`);
       await enabled();
@@ -1018,7 +1018,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         })));
       })()`);
       await press();
-      await landed('/tycho/solar-system/');
+      await landed('/tycho/solar-system-ephemeris/');
       const moved = await chrome.evaluate<{
         hash: string;
         shelf: string[];
@@ -1028,7 +1028,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         view: string;
       }>(`(async () => {
         const said = JSON.parse(sessionStorage.getItem('said'));
-        const shelved = () => JSON.parse(localStorage.getItem('tycho.solar-system.objects') ?? '[]');
+        const shelved = () => JSON.parse(localStorage.getItem('tycho.solar-system-ephemeris.objects') ?? '[]');
         for (let waited = 0; shelved().length < 2 && waited < 10000; waited += 50) await new Promise((r) => setTimeout(r, 50));
         const shelf = shelved();
         const identifier = tycho.identifier(shelf[1].object);
@@ -1047,7 +1047,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
       expect(moved.hash).toBe('');
       expect(moved.shelf).toEqual(['cr3bp/1', 'ephemeris/1']);
       expect(moved.said).toMatchObject({ status: TEXT.ready, label: 'Propagation 100 %' });
-      expect(moved.said.asked).toEqual(expect.arrayContaining([`${PREFIX}solar-system/${moved.view}`, `${PREFIX}solar-system/home.tyd`]));
+      expect(moved.said.asked).toEqual(expect.arrayContaining([`${PREFIX}solar-system-ephemeris/${moved.view}`, `${PREFIX}solar-system-ephemeris/home.tyd`]));
       const [propagated, object] = JSON.parse(moved.kept.object).objects;
       expect(propagated.recipe.model).toBe('cr3bp/1');
       expect(object.recipe).toMatchObject({ model: 'ephemeris/1', kernels: KERNELS, center: 399 });
@@ -1065,7 +1065,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
     }, 60_000);
 
     for (const size of SIZES)
-      it(`opens the object, its start date, and its duration on the licensed site from the public site, where it starts at once, on ${size.name}`, async () => {
+      it(`opens the object, its start date, and its duration on the licensed build from the public build, where it starts at once, on ${size.name}`, async () => {
         await open(`#${ADDRESS}&epoch=2030-01-01&duration=12`, size);
         await enabled();
         expect(await row()).toMatchObject({ icon: 'lock', info: TEXT.locked, label: 'Send to ephemeris' });
@@ -1076,7 +1076,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of the site, ser
         expect(await row()).toMatchObject({ icon: 'send', start: '2030-01-01', duration: '12' });
       }, 60_000);
 
-    it('opens only the picked object on the licensed site from the public site, when the page shows several', async () => {
+    it('opens only the picked object on the licensed build from the public build, when the page shows several', async () => {
       await open('');
       await go(await linkOf(`${SYSTEM}, ${member}`));
       await chrome.evaluate(`(() => {

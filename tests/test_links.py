@@ -23,8 +23,8 @@ def opened(monkeypatch):
 
 
 def test_the_constants_are_those_of_the_shared_cases():
-    assert (CASES["site"], CASES["link_limit"], CASES["form"], CASES["form_limit"]) == (
-        links.SITE,
+    assert (CASES["observer"], CASES["link_limit"], CASES["form"], CASES["form_limit"]) == (
+        links.OBSERVER,
         links.LINK_LIMIT,
         links.FORM,
         links.FORM_LIMIT,
@@ -34,16 +34,16 @@ def test_the_constants_are_those_of_the_shared_cases():
 @pytest.mark.parametrize("case", CASES["show"], ids=lambda c: c["name"])
 def test_show_puts_the_objects_in_the_link_of_the_page_or_in_a_file(case, tmp_path, monkeypatch, opened):
     monkeypatch.chdir(tmp_path)
-    page = case["site"] + "o/"
+    page = case["observer"] + "o/"
     if case["fits"]:
-        link = ty.show(case["objects"], site=case["site"])
+        link = ty.show(case["objects"], observer=case["observer"])
         assert link.startswith(page + "#tyo=")
         assert len(link) <= links.LINK_LIMIT
         assert ty.decode_link(link) == case["objects"]
         assert list(tmp_path.iterdir()) == []
     else:
         with pytest.warns(UserWarning, match="drop the file on it"):
-            link = ty.show(case["objects"], site=case["site"])
+            link = ty.show(case["objects"], observer=case["observer"])
         assert link == page
         assert ty.read(tmp_path / f"{ty.identifier(case['objects'][0])}.tyo") == case["objects"]
     assert opened == [link]
@@ -52,13 +52,13 @@ def test_show_puts_the_objects_in_the_link_of_the_page_or_in_a_file(case, tmp_pa
 def test_show_writes_a_long_link_to_the_path_given_and_opens_nothing_when_told(tmp_path, opened):
     many = CASES["show"][2]["objects"]
     with pytest.warns(UserWarning, match="many.tyo"):
-        assert ty.show(many, tmp_path / "many.tyo", browse=False) == links.SITE + "o/"
+        assert ty.show(many, tmp_path / "many.tyo", browse=False) == links.OBSERVER + "o/"
     assert ty.read(tmp_path / "many.tyo") == many
     assert opened == []
 
 
-def test_show_takes_a_site_without_its_last_slash():
-    assert ty.show(HALO, site="http://localhost:8000", browse=False).startswith("http://localhost:8000/o/#tyo=")
+def test_show_takes_an_address_of_tycho_observer_without_its_last_slash():
+    assert ty.show(HALO, observer="http://localhost:8000", browse=False).startswith("http://localhost:8000/o/#tyo=")
 
 
 def test_show_and_contribute_refuse_an_empty_list_and_an_invalid_object(tmp_path):

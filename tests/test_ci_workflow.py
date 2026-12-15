@@ -58,7 +58,7 @@ def jobs_that_run(tmp_path):
         ["hatch_build.py"],
         ["THIRD_PARTY_NOTICES.md"],
         ["README.md", "web/package.json"],
-        ["site/build.py", "web/src/x.ts"],
+        ["observer/build.py", "web/src/x.ts"],
     ],
 )
 def test_a_pull_request_that_changes_a_path_read_by_the_runtime_tests_runs_all_of_them(jobs_that_run, changed):
@@ -68,15 +68,15 @@ def test_a_pull_request_that_changes_a_path_read_by_the_runtime_tests_runs_all_o
 @pytest.mark.parametrize(
     "changed",
     [
-        ["site/build.py"],
-        ["site/catalog/catalog.js", "AGENTS.md"],
-        ["site/site.css", "tests/test_site.py"],
+        ["observer/build.py"],
+        ["observer/catalog/catalog.js", "AGENTS.md"],
+        ["observer/observer.css", "tests/test_observer.py"],
     ],
 )
-def test_a_pull_request_that_changes_the_site_and_no_other_path_of_the_runtime_tests_runs_only_those_that_read_the_site(
+def test_a_pull_request_that_changes_tycho_observer_and_no_other_path_of_the_runtime_tests_runs_only_those_that_read_tycho_observer(
     jobs_that_run, changed
 ):
-    assert jobs_that_run(changed) == {"site"}
+    assert jobs_that_run(changed) == {"observer"}
 
 
 @pytest.mark.parametrize(
@@ -88,7 +88,7 @@ def test_a_pull_request_that_changes_the_site_and_no_other_path_of_the_runtime_t
         ["talk/editor/x.js"],
         [".github/workflows/pages.yml"],
         ["websites/x"],
-        ["tests/site/x.py"],
+        ["tests/observer/x.py"],
         [],
     ],
 )
@@ -101,13 +101,13 @@ def test_a_push_and_a_manual_run_run_all_the_runtime_tests(jobs_that_run, event)
     assert jobs_that_run([], event=event) == {"web"}
 
 
-@pytest.mark.parametrize("name", ["web", "site"])
+@pytest.mark.parametrize("name", ["web", "observer"])
 def test_each_job_of_runtime_tests_runs_only_when_the_paths_ask_for_it(name):
     assert f"    needs: [changes]\n    if: needs.changes.outputs.{name} == 'true'\n" in job(name)
 
 
-def test_the_job_of_the_site_runs_the_tests_that_read_the_site_by_the_npm_script_that_developers_run():
-    assert "      - run: npm run test:site\n" in job("site")
+def test_the_job_of_tycho_observer_runs_the_tests_that_read_tycho_observer_by_the_npm_script_that_developers_run():
+    assert "      - run: npm run test:observer\n" in job("observer")
 
 
 def test_the_required_check_allows_only_a_skip_of_the_two_jobs_of_runtime_tests_and_needs_every_job():
@@ -115,7 +115,7 @@ def test_the_required_check_allows_only_a_skip_of_the_two_jobs_of_runtime_tests_
     assert needed is not None
     jobs = set(re.findall(r"^  ([a-z-]+):$", WORKFLOW.split("\njobs:\n")[1], re.MULTILINE)) - {"pass"}
     assert set(needed[1].split(", ")) == jobs
-    assert re.findall(r"^          allowed-skips: (.*)$", job("pass"), re.MULTILINE) == ["web, site"]
+    assert re.findall(r"^          allowed-skips: (.*)$", job("pass"), re.MULTILINE) == ["web, observer"]
 
 
 def test_the_tests_over_every_tracked_file_run_on_every_pull_request_by_the_npm_script_that_developers_run():

@@ -7,7 +7,7 @@ Hard invariants are never traded away for other goals. When a change would break
 2. Great performance on slow machines is always an objective.
 3. The best part is no part. Complexity is never favored when a simpler solution exists.
 <!-- shared:end -->
-4. Pages are single files that work offline. The data and the runtime are embedded, and nothing is fetched while a Page is viewed. A tool of the site is not a Page: the runtime and the catalog are fetched from the site.
+4. Pages are single files that work offline. The data and the runtime are embedded, and nothing is fetched while a Page is viewed. A tool of tycho.observer is not a Page: the runtime and the catalog are fetched from tycho.observer.
 5. Dependencies are not added to the runtime beyond three.js and mp4-muxer.
 6. Every feature is supported in all browsers. Pages can be viewed and presented, and every control can be used, in current Chrome, Firefox, and Safari, on desktops and phones. Extras such as the video export may be missing in one browser. The user is then told so in a message.
 7. Parts of the viewer and of a page stay in place. When a control is used, when the clock is played or paused, or when the data or the units are changed, the other parts are not moved. Parts may be moved only when something is shown or hidden on purpose, e.g. when a menu or a section that is closed at first is opened. Every number is shown with a fixed count of digits, padded with zeros, e.g. 0.5000 in place of 0.5. Numbers are set in tabular figures with a place kept for the sign, so that only their digits change. The text of a readout or a label is not wrapped onto another line when a value changes. Each control or readout whose text, width, or presence can change is covered by a test in which the places of the other parts are compared before and after the change.
@@ -19,7 +19,7 @@ Verify: `npm --prefix web run typecheck`
 The line above is the fast check. Before you hand over, run it with `uv run pytest` and `uvx pre-commit run --all-files`, plus the test files of the code you changed, e.g. `npx vitest run test/controls.test.ts` from `web/`. Hand over only when all pass, and never assume a failure was there before your change. Leave the full suite `npm --prefix web test` to CI, where it is run on each pull request.
 ```sh
 npm --prefix web run build          # the runtime, which pytycho needs before it can write pages
-npm --prefix web run test:site      # the runtime tests that read a path into site/
+npm --prefix web run test:observer  # the runtime tests that read a path into observer/
 npm --prefix web run gen:types      # web/src/scene.gen.ts, after a change of the schema
 uvx nox -s docs                     # after a change of docs/, spec/, or docstrings
 npm --prefix web run fuzz -- 60s    # Bombadil on web/dev/index.html, after a change of the viewer controls
@@ -27,9 +27,9 @@ npm --prefix web run fuzz -- 60s    # Bombadil on web/dev/index.html, after a ch
 Start Chrome only with `Chrome.launch` from `web/test/chrome-driver.ts` or the scripts in `web/scripts/`, and never end it with `kill` or `pkill`. On macOS, a Chrome started without the `chromeArgs` of `web/scripts/chrome.mjs` leaves an app copy behind when it gets a signal.
 
 ## Modes
-A night shift is the default. Nobody tests by hand in it, so every rule here applies, and a change is merged only when its checks are green. In a night shift, check each UI change at desktop and phone widths, in the light and the dark theme. Work in a dev loop only when the person you work for asks for one. Make one commit on one branch, serve it with `uv run python site/preview.py`, and open one PR once the person answers ship. Stop the preview with `--stop` after the merge.
+A night shift is the default. Nobody tests by hand in it, so every rule here applies, and a change is merged only when its checks are green. In a night shift, check each UI change at desktop and phone widths, in the light and the dark theme. Work in a dev loop only when the person you work for asks for one. Make one commit on one branch, serve it with `uv run python observer/preview.py`, and open one PR once the person answers ship. Stop the preview with `--stop` after the merge.
 
-The answer ship in a dev loop, and a night shift that an admin of the repository started, are each the instruction to merge. Merge once `All checks pass` and `Build the site` are green, and never while a check is red. An admin merges without the approval of a second person. For anyone else, stop at the green checks and ask an admin to merge.
+The answer ship in a dev loop, and a night shift that an admin of the repository started, are each the instruction to merge. Merge once `All checks pass` and `Build tycho.observer` are green, and never while a check is red. An admin merges without the approval of a second person. For anyone else, stop at the green checks and ask an admin to merge.
 
 <!-- shared:begin -->
 ## Commits and pull requests
@@ -67,7 +67,7 @@ Use the word that astrodynamics, NumPy, matplotlib, Plotly, or everyday English 
 | Data container | The binary file `data.tyd` that contains the named, typed arrays of a scene. | "data file", and "view" for an array |
 | Array reference | The JSON `{"sha256", "dtype", "shape"}` by which an object refers to a stored array. | |
 | Page | The one offline HTML file that a user shares, with its scene and runtime embedded. | "visualization", "demo", "deliverable", "bundle" |
-| Tool | A page of tycho.observer whose runtime and catalog are fetched from the site. | |
+| Tool | A page of tycho.observer whose runtime and catalog are fetched from tycho.observer. | |
 | Runtime | The JavaScript that displays a scene in the browser, published as the npm package `@beeson-group/tycho`. | |
 | Viewer | The `<tycho-viewer>` element in which a scene is shown on a page. | |
 | Panel | One picture on the page, with its own display frame, camera, reference trajectory, and layers. | "view", "plot", "subplot" |

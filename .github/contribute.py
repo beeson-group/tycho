@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 import pytycho as ty
-from pytycho.links import LINK_LIMIT, SITE
+from pytycho.links import LINK_LIMIT, OBSERVER
 
 ROOT = Path(__file__).resolve().parents[1]
 FOLDER = ROOT / "contributions"
@@ -259,7 +259,7 @@ def _media(files: str) -> list[str]:
 
 
 def _link(objects: Sequence[Mapping[str, Any]], ident: str) -> str:
-    page = SITE.rstrip("/") + "/o/"
+    page = OBSERVER.rstrip("/") + "/o/"
     link = page + ty.encode_link(objects)
     if len(link) <= LINK_LIMIT:
         return f"[Open the object on the object tool]({link})."

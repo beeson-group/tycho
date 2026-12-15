@@ -1,0 +1,194 @@
+{
+  "page": "solar-system-ephemeris/index.html",
+  "screen": {
+    "width": 390,
+    "height": 844,
+    "device_pixel_ratio": 3
+  },
+  "date": "2026-01-01 00:00 TDB",
+  "runtime": {
+    "file": "tycho.js",
+    "bytes": 1517373
+  },
+  "views": {
+    "full": {
+      "bytes": 3596924,
+      "files": {
+        "brand/favicon-32x32.png": 2740,
+        "header.css": 6133,
+        "header.js": 1842,
+        "solar-system-ephemeris/arrays.js": 8500,
+        "solar-system-ephemeris/home.tyd": 1879488,
+        "solar-system-ephemeris/index.html": 3577,
+        "solar-system-ephemeris/page.css": 231,
+        "solar-system-ephemeris/scene.tys": 175782,
+        "solar-system-ephemeris/views.json": 524,
+        "tokens.css": 734,
+        "tycho.js": 1517373
+      },
+      "draw_calls": 32
+    },
+    "mercury": {
+      "bytes": 500616,
+      "files": {
+        "solar-system-ephemeris/mercury.tyd": 500616
+      },
+      "draw_calls": 6
+    },
+    "venus": {
+      "bytes": 268816,
+      "files": {
+        "solar-system-ephemeris/venus.tyd": 268816
+      },
+      "draw_calls": 7
+    },
+    "earth": {
+      "bytes": 591120,
+      "files": {
+        "solar-system-ephemeris/earth.tyd": 591120
+      },
+      "draw_calls": 14
+    },
+    "moon": {
+      "bytes": 591120,
+      "files": {
+        "solar-system-ephemeris/earth.tyd": 591120
+      },
+      "draw_calls": 11
+    },
+    "mars": {
+      "bytes": 6954888,
+      "files": {
+        "solar-system-ephemeris/mars.tyd": 6954888
+      },
+      "draw_calls": 22
+    },
+    "phobos": {
+      "bytes": 6954888,
+      "files": {
+        "solar-system-ephemeris/mars.tyd": 6954888
+      },
+      "draw_calls": 11
+    },
+    "deimos": {
+      "bytes": 6954888,
+      "files": {
+        "solar-system-ephemeris/mars.tyd": 6954888
+      },
+      "draw_calls": 11
+    },
+    "jupiter": {
+      "bytes": 2159528,
+      "files": {
+        "solar-system-ephemeris/jupiter.tyd": 2159528
+      },
+      "draw_calls": 38
+    },
+    "io": {
+      "bytes": 2159528,
+      "files": {
+        "solar-system-ephemeris/jupiter.tyd": 2159528
+      },
+      "draw_calls": 11
+    },
+    "europa": {
+      "bytes": 2159528,
+      "files": {
+        "solar-system-ephemeris/jupiter.tyd": 2159528
+      },
+      "draw_calls": 11
+    },
+    "ganymede": {
+      "bytes": 2159528,
+      "files": {
+        "solar-system-ephemeris/jupiter.tyd": 2159528
+      },
+      "draw_calls": 11
+    },
+    "callisto": {
+      "bytes": 2159528,
+      "files": {
+        "solar-system-ephemeris/jupiter.tyd": 2159528
+      },
+      "draw_calls": 11
+    },
+    "saturn": {
+      "bytes": 1481792,
+      "files": {
+        "solar-system-ephemeris/saturn.tyd": 1481792
+      },
+      "draw_calls": 22
+    },
+    "enceladus": {
+      "bytes": 1481792,
+      "files": {
+        "solar-system-ephemeris/saturn.tyd": 1481792
+      },
+      "draw_calls": 11
+    },
+    "titan": {
+      "bytes": 1481792,
+      "files": {
+        "solar-system-ephemeris/saturn.tyd": 1481792
+      },
+      "draw_calls": 11
+    },
+    "uranus": {
+      "bytes": 137536,
+      "files": {
+        "solar-system-ephemeris/uranus.tyd": 137536
+      },
+      "draw_calls": 22
+    },
+    "titania": {
+      "bytes": 137536,
+      "files": {
+        "solar-system-ephemeris/uranus.tyd": 137536
+      },
+      "draw_calls": 11
+    },
+    "oberon": {
+      "bytes": 137536,
+      "files": {
+        "solar-system-ephemeris/uranus.tyd": 137536
+      },
+      "draw_calls": 11
+    },
+    "neptune": {
+      "bytes": 209552,
+      "files": {
+        "solar-system-ephemeris/neptune.tyd": 209552
+      },
+      "draw_calls": 14
+    },
+    "triton": {
+      "bytes": 209552,
+      "files": {
+        "solar-system-ephemeris/neptune.tyd": 209552
+      },
+      "draw_calls": 11
+    },
+    "pluto": {
+      "bytes": 101416,
+      "files": {
+        "solar-system-ephemeris/pluto.tyd": 101416
+      },
+      "draw_calls": 14
+    },
+    "charon": {
+      "bytes": 101416,
+      "files": {
+        "solar-system-ephemeris/pluto.tyd": 101416
+      },
+      "draw_calls": 12
+    }
+  },
+  "frame_time": {
+    "cpu_throttling": 4,
+    "machine": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+    "median_ms": {
+      "full": 8.568,
+      "earth": 7.288
+    }
+  }
+}

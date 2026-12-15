@@ -3,11 +3,11 @@ import { cpus } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { serve, sleep, startChrome, waitFor } from './headless.mjs';
 
-const USAGE = `usage: node web/scripts/record.mjs [--site site/_build] [--record site/record.json] [--base <site of the base>] [--out <file>] [--rounds N]
+const USAGE = `usage: node web/scripts/record.mjs [--observer observer/_build] [--record observer/record.json] [--base <build of the base>] [--out <file>] [--rounds N]
 
-  Measures the bytes and the draw calls of the Solar system page, and fails when one differs from the record.
-  With --base, it also measures the frame time of the page of --site against the page of --base, in interleaved rounds,
-  and fails when the page of --site is slower beyond the threshold. With --out, it writes the record that it measured.`;
+  Measures the bytes and the draw calls of the Solar system ephemeris page, and fails when one differs from the record.
+  With --base, it also measures the frame time of the page of --observer against the page of --base, in interleaved rounds,
+  and fails when the page of --observer is slower beyond the threshold. With --out, it writes the record that it measured.`;
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -18,13 +18,13 @@ if (args.includes('--help')) {
   console.error(USAGE);
   process.exit(2);
 }
-const site = resolve(option('--site', 'site/_build'));
-const recordPath = resolve(option('--record', 'site/record.json'));
+const observer = resolve(option('--observer', 'observer/_build'));
+const recordPath = resolve(option('--record', 'observer/record.json'));
 const base = option('--base', null);
 const out = option('--out', null);
 const rounds = Number(option('--rounds', '6'));
 
-const PAGE = 'solar-system/index.html';
+const PAGE = 'solar-system-ephemeris/index.html';
 const RUNTIME = 'tycho.js';
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, mobile: true };
 const DATE = { label: '2026-01-01 00:00 TDB', days: 9496.5 };
@@ -125,18 +125,18 @@ async function quiet(server, ms = 250, tries = 240) {
   }
 }
 
-const viewFiles = (folder) => JSON.parse(readFileSync(resolve(folder, 'solar-system/views.json'), 'utf8'));
+const viewFiles = (folder) => JSON.parse(readFileSync(resolve(folder, 'solar-system-ephemeris/views.json'), 'utf8'));
 const viewPanels = (folder) => {
-  const scene = JSON.parse(readFileSync(resolve(folder, 'solar-system/scene.tys'), 'utf8'));
+  const scene = JSON.parse(readFileSync(resolve(folder, 'solar-system-ephemeris/scene.tys'), 'utf8'));
   return scene.controls.find((c) => c.kind === 'views').views.flatMap((v) => [v.panel, ...(v.views ?? []).map((w) => w.panel)]);
 };
 
 async function exactCounts(chrome) {
-  const server = await serve(site);
-  const files = viewFiles(site);
+  const server = await serve(observer);
+  const files = viewFiles(observer);
   const views = {};
   try {
-    for (const panel of viewPanels(site)) {
+    for (const panel of viewPanels(observer)) {
       const tab = await openPage(chrome, server);
       await quiet(server);
       const opened = server.served.length;
@@ -158,7 +158,7 @@ async function exactCounts(chrome) {
   } finally {
     await server.close();
   }
-  return { runtime: { file: RUNTIME, bytes: statSync(resolve(site, RUNTIME)).size }, views };
+  return { runtime: { file: RUNTIME, bytes: statSync(resolve(observer, RUNTIME)).size }, views };
 }
 
 async function framePage(chrome, server, panel) {
@@ -174,17 +174,17 @@ async function framePage(chrome, server, panel) {
   return tab;
 }
 
-async function frameTimes(chrome, sites, views = TIMED_VIEWS) {
-  const servers = await Promise.all(sites.map((s) => serve(s)));
+async function frameTimes(chrome, builds, views = TIMED_VIEWS) {
+  const servers = await Promise.all(builds.map((s) => serve(s)));
   const layout = [0, 1, 1, 0];
-  const times = Object.fromEntries(views.map((panel) => [panel, sites.map(() => [])]));
+  const times = Object.fromEntries(views.map((panel) => [panel, builds.map(() => [])]));
   try {
     for (const panel of views) {
       const tabs = [];
       for (const i of layout) tabs.push(await framePage(chrome, servers[i], panel));
       for (let round = 0; round < rounds; round++) {
         const order = round % 2 === 0 ? layout.map((_, k) => k) : layout.map((_, k) => layout.length - 1 - k);
-        const sums = sites.map(() => 0);
+        const sums = builds.map(() => 0);
         for (const k of order) {
           await tabs[k].send('Page.bringToFront');
           const { median } = await tabs[k].evaluate(FRAME_TIME);
@@ -237,10 +237,10 @@ try {
   if (differ.length > 0) {
     process.exitCode = 1;
     console.log(
-      'The record is measured on the runner of CI. To replace it, download the artifact solar-system-record of the workflow of the site as site/record.json.',
+      'The record is measured on the runner of CI. To replace it, download the artifact solar-system-ephemeris-record of the workflow of tycho.observer as observer/record.json.',
     );
   } else console.log(`the bytes and the draw calls of ${Object.keys(counts.views).length} views and the bytes of the runtime match ${recordPath}`);
-  const times = base === null ? null : await frameTimes(chrome, [resolve(base), site]);
+  const times = base === null ? null : await frameTimes(chrome, [resolve(base), observer]);
   if (times !== null) {
     const ratio = (t, panel) => median(t[panel][1].map((x, i) => x / t[panel][0][i]));
     console.log(`| view | base, ms | head, ms | head / base, median of the rounds |`);
@@ -250,7 +250,7 @@ try {
       console.log(`| ${panel} | ${median(b).toFixed(3)} | ${median(h).toFixed(3)} | ${ratio(times, panel).toFixed(4)} |`);
     }
     const slower = TIMED_VIEWS.filter((panel) => ratio(times, panel) > 1 + SLOWER);
-    const again = slower.length === 0 ? null : await frameTimes(chrome, [resolve(base), site], slower);
+    const again = slower.length === 0 ? null : await frameTimes(chrome, [resolve(base), observer], slower);
     for (const panel of slower) {
       const first = ratio(times, panel);
       const second = ratio(again, panel);

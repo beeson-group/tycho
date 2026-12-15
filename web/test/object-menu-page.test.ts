@@ -448,7 +448,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     ]);
   });
 
-  it('takes a pick and its member from a catalog of another origin, e.g. the catalog of the site for a tool saved as HTML', async () => {
+  it('takes a pick and its member from a catalog of another origin, e.g. the catalog of tycho.observer for a tool saved as HTML', async () => {
     await open();
     const picked = await chrome.evaluate<{ same: boolean; ref: unknown; plain: unknown }>(`(async () => {
       const object = await tycho.pickFromCatalog('departure', { catalog: '${otherOrigin}/catalog/?ref=' + encodeURIComponent('${JSON.stringify(REF)}') });
@@ -489,17 +489,17 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     await open();
     expect(
       await chrome.evaluate(`[
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=transfer-sketch'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=optimizer'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=object'),
         tycho.pickRequest('https://tycho.observer/catalog/'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=..'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=a%2F..%2Fb'),
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=%3Cb%3E&tool=transfer-sketch'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=%3Cb%3E&tool=optimizer'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=optimizer&system=earth-moon&family=lyapunov&point=2&member=7'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&system=Earth%2Fx&family=halo&point=9&branch=N&member=-1'),
       ]`),
     ).toEqual([
-      { role: 'arrival', tool: 'transfer-sketch', ref: {} },
+      { role: 'arrival', tool: 'optimizer', ref: {} },
       { role: 'object', tool: null, ref: {} },
       null,
       { role: 'arrival', tool: null, ref: {} },

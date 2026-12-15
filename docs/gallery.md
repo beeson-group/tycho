@@ -32,7 +32,7 @@ The s-plane morphed into the z-plane under `z = exp(s * T)`, built by [`examples
 
 :::{grid-item-card} JPL's Three-Body Periodic Orbit Catalog, continued with pydylan
 
-The periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) in seven systems, saved from the catalog tool by [`site/build.py`](https://github.com/beeson-group/tycho/blob/main/site/build.py).
+The periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl.nasa.gov/tools/periodic_orbits.html) in seven systems, saved from the catalog tool by [`observer/build.py`](https://github.com/beeson-group/tycho/blob/main/observer/build.py).
 
 ```{only} periodic_orbit_catalog_page and periodic_orbit_catalog_poster
 <a href="examples/periodic-orbit-catalog.html"><img class="tycho-poster" src="examples/periodic-orbit-catalog.png" alt="A still of the periodic orbit catalog page"></a>
@@ -41,10 +41,10 @@ The periodic orbits of JPL's [Three-Body Periodic Orbit Catalog](https://ssd.jpl
 
 :::{grid-item-card} The solar system from 1972 to 2062, from the ephemerides of JPL
 
-The planets, Ceres, comet Halley, thirteen moons, and five spacecraft, built by [`examples/solar-system/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/solar-system/build.py).
+The planets, Ceres, comet Halley, thirteen moons, and five spacecraft, built by [`examples/solar-system-ephemeris/build.py`](https://github.com/beeson-group/tycho/blob/main/examples/solar-system-ephemeris/build.py).
 
-```{only} solar_system_page and solar_system_poster
-<a href="examples/solar-system.html"><img class="tycho-poster" src="examples/solar-system.png" alt="A still of the solar system page"></a>
+```{only} solar_system_ephemeris_page and solar_system_ephemeris_poster
+<a href="examples/solar-system-ephemeris.html"><img class="tycho-poster" src="examples/solar-system-ephemeris.png" alt="A still of the Solar system ephemeris page"></a>
 ```
 :::
 ::::

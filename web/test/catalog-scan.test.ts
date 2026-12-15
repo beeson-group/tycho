@@ -22,11 +22,11 @@ def load(name, path):
     return module
 
 
-pack = load("site_catalog_pack", root / "site/catalog/pack.py")
-build = load("site_catalog_build", root / "site/catalog/build.py")
+pack = load("observer_catalog_pack", root / "observer/catalog/pack.py")
+build = load("observer_catalog_build", root / "observer/catalog/build.py")
 pack.find_bifurcations = lambda branches, _systems, _map: {key: [] for key in branches}
 jpl = out / "jpl"
-shutil.copytree(root / "site/catalog/sample", jpl)
+shutil.copytree(root / "observer/catalog/sample", jpl)
 for name in ("earth-moon_lyapunov_L1.json", "earth-moon_halo_L1_N.json", "earth-moon_halo_L1_S.json"):
     answer = json.loads((jpl / name).read_text())
     answer["data"][20][7] = repr(float(answer["data"][20][7]) * (1 + 1e-6))
@@ -48,7 +48,7 @@ describe.skipIf(!buildable)('the scan of a built release for candidates', () => 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it('names a planted candidate, and the member of the mirrored branch whose partner is a planted candidate, and fails', () => {
-    const run = spawnSync(process.execPath, [join(root, 'site/catalog/scan.mjs'), join(dir, 'catalog')], { encoding: 'utf8' });
+    const run = spawnSync(process.execPath, [join(root, 'observer/catalog/scan.mjs'), join(dir, 'catalog')], { encoding: 'utf8' });
     expect(run.stderr).toBe('');
     expect(run.status).toBe(1);
     const named = [...run.stdout.matchAll(/^(\S+) row (\d+) is a candidate$/gm)].map(([, path, row]) => [path, Number(row)] as const);
@@ -58,7 +58,7 @@ describe.skipIf(!buildable)('the scan of a built release for candidates', () => 
   }, 60_000);
 
   it('passes on the fixture of the catalog, in which no member is a candidate', () => {
-    const run = spawnSync(process.execPath, [join(root, 'site/catalog/scan.mjs'), join(root, 'spec/catalog/fixture')], { encoding: 'utf8' });
+    const run = spawnSync(process.execPath, [join(root, 'observer/catalog/scan.mjs'), join(root, 'spec/catalog/fixture')], { encoding: 'utf8' });
     expect(run.stderr).toBe('');
     expect(run.status).toBe(0);
     expect(run.stdout).toMatch(/: 0 candidates\n$/);

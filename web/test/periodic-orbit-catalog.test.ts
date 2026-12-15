@@ -17,7 +17,7 @@ import {
   spread,
   tile,
   units,
-} from '../../site/catalog/catalog.js';
+} from '../../observer/catalog/catalog.js';
 
 Object.assign(globalThis, { tycho: { ...cr3bp, ...catalogClient, identifier } });
 

@@ -46,13 +46,11 @@ jobs:
         run: |
           git fetch --no-tags --depth 1 origin "$BASE"
           git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
-          if [ -d "$RUNNER_TEMP/base/observer" ]; then o=observer e=solar-system-ephemeris; else o=site e=solar-system; fi
-          cp examples/solar-system-ephemeris/ephemeris.tyd "$RUNNER_TEMP/base/examples/$e/"
-          cp observer/catalog/periodic-orbit-catalog-input.tyd "$RUNNER_TEMP/base/$o/catalog/"
+          cp examples/solar-system-ephemeris/ephemeris.tyd "$RUNNER_TEMP/base/examples/solar-system-ephemeris/"
+          cp observer/catalog/periodic-orbit-catalog-input.tyd "$RUNNER_TEMP/base/observer/catalog/"
           npm --prefix "$RUNNER_TEMP/base/web" ci
           npm --prefix "$RUNNER_TEMP/base/web" run build
-          cd "$RUNNER_TEMP/base" && uv run python "$o/build.py" --fetch --out "$RUNNER_TEMP/base-observer"
-          [ "$e" = solar-system-ephemeris ] || mv "$RUNNER_TEMP/base-observer/$e" "$RUNNER_TEMP/base-observer/solar-system-ephemeris"
+          cd "$RUNNER_TEMP/base" && uv run python observer/build.py --fetch --out "$RUNNER_TEMP/base-observer"
       - name: The Solar system ephemeris page matches its record of bytes and draw calls, and its frame time is not slower than on the base
         env:
           BASE_OBSERVER: ${{ github.event_name == 'pull_request' && format('{0}/base-observer', runner.temp) || '' }}

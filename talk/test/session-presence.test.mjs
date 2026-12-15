@@ -735,7 +735,7 @@ const selectedOf = (page, name) => page.evaluate(`(${C}.resolved().find((r) => r
 test('a state older than a resync with the whole text keeps its elements, and a state of the resync is read after later operations', { timeout: 360_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { env: { SLIDES_POLL_HOLD_MS: '1000' } });
+  const server = await talk(t, { env: { TYCHO_TALK_POLL_HOLD_MS: '1000' } });
   const ana = await open(browser, sessionUrl(server.edit), { name: 'Ana' });
   const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
   await converge(server, [ana, ben]);
@@ -774,7 +774,7 @@ test('a state older than a resync with the whole text keeps its elements, and a 
 test('a page that the edit command drops for silence and takes back sends its state again', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { env: { SLIDES_POLL_HOLD_MS: '1000', SLIDES_GONE_MS: '3000' } });
+  const server = await talk(t, { env: { TYCHO_TALK_POLL_HOLD_MS: '1000', TYCHO_TALK_GONE_MS: '3000' } });
   const ana = await open(browser, sessionUrl(server.edit), { name: 'Ana' });
   const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
   await converge(server, [ana, ben]);
@@ -795,7 +795,7 @@ test('a page that the edit command drops for silence and takes back sends its st
 test('a selected element whose start tag another change renames is not read as the new element', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { env: { SLIDES_POLL_HOLD_MS: '1000' } });
+  const server = await talk(t, { env: { TYCHO_TALK_POLL_HOLD_MS: '1000' } });
   const ana = await open(browser, sessionUrl(server.edit), { name: 'Ana' });
   const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
   await converge(server, [ana, ben]);
@@ -879,7 +879,7 @@ const TIMERS = `(() => { const p = ${P}; return [p.timer, p.restTimer, p.typingT
 test('after Leave Session and after the end of the session, no element stays locked, and no timer of presence runs', { timeout: 360_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { env: { SLIDES_POLL_HOLD_MS: '1000' } });
+  const server = await talk(t, { env: { TYCHO_TALK_POLL_HOLD_MS: '1000' } });
   const pages = [];
   for (const name of ['Ana', 'Ben', 'Cy']) pages.push(await open(browser, sessionUrl(server.edit), { name, script: `${NET}\n${ANSWERS}` }));
   await converge(server, pages);

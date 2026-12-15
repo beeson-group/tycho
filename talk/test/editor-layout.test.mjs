@@ -20,7 +20,7 @@ const SECTIONS = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/
 const MATH = SECTIONS.findIndex((s) => s.includes('<h2>Math, an ordered list, and a zone</h2>'));
 const TITLE = 0;
 const QR = '<div class="qr" data-qr="https://github.com/beeson-group/slides"></div>';
-const BLOCK_END = '    <p class="who">The Beeson group<br>Princeton University</p>\n  </div>\n';
+const BLOCK_END = '    <p class="who">The Beeson Group<br>Princeton University</p>\n  </div>\n';
 
 let browser;
 let server;

@@ -1188,7 +1188,7 @@ test('the Convex store refuses a used-up invite with its own message', async () 
   const db = fakeDb({ invites: [{ _id: 'invites1', token: 'used', maxUses: 1, usedCount: 1, revoked: false }] });
   const login = { secret: 'secret', provider: 'local', externalId: 'local:stranger', login: 'stranger', name: 'S', email: '', avatarUrl: '', isOrgMember: false, isBootstrapAdmin: false, sessionTokenHash: 'h', sessionExpiresAt: Date.now() + 60_000 };
   await assert.rejects(authenticateOAuth._handler({ db }, { ...login, inviteToken: 'used' }), { message: 'this invite link no longer works, ask for a new one' });
-  await assert.rejects(authenticateOAuth._handler({ db }, login), { message: 'membership in the lab organization or an invite is required' });
+  await assert.rejects(authenticateOAuth._handler({ db }, login), { message: 'membership in the group organization or an invite is required' });
 });
 
 test('the Convex store lists the 20 newest exports of a talk, newest created first in a shared millisecond, and reads only them', async () => {

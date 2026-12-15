@@ -140,7 +140,7 @@ def build_html(
 
 
 def build_embed(document: dict[str, Any] | str, container: bytes, **kwargs: Any) -> str:
-    """Render a TyCHO viewer element for embedding in a page or slide.
+    """Render the viewer element of a scene for embedding in a page or slide.
 
     :param document: The scene as a dictionary or the JSON text of ``scene.tys``.
     :param container: The encoded data container for the scene.

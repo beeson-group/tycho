@@ -93,7 +93,7 @@ test('a project that is gone or not shared says so, and offers only the way back
   await page.goto(`${running.url}/`);
   await page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'stranger', name: 'Stranger', isOrgMember: true }) }).then((r) => r.status)`);
   await page.goto(`${running.url}/project/${encodeURIComponent(created.data.project.id)}`);
-  await page.waitFor(`document.body.textContent.includes('This project does not exist, or it is not shared with you.')`);
+  await page.waitFor(`document.body.textContent.includes('This talk does not exist, or it is not shared with you.')`);
   const buttons = await page.evaluate(`[...document.querySelectorAll('button')].map((b) => [b.getAttribute('aria-label'), b.textContent.trim(), b.querySelector('img')?.getAttribute('src')])`);
   assert.deepEqual(buttons, [['Back to the talks', '', '/brand/favicon-192x192.png']]);
   assert.equal(await page.evaluate(`document.body.textContent.includes('Loading…')`), false);
@@ -297,7 +297,7 @@ test('a menu of the app highlights one item, the one under the pointer or the on
   assert.deepEqual(await page.evaluate(lit), [third]);
 });
 
-test('the sign-in page shows lab members only the GitHub sign-in, and the invitation only to people with an invite link', { timeout: 120_000 }, async (t) => {
+test('the sign-in page shows group members only the GitHub sign-in, and the invitation only to people with an invite link', { timeout: 120_000 }, async (t) => {
   const running = await boot(t, { githubClientId: 'id', githubClientSecret: 'secret', devAuth: false, deckPort: 0 });
   const browser = await launch({ offline: false });
   t.after(() => browser.close());

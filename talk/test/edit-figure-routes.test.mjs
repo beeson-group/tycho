@@ -18,7 +18,7 @@ async function session(t, { texbin, files = {} } = {}) {
   for (const [name, text] of Object.entries(files)) writeFileSync(join(talk, name), text);
   const bin = texbin ?? join(root, 'no-tex');
   if (!texbin) mkdirSync(bin);
-  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, ...(texbin === null ? {} : { BEESON_TEXBIN: bin }) } });
+  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, ...(texbin === null ? {} : { TYCHO_TALK_TEXBIN: bin }) } });
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
   const hello = (await post(edit.port, api('hello'), { name: 'Ann' })).json();
@@ -126,7 +126,7 @@ test('only the host changes a TikZ figure, since TeX reads every file that the a
   const secret = 'a secret of the group, long enough';
   const relay = await startRelay({ host: '127.0.0.1', secret });
   t.after(() => relay.close());
-  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, BEESON_TEXBIN: join(root, 'no-tex') } });
+  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_TEXBIN: join(root, 'no-tex') } });
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
   const host = (await post(edit.port, api('hello'), { name: 'Ann' })).json();
@@ -172,7 +172,7 @@ test('a stop of the edit command ends a compile that runs, and the command ends 
   writeFileSync(join(bin, 'latex'), `#!/bin/sh\necho $$ >> '${pids}'\nexec sleep 600\n`);
   writeFileSync(join(bin, 'dvisvgm'), '#!/bin/sh\nexit 1\n');
   for (const name of ['latex', 'dvisvgm']) chmodSync(join(bin, name), 0o755);
-  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, BEESON_TEXBIN: bin } });
+  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_TEXBIN: bin } });
   t.after(() => stopEdit(edit));
   const pid = Number(await until(() => readFileSync(pids, { encoding: 'utf8', flag: 'a+' }).trim(), 'latex to start'));
   const stopped = Date.now();

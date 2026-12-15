@@ -44,7 +44,7 @@ async function select(page, ...expressions) {
 async function session(t, names, options = {}) {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { env: { SLIDES_POLL_HOLD_MS: '2000', SLIDES_GONE_MS: '8000' } });
+  const server = await talk(t, { env: { TYCHO_TALK_POLL_HOLD_MS: '2000', TYCHO_TALK_GONE_MS: '8000' } });
   const url = sessionUrl(server.edit);
   const pages = [];
   for (const name of names) pages.push(await open(browser, url, { name, ...options }));

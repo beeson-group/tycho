@@ -39,7 +39,7 @@ async function trajectory(request) {
       duration: request.duration,
     },
     samples,
-    source: { name: 'fake propagator', version: '0', from: options.get('from') },
+    source: { name: 'fake ephemeris worker', version: '0', from: options.get('from') },
   };
   const text = JSON.stringify({ format: 'tycho-objects', version: '1.0', objects: [object] });
   return { text, arrays: { [samples.time.sha256]: time.buffer, [samples.state.sha256]: state.buffer } };

@@ -19,11 +19,11 @@ const SECRET = 'the secret of the group for this test';
 const unix = process.platform !== 'win32';
 const BUSY = 'The edit command is busy with other downloads of the talk folder. Try again in a minute.';
 
-process.env.SLIDES_ZIP_MAX_BYTES = String(3 * MB);
-process.env.SLIDES_ZIP_HELD_BYTES = String(3 * MB);
+process.env.TYCHO_TALK_ZIP_MAX_BYTES = String(3 * MB);
+process.env.TYCHO_TALK_ZIP_HELD_BYTES = String(3 * MB);
 const small = await import('../theme/edit.mjs?limit=3MB');
-delete process.env.SLIDES_ZIP_MAX_BYTES;
-delete process.env.SLIDES_ZIP_HELD_BYTES;
+delete process.env.TYCHO_TALK_ZIP_MAX_BYTES;
+delete process.env.TYCHO_TALK_ZIP_HELD_BYTES;
 const text = (bytes) => randomBytes(Math.ceil((bytes * 3) / 4)).toString('base64').slice(0, bytes);
 
 const api = (key, route) => `/${key}/.session/${route}`;
@@ -679,11 +679,11 @@ test('a file that is written again with the same size during the download is nam
   assert.deepEqual(answer.json(), { error: 'The file media/clip.mp4 changed while the talk folder was downloaded. Try again.' });
 });
 
-test('a zip is dropped once its page has not asked for a piece during SLIDES_ZIP_KEPT_MS, and after a quarter of this time when no piece was asked for', { timeout: 60_000 }, async (t) => {
+test('a zip is dropped once its page has not asked for a piece during TYCHO_TALK_ZIP_KEPT_MS, and after a quarter of this time when no piece was asked for', { timeout: 60_000 }, async (t) => {
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const kept = 8000;
-  const edit = await startEdit(talk, { env: { SLIDES_ZIP_KEPT_MS: String(kept), XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { env: { TYCHO_TALK_ZIP_KEPT_MS: String(kept), XDG_CONFIG_HOME: config, APPDATA: config } });
   const token = await hello(t, edit.port, edit.key, 'Ann');
   const unasked = (await makeZip(edit.port, edit.key, token)).json();
   await new Promise((done) => setTimeout(done, kept / 2));
@@ -702,7 +702,7 @@ test('a folder over the limit is refused with its size, and the bytes that the z
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   put(talk, 'notes.txt', text(2 * MB));
-  const edit = await startEdit(talk, { env: { SLIDES_ZIP_MAX_BYTES: String(3 * MB), SLIDES_ZIP_HELD_BYTES: String(3 * MB), XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { env: { TYCHO_TALK_ZIP_MAX_BYTES: String(3 * MB), TYCHO_TALK_ZIP_HELD_BYTES: String(3 * MB), XDG_CONFIG_HOME: config, APPDATA: config } });
   const { port, key } = edit;
   const ann = await hello(t, port, key, 'Ann');
   const bo = await hello(t, port, key, 'Bo');
@@ -730,7 +730,7 @@ test('a page alone downloads a talk folder whose files are at the limit, althoug
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const most = 3 * MB - Buffer.byteLength(DECK);
   put(talk, 'media/a.png', randomBytes(most));
-  const edit = await startEdit(talk, { env: { SLIDES_ZIP_MAX_BYTES: String(3 * MB), XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { env: { TYCHO_TALK_ZIP_MAX_BYTES: String(3 * MB), XDG_CONFIG_HOME: config, APPDATA: config } });
   const { port, key } = edit;
   const ann = await hello(t, port, key, 'Ann');
   const first = await download(port, key, ann);
@@ -845,7 +845,7 @@ test('a JSON file that is wrapped for the zip counts once against the limit', { 
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const json = `[${'1,'.repeat(MB)}1]`;
   put(talk, 'orbits/o.json', json);
-  const edit = await startEdit(talk, { env: { SLIDES_ZIP_MAX_BYTES: String(3 * MB), XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { env: { TYCHO_TALK_ZIP_MAX_BYTES: String(3 * MB), XDG_CONFIG_HOME: config, APPDATA: config } });
   const token = await hello(t, edit.port, edit.key, 'Ann');
   const got = byName((await download(edit.port, edit.key, token)).zip);
   assert.equal(got.get('orbits/o.json').bytes.length, json.length);
@@ -865,7 +865,7 @@ test('through the relay, a folder over 64 MB is downloaded, and a download gives
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const big = put(talk, 'big.bin', '');
   truncateSync(big, 65 * MB);
-  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   const { key } = edit;
   await until(async () => (await raw(relay.port, 'GET', `/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
   const guest = await hello(t, relay.port, key, 'Guest');

@@ -319,7 +319,7 @@ describe('an ephemeris trajectory on the Solar system ephemeris page', () => {
         ...overrides,
       },
       samples,
-      source: { name: 'fake propagator', version: '0', from },
+      source: { name: 'fake ephemeris worker', version: '0', from },
     };
     return { object, arrays: { [samples.time.sha256]: time.buffer, [samples.state.sha256]: state.buffer } };
   };

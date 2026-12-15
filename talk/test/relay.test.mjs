@@ -20,7 +20,7 @@ test('a guest edits a deck through the relay', { timeout: 120_000 }, async (t) =
 
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   const guest = (path, init) => fetch(`${relay.url}/${edit.key}/${path}`, init);
   await until(async () => (await guest('index.html')).status === 200, 'the edit command to register with the relay');
@@ -75,7 +75,7 @@ test('a guest loads and edits a deck of 24 MB through the relay', { timeout: 180
   const deck = DECK.replace('</body>', `<script type="application/json">"${'A'.repeat(24 * MB)}"</script>\n</body>`);
   const { root, talk, config } = talkFolder(t, deck);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   const guest = (path, init) => fetch(`${relay.url}/${edit.key}/${path}`, init);
   await until(async () => (await guest('none.txt')).status === 404, 'the edit command to register with the relay');
@@ -100,17 +100,17 @@ test('a guest loads and edits a deck of 24 MB through the relay', { timeout: 180
 });
 
 test('the relay refuses to start without a secret of 16 or more characters', () => {
-  const env = { ...process.env, SLIDES_RELAY_SECRET: 'short' };
+  const env = { ...process.env, TYCHO_TALK_RELAY_SECRET: 'short' };
   const run = spawnSync(process.execPath, [resolve('scripts/relay.mjs'), '--port', '0'], { env, encoding: 'utf8', timeout: 30_000 });
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /SLIDES_RELAY_SECRET/);
+  assert.match(run.stderr, /TYCHO_TALK_RELAY_SECRET/);
 });
 
 test('the relay reads its secret from --secret-file, and refuses one under 16 characters', { timeout: 60_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'slides relay-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const relay = resolve('scripts/relay.mjs');
-  const { SLIDES_RELAY_SECRET, ...env } = process.env;
+  const { TYCHO_TALK_RELAY_SECRET, SLIDES_RELAY_SECRET, ...env } = process.env;
   const short = join(dir, 'short');
   writeFileSync(short, 'fifteen chars..\n');
   for (const file of [short, join(dir, 'missing')]) {
@@ -129,12 +129,27 @@ test('the relay reads its secret from --secret-file, and refuses one under 16 ch
   assert.equal(registered.status, 200);
 });
 
+test('the relay and the edit command read the secret from the former name SLIDES_RELAY_SECRET while TYCHO_TALK_RELAY_SECRET is not set', { timeout: 120_000 }, async (t) => {
+  const { TYCHO_TALK_RELAY_SECRET, SLIDES_RELAY_SECRET, ...rest } = process.env;
+  const env = { ...rest, SLIDES_RELAY_SECRET: SECRET };
+  const child = spawn(process.execPath, [resolve('scripts/relay.mjs'), '--port', '0', '--host', '127.0.0.1'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(() => child.kill());
+  let out = '';
+  child.stdout.on('data', (c) => (out += c));
+  const port = Number((await until(() => /port (\d+)/.exec(out), 'the relay to listen'))[1]);
+  const { root, talk, config } = talkFolder(t);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const edit = await startEdit(talk, { args: ['--relay', `http://127.0.0.1:${port}`], env: { ...env, XDG_CONFIG_HOME: config, APPDATA: config } });
+  t.after(() => stopEdit(edit));
+  await until(async () => (await fetch(`http://127.0.0.1:${port}/${edit.key}/index.html`)).status === 200, 'the edit command to register with the relay');
+});
+
 test('a second registration of the key of a live session is refused', { timeout: 120_000 }, async (t) => {
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, guestMs: 5000 });
   t.after(() => relay.close());
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const env = { SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config };
+  const env = { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config };
   const first = await startEdit(talk, { args: ['--relay', relay.url], env });
   t.after(() => stopEdit(first));
   const guest = () => fetch(`${relay.url}/${first.key}/index.html`);
@@ -169,7 +184,7 @@ test('an answer through the relay carries one Content-Type and one Cache-Control
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
   writeFileSync(join(talk, 'plot.png'), 'png');
-  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   await until(async () => (await fetch(`${relay.url}/${edit.key}/index.html`)).status === 200, 'the edit command to register');
   for (const [path, type, cache] of [['index.html', 'text/html; charset=utf-8', 'no-store, no-transform'], ['plot.png', 'image/png', 'no-cache, no-transform']]) {
@@ -249,7 +264,7 @@ test('a slow upload through the relay is not cut by the timeout of the answer', 
   t.after(() => relay.close());
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   await until(async () => (await fetch(`${relay.url}/${edit.key}/index.html`)).status === 200, 'the edit command to register');
   const hello = await (await fetch(`${relay.url}/${edit.key}/.session/hello`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Guest' }) })).json();
@@ -301,7 +316,7 @@ test('an answer that the relay refuses is pushed again after a registration, or 
   t.after(() => fake.close());
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const edit = await startEdit(talk, { args: ['--relay', `http://127.0.0.1:${fake.address().port}`], env: { SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { args: ['--relay', `http://127.0.0.1:${fake.address().port}`], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   await until(() => pushes.length >= 3, 'three pushes');
   const a1 = pushes.filter((p) => p.id === 'a1');
@@ -448,7 +463,7 @@ test('an edit command started again after it was killed gets its session back at
   t.after(() => relay.close());
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const env = { SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config };
+  const env = { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config };
   const first = await startEdit(talk, { args: ['--relay', relay.url], env });
   const guest = () => fetch(`${relay.url}/${first.key}/index.html`);
   await until(async () => (await guest()).status === 200, 'the first edit command to register');

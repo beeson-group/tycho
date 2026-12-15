@@ -362,7 +362,7 @@ if (isMain) {
   };
   const port = Number(option('--port') ?? 8787);
   const file = option('--secret-file');
-  let secret = process.env.SLIDES_RELAY_SECRET;
+  let secret = process.env.TYCHO_TALK_RELAY_SECRET ?? process.env.SLIDES_RELAY_SECRET;
   if (file !== undefined) {
     try {
       secret = readFileSync(file, 'utf8').trim();
@@ -372,7 +372,7 @@ if (isMain) {
     }
   }
   if (!secret || secret.length < 16) {
-    process.stderr.write('Set the secret of the group, of 16 or more characters, in SLIDES_RELAY_SECRET or in the file of --secret-file.\n');
+    process.stderr.write('Set the secret of the group, of 16 or more characters, in TYCHO_TALK_RELAY_SECRET or in the file of --secret-file.\n');
     process.exit(1);
   }
   if (!Number.isInteger(port) || port < 0 || port > 65535) {

@@ -19,14 +19,14 @@ const TEXT = {
   kind: "Only periodic orbits, trajectories, and transfers of the CR3BP are sent to the ephemeris model.",
   pair: "The pair of bodies of this object is not one of the pairs of the Solar system ephemeris page.",
   kernels:
-    "The propagator of this build of tycho.observer was built with other SPICE kernels than the Solar system ephemeris page.",
-  start: "The propagator could not be started in this browser.",
+    "The ephemeris model of this build of tycho.observer was built with other SPICE kernels than the Solar system ephemeris page.",
+  start: "The ephemeris model could not be started in this browser.",
   ready:
     "The ephemeris trajectory is ready. The Solar system ephemeris page is being opened.",
   kept: "The browser refused to keep the ephemeris trajectory, hence the Solar system ephemeris page is not opened.",
   invalid:
-    "The propagator returned an ephemeris trajectory that is not a valid object, hence the Solar system ephemeris page is not opened.",
-  from: "The propagator returned the ephemeris trajectory of another object, hence the Solar system ephemeris page is not opened.",
+    "The ephemeris model returned an ephemeris trajectory that is not a valid object, hence the Solar system ephemeris page is not opened.",
+  from: "The ephemeris model returned the ephemeris trajectory of another object, hence the Solar system ephemeris page is not opened.",
   long: "The object is too long for a link. Save the .tyo file, and open it on the Single object page of the licensed build.",
 };
 
@@ -63,7 +63,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   $("duration-info").setAttribute("text", TEXT.duration);
   ui.button
     .querySelector(".send-icon")
-    .replaceChildren(tycho.icon(main.dataset.propagator ? "send" : "lock"));
+    .replaceChildren(tycho.icon(main.dataset.ephemerisWorker ? "send" : "lock"));
   const state = {
     shown: null,
     pair: null,
@@ -89,7 +89,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     )
       return TEXT.kind;
     if (state.pair === null) return TEXT.pair;
-    return state.worker === null && main.dataset.propagator
+    return state.worker === null && main.dataset.ephemerisWorker
       ? TEXT.start
       : state.blocked;
   };
@@ -147,12 +147,12 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
           : LABEL;
     if (ui.label.textContent !== label) ui.label.textContent = label;
     const waiting =
-      main.dataset.propagator && state.worker !== null && state.ready === null;
+      main.dataset.ephemerisWorker && state.worker !== null && state.ready === null;
     ui.button.disabled = reason !== null || busy || waiting;
     ui.start.disabled = ui.duration.disabled = reason !== null || busy;
     ui.info.setAttribute(
       "text",
-      reason ?? (main.dataset.propagator ? TEXT.about : TEXT.locked),
+      reason ?? (main.dataset.ephemerisWorker ? TEXT.about : TEXT.locked),
     );
   }
 
@@ -235,7 +235,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   }
 
   async function press() {
-    if (!main.dataset.propagator) {
+    if (!main.dataset.ephemerisWorker) {
       const link = await linkOf([state.shown]);
       if (link === null) return say(TEXT.long);
       const fragment = link.slice(link.indexOf("#"));
@@ -328,10 +328,10 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     }
   }
 
-  if (main.dataset.propagator) {
+  if (main.dataset.ephemerisWorker) {
     try {
       state.worker = new Worker(
-        new URL(main.dataset.propagator, location.href),
+        new URL(main.dataset.ephemerisWorker, location.href),
       );
       state.worker.addEventListener("message", receive);
       state.worker.addEventListener("error", () => {

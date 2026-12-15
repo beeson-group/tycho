@@ -65,7 +65,7 @@ test('an element whose text is unchanged keeps its node when its slide is moved,
   assert.equal(await b.evaluate(`window.__figure.isConnected && window.__figure.closest('section') === ${findSlide('Code boxes')} && window.__figure.querySelector('img') === window.__image`), true);
 });
 
-test('the TyCHO viewer keeps its node through the applies of changes on other slides and around it', async (t) => {
+test('the tycho viewer keeps its node through the applies of changes on other slides and around it', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
   await b.evaluate(`(() => {

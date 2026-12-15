@@ -8,11 +8,11 @@ import { WorkspaceView } from './components/WorkspaceView.tsx';
 
 const accounts = typeof BroadcastChannel === 'function' ? new BroadcastChannel('tycho-talk-account') : null;
 
-type Route = { name: 'dashboard'; section: 'all' | 'mine' | 'shared' } | { name: 'admin' } | { name: 'project'; id: string } | { name: 'login' };
+type Route = { name: 'dashboard'; section: 'all' | 'yours' | 'shared' } | { name: 'admin' } | { name: 'project'; id: string } | { name: 'login' };
 
 function parseRoute(pathname: string): Route {
   if (pathname === '/admin') return { name: 'admin' };
-  if (pathname === '/yours') return { name: 'dashboard', section: 'mine' };
+  if (pathname === '/yours') return { name: 'dashboard', section: 'yours' };
   if (pathname === '/shared') return { name: 'dashboard', section: 'shared' };
   if (pathname === '/login') return { name: 'login' };
   const m = /^\/project\/([^/]+)/.exec(pathname);

@@ -13,8 +13,8 @@ import { ADDRESS_RULE, loadConfig, relayAddress, RelayLink, saveConfig, Taken } 
 export { cleanName, GUEST_MEDIA_MAX, MEDIA_MAX };
 export const DEFAULT_PORT = 8765;
 const JSON_MAX = 16 * 1024 * 1024;
-const LOCK_WAIT = Number(process.env.SLIDES_LOCK_TIMEOUT_MS) || 2000;
-const END_WAIT = Number(process.env.SLIDES_END_WAIT_MS) || 1000;
+const LOCK_WAIT = Number(process.env.TYCHO_TALK_LOCK_TIMEOUT_MS) || 2000;
+const END_WAIT = Number(process.env.TYCHO_TALK_END_WAIT_MS) || 1000;
 const CLOSE_WAIT = 200;
 const TOLD_WAIT = 3000;
 
@@ -305,7 +305,7 @@ export async function start(options: StartOptions = {}): Promise<Running> {
   if (options.relay) {
     const address = relayAddress(options.relay);
     const saved = loadConfig();
-    const secret = process.env.SLIDES_RELAY_SECRET || (address !== null && address === relayAddress(saved.relay) ? saved.secret : undefined);
+    const secret = process.env.TYCHO_TALK_RELAY_SECRET || process.env.SLIDES_RELAY_SECRET || (address !== null && address === relayAddress(saved.relay) ? saved.secret : undefined);
     if (!address) log(`${ADDRESS_RULE}, and the session is not shared`);
     else if (!secret || secret.length < 16) log('the secret of the relay is not set, and the session is not shared');
     else void serial(() => connect(address, secret)).then(() => log(`shared at ${relay!.link}`), (e) => log(`the session is not shared: ${(e as Error).message}`));

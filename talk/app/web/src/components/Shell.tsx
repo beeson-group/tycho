@@ -4,13 +4,11 @@ import { Action, ago, Dialog, failure, initials, Menu, useMenu } from './ui.tsx'
 
 type Token = { id: string; name: string; revoked: boolean; createdAt: number; lastUsedAt?: number };
 
-export type Section = 'all' | 'mine' | 'shared' | 'admin';
+export type Section = 'all' | 'yours' | 'shared' | 'admin';
 
-export const SECTION_PATHS: Record<Section, string> = { all: '/', mine: '/yours', shared: '/shared', admin: '/admin' };
+export const SECTION_PATHS: Record<Section, string> = { all: '/', yours: '/yours', shared: '/shared', admin: '/admin' };
 
-const TITLES: Record<Section, string> = { all: 'All talks', mine: 'Yours', shared: 'Shared with you', admin: 'Lab administration' };
-
-const LABELS: Record<Section, string> = { ...TITLES, admin: 'Administration' };
+const TITLES: Record<Section, string> = { all: 'All talks', yours: 'Yours', shared: 'Shared with you', admin: 'Administration' };
 
 type Props = {
   user: User;
@@ -27,7 +25,7 @@ export function Shell({ user, section, counts, onGo, onLogout, tools, children }
   const [tokens, setTokens] = useState(false);
   const item = (key: Section) => (
     <button key={key} type="button" className="item" aria-current={section === key ? 'page' : undefined} onClick={() => onGo(key)}>
-      {LABELS[key]}
+      {TITLES[key]}
       {counts?.[key] !== undefined && <span className="count">{counts[key]}</span>}
     </button>
   );
@@ -40,7 +38,7 @@ export function Shell({ user, section, counts, onGo, onLogout, tools, children }
         </div>
         <nav aria-label="Talks">
           {item('all')}
-          {item('mine')}
+          {item('yours')}
           {item('shared')}
           {user.role === 'admin' && item('admin')}
         </nav>

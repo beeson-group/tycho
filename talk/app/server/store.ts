@@ -309,7 +309,7 @@ export class FileStore implements AppStore {
         ? this.state.invites.find((i) => i.token === input.inviteToken && !i.revoked && i.usedCount < i.maxUses && (!i.expiresAt || i.expiresAt > now))
         : undefined;
       if (!admin && !input.isOrgMember && !allowed && !invite) {
-        throw new Error(input.inviteToken ? 'this invite link no longer works, ask for a new one' : 'membership in the lab organization or an invite is required');
+        throw new Error(input.inviteToken ? 'this invite link no longer works, ask for a new one' : 'membership in the group organization or an invite is required');
       }
       if (invite) invite.usedCount += 1;
       user = {
@@ -396,7 +396,7 @@ export class FileStore implements AppStore {
           title: p.title,
           kind: p.kind,
           role: m.role,
-          invitedBy: inviter?.name ?? 'Lab member',
+          invitedBy: inviter?.name ?? 'Group member',
           createdAt: m.createdAt,
         });
       } else if (!byId.has(p.id)) {

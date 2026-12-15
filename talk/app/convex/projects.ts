@@ -30,7 +30,7 @@ export const listDashboard = query({
           title: project.title,
           kind: project.kind,
           role: m.role,
-          invitedBy: inviter?.name ?? 'Lab member',
+          invitedBy: inviter?.name ?? 'Group member',
           createdAt: m.createdAt,
         });
       } else if (!byId.has(project._id)) {

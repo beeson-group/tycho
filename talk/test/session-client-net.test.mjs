@@ -1197,7 +1197,7 @@ test('an idle page polls from the version of the last answer, hence the edit com
 test('a seventh page of a session in one browser comes online, and an edit of the first page reaches all seven, while the polls of the others are paused', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { env: { SLIDES_POLL_HOLD_MS: '40000' } });
+  const server = await talk(t, { env: { TYCHO_TALK_POLL_HOLD_MS: '40000' } });
   const pages = [];
   for (let i = 0; i < 6; i++) pages.push(await open(browser, sessionUrl(server.edit), { name: `P${i}` }));
   await converge(server, pages);

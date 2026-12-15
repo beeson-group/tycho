@@ -33,7 +33,7 @@ const END = {
 };
 const SIDE = { min: 360, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
-const PLANAR_ONLY = 'The optimizer fits planar orbits only.';
+const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
@@ -108,7 +108,7 @@ const PAGE = 'catalog';
 const KEPT_VIEW = { dimensional: 'boolean', colormapVariable: 'string', count: 'number', bodies: 'boolean', shown: 'object', chart: 'object', window: 'object' };
 
 const request = tycho.pickRequest();
-const planarOnly = request?.tool === 'optimizer';
+const planarOnly = request?.tool === 'transfer-optimizer';
 const planar = (family) => catalog.families.find((f) => f.id === family)?.planar === true;
 const homeSystem = catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id;
 
@@ -660,7 +660,7 @@ function buildSettings() {
   );
   popup(toggle, panel);
   ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies };
-  return el('header', { id: 'title' }, el('h1', { text: document.title }), el('tycho-history-buttons'), buildMenu(), toggle, panel);
+  return el('header', { id: 'title' }, el('h1', { text: document.querySelector('header.observer [aria-current="page"]')?.textContent ?? document.title }), el('tycho-history-buttons'), buildMenu(), toggle, panel);
 }
 
 function download(blob, name) {
@@ -742,7 +742,7 @@ function syncSend() {
   ui.objectLink = `../o/#${catalog.address(slot.record.key, slot.member)}`;
   ui.menu.object = object;
   for (const s of ui.sends) Object.assign(s, { link: null, ready: false });
-  const targets = () => [...ui.sends.map(({ id, label, ready }) => ({ id, label, disabled: !ready })), { id: 'object', label: 'Object tool' }];
+  const targets = () => [...ui.sends.map(({ id, label, ready }) => ({ id, label, disabled: !ready })), { id: 'object', label: 'Single object' }];
   ui.menu.targets = targets();
   const fragment = planar && ui.sends.length > 0 ? tycho.encodeLink([object]) : Promise.resolve(null);
   sent = fragment.then((encoded) => {

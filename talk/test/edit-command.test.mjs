@@ -237,7 +237,7 @@ test('the edit command serves a session and writes every edit into index.html', 
     assert.equal((await raw(port, 'GET', api('share'))).json().link, null);
     const shared = (await post(port, api('share'), { relay: relay.url, secret })).json();
     assert.equal(shared.link, `${relay.url}${base}index.html?edit&session`);
-    const saved = JSON.parse(readFileSync(join(config, 'beeson-slides', 'relay.json'), 'utf8'));
+    const saved = JSON.parse(readFileSync(join(config, 'tycho-talk', 'relay.json'), 'utf8'));
     assert.deepEqual(saved, { relay: relay.url, secret });
     const through = await fetch(`${relay.url}${api('share')}`);
     assert.equal(through.status, 403);
@@ -635,7 +635,23 @@ test('the saved secret of the relay is sent only to the saved address', { timeou
   assert.match(moved.json().error, /secret/);
   assert.deepEqual(seen, [], 'the saved secret reached another address');
   assert.equal((await post(edit.port, share, {})).status, 200);
-  assert.equal(JSON.parse(text(join(config, 'beeson-slides', 'relay.json'))).relay, relay.url);
+  assert.equal(JSON.parse(text(join(config, 'tycho-talk', 'relay.json'))).relay, relay.url);
+});
+
+test('the relay saved under the former config folder beeson-slides is read while tycho-talk has none', { timeout: 60_000 }, async (t) => {
+  const { root, talk, config } = talkFolder(t);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const secret = 'a secret of the group, long enough';
+  const relay = await startRelay({ host: '127.0.0.1', secret });
+  t.after(() => relay.close());
+  mkdirSync(join(config, 'beeson-slides'), { recursive: true });
+  writeFileSync(join(config, 'beeson-slides', 'relay.json'), JSON.stringify({ relay: relay.url, secret }));
+  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config } });
+  t.after(() => stopEdit(edit));
+  const share = `${edit.base}.session/share`;
+  assert.equal((await post(edit.port, share, {})).json().link, `${relay.url}${edit.base}index.html?edit&session`);
+  assert.deepEqual((await raw(edit.port, 'DELETE', share)).json(), { link: null });
+  assert.equal(existsSync(join(config, 'tycho-talk', 'relay.json')), false);
 });
 
 test('.session/ is ignored by git in a talk whose .gitignore does not name it', { timeout: 60_000 }, async (t) => {
@@ -812,7 +828,7 @@ test('a Ctrl+C while a start with --relay waits for the relay keeps the acknowle
   await new Promise((done) => free.listen(0, '127.0.0.1', done));
   const port = free.address().port;
   await new Promise((done) => free.close(done));
-  const env = { ...process.env, SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config };
+  const env = { ...process.env, TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config };
   const child = spawn(process.execPath, [EDIT, talk, '--no-open', '--port', String(port), '--relay', `http://127.0.0.1:${hanging.address().port}`], { env, stdio: 'ignore' });
   const exited = new Promise((done) => child.once('exit', (code, signal) => done({ code, signal })));
   t.after(() => child.exitCode === null && child.signalCode === null && child.kill('SIGKILL'));
@@ -857,7 +873,7 @@ test('a second start refuses to run while the first edit command does not answer
   t.after(() => stopEdit(first));
   first.child.kill('SIGSTOP');
   try {
-    const second = await startEdit(talk, { env: { ...env, SLIDES_LOCK_TIMEOUT_MS: '300' } });
+    const second = await startEdit(talk, { env: { ...env, TYCHO_TALK_LOCK_TIMEOUT_MS: '300' } });
     t.after(() => stopEdit(second));
     assert.equal(second.port, first.port, 'the second start runs beside the first');
     assert.equal(await second.exited, 0);
@@ -994,7 +1010,7 @@ test('a media upload needs the token of a page that is present', { timeout: 60_0
 test('the uploads of a run are limited in count and in bytes, and a file sent again is not counted', { timeout: 60_000 }, async (t) => {
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const edit = await startEdit(talk, { env: { SLIDES_UPLOADS_MAX: '3', SLIDES_UPLOADS_MAX_BYTES: String(2 * 1024 * 1024), XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { env: { TYCHO_TALK_UPLOADS_MAX: '3', TYCHO_TALK_UPLOADS_MAX_BYTES: String(2 * 1024 * 1024), XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
   const { token } = (await post(edit.port, api('hello'), { name: 'Ana' })).json();
@@ -1054,7 +1070,7 @@ test('a media upload through the relay is limited to 16 MB, and one of the host 
 test('a page whose last poll was delayed is dropped 40 s after this poll arrived, not 40 s after its answer', { timeout: 180_000 }, async (t) => {
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, SLIDES_POLL_HOLD_MS: '2000', SLIDES_GONE_MS: '6000' } });
+  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_POLL_HOLD_MS: '2000', TYCHO_TALK_GONE_MS: '6000' } });
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
   const hello = async (name) => (await post(edit.port, api('hello'), { name })).json();
@@ -1094,7 +1110,7 @@ test('End session tells a guest whose poll is on its way that the session ended'
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
   t.after(() => relay.close());
-  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, SLIDES_END_WAIT_MS: '600000' } });
+  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_END_WAIT_MS: '600000' } });
   t.after(() => stopEdit(edit));
   const api = (route) => `${edit.base}.session/${route}`;
   const guest = (route, init) => fetch(`${relay.url}${api(route)}`, init);

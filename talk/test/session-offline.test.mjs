@@ -35,7 +35,7 @@ test('the save state names the slides of the edits that wait, and the dialog of 
   t.after(() => relay.close());
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET, SLIDES_POLL_HOLD_MS: '1000' } });
+  const server = await talk(t, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, TYCHO_TALK_POLL_HOLD_MS: '1000' } });
   const { port, key } = server.edit;
   await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
   const host = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
@@ -752,7 +752,7 @@ test('a guest offline while the host ends the session is shown the end once onli
   t.after(() => relay.close());
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET } });
+  const server = await talk(t, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET } });
   const { port, key } = server.edit;
   await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
   const host = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
@@ -780,7 +780,7 @@ test('a guest offline while the host stops the edit command is shown the end onc
   t.after(() => relay.close());
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET } });
+  const server = await talk(t, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET } });
   const { key } = server.edit;
   await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
   const host = await open(browser, sessionUrl(server.edit), { name: 'Ann' });

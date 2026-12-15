@@ -584,7 +584,7 @@ test('a write that keeps failing is reported with the number of unwritten operat
 
 test('a stop that a paused relay and an unfinished request delay past 3 s exits nonzero while an operation is unwritten', { timeout: 120_000, skip: noChmod }, async (t) => {
   const secret = 'the secret of the group for this test';
-  const env = { ...process.env, SLIDES_RELAY_SECRET: secret };
+  const env = { ...process.env, TYCHO_TALK_RELAY_SECRET: secret };
   const relay = spawn(process.execPath, ['scripts/relay.mjs', '--port', '0', '--host', '127.0.0.1'], { env, stdio: ['ignore', 'pipe', 'ignore'] });
   t.after(() => {
     relay.kill('SIGCONT');
@@ -595,7 +595,7 @@ test('a stop that a paused relay and an unfinished request delay past 3 s exits 
   const port = Number((await until(() => /port (\d+)/.exec(out), 'the relay to listen'))[1]);
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const edit = await startEdit(talk, { args: ['--relay', `http://127.0.0.1:${port}`], env: { SLIDES_RELAY_SECRET: secret, XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { args: ['--relay', `http://127.0.0.1:${port}`], env: { TYCHO_TALK_RELAY_SECRET: secret, XDG_CONFIG_HOME: config, APPDATA: config } });
   t.after(() => stopEdit(edit));
   await until(() => edit.stderr.includes('shared at'), 'the edit command to register with the relay');
   const api = (route) => `${edit.base}.session/${route}`;

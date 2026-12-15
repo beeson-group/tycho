@@ -164,7 +164,7 @@ test('on a touch screen at the full view, a pinch closed opens the overview', { 
   assert.equal(await page.evaluate(`Reveal.getIndices().h`), h);
 });
 
-test('on a touch screen, a pinch closed on a TyCHO viewer is left to the viewer', { timeout: 60000 }, async (t) => {
+test('on a touch screen, a pinch closed on a tycho viewer is left to the viewer', { timeout: 60000 }, async (t) => {
   const { page, pinch } = await openDeck(t, { mobile: true });
   const h = await slideOf(page, 'Embedding TyCHO scenes');
   await page.evaluate(`Reveal.slide(${h})`);

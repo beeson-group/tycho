@@ -1,4 +1,4 @@
-name: Talk release
+name: tycho.talk release
 
 on:
   push:

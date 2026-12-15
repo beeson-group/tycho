@@ -1,6 +1,6 @@
 # AGENTS.md
 
-tycho.talk is the tool of the Beeson group for talks as HTML slides on reveal.js. Its source is the folder `talk/` of beeson-group/tycho, and a talk is made from the template beeson-group/tycho-talk. The deck of a talk is the page `index.html`, displayed with the theme in the `theme/` folder and edited in the browser with the URL parameter `edit`. This file is downloaded with the theme into every talk, where its path is `theme/AGENTS.md`.
+tycho.talk is the tool of the Beeson Group for talks as HTML slides on reveal.js. Its source is the folder `talk/` of beeson-group/tycho, and a talk is made from the template beeson-group/tycho-talk. The deck of a talk is the page `index.html`, displayed with the theme in the `theme/` folder and edited in the browser with the URL parameter `edit`. This file is downloaded with the theme into every talk, where its path is `theme/AGENTS.md`.
 
 ## Hard invariants
 When a change would break one of these, stop and ask the person you work for.

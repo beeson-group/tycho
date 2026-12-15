@@ -361,7 +361,7 @@ test('a restore of texts that differ in more than 2000 places is entered as one 
   assert.ok(ops[0].patches.length <= 2000, `${ops[0].patches.length} patches`);
 });
 
-const ENV = (config, times = { quiet: 100 }) => ({ XDG_CONFIG_HOME: config, APPDATA: config, SLIDES_HISTORY: JSON.stringify(times) });
+const ENV = (config, times = { quiet: 100 }) => ({ XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_HISTORY: JSON.stringify(times) });
 
 async function session(t, times) {
   const folder = talkFolder(t);

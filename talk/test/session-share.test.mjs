@@ -31,7 +31,7 @@ async function samePerson(browser, url, name) {
 test('the avatars of two and of six people, one person with two pages, and the initials', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { env: { SLIDES_POLL_HOLD_MS: '2000', SLIDES_GONE_MS: '8000' } });
+  const server = await talk(t, { env: { TYCHO_TALK_POLL_HOLD_MS: '2000', TYCHO_TALK_GONE_MS: '8000' } });
   const url = sessionUrl(server.edit);
   const ann = await open(browser, url, { name: 'Ann Smith' });
   const ben = await open(browser, url, { name: 'Ben Carter' });
@@ -192,7 +192,7 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
   t.after(() => relay.close());
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { env: { SLIDES_POLL_HOLD_MS: '1000' } });
+  const server = await talk(t, { env: { TYCHO_TALK_POLL_HOLD_MS: '1000' } });
   const host = await open(browser, sessionUrl(server.edit), { name: 'Ann Smith' });
 
   const openShare = async (page) => {

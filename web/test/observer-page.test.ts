@@ -280,6 +280,7 @@ const VIEWS = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
+const ONE_ROW = 1680;
 const ACCESS_PARTS =
   '.observer-mark, .observer-tools li, .observer-elsewhere a, .observer-menu, .access h1, .access-lead, .access-status, .access-dot, .access-said, .access-open, ' +
   '.recordings li, .recordings video, .recordings h2, .recordings p, .foot';
@@ -453,7 +454,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
 
   beforeAll(async () => {
     scratch = mkdtempSync(join(tmpdir(), 'tycho-observer-header-'));
-    for (const folder of ['propagator', 'corrector', 'optimizer']) {
+    for (const folder of ['astrodynamics-propagator', 'differential-corrector', 'transfer-optimizer']) {
       mkdirSync(join(scratch, 'tools', folder), { recursive: true });
       writeFileSync(join(scratch, 'tools', folder, 'index.html'), TOOLS);
     }
@@ -634,7 +635,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       await key('Escape', 27);
       const escaped = await state();
       expect([catalog.playing, propagator.playing, stopped.playing, escaped.playing]).toEqual(
-        phone ? [['stage catalog'], ['stage propagator'], [], []] : [['catalog'], ['propagator'], [], []],
+        phone ? [['stage catalog'], ['stage astrodynamics-propagator'], [], []] : [['catalog'], ['astrodynamics-propagator'], [], []],
       );
       expect([catalog.media, propagator.media]).toEqual([['IFRAME false'], ['VIDEO false']]);
       expect([catalog.pressed, propagator.pressed, stopped.pressed]).toEqual([['Stop'], ['Stop'], []]);
@@ -807,9 +808,9 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
           scroll: [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight],
           fetched: fetchedOfSolarSystemEphemeris(),
         };`);
-      expect(at.title).toBe('Solar system ephemeris · TyCHO');
+      expect(at.title).toBe('Solar system ephemeris · tycho.observer');
       expect(at.kiosk).toBe(false);
-      expect(at.current).toBe('Solar system');
+      expect(at.current).toBe('Solar system ephemeris');
       expect(at.bars).toBe(2);
       expect(at.around).toEqual([0, 0, 0, 0]);
       expect(at.scroll).toEqual([0, 0]);
@@ -1197,16 +1198,26 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         return { moved, menu: opened, hidden, expanded };`);
       expect(seen.hidden).toBe(true);
       const saved = path === '' ? [] : [expect.stringMatching(/^Save as HTML, [0-9.]+ MB$/)];
-      expect(seen.menu).toEqual(['Solar system', 'Catalog', 'Propagator', 'Corrector', 'Optimizer', ...saved, 'Surface maps', 'Docs', 'GitHub']);
+      expect(seen.menu).toEqual([
+        'Solar system ephemeris',
+        'Periodic orbit catalog',
+        'Astrodynamics propagator',
+        'Differential corrector',
+        'Transfer optimizer',
+        ...saved,
+        'Surface maps',
+        'Documentation',
+        'GitHub',
+      ]);
       expect(seen.expanded).toEqual(['true', 'false', 'false']);
       expect(seen.moved).toEqual([]);
     }, 60_000);
   }
 
-  for (const width of [320, 390, 768, 820, 1024, 1280, 1600]) {
+  for (const width of [320, 390, 768, 820, 1024, 1440, ONE_ROW - 1, ONE_ROW]) {
     it(`keeps the labels of the header of a DyLAN-licensed tool apart and inside the window at ${width} px, beside its Save as HTML link, with the Tools menu closed and open`, async () => {
       await emulate(width, 900, width < 500);
-      await open('licensed/propagator/');
+      await open('licensed/astrodynamics-propagator/');
       const seen = await run<{ over: string[]; outside: string[]; wide: boolean; moved: string[]; open: string[] }>(`
         const read = () => {
           const labels = [...document.querySelectorAll('.observer-mark, .observer-links a, .observer-more-button, .observer-menu')]
@@ -1236,15 +1247,15 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       expect(seen.wide).toBe(false);
       expect(seen.moved).toEqual([]);
       expect(seen.open).toEqual([
-        'TyCHO',
-        'Solar system',
-        'Catalog',
-        'Propagator',
-        'Corrector',
-        'Optimizer',
+        'tycho.observer',
+        'Solar system ephemeris',
+        'Periodic orbit catalog',
+        'Astrodynamics propagator',
+        'Differential corrector',
+        'Transfer optimizer',
         'Save as HTML, 27.0 MB',
-        ...(width < 1100 ? ['Surface maps'] : ['More']),
-        'Docs',
+        ...(width < ONE_ROW ? ['Surface maps'] : ['More']),
+        'Documentation',
         'GitHub',
       ]);
     }, 60_000);
@@ -1252,7 +1263,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
 
   for (const path of ['', 'maps/']) {
     it(`opens the More menu of the header on a desktop over ${path === '' ? 'the landing page' : 'the maps page'}, and closes it by a second click, by Escape, by a press outside, and when the focus leaves it, without moving the other parts`, async () => {
-      await emulate(1440, 900, false);
+      await emulate(ONE_ROW, 900, false);
       await open(`public/${path}`);
       const seen = await run<{ moved: string[]; closed: string[]; opened: string[]; expanded: string[]; focused: boolean; current: string[] }>(`
         const parts = '.observer-mark, .observer-tools li, .observer-more-button, .observer-elsewhere a, main, h1';
@@ -1367,7 +1378,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
   }, 60_000);
 
   it('opens a tooltip by a hover over its icon and by the focus of the keyboard, but not by a hover over the label', async () => {
-    await emulate(1440, 900, false);
+    await emulate(ONE_ROW, 900, false);
     await open('public/');
     const tip = (await chrome.evaluate<string>(`document.querySelector('.tile h2 .observer-info').dataset.tip`)) as string;
     await hover(await chrome.evaluate(`center('.tile h2 a')`));
@@ -1381,7 +1392,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     await hover({ x: 5, y: 600 });
     await chrome.evaluate(`document.querySelector('.observer-mark').focus()`);
     let focused = '';
-    for (let k = 0; k < 40 && focused !== 'About pytycho'; k++) {
+    for (let k = 0; k < 80 && focused !== 'About pytycho'; k++) {
       await key('Tab', 9);
       focused = await chrome.evaluate<string>(`document.activeElement.getAttribute('aria-label') ?? ''`);
     }
@@ -1405,7 +1416,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     expect(await chrome.evaluate(`shown()`)).toBe(LOCKED);
     await tap(await chrome.evaluate(`center('.tile.locked h2 a')`));
     await chrome.evaluate(`new Promise((r) => setTimeout(r, 300))`);
-    expect(await chrome.evaluate<string>('location.pathname + location.search')).toBe('/public/access/?for=propagator');
+    expect(await chrome.evaluate<string>('location.pathname + location.search')).toBe('/public/access/?for=astrodynamics-propagator');
   }, 60_000);
 
   it('places a tooltip on a phone where a page that is opened on the phone places it, after the tooltip was shown on a desktop', async () => {
@@ -1468,7 +1479,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
   }, 60_000);
 
   it('gives every entry of the header the same spacing in both builds, and displays a lock inside the space after its entry', async () => {
-    await emulate(1440, 900, false);
+    await emulate(ONE_ROW, 900, false);
     const seen: Record<string, { gaps: number[]; inside: boolean[] }> = {};
     for (const build of ['public', 'licensed']) {
       await open(`${build}/`);
@@ -1519,17 +1530,17 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     it(`keeps every part of the DyLAN access verification page in place on ${name} while access is verified, once it is verified, and when it could not be verified`, async () => {
       await emulate(width, height, phone);
       probe = 'hang';
-      await open('public/access/?for=propagator#tyo=sent');
+      await open('public/access/?for=astrodynamics-propagator#tyo=sent');
       const verifying = await access();
       await release();
       await stateIs('unverified');
       const unverified = await access();
-      const { report, forwarded } = await verify('public/access/?for=propagator#tyo=sent');
+      const { report, forwarded } = await verify('public/access/?for=astrodynamics-propagator#tyo=sent');
       expect([verifying.state, verifying.said, verifying.open]).toEqual(['verifying', SAID.verifying, 'hidden']);
       expect([unverified.state, unverified.said, unverified.open]).toEqual(['unverified', SAID.unverified, 'visible']);
-      expect(unverified.href).toBe(`${tailnet}propagator/#tyo=sent`);
+      expect(unverified.href).toBe(`${tailnet}astrodynamics-propagator/#tyo=sent`);
       expect(report.said).toBe(`${SAID.verified} Astrodynamics propagator is being opened…`);
-      expect(forwarded).toEqual([`${tailnet}propagator/#tyo=sent`]);
+      expect(forwarded).toEqual([`${tailnet}astrodynamics-propagator/#tyo=sent`]);
       expect(unverified.places).toEqual(verifying.places);
       expect(report.places).toEqual(verifying.places);
     }, 60_000);
@@ -1537,10 +1548,22 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
 
   it('forwards the role of the Object to the Transfer optimizer, after DyLAN access is verified', async () => {
     await emulate(1440, 900, false);
-    const { report, forwarded } = await verify('public/access/?for=optimizer&role=arrival#tyo=sent');
+    const { report, forwarded } = await verify('public/access/?for=transfer-optimizer&role=arrival#tyo=sent');
     expect(report.said).toBe(`${SAID.verified} Transfer optimizer is being opened…`);
-    expect(forwarded).toEqual([`${tailnet}optimizer/?role=arrival#tyo=sent`]);
+    expect(forwarded).toEqual([`${tailnet}transfer-optimizer/?role=arrival#tyo=sent`]);
   }, 60_000);
+
+  for (const [former, folder] of [
+    ['propagator', 'astrodynamics-propagator'],
+    ['corrector', 'differential-corrector'],
+    ['optimizer', 'transfer-optimizer'],
+  ]) {
+    it(`forwards the former id ${former}, which the pages of v0.6.0 send, to the DyLAN-licensed tool ${folder}`, async () => {
+      await emulate(1440, 900, false);
+      const { forwarded } = await verify(`public/access/?for=${former}&role=arrival#tyo=sent`);
+      expect(forwarded).toEqual([`${tailnet}${folder}/?role=arrival#tyo=sent`]);
+    }, 60_000);
+  }
 
   for (const query of ['', '?for=catalog', '?for=https://example.com/', '?for=..%2F..%2Fexample', '?for=__proto__']) {
     it(`forwards a member to the root of the DyLAN-licensed build, without naming a tool, from access/${query}`, async () => {
@@ -1556,13 +1579,13 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
       await emulate(390, 844, true);
       probe = 'refuse';
       const [asked, before] = [probes.length, navigations.length];
-      await open(`${build}/access/?for=corrector`);
+      await open(`${build}/access/?for=differential-corrector`);
       await stateIs('unverified');
       await run(`document.querySelector('.access-open').click();`);
       await until(() => navigations.length > before, 'the opening');
       await release();
       expect(probes.slice(asked)).toEqual([tailnet]);
-      expect(navigations.slice(before)).toEqual([`${tailnet}corrector/`]);
+      expect(navigations.slice(before)).toEqual([`${tailnet}differential-corrector/`]);
     }, 60_000);
   }
 
@@ -1570,7 +1593,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     it(`fetches no recording before access could not be verified, and then ${reduced ? 'starts none under reduced motion' : 'plays a recording that is in view'}`, async () => {
       await emulate(1440, 900, false, reduced);
       probe = 'hang';
-      await open('public/access/?for=propagator');
+      await open('public/access/?for=astrodynamics-propagator');
       const state = `return [...document.querySelectorAll('.recordings video')].map((v) => [v.readyState, v.paused, v.muted, v.playsInline, v.preload]);`;
       const waiting = await run<unknown[][]>(state);
       await release();
@@ -1612,19 +1635,19 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }
     expect(seen.public).toEqual({
       items: [
-        ['Astrodynamics propagator', `${origin}/public/access/?for=propagator#tyo=`, false],
-        ['Differential corrector', `${origin}/public/access/?for=corrector#tyo=`, false],
-        ['Transfer optimizer, departure', `${origin}/public/access/?for=optimizer&role=departure#tyo=`, false],
-        ['Transfer optimizer, arrival', `${origin}/public/access/?for=optimizer&role=arrival#tyo=`, false],
+        ['Astrodynamics propagator', `${origin}/public/access/?for=astrodynamics-propagator#tyo=`, false],
+        ['Differential corrector', `${origin}/public/access/?for=differential-corrector#tyo=`, false],
+        ['Transfer optimizer, departure', `${origin}/public/access/?for=transfer-optimizer&role=departure#tyo=`, false],
+        ['Transfer optimizer, arrival', `${origin}/public/access/?for=transfer-optimizer&role=arrival#tyo=`, false],
       ],
       same: true,
     });
     expect(seen.licensed).toEqual({
       items: [
-        ['Astrodynamics propagator', `${origin}/licensed/propagator/#tyo=`, false],
-        ['Differential corrector', `${origin}/licensed/corrector/#tyo=`, false],
-        ['Transfer optimizer, departure', `${origin}/licensed/optimizer/?role=departure#tyo=`, false],
-        ['Transfer optimizer, arrival', `${origin}/licensed/optimizer/?role=arrival#tyo=`, false],
+        ['Astrodynamics propagator', `${origin}/licensed/astrodynamics-propagator/#tyo=`, false],
+        ['Differential corrector', `${origin}/licensed/differential-corrector/#tyo=`, false],
+        ['Transfer optimizer, departure', `${origin}/licensed/transfer-optimizer/?role=departure#tyo=`, false],
+        ['Transfer optimizer, arrival', `${origin}/licensed/transfer-optimizer/?role=arrival#tyo=`, false],
       ],
       same: true,
     });

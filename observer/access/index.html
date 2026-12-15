@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#05070a">
-<title>DyLAN access verification · TyCHO</title>
+<title>DyLAN access verification · tycho.observer</title>
 <link rel="icon" href="../brand/favicon-32x32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="../brand/favicon-192x192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="../brand/apple-touch-icon-180x180.png">
@@ -36,7 +36,7 @@
 
 <footer class="foot">
   <p>Copyright 2026 The TyCHO Authors. Licensed under <a href="https://github.com/beeson-group/tycho/blob/main/LICENSE">Apache-2.0</a>.</p>
-  <p>A product of the <a href="https://github.com/beeson-group">Beeson group</a>.</p>
+  <p>A product of the <a href="https://github.com/beeson-group">Beeson Group</a>.</p>
 </footer>
 <script>
   {
@@ -45,8 +45,13 @@
     const said = page.querySelector('.access-said');
     const verified = said.querySelector('[data-said="verified"]').textContent;
     const tools = new Map([...page.querySelectorAll('.recordings [data-tool]')].map((tool) => [tool.dataset.tool, tool.querySelector('h2').textContent]));
+    const former = new Map([
+      ['propagator', 'astrodynamics-propagator'],
+      ['corrector', 'differential-corrector'],
+      ['optimizer', 'transfer-optimizer'],
+    ]);
     const query = new URLSearchParams(location.search);
-    const asked = query.get('for');
+    const asked = former.get(query.get('for')) ?? query.get('for');
     query.delete('for');
     const name = tools.get(asked);
     const opened = (tool) => `${verified} ${tool} is being opened…`;

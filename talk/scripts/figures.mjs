@@ -14,7 +14,7 @@ const SOURCE = 'beeson-figure-source';
 const PREAMBLE = 'beeson-figure-preamble';
 const SLACK = 0.5;
 const PASS_TIME = 120_000;
-export const CONFINED_PASS_TIME = Number(process.env.SLIDES_TEX_TIMEOUT_MS) || 30_000;
+export const CONFINED_PASS_TIME = Number(process.env.TYCHO_TALK_TEX_TIMEOUT_MS) || 30_000;
 export const TEX_ENV_KEYS = ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'TEXMFHOME', 'TEXMFVAR', 'TEXMFCONFIG', 'TEXMFDIST', 'LANG', 'LC_ALL'];
 const SANDBOX = '/usr/bin/sandbox-exec';
 const SYSTEM_READS = ['/System', '/usr/lib', '/usr/bin', '/bin', '/usr/share/locale', '/usr/share/zoneinfo', '/private/var/db/dyld', '/Library/TeX'];
@@ -92,7 +92,8 @@ function usualFolders(env) {
 }
 
 export function findTools(env = process.env) {
-  const folders = env.BEESON_TEXBIN !== undefined ? [env.BEESON_TEXBIN] : [...(env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean), ...usualFolders(env)];
+  const texbin = env.TYCHO_TALK_TEXBIN ?? env.BEESON_TEXBIN;
+  const folders = texbin !== undefined ? [texbin] : [...(env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean), ...usualFolders(env)];
   const extensions = process.platform === 'win32' ? ['.exe', ''] : [''];
   const find = (name) => {
     for (const folder of folders) for (const extension of extensions) if (isFile(join(folder, name + extension))) return join(folder, name + extension);

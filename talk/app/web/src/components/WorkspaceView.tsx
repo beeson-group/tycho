@@ -97,7 +97,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       setShowLinkUrl(res.project.showLinkEnabled && res.project.showLinkToken ? `${config.showOrigin ?? window.location.origin}/s/${res.project.showLinkToken}/` : null);
     } catch (err) {
       if (err instanceof HttpError && (err.status === 403 || err.status === 404)) setMissing(true);
-      else setError(err instanceof Error ? err.message : 'Could not open project');
+      else setError(err instanceof Error ? err.message : 'Could not open the talk');
     }
   };
 
@@ -285,7 +285,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       const deck = await api.readFile(id, 'index.html');
       if (request === slidesRequest.current) setSourceSlides(extractSlides(deck.text ?? ''));
     } catch (err) {
-      if (request === slidesRequest.current) setError(err instanceof Error ? err.message : 'Could not read the slides of that project');
+      if (request === slidesRequest.current) setError(err instanceof Error ? err.message : 'Could not read the slides of that talk');
     } finally {
       if (request === slidesRequest.current) setSlidesLoading(false);
     }
@@ -469,7 +469,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     return (
       <div className="workspace">
         {titlebar}
-        <p className="center muted">This project does not exist, or it is not shared with you.</p>
+        <p className="center muted">This talk does not exist, or it is not shared with you.</p>
       </div>
     );
 
@@ -495,7 +495,7 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
               ))}
             </div>
             <div className="stack">
-              {!selectedFile && <p className="muted">{sizeWarning ? 'The project is large. Remove media that the deck does not use.' : 'Choose a file to read or change it.'}</p>}
+              {!selectedFile && <p className="muted">{sizeWarning ? 'The talk is large. Remove media that the deck does not use.' : 'Choose a file to read or change it.'}</p>}
               {selectedFile && fileIsText && (
                 <textarea
                   className="code"

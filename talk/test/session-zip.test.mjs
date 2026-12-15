@@ -86,7 +86,7 @@ async function zipTalk(t, { relay = null, env = {} } = {}) {
   const { root, config } = talkFolder(t);
   const folder = join(root, NAME);
   build(folder);
-  const relayed = relay ? { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET } } : { args: [], env: {} };
+  const relayed = relay ? { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET } } : { args: [], env: {} };
   const edit = await within(startEdit(folder, { args: relayed.args, env: { XDG_CONFIG_HOME: config, APPDATA: config, ...relayed.env, ...env } }), 60_000, 'the edit command to start');
   t.after(async () => {
     await stopEdit(edit);
@@ -510,7 +510,7 @@ test('a tablet of Windows without a keyboard or a mouse downloads the zip at onc
 test('a guest whose talk folder is over the limit of a download is told its size and the limit, and nothing is downloaded', { timeout: 360_000 }, async (t) => {
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
   t.after(() => relay.close());
-  const server = await zipTalk(t, { relay, env: { SLIDES_ZIP_MAX_BYTES: String(MB) } });
+  const server = await zipTalk(t, { relay, env: { TYCHO_TALK_ZIP_MAX_BYTES: String(MB) } });
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const guest = await editorOn(browser, server.guestUrl, { name: 'Ben' });

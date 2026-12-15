@@ -12,8 +12,8 @@ import { BUBBLE, HOLDER, leave, select, session } from './helpers/presence.mjs';
 import { post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const SECRET = 'the secret of the group for this test';
-const QUICK = { SLIDES_HISTORY: JSON.stringify({ quiet: 2000 }) };
-const HELD = { SLIDES_HISTORY: JSON.stringify({ quiet: 3_600_000, longest: 3_600_000 }) };
+const QUICK = { TYCHO_TALK_HISTORY: JSON.stringify({ quiet: 2000 }) };
+const HELD = { TYCHO_TALK_HISTORY: JSON.stringify({ quiet: 3_600_000, longest: 3_600_000 }) };
 
 const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
 const PANE = '.beeson-session-history';
@@ -81,7 +81,7 @@ test('the versions of a host and a guest are listed live, fold, are named, and t
   t.after(() => relay.close());
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET, SLIDES_POLL_HOLD_MS: '1000', ...QUICK } });
+  const server = await talk(t, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, TYCHO_TALK_POLL_HOLD_MS: '1000', ...QUICK } });
   const { key } = server.edit;
   await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
   const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
@@ -908,7 +908,7 @@ test('a compaction that drops the version in the preview closes the preview, sel
   const now = Date.now();
   const versions = [{ time: now - 200 * MIN }, { time: now - 150 * MIN }, { time: now - 100 * MIN }];
   const built = craft(versions);
-  const server = await crafted(t, built, { SLIDES_HISTORY: JSON.stringify({ quiet: 1000, maxBytes: built.jsonl.length + 100, keep: 0 }) });
+  const server = await crafted(t, built, { TYCHO_TALK_HISTORY: JSON.stringify({ quiet: 1000, maxBytes: built.jsonl.length + 100, keep: 0 }) });
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });

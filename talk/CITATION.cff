@@ -1,7 +1,7 @@
 cff-version: 1.2.0
-message: "If you use slides, please cite it as below."
-title: "slides"
-abstract: "An all-in-one tool for building HTML slides, built on reveal.js"
+message: "If you use tycho.talk, please cite it as below."
+title: "tycho.talk"
+abstract: "The tool of the Beeson Group for talks as HTML slides, built on reveal.js"
 type: software
 license: AGPL-3.0-only
 repository-code: "https://github.com/beeson-group/tycho"

@@ -182,7 +182,7 @@ test('a self-closing tag of a formatting element in a text element asks for a re
   await steps(t, [['a rect of SVG', (s) => once(s, 'Direct the viewer', 'Direct <svg viewBox="0 0 1 1" width="20" height="20"><rect width="1" height="1"/></svg>the viewer'), false]]);
 });
 
-test('the theme of a TyCHO viewer follows the mode of the deck, unless the viewer keeps its theme', async (t) => {
+test('the theme of a tycho viewer follows the mode of the deck, unless the viewer keeps its theme', async (t) => {
   await steps(t, [
     ['a light theme', (s) => once(s, '<tycho-viewer theme="dark" kiosk', '<tycho-viewer theme="light" kiosk'), false],
     ['the theme kept', (s) => once(s, '<tycho-viewer theme="light" kiosk', '<tycho-viewer theme="light" data-keep-theme kiosk'), false],

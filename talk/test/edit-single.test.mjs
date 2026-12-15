@@ -196,7 +196,7 @@ test('through the relay, a guest gets the single web page of the host, with a vi
   truncateSync(put(talk, 'media/clip.mp4', ''), 65 * MB + 1);
   const photo = randomBytes(5 * MB + 2);
   put(talk, 'media/photo.png', photo);
-  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { SLIDES_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
+  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
   const { key } = edit;
   await until(async () => (await raw(relay.port, 'GET', `/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
   const guest = await hello(t, relay.port, key, 'Guest');

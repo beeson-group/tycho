@@ -54,7 +54,8 @@ KINDS = {"Real": "real", "Enhanced": "enhanced", "Artwork": "artwork"}
 MAP_KEYS = {"map", "body", "source", "website", "captured", "kind", "imagery", "note"}
 NOTICE_ROW = re.compile(r"^\| `([\w-]+)\.webp` \| (.+?) \| (.+?) \|$", re.MULTILINE)
 BYTES = "<span data-bytes></span>"
-OBSERVER_ADDRESS = "https://tycho.observer/"
+OBSERVER_NAME = "tycho.observer"
+OBSERVER_ADDRESS = f"https://{OBSERVER_NAME}/"
 LICENSED_ADDRESS = "https://beeson-server.tail46620a.ts.net/"
 SAVED_PAGE_SCRIPT = OBSERVER / "saved-page.js"
 SAVED_TOOL = "saved.json"
@@ -69,6 +70,7 @@ RECORDING = (1280, 800)
 PLACEHOLDER = re.compile(r'<header class="observer">(.*?)</header>', re.DOTALL)
 GENERATED = re.compile(r'<header class="observer">.*?<div class="observer-page"[^>]*>(.*?)</div>.*?</header>', re.DOTALL)
 TITLE_GAP = "the title of a page, so that the links stay in place on every page"
+PAGE_TITLE = re.compile(r"<title>[^<]*</title>")
 TILES = '<ul class="tiles" aria-label="Tools"></ul>'
 PREVIEW = re.compile(r'<section class="preview" data-tool="([\w-]+)"></section>\n')
 RECORDINGS = '<ul class="recordings"></ul>'
@@ -102,7 +104,6 @@ INPUTS = (
 
 class Tool(NamedTuple):
     folder: str
-    short: str
     name: str
     line: str
     tip: str
@@ -116,7 +117,6 @@ class Tool(NamedTuple):
 TOOLS = (
     Tool(
         SOLAR_SYSTEM_EPHEMERIS,
-        "Solar system",
         "Solar system ephemeris",
         "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
         "The Sun, the planets, Pluto, Ceres, Halley's comet, 13 moons, and 5 spacecraft, "
@@ -128,17 +128,15 @@ TOOLS = (
     ),
     Tool(
         "catalog",
-        "Catalog",
         "Periodic orbit catalog",
         "{orbits} of {systems}",
-        "JPL's catalog of periodic orbits of the circular restricted three-body problem, checked and extended by the Beeson group, "
+        "JPL's catalog of periodic orbits of the circular restricted three-body problem, checked and extended by the Beeson Group, "
         "with the stability and the bifurcations of every family.",
         False,
         preview="?preview=saturn-titan/resonant/41",
     ),
     Tool(
-        "propagator",
-        "Propagator",
+        "astrodynamics-propagator",
         "Astrodynamics propagator",
         "5 models, 5 integrators",
         "Pull an initial velocity from a point, and release it. "
@@ -148,8 +146,7 @@ TOOLS = (
         "?preview",
     ),
     Tool(
-        "corrector",
-        "Corrector",
+        "differential-corrector",
         "Differential corrector",
         "4 models, 1 periodic orbit",
         "Sketch an orbit. It is corrected with DyLAN into a periodic orbit of the CR3BP, "
@@ -159,8 +156,7 @@ TOOLS = (
         "?preview",
     ),
     Tool(
-        "optimizer",
-        "Optimizer",
+        "transfer-optimizer",
         "Transfer optimizer",
         "2 models, 1 impulsive transfer",
         "Sketch a transfer from a departure orbit to an arrival orbit. It is fitted with impulsive burns in the S2BP or the CR3BP, "
@@ -173,7 +169,6 @@ TOOLS = (
     Tool(
         MAPS,
         "Surface maps",
-        "Surface maps",
         "Every map that pytycho displays on a body",
         "The maps of the Sun, the planets, Pluto, Ceres, their moons, and the rings of Saturn, as pytycho ships them.",
         False,
@@ -181,7 +176,6 @@ TOOLS = (
     ),
     Tool(
         "o",
-        "Single object",
         "Single object",
         "1 object, from a link or a .tyo file",
         "One object of the catalog, opened from its link, its identifier, or a .tyo file. "
@@ -935,7 +929,7 @@ def shown(present: set[str]) -> list[Tool]:
 
 def entry(tool: Tool, root: str, current: str, present: set[str]) -> str:
     here = ' aria-current="page"' if tool.folder == current else ""
-    link = f'<a href="{root}{address(tool, present)}"{here}>{tool.short}</a>'
+    link = f'<a href="{root}{address(tool, present)}"{here}>{tool.name}</a>'
     roles = f' data-roles="{" ".join(tool.roles)}"' if tool.roles else ""
     send = f' data-send="{tool.name}"{roles}' if tool.takes_object else ""
     if tool.folder not in present:
@@ -958,15 +952,15 @@ def more(root: str, current: str, present: set[str]) -> str:
 
 def observer_header(root: str, current: str, present: set[str], *, logo: bool, page: str = "") -> str:
     entries = "".join(entry(tool, root, current, present) for tool in shown(present) if tool.header == "tools")
-    picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="Beeson group">' if logo else ""
+    picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="Beeson Group">' if logo else ""
     mark = ' aria-current="page"' if current == "" else ""
-    elsewhere = f'<li><a href="{DOCS}">Docs</a></li><li><a href="{GITHUB}">GitHub</a></li>'
+    elsewhere = f'<li><a href="{DOCS}">Documentation</a></li><li><a href="{GITHUB}">GitHub</a></li>'
     menu = (
         f'<button type="button" class="observer-menu" aria-expanded="false" aria-controls="observer-links">'
         f"Tools{icon('chevronDown')}</button>"
     )
     return (
-        f'<header class="observer">\n<a class="observer-mark" href="{root or "./"}"{mark}>TyCHO</a>\n'
+        f'<header class="observer">\n<a class="observer-mark" href="{root or "./"}"{mark}>{OBSERVER_NAME}</a>\n'
         f'<span class="observer-logo">{picture}</span>\n'
         f'<div class="observer-links" id="observer-links">\n<nav class="observer-tools" aria-label="Tools"><ul>{entries}</ul></nav>\n'
         f'<div class="observer-page" data-gap="{TITLE_GAP}">{page}</div>\n{more(root, current, present)}'
@@ -1034,6 +1028,13 @@ def recording(tool: Tool) -> str:
     )
 
 
+def page_title(where: tuple[str, ...]) -> str | None:
+    if not where:
+        return OBSERVER_NAME
+    named = [t.name for t in TOOLS if (t.folder,) == where]
+    return f"{named[0]} · {OBSERVER_NAME}" if named else None
+
+
 def header(out: Path) -> None:
     present = {t.folder for t in TOOLS if (out / t.folder / "index.html").is_file()}
     logo = any(t.licensed for t in TOOLS if t.folder in present) and (BRAND / LOGO).is_file()
@@ -1048,6 +1049,8 @@ def header(out: Path) -> None:
         root = "../" * len(where)
         current = where[0] if where else ""
         text = PLACEHOLDER.sub(lambda m, root=root, current=current: observer_header(root, current, present, logo=logo, page=m[1]), text, 1)
+        if page.name == "index.html" and (title := page_title(where)) is not None:
+            text = PAGE_TITLE.sub(f"<title>{title}</title>", text, 1)
         links = (
             f'<meta name="tycho-observer" content="{OBSERVER_ADDRESS}">\n<link rel="stylesheet" href="{root}header.css">\n'
             f'<script src="{root}header.js" defer></script>\n</head>'

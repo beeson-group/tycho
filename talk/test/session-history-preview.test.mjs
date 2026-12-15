@@ -8,7 +8,7 @@ import { C, clean, converge, HISTORY_KEY, ONLINE, open, sessionUrl, show, talk, 
 import { click, press, type } from './helpers/editor.mjs';
 import { post, raw, until } from './helpers/session.mjs';
 
-const HELD = { SLIDES_HISTORY: JSON.stringify({ quiet: 3_600_000, longest: 3_600_000 }) };
+const HELD = { TYCHO_TALK_HISTORY: JSON.stringify({ quiet: 3_600_000, longest: 3_600_000 }) };
 
 const PANE = '.beeson-session-history';
 const SHOWN = `!!document.querySelector('${PANE}:not([hidden])')`;

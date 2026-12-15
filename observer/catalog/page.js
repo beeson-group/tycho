@@ -108,7 +108,7 @@ const PAGE = 'catalog';
 const KEPT_VIEW = { dimensional: 'boolean', colormapVariable: 'string', count: 'number', bodies: 'boolean', shown: 'object', chart: 'object', window: 'object' };
 
 const request = tycho.pickRequest();
-const planarOnly = request?.tool === 'transfer-optimizer';
+const planarOnly = request?.tool === 'optimizer';
 const planar = (family) => catalog.families.find((f) => f.id === family)?.planar === true;
 const homeSystem = catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id;
 
@@ -660,7 +660,7 @@ function buildSettings() {
   );
   popup(toggle, panel);
   ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies };
-  return el('header', { id: 'title' }, el('h1', { text: document.querySelector('header.observer [aria-current="page"]')?.textContent ?? document.title }), el('tycho-history-buttons'), buildMenu(), toggle, panel);
+  return el('header', { id: 'title' }, el('h1', { text: document.title }), el('tycho-history-buttons'), buildMenu(), toggle, panel);
 }
 
 function download(blob, name) {

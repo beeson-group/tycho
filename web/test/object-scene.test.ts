@@ -65,7 +65,7 @@ function ephemeris(times: number[]): { object: TychoObject; arrays: Record<strin
       duration: times.at(-1)! - times[0]!,
     },
     samples,
-    source: { name: 'fake ephemeris worker', version: '0', from: 'p15hh57n9yv9yfjb9k1y17bx05b9ab22' },
+    source: { name: 'fake propagator', version: '0', from: 'p15hh57n9yv9yfjb9k1y17bx05b9ab22' },
   };
   return { object, arrays: { [samples.time.sha256]: time.buffer, [samples.state.sha256]: state.buffer } };
 }

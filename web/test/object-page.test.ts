@@ -14,7 +14,7 @@ const chromePath = findChrome();
 if (!built) console.warn('the test of the object tool is skipped, since observer/_build/o is missing. Build it with `uv run python observer/build.py`');
 
 const PREFIX = '/tycho/';
-const FAKE_EPHEMERIS_WORKER = join(root, 'web/test/fake-ephemeris-worker.js');
+const FAKE_PROPAGATOR = join(root, 'web/test/fake-propagator.js');
 const KERNELS = createHash('sha256')
   .update(readFileSync(join(root, 'examples/solar-system-ephemeris/kernels.json')))
   .digest('hex');
@@ -94,7 +94,7 @@ const PLACES = `(() => {
 })()`;
 
 const fake = (query: Record<string, string> = {}) =>
-  `../ephemeris-worker/worker.js?${new URLSearchParams({ kernels: KERNELS, from: ORBIT, ...query }).toString().replace(/&/g, '&amp;')}`;
+  `../ephemeris/worker.js?${new URLSearchParams({ kernels: KERNELS, from: ORBIT, ...query }).toString().replace(/&/g, '&amp;')}`;
 
 describe.skipIf(chromePath === null || !built)('the object tool of tycho.observer, served under a path prefix with the fixture catalog', () => {
   let chrome: Chrome;
@@ -102,7 +102,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
   let origin: string;
   let delay = 0;
   let answered = 0;
-  let ephemerisWorker: string | null = null;
+  let propagator: string | null = null;
   let pairsRefused = 0;
 
   const open = async (fragment: string, size = SIZES[0]!): Promise<Shown> => {
@@ -168,13 +168,12 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         pairsRefused--;
         return void res.writeHead(503).end();
       }
-      if (inner === 'ephemeris-worker/worker.js')
-        return void res.writeHead(200, { 'content-type': 'text/javascript' }).end(readFileSync(FAKE_EPHEMERIS_WORKER));
+      if (inner === 'ephemeris/worker.js') return void res.writeHead(200, { 'content-type': 'text/javascript' }).end(readFileSync(FAKE_PROPAGATOR));
       if (inner === 'o/' || inner === 'o/index.html') {
-        const worker = licensed ? fake({ hold: '0.42' }) : ephemerisWorker;
+        const worker = licensed ? fake({ hold: '0.42' }) : propagator;
         const page = readFileSync(join(observer, 'o/index.html'), 'utf-8')
           .replace(/data-licensed="[^"]*"/, `data-licensed="${origin}${PREFIX}licensed/o/"`)
-          .replace('<main class="object"', worker === null ? '<main class="object"' : `<main class="object" data-ephemeris-worker="${worker}"`);
+          .replace('<main class="object"', worker === null ? '<main class="object"' : `<main class="object" data-propagator="${worker}"`);
         return void res.writeHead(200, { 'content-type': 'text/html' }).end(page);
       }
       const base = inner.startsWith('catalog/') ? fixture : observer;
@@ -853,7 +852,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       })()`);
 
     beforeEach(() => {
-      ephemerisWorker = null;
+      propagator = null;
       pairsRefused = 0;
     });
 
@@ -875,7 +874,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
 
     for (const size of SIZES)
       it(`offers an orbit of the catalog with today and four periods in days, and starts with the start date and the duration of the link on ${size.name}`, async () => {
-        ephemerisWorker = fake();
+        propagator = fake();
         await open(`#${ADDRESS}`, size);
         await enabled();
         const arrived = await row();
@@ -890,7 +889,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       }, 60_000);
 
     it('offers a transfer of the CR3BP with the time from its departure state to its arrival in days, and sends the transfer to the worker', async () => {
-      ephemerisWorker = fake({ from: '' });
+      propagator = fake({ from: '' });
       const transfer = `await (async () => {
         const o = ${member};
         const end = { kind: o.kind, recipe: o.recipe };
@@ -913,7 +912,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     }, 60_000);
 
     it('keeps the start date and the duration inside the span of the worker, so that the epoch and its end both lie in it', async () => {
-      ephemerisWorker = fake({ span: JSON.stringify([secondsOf('2026-01-01'), secondsOf('2027-01-01')]) });
+      propagator = fake({ span: JSON.stringify([secondsOf('2026-01-01'), secondsOf('2027-01-01')]) });
       await open(`#${ADDRESS}&epoch=2026-06-01&duration=30`);
       await enabled();
       expect(await row()).toMatchObject({
@@ -939,7 +938,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
 
     for (const size of SIZES)
       it(`fills the button as a bar while the worker runs, without moving a part or changing the width of the button, on ${size.name}`, async () => {
-        ephemerisWorker = fake({ hold: '0.42' });
+        propagator = fake({ hold: '0.42' });
         await open(`#${ADDRESS}`, size);
         await enabled();
         const empty = await places();
@@ -977,7 +976,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     for (const size of SIZES)
       it(`shows the message of an error of the worker as it is, and can be pressed again, without moving a part, on ${size.name}`, async () => {
         const message = 'The trajectory met the surface of the Moon before the end of the duration.';
-        ephemerisWorker = fake({ fail: message, step: '5' });
+        propagator = fake({ fail: message, step: '5' });
         await open(`#${ADDRESS}`, size);
         await enabled();
         const empty = await places();
@@ -990,7 +989,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       }, 60_000);
 
     it('refuses an ephemeris trajectory propagated from another object, keeps nothing, and stays on the page', async () => {
-      ephemerisWorker = fake({ from: 'another', step: '5' });
+      propagator = fake({ from: 'another', step: '5' });
       await open(`#${ADDRESS}`);
       await enabled();
       await press();
@@ -1001,7 +1000,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     }, 60_000);
 
     it('keeps the object and its ephemeris trajectory in IndexedDB, asks for the view of the primary, ignores a later message of the worker, and moves to the Solar system ephemeris page, which shelves both and drops #tyk= from the address', async () => {
-      ephemerisWorker = fake({ step: '5', late: '0.5', gate: 'asked' });
+      propagator = fake({ step: '5', late: '0.5', gate: 'asked' });
       await open(`#${ADDRESS}`);
       await enabled();
       await chrome.evaluate(`(() => {
@@ -1058,7 +1057,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     }, 60_000);
 
     it('starts at once on a link with send, and drops send from the address', async () => {
-      ephemerisWorker = fake({ hold: '0.42' });
+      propagator = fake({ hold: '0.42' });
       await open(`#${ADDRESS}&epoch=2030-01-01&send`);
       await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
       expect(await chrome.evaluate<string>('location.hash')).toBe(`#${ADDRESS}&epoch=2030-01-01`);
@@ -1094,7 +1093,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     }, 60_000);
 
     it('fetches the pairs again for the next object after a failed fetch', async () => {
-      ephemerisWorker = fake();
+      propagator = fake();
       pairsRefused = 1;
       await open(`#${ADDRESS}`);
       await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.pair)}`);
@@ -1104,7 +1103,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     }, 60_000);
 
     it('disables the button in its place, and gives the reason in its info icon, for each object that is not sent and for a worker that cannot be used', async () => {
-      ephemerisWorker = fake();
+      propagator = fake();
       await open('');
       expect(await row()).toMatchObject({ disabled: true, fields: true, info: TEXT.none, start: '', duration: '' });
       const empty = await places();
@@ -1120,11 +1119,11 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         expect(await row(), reason).toMatchObject({ disabled: true, fields: true, info: reason });
         expect(await places()).toEqual(empty);
       }
-      ephemerisWorker = fake({ kernels: '0'.repeat(64) });
+      propagator = fake({ kernels: '0'.repeat(64) });
       await open(`#${ADDRESS}`);
       await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.kernels)}`);
       expect(await row()).toMatchObject({ disabled: true, status: TEXT.kernels });
-      ephemerisWorker = '../ephemeris-worker/missing.js';
+      propagator = '../ephemeris/missing.js';
       await open(`#${ADDRESS}`);
       await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.start)}`);
       expect(await row()).toMatchObject({ disabled: true, status: TEXT.start });

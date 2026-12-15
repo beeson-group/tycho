@@ -63,7 +63,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   $("duration-info").setAttribute("text", TEXT.duration);
   ui.button
     .querySelector(".send-icon")
-    .replaceChildren(tycho.icon(main.dataset.ephemerisWorker ? "send" : "lock"));
+    .replaceChildren(tycho.icon(main.dataset.propagator ? "send" : "lock"));
   const state = {
     shown: null,
     pair: null,
@@ -89,7 +89,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     )
       return TEXT.kind;
     if (state.pair === null) return TEXT.pair;
-    return state.worker === null && main.dataset.ephemerisWorker
+    return state.worker === null && main.dataset.propagator
       ? TEXT.start
       : state.blocked;
   };
@@ -147,12 +147,12 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
           : LABEL;
     if (ui.label.textContent !== label) ui.label.textContent = label;
     const waiting =
-      main.dataset.ephemerisWorker && state.worker !== null && state.ready === null;
+      main.dataset.propagator && state.worker !== null && state.ready === null;
     ui.button.disabled = reason !== null || busy || waiting;
     ui.start.disabled = ui.duration.disabled = reason !== null || busy;
     ui.info.setAttribute(
       "text",
-      reason ?? (main.dataset.ephemerisWorker ? TEXT.about : TEXT.locked),
+      reason ?? (main.dataset.propagator ? TEXT.about : TEXT.locked),
     );
   }
 
@@ -235,7 +235,7 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
   }
 
   async function press() {
-    if (!main.dataset.ephemerisWorker) {
+    if (!main.dataset.propagator) {
       const link = await linkOf([state.shown]);
       if (link === null) return say(TEXT.long);
       const fragment = link.slice(link.indexOf("#"));
@@ -328,10 +328,10 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     }
   }
 
-  if (main.dataset.ephemerisWorker) {
+  if (main.dataset.propagator) {
     try {
       state.worker = new Worker(
-        new URL(main.dataset.ephemerisWorker, location.href),
+        new URL(main.dataset.propagator, location.href),
       );
       state.worker.addEventListener("message", receive);
       state.worker.addEventListener("error", () => {

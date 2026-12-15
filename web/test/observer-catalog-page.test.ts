@@ -104,7 +104,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     server = createServer((req, res) => {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
       if (!path.startsWith(PREFIX)) return void res.writeHead(404).end();
-      if (path === `${PREFIX}opener/` || path === `${PREFIX}transfer-optimizer/`) return void res.writeHead(200, { 'content-type': 'text/html' }).end(OPENER);
+      if (path === `${PREFIX}opener/` || path === `${PREFIX}optimizer/`) return void res.writeHead(200, { 'content-type': 'text/html' }).end(OPENER);
       let file = join(observer, path.slice(PREFIX.length));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(observer) || !existsSync(file)) return void res.writeHead(404).end();
@@ -754,10 +754,10 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           const access = `${origin}${PREFIX}access/?for=`;
           expect(seen.planar).toEqual([false, false, false, false, false]);
           expect(seen.links.slice(0, 4)).toEqual([
-            `${access}astrodynamics-propagator#tyo=`,
-            `${access}differential-corrector#tyo=`,
-            `${access}transfer-optimizer&role=departure#tyo=`,
-            `${access}transfer-optimizer&role=arrival#tyo=`,
+            `${access}propagator#tyo=`,
+            `${access}corrector#tyo=`,
+            `${access}optimizer&role=departure#tyo=`,
+            `${access}optimizer&role=arrival#tyo=`,
           ]);
           expect(seen.same).toEqual([true, true, true, true]);
           expect(seen.object).toEqual([seen.object[1], seen.object[1], '_blank', 'noopener']);
@@ -895,7 +895,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         await at(`${origin}${PREFIX}catalog/`, size);
         await chrome.evaluate(READY);
         const plain = await run<{ use: unknown; scrubber: number; wide: number }>(look);
-        await at(`${origin}${PREFIX}catalog/?pick=departure&tool=transfer-optimizer`, size);
+        await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
         await chrome.evaluate(READY);
         const picking = await run<{ use: unknown; scrubber: number; wide: number }>(look);
         expect(plain.use).toBeNull();
@@ -933,7 +933,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           row,
         };`;
       type Look = { stage: number; scrubber: number; clear: boolean; level: boolean; row: boolean };
-      const url = `${origin}${PREFIX}catalog/?pick=departure&tool=transfer-optimizer`;
+      const url = `${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`;
       const press = (key: string) =>
         run(
           `for (let k = 0; k < 22; k++) document.querySelector('tycho-divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`,
@@ -961,7 +961,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 60_000);
 
-    for (const query of ['', '?pick=departure&tool=transfer-optimizer']) {
+    for (const query of ['', '?pick=departure&tool=optimizer']) {
       it(`places the clock bar in a row of its own, clear of the legend, and keeps the footer of the viewer inside the page on a sideways phone, at catalog/${query}`, async () => {
         await at(`${origin}${PREFIX}catalog/${query}`, { name: 'a sideways phone', width: 844, height: 390, phone: true });
         await chrome.evaluate(READY);
@@ -984,7 +984,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     }
 
     it('keeps the clock bar level with the footer of the viewer on a tablet, where the controls of the pick mode are taller', async () => {
-      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=transfer-optimizer`, { name: 'a tablet', width: 1366, height: 1024, phone: true });
+      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, { name: 'a tablet', width: 1366, height: 1024, phone: true });
       await chrome.evaluate(READY);
       const seen = await run<{ row: boolean; off: number[] }>(`
         await settle();
@@ -1002,7 +1002,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
 
     for (const size of SIZES) {
       it(`shows the status in the status slot of the viewer, beside Use as at the right end of its footer, and keeps every part in place when it is said, on ${size.name}`, async () => {
-        await at(`${origin}${PREFIX}catalog/?pick=departure&tool=transfer-optimizer`, size);
+        await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
         await chrome.evaluate(READY);
         const seen = await run<{ slot: string | undefined; said: boolean; beside: boolean; moved: string[] }>(`
           const status = document.querySelector('#status');
@@ -1039,7 +1039,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     const planar = (seen: Opening) => seen.families.filter(([, , planar]) => planar).map(([id]) => id);
 
     it('opens on the L1 Lyapunov orbit at the middle of its branch for a departure of the optimizer, and locks the families that leave the plane', async () => {
-      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=transfer-optimizer`);
+      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`);
       await chrome.evaluate(READY);
       const seen = await run<Opening>(opening);
       expect(seen.record).toEqual(['earth-moon', 'lyapunov', 1, null]);
@@ -1057,7 +1057,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     }, 60_000);
 
     it('opens on the L2 Lyapunov family for an arrival of the optimizer, or on the nearest branch of the catalog', async () => {
-      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=transfer-optimizer`);
+      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=optimizer`);
       await chrome.evaluate(READY);
       const seen = await run<{ record: unknown[]; expected: unknown[] }>(`
         const { catalog, slot } = catalogPage;
@@ -1068,13 +1068,13 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     }, 60_000);
 
     it('opens on the member passed in its address, and on a planar family for the optimizer when a spatial one is passed', async () => {
-      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=transfer-optimizer&system=earth-moon&family=lyapunov&point=1&member=3`);
+      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer&system=earth-moon&family=lyapunov&point=1&member=3`);
       await chrome.evaluate(READY);
       const lyapunov = await run<Opening>(opening);
-      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=differential-corrector&system=earth-moon&family=halo&point=1&branch=S&member=2`);
+      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=corrector&system=earth-moon&family=halo&point=1&branch=S&member=2`);
       await chrome.evaluate(READY);
       const halo = await run<Opening>(opening);
-      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=transfer-optimizer&system=earth-moon&family=halo&point=1&branch=S&member=2`);
+      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=optimizer&system=earth-moon&family=halo&point=1&branch=S&member=2`);
       await chrome.evaluate(READY);
       const refused = await run<Opening>(opening);
       expect([lyapunov.record, lyapunov.member]).toEqual([['earth-moon', 'lyapunov', 1, null], 3]);
@@ -1094,7 +1094,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     }, 60_000);
 
     it('keeps the Family menu with its locked families inside the page and every part in place when a member is picked, on a phone', async () => {
-      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=transfer-optimizer`, SIZES[1]);
+      await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, SIZES[1]);
       await chrome.evaluate(READY);
       const seen = await run<{ inside: boolean; wide: number; moved: string[] }>(`
         const r = control('family').getBoundingClientRect();
@@ -1189,7 +1189,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         for (const t0 = Date.now(); !window.tycho; await new Promise((r) => setTimeout(r, 50))) {
           if (Date.now() - t0 > 10000) throw new Error('the opener did not load the runtime');
         }
-        const picked = tycho.pickFromCatalog('departure', { catalog: '../catalog/', tool: 'transfer-optimizer' });
+        const picked = tycho.pickFromCatalog('departure', { catalog: '../catalog/', tool: 'optimizer' });
         const t0 = Date.now();
         while (!popup.catalogPage || !popup.document.querySelector('tycho-viewer')?.state) {
           if (Date.now() - t0 > 30000) throw new Error('the catalog did not load in its window');
@@ -1208,7 +1208,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     }, 60_000);
 
     it('goes to the tool with the role and the member in its address when the catalog has no opener', async () => {
-      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=transfer-optimizer`);
+      await at(`${origin}${PREFIX}catalog/?pick=arrival&tool=optimizer`);
       await chrome.evaluate(READY);
       const expected = await run<string>(`
         const { catalog, slot } = catalogPage;
@@ -1221,14 +1221,14 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         back = await chrome
           .evaluate<Back | null>(
             `(async () => {
-              if (!location.pathname.endsWith('/transfer-optimizer/') || !window.tycho) return null;
+              if (!location.pathname.endsWith('/optimizer/') || !window.tycho) return null;
               const [object] = await tycho.decodeLink(location.hash);
               return { path: location.pathname, role: new URL(location.href).searchParams.get('role'), same: tycho.identifier(object) === ${JSON.stringify(expected)}, ref: tycho.catalogRef() };
             })()`,
           )
           .catch(() => null);
       }
-      expect(back).toMatchObject({ path: `${PREFIX}transfer-optimizer/`, role: 'arrival', same: true, ref: { system: 'earth-moon', family: 'lyapunov' } });
+      expect(back).toMatchObject({ path: `${PREFIX}optimizer/`, role: 'arrival', same: true, ref: { system: 'earth-moon', family: 'lyapunov' } });
       expect(typeof (back!.ref as { member?: unknown }).member).toBe('number');
     }, 60_000);
   });

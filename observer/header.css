@@ -283,7 +283,7 @@
   height: 14px;
 }
 
-@media (max-width: 1679px) {
+@media (max-width: 1099px) {
   .observer-links {
     position: absolute;
     top: 100%;
@@ -294,15 +294,11 @@
     max-height: calc(100dvh - 60px);
     margin-top: 6px;
     padding: 6px 0;
-    overflow-y: auto;
+    overflow: hidden auto;
     overscroll-behavior: contain;
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--surface);
-  }
-
-  .observer-logo {
-    margin-right: 10px;
   }
 
   .observer[data-open] .observer-links {

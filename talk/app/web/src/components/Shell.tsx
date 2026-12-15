@@ -8,7 +8,9 @@ export type Section = 'all' | 'yours' | 'shared' | 'admin';
 
 export const SECTION_PATHS: Record<Section, string> = { all: '/', yours: '/yours', shared: '/shared', admin: '/admin' };
 
-const TITLES: Record<Section, string> = { all: 'All talks', yours: 'Yours', shared: 'Shared with you', admin: 'Administration' };
+const TITLES: Record<Section, string> = { all: 'All talks', yours: 'Yours', shared: 'Shared with you', admin: 'Group administration' };
+
+const LABELS: Record<Section, string> = { ...TITLES, admin: 'Administration' };
 
 type Props = {
   user: User;
@@ -25,7 +27,7 @@ export function Shell({ user, section, counts, onGo, onLogout, tools, children }
   const [tokens, setTokens] = useState(false);
   const item = (key: Section) => (
     <button key={key} type="button" className="item" aria-current={section === key ? 'page' : undefined} onClick={() => onGo(key)}>
-      {TITLES[key]}
+      {LABELS[key]}
       {counts?.[key] !== undefined && <span className="count">{counts[key]}</span>}
     </button>
   );

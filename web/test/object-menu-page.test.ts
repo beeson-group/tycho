@@ -24,7 +24,7 @@ const SIZES = [
 const TOOL = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>body { margin: 0; font: 14px system-ui; } header { display: flex; align-items: center; gap: 8px; padding: 8px; } h1 { margin: 0; font-size: 16px; flex: 1; }
 main { padding: 8px; } p { margin: 0 0 8px; }</style></head>
-<body><header><h1 id="title">Astrodynamics propagator</h1><tycho-object-menu id="menu"></tycho-object-menu><button id="after" type="button">Units</button></header>
+<body><header><h1 id="title">Propagator</h1><tycho-object-menu id="menu"></tycho-object-menu><button id="after" type="button">Units</button></header>
 <main><p id="text">An initial state, propagated over a duration.</p><button id="below" type="button">Propagate</button></main>
 <script src="/tycho.js"></script>
 <script>
@@ -38,7 +38,7 @@ main { padding: 8px; } p { margin: 0 0 8px; }</style></head>
   }
   menu.object = ${JSON.stringify(ORBIT)};
   menu.offers = ['save', 'load', 'catalog', 'copy-image', 'contribute'];
-  menu.targets = [{ id: 'differential-corrector', label: 'Differential corrector' }, { id: 'object', label: 'Single object' }];
+  menu.targets = [{ id: 'corrector', label: 'Corrector' }, { id: 'object', label: 'Single object' }];
 </script></body></html>`;
 
 const CATALOG = `<!doctype html><html><head><meta charset="utf-8"></head><body><p id="status">catalog</p>
@@ -223,18 +223,12 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     const entries = `qa('.menu > *').map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); })`;
     const before = [await places(), await chrome.evaluate<string[]>(entries)];
     await chrome.evaluate(
-      `m.disabled = ['save', 'catalog']; m.targets = [{ id: 'differential-corrector', label: 'Differential corrector', disabled: true }, { id: 'object', label: 'Single object' }]`,
+      `m.disabled = ['save', 'catalog']; m.targets = [{ id: 'corrector', label: 'Corrector', disabled: true }, { id: 'object', label: 'Single object' }]`,
     );
     await frames();
-    expect(await chrome.evaluate(`[${item('.tyo file')}.disabled, ${item('Catalog')}.disabled, ${item('Differential corrector')}.disabled]`)).toEqual([
-      true,
-      true,
-      true,
-    ]);
+    expect(await chrome.evaluate(`[${item('.tyo file')}.disabled, ${item('Catalog')}.disabled, ${item('Corrector')}.disabled]`)).toEqual([true, true, true]);
     expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
-    await chrome.evaluate(
-      `m.disabled = []; m.targets = [{ id: 'differential-corrector', label: 'Differential corrector' }, { id: 'object', label: 'Single object' }]`,
-    );
+    await chrome.evaluate(`m.disabled = []; m.targets = [{ id: 'corrector', label: 'Corrector' }, { id: 'object', label: 'Single object' }]`);
     await frames();
     expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
   });
@@ -242,7 +236,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
   it('fits the window of a phone in landscape and scrolls its own entries, with the last one in reach of a tap', async () => {
     const landscape = { name: 'a phone in landscape', width: 844, height: 390, mobile: true };
     await open(landscape);
-    await chrome.evaluate(`m.targets = ['Astrodynamics propagator', 'Differential corrector', 'Transfer optimizer, departure', 'Transfer optimizer, arrival', 'Single object']
+    await chrome.evaluate(`m.targets = ['Propagator', 'Corrector', 'Transfer optimizer as departure', 'Transfer optimizer as arrival', 'Single object']
       .map((label) => ({ id: label, label }))`);
     await tap(await center(`q('button.open')`));
     const menu = await chrome.evaluate<{ top: number; bottom: number; scrolls: boolean }>(`(() => {
@@ -278,7 +272,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
       'i-upload .tyo file',
       'i-library Catalog',
       'H3 Send to',
-      'i-send Differential corrector',
+      'i-send Corrector',
       'i-send Single object',
       'HR ',
       'i-image Copy image',
@@ -402,19 +396,15 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
   it('sends one event per tool of Send to, and none for a disabled tool or while the Object is missing', async () => {
     await open();
     await click(await center(`q('button.open')`));
-    await click(await center(item('Differential corrector')));
-    await chrome.evaluate(`m.targets = [{ id: 'differential-corrector', label: 'Differential corrector', disabled: true }]`);
+    await click(await center(item('Corrector')));
+    await chrome.evaluate(`m.targets = [{ id: 'corrector', label: 'Corrector', disabled: true }]`);
     await click(await center(`q('button.open')`));
-    await click(await center(item('Differential corrector')));
-    await chrome.evaluate(`m.close(); m.targets = [{ id: 'differential-corrector', label: 'Differential corrector' }]; m.object = null`);
+    await click(await center(item('Corrector')));
+    await chrome.evaluate(`m.close(); m.targets = [{ id: 'corrector', label: 'Corrector' }]; m.object = null`);
     await click(await center(`q('button.open')`));
-    expect(await chrome.evaluate(`[${item('Differential corrector')}.disabled, qa('.menu button')[0].disabled, ${item('Catalog')}.disabled]`)).toEqual([
-      true,
-      true,
-      false,
-    ]);
+    expect(await chrome.evaluate(`[${item('Corrector')}.disabled, qa('.menu button')[0].disabled, ${item('Catalog')}.disabled]`)).toEqual([true, true, false]);
     expect(await chrome.evaluate(`events.map((e) => [e.type, e.detail.id, e.detail.object.kind])`)).toEqual([
-      ['tycho-object-send', 'differential-corrector', 'periodic-orbit'],
+      ['tycho-object-send', 'corrector', 'periodic-orbit'],
     ]);
   });
 
@@ -422,7 +412,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     await open();
     const send = async (button: 'left' | 'middle', modifiers: number) => {
       await click(await center(`q('button.open')`));
-      const [x, y] = await center(item('Differential corrector'));
+      const [x, y] = await center(item('Corrector'));
       await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons: button === 'left' ? 1 : 4, clickCount: 1, modifiers });
       await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1, modifiers });
       await frames();
@@ -432,8 +422,8 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     if (process.platform !== 'darwin') await send('left', 2);
     await send('middle', 0);
     expect(await chrome.evaluate(`events.map((e) => [e.type, e.detail.id, e.detail.newTab])`)).toEqual([
-      ['tycho-object-send', 'differential-corrector', false],
-      ...Array(process.platform === 'darwin' ? 2 : 3).fill(['tycho-object-send', 'differential-corrector', true]),
+      ['tycho-object-send', 'corrector', false],
+      ...Array(process.platform === 'darwin' ? 2 : 3).fill(['tycho-object-send', 'corrector', true]),
     ]);
   });
 
@@ -499,23 +489,23 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     await open();
     expect(
       await chrome.evaluate(`[
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=transfer-optimizer'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=optimizer'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=object'),
         tycho.pickRequest('https://tycho.observer/catalog/'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=..'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=a%2F..%2Fb'),
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=%3Cb%3E&tool=transfer-optimizer'),
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=transfer-optimizer&system=earth-moon&family=lyapunov&point=2&member=7'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=%3Cb%3E&tool=optimizer'),
+        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=optimizer&system=earth-moon&family=lyapunov&point=2&member=7'),
         tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&system=Earth%2Fx&family=halo&point=9&branch=N&member=-1'),
       ]`),
     ).toEqual([
-      { role: 'arrival', tool: 'transfer-optimizer', ref: {} },
+      { role: 'arrival', tool: 'optimizer', ref: {} },
       { role: 'object', tool: null, ref: {} },
       null,
       { role: 'arrival', tool: null, ref: {} },
       { role: 'arrival', tool: null, ref: {} },
       null,
-      { role: 'arrival', tool: 'transfer-optimizer', ref: { system: 'earth-moon', family: 'lyapunov', point: 2, member: 7 } },
+      { role: 'arrival', tool: 'optimizer', ref: { system: 'earth-moon', family: 'lyapunov', point: 2, member: 7 } },
       { role: 'arrival', tool: null, ref: { family: 'halo', branch: 'N' } },
     ]);
   });

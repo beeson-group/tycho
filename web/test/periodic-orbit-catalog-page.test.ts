@@ -315,7 +315,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           };`);
         expect(await errors()).toEqual([]);
         expect(at.fetched).toBe(0);
-        expect(at.title).toEqual(['Periodic orbit catalog · tycho.observer', 'Periodic orbit catalog']);
+        expect(at.title).toEqual(['Periodic orbit catalog', 'Periodic orbit catalog']);
         expect(at.sets).toEqual(['family', 'orbit', 'points']);
         expect(at.shown).toEqual(['rotating']);
         expect(at.declared).toEqual({ rotating: 'rotating, barycenter', 'inertial-primary': 'inertial, Earth', 'inertial-secondary': 'inertial, Moon' });
@@ -2595,10 +2595,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       const { ui } = catalogPage;
       return ui.sends.map((t) => [t.label, t.link.slice(0, t.link.indexOf('#tyo=') + 5), ui.menu.targets.find((m) => m.id === t.id).disabled ? 'true' : null]);`);
     expect(items).toEqual([
-      ['Astrodynamics propagator', 'https://tycho.observer/access/?for=astrodynamics-propagator#tyo=', null],
-      ['Differential corrector', 'https://tycho.observer/access/?for=differential-corrector#tyo=', null],
-      ['Transfer optimizer, departure', 'https://tycho.observer/access/?for=transfer-optimizer&role=departure#tyo=', null],
-      ['Transfer optimizer, arrival', 'https://tycho.observer/access/?for=transfer-optimizer&role=arrival#tyo=', null],
+      ['Astrodynamics propagator', 'https://tycho.observer/access/?for=propagator#tyo=', null],
+      ['Differential corrector', 'https://tycho.observer/access/?for=corrector#tyo=', null],
+      ['Transfer optimizer, departure', 'https://tycho.observer/access/?for=optimizer&role=departure#tyo=', null],
+      ['Transfer optimizer, arrival', 'https://tycho.observer/access/?for=optimizer&role=arrival#tyo=', null],
     ]);
     expect(await errors()).toEqual([]);
   }, 60_000);

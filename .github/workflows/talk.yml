@@ -57,7 +57,7 @@ jobs:
       run:
         working-directory: .
     steps:
-      - name: Fail this check when a job that it needs failed or was cancelled
+      - name: Fail the required check when a job failed or was cancelled, since a skipped check counts as passed
         run: exit 1
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
 

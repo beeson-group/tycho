@@ -49,7 +49,7 @@ description: Use when someone wants new slides, a new talk, or an older deck con
 - Hide a slide with `data-visibility="hidden"`. Never write `data-moves-on`, which the theme sets when the deck starts.
 - Give each video a `poster`, and set `muted`. Start it at a step with `class="fragment play"` and a `data-fragment-index`, or play it while its slide is shown with `data-autoplay`. Put two clips side by side in a `plate row`, with the same index.
 - Set a backdrop with `data-backdrop` to `tubes`, `wideRibbon`, `poincare`, `tori`, `saddle`, or `normalForm`, or name a file of polylines in `data-trajectories`. Set its window with `data-cx`, `data-cy`, and `data-half`, and its length with `data-duration`. Label a point with `<span class="label" data-at="L1">`.
-- Embed a tycho viewer with `build_embed` of pytycho, and paste the `tycho-viewer` element into the slide. Add `class="fragment play"` to start it at a step, and `data-keep-theme` to keep its theme through a change of mode.
+- Embed a TyCHO viewer with `build_embed` of pytycho, and paste the `tycho-viewer` element into the slide. Add `class="fragment play"` to start it at a step, and `data-keep-theme` to keep its theme through a change of mode.
 - Write an animated plot as a `div` with class `plot` and `data-plot` set to the id of a JSON script. Fragments may carry `data-plot-show`, `data-plot-tab`, `data-plot-once`, and `data-plot-play`.
 - Set a surface with `data-function`, its state with `data-surface-state` on a fragment, and the points that stay bright with `data-surface-points`. Color them with `data-surface-accent` and `data-surface-violet`.
 

@@ -1,4 +1,4 @@
-name: Agents
+name: agents
 
 on:
   pull_request:

@@ -14,14 +14,14 @@ You can check out live examples at our [gallery](https://pytycho.readthedocs.io/
 
 Each visualization is a single, portable HTML file, which we shall call _page_. You can open this page with a simple double click, from any machine that has a browser (mobile included), offline. Each page is interactive by design, with an intuitive user interface (UI) that needs no explanation or tutorial.
 
-You can also embed the page in a website, retaining the interactive UI elements, or on a slide of an HTML presentation (see [tycho.talk](https://github.com/beeson-group/slides) for examples).
+You can also embed the page in a website, retaining the interactive UI elements, or on a slide of an HTML presentation (see [tycho.talk](https://beeson-group.github.io/tycho-talk/) for an example).
 
 ## How TyCHO works
 
 TyCHO is not a physics engine, but it does plot real data.
 
 The core idea is:
-1. Generate your data from your preferred choice of trajectory optimization software (as of [v0.3.0](https://github.com/beeson-group/tycho/releases/tag/v0.3.0), all of our demos were generated with [pydylan](https://github.com/beeson-group/pydylan));
+1. Generate your data from your preferred choice of trajectory optimization software;
 2. Call `pytycho`, our python package that takes your data and efficiently compresses it into a binary container, `data.tyd`, and a JSON scene document with metadata, `scene.tys`;
 3. Display the scene in the browser with our runtime renderer (built on [three.js](https://threejs.org/)).
 
@@ -37,6 +37,40 @@ Install `pytycho` with the command below. The only requirements are Python and N
 
 ```sh
 pip install pytycho
+```
+
+Below is a minimal script to write a simple looping orbit in rotating (left) and inertial (right) frames.
+
+<!-- minimal-scene:start -->
+```python
+import numpy as np
+import pytycho as ty
+
+scene = ty.Scene(title="a rotating loop")
+rotating = scene.frame("rotating", axes=("x", "y", "z"))
+scene.frame("inertial", parent=rotating, rotation=ty.rotation("z", ty.channel("angle")))
+
+loop = scene.trajectory_set("loop", frame=rotating, periodic=True)
+angle = np.linspace(0.0, 2.0 * np.pi, 400)
+loop.add(np.column_stack([np.cos(angle), 0.5 * np.sin(angle)]), channels={"angle": angle})
+
+frame = scene.choice("frame", ["rotating", "inertial"], scope="per_panel")
+scene.clock(channels=["angle", "@index"], frame_count=200)
+layers = [ty.trajectories(loop), ty.trajectories(loop, 0, trail=0.3, head=True, width=2.0), ty.axes()]
+scene.panel("main", frame=frame, reference=ty.reference(loop, 0), layers=layers)
+scene.show("p1", panel="main", inputs={frame: "rotating"})
+scene.show("p2", panel="main", inputs={frame: "inertial"})
+scene.tabs(frame, label="frame")
+scene.playback()
+scene.write_html("loop.html")
+```
+<!-- minimal-scene:end -->
+
+Our [examples](https://github.com/beeson-group/tycho/tree/main/examples) are run from a clone of this repository, with git, Node.js 24 or later, and uv installed, as in the Contributing section below. The runtime is not part of the clone, hence build it with npm before you run an example.
+
+```sh
+npm --prefix web ci && npm --prefix web run build
+uv run python examples/s-to-z/build.py
 ```
 
 From here, we recommend checking out our [quick start](https://pytycho.readthedocs.io/en/stable/quickstart.html).

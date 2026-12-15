@@ -1,4 +1,4 @@
-# slides
+# tycho.talk
 
 [![DOI](https://zenodo.org/badge/1448300505.svg)](https://zenodo.org/badge/latestdoi/1448300505)
 

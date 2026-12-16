@@ -427,7 +427,7 @@ test('a page shows that tex.js cannot be written on the host machine, until a wr
 });
 
 test('a page whose fetch of a changed tex.js fails fetches it again, and shows it', { timeout: 300_000 }, async (t) => {
-  const server = await texTalk(t, { env: { SLIDES_POLL_HOLD_MS: '1000' } });
+  const server = await texTalk(t, { env: { TYCHO_TALK_POLL_HOLD_MS: '1000' } });
   const script = `{
     window.__texFetches = 0;
     window.__texFail = 0;

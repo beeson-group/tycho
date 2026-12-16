@@ -59,7 +59,7 @@ input { display: none; }
 `;
 
 /**
- * The Object menu of a page, `<tycho-object-menu>`, opened from one button that shows the icon of the Object tool. Its entries are grouped under the headings
+ * The Object menu of a page, `<tycho-object-menu>`, opened from one button that shows the icon of the Object menu. Its entries are grouped under the headings
  * Save, Load, and Send to, and are followed by Copy image and Contribute when the page offers them. The page gives the entries in {@link offers}, the tools of
  * Send to in {@link targets}, the disabled entries in {@link disabled}, and the Object to save in {@link object}.
  *

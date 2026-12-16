@@ -275,6 +275,7 @@
   background: var(--surface);
   color: var(--fg);
   font: inherit;
+  cursor: pointer;
 }
 
 .observer-menu .observer-icon {
@@ -290,8 +291,11 @@
     display: none;
     flex-direction: column;
     min-width: 12rem;
+    max-height: calc(100dvh - 60px);
     margin-top: 6px;
     padding: 6px 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--surface);

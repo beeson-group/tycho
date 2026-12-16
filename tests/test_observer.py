@@ -360,7 +360,7 @@ def test_the_tools_of_another_folder_are_built_open_with_the_logo_of_the_group(o
             "Differential corrector",
             "Transfer optimizer",
         ]
-        assert f'<span class="observer-logo"><img src="{root}brand/logo.png" width="28" height="28" alt="Beeson group"></span>' in header
+        assert f'<span class="observer-logo"><img src="{root}brand/logo.png" width="28" height="28" alt="Beeson Group"></span>' in header
     assert (out / "brand" / "logo.png").read_bytes() == (BRAND / "logo.png").read_bytes()
     assert re.findall(r'<a href="([^"]+)" aria-current="page">', header_of(out / "propagator" / "index.html")) == ["../propagator/"]
     landing = (out / "index.html").read_text(encoding="utf-8")

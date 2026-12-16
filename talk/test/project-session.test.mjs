@@ -764,9 +764,9 @@ test('a managed figure on a host without confinement is answered as unsupported,
     chmodSync(join(bin, name), 0o755);
   }
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
-  const texbin = process.env.BEESON_TEXBIN;
+  const texbin = process.env.TYCHO_TALK_TEXBIN;
   Object.defineProperty(process, 'platform', { value: 'linux' });
-  process.env.BEESON_TEXBIN = bin;
+  process.env.TYCHO_TALK_TEXBIN = bin;
   let project;
   try {
     project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
@@ -774,8 +774,8 @@ test('a managed figure on a host without confinement is answered as unsupported,
     assert.equal(out.unsupported, true);
   } finally {
     Object.defineProperty(process, 'platform', platform);
-    if (texbin === undefined) delete process.env.BEESON_TEXBIN;
-    else process.env.BEESON_TEXBIN = texbin;
+    if (texbin === undefined) delete process.env.TYCHO_TALK_TEXBIN;
+    else process.env.TYCHO_TALK_TEXBIN = texbin;
   }
   t.after(async () => {
     await project.close();

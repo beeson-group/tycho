@@ -1,4 +1,4 @@
-name: Talk
+name: tycho.talk
 
 on:
   push:
@@ -47,7 +47,7 @@ jobs:
         run: node --test-force-exit --test-timeout=1200000 --import ./test/helpers/blocking-stdout.mjs scripts/test.mjs --shard=${{ matrix.shard }}/7
 
   pass:
-    name: Talk checks pass
+    name: tycho.talk checks pass
     needs: [test, check, tex, app]
     if: ${{ !cancelled() && github.repository == 'beeson-group/tycho' }}
     runs-on: ubuntu-latest

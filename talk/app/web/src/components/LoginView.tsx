@@ -57,7 +57,7 @@ export function LoginView({ config, invite, initialError, onSignedIn }: Props) {
               <input className="field" value={devLogin} onChange={(e) => setDevLogin(e.target.value)} placeholder="GitHub username" aria-label="GitHub username" required />
               <label className="check">
                 <input type="checkbox" checked={orgMember} onChange={(e) => setOrgMember(e.target.checked)} />
-                Lab member
+                Group member
               </label>
               <button type="submit" className="btn" disabled={busy}>
                 Sign in

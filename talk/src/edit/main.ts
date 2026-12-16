@@ -44,7 +44,7 @@ function openBrowser(url: string): void {
 function historyOptions(): HistoryOptions {
   const out: Record<string, number> = {};
   try {
-    const given = JSON.parse(process.env.SLIDES_HISTORY ?? '{}');
+    const given = JSON.parse(process.env.TYCHO_TALK_HISTORY ?? '{}');
     for (const k of ['quiet', 'longest', 'maxBytes', 'keep', 'asideBytes', 'asideFiles']) if (Number.isFinite(given?.[k]) && given[k] >= 0) out[k] = given[k];
   } catch {}
   return out;

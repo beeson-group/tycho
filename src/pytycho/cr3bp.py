@@ -1,4 +1,4 @@
-"""Periodic orbits of the circular restricted three-body problem (CR3BP): the propagator, the closure, and the distance of two orbits.
+"""Periodic orbits of the circular restricted three-body problem (CR3BP): the integrator, the closure, and the distance of two orbits.
 
 A state is ``x, y, z, vx, vy, vz``, nondimensional and in the rotating frame, with the primary at ``-mass_ratio`` and the secondary at
 ``1 - mass_ratio`` on the x axis. A periodic orbit is given as the recipe of an object of the kind ``periodic-orbit``, i.e. a mapping

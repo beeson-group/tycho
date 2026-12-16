@@ -52,6 +52,14 @@ const run = (script) => {
   return JSON.parse(JSON.stringify(window.beesonFigures));
 };
 
+test('latex and dvisvgm are looked up only in TYCHO_TALK_TEXBIN, or in the former BEESON_TEXBIN while it is not set', (t) => {
+  const root = folder(t, { 'new/latex': '', 'new/dvisvgm': '', 'old/latex': '', 'old/dvisvgm': '' });
+  const [fresh, former, none] = ['new', 'old', 'none'].map((name) => join(root, name));
+  assert.deepEqual(findTools({ TYCHO_TALK_TEXBIN: fresh, BEESON_TEXBIN: former }), { latex: join(fresh, 'latex'), dvisvgm: join(fresh, 'dvisvgm') });
+  assert.deepEqual(findTools({ BEESON_TEXBIN: former }), { latex: join(former, 'latex'), dvisvgm: join(former, 'dvisvgm') });
+  assert.deepEqual(findTools({ TYCHO_TALK_TEXBIN: none, BEESON_TEXBIN: former }), { latex: null, dvisvgm: null });
+});
+
 const CSV = 't,x,y\n0,1,0\n1,0.6,0.3\n2,0.37,0.45\n3,0.22,0.5\n4,0.14,0.48\n5,0.08,0.44\n';
 const DECAY = `\\begin{tikzpicture}
 \\begin{axis}[xlabel={$t$}, ylabel={amplitude}]
@@ -244,7 +252,7 @@ test('the demo figure compiles with the demo preamble', { skip: WITHOUT_TEX }, a
 const page = (body) => `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<script src="tex.js"></script>\n</head>\n<body>\n<div class="reveal"><div class="slides">\n${body}\n</div></div>\n</body>\n</html>\n`;
 const tex = (root, texbin) => {
   const env = { ...process.env };
-  if (texbin !== undefined) env.BEESON_TEXBIN = texbin;
+  if (texbin !== undefined) env.TYCHO_TALK_TEXBIN = texbin;
   const done = spawnSync(process.execPath, [resolve('scripts/tex.mjs'), join(root, 'index.html')], { encoding: 'utf8', env });
   return { out: `${done.stdout}${done.stderr}`, status: done.status };
 };

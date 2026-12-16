@@ -81,7 +81,7 @@ async function session(t, { tex = true } = {}) {
   const folder = talkFolder(t, TALK);
   for (const dir of ['theme', 'brand', 'styles']) if (existsSync(dir)) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
   mkdirSync(join(folder.root, 'no-tex'));
-  const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, ...(tex ? {} : { BEESON_TEXBIN: join(folder.root, 'no-tex') }) } });
+  const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, ...(tex ? {} : { TYCHO_TALK_TEXBIN: join(folder.root, 'no-tex') }) } });
   t.after(async () => {
     await stopEdit(edit);
     rmSync(folder.root, { recursive: true, force: true });

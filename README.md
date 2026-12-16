@@ -14,7 +14,7 @@ You can check out live examples at our [gallery](https://pytycho.readthedocs.io/
 
 Each visualization is a single, portable HTML file, which we shall call _page_. You can open this page with a simple double click, from any machine that has a browser (mobile included), offline. Each page is interactive by design, with an intuitive user interface (UI) that needs no explanation or tutorial.
 
-You can also embed the page in a website, retaining the interactive UI elements, or on a slide of an HTML presentation (see [tycho.talk](https://beeson-group.github.io/tycho-talk/) for an example).
+You can also embed the page in a website, retaining the interactive UI elements, or on a slide of an HTML talk (see [tycho.talk](https://beeson-group.github.io/tycho-talk/) for an example).
 
 ## How TyCHO works
 
@@ -23,7 +23,7 @@ TyCHO is not a physics engine, but it does plot real data.
 The core idea is:
 1. Generate your data from your preferred choice of trajectory optimization software;
 2. Call `pytycho`, our python package that takes your data and efficiently compresses it into a binary container, `data.tyd`, and a JSON scene document with metadata, `scene.tys`;
-3. Display the scene in the browser with our runtime renderer (built on [three.js](https://threejs.org/)).
+3. Display the scene in the browser with our runtime (built on [three.js](https://threejs.org/)).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/_static/architecture-dark.svg">
@@ -93,7 +93,7 @@ npx skills add beeson-group/tycho
 
 ## Contributing
 
-This repository is made of two halves, the Python package `pytycho` (in `src/`) and a TypeScript renderer that displays the page (the runtime, in `web/`). Follow the steps below to set up both on your machine.
+This repository is made of two halves, the Python package `pytycho` (in `src/`) and the runtime, written in TypeScript, in `web/`. Follow the steps below to set up both on your machine.
 
 1. Install [git](https://git-scm.com/downloads), [Node.js](https://nodejs.org/) version 24 or later (which comes with npm), and [uv](https://docs.astral.sh/uv/).
 2. Clone the repository, and move into it.
@@ -119,6 +119,6 @@ Before you open a pull request, please also read our group's [contributing guide
 
 ## License
 
-TyCHO is licensed under [Apache-2.0](https://github.com/beeson-group/tycho/blob/main/LICENSE). We also bundle two MIT libraries: three.js (for the renderer), and mp4-muxer (for video exports). See [NOTICE](https://github.com/beeson-group/tycho/blob/main/NOTICE) and [THIRD_PARTY_NOTICES.md](https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md) for more information.
+TyCHO is licensed under [Apache-2.0](https://github.com/beeson-group/tycho/blob/main/LICENSE). We also bundle two MIT libraries: three.js (for the runtime), and mp4-muxer (for video exports). See [NOTICE](https://github.com/beeson-group/tycho/blob/main/NOTICE) and [THIRD_PARTY_NOTICES.md](https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md) for more information.
 
-tycho.talk, our tool for HTML slides in [talk/](https://github.com/beeson-group/tycho/tree/main/talk), is licensed separately under [AGPL-3.0](https://github.com/beeson-group/tycho/blob/main/talk/LICENSE), with an exception for the slides of your talks. See [LICENSING.md](https://github.com/beeson-group/tycho/blob/main/LICENSING.md) for which files are under which license.
+tycho.talk, our tool for talks as HTML slides in [talk/](https://github.com/beeson-group/tycho/tree/main/talk), is licensed separately under [AGPL-3.0](https://github.com/beeson-group/tycho/blob/main/talk/LICENSE), with an exception for the slides of your talks. See [LICENSING.md](https://github.com/beeson-group/tycho/blob/main/LICENSING.md) for which files are under which license.

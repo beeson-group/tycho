@@ -33,7 +33,7 @@ const END = {
 };
 const SIDE = { min: 360, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
-const PLANAR_ONLY = 'The optimizer fits planar orbits only.';
+const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
@@ -742,7 +742,7 @@ function syncSend() {
   ui.objectLink = `../o/#${catalog.address(slot.record.key, slot.member)}`;
   ui.menu.object = object;
   for (const s of ui.sends) Object.assign(s, { link: null, ready: false });
-  const targets = () => [...ui.sends.map(({ id, label, ready }) => ({ id, label, disabled: !ready })), { id: 'object', label: 'Object tool' }];
+  const targets = () => [...ui.sends.map(({ id, label, ready }) => ({ id, label, disabled: !ready })), { id: 'object', label: 'Single object' }];
   ui.menu.targets = targets();
   const fragment = planar && ui.sends.length > 0 ? tycho.encodeLink([object]) : Promise.resolve(null);
   sent = fragment.then((encoded) => {

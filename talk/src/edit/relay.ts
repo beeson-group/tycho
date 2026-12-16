@@ -11,14 +11,24 @@ const FILE_ANSWERS = 8;
 
 export type RelayConfig = { relay: string; secret: string };
 
-export function configFile(): string {
-  if (process.platform === 'win32') return join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'beeson-slides', 'relay.json');
-  return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'beeson-slides', 'relay.json');
+const FORMER_DIR = 'beeson-slides';
+
+export function configFile(dir = 'tycho-talk'): string {
+  if (process.platform === 'win32') return join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), dir, 'relay.json');
+  return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), dir, 'relay.json');
+}
+
+function readConfig(): string {
+  try {
+    return readFileSync(configFile(), 'utf8');
+  } catch {
+    return readFileSync(configFile(FORMER_DIR), 'utf8');
+  }
 }
 
 export function loadConfig(): Partial<RelayConfig> {
   try {
-    const value = JSON.parse(readFileSync(configFile(), 'utf8'));
+    const value = JSON.parse(readConfig());
     return { relay: typeof value.relay === 'string' ? value.relay : undefined, secret: typeof value.secret === 'string' ? value.secret : undefined };
   } catch {
     return {};

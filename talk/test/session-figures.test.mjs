@@ -30,7 +30,7 @@ test('a new output of a figure on disk is displayed on every page, in each insta
   writeFileSync(join(folder.talk, 'figures', 'orbit.tex'), '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
   writeFileSync(join(folder.talk, 'figures', 'orbit.js'), output('1111111111111111', 'one'));
   const server = { ...folder, file: join(folder.talk, 'index.html'), read: () => DECK };
-  server.edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, BEESON_TEXBIN: join(folder.root, 'no-tex') } });
+  server.edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, TYCHO_TALK_TEXBIN: join(folder.root, 'no-tex') } });
   t.after(async () => {
     await stopEdit(server.edit);
     rmSync(folder.root, { recursive: true, force: true });
@@ -67,7 +67,7 @@ test('the title bar tells the figure being compiled, the count of the figures no
   mkdirSync(join(folder.root, 'no-tex'));
   writeFileSync(join(folder.talk, 'figures', 'orbit.tex'), '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
   writeFileSync(join(folder.talk, 'figures', 'orbit.js'), output('1111111111111111', 'one'));
-  const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, BEESON_TEXBIN: join(folder.root, 'no-tex') } });
+  const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, TYCHO_TALK_TEXBIN: join(folder.root, 'no-tex') } });
   t.after(async () => {
     await stopEdit(edit);
     rmSync(folder.root, { recursive: true, force: true });

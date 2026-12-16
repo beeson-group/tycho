@@ -111,9 +111,9 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
     );
   };
 
-  const mine = projects.filter((p) => p.ownerId === user.id);
+  const yours = projects.filter((p) => p.ownerId === user.id);
   const shared = projects.filter((p) => p.ownerId !== user.id);
-  const shown = section === 'mine' ? mine : section === 'shared' ? shared : projects;
+  const shown = section === 'yours' ? yours : section === 'shared' ? shared : projects;
   const sorted = [...shown].sort((a, b) => b.updatedAt - a.updatedAt);
 
   const notes = (p: Project) =>
@@ -135,7 +135,7 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
     <Shell
       user={user}
       section={section}
-      counts={{ all: projects.length, mine: mine.length, shared: shared.length }}
+      counts={{ all: projects.length, yours: yours.length, shared: shared.length }}
       onGo={onGo}
       onLogout={onLogout}
       tools={

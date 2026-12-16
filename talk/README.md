@@ -2,7 +2,7 @@
 
 [![DOI](https://zenodo.org/badge/1448300505.svg)](https://zenodo.org/badge/latestdoi/1448300505)
 
-Our all-in-one tool for building HTML slides, built on [reveal.js](https://revealjs.com/).
+Our tool for talks as HTML slides, built on [reveal.js](https://revealjs.com/).
 
 ## A word from the authors
 
@@ -26,7 +26,7 @@ Talks are made from our template, [beeson-group/tycho-talk](https://github.com/b
 (This appends the text `?edit` to your browser tab's URL bar, e.g. `https://{owner}.github.io/talk-{name-of-your-talk}?edit`. You can reach the editor by typing this out manually too).
 3. When you are happy, click on the save button, which overwrites your repository's local `index.html`. We also support exports to PDF (File > Export To > PDF… while in editor mode).
 
-Want to work on the same deck with others, at the same time? Double-click the launcher in your talk folder, press Share, connect to your group's relay, and send the link around. Everyone edits live from their own browser, with no accounts and no paid service, and every edit lands in your local `index.html`. See [The synchronous editor](REFERENCE.md#the-synchronous-editor) for how it works.
+Want to work on the same deck with others, at the same time? Double-click the launcher in your talk folder, press Share, connect to your group's relay, and send the link around. Everyone edits live from their own browser, with no accounts and no paid service, and every edit lands in your local `index.html`.
 
 ## Editing with agents
 
@@ -37,7 +37,7 @@ To create custom backdrops, animations, or other effects you want in your slides
 Collaboration with agents is encouraged to unleash the full expressive power of HTML.  
 We also have a few useful skills (found at [/.agents/skills/](.agents/skills/)) which your agent will automatically find and load if it thinks it appropriate.
 
-If you don't have access to a coding agent, however, do not worry: you will be able to do everything you know how to do in PowerPoint/Keynote from our editor mode, including creating new slides, modifying, moving, and resizing text boxes or titles, setting up steps to determine the order of appearance of your slide elements in the presentation, and a lot more.
+If you don't have access to a coding agent, however, do not worry: you will be able to do everything you know how to do in PowerPoint/Keynote from our editor mode, including creating new slides, modifying, moving, and resizing text boxes or titles, setting up steps to determine the order of appearance of your slide elements in the talk, and a lot more.
 
 You will also be able to accomplish what other slide editor apps do NOT enable you to do: edit LaTeX boxes directly from the slide they appear on (which compile with one click), edit and animate code in code boxes the same way, set up custom QR codes with ease, show TikZ and pgfplots figures compiled by your own TeX installation in both themes and reveal them one part at a time, and, again, a lot more.
 
@@ -47,7 +47,7 @@ To present your slides, click on the Present button at the top of your editor. T
 
 Title, section, and closing slides are never numbered, and the slides after the closing slide default to being the appendix, numbered A1, A2, and so on.
 
-Rest the mouse at the bottom edge of the window for a moment to magnify the progress line into a scrubber (on a phone or a tablet, rest a finger on the bottom edge, slide it along the scrubber, and lift it on the slide you want). You can use the scrubber to jump to any numbered slide, forwards or backwards, so you never have to click through your entire presentation to go back to an earlier slide after a question. Click the name of a section to jump to its section slide. The scrubber also remembers the slide you jumped from and shows it with a small angle: click it to return to the exact step you left. You can time a rehearsal of your presentation, setting the total time you expect your presentation to last: the scrubber will then automatically show the target start time for each numbered slide. To access rehearsal mode or timestamp settings, open Play > Rehearse Timings while in editor mode.
+Rest the mouse at the bottom edge of the window for a moment to magnify the progress line into a scrubber (on a phone or a tablet, rest a finger on the bottom edge, slide it along the scrubber, and lift it on the slide you want). You can use the scrubber to jump to any numbered slide, forwards or backwards, so you never have to click through your entire talk to go back to an earlier slide after a question. Click the name of a section to jump to its section slide. The scrubber also remembers the slide you jumped from and shows it with a small angle: click it to return to the exact step you left. You can time a rehearsal of your talk, setting the total time you expect your talk to last: the scrubber will then automatically show the target start time for each numbered slide. To access rehearsal mode or timestamp settings, open Play > Rehearse Timings while in editor mode.
 
 You can go back to editor mode any time by pressing `e` while in presentation mode.
 

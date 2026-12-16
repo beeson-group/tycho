@@ -280,6 +280,7 @@ const VIEWS = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
+const ONE_ROW = 1100;
 const ACCESS_PARTS =
   '.observer-mark, .observer-tools li, .observer-elsewhere a, .observer-menu, .access h1, .access-lead, .access-status, .access-dot, .access-said, .access-open, ' +
   '.recordings li, .recordings video, .recordings h2, .recordings p, .foot';
@@ -1197,13 +1198,135 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         return { moved, menu: opened, hidden, expanded };`);
       expect(seen.hidden).toBe(true);
       const saved = path === '' ? [] : [expect.stringMatching(/^Save as HTML, [0-9.]+ MB$/)];
-      expect(seen.menu).toEqual(['Solar system', 'Catalog', 'Propagator', 'Corrector', 'Optimizer', ...saved, 'Surface maps', 'Docs', 'GitHub']);
+      expect(seen.menu).toEqual(['Solar system', 'Catalog', 'Propagator', 'Corrector', 'Optimizer', 'Surface maps', 'Docs', 'GitHub', ...saved]);
       expect(seen.expanded).toEqual(['true', 'false', 'false']);
       expect(seen.moved).toEqual([]);
     }, 60_000);
   }
 
-  for (const width of [320, 390, 768, 820, 1024, 1280, 1600]) {
+  for (const [width, height, phone] of [
+    [1024, 768, false],
+    [390, 844, true],
+  ] as const) {
+    for (const [path, page] of [
+      ['public/', []],
+      ['licensed/catalog/', ['Save as HTML']],
+    ] as const) {
+      it(`moves the focus by Tab from the Tools button through its open menu over ${path} at ${width} px, from top to bottom, and closes the menu when the focus leaves the header`, async () => {
+        await emulate(width, height, phone);
+        await open(path);
+        if (page.length) await catalogReady();
+        await run(`const menu = document.querySelector('.observer-menu'); menu.focus(); menu.click();`);
+        const reached: { tag: string; text: string; top: number; inHeader: boolean; open: boolean }[] = [];
+        for (let k = 0; k < 20; k++) {
+          await key('Tab', 9);
+          const now = await chrome.evaluate<{ tag: string; text: string; top: number; inHeader: boolean; open: boolean }>(`(() => {
+            const e = document.activeElement;
+            const links = document.querySelector('.observer-links');
+            return { tag: e.tagName, text: e.textContent.trim().replace(/,.*$/, ''), top: e.getBoundingClientRect().top + links.scrollTop, inHeader: !!e.closest('header.observer'), open: document.querySelector('header.observer').hasAttribute('data-open') };
+          })()`);
+          reached.push(now);
+          if (!now.inHeader) break;
+        }
+        expect(reached.filter((r) => r.tag === 'A').map((r) => r.text)).toEqual([
+          'Solar system',
+          'Catalog',
+          'Propagator',
+          'Corrector',
+          'Optimizer',
+          'Surface maps',
+          'Docs',
+          'GitHub',
+          ...page,
+        ]);
+        const tops = reached.slice(0, -1).map((r) => r.top);
+        expect(tops).toEqual([...tops].sort((a, b) => a - b));
+        expect(reached.slice(0, -1).every((r) => r.inHeader && r.open)).toBe(true);
+        expect(reached.at(-1)).toMatchObject({ inHeader: false, open: false });
+      }, 60_000);
+    }
+  }
+
+  it('moves the focus through the header of a page with Save as HTML in the order of its places, before and after the window crosses the width of one row', async () => {
+    await emulate(ONE_ROW - 1, 900, false);
+    await open('licensed/catalog/');
+    await catalogReady();
+    const order = () =>
+      run<boolean>(`
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const focusable = [...document.querySelectorAll('header.observer a, header.observer button')].filter((e) => e.getClientRects().length);
+        const place = (e) => (getComputedStyle(document.querySelector('.observer-menu')).display === 'none' ? e.getBoundingClientRect().left : e.getBoundingClientRect().top);
+        const inMenu = focusable.filter((e) => e.closest('.observer-links'));
+        const places = inMenu.map(place);
+        return places.every((p, k) => k === 0 || p >= places[k - 1]);`);
+    await run(`document.querySelector('.observer-menu').click();`);
+    const collapsed = await order();
+    await emulate(ONE_ROW, 900, false);
+    const row = await order();
+    await emulate(ONE_ROW - 1, 900, false);
+    await run(`if (!document.querySelector('header.observer').hasAttribute('data-open')) document.querySelector('.observer-menu').click();`);
+    const again = await order();
+    expect([collapsed, row, again]).toEqual([true, true, true]);
+  }, 60_000);
+
+  for (const [width, button, list] of [
+    [1024, '.observer-menu', '.observer-links'],
+    [1440, '.observer-more-button', '.observer-more ul'],
+  ] as const) {
+    it(`keeps the menu of ${button} open at ${width} px when its focused button loses the focus to no element, as on a click on the padding of the menu or on a link in Safari`, async () => {
+      await emulate(width, 900, false);
+      await chrome.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await open('public/');
+      const seen = await run<boolean[]>(`
+        const button = document.querySelector('${button}');
+        button.focus();
+        button.click();
+        const shown = () => getComputedStyle(document.querySelector('${list}')).display !== 'none';
+        const before = shown();
+        button.blur();
+        return [before, shown()];`);
+      await chrome.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+      expect(seen).toEqual([true, true]);
+    }, 60_000);
+  }
+
+  for (const path of ['solar-system-ephemeris/', 'catalog/']) {
+    it(`keeps the open Tools menu inside a landscape phone over ${path}, scrolled within itself, without a scroll bar of the page or a move of the header`, async () => {
+      await emulate(844, 390, true);
+      await open(`public/${path}`);
+      const seen = await run<{ moved: string[]; grown: number; bottom: number; last: number; height: number }>(`
+        const parts = '.observer-mark, .observer-logo, .observer-menu';
+        const before = places(parts);
+        const tall = document.documentElement.scrollHeight;
+        document.querySelector('.observer-menu').click();
+        const links = document.querySelector('.observer-links');
+        links.scrollTop = links.scrollHeight;
+        const last = [...links.querySelectorAll('a')].at(-1).getBoundingClientRect().bottom;
+        return { moved: places(parts).filter((place, k) => place !== before[k]), grown: document.documentElement.scrollHeight - tall, bottom: links.getBoundingClientRect().bottom, last, height: innerHeight };`);
+      expect(seen.moved).toEqual([]);
+      expect(seen.grown).toBe(0);
+      expect(seen.bottom).toBeLessThanOrEqual(seen.height);
+      expect(seen.last).toBeLessThanOrEqual(seen.height);
+    }, 60_000);
+  }
+
+  for (const path of ['public/', 'licensed/catalog/']) {
+    for (const width of [305, 320]) {
+      it(`ends the Tools button and its open menu at the right gutter at ${width} px over ${path}`, async () => {
+        await emulate(width, 667, true);
+        await open(path);
+        const seen = await run<{ menu: number; links: number; gutter: number }>(`
+          const menu = document.querySelector('.observer-menu');
+          menu.click();
+          const gutter = innerWidth - parseFloat(getComputedStyle(document.querySelector('header.observer')).paddingRight);
+          return { menu: menu.getBoundingClientRect().right, links: document.querySelector('.observer-links').getBoundingClientRect().right, gutter };`);
+        expect(seen.menu).toBeCloseTo(seen.gutter, 1);
+        expect(seen.links).toBeCloseTo(seen.gutter, 1);
+      }, 60_000);
+    }
+  }
+
+  for (const width of [320, 390, 768, 820, 1024, ONE_ROW - 1, ONE_ROW, 1280, 1600]) {
     it(`keeps the labels of the header of a DyLAN-licensed tool apart and inside the window at ${width} px, beside its Save as HTML link, with the Tools menu closed and open`, async () => {
       await emulate(width, 900, width < 500);
       await open('licensed/propagator/');
@@ -1242,10 +1365,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
         'Propagator',
         'Corrector',
         'Optimizer',
-        'Save as HTML, 27.0 MB',
-        ...(width < 1100 ? ['Surface maps'] : ['More']),
-        'Docs',
-        'GitHub',
+        ...(width < ONE_ROW ? ['Surface maps', 'Docs', 'GitHub', 'Save as HTML, 27.0 MB'] : ['Save as HTML, 27.0 MB', 'More', 'Docs', 'GitHub']),
       ]);
     }, 60_000);
   }

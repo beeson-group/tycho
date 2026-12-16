@@ -31,7 +31,7 @@ export function AdminView({ user, onGo, onLogout }: Props) {
   };
 
   useEffect(() => {
-    load().catch((err) => setError(failure(err, 'The lab could not be loaded')));
+    load().catch((err) => setError(failure(err, 'The group could not be loaded')));
   }, []);
 
   const toggleStatus = async (u: User) => {
@@ -176,7 +176,7 @@ export function AdminView({ user, onGo, onLogout }: Props) {
 
       <section>
         <h2>Invite links</h2>
-        <p className="muted">A sign-up link lets people outside the organization of the lab on GitHub sign in, without adding each login above. It works for 14 days.</p>
+        <p className="muted">A sign-up link lets people outside the organization of the group on GitHub sign in, without adding each login above. It works for 14 days.</p>
         <form className="row wrap" onSubmit={(e) => e.preventDefault()}>
           <label className="row" style={{ flex: '0 1 auto' }}>
             <span>People who can sign up with this link</span>

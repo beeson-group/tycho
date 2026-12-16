@@ -19,14 +19,14 @@ const TEXT = {
   kind: "Only periodic orbits, trajectories, and transfers of the CR3BP are sent to the ephemeris model.",
   pair: "The pair of bodies of this object is not one of the pairs of the Solar system ephemeris page.",
   kernels:
-    "The propagator of this build of tycho.observer was built with other SPICE kernels than the Solar system ephemeris page.",
-  start: "The propagator could not be started in this browser.",
+    "The ephemeris model of this build of tycho.observer was built with other SPICE kernels than the Solar system ephemeris page.",
+  start: "The ephemeris model could not be started in this browser.",
   ready:
     "The ephemeris trajectory is ready. The Solar system ephemeris page is being opened.",
   kept: "The browser refused to keep the ephemeris trajectory, hence the Solar system ephemeris page is not opened.",
   invalid:
-    "The propagator returned an ephemeris trajectory that is not a valid object, hence the Solar system ephemeris page is not opened.",
-  from: "The propagator returned the ephemeris trajectory of another object, hence the Solar system ephemeris page is not opened.",
+    "The ephemeris model returned an ephemeris trajectory that is not a valid object, hence the Solar system ephemeris page is not opened.",
+  from: "The ephemeris model returned the ephemeris trajectory of another object, hence the Solar system ephemeris page is not opened.",
   long: "The object is too long for a link. Save the .tyo file, and open it on the Single object page of the licensed build.",
 };
 

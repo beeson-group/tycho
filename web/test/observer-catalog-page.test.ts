@@ -667,7 +667,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       describe(`on ${size.name}`, () => {
         beforeAll(() => open(size), 60_000);
 
-        it('list Save of the member and of the family, Send to each tool and to the Object tool, Copy image, and Contribute, without Load', async () => {
+        it('list Save of the member and of the family, Send to each tool and to Single object, Copy image, and Contribute, without Load', async () => {
           const seen = await run<unknown>(`${row}
             m.open(false);
             const listed = entries();
@@ -681,7 +681,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
               ['Family .tyo', false],
               ['H3', 'Send to'],
               ...TOOLS.map((t) => [t, true]),
-              ['Object tool', false],
+              ['Single object', false],
               ['HR', ''],
               ['Copy image', false],
               ['Contribute', false],
@@ -1035,7 +1035,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       };`;
     type Opening = { record: unknown[]; member: number; middle: number; locked: string[][]; open: string[]; families: [string, string, boolean][] };
     const spatial = (seen: Opening) =>
-      seen.families.filter(([, , planar]) => !planar).map(([id, name]) => [id, `🔒 ${name}`, 'The optimizer fits planar orbits only.']);
+      seen.families.filter(([, , planar]) => !planar).map(([id, name]) => [id, `🔒 ${name}`, 'The Transfer optimizer fits planar orbits only.']);
     const planar = (seen: Opening) => seen.families.filter(([, , planar]) => planar).map(([id]) => id);
 
     it('opens on the L1 Lyapunov orbit at the middle of its branch for a departure of the optimizer, and locks the families that leave the plane', async () => {

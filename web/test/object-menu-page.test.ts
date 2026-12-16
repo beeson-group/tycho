@@ -38,7 +38,7 @@ main { padding: 8px; } p { margin: 0 0 8px; }</style></head>
   }
   menu.object = ${JSON.stringify(ORBIT)};
   menu.offers = ['save', 'load', 'catalog', 'copy-image', 'contribute'];
-  menu.targets = [{ id: 'corrector', label: 'Corrector' }, { id: 'object-tool', label: 'Object tool' }];
+  menu.targets = [{ id: 'corrector', label: 'Corrector' }, { id: 'object', label: 'Single object' }];
 </script></body></html>`;
 
 const CATALOG = `<!doctype html><html><head><meta charset="utf-8"></head><body><p id="status">catalog</p>
@@ -149,7 +149,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
   const places = () => chrome.evaluate<string[]>(PLACES);
   const item = (label: string) => `qa('.menu button').find((b) => b.textContent === ${JSON.stringify(label)})`;
 
-  it.each(SIZES)('shows only the icon of the Object tool on its button, with an accessible name and a target of at least 24 px, on $name', async (size) => {
+  it.each(SIZES)('shows only the icon of the Object menu on its button, with an accessible name and a target of at least 24 px, on $name', async (size) => {
     await open(size);
     const button = await chrome.evaluate<{ text: string; label: string | null; icon: boolean; w: number; h: number; popup: string | null }>(`(() => {
       const b = q('button.open'), r = b.getBoundingClientRect();
@@ -223,12 +223,12 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     const entries = `qa('.menu > *').map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); })`;
     const before = [await places(), await chrome.evaluate<string[]>(entries)];
     await chrome.evaluate(
-      `m.disabled = ['save', 'catalog']; m.targets = [{ id: 'corrector', label: 'Corrector', disabled: true }, { id: 'object-tool', label: 'Object tool' }]`,
+      `m.disabled = ['save', 'catalog']; m.targets = [{ id: 'corrector', label: 'Corrector', disabled: true }, { id: 'object', label: 'Single object' }]`,
     );
     await frames();
     expect(await chrome.evaluate(`[${item('.tyo file')}.disabled, ${item('Catalog')}.disabled, ${item('Corrector')}.disabled]`)).toEqual([true, true, true]);
     expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
-    await chrome.evaluate(`m.disabled = []; m.targets = [{ id: 'corrector', label: 'Corrector' }, { id: 'object-tool', label: 'Object tool' }]`);
+    await chrome.evaluate(`m.disabled = []; m.targets = [{ id: 'corrector', label: 'Corrector' }, { id: 'object', label: 'Single object' }]`);
     await frames();
     expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
   });
@@ -236,7 +236,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
   it('fits the window of a phone in landscape and scrolls its own entries, with the last one in reach of a tap', async () => {
     const landscape = { name: 'a phone in landscape', width: 844, height: 390, mobile: true };
     await open(landscape);
-    await chrome.evaluate(`m.targets = ['Propagator', 'Corrector', 'Transfer optimizer as departure', 'Transfer optimizer as arrival', 'Object tool']
+    await chrome.evaluate(`m.targets = ['Propagator', 'Corrector', 'Transfer optimizer as departure', 'Transfer optimizer as arrival', 'Single object']
       .map((label) => ({ id: label, label }))`);
     await tap(await center(`q('button.open')`));
     const menu = await chrome.evaluate<{ top: number; bottom: number; scrolls: boolean }>(`(() => {
@@ -273,7 +273,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
       'i-library Catalog',
       'H3 Send to',
       'i-send Corrector',
-      'i-send Object tool',
+      'i-send Single object',
       'HR ',
       'i-image Copy image',
       'i-contribute Contribute',

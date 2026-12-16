@@ -5,9 +5,9 @@ import type { Authority } from '../session/authority.ts';
 import { cleanPersonName, COLORS, isPersonId, isToken, nameKey, type AgentInfo, type AgentVendor, type Ended, type EventsAnswer, type KnownPerson, type Person, type Presence, type Role, type WriteError } from '../session/protocol.ts';
 import { readOwnFile, renameRetried, renameRetriedSync } from './disk.ts';
 
-const HOLD = Number(process.env.SLIDES_POLL_HOLD_MS) || 25_000;
+const HOLD = Number(process.env.TYCHO_TALK_POLL_HOLD_MS) || 25_000;
 const GAP = 100;
-const GONE = Number(process.env.SLIDES_GONE_MS) || 40_000;
+const GONE = Number(process.env.TYCHO_TALK_GONE_MS) || 40_000;
 const FIRST_POLL = 5000;
 const MAX_PEOPLE = 64;
 const MAX_GUESTS = 48;

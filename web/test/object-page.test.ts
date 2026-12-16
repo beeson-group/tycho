@@ -773,10 +773,10 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       none: 'An object has not been opened.',
       kind: 'Only periodic orbits, trajectories, and transfers of the CR3BP are sent to the ephemeris model.',
       pair: 'The pair of bodies of this object is not one of the pairs of the Solar system ephemeris page.',
-      kernels: 'The propagator of this build of tycho.observer was built with other SPICE kernels than the Solar system ephemeris page.',
-      start: 'The propagator could not be started in this browser.',
+      kernels: 'The ephemeris model of this build of tycho.observer was built with other SPICE kernels than the Solar system ephemeris page.',
+      start: 'The ephemeris model could not be started in this browser.',
       ready: 'The ephemeris trajectory is ready. The Solar system ephemeris page is being opened.',
-      from: 'The propagator returned the ephemeris trajectory of another object, hence the Solar system ephemeris page is not opened.',
+      from: 'The ephemeris model returned the ephemeris trajectory of another object, hence the Solar system ephemeris page is not opened.',
     };
     interface Row {
       run: string;

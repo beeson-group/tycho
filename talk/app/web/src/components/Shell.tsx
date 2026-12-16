@@ -4,11 +4,11 @@ import { Action, ago, Dialog, failure, initials, Menu, useMenu } from './ui.tsx'
 
 type Token = { id: string; name: string; revoked: boolean; createdAt: number; lastUsedAt?: number };
 
-export type Section = 'all' | 'mine' | 'shared' | 'admin';
+export type Section = 'all' | 'yours' | 'shared' | 'admin';
 
-export const SECTION_PATHS: Record<Section, string> = { all: '/', mine: '/yours', shared: '/shared', admin: '/admin' };
+export const SECTION_PATHS: Record<Section, string> = { all: '/', yours: '/yours', shared: '/shared', admin: '/admin' };
 
-const TITLES: Record<Section, string> = { all: 'All talks', mine: 'Yours', shared: 'Shared with you', admin: 'Lab administration' };
+const TITLES: Record<Section, string> = { all: 'All talks', yours: 'Yours', shared: 'Shared with you', admin: 'Group administration' };
 
 const LABELS: Record<Section, string> = { ...TITLES, admin: 'Administration' };
 
@@ -40,7 +40,7 @@ export function Shell({ user, section, counts, onGo, onLogout, tools, children }
         </div>
         <nav aria-label="Talks">
           {item('all')}
-          {item('mine')}
+          {item('yours')}
           {item('shared')}
           {user.role === 'admin' && item('admin')}
         </nav>

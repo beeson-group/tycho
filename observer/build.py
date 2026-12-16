@@ -131,7 +131,7 @@ TOOLS = (
         "Catalog",
         "Periodic orbit catalog",
         "{orbits} of {systems}",
-        "JPL's catalog of periodic orbits of the circular restricted three-body problem, checked and extended by the Beeson group, "
+        "JPL's catalog of periodic orbits of the circular restricted three-body problem, checked and extended by the Beeson Group, "
         "with the stability and the bifurcations of every family.",
         False,
         preview="?preview=saturn-titan/resonant/41",
@@ -958,7 +958,7 @@ def more(root: str, current: str, present: set[str]) -> str:
 
 def observer_header(root: str, current: str, present: set[str], *, logo: bool, page: str = "") -> str:
     entries = "".join(entry(tool, root, current, present) for tool in shown(present) if tool.header == "tools")
-    picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="Beeson group">' if logo else ""
+    picture = f'<img src="{root}brand/{LOGO}" width="28" height="28" alt="Beeson Group">' if logo else ""
     mark = ' aria-current="page"' if current == "" else ""
     elsewhere = f'<li><a href="{DOCS}">Docs</a></li><li><a href="{GITHUB}">GitHub</a></li>'
     menu = (
@@ -967,10 +967,10 @@ def observer_header(root: str, current: str, present: set[str], *, logo: bool, p
     )
     return (
         f'<header class="observer">\n<a class="observer-mark" href="{root or "./"}"{mark}>TyCHO</a>\n'
-        f'<span class="observer-logo">{picture}</span>\n'
+        f'<span class="observer-logo">{picture}</span>\n{menu}\n'
         f'<div class="observer-links" id="observer-links">\n<nav class="observer-tools" aria-label="Tools"><ul>{entries}</ul></nav>\n'
         f'<div class="observer-page" data-gap="{TITLE_GAP}">{page}</div>\n{more(root, current, present)}'
-        f'<nav class="observer-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n{menu}\n</header>'
+        f'<nav class="observer-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n</header>'
     )
 
 

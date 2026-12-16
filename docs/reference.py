@@ -10,7 +10,7 @@ SCHEMA = Path(__file__).resolve().parent.parent / "spec" / "scene.schema.json"
 INTRO = """# Scene reference
 
 This page lists every key of `scene.tys`, the scene document, at version {{ scene_format }} of the scene format.
-The page is generated from the descriptions of the JSON Schema at each build of the site.
+The page is generated from the descriptions of the JSON Schema at each build of the documentation.
 The raw schema is published at {{ schema_link }}.
 """
 

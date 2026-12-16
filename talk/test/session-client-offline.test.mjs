@@ -46,7 +46,7 @@ test('a guest is told that the host is not running, and the end of the session b
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const relayed = ['--relay', relay.url];
-  const server = await talk(t, { args: relayed, env: { SLIDES_RELAY_SECRET: SECRET, SLIDES_POLL_HOLD_MS: '1000' } });
+  const server = await talk(t, { args: relayed, env: { TYCHO_TALK_RELAY_SECRET: SECRET, TYCHO_TALK_POLL_HOLD_MS: '1000' } });
   const { port, key } = server.edit;
   const guestUrl = `${relay.url}/${key}/index.html?edit&session`;
   await until(async () => (await fetch(`${relay.url}/${key}/index.html`)).status === 200, 'the edit command to register with the relay');
@@ -109,7 +109,7 @@ test('a guest is told that the host is not running, and the end of the session b
 test('a page refused at its first hello because the session is full says so, and joins once a place is free', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const server = await talk(t, { env: { SLIDES_GONE_MS: '3600000' } });
+  const server = await talk(t, { env: { TYCHO_TALK_GONE_MS: '3600000' } });
   const { port, key } = server.edit;
   const tokens = [];
   const polls = [];

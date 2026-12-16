@@ -1,7 +1,6 @@
 import importlib.util
 import itertools
 import json
-import os
 import pathlib
 import sys
 
@@ -10,8 +9,7 @@ import pytycho as ty
 from pytycho._frames import Context, FrameTree
 from pytycho._thin import _segment_distance
 
-TYCHO = pathlib.Path(os.environ.get("TYCHO", pathlib.Path(__file__).resolve().parents[2] / "tycho"))
-BROUCKE = TYCHO / "code" / "examples" / "broucke"
+BROUCKE = pathlib.Path(__file__).resolve().parents[2] / "examples" / "broucke"
 OUTPUT = pathlib.Path(__file__).resolve().parent / "broucke-sample.js"
 FRAMES = {
     "pulsating": "rotating-pulsating",

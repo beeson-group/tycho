@@ -21,7 +21,7 @@ await build({
   entryPoints: [fileURLToPath(new URL('src/main.ts', root))],
   outfile: fileURLToPath(new URL('theme/beeson.js', root)),
   banner: {
-    js: `/*! beeson.js ${version}, the reveal.js theme of the Beeson group. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The orbit engine is ported from src/lib/orbits.ts of https://github.com/ClouD-161803/ClouD-161803.github.io (MIT). */`,
+    js: `/*! beeson.js ${version}, the reveal.js theme of the Beeson Group. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The orbit engine is ported from src/lib/orbits.ts of https://github.com/ClouD-161803/ClouD-161803.github.io (MIT). */`,
   },
 });
 

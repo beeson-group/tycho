@@ -374,6 +374,28 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run<string>(`return location.pathname`)).toBe(before);
   });
 
+  it('loads null when IndexedDB does not answer within 2 s, as behind a page in the back/forward cache that holds the first open of the store, and keeps the state once it answers', async () => {
+    await fresh();
+    const queued = await run<{ state: unknown; took: number }>(`
+      const held = await new Promise((resolve) => {
+        const r = indexedDB.open('tycho-session', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('pages');
+        r.onsuccess = () => resolve(r.result);
+      });
+      indexedDB.deleteDatabase('tycho-session');
+      const t0 = performance.now();
+      const state = await tycho.session.load('a');
+      const took = performance.now() - t0;
+      held.close();
+      while (!tycho.session.usable()) await new Promise((r) => setTimeout(r, 20));
+      return { state, took };`);
+    expect(queued.state).toBeNull();
+    expect(queued.took).toBeGreaterThan(1900);
+    expect(queued.took).toBeLessThan(3000);
+    await run(`await tycho.session.save('a', { tyo: 'one', view: 1 })`);
+    expect(await run(`return tycho.session.load('a')`)).toEqual({ tyo: 'one', view: 1 });
+  });
+
   it('tells at once whether the tab store can keep objects, after the first use of the tab store', async () => {
     await fresh();
     await run(`await tycho.session.unsaved()`);

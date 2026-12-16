@@ -24,6 +24,7 @@ const PENDING_KEY = 'tycho:pending:';
 const SENT = '@sent';
 const UNSEEN_MS = 7 * 24 * 3600 * 1000;
 const WRITE_DELAY_MS = 500;
+const OPEN_MS = 2000;
 
 const shown = new Map<string, { state: SessionState; saved: string }>();
 const pending = new Map<string, SessionState>();
@@ -66,27 +67,39 @@ function request<T>(made: IDBRequest<T>): Promise<T> {
 
 function database(): Promise<IDBDatabase | null> {
   if (connection !== null) return connection;
-  connection = new Promise<IDBDatabase | null>((resolve) => {
+  const made = new Promise<IDBDatabase | null>((resolve) => {
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      resolve(null);
+    }, OPEN_MS);
+    const answer = (db: IDBDatabase | null) => {
+      clearTimeout(timer);
+      resolve(db);
+    };
     try {
       const opening = indexedDB.open(DATABASE, 1);
       opening.onupgradeneeded = () => opening.result.createObjectStore(STORE);
       opening.onsuccess = () => {
         const db = opening.result;
+        if (late && connection !== made) return db.close();
         db.onversionchange = () => {
           db.close();
           connection = null;
           opened = false;
         };
         opened = true;
-        resolve(db);
+        if (late) connection = Promise.resolve(db);
+        else answer(db);
       };
-      opening.onerror = () => resolve(null);
-      opening.onblocked = () => resolve(null);
+      opening.onerror = () => answer(null);
+      opening.onblocked = () => answer(null);
     } catch {
-      resolve(null);
+      answer(null);
     }
   });
-  return connection;
+  connection = made;
+  return made;
 }
 
 async function transact<T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => Promise<T>): Promise<T | null> {
@@ -317,7 +330,10 @@ export const session = {
     return new Promise((resolve) => written.push(resolve));
   },
 
-  /** Resolves with the state of `page` last saved in this tab, or with null when there is none. Call it once, when the page loads. */
+  /**
+   * Resolves with the state of `page` last saved in this tab, or with null when there is none or when IndexedDB does not answer
+   * within 2 s. Call it once, when the page loads.
+   */
   async load(page: string): Promise<SessionState | null> {
     await start();
     const entry = await transact('readonly', (store) => request(store.get(key(page)) as IDBRequest<Entry | undefined>));

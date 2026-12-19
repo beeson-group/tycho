@@ -10,7 +10,7 @@
    "label": "Local stability",
    "unit": "TU⁻¹",
    "colormap": "magma",
-   "info": "Local stability is the finite-time Lyapunov exponent over one period, i.e. the natural logarithm of the largest singular value of the state transition matrix over one period from each point, divided by the period. The norm is the nondimensional Euclidean norm of the full state. The separation of nearby trajectories grows faster where the value is larger, and the value is positive on stable orbits as well."
+   "info": "The one-period finite-time Lyapunov exponent of the full nondimensional state."
   },
   "routh_mass_ratio": 0.03852089650455137,
   "manifold_offset": 1e-05,

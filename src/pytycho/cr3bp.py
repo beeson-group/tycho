@@ -483,12 +483,7 @@ LOCAL_STABILITY = MappingProxyType(
         "label": "Local stability",
         "unit": "TU⁻¹",
         "colormap": "magma",
-        "info": (
-            "Local stability is the finite-time Lyapunov exponent over one period, i.e. the natural logarithm of the largest singular "
-            "value of the state transition matrix over one period from each point, divided by the period. The norm is the nondimensional "
-            "Euclidean norm of the full state. The separation of nearby trajectories grows faster where the value is larger, and the value "
-            "is positive on stable orbits as well."
-        ),
+        "info": "The one-period finite-time Lyapunov exponent of the full nondimensional state.",
     }
 )
 """The label, the unit, the colormap, and the text of the info tooltip of the local stability.
@@ -720,7 +715,7 @@ def local_stability(orbit: Any, times: Any, horizon: float | None = None) -> np.
     :math:`\Phi(t, t_k) M_k \Phi(t, t_k)^{-1}`, where :math:`t_k` is the last node of :func:`node_factors` before :math:`t` and :math:`M_k`
     is the monodromy matrix from :math:`t_k`. The accuracy of this form is not lost at large multipliers. Below one period, the matrix is
     integrated from the state at :math:`t` over the horizon, and the local stability tends to the largest eigenvalue of the symmetric part
-    of the Jacobian as the horizon shrinks. The local stability is never negative over one period. Raises ``ValueError`` when the horizon
+    of the Jacobian as the horizon shrinks. The local stability is never negative. Raises ``ValueError`` when the horizon
     is not above 0 and at most the period. The runtime computes the same numbers.
     """
     f = _factorize(orbit)

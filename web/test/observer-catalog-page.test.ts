@@ -697,6 +697,48 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       }
     }
 
+    it('widens the color range of a nearly uniform orbit to 5% of its mean about its middle, and keeps the own range of an unstable halo orbit', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const seen = await run<{ flat: number[][]; halo: number[][] }>(`
+        const v = document.querySelector('tycho-viewer');
+        const look = async (family, libr, branch, member) => {
+          await set(control('family'), family);
+          await set(control('libr'), libr);
+          if (branch) await set(control('branch'), branch);
+          await set(control('member'), catalogPage.slot.members.indexOf(member));
+          await set(control('color'), 'local');
+          const { slot, drawn } = catalogPage;
+          const m = slot.branch.member(slot.member);
+          const values = tycho.localStability([m.state, m.period, catalogPage.catalog.system(slot.record.system).mass_ratio], drawn.bold.orbit.time);
+          const lo = Math.min(...values);
+          const hi = Math.max(...values);
+          const mean = values.reduce((a, b) => a + b, 0) / values.length;
+          const color = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color;
+          const at = Array.from(values, (x) => (x - color.range[0]) / (color.range[1] - color.range[0]));
+          const middle = tycho.colormap('magma', (color.truncate[0] + color.truncate[1]) / 2);
+          const drawnColors = [...v.renderer.panels.get('p1').draws.values()].find((d) => d.layer?.sets?.set === 'orbit').src.coloring.rgb;
+          let off = 0;
+          for (let k = 0; k < drawnColors.length; k++) off = Math.max(off, Math.abs(drawnColors[k] - middle[k % 3]));
+          return [[lo, hi, mean], color.range, [Math.min(...at), Math.max(...at), off]];
+        };
+        const flat = await look('lyapunov', '1', null, 29);
+        const halo = await look('halo', '1', 'S', 29);
+        return { flat, halo };`);
+      expect(await errors()).toEqual([]);
+      const [[lo, hi, mean], range, [first, last, off]] = seen.flat;
+      expect((hi - lo) / mean).toBeLessThan(0.05);
+      expect(range[1] - range[0]).toBeCloseTo(0.05 * mean, 9);
+      expect((range[0] + range[1]) / 2).toBeCloseTo((lo + hi) / 2, 9);
+      expect(first).toBeGreaterThan(0.35);
+      expect(last).toBeLessThan(0.65);
+      expect(off).toBeLessThan(0.2);
+      const [[haloLo, haloHi], haloRange] = seen.halo;
+      expect(haloRange[0]).toBeCloseTo(haloLo, 9);
+      expect(haloRange[1]).toBeCloseTo(haloHi, 9);
+    }, 60_000);
+
     it('keeps the local stability after a reload and an undo', async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });

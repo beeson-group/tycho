@@ -44,6 +44,7 @@ const PALETTE = {
 };
 const LOCAL = 'local';
 const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
+const LOCAL_SPAN = 0.05;
 
 const BODY_COLOR = {
   Sun: ['#ffcc33', '#fc9601'],
@@ -192,6 +193,19 @@ function localValues() {
     drawn.local.set(orbit, values);
   }
   return values;
+}
+
+function localRange() {
+  const values = localValues();
+  let [lo, hi, sum] = [Infinity, -Infinity, 0];
+  for (const v of values) {
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+    sum += v;
+  }
+  const half = Math.max(hi - lo, (LOCAL_SPAN * sum) / values.length) / 2 || 1;
+  const time = unit().time;
+  return [((lo + hi) / 2 - half) / time, ((lo + hi) / 2 + half) / time];
 }
 
 function coloring() {
@@ -352,7 +366,9 @@ function sceneOf(arrays) {
   const value = { array: 'family/value', label };
   const local = view.colormapVariable === LOCAL;
   const familyColor = local ? palette.dim : { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
-  const orbitColor = local ? { color: { channel: LOCAL_CHANNEL, colormap: tycho.LOCAL_STABILITY.colormap, truncate: palette.local } } : {};
+  const orbitColor = local
+    ? { color: { channel: LOCAL_CHANNEL, colormap: tycho.LOCAL_STABILITY.colormap, range: localRange(), truncate: palette.local } }
+    : {};
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
@@ -1019,7 +1035,7 @@ function picked(i, others = []) {
   notice = kept.length > selectedMembers.length ? `max ${MOST_SHOWN} members` : '';
   syncMember();
   syncTable(false);
-  mark(selectedMembers.join() === before ? ORBIT : SCENE);
+  mark(selectedMembers.join() === before && view.colormapVariable !== LOCAL ? ORBIT : SCENE);
 }
 
 function toggled(i) {

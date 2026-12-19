@@ -70,6 +70,10 @@ const SLIDER_CSS = `
 .name { grid-column: 1; grid-row: 1; justify-self: start; display: inline-flex; align-items: center; gap: 2px; min-height: var(--box); white-space: nowrap; }
 .label { color: var(--dim); white-space: nowrap; }
 .ruler { position: absolute; width: 0; height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; }
+.ruler > span { display: block; }
+.variants { display: inline-grid; }
+.variants > * { grid-area: 1 / 1; }
+.alt { visibility: hidden; white-space: nowrap; }
 .box { grid-column: -2 / -1; grid-row: 1; justify-self: end; height: var(--box); padding: 0 6px; font: inherit;
   font-variant-numeric: lining-nums tabular-nums; color: var(--fg); text-align: right; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
 .box:hover:enabled { border-color: var(--dim); }
@@ -103,7 +107,7 @@ const SLIDER_CSS = `
 .below > span { position: absolute; top: 0; white-space: nowrap; color: var(--dim); font-variant-numeric: lining-nums tabular-nums; }
 .below > .on { color: var(--fg); }
 :host([stacked]) .name, :host([narrow]) .name { grid-column: 1 / -2; min-width: 0; white-space: normal; }
-:host([stacked]) .label, :host([narrow]) .label { white-space: normal; }
+:host([stacked]) .label, :host([narrow]) .label, :host([stacked]) .alt, :host([narrow]) .alt { white-space: normal; }
 :host([stacked]) .rail, :host([narrow]) .rail { grid-column: 1 / -1; grid-row: 2; }
 :host([stacked]) .below, :host([narrow]) .below { grid-column: 1 / -1; grid-row: 3; }
 :host([compact]) { display: block; }
@@ -247,6 +251,7 @@ export class TychoSliderElement extends Base {
   private _stops: SliderStop[] = [];
   private _label = '';
   private _unit = '';
+  private _units: string[] = [];
   private _decimals: number | null = null;
   private _format: ((value: number) => string) | null = null;
   private _parse: ((text: string) => number | null) | null = null;
@@ -275,6 +280,7 @@ export class TychoSliderElement extends Base {
   private readonly root: ShadowRoot;
   private readonly nameEl: HTMLSpanElement;
   private readonly labelEl: HTMLSpanElement;
+  private readonly variants: HTMLSpanElement;
   private readonly ruler: HTMLSpanElement;
   private readonly box: HTMLInputElement;
   private readonly rail: HTMLDivElement;
@@ -297,10 +303,12 @@ export class TychoSliderElement extends Base {
     };
     this.nameEl = make('span', 'name');
     this.labelEl = make('span', 'label');
+    this.variants = make('span', 'variants');
+    this.variants.append(this.labelEl);
     const info = document.createElement('slot');
     info.name = 'info';
     this.ruler = make('span', 'ruler');
-    this.nameEl.append(this.labelEl, info, this.ruler);
+    this.nameEl.append(this.variants, info, this.ruler);
     const box = (cls: string) => {
       const b = ignoreAutofill(make('input', cls));
       b.inputMode = 'decimal';
@@ -475,6 +483,14 @@ export class TychoSliderElement extends Base {
     if (v !== this._unit) this.change(() => (this._unit = v));
   }
 
+  /** The units that {@link unit} may be switched between, e.g. `['DU', 'km']`, so that the label keeps the width of the longest one. */
+  get units(): string[] {
+    return [...this._units];
+  }
+  set units(v: string[]) {
+    if (v.join('\n') !== this._units.join('\n')) this.change(() => (this._units = [...v]));
+  }
+
   /** The count of decimals of the typed value, or `null` for a count that follows from the bounds and the step. */
   get decimals(): number | null {
     return this._decimals;
@@ -610,7 +626,22 @@ export class TychoSliderElement extends Base {
     }
     const name = this._unit ? `${this._label} [${this._unit}]` : this._label;
     this.labelEl.textContent = name;
-    this.ruler.textContent = name;
+    const others = this._units.filter((u) => u !== this._unit).map((u) => `${this._label} [${u}]`);
+    const alts = others.map((text) => {
+      const a = document.createElement('span');
+      a.className = 'alt';
+      a.setAttribute('aria-hidden', 'true');
+      a.textContent = text;
+      return a;
+    });
+    this.variants.replaceChildren(this.labelEl, ...alts);
+    this.ruler.replaceChildren(
+      ...[name, ...others].map((text) => {
+        const r = document.createElement('span');
+        r.textContent = text;
+        return r;
+      }),
+    );
     const ends = range ? [`${name}, lowest`, `${name}, highest`] : [name, name];
     for (const [k, part] of [this.lowBox, this.lowThumb, this.box, this.thumb].entries()) part.setAttribute('aria-label', ends[k >> 1]!);
     for (const t of [this.lowThumb, this.thumb]) {
@@ -652,7 +683,7 @@ export class TychoSliderElement extends Base {
 
   /** The widths in px of the label with its info icon and of the box, which decide whether a row fits. Read by `<tycho-slider-group>`. */
   measure(): [number, number] {
-    return [this.nameEl.offsetWidth - this.labelEl.offsetWidth + this.ruler.scrollWidth, this.box.offsetWidth];
+    return [this.nameEl.offsetWidth - this.variants.offsetWidth + this.ruler.scrollWidth, this.box.offsetWidth];
   }
 
   private fitRow(): void {

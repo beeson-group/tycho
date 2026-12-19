@@ -1,4 +1,5 @@
-"""Periodic orbits of the circular restricted three-body problem (CR3BP): the integrator, the closure, and the distance of two orbits.
+"""Periodic orbits of the circular restricted three-body problem (CR3BP): the integrator, the closure, the distance of two orbits, the
+local stability, and the invariant manifolds.
 
 A state is ``x, y, z, vx, vy, vz``, nondimensional and in the rotating frame, with the primary at ``-mass_ratio`` and the secondary at
 ``1 - mass_ratio`` on the x axis. A periodic orbit is given as the recipe of an object of the kind ``periodic-orbit``, i.e. a mapping
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -195,7 +197,9 @@ def _first_step(y: np.ndarray, f0: np.ndarray, mu: float, duration: float, rtol:
     return min(100 * h, h1, duration)
 
 
-def _integrate(y: np.ndarray, right_hand_side: Any, mu: float, duration: float, rtol: float, atol: float, keep: bool):
+def _integrate(
+    y: np.ndarray, right_hand_side: Any, mu: float, duration: float, rtol: float, atol: float, keep: bool, after: Any = None
+) -> tuple[int, int, np.ndarray, float]:
     if not 0 < duration < math.inf:
         raise ValueError(f"the duration of a propagation is positive and finite, not {duration}")
     k = np.zeros((7, y.size))
@@ -224,18 +228,31 @@ def _integrate(y: np.ndarray, right_hand_side: Any, mu: float, duration: float, 
                 raise ValueError(f"the step of the integrator fell to {h} at time {t}")
             continue
         if keep:
-            difference = stage[:6] - y[:6]
-            bspl = h * k[0, :6] - difference
-            dense.append(np.concatenate([[t, h], y[:6], difference, bspl, difference - h * k[6, :6] - bspl, h * _weighted(_D, k[:, :6])]))
+            difference = stage - y
+            bspl = h * k[0] - difference
+            dense.append(np.concatenate([[t, h], y, difference, bspl, difference - h * k[6] - bspl, h * _weighted(_D, k)]))
         steps += 1
         t = duration if last else t + h
         y[:] = stage
         k[0] = k[6]
+        if after is not None:
+            go = after(y, t)
+            if go == "stop":
+                break
+            if go == "changed":
+                right_hand_side(y, mu, k[0])
         grow = 1 / max(0.1, min(5, _power_11_64(error) / _power_5_128(previous_error) / 0.9))
         h *= min(1, grow) if after_reject else grow
         previous_error = max(error, 1e-4)
         after_reject = False
-    return steps, rejected, np.array(dense).reshape(-1, 32)
+    return steps, rejected, np.array(dense).reshape(-1, 2 + 5 * y.size), t
+
+
+def _dense_value(rows: np.ndarray, n: int, theta: Any) -> np.ndarray:
+    c = rows[..., 2:]
+    return c[..., :n] + theta * (
+        c[..., n : 2 * n] + (1 - theta) * (c[..., 2 * n : 3 * n] + theta * (c[..., 3 * n : 4 * n] + (1 - theta) * c[..., 4 * n : 5 * n]))
+    )
 
 
 def propagate(
@@ -256,19 +273,18 @@ def propagate(
     body. The runtime takes the same steps.
     """
     y = np.array(state, dtype=np.float64).reshape(6)
-    steps, rejected, dense = _integrate(y, _state_derivative, mass_ratio, float(duration), rtol, atol, True)
+    steps, rejected, dense, _ = _integrate(y, _state_derivative, mass_ratio, float(duration), rtol, atol, True)
     most = math.inf if max_samples is None else math.floor(max_samples)
     n = int(max(2, min(max(steps + 1, math.floor(min_samples)), most)))
     position = np.arange(n - 1) * steps / (n - 1)
     step = np.floor(position).astype(int)
     theta = (position - step)[:, None]
     rows = dense[step]
-    c = rows[:, 2:]
     time = np.empty(n)
     time[:-1] = rows[:, 0] + theta[:, 0] * rows[:, 1]
     time[-1] = duration
     states = np.empty((n, 6))
-    states[:-1] = c[:, :6] + theta * (c[:, 6:12] + (1 - theta) * (c[:, 12:18] + theta * (c[:, 18:24] + (1 - theta) * c[:, 24:30])))
+    states[:-1] = _dense_value(rows, 6, theta)
     states[-1] = y
     return Propagation(time, states, steps, rejected)
 
@@ -315,7 +331,7 @@ def monodromy(orbit: Any) -> tuple[np.ndarray, np.ndarray]:
 
 def _with_variations(state: np.ndarray, period: float, mass_ratio: float, keep: bool) -> tuple[np.ndarray, np.ndarray]:
     y = np.concatenate([state, np.eye(6).ravel()])
-    _, _, dense = _integrate(y, _variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, keep)
+    _, _, dense, _ = _integrate(y, _variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, keep)
     return y, dense
 
 
@@ -375,3 +391,619 @@ def distance(a: Any, b: Any) -> float:
         return math.inf
     states = min(_from_curve(state_b, state_a, period_a, mu_a), _from_curve(state_a, state_b, period_b, mu_b))
     return max(abs(period_a - period_b), states)
+
+
+def _collinear(mu: float, x: float) -> float:
+    for _ in range(50):
+        r1 = abs(x + mu)
+        r2 = abs(x - 1 + mu)
+        f = x - (1 - mu) * (x + mu) / r1**3 - mu * (x - 1 + mu) / r2**3
+        step = f / (1 + 2 * (1 - mu) / r1**3 + 2 * mu / r2**3)
+        x -= step
+        if abs(step) < 1e-15:
+            break
+    return x
+
+
+def libration_points(mass_ratio: float) -> np.ndarray:
+    """The five libration points of the CR3BP with the mass ratio ``mass_ratio``, one row ``x, y, z`` per point in the rotating frame, in
+    the order L1 to L5.
+
+    L1 lies between the primary and the secondary, L2 beyond the secondary, and L3 beyond the primary. L4 leads the secondary at positive y,
+    and L5 trails it. The runtime gives the same points.
+    """
+    mu = mass_ratio
+    hill = (mu / 3) ** (1 / 3)
+    h = math.sqrt(3) / 2
+    return np.array(
+        [
+            [_collinear(mu, 1 - mu - hill), 0, 0],
+            [_collinear(mu, 1 - mu + hill), 0, 0],
+            [_collinear(mu, -1 - 5 * mu / 12), 0, 0],
+            [0.5 - mu, h, 0],
+            [0.5 - mu, -h, 0],
+        ]
+    )
+
+
+def multipliers(matrix: Any) -> np.ndarray:
+    """The six multipliers of a monodromy matrix, as complex numbers sorted by decreasing modulus.
+
+    Two of them are the trivial pair 1 and 1. The four others are computed from the traces of the matrix and of its square, as in
+    :func:`stability_index`.
+    """
+    m = np.asarray(matrix, dtype=np.float64).reshape(6, 6).tolist()
+    trace = 0.0
+    squared = 0.0
+    for i in range(6):
+        trace += m[i][i]
+        for k in range(6):
+            squared += m[i][k] * m[k][i]
+    total = trace - 2
+    product = (total * total - squared - 2) / 2
+    discriminant = total * total - 4 * product
+    root = math.sqrt(abs(discriminant))
+    sums = (
+        [complex((total + root) / 2), complex((total - root) / 2)]
+        if discriminant >= 0
+        else [complex(total / 2, root / 2), complex(total / 2, -root / 2)]
+    )
+    values = [complex(1), complex(1)]
+    for s in sums:
+        d = _complex_sqrt(s * s - 4)
+        values += [(s + d) / 2, (s - d) / 2]
+    return np.array(sorted(values, key=lambda v: (-abs(v), -v.real, -v.imag)))
+
+
+def _complex_sqrt(z: complex) -> complex:
+    r = math.hypot(z.real, z.imag)
+    a = math.sqrt(max(0.0, (r + z.real) / 2))
+    b = math.sqrt(max(0.0, (r - z.real) / 2))
+    return complex(a, -b if z.imag < 0 else b)
+
+
+def stability_index(matrix: Any) -> float:
+    r"""The stability index of a monodromy matrix, i.e. the half of :math:`|\lambda| + 1 / |\lambda|`.
+
+    The multiplier :math:`\lambda` is the one of the largest modulus among :func:`multipliers`. The index is 1 when every multiplier lies on
+    the unit circle.
+    """
+    largest = max(1.0, *(abs(v) for v in multipliers(matrix)))
+    return (largest + 1 / largest) / 2
+
+
+LOCAL_STABILITY = MappingProxyType(
+    {
+        "label": "Local stability",
+        "unit": "TU⁻¹",
+        "colormap": "magma",
+        "info": (
+            "Local stability is the finite-time Lyapunov exponent over one period, i.e. the natural logarithm of the largest singular "
+            "value of the state transition matrix over one period from each point, divided by the period. The separation of nearby "
+            "trajectories grows faster where the value is larger, and the value is positive on stable orbits as well."
+        ),
+    }
+)
+"""The label, the unit, the colormap, and the text of the info tooltip of the local stability.
+
+The same values are displayed on every page that colors an orbit by :func:`local_stability`.
+"""
+
+ROUTH_MASS_RATIO = (1 - math.sqrt(23 / 27)) / 2
+r"""The Routh critical mass ratio, :math:`(1 - \sqrt{23 / 27}) / 2` or about 0.0385.
+
+Above it, L4 and L5 are unstable and their manifolds are spirals.
+"""
+
+MANIFOLD_OFFSET = 1e-5
+"""The offset of the start of a manifold arc from its base point along the eigenvector by default, in DU."""
+
+MANIFOLD_ESCAPE = 5.0
+"""The distance from the origin beyond which a manifold arc is stopped by default, in DU."""
+
+_NODE_NORM = 1e3
+_NEARLY_STABLE = 1e-3
+_CONVERGED = 1e-13
+_MOST_ITERATIONS = 50000
+_STAGNANT = 100
+_STAGNATED = 1e-9
+_BRANCHES = ("Ws+", "Ws-", "Wu+", "Wu-")
+
+
+class ManifoldStart(NamedTuple):
+    """The start of a manifold arc, as given by :func:`manifold_starts` and :func:`equilibrium_starts`."""
+
+    branch: str
+    """The branch, i.e. ``Ws+`` or ``Ws-`` of the stable manifold, or ``Wu+`` or ``Wu-`` of the unstable manifold.
+
+    The signs ``+`` and ``-`` are the two sides of the orbit along the eigenvector.
+    """
+    phase: float
+    """The time of the base point along the periodic orbit from its initial state, in TU. At L1 to L3 the phase is 0, and at L4 and L5 it is
+    the angle of the start on its circle divided by the imaginary part of the eigenvalue.
+    """
+    state: np.ndarray
+    """The state of the base point, displaced by the offset along the eigenvector."""
+
+
+class ManifoldStarts(NamedTuple):
+    """The starts of the manifold arcs of a periodic orbit or of a libration point."""
+
+    status: str
+    """The linear stability. It is ``hyperbolic`` when the multiplier of the largest modulus is real and above 1, and ``mobius`` when it is
+    below -1, in which case the two sides form one sheet. It is ``spiral`` at L4 and L5 above :data:`ROUTH_MASS_RATIO`, and ``krein`` for
+    a quartet of complex multipliers off the unit circle. It is ``stable`` when every multiplier is within 1e-3 of the unit circle, or
+    when the power iteration does not converge. Starts are given only for the first three statuses.
+    """
+    multiplier: float
+    """The multiplier of the largest modulus over one period, or its modulus when the status is ``krein`` or ``stable``."""
+    period: float
+    """The period of the orbit, in TU. At L1 to L3 it is 2 pi divided by the frequency of the planar center, and at L4 and L5 it is 2 pi
+    divided by the imaginary part of the eigenvalue.
+    """
+    starts: list[ManifoldStart]
+    """The starts of the branches ``Ws+``, ``Ws-``, ``Wu+``, and ``Wu-`` in this order, with ``count`` starts each, or of ``Ws+`` and
+    ``Wu+`` at L4 and L5.
+    """
+
+
+class ManifoldArc(NamedTuple):
+    """A manifold arc, i.e. a start propagated over a duration, as returned by :func:`manifold_arc`."""
+
+    branch: str
+    """The branch, i.e. ``Ws+`` or ``Ws-`` of the stable manifold, or ``Wu+`` or ``Wu-`` of the unstable manifold.
+
+    The signs ``+`` and ``-`` are the two sides of the orbit along the eigenvector.
+    """
+    phase: float
+    """The time of the base point along the periodic orbit from its initial state, in TU. At L1 to L3 the phase is 0, and at L4 and L5 it is
+    the angle of the start on its circle divided by the imaginary part of the eigenvalue.
+    """
+    state: np.ndarray
+    """The state of the base point, displaced by the offset along the eigenvector."""
+    time: np.ndarray
+    """The time of every sample from 0, in TU, negative on a stable branch."""
+    states: np.ndarray
+    """The state of every sample, one row per sample, from the start."""
+    stop: str
+    """The reason of the stop, i.e. ``time`` at the duration, ``primary`` or ``secondary`` at a body, or ``escape`` beyond the escape
+    radius.
+    """
+
+
+def _velocity_shift(sign: float) -> np.ndarray:
+    out = np.eye(6)
+    out[3, 1] = -sign
+    out[4, 0] = sign
+    return out
+
+
+_TO_CANONICAL = _velocity_shift(1)
+_FROM_CANONICAL = _velocity_shift(-1)
+
+
+def _product(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    rows, columns = a.tolist(), b.T.tolist()
+    out = []
+    for row in rows:
+        for column in columns:
+            total = 0.0
+            for x, y in zip(row, column, strict=True):
+                total += x * y
+            out.append(total)
+    return np.array(out).reshape(6, 6)
+
+
+def inverse(matrix: Any) -> np.ndarray:
+    """The inverse of a state transition matrix of the CR3BP, from its symplectic structure.
+
+    The matrix is transformed to the canonical coordinates, in which the momentum is the velocity plus ``(-y, x, 0)``, and its inverse is
+    the symplectic transpose there. A linear system is not solved.
+    """
+    canonical = _product(_product(_TO_CANONICAL, np.asarray(matrix, dtype=np.float64).reshape(6, 6)), _FROM_CANONICAL)
+    swapped = np.block([[canonical[3:, 3:].T, -canonical[:3, 3:].T], [-canonical[3:, :3].T, canonical[:3, :3].T]])
+    return _product(_product(_FROM_CANONICAL, swapped), _TO_CANONICAL)
+
+
+def largest_singular_value(matrix: Any) -> float:
+    """The largest singular value of a 6 by 6 matrix, from cyclic Jacobi rotations of the product of its transpose and itself.
+
+    Unlike a power iteration, the rotations are not slowed down when the two largest singular values are close.
+    """
+    b = np.asarray(matrix, dtype=np.float64).reshape(6, 6)
+    c = _product(b.T.copy(), b)
+    total = _sum_of_squares(c.ravel())
+    for _ in range(50):
+        off = 0.0
+        for p in range(6):
+            for q in range(p + 1, 6):
+                off += 2 * c[p, q] * c[p, q]
+        if not off > 1e-32 * total:
+            break
+        for p in range(5):
+            for q in range(p + 1, 6):
+                cpq = c[p, q]
+                if cpq == 0:
+                    continue
+                theta = (c[q, q] - c[p, p]) / (2 * cpq)
+                t = (1 if theta >= 0 else -1) / (abs(theta) + math.hypot(theta, 1))
+                cos = 1 / math.sqrt(t * t + 1)
+                sin = t * cos
+                cp, cq = c[:, p].copy(), c[:, q].copy()
+                c[:, p], c[:, q] = cos * cp - sin * cq, sin * cp + cos * cq
+                rp, rq = c[p].copy(), c[q].copy()
+                c[p], c[q] = cos * rp - sin * rq, sin * rp + cos * rq
+    return math.sqrt(float(np.max(np.diag(c))))
+
+
+class _Factorization(NamedTuple):
+    state: np.ndarray
+    period: float
+    mass_ratio: float
+    dense: np.ndarray
+    nodes: list[float]
+    first_steps: list[int]
+    factors: list[np.ndarray]
+
+
+def _factorize(orbit: Any) -> _Factorization:
+    state, period, mass_ratio = _periodic_orbit(orbit)
+    y = np.concatenate([state, np.eye(6).ravel()])
+    nodes, first_steps, factors = [0.0], [0], []
+    count = 0
+
+    def after(y: np.ndarray, t: float) -> str:
+        nonlocal count
+        count += 1
+        if not (t < period and _norm(y[6:]) > _NODE_NORM):
+            return "go"
+        factors.append(y[6:].reshape(6, 6).copy())
+        y[6:] = np.eye(6).ravel()
+        nodes.append(t)
+        first_steps.append(count)
+        return "changed"
+
+    _, _, dense, _ = _integrate(y, _variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, True, after)
+    factors.append(y[6:].reshape(6, 6).copy())
+    return _Factorization(state, period, mass_ratio, dense, nodes, first_steps, factors)
+
+
+def node_factors(orbit: Any) -> tuple[list[float], list[np.ndarray]]:
+    """The node times of a periodic orbit and the state transition matrix of each segment between two nodes.
+
+    A segment is ended after the first step at which the Frobenius norm of its matrix exceeds 1000. The steps are those of
+    :func:`monodromy`, and the product of the factors, the last one first, is the monodromy matrix.
+    """
+    f = _factorize(orbit)
+    return f.nodes, f.factors
+
+
+def _cyclic(f: _Factorization, k: int) -> np.ndarray:
+    m = len(f.factors)
+    out = np.eye(6)
+    for j in range(m):
+        out = _product(f.factors[(k + j) % m], out)
+    return out
+
+
+def _at(f: _Factorization, tau: float) -> tuple[np.ndarray, int]:
+    step = max(0, int(np.searchsorted(f.dense[:, 0], tau, side="right")) - 1)
+    row = f.dense[step]
+    theta = min(1.0, max(0.0, (tau - row[0]) / row[1]))
+    segment = int(np.searchsorted(f.first_steps, step, side="right")) - 1
+    return _dense_value(row, 42, theta), segment
+
+
+def _wrap(t: float, period: float) -> float:
+    tau = t - math.floor(t / period) * period
+    return tau if tau < period else 0.0
+
+
+def _across(f: _Factorization, s: float, horizon: float) -> np.ndarray:
+    values, segment = _at(f, s)
+    out = inverse(values[6:])
+    m = len(f.factors)
+    base = 0.0
+    while True:
+        end = f.nodes[segment + 1] if segment + 1 < m else f.period
+        if s + horizon - base < end:
+            return _product(_at(f, s + horizon - base)[0][6:].reshape(6, 6), out)
+        out = _product(f.factors[segment], out)
+        segment += 1
+        if segment == m:
+            segment = 0
+            base += f.period
+
+
+def local_stability(orbit: Any, times: Any, *, horizon: float | None = None) -> np.ndarray:
+    r"""The local stability of a periodic orbit at the times ``times`` in TU.
+
+    The local stability is the natural logarithm of the largest singular value of the state transition matrix from :math:`t` to :math:`t +
+    h`, divided by the horizon :math:`h`. The horizon is the period by default, and the times are taken modulo the period. Over one period,
+    the matrix is computed as :math:`\Phi(t, t_k) M_k \Phi(t, t_k)^{-1}`, where :math:`t_k` is the last node of :func:`node_factors` before
+    :math:`t` and :math:`M_k` is the monodromy matrix from :math:`t_k`. The accuracy of this form is not lost at large multipliers. The
+    local stability is never negative. Raises ``ValueError`` when the horizon is not positive and finite. The runtime computes the same
+    numbers.
+    """
+    f = _factorize(orbit)
+    h = f.period if horizon is None else float(horizon)
+    if not 0 < h < math.inf:
+        raise ValueError(f"the horizon of the local stability is positive and finite, not {h}")
+    cycles: dict[int, np.ndarray] = {}
+    out = []
+    for t in np.atleast_1d(np.asarray(times, dtype=np.float64)).tolist():
+        tau = _wrap(t, f.period)
+        if h == f.period:
+            values, segment = _at(f, tau)
+            phi = values[6:].reshape(6, 6)
+            if segment not in cycles:
+                cycles[segment] = _cyclic(f, segment)
+            stretch = _product(_product(phi, cycles[segment]), inverse(phi))
+        else:
+            stretch = _across(f, tau, h)
+        out.append(math.log(largest_singular_value(stretch)) / h)
+    return np.array(out)
+
+
+def _unit(v: np.ndarray) -> np.ndarray:
+    return v / _norm(v)
+
+
+def _iterate(start: np.ndarray, cycle: Any) -> np.ndarray | None:
+    v = _unit(start)
+    least = math.inf
+    since = 0
+    for _ in range(_MOST_ITERATIONS):
+        w = cycle(v)
+        if float(w @ v) < 0:
+            w = -w
+        change = _norm(w - v)
+        v = w
+        if change < _CONVERGED:
+            return v
+        if change < least:
+            least = change
+            since = 0
+        else:
+            since += 1
+            if since == _STAGNANT and least < _STAGNATED:
+                return v
+    return None
+
+
+def _largest_column(matrix: np.ndarray) -> np.ndarray:
+    return matrix[:, int(np.argmax(np.sum(matrix * matrix, axis=0)))].copy()
+
+
+def _anchored(v: np.ndarray) -> bool:
+    position = math.hypot(*v[:3].tolist())
+    whole = _norm(v)
+    for i in range(6):
+        if abs(v[i]) > 1e-9 * (position if i < 3 else whole):
+            return bool(v[i] > 0)
+    return True
+
+
+def _normalized(v: np.ndarray) -> np.ndarray:
+    position = math.hypot(*v[:3].tolist())
+    whole = _norm(v)
+    return v / (whole if position < 1e-3 * whole else position)
+
+
+def _directions(f: _Factorization, stable: bool, sign: float) -> list[np.ndarray] | None:
+    m = len(f.factors)
+    inverses = [inverse(a) for a in f.factors] if stable else []
+
+    def cycle(v: np.ndarray) -> np.ndarray:
+        for k in range(m - 1, -1, -1) if stable else range(m):
+            v = _unit((inverses if stable else f.factors)[k] @ v)
+        return v
+
+    monodromy_matrix = _cyclic(f, 0)
+    first = _iterate(_largest_column(inverse(monodromy_matrix) if stable else monodromy_matrix), cycle)
+    if first is None:
+        return None
+    nodes = [first]
+    if stable:
+        v = sign * first
+        backward = []
+        for k in range(m - 1, 0, -1):
+            v = _unit(inverses[k] @ v)
+            backward.insert(0, v)
+        nodes += backward
+    else:
+        for k in range(m - 1):
+            nodes.append(_unit(f.factors[k] @ nodes[k]))
+    return nodes if _anchored(first) else [-v for v in nodes]
+
+
+def _dominant(matrix: np.ndarray) -> tuple[str, float]:
+    value = complex(multipliers(matrix)[0])
+    modulus = math.hypot(value.real, value.imag)
+    if modulus < 1 + _NEARLY_STABLE:
+        return "stable", modulus
+    if value.imag != 0:
+        return "krein", modulus
+    return ("mobius" if value.real < 0 else "hyperbolic"), value.real
+
+
+def _phases(f: _Factorization, count: int) -> list[float]:
+    parts = 8
+    theta = (np.arange(1, parts + 1) / parts)[None, :, None]
+    rows = f.dense[:, None, :]
+    points = _dense_value(rows, 42, theta)[..., :3].reshape(-1, 3)
+    times = (f.dense[:, None, 0] + theta[..., 0] * f.dense[:, None, 1]).ravel()
+    chords = np.diff(np.vstack([f.state[:3], points]), axis=0)
+    lengths = np.concatenate([[0.0], np.cumsum(np.sqrt(np.sum(chords * chords, axis=1)))])
+    times = np.concatenate([[0.0], times])
+    total = lengths[-1]
+    out = []
+    r = 0
+    for i in range(count):
+        target = i * total / count
+        while lengths[r + 1] < target:
+            r += 1
+        span = lengths[r + 1] - lengths[r]
+        out.append(float(times[r] + (target - lengths[r]) / span * (times[r + 1] - times[r]) if span > 0 else times[r]))
+    return out
+
+
+def manifold_starts(orbit: Any, *, count: int = 24, offset: float = MANIFOLD_OFFSET) -> ManifoldStarts:
+    """The starts of the manifold arcs of a periodic orbit, ``count`` per branch, with the offset ``offset`` in DU.
+
+    The base points are spaced at equal arc length along the orbit from its initial state. The stable and the unstable direction are found
+    by power iteration through the factors of :func:`node_factors` and carried along the orbit with the state transition matrix. Each
+    direction is scaled to a unit position part, or to a unit state when its position part is below 1e-3 of the state. Its sign is chosen at
+    the phase 0, so that the first nonzero component of the position part, in the order x, y, and z, is positive. The runtime computes the
+    same starts.
+    """
+    f = _factorize(orbit)
+    status, multiplier = _dominant(_cyclic(f, 0))
+    if status not in ("hyperbolic", "mobius"):
+        return ManifoldStarts(status, multiplier, f.period, [])
+    sign = -1.0 if multiplier < 0 else 1.0
+    stable_nodes = _directions(f, True, sign)
+    unstable_nodes = _directions(f, False, sign)
+    if stable_nodes is None or unstable_nodes is None:
+        return ManifoldStarts("stable", multiplier, f.period, [])
+    taus = _phases(f, count)
+    points = [_at(f, tau) for tau in taus]
+    starts = []
+    for branch in _BRANCHES:
+        nodes = stable_nodes if branch[1] == "s" else unstable_nodes
+        side = offset if branch[2] == "+" else -offset
+        for phase, (values, segment) in zip(taus, points, strict=True):
+            direction = _normalized(values[6:].reshape(6, 6) @ nodes[segment])
+            starts.append(ManifoldStart(branch, phase, values[:6] + side * direction))
+    return ManifoldStarts(status, multiplier, f.period, starts)
+
+
+def _planar_hessian(point: np.ndarray, mu: float) -> tuple[float, float, float]:
+    x1 = point[0] + mu
+    x2 = point[0] - 1 + mu
+    py = point[1]
+    r1 = x1 * x1 + py * py
+    r2 = x2 * x2 + py * py
+    g1 = (1 - mu) / (r1 * math.sqrt(r1))
+    g2 = mu / (r2 * math.sqrt(r2))
+    h1 = 3 * g1 / r1
+    h2 = 3 * g2 / r2
+    return 1 - g1 - g2 + h1 * x1 * x1 + h2 * x2 * x2, (h1 * x1 + h2 * x2) * py, 1 - g1 - g2 + (h1 + h2) * py * py
+
+
+def _eigenvector(s: complex, uxx: float, uxy: float) -> np.ndarray:
+    x = uxy + 2 * s
+    y = s * s - uxx
+    return np.array([x, y, 0, s * x, s * y, 0])
+
+
+def _orthogonal_axes(v: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    a, b = np.real(v).copy(), np.imag(v).copy()
+    phi = -math.atan2(2 * float(a @ b), float(a @ a - b @ b)) / 2
+    major = math.cos(phi) * a - math.sin(phi) * b
+    minor = math.sin(phi) * a + math.cos(phi) * b
+    if _norm(minor) > _norm(major):
+        major, minor = minor, -major
+    if not _anchored(major):
+        major, minor = -major, -minor
+    position = math.hypot(*major[:3].tolist())
+    by = _norm(major) if position < 1e-3 * _norm(major) else position
+    return major / by, minor / by
+
+
+def equilibrium_starts(mass_ratio: float, point: int, *, count: int = 24, offset: float = MANIFOLD_OFFSET) -> ManifoldStarts:
+    """The starts of the manifold arcs of the libration point ``point`` of the mass ratio ``mass_ratio``, with the offset ``offset`` in DU.
+
+    The starts are computed from the eigenvectors of the planar linearized equations of motion. At L1 to L3, four starts are given at the
+    phase 0. At L4 and L5 above :data:`ROUTH_MASS_RATIO`, ``count`` starts of ``Ws+`` and of ``Wu+`` are placed on a circle in the plane of
+    the real and the imaginary part of each complex eigenvector. Below it, the status is ``stable`` and starts are not given. Raises
+    ``ValueError`` when the point is not 1, 2, 3, 4, or 5.
+    """
+    if point not in (1, 2, 3, 4, 5):
+        raise ValueError(f"a libration point is 1, 2, 3, 4, or 5, not {point}")
+    base = np.concatenate([libration_points(mass_ratio)[point - 1], np.zeros(3)])
+    uxx, uxy, uyy = _planar_hessian(base, mass_ratio)
+    b = 4 - uxx - uyy
+    c = uxx * uyy - uxy * uxy
+    discriminant = b * b - 4 * c
+    if discriminant >= 0 and c < 0:
+        root = math.sqrt(discriminant)
+        rate = math.sqrt((-b + root) / 2)
+        period = 2 * math.pi / math.sqrt((b + root) / 2)
+        starts = []
+        for branch in _BRANCHES:
+            v = np.real(_eigenvector(complex(-rate if branch[1] == "s" else rate), uxx, uxy))
+            direction = _normalized(v if _anchored(v) else -v)
+            starts.append(ManifoldStart(branch, 0.0, base + (offset if branch[2] == "+" else -offset) * direction))
+        return ManifoldStarts("hyperbolic", math.exp(rate * period), period, starts)
+    if discriminant >= 0:
+        return ManifoldStarts("stable", 1.0, 2 * math.pi / math.sqrt((b + math.sqrt(discriminant)) / 2), [])
+    root = _complex_sqrt(complex(-b / 2, math.sqrt(-discriminant) / 2))
+    alpha, beta = root.real, root.imag
+    period = 2 * math.pi / beta
+    starts = []
+    for branch in ("Ws+", "Wu+"):
+        major, minor = _orthogonal_axes(_eigenvector(complex(alpha if branch == "Wu+" else -alpha, beta), uxx, uxy))
+        for i in range(count):
+            angle = 2 * math.pi * i / count
+            starts.append(ManifoldStart(branch, angle / beta, base + offset * (math.cos(angle) * major + math.sin(angle) * minor)))
+    return ManifoldStarts("spiral", math.exp(alpha * period), period, starts)
+
+
+_REFLECTION = np.array([1.0, -1.0, 1.0, -1.0, 1.0, -1.0])
+
+
+def manifold_arc(
+    start: ManifoldStart,
+    mass_ratio: float,
+    duration: float,
+    *,
+    radii: tuple[float, float] = (0, 0),
+    escape: float = MANIFOLD_ESCAPE,
+    rtol: float = INTEGRATOR_TOLERANCE,
+    atol: float = INTEGRATOR_TOLERANCE,
+) -> ManifoldArc:
+    """The manifold arc of a start, propagated over the positive duration ``duration`` in TU, with the steps of :func:`propagate`.
+
+    A stable branch is propagated backward in time through the time reversal of the CR3BP, in which y, vx, vz, and t are negated. After each
+    step, the arc is stopped within ``radii[0]`` of the primary or ``radii[1]`` of the secondary in DU, where 0 turns the test off, beyond
+    ``escape`` from the origin, or at the duration. A step that falls below 1e-14 of the time is reported as a stop at the nearer body.
+    Raises ``ValueError`` when the duration is not positive and finite.
+    """
+    stable = start.branch[1] == "s"
+    mu = mass_ratio
+    initial = np.array(start.state, dtype=np.float64).reshape(6)
+    y = initial * _REFLECTION if stable else initial.copy()
+    times = [0.0]
+    states = [y.copy()]
+    stop = "time"
+
+    def distances(y: np.ndarray) -> tuple[float, float, float]:
+        s = y[1] * y[1] + y[2] * y[2]
+        return math.sqrt((y[0] + mu) ** 2 + s), math.sqrt((y[0] - 1 + mu) ** 2 + s), math.sqrt(y[0] * y[0] + s)
+
+    def after(y: np.ndarray, t: float) -> str:
+        nonlocal stop
+        times.append(t)
+        states.append(y.copy())
+        rho1, rho2, r = distances(y)
+        if rho1 <= radii[0]:
+            stop = "primary"
+        elif rho2 <= radii[1]:
+            stop = "secondary"
+        elif r > escape:
+            stop = "escape"
+        return "go" if stop == "time" else "stop"
+
+    try:
+        _integrate(y, _state_derivative, mu, float(duration), rtol, atol, False, after)
+    except ValueError as error:
+        if not str(error).startswith("the step of the integrator"):
+            raise
+        rho1, rho2, _ = distances(states[-1])
+        stop = "primary" if rho1 <= rho2 else "secondary"
+    time = np.array(times)
+    path = np.array(states)
+    if stable:
+        time, path = -time, path * _REFLECTION
+    return ManifoldArc(start.branch, start.phase, initial, time, path, stop)

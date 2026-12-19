@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import pytycho as ty
+from pytycho.cr3bp import inverse, largest_singular_value, multipliers, node_factors
+
+ROOT = Path(__file__).resolve().parents[1]
+CASES = json.loads((ROOT / "spec" / "objects" / "manifolds.json").read_text())
+COUNT = CASES["constants"]["count"]
+REFLECTION = np.array([1, -1, 1, -1, 1, -1])
+
+
+def _close(actual, expected) -> None:
+    actual = np.asarray(actual, dtype=np.float64)
+    expected = np.asarray(expected, dtype=np.float64)
+    assert actual.shape == expected.shape
+    assert np.all(np.abs(actual - expected) <= 1e-12 * np.maximum(1, np.abs(expected)))
+
+
+def _check_starts(result: ty.ManifoldStarts, expected: dict, mass_ratio: float) -> None:
+    assert result.status == expected["status"]
+    _close(result.multiplier, expected["multiplier"])
+    assert [s.branch for s in result.starts] == [s["branch"] for s in expected["starts"]]
+    for start, want in zip(result.starts, expected["starts"], strict=True):
+        _close(start.phase, want["phase"])
+        _close(start.state, want["state"])
+    for arc in expected["arcs"]:
+        a = ty.manifold_arc(result.starts[arc["start"]], mass_ratio, arc["duration"])
+        assert a.stop == arc["stop"]
+        _close(a.time[-1], arc["time"])
+        _close(a.states[-1], arc["state"])
+
+
+def _state(recipe: dict, t: float) -> np.ndarray:
+    if t == 0:
+        return np.array(recipe["state"], dtype=np.float64)
+    return ty.propagate(recipe["state"], recipe["mass_ratio"], t, rtol=ty.CHECK_TOLERANCE, atol=ty.CHECK_TOLERANCE).states[-1]
+
+
+def _orbit(name: str) -> dict:
+    return CASES["orbits"][name]["recipe"]
+
+
+def test_the_constants_are_those_of_the_shared_cases():
+    constants = CASES["constants"]
+    assert dict(ty.LOCAL_STABILITY) == constants["local_stability"]
+    assert (
+        constants["routh_mass_ratio"],
+        constants["manifold_offset"],
+        constants["manifold_escape"],
+    ) == (ty.ROUTH_MASS_RATIO, ty.MANIFOLD_OFFSET, ty.MANIFOLD_ESCAPE)
+
+
+@pytest.mark.parametrize("name", CASES["orbits"])
+def test_the_shared_cases_of_periodic_orbits(name):
+    expected = CASES["orbits"][name]
+    recipe = expected["recipe"]
+    values = multipliers(ty.monodromy(recipe)[1])
+    _close(np.stack([np.real(values), np.imag(values)], axis=1), expected["multipliers"])
+    _close(ty.local_stability(recipe, expected["phases"]), expected["local_stability"])
+    result = ty.manifold_starts(recipe, count=COUNT)
+    assert result.period == recipe["period"]
+    _check_starts(result, expected, recipe["mass_ratio"])
+
+
+@pytest.mark.parametrize("name", CASES["equilibria"])
+def test_the_shared_cases_of_libration_points(name):
+    expected = CASES["equilibria"][name]
+    result = ty.equilibrium_starts(expected["mass_ratio"], expected["point"], count=COUNT)
+    _close(result.period, expected["period"])
+    _check_starts(result, expected, expected["mass_ratio"])
+
+
+def test_the_libration_points_and_the_stability_index_are_those_of_the_runtime():
+    fixture = json.loads((ROOT / "web" / "test" / "periodic-orbit-catalog.fixture.json").read_text())
+    for system in fixture["systems"]:
+        assert np.max(np.abs(ty.libration_points(system["mass_ratio"]) - system["L"])) < 1e-9
+    branch = next(b for b in fixture["branches"] if b["key"] == "earth-moon/halo/L1/N")
+    for row in branch["rows"]:
+        index = ty.stability_index(ty.monodromy((row[:6], row[7], fixture["systems"][0]["mass_ratio"]))[1])
+        assert abs(index - row[8]) / row[8] < 5e-3
+
+
+@pytest.mark.parametrize("name", ["earth-moon-halo-l1", "earth-moon-resonant", "sun-earth-halo-l2"])
+def test_the_node_factors_multiply_to_the_monodromy_matrix(name):
+    nodes, factors = node_factors(_orbit(name))
+    assert len(nodes) == len(factors)
+    product = np.eye(6)
+    for factor in factors:
+        product = factor @ product
+    matrix = ty.monodromy(_orbit(name))[1]
+    assert np.max(np.abs(product - matrix)) < 1e-10 * np.linalg.norm(matrix)
+
+
+def test_the_inverse_of_an_stm_comes_from_the_symplectic_structure():
+    for factor in node_factors(_orbit("earth-moon-halo-l1"))[1]:
+        assert np.max(np.abs(factor @ inverse(factor) - np.eye(6))) < 1e-12 * np.linalg.norm(factor) ** 2
+    recipe = _orbit("earth-moon-dro")
+    matrix = ty.monodromy((recipe["state"], 0.4, recipe["mass_ratio"]))[1]
+    assert np.max(np.abs(inverse(matrix) @ matrix - np.eye(6))) < 1e-12
+
+
+def test_the_largest_singular_value_of_a_diagonal_and_of_a_shear():
+    assert largest_singular_value(np.diag([3, -7, 2, 7 - 1e-9, 0.5, 1])) == pytest.approx(7, abs=1e-14)
+    shear = np.eye(6)
+    shear[0, 1] = 2
+    assert largest_singular_value(shear) == pytest.approx(1 + math.sqrt(2), abs=1e-14)
+
+
+@pytest.mark.parametrize("name", ["earth-moon-halo-l1", "sun-earth-halo-l2"])
+def test_the_local_stability_is_the_exponent_of_the_stm_integrated_over_one_period(name):
+    recipe = _orbit(name)
+    period = recipe["period"]
+    phases = [i * period / 8 + 0.01 for i in range(8)]
+    for t, value in zip(phases, ty.local_stability(recipe, phases), strict=True):
+        direct = math.log(largest_singular_value(ty.monodromy((_state(recipe, t), period, recipe["mass_ratio"]))[1])) / period
+        assert abs(value - direct) < 1e-8
+
+
+def test_the_local_stability_over_a_quarter_period_wraps_around_the_period():
+    recipe = _orbit("earth-moon-halo-l1")
+    period = recipe["period"]
+    horizon = period / 4
+    phases = [0, 0.3, 1.4, 2.2, 2.6, period + 1, -0.2]
+    for t, value in zip(phases, ty.local_stability(recipe, phases, horizon=horizon), strict=True):
+        start = _state(recipe, t - math.floor(t / period) * period)
+        direct = math.log(largest_singular_value(ty.monodromy((start, horizon, recipe["mass_ratio"]))[1])) / horizon
+        assert abs(value - direct) < 1e-8
+
+
+def test_the_local_stability_is_never_negative_and_positive_on_a_stable_dro():
+    for name in CASES["orbits"]:
+        recipe = _orbit(name)
+        values = ty.local_stability(recipe, np.arange(50) * recipe["period"] / 50)
+        assert np.all(values >= 0)
+        if name == "earth-moon-dro":
+            assert np.all(values > 0)
+    with pytest.raises(ValueError, match="horizon"):
+        ty.local_stability(_orbit("earth-moon-dro"), [0], horizon=0)
+
+
+@pytest.mark.parametrize("name", ["earth-moon-halo-l1", "sun-earth-halo-l2"])
+def test_the_starts_lie_along_the_eigenvectors_of_the_monodromy_matrix_at_each_phase(name):
+    recipe = _orbit(name)
+    assert ty.closure(recipe) < 1e-10
+    result = ty.manifold_starts(recipe, count=6)
+    for i in range(6):
+        matrix = ty.monodromy((_state(recipe, result.starts[i].phase), recipe["period"], recipe["mass_ratio"]))[1]
+        for plus, minus, mapping in ((12 + i, 18 + i, matrix), (i, 6 + i, inverse(matrix))):
+            v = (result.starts[plus].state - result.starts[minus].state) / (2 * ty.MANIFOLD_OFFSET)
+            residual = np.linalg.norm(mapping @ v - result.multiplier * v)
+            assert residual / (np.linalg.norm(mapping) * np.linalg.norm(v)) < 1e-8
+            assert np.linalg.norm(v[:3]) == pytest.approx(1, abs=1e-5)
+
+
+def test_the_starts_begin_at_the_phase_zero_with_a_positive_x_and_follow_the_orbit():
+    recipe = _orbit("earth-moon-halo-l1")
+    result = ty.manifold_starts(recipe, count=12)
+    assert [s.branch for s in result.starts] == [b for b in ("Ws+", "Ws-", "Wu+", "Wu-") for _ in range(12)]
+    phases = [s.phase for s in result.starts[:12]]
+    assert phases[0] == 0
+    assert np.all(np.diff(phases) > 0)
+    assert phases[-1] < recipe["period"]
+    assert result.starts[0].state[0] > recipe["state"][0]
+    assert result.starts[24].state[0] > recipe["state"][0]
+    assert ty.manifold_starts(_orbit("earth-moon-halo-krein")).starts == []
+    assert ty.manifold_starts(_orbit("earth-moon-dro")).starts == []
+
+
+def test_the_starts_at_the_collinear_points_lie_along_the_eigenvectors_and_reflect_in_time():
+    mu = CASES["equilibria"]["earth-moon-l1"]["mass_ratio"]
+    for point in (1, 2, 3):
+        base = np.concatenate([ty.libration_points(mu)[point - 1], np.zeros(3)])
+        result = ty.equilibrium_starts(mu, point)
+        assert [s.branch for s in result.starts] == ["Ws+", "Ws-", "Wu+", "Wu-"]
+        rate = math.log(result.multiplier) / result.period
+        for k, value in ((0, -rate), (2, rate)):
+            v = (result.starts[k].state - base) / ty.MANIFOLD_OFFSET
+            h = 1e-6
+            d = (ty.derivative(base + h * v, mu) - ty.derivative(base - h * v, mu)) / (2 * h)
+            assert np.max(np.abs(d - value * v)) < 1e-6 * abs(value)
+    starts = ty.equilibrium_starts(mu, 1).starts
+    period = ty.equilibrium_starts(mu, 1).period
+    for s, u in ((0, 2), (1, 3)):
+        assert np.array_equal(starts[s].state, starts[u].state * REFLECTION)
+        stable = ty.manifold_arc(starts[s], mu, period)
+        unstable = ty.manifold_arc(starts[u], mu, period)
+        assert np.array_equal(stable.time, -unstable.time)
+        assert np.array_equal(stable.states, unstable.states * REFLECTION)
+
+
+def test_the_starts_at_the_triangular_points_are_spirals_above_the_routh_critical_mass_ratio_only():
+    assert pytest.approx(0.0385208965, abs=1e-10) == ty.ROUTH_MASS_RATIO
+    for point in (4, 5):
+        assert ty.equilibrium_starts(ty.ROUTH_MASS_RATIO * 0.999, point).status == "stable"
+        result = ty.equilibrium_starts(0.10878, point, count=8)
+        assert result.status == "spiral"
+        assert [s.branch for s in result.starts] == ["Ws+"] * 8 + ["Wu+"] * 8
+        base = np.concatenate([ty.libration_points(0.10878)[point - 1], np.zeros(3)])
+        for half in (0, 8):
+            major = (result.starts[half].state - base) / ty.MANIFOLD_OFFSET
+            minor = (result.starts[half + 2].state - base) / ty.MANIFOLD_OFFSET
+            assert abs(major @ minor) < 1e-9
+            assert np.linalg.norm(major[:3]) == pytest.approx(1, abs=1e-9)
+            assert major[0] > 0
+    with pytest.raises(ValueError, match="libration point"):
+        ty.equilibrium_starts(0.0121, 6)
+
+
+def test_an_arc_comes_back_to_its_start_when_propagated_back_in_time():
+    recipe = _orbit("earth-moon-halo-l1")
+    mu = recipe["mass_ratio"]
+    start = ty.manifold_starts(recipe, count=4).starts[8]
+    unstable = ty.manifold_arc(start, mu, recipe["period"] / 3)
+    back = ty.manifold_arc(ty.ManifoldStart("Ws+", 0.0, unstable.states[-1]), mu, recipe["period"] / 3, rtol=1e-13, atol=1e-13)
+    assert back.time[-1] == -recipe["period"] / 3
+    assert np.max(np.abs(back.states[-1] - start.state)) < 1e-9
+
+
+def test_an_arc_stops_at_the_propagation_time_at_the_escape_radius_and_at_the_bodies():
+    recipe = _orbit("earth-moon-halo-l1")
+    mu = recipe["mass_ratio"]
+    start = ty.manifold_starts(recipe, count=4).starts[8]
+    arc = ty.manifold_arc(start, mu, 6 * recipe["period"])
+    assert arc.stop == "time"
+    assert arc.time[-1] == 6 * recipe["period"]
+    assert arc.states.shape == (len(arc.time), 6)
+    assert np.array_equal(arc.states[0], start.state)
+    escaping = ty.manifold_arc(ty.ManifoldStart("Wu+", 0.0, np.array([1.2, 0, 0, 0, 2, 0])), mu, 20, escape=2)
+    assert escaping.stop == "escape"
+    assert np.linalg.norm(escaping.states[-1, :3]) > 2 >= np.linalg.norm(escaping.states[-2, :3])
+    falling = ty.ManifoldStart("Wu-", 0.0, np.array([1 - mu + 0.01, 0, 0, 0, -0.01, 0]))
+    moon = ty.manifold_arc(falling, mu, 1, radii=(0, 0.005))
+    assert moon.stop == "secondary"
+    assert math.hypot(moon.states[-1, 0] - 1 + mu, moon.states[-1, 1], moon.states[-1, 2]) <= 0.005
+    collision = ty.manifold_arc(falling, mu, 1)
+    assert collision.stop == "secondary"
+    assert collision.time[-1] < 1
+    toward_earth = falling._replace(state=np.array([-mu + 0.1, 0, 0, 0, -0.1, 0]))
+    assert ty.manifold_arc(toward_earth, mu, 1, radii=(0.05, 0)).stop == "primary"
+    assert ty.manifold_arc(toward_earth, mu, 1).stop == "primary"
+    with pytest.raises(ValueError, match="duration"):
+        ty.manifold_arc(falling, mu, -1)

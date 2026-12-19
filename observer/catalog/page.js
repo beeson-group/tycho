@@ -45,6 +45,17 @@ const PALETTE = {
 const LOCAL = 'local';
 const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
 const LOCAL_SPAN = 0.05;
+const MANIFOLD = {
+  sets: ['manifold-stable', 'manifold-unstable'],
+  chunk: 8,
+  push: 100,
+  tolerance: 1e-10,
+  moved: 6,
+  points: [1, 2, 3, 4, 5],
+  krein: { label: 'Krein quartet', info: 'The orbit has four complex multipliers off the unit circle.' },
+  stable: { label: 'Linearly stable', info: 'Every multiplier of the orbit is on the unit circle.' },
+  empty: { label: 'No member in range' },
+};
 const hexOf = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
 const cropped = (name, [lo, hi], stops = 8) => Array.from({ length: stops }, (_, k) => hexOf(tycho.colormap(name, (lo * (stops - 1 - k) + hi * k) / (stops - 1))));
 
@@ -107,10 +118,27 @@ const view = {
   bodies: true,
   shown: { member: true, family: true, points: true },
   theme: themeNow(),
+  manifolds: {
+    open: false,
+    source: 'member',
+    branches: { 'Ws+': true, 'Ws-': true, 'Wu+': true, 'Wu-': true },
+    count: 24,
+    offset: tycho.MANIFOLD_OFFSET,
+    duration: 2,
+  },
 };
 const LEGEND = { member: 'Member', family: 'Family', points: tycho.LIBRATION_POINTS.label };
 const PAGE = 'catalog';
-const KEPT_VIEW = { dimensional: 'boolean', colormapVariable: 'string', count: 'number', bodies: 'boolean', shown: 'object', chart: 'object', window: 'object' };
+const KEPT_VIEW = {
+  dimensional: 'boolean',
+  colormapVariable: 'string',
+  count: 'number',
+  bodies: 'boolean',
+  shown: 'object',
+  chart: 'object',
+  window: 'object',
+  manifolds: 'object',
+};
 
 const request = tycho.pickRequest();
 const planarOnly = request?.tool === 'optimizer';
@@ -315,9 +343,9 @@ function librationArrays(length) {
   return packSet('points', system().L.map(still), length);
 }
 
-function allArrays() {
+function allArrays(arcs) {
   const { length } = unit();
-  return Object.assign(orbitArrays(length), selectedArrays(length), mapArrays(), familyArrays(length), librationArrays(length));
+  return Object.assign(orbitArrays(length), selectedArrays(length), mapArrays(), familyArrays(length), librationArrays(length), arcs?.packed.arrays);
 }
 
 function camerasAbove(arrays, length) {
@@ -379,6 +407,8 @@ function sceneOf(arrays) {
   sets.points = { ...set('points', L.length), periodic: true };
   const selected = (arrays['selected/offsets']?.length ?? 1) - 1;
   if (selected > 0) sets.selected = { ...set('selected', selected), parameters: { value: { ...value, array: 'selected/value' } } };
+  const tubes = man.drawn?.packed.sets ?? {};
+  for (const [id, tube] of Object.entries(tubes)) sets[id] = { frame: 'rotating', ...tube };
   const visible = (part) => ({ visible: { input: `show-${part}` } });
   const layers = (inertial) => [
     {
@@ -391,6 +421,7 @@ function sceneOf(arrays) {
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
+    ...(inertial ? [] : tycho.manifoldLayers(view.theme, Object.keys(tubes))),
     ...(selected > 0
       ? [{ kind: 'trajectories', ...visible('member'), sets: { set: 'selected' }, members: 'all', color: familyColor, width: 2, head: { size: 6 } }]
       : []),
@@ -491,9 +522,10 @@ function sceneOf(arrays) {
   };
 }
 
-const ORBIT = 1;
-const SCENE = 2;
-const FIT = 3;
+const ARCS = 1;
+const ORBIT = 2;
+const SCENE = 3;
+const FIT = 4;
 const stale = { level: FIT, frame: 0, busy: false, waiting: [] };
 let viewer = null;
 let loaded = false;
@@ -502,6 +534,11 @@ let following = false;
 function mark(level) {
   remember();
   committed();
+  syncManifolds();
+  refresh(level);
+}
+
+function refresh(level) {
   stale.level = Math.max(stale.level, level);
   if (stale.frame === 0) stale.frame = requestAnimationFrame(flush);
 }
@@ -510,25 +547,33 @@ async function flush() {
   stale.frame = 0;
   if (stale.busy || viewer === null) return;
   stale.busy = true;
-  const level = loaded ? stale.level : FIT;
+  let level = loaded ? stale.level : FIT;
   stale.level = 0;
   try {
+    const arcs = tubeArrays();
+    if (level > 0 && level < SCENE && (arcs?.key ?? '') !== man.shown) level = SCENE;
+    man.drawn = arcs;
     if (level >= SCENE) {
-      const arrays = allArrays();
+      const arrays = allArrays(arcs);
       await viewer.loadArrays(JSON.stringify(sceneOf(arrays)), arrays, { keepView: level < FIT });
+      man.shown = arcs?.key ?? '';
       loaded = true;
-    } else if (level > 0) {
-      await viewer.updateArrays(Object.assign(orbitArrays(unit().length), offsetArrays()));
+    } else if (level >= ORBIT) {
+      await viewer.updateArrays(Object.assign(orbitArrays(unit().length), offsetArrays(), arcs?.packed.arrays));
+    } else if (level === ARCS && arcs !== null) {
+      await viewer.updateArrays(arcs.packed.arrays);
     }
-    if (level > 0) viewer.setInput('member', coloring().value(slot.member));
-    say(notice);
+    if (level >= ORBIT) viewer.setInput('member', coloring().value(slot.member));
+    if (level !== ARCS) say(notice);
   } catch (error) {
     say(error?.rule === 'catalog-fetch' ? '' : error.message);
   }
-  drawChart();
-  syncPlay();
-  syncClock();
-  placeClock();
+  if (level !== ARCS) {
+    drawChart();
+    syncPlay();
+    syncClock();
+    placeClock();
+  }
   stale.busy = false;
   if (stale.level > 0) mark(0);
   else rest();
@@ -754,14 +799,7 @@ function buildMenu() {
       else tycho.session.navigate(new URL(ui.objectLink, document.baseURI).href);
       return;
     }
-    const tool = ui.sends.find((s) => s.id === event.detail.id);
-    if (!tool?.ready) return;
-    const sameOrigin = new URL(tool.href).origin === location.origin;
-    if (tool.link !== null && (event.detail.newTab || !sameOrigin)) window.open(tool.link, '_blank', 'noopener');
-    else if (sameOrigin)
-      void tycho.session.send(tool.href, [event.detail.object]).then((kept) => {
-        if (!kept && tool.link !== null) tycho.session.navigate(new URL(tool.link, document.baseURI).href);
-      });
+    sendTo(ui.sends, event.detail);
   });
   menu.addEventListener('tycho-object-copy-image', async () => {
     try {
@@ -785,6 +823,17 @@ function buildMenu() {
   });
   ui.menu = menu;
   return menu;
+}
+
+function sendTo(sends, { id, newTab, object }) {
+  const tool = sends.find((s) => s.id === id);
+  if (!tool?.ready) return;
+  const sameOrigin = new URL(tool.href).origin === location.origin;
+  if (tool.link !== null && (newTab || !sameOrigin)) window.open(tool.link, '_blank', 'noopener');
+  else if (sameOrigin)
+    void tycho.session.send(tool.href, [object]).then((kept) => {
+      if (!kept && tool.link !== null) tycho.session.navigate(new URL(tool.link, document.baseURI).href);
+    });
 }
 
 let sends = 0;
@@ -851,6 +900,218 @@ function buildFilters() {
   const head = el('header', {}, el('h2', {}, disclosure('filters', 'Filters', ranges, shown)), ui.count, clear);
   shown(false);
   return el('section', { id: 'filters', 'aria-label': 'Filters' }, head, ranges);
+}
+
+const man = {
+  key: '',
+  job: null,
+  kind: 'orbit',
+  period: 1,
+  planar: false,
+  parent: null,
+  arcs: [],
+  picked: null,
+  drawn: null,
+  shown: '',
+  down: null,
+  integrations: 0,
+  sends: [],
+};
+
+function manifoldSources() {
+  const spiral = system().mass_ratio > tycho.ROUTH_MASS_RATIO;
+  return [{ value: 'member', label: 'Member' }, ...MANIFOLD.points.map((k) => ({ value: `L${k}`, label: `L${k}`, disabled: k > 3 && !spiral }))];
+}
+
+function buildManifolds() {
+  const m = el('tycho-manifolds', { id: 'manifolds' });
+  ui.manifolds = m;
+  const kept = view.manifolds;
+  m.value = { ...m.value, ...kept, branches: { ...m.value.branches, ...kept.branches }, open: kept.open === true };
+  m.sources = manifoldSources();
+  view.manifolds = m.value;
+  man.sends = [
+    ...ui.sends.map((s) => ({ ...s, planar: true, link: null, ready: false })),
+    { id: 'object', label: 'Single object', href: new URL('../o/', document.baseURI).href, planar: false, link: null, ready: false },
+  ];
+  m.addEventListener('input', (event) => {
+    if (event.detail.key !== 'duration') return;
+    view.manifolds.duration = event.detail.value.duration;
+    syncPick();
+    refresh(ARCS);
+  });
+  m.addEventListener('change', (event) => {
+    view.manifolds = event.detail.value;
+    syncManifolds();
+    syncPick();
+    refresh(ARCS);
+    remember();
+    committed();
+  });
+  m.addEventListener('tycho-object-send', (event) => sendTo(man.sends, event.detail));
+  return m;
+}
+
+function syncManifolds() {
+  const m = ui.manifolds;
+  if (m === undefined) return;
+  const sources = manifoldSources();
+  if (JSON.stringify(sources) !== JSON.stringify(m.sources)) {
+    m.sources = sources;
+    view.manifolds.source = m.value.source;
+  }
+  const { length, lengthUnit, velocity, velocityUnit, time, timeUnit } = unit();
+  const units = { length, lengthUnit, velocity, velocityUnit, time, timeUnit };
+  if (JSON.stringify(units) !== JSON.stringify(m.units)) m.units = units;
+  const v = view.manifolds;
+  const point = v.source.startsWith('L') ? Number(v.source.slice(1)) : null;
+  const member = point === null ? currentMember() : null;
+  const key = v.open ? JSON.stringify([slot.record.system, point ?? `${slot.record.key}/${member}`, v.count, v.offset]) : '';
+  if (key === man.key) return;
+  man.key = key;
+  man.job = null;
+  man.arcs = [];
+  man.picked = null;
+  syncPick();
+  m.status = null;
+  if (key === '') return;
+  const s = system();
+  const job = { starts: null, next: 0, pushed: performance.now(), mu: s.mass_ratio, count: v.count, offset: v.offset };
+  job.radii = [s.radius_primary / s.lunit, s.radius_secondary / s.lunit];
+  if (point !== null) {
+    man.parent = tycho.identifier({ kind: 'equilibrium-point', recipe: { model: 'cr3bp/1', mass_ratio: s.mass_ratio, point }, system: { ...s.system } });
+    man.planar = true;
+    adopt(job, tycho.equilibriumStarts(s.mass_ratio, point, { count: v.count, offset: v.offset }), point <= 3 ? 'collinear' : 'spiral');
+  } else if (member === null) {
+    m.kind = 'none';
+    m.status = MANIFOLD.empty;
+    return;
+  } else {
+    const { state, period } = slot.branch.member(member);
+    man.parent = catalog.address(slot.record.key, member);
+    man.planar = catalog.families.find((f) => f.id === slot.record.family).planar;
+    job.orbit = [state, period, s.mass_ratio];
+    man.period = m.period = period;
+  }
+  man.job = job;
+  requestAnimationFrame(() => computeArcs(job));
+}
+
+function adopt(job, found, kind) {
+  const m = ui.manifolds;
+  job.starts = found.starts;
+  job.duration = 6 * found.period;
+  man.period = m.period = found.period;
+  m.kind = kind ?? { hyperbolic: 'orbit', mobius: 'mobius' }[found.status] ?? 'none';
+  if (found.starts.length === 0) m.status = MANIFOLD[found.status] ?? null;
+  man.arcs = found.starts.map((start) => ({ ...start, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...start.state, ...start.state), stop: null }));
+}
+
+function computeArcs(job) {
+  if (job !== man.job) return;
+  const end = performance.now() + MANIFOLD.chunk;
+  if (job.starts === null) adopt(job, tycho.manifoldStarts(job.orbit, { count: job.count, offset: job.offset }));
+  while (job.next < job.starts.length && performance.now() < end) {
+    const options = { radii: job.radii, rtol: MANIFOLD.tolerance, atol: MANIFOLD.tolerance };
+    try {
+      man.arcs[job.next] = tycho.manifoldArc(job.starts[job.next], job.mu, job.duration, options);
+    } catch {}
+    man.integrations++;
+    job.next++;
+  }
+  const total = job.starts.length;
+  const done = job.next >= total;
+  const digits = (n) => String(n).padStart(3, '0');
+  if (total > 0) ui.manifolds.status = done ? null : { label: `Computing ${digits(job.next)}/${digits(total)}` };
+  const now = performance.now();
+  if (done || now - job.pushed >= MANIFOLD.push) {
+    job.pushed = now;
+    refresh(ARCS);
+  }
+  if (done) man.job = null;
+  else requestAnimationFrame(() => computeArcs(job));
+}
+
+function arcLimit(chosen) {
+  let first = 0;
+  for (const i of chosen) if (man.arcs[i].stop !== null) first = Math.max(first, Math.abs(man.arcs[i].time[1]));
+  return Math.max(view.manifolds.duration * man.period, first);
+}
+
+function chosenArcs() {
+  const { branches } = view.manifolds;
+  const joined = man.kind === 'spiral' || man.kind === 'mobius';
+  const chosen = [];
+  man.arcs.forEach((arc, i) => branches[joined ? `${arc.branch.slice(0, 2)}+` : arc.branch] && chosen.push(i));
+  return chosen;
+}
+
+function tubeArrays() {
+  if (!view.manifolds.open || man.arcs.length === 0) return null;
+  const chosen = chosenArcs();
+  const at = chosen.indexOf(man.picked);
+  const arcs = chosen.map((i) => man.arcs[i]);
+  const packed = tycho.manifoldArrays(arcs, arcLimit(chosen), at < 0 ? null : at, { length: unit().length });
+  return { packed, chosen, key: JSON.stringify(Object.entries(packed.sets).map(([id, s]) => [id, s.trajectories])) };
+}
+
+function pickedArc(event) {
+  const drawnArcs = man.drawn;
+  const [x, y] = man.down ?? [NaN, NaN];
+  if (drawnArcs === null || !(Math.hypot(event.clientX - x, event.clientY - y) <= MANIFOLD.moved)) return;
+  const hit = viewer.trajectoryAt(event.clientX, event.clientY, MANIFOLD.sets);
+  if (hit === null) return;
+  const index = drawnArcs.chosen[drawnArcs.packed.members[hit.set]?.[hit.member]];
+  if (man.arcs[index]?.stop == null) return;
+  man.picked = index;
+  syncPick();
+  refresh(ARCS);
+}
+
+function syncPick() {
+  const m = ui.manifolds;
+  const arc = man.picked === null ? null : man.arcs[man.picked];
+  if (arc === null || arc === undefined) {
+    m.arc = null;
+    return syncArcSend(null);
+  }
+  const limit = arcLimit(chosenArcs());
+  let n = 1;
+  while (n + 1 < arc.time.length && Math.abs(arc.time[n + 1]) <= limit) n++;
+  m.arc = { phase: arc.phase, state: arc.state, stop: n + 1 < arc.time.length ? 'time' : arc.stop };
+  syncArcSend(arcObject(arc, n));
+}
+
+function arcObject(arc, n) {
+  const s = system();
+  const state = arc.branch[1] === 's' ? arc.states.subarray(6 * n, 6 * n + 6) : arc.state;
+  return {
+    kind: 'trajectory',
+    recipe: { model: 'cr3bp/1', mass_ratio: s.mass_ratio, state: Array.from(state), duration: Math.abs(arc.time[n]) },
+    source: { name: 'manifold arc', parent: man.parent, branch: arc.branch, phase: arc.phase },
+    system: { ...s.system },
+  };
+}
+
+let arcSends = 0;
+
+function syncArcSend(object) {
+  const ticket = ++arcSends;
+  const m = ui.manifolds;
+  for (const s of man.sends) Object.assign(s, { link: null, ready: false });
+  const targets = () => man.sends.map(({ id, label, ready }) => ({ id, label, disabled: !ready }));
+  m.object = object;
+  m.targets = targets();
+  if (object === null) return;
+  void tycho.encodeLink([object]).then((encoded) => {
+    if (ticket !== arcSends) return;
+    for (const s of man.sends) {
+      const link = s.href + encoded;
+      s.ready = man.planar || !s.planar;
+      s.link = s.ready && link.length <= LINK_LIMIT ? link : null;
+    }
+    m.targets = targets();
+  });
 }
 
 function buildDivider() {
@@ -1373,6 +1634,8 @@ function makeViewer() {
       : { noexport: '', tools: 'zoom reset table', ...(phone.matches ? { minimal: 'panels' } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
+  made.addEventListener('pointerdown', (event) => (man.down = [event.clientX, event.clientY]));
+  made.addEventListener('click', pickedArc);
   made.addEventListener('tycho-table', (event) => {
     if (event.detail.shown)
       requestAnimationFrame(() => {
@@ -1411,7 +1674,14 @@ function pageState() {
     member: slot.member,
     selected: [...selectedMembers],
     notice,
-    view: { dimensional: view.dimensional, colormapVariable: view.colormapVariable, count: view.count, bodies: view.bodies, shown: { ...view.shown } },
+    view: {
+      dimensional: view.dimensional,
+      colormapVariable: view.colormapVariable,
+      count: view.count,
+      bodies: view.bodies,
+      shown: { ...view.shown },
+      manifolds: structuredClone(view.manifolds),
+    },
     chart: { ...ui.panel.axes },
     hidden: [...ui.panel.hidden],
   };
@@ -1440,7 +1710,8 @@ function restore(state, kept) {
   slot.pick(state.member);
   selectedMembers = [...state.selected];
   notice = state.notice;
-  Object.assign(view, { ...state.view, shown: { ...state.view.shown } });
+  Object.assign(view, { ...state.view, shown: { ...state.view.shown }, manifolds: structuredClone(state.view.manifolds) });
+  ui.manifolds.value = view.manifolds;
   Object.assign(ui.panel.axes, state.chart);
   ui.panel.hidden.clear();
   for (const id of state.hidden) ui.panel.hidden.add(id);
@@ -1462,7 +1733,7 @@ document.body.append(
   el(
     'main',
     { id: 'first' },
-    el('div', { id: 'choose' }, buildSettings(), buildMenus(), buildFilters()),
+    el('div', { id: 'choose' }, buildSettings(), buildMenus(), el('div', { id: 'sections' }, buildFilters(), buildManifolds())),
     el('div', { id: 'stage', class: phone.matches ? 'narrow' : '' }, makeViewer(), buildClock()),
     el('div', { id: 'look' }, buildMember(), buildChart()),
     buildDivider(),
@@ -1505,6 +1776,7 @@ globalThis.catalogPage = {
   get sent() {
     return sent;
   },
+  manifolds: man,
 };
 
 if (tiled) {

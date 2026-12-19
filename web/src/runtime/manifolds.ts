@@ -205,13 +205,12 @@ const OFFSETS: readonly [number, number] = [1e-8, 1e-3];
 const COUNTS: readonly [number, number] = [4, 80];
 const DU: ManifoldUnits = { length: 1, lengthUnit: 'DU', velocity: 1, velocityUnit: 'DU/TU', time: 1, timeUnit: 'TU' };
 const TIPS = {
-  branches:
-    'Arcs of Wˢ approach the orbit along its stable direction, and arcs of Wᵘ leave it along its unstable direction. The sign is the side of the orbit at which an arc starts.',
-  count: 'The number of arcs on each branch. Their base points are spaced at equal arc length along the orbit.',
-  offset: 'The offset δ is the distance from the base point on the orbit to the first state of an arc, along the stable or the unstable direction.',
-  duration: 'Each arc is propagated for this time, at most six periods of the orbit. Arcs of Wˢ are propagated backward in time.',
-  phase: 'The phase τ is the time from the first state of the orbit to the base point of the arc.',
-  stop: 'An arc is stopped at its propagation time (Duration), at 5 DU from the barycenter (Escape), or at the surface of the primary or the secondary (Primary, Secondary).',
+  branches: 'Arcs of Wˢ approach the orbit, and arcs of Wᵘ leave it on the side of the sign.',
+  count: 'Each branch has N arcs, whose base points are spaced at equal arc length.',
+  offset: 'The offset δ is the distance from the base point to the first state.',
+  duration: 'Arcs are propagated for at most 6T, and arcs of Wˢ are propagated backward.',
+  phase: 'The phase τ is the time from the first state of the orbit to the base point.',
+  stop: 'An arc is stopped at its duration, at 5 DU from the barycenter, or at a body.',
 };
 
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;

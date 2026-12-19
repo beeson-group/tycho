@@ -47,6 +47,7 @@ describe('tooltips', () => {
     ...sources.flatMap((file) => literalTips(read(file)).map((tip) => ({ file, tip }))),
     ...['TIP', 'END'].flatMap((name) => objectTips(read('observer/catalog/page.js'), name).map((tip) => ({ file: 'observer/catalog/page.js', tip }))),
     ...bifurcationTips().map((tip) => ({ file: 'observer/catalog/parameter-panel.js', tip })),
+    ...objectTips(read('web/src/runtime/manifolds.ts'), 'TIPS').map((tip) => ({ file: 'web/src/runtime/manifolds.ts', tip })),
   ];
 
   it('are found on the pages of tycho.observer', () => {

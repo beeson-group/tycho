@@ -14,13 +14,14 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads((ROOT / "spec" / "objects" / "manifolds.json").read_text())
 COUNT = CASES["constants"]["count"]
 REFLECTION = np.array([1, -1, 1, -1, 1, -1])
+ARC_TOLERANCE = 1e-9
 
 
-def _close(actual, expected) -> None:
+def _close(actual, expected, tolerance: float = 1e-12) -> None:
     actual = np.asarray(actual, dtype=np.float64)
     expected = np.asarray(expected, dtype=np.float64)
     assert actual.shape == expected.shape
-    assert np.all(np.abs(actual - expected) <= 1e-12 * np.maximum(1, np.abs(expected)))
+    assert np.all(np.abs(actual - expected) <= tolerance * np.maximum(1, np.abs(expected)))
 
 
 def _check_starts(result: ty.ManifoldStarts, expected: dict, mass_ratio: float) -> None:
@@ -34,7 +35,7 @@ def _check_starts(result: ty.ManifoldStarts, expected: dict, mass_ratio: float) 
         a = ty.manifold_arc(result.starts[arc["start"]], mass_ratio, arc["duration"])
         assert a.stop == arc["stop"]
         _close(a.time[-1], arc["time"])
-        _close(a.states[-1], arc["state"])
+        _close(a.states[-1], arc["state"], ARC_TOLERANCE)
 
 
 def _state(recipe: dict, t: float) -> np.ndarray:

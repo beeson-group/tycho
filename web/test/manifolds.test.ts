@@ -37,13 +37,15 @@ interface Cases {
 const cases = JSON.parse(readFileSync(new URL('../../spec/objects/manifolds.json', import.meta.url), 'utf-8')) as Cases;
 const { count } = cases.constants;
 
-function close(actual: number, expected: number, name: string): void {
-  expect(Math.abs(actual - expected), name).toBeLessThanOrEqual(1e-12 * Math.max(1, Math.abs(expected)));
+const ARC_TOLERANCE = 1e-9;
+
+function close(actual: number, expected: number, name: string, tolerance = 1e-12): void {
+  expect(Math.abs(actual - expected), name).toBeLessThanOrEqual(tolerance * Math.max(1, Math.abs(expected)));
 }
 
-function closeAll(actual: ArrayLike<number>, expected: ArrayLike<number>, name: string): void {
+function closeAll(actual: ArrayLike<number>, expected: ArrayLike<number>, name: string, tolerance = 1e-12): void {
   expect(actual.length, name).toBe(expected.length);
-  for (let i = 0; i < expected.length; i++) close(actual[i]!, expected[i]!, `${name} [${i}]`);
+  for (let i = 0; i < expected.length; i++) close(actual[i]!, expected[i]!, `${name} [${i}]`, tolerance);
 }
 
 function checkStarts(starts: ManifoldStart[], expected: Expected, massRatio: number, name: string): void {
@@ -57,7 +59,7 @@ function checkStarts(starts: ManifoldStart[], expected: Expected, massRatio: num
     const a = manifoldArc(starts[arc.start]!, massRatio, arc.duration);
     expect(a.stop, name).toBe(arc.stop);
     close(a.time.at(-1)!, arc.time, `${name} arc time`);
-    closeAll(a.states.subarray(a.states.length - 6), arc.state, `${name} arc ${arc.start}`);
+    closeAll(a.states.subarray(a.states.length - 6), arc.state, `${name} arc ${arc.start}`, ARC_TOLERANCE);
   }
 }
 

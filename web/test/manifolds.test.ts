@@ -1,0 +1,423 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  CHECK_TOLERANCE,
+  LOCAL_STABILITY,
+  MANIFOLD_ESCAPE,
+  MANIFOLD_OFFSET,
+  ROUTH_MASS_RATIO,
+  closure,
+  derivative,
+  equilibriumStarts,
+  inverse,
+  logLargestSingularValue,
+  librationPoints,
+  localStability,
+  manifoldArc,
+  manifoldStarts,
+  monodromy,
+  multipliers,
+  nodeFactors,
+  propagate,
+  type ManifoldStart,
+  type PeriodicOrbit,
+} from '../src/cr3bp.js';
+import * as index from '../src/index.js';
+
+interface Expected {
+  status: string;
+  multiplier: number;
+  starts: { branch: string; phase: number; state: number[] }[];
+  arcs: { start: number; duration: number; time: number; state: number[]; stop: string }[];
+}
+interface Cases {
+  constants: { local_stability: object; routh_mass_ratio: number; manifold_offset: number; manifold_escape: number; count: number };
+  orbits: Record<string, Expected & { recipe: PeriodicOrbit; multipliers: [number, number][]; phases: number[]; local_stability: number[] }>;
+  equilibria: Record<string, Expected & { mass_ratio: number; point: 1 | 2 | 3 | 4 | 5; period: number }>;
+}
+const cases = JSON.parse(readFileSync(new URL('../../spec/objects/manifolds.json', import.meta.url), 'utf-8')) as Cases;
+const { count } = cases.constants;
+
+const ARC_TOLERANCE = 1e-9;
+
+function close(actual: number, expected: number, name: string, tolerance = 1e-12): void {
+  expect(Math.abs(actual - expected), name).toBeLessThanOrEqual(tolerance * Math.max(1, Math.abs(expected)));
+}
+
+function closeAll(actual: ArrayLike<number>, expected: ArrayLike<number>, name: string, tolerance = 1e-12): void {
+  expect(actual.length, name).toBe(expected.length);
+  for (let i = 0; i < expected.length; i++) close(actual[i]!, expected[i]!, `${name} [${i}]`, tolerance);
+}
+
+function checkStarts(starts: ManifoldStart[], expected: Expected, massRatio: number, name: string): void {
+  expect(starts.length, name).toBe(expected.starts.length);
+  starts.forEach((s, i) => {
+    expect(s.branch, name).toBe(expected.starts[i]!.branch);
+    close(s.phase, expected.starts[i]!.phase, `${name} phase ${i}`);
+    closeAll(s.state, expected.starts[i]!.state, `${name} start ${i}`);
+  });
+  for (const arc of expected.arcs) {
+    const a = manifoldArc(starts[arc.start]!, massRatio, arc.duration);
+    expect(a.stop, name).toBe(arc.stop);
+    close(a.time.at(-1)!, arc.time, `${name} arc time`);
+    closeAll(a.states.subarray(a.states.length - 6), arc.state, `${name} arc ${arc.start}`, ARC_TOLERANCE);
+  }
+}
+
+function state(recipe: PeriodicOrbit, t: number): Float64Array {
+  if (t === 0) return Float64Array.from(recipe.state);
+  const { states } = propagate(recipe.state, recipe.mass_ratio, t, { rtol: CHECK_TOLERANCE, atol: CHECK_TOLERANCE });
+  return states.slice(states.length - 6);
+}
+
+function times(a: ArrayLike<number>, v: ArrayLike<number>): number[] {
+  return [0, 1, 2, 3, 4, 5].map((i) => [0, 1, 2, 3, 4, 5].reduce((sum, l) => sum + a[6 * i + l]! * v[l]!, 0));
+}
+
+function product(a: ArrayLike<number>, b: ArrayLike<number>): Float64Array {
+  const out = new Float64Array(36);
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) for (let l = 0; l < 6; l++) out[6 * i + j]! += a[6 * i + l]! * b[6 * l + j]!;
+  return out;
+}
+
+const norm = (v: ArrayLike<number>) => Math.sqrt(Array.from(v).reduce((sum, x) => sum + x * x, 0));
+const reflect = (v: ArrayLike<number>) => Array.from(v, (x, i) => (i % 2 === 1 ? -x : x));
+const orbit = (name: string) => cases.orbits[name]!.recipe;
+
+describe('the shared cases of the local stability and the manifolds', () => {
+  it('give the constants of pytycho, exported from the runtime', () => {
+    expect(LOCAL_STABILITY).toEqual(cases.constants.local_stability);
+    expect([ROUTH_MASS_RATIO, MANIFOLD_OFFSET, MANIFOLD_ESCAPE]).toEqual([
+      cases.constants.routh_mass_ratio,
+      cases.constants.manifold_offset,
+      cases.constants.manifold_escape,
+    ]);
+    expect([index.localStability, index.manifoldStarts, index.equilibriumStarts, index.manifoldArc]).toEqual([
+      localStability,
+      manifoldStarts,
+      equilibriumStarts,
+      manifoldArc,
+    ]);
+  });
+
+  it.each(Object.keys(cases.orbits))('give the answers of pytycho for the periodic orbit %s', (name) => {
+    const expected = cases.orbits[name]!;
+    const values = multipliers(monodromy(expected.recipe).matrix);
+    expected.multipliers.forEach(([re, im], i) => {
+      close(values[i]![0], re, `${name} multiplier ${i}`);
+      close(values[i]![1], im, `${name} multiplier ${i}`);
+    });
+    closeAll(localStability(expected.recipe, expected.phases), expected.local_stability, name);
+    const starts = manifoldStarts(expected.recipe, { count });
+    expect(starts.status).toBe(expected.status);
+    close(starts.multiplier, expected.multiplier, name);
+    expect(starts.period).toBe(expected.recipe.period);
+    checkStarts(starts.starts, expected, expected.recipe.mass_ratio, name);
+  });
+
+  it.each(Object.keys(cases.equilibria))('give the answers of pytycho for the libration point %s', (name) => {
+    const expected = cases.equilibria[name]!;
+    const starts = equilibriumStarts(expected.mass_ratio, expected.point, { count });
+    expect(starts.status).toBe(expected.status);
+    close(starts.multiplier, expected.multiplier, name);
+    close(starts.period, expected.period, name);
+    checkStarts(starts.starts, expected, expected.mass_ratio, name);
+  });
+
+  it('cover every status but a status of a spiral at a periodic orbit', () => {
+    const statuses = [...Object.values(cases.orbits), ...Object.values(cases.equilibria)].map((c) => c.status);
+    expect(new Set(statuses)).toEqual(new Set(['hyperbolic', 'mobius', 'krein', 'stable', 'spiral']));
+  });
+});
+
+describe('the node factors', () => {
+  it('multiply to the monodromy matrix, from the steps of monodromy', () => {
+    for (const name of ['earth-moon-halo-l1', 'earth-moon-resonant', 'sun-earth-halo-l2']) {
+      const { nodes, factors } = nodeFactors(orbit(name));
+      expect(factors.length, name).toBe(nodes.length);
+      let all: Float64Array = Float64Array.from({ length: 36 }, (_, i) => (i % 7 === 0 ? 1 : 0));
+      for (const factor of factors) all = product(factor, all);
+      const { matrix } = monodromy(orbit(name));
+      for (let i = 0; i < 36; i++) expect(Math.abs(all[i]! - matrix[i]!), name).toBeLessThan(1e-10 * norm(matrix));
+    }
+    expect(nodeFactors(orbit('earth-moon-resonant')).factors.length).toBeGreaterThan(2);
+  });
+
+  it('are inverted by the symplectic structure', () => {
+    const { factors } = nodeFactors(orbit('earth-moon-halo-l1'));
+    for (const factor of factors) {
+      const one = product(factor, inverse(factor));
+      for (let i = 0; i < 36; i++) expect(Math.abs(one[i]! - (i % 7 === 0 ? 1 : 0))).toBeLessThan(1e-12 * norm(factor) ** 2);
+    }
+    const { matrix } = monodromy([state(orbit('earth-moon-dro'), 0), 0.4, orbit('earth-moon-dro').mass_ratio]);
+    const one = product(inverse(matrix), matrix);
+    for (let i = 0; i < 36; i++) expect(Math.abs(one[i]! - (i % 7 === 0 ? 1 : 0))).toBeLessThan(1e-12);
+  });
+});
+
+describe('the multipliers', () => {
+  it('give the stable multiplier as the reciprocal of the unstable one', () => {
+    const values = multipliers(monodromy({ model: 'cr3bp/1', state: [0, 0, 0.1, 0, 0, 0], period: 6.813382665320251, mass_ratio: 0.5 }).matrix);
+    expect(Math.hypot(...values[0]!)).toBeGreaterThan(1e10);
+    expect(Math.abs(values[0]![0] * values[5]![0] - 1)).toBeLessThan(1e-12);
+  });
+});
+
+describe('the largest singular value', () => {
+  it('is the 2-norm of a diagonal matrix, and of a matrix with two close singular values, in logarithm', () => {
+    const diagonal = new Float64Array(36);
+    [3, -7, 2, 7 - 1e-9, 0.5, 1].forEach((v, i) => (diagonal[7 * i] = v));
+    expect(logLargestSingularValue(diagonal)).toBeCloseTo(Math.log(7), 14);
+    const shear = Float64Array.from({ length: 36 }, (_, i) => (i % 7 === 0 ? 1 : 0));
+    shear[1] = 2;
+    expect(logLargestSingularValue(shear)).toBeCloseTo(Math.log(1 + Math.SQRT2), 14);
+  });
+
+  it('does not overflow on entries near 1e200, and is minus infinity on a zero matrix', () => {
+    const shear = Float64Array.from({ length: 36 }, (_, i) => (i % 7 === 0 ? 1e200 : 0));
+    shear[1] = 2e200;
+    expect(logLargestSingularValue(shear)).toBeCloseTo(Math.log(1 + Math.SQRT2) + 200 * Math.LN10, 12);
+    expect(logLargestSingularValue(new Float64Array(36))).toBe(-Infinity);
+  });
+});
+
+describe('the local stability', () => {
+  it('is the exponent of the STM over one period, integrated from the state at each phase', () => {
+    for (const name of ['earth-moon-halo-l1', 'sun-earth-halo-l2']) {
+      const recipe = orbit(name);
+      const phases = Array.from({ length: 8 }, (_, i) => (i * recipe.period) / 8 + 0.01);
+      const values = localStability(recipe, phases);
+      phases.forEach((t, i) => {
+        const direct = logLargestSingularValue(monodromy([state(recipe, t), recipe.period, recipe.mass_ratio]).matrix) / recipe.period;
+        expect(Math.abs(values[i]! - direct), `${name} at ${t}`).toBeLessThan(1e-8);
+      });
+    }
+  });
+
+  it('is never negative, and positive on a stable DRO', () => {
+    for (const name of Object.keys(cases.orbits)) {
+      const recipe = orbit(name);
+      const values = localStability(
+        recipe,
+        Array.from({ length: 50 }, (_, i) => (i * recipe.period) / 50),
+      );
+      for (const value of values) expect(value, name).toBeGreaterThanOrEqual(0);
+      if (name === 'earth-moon-dro') for (const value of values) expect(value).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('the starts of the manifolds of a periodic orbit', () => {
+  it('lie along the eigenvectors of the monodromy matrix at each phase, to a backward error of 1e-8, on the orbits that close within 1e-10', () => {
+    const closed = Object.keys(cases.orbits).filter((name) => closure(orbit(name)) < 1e-10 && cases.orbits[name]!.starts.length > 0);
+    expect(closed).toEqual(['earth-moon-halo-l1', 'sun-earth-halo-l2']);
+    for (const name of closed) {
+      const recipe = orbit(name);
+      const { multiplier, starts } = manifoldStarts(recipe, { count: 6 });
+      for (let i = 0; i < 6; i++) {
+        const point = state(recipe, starts[i]!.phase);
+        const { matrix } = monodromy([point, recipe.period, recipe.mass_ratio]);
+        for (const [plus, minus, map] of [
+          [12 + i, 18 + i, matrix],
+          [i, 6 + i, inverse(matrix)],
+        ] as const) {
+          const v = starts[plus]!.state.map((x, c) => (x - starts[minus]!.state[c]!) / (2 * MANIFOLD_OFFSET));
+          const after = times(map, v);
+          const residual = norm(after.map((x, c) => x - multiplier * v[c]!));
+          expect(residual / (norm(map) * norm(v)), `${name} phase ${i}`).toBeLessThan(1e-8);
+          expect(Math.hypot(v[0]!, v[1]!, v[2]!)).toBeCloseTo(1, 5);
+        }
+      }
+    }
+  });
+
+  it('start at the phase 0 with a positive x on the position part, and are spaced along the orbit', () => {
+    for (const name of ['earth-moon-halo-l1', 'earth-moon-resonant']) {
+      const recipe = orbit(name);
+      const { starts } = manifoldStarts(recipe, { count: 12 });
+      expect(starts.map((s) => s.branch)).toEqual(['Ws+', 'Ws-', 'Wu+', 'Wu-'].flatMap((b) => Array(12).fill(b)));
+      expect(starts[0]!.phase).toBe(0);
+      expect(starts[0]!.state[0]! - recipe.state[0]!).toBeGreaterThan(0);
+      expect(starts[24]!.state[0]! - recipe.state[0]!).toBeGreaterThan(0);
+      const phases = starts.slice(0, 12).map((s) => s.phase);
+      for (let i = 1; i < 12; i++) expect(phases[i]!).toBeGreaterThan(phases[i - 1]!);
+      expect(phases[11]!).toBeLessThan(recipe.period);
+    }
+  });
+
+  it('are those of a hyperbolic orbit when its two unstable multipliers nearly tie', () => {
+    const recipe: PeriodicOrbit = { model: 'cr3bp/1', state: [0, 0, 0.991403, 0, 0, 0], period: 5.9460920310183685, mass_ratio: 0.5 };
+    const { status, multiplier, starts } = manifoldStarts(recipe, { count: 2 });
+    expect(status).toBe('hyperbolic');
+    expect(starts.length).toBe(8);
+    const { matrix } = monodromy(recipe);
+    for (const [plus, minus, mapping] of [
+      [4, 6, matrix],
+      [0, 2, inverse(matrix)],
+    ] as const) {
+      const v = starts[plus]!.state.map((x, c) => (x - starts[minus]!.state[c]!) / (2 * MANIFOLD_OFFSET));
+      const w = Array.from({ length: 6 }, (_, i) => v.reduce((sum, x, j) => sum + mapping[6 * i + j]! * x, 0));
+      expect(Math.abs(Math.hypot(...w) / Math.hypot(...v) / multiplier - 1)).toBeLessThan(1e-4);
+    }
+  });
+
+  it('give no starts for a Krein quartet or a stable orbit', () => {
+    expect(manifoldStarts(orbit('earth-moon-halo-krein')).starts).toEqual([]);
+    expect(manifoldStarts(orbit('earth-moon-dro')).starts).toEqual([]);
+  });
+});
+
+describe('the starts of the manifolds of a libration point', () => {
+  it('lie along the eigenvectors of the linearized equations of motion', () => {
+    const mu = cases.equilibria['earth-moon-l1']!.mass_ratio;
+    for (const point of [1, 2, 3] as const) {
+      const base = [...librationPoints(mu)[point - 1]!, 0, 0, 0];
+      const { starts, multiplier, period } = equilibriumStarts(mu, point);
+      expect(starts.map((s) => s.branch)).toEqual(['Ws+', 'Ws-', 'Wu+', 'Wu-']);
+      const rate = Math.log(multiplier) / period;
+      for (const [k, value] of [
+        [0, -rate],
+        [2, rate],
+      ] as const) {
+        const v = starts[k]!.state.map((x, c) => (x - base[c]!) / MANIFOLD_OFFSET);
+        const d = new Float64Array(6);
+        const h = 1e-6;
+        const out = [new Float64Array(6), new Float64Array(6)];
+        index.derivative(
+          base.map((x, c) => x + h * v[c]!),
+          mu,
+          out[0]!,
+        );
+        index.derivative(
+          base.map((x, c) => x - h * v[c]!),
+          mu,
+          out[1]!,
+        );
+        for (let c = 0; c < 6; c++) d[c] = (out[0]![c]! - out[1]![c]!) / (2 * h);
+        for (let c = 0; c < 6; c++) expect(Math.abs(d[c]! - value * v[c]!), `L${point}`).toBeLessThan(1e-6 * Math.abs(value));
+        expect(Math.hypot(v[0]!, v[1]!, v[2]!)).toBeCloseTo(1, 9);
+      }
+    }
+  });
+
+  it('give the stable manifold of L1 as the unstable manifold reflected in time', () => {
+    const mu = cases.equilibria['earth-moon-l1']!.mass_ratio;
+    const { starts, period } = equilibriumStarts(mu, 1);
+    for (const [s, u] of [
+      [0, 2],
+      [1, 3],
+    ] as const) {
+      const apart = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.max(...Array.from(a, (x, i) => Math.abs(x - b[i]!)));
+      expect(apart(starts[s]!.state, reflect(starts[u]!.state))).toBe(0);
+      const stable = manifoldArc(starts[s]!, mu, period);
+      const unstable = manifoldArc(starts[u]!, mu, period);
+      expect(
+        apart(
+          stable.time,
+          Array.from(unstable.time, (t) => -t),
+        ),
+      ).toBe(0);
+      expect(apart(stable.states, reflect(unstable.states))).toBe(0);
+    }
+  });
+
+  it('give spirals on a circle of the eigenplanes above the Routh critical mass ratio only', () => {
+    expect(ROUTH_MASS_RATIO).toBeCloseTo(0.0385208965, 10);
+    for (const point of [4, 5] as const) {
+      expect(equilibriumStarts(ROUTH_MASS_RATIO * 0.999, point).status).toBe('stable');
+      const { status, multiplier, period, starts } = equilibriumStarts(0.10878, point, { count: 8 });
+      expect(status).toBe('spiral');
+      expect(starts.map((s) => s.branch)).toEqual([...Array(8).fill('Ws+'), ...Array(8).fill('Wu+')]);
+      const base = [...librationPoints(0.10878)[point - 1]!, 0, 0, 0];
+      for (const half of [0, 8]) {
+        const major = starts[half]!.state.map((x, c) => (x - base[c]!) / MANIFOLD_OFFSET);
+        const minor = starts[half + 2]!.state.map((x, c) => (x - base[c]!) / MANIFOLD_OFFSET);
+        expect(Math.abs(major.reduce((sum, x, c) => sum + x * minor[c]!, 0))).toBeLessThan(1e-9);
+        expect(Math.hypot(major[0]!, major[1]!, major[2]!)).toBeCloseTo(1, 9);
+        expect(major[0]!).toBeGreaterThan(0);
+        const alpha = (half === 0 ? -1 : 1) * (Math.log(multiplier) / period);
+        const beta = (2 * Math.PI) / period;
+        const h = 1e-6;
+        const jacobian = (v: Float64Array) => {
+          const plus = new Float64Array(6);
+          const minus = new Float64Array(6);
+          derivative(
+            base.map((x, c) => x + h * v[c]!),
+            0.10878,
+            plus,
+          );
+          derivative(
+            base.map((x, c) => x - h * v[c]!),
+            0.10878,
+            minus,
+          );
+          return plus.map((x, c) => (x - minus[c]!) / (2 * h));
+        };
+        const [jMajor, jMinor] = [jacobian(major), jacobian(minor)];
+        for (let c = 0; c < 6; c++) {
+          expect(Math.abs(jMajor[c]! - (alpha * major[c]! - beta * minor[c]!))).toBeLessThan(1e-6);
+          expect(Math.abs(jMinor[c]! - (beta * major[c]! + alpha * minor[c]!))).toBeLessThan(1e-6);
+        }
+        const dot = (a: ArrayLike<number>, b: ArrayLike<number>) => Array.from(a).reduce((sum, x, c) => sum + x * b[c]!, 0);
+        for (const start of starts.slice(half, half + 8)) {
+          const d = start.state.map((x, c) => (x - base[c]!) / MANIFOLD_OFFSET);
+          const [a, b] = [dot(d, major) / dot(major, major), dot(d, minor) / dot(minor, minor)];
+          for (let c = 0; c < 6; c++) expect(Math.abs(a * major[c]! + b * minor[c]! - d[c]!)).toBeLessThan(1e-9);
+          expect(Math.hypot(a, b)).toBeCloseTo(1, 9);
+        }
+      }
+    }
+    for (let k = -8; k <= 8; k++) {
+      const mu = ROUTH_MASS_RATIO + k * 2 ** (Math.floor(Math.log2(ROUTH_MASS_RATIO)) - 52);
+      for (const point of [4, 5] as const) {
+        const { status, starts } = equilibriumStarts(mu, point, { count: 4 });
+        expect(status, `${k} ulps`).toBe(mu > ROUTH_MASS_RATIO ? 'spiral' : 'stable');
+        for (const start of starts) for (const x of start.state) expect(Number.isFinite(x)).toBe(true);
+      }
+    }
+    expect(() => equilibriumStarts(0.0121, 6 as 5)).toThrow(/libration point/);
+  });
+});
+
+describe('the manifold arcs', () => {
+  const recipe = orbit('earth-moon-halo-l1');
+  const mu = recipe.mass_ratio;
+
+  it('come back to their start when propagated back in time', () => {
+    const { starts } = manifoldStarts(recipe, { count: 4 });
+    const unstable = manifoldArc(starts[8]!, mu, recipe.period / 3);
+    const end = unstable.states.slice(unstable.states.length - 6);
+    const back = manifoldArc({ branch: 'Ws+', phase: 0, state: end }, mu, recipe.period / 3, { rtol: 1e-13, atol: 1e-13 });
+    expect(back.time.at(-1)).toBe(-recipe.period / 3);
+    const last = back.states.subarray(back.states.length - 6);
+    for (let c = 0; c < 6; c++) expect(Math.abs(last[c]! - starts[8]!.state[c]!)).toBeLessThan(1e-9);
+  });
+
+  it('stop at the propagation time, at the escape radius, and at the radii of the bodies', () => {
+    const { starts } = manifoldStarts(recipe, { count: 4 });
+    const arc = manifoldArc(starts[8]!, mu, 6 * recipe.period);
+    expect(arc.stop).toBe('time');
+    expect(arc.time.at(-1)).toBe(6 * recipe.period);
+    expect(arc.states.length).toBe(6 * arc.time.length);
+    expect(Array.from(arc.states.subarray(0, 6))).toEqual(Array.from(starts[8]!.state));
+
+    const escaping = manifoldArc({ branch: 'Wu+', phase: 0, state: Float64Array.of(1.2, 0, 0, 0, 2, 0) }, mu, 20, { escape: 2 });
+    expect(escaping.stop).toBe('escape');
+    expect(Math.hypot(...escaping.states.subarray(escaping.states.length - 6, escaping.states.length - 3))).toBeGreaterThan(2);
+    expect(Math.hypot(...escaping.states.subarray(escaping.states.length - 12, escaping.states.length - 9))).toBeLessThanOrEqual(2);
+
+    const falling = { branch: 'Wu-', phase: 0, state: Float64Array.of(1 - mu + 0.01, 0, 0, 0, -0.01, 0) } as const;
+    const moon = manifoldArc(falling, mu, 1, { radii: [0, 0.005] });
+    expect(moon.stop).toBe('secondary');
+    expect(Math.hypot(moon.states.at(-6)! - 1 + mu, moon.states.at(-5)!, moon.states.at(-4)!)).toBeLessThanOrEqual(0.005);
+    const collision = manifoldArc(falling, mu, 1);
+    expect(collision.stop).toBe('secondary');
+    expect(collision.time.at(-1)!).toBeLessThan(1);
+    const towardEarth = { ...falling, state: Float64Array.of(-mu + 0.1, 0, 0, 0, -0.1, 0) };
+    expect(manifoldArc(towardEarth, mu, 1, { radii: [0.05, 0] }).stop).toBe('primary');
+    expect(manifoldArc(towardEarth, mu, 1).stop).toBe('primary');
+    expect(() => manifoldArc(falling, mu, -1)).toThrow(/duration/);
+    const away = { branch: 'Wu+', phase: 0, state: Float64Array.of(1.2, 0, 0, 0, 2, 0) } as const;
+    expect(() => manifoldArc(away, mu, 0.01, { rtol: 1e-50, atol: 1e-50 })).toThrow(/step of the integrator/);
+  });
+});

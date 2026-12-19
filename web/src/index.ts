@@ -6,20 +6,38 @@ export {
   CLOSURE_TOLERANCE,
   EXTENT_TOLERANCE,
   INTEGRATOR_TOLERANCE,
+  LOCAL_STABILITY,
+  MANIFOLD_ESCAPE,
+  MANIFOLD_OFFSET,
+  ROUTH_MASS_RATIO,
   SAME_ORBIT_TOLERANCE,
   closure,
   derivative,
   distance,
+  equilibriumStarts,
   isCandidate,
   jacobi,
   librationPoints,
   LIBRATION_POINTS,
   librationLayer,
+  localStability,
+  manifoldArc,
+  manifoldStarts,
   monodromy,
   propagate,
   stabilityIndex,
 } from './cr3bp.js';
-export type { Monodromy, PeriodicOrbit, PeriodicOrbitLike, PropagateOptions, Propagation } from './cr3bp.js';
+export type {
+  ManifoldArc,
+  ManifoldBranch,
+  ManifoldStart,
+  ManifoldStarts,
+  Monodromy,
+  PeriodicOrbit,
+  PeriodicOrbitLike,
+  PropagateOptions,
+  Propagation,
+} from './cr3bp.js';
 export { SCENE_MAJOR, SCENE_MINOR } from './scene.js';
 export type * from './scene.js';
 export { validate } from './validate.js';

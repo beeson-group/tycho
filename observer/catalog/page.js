@@ -39,9 +39,14 @@ const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
 
 const PALETTE = {
-  dark: { dim: '#8d8d88', truncate: [0.1, 0.92] },
-  light: { dim: '#77756f', truncate: [0, 0.95] },
+  dark: { dim: '#8d8d88', truncate: [0.1, 0.92], local: [0.2, 1] },
+  light: { dim: '#77756f', truncate: [0, 0.95], local: [0.2, 0.85] },
 };
+const LOCAL = 'local';
+const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
+const LOCAL_SPAN = 0.05;
+const hexOf = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
+const cropped = (name, [lo, hi], stops = 8) => Array.from({ length: stops }, (_, k) => hexOf(tycho.colormap(name, (lo * (stops - 1 - k) + hi * k) / (stops - 1))));
 
 const BODY_COLOR = {
   Sun: ['#ffcc33', '#fc9601'],
@@ -148,7 +153,7 @@ await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
 if (request?.ref.member !== undefined && request.ref.family !== undefined && slot.record.family === request.ref.family) slot.pick(request.ref.member);
 
-const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), positions: new Int32Array(0) };
+const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), local: new WeakMap(), positions: new Int32Array(0) };
 let selectedMembers = [];
 if (keptRecord) {
   if (typeof remembered.ranges === 'object' && remembered.ranges !== null) slot.filter(remembered.ranges);
@@ -179,9 +184,35 @@ function extentOf(parameter) {
   return drawn.extents[parameter];
 }
 
+const memberVariable = () => (view.colormapVariable === LOCAL ? 'stability' : view.colormapVariable);
+
+function localValues() {
+  const orbit = boldOrbit();
+  let values = drawn.local.get(orbit);
+  if (values === undefined) {
+    const { state, period } = slot.branch.member(slot.member);
+    values = tycho.localStability([state, period, system().mass_ratio], orbit.time);
+    drawn.local.set(orbit, values);
+  }
+  return values;
+}
+
+function localRange() {
+  const values = localValues();
+  let [lo, hi, sum] = [Infinity, -Infinity, 0];
+  for (const v of values) {
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+    sum += v;
+  }
+  const half = Math.max(hi - lo, (LOCAL_SPAN * sum) / values.length) / 2 || 1;
+  const time = unit().time;
+  return [((lo + hi) / 2 - half) / time, ((lo + hi) / 2 + half) / time];
+}
+
 function coloring() {
   const u = unit();
-  const parameter = view.colormapVariable;
+  const parameter = memberVariable();
   const factor = PARAMETER[parameter].factor?.(u) ?? 1;
   const [lo, hi] = extentOf(parameter);
   const log = scaleOf(PARAMETER[parameter].log, lo, hi).log;
@@ -260,7 +291,9 @@ function familyArrays(length) {
 }
 
 function orbitArrays(length) {
-  return { ...packSet('orbit', [boldOrbit()], length), 'orbit/value': Float64Array.of(coloring().value(slot.member)) };
+  const arrays = { ...packSet('orbit', [boldOrbit()], length), 'orbit/value': Float64Array.of(coloring().value(slot.member)) };
+  if (view.colormapVariable === LOCAL) arrays['orbit/local'] = localValues().map((v) => v / unit().time);
+  return arrays;
 }
 
 function selectedArrays(length) {
@@ -333,11 +366,16 @@ function sceneOf(arrays) {
   });
   const { label, range } = coloring();
   const value = { array: 'family/value', label };
-  const familyColor = { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
+  const local = view.colormapVariable === LOCAL;
+  const familyColor = local ? palette.dim : { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
+  const orbitColor = local
+    ? { color: { channel: LOCAL_CHANNEL, colormap: tycho.LOCAL_STABILITY.colormap, range: localRange(), truncate: palette.local } }
+    : {};
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
   };
+  if (local) sets.orbit.channels[LOCAL_CHANNEL] = { array: 'orbit/local', unit: u.dimensional ? 'day⁻¹' : tycho.LOCAL_STABILITY.unit };
   sets.points = { ...set('points', L.length), periodic: true };
   const selected = (arrays['selected/offsets']?.length ?? 1) - 1;
   if (selected > 0) sets.selected = { ...set('selected', selected), parameters: { value: { ...value, array: 'selected/value' } } };
@@ -361,6 +399,7 @@ function sceneOf(arrays) {
       ...visible('member'),
       sets: { set: 'orbit' },
       members: { index: 0 },
+      ...orbitColor,
       width: 2.5,
       head: { size: 8 },
     },
@@ -371,6 +410,7 @@ function sceneOf(arrays) {
       members: { index: 0 },
       reveal: 'trail',
       trail: { fraction: 0.06 },
+      ...orbitColor,
       width: 2,
     },
     { kind: 'body', body: 'primary', ...(inertial ? { trail: { fraction: 1 } } : {}), size: 8, true_size: view.bodies },
@@ -431,8 +471,12 @@ function sceneOf(arrays) {
             align: 'start',
             baseline: 'bottom',
             entries: [
-              { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
-              { label: LEGEND.family, colormap: COLORMAP.slice(1, -1), toggle: 'show-family' },
+              local
+                ? { label: LEGEND.member, colormap: cropped(tycho.LOCAL_STABILITY.colormap, palette.local), toggle: 'show-member' }
+                : { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
+              local
+                ? { label: LEGEND.family, line: { color: palette.dim, width: 1 }, toggle: 'show-family' }
+                : { label: LEGEND.family, colormap: COLORMAP.slice(1, -1), toggle: 'show-family' },
               { label: LEGEND.points, marker: { ...tycho.LIBRATION_POINTS.marker, color: palette.dim }, toggle: 'show-points' },
             ],
           },
@@ -593,17 +637,27 @@ function buildMenus() {
   );
 }
 
+function syncColor() {
+  ui.settings.color.value = view.colormapVariable;
+  const hidden = view.colormapVariable !== LOCAL;
+  ui.settings.localInfo.style.visibility = hidden ? 'hidden' : '';
+  ui.settings.localInfo.inert = hidden;
+}
+
 function buildSettings() {
   const color = select('color', 'Colormap variable', (id) => {
     view.colormapVariable = id;
+    syncColor();
     syncTable(true);
     mark(SCENE);
   });
   fill(
     color.control,
-    ['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]),
+    [...['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]), [LOCAL, tycho.LOCAL_STABILITY.label]],
     view.colormapVariable,
   );
+  const localInfo = info(tycho.LOCAL_STABILITY.info, tycho.LOCAL_STABILITY.label);
+  color.field.querySelector('.name').append(localInfo);
   const count = select('preview', 'Number of orbits', (n) => {
     view.count = Number(n);
     mark(SCENE);
@@ -659,7 +713,8 @@ function buildSettings() {
     tycho.icon('settings'),
   );
   popup(toggle, panel);
-  ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies };
+  ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies, localInfo };
+  syncColor();
   return el('header', { id: 'title' }, el('h1', { text: document.title }), el('tycho-history-buttons'), buildMenu(), toggle, panel);
 }
 
@@ -984,7 +1039,7 @@ function picked(i, others = []) {
   notice = kept.length > selectedMembers.length ? `max ${MOST_SHOWN} members` : '';
   syncMember();
   syncTable(false);
-  mark(selectedMembers.join() === before ? ORBIT : SCENE);
+  mark(selectedMembers.join() === before && view.colormapVariable !== LOCAL ? ORBIT : SCENE);
 }
 
 function toggled(i) {
@@ -1101,7 +1156,7 @@ function drawChart() {
     shown: slot.members,
     pieces: branch.pieces,
     ghosts: ui.ghosts.map((key) => ({ members: columnsOf(catalog.branch(key)), pieces: catalog.branch(key).pieces })),
-    color: { parameter: view.colormapVariable, colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
+    color: { parameter: memberVariable(), colormap: COLORMAP, truncate: PALETTE[view.theme].truncate },
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
     current: currentMember() ?? -1,
     selected: selectedMembers,
@@ -1148,7 +1203,7 @@ function syncTable(rebuild) {
     ui.table.caption = `${slot.members.length} members`;
     const digits = String(Math.max(1, slot.members.length)).length;
     const at = (i) => truncate[0] + Math.min(Math.max((value(i) - range[0]) / span, 0), 1) * (truncate[1] - truncate[0]);
-    const hex = (i) => `#${tycho.colormap(COLORMAP, at(i)).map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
+    const hex = (i) => hexOf(tycho.colormap(COLORMAP, at(i)));
     ui.member.colormap = slot.members.length > 1 ? { name: Array.from(slot.members, hex) } : null;
     ui.table.rows = Array.from(slot.members, (i, k) => {
       const m = branch.member(i);
@@ -1390,7 +1445,7 @@ function restore(state, kept) {
   ui.panel.hidden.clear();
   for (const id of state.hidden) ui.panel.hidden.add(id);
   ui.settings.units.querySelector(`input[value=${view.dimensional ? 'km' : 'du'}]`).checked = true;
-  ui.settings.color.value = view.colormapVariable;
+  syncColor();
   ui.settings.count.value = String(view.count);
   ui.settings.bodies.checked = view.bodies;
   syncChoice();

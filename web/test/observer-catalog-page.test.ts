@@ -21,7 +21,7 @@ const SIZES = [
   { name: 'a phone', width: 390, height: 844, phone: true },
 ];
 
-const HOOKS = `sessionStorage.clear();
+const HOOKS = `if (window.name !== 'kept') sessionStorage.clear();
 window.__errors = [];
 addEventListener('error', (e) => __errors.push(String(e.message ?? e.target?.src ?? e.target?.href)), true);
 addEventListener('unhandledrejection', (e) => __errors.push(String(e.reason?.message ?? e.reason)));
@@ -88,6 +88,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
   let origin: string;
   let observer: string;
   let scratch: string | null = null;
+  let theme = 'dark';
   const listen = async (made: Server): Promise<string> => {
     await new Promise<void>((resolve) => made.listen(0, '127.0.0.1', resolve));
     const address = made.address();
@@ -108,7 +109,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       let file = join(observer, path.slice(PREFIX.length));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(observer) || !existsSync(file)) return void res.writeHead(404).end();
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+      const body =
+        file === join(observer, 'catalog/index.html') ? readFileSync(file, 'utf8').replace('data-theme="dark"', `data-theme="${theme}"`) : readFileSync(file);
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(body);
     });
     origin = await listen(server);
     chrome = await Chrome.launch(chromePath!, ['--disable-popup-blocking']);
@@ -616,6 +619,103 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       }, 60_000);
     });
   }
+
+  describe('colors the current orbit by its local stability, and the members and the member strip by the stability index', () => {
+    afterAll(() => {
+      theme = 'dark';
+    });
+
+    for (const pinned of ['dark', 'light']) {
+      for (const { name, width, height, phone } of [
+        { name: 'a phone 320 px wide', width: 320, height: 700, phone: true },
+        { name: 'a desktop', width: 1280, height: 800, phone: false },
+      ]) {
+        it(`keeps every part in place and titles the colorbar in both unit systems, in the ${pinned} theme on ${name}`, async () => {
+          theme = pinned;
+          await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+          await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+          await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+          await chrome.evaluate(READY);
+          const seen = await run<{
+            moves: string[];
+            info: string[];
+            titles: string[];
+            strip: boolean;
+            colors: number;
+            muted: unknown[];
+            legend: unknown;
+          }>(`
+            await set(control('family'), 'halo');
+            await set(control('libr'), '1');
+            await set(control('branch'), 'N');
+            await set(control('color'), 'stability');
+            const v = document.querySelector('tycho-viewer');
+            const info = () => getComputedStyle(document.querySelector('[data-field=color] .info')).visibility;
+            const title = () => [...v.shadowRoot.querySelectorAll('.cbar-t')].map((t) => t.textContent).join(' | ');
+            const strip = () => JSON.stringify(control('member').colormap);
+            const before = places();
+            const shown = [info()];
+            const colors = strip();
+            const out = [];
+            const check = (what) => out.push(...moved(before).map((place) => what + ': ' + place));
+            await set(control('color'), 'local');
+            check('the local stability');
+            shown.push(info());
+            const titles = [title()];
+            const same = strip() === colors;
+            const orbit = [...v.renderer.panels.get('p1').draws.values()].filter((d) => d.layer?.sets?.set === 'orbit').map((d) => d.src.coloring);
+            const distinct = Math.min(...orbit.map((c) => (c.kind === 'sample' ? new Set(Array.from({ length: c.rgb.length / 3 }, (_, k) => c.rgb.slice(3 * k, 3 * k + 3).join())).size : 1)));
+            const layers = v.scene.panels.rotating.layers.filter((l) => ['family', 'selected'].includes(l.sets?.set)).map((l) => l.color);
+            const legend = v.scene.overlays.find((o) => o.kind === 'legend').entries.find((e) => e.label === 'Family');
+            await set(control('member'), Math.floor(control('member').count / 2));
+            check('a member in the local stability');
+            const unit = (id) => {
+              const input = document.querySelector('#units input[value=' + id + ']');
+              input.checked = true;
+              input.dispatchEvent(new Event('change', { bubbles: true }));
+            };
+            unit('km');
+            await settle();
+            check('the units km in the local stability');
+            titles.push(title());
+            unit('du');
+            await settle();
+            await set(control('color'), 'stability');
+            check('the stability index');
+            shown.push(info());
+            return { moves: out, info: shown, titles, strip: same, colors: distinct, muted: layers, legend };`);
+          expect(await errors()).toEqual([]);
+          expect(seen.moves).toEqual([]);
+          expect(seen.info).toEqual(['hidden', 'visible', 'hidden']);
+          expect(seen.titles).toEqual(['Local stability [TU⁻¹]', 'Local stability [day⁻¹]']);
+          expect(seen.strip).toBe(true);
+          expect(seen.colors).toBeGreaterThan(20);
+          expect(new Set(seen.muted).size).toBe(1);
+          expect(typeof seen.muted[0]).toBe('string');
+          expect(seen.legend).toMatchObject({ line: { color: seen.muted[0] } });
+        }, 120_000);
+      }
+    }
+
+    it('keeps the local stability after a reload and an undo', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      await run(`await set(control('color'), 'local'); window.name = 'kept'; await new Promise((r) => setTimeout(r, 300));`);
+      await chrome.send('Page.reload', {});
+      await chrome.evaluate(READY);
+      const seen = await run<string[]>(`
+        window.name = '';
+        const out = [catalogPage.view.colormapVariable, control('color').value];
+        await set(control('color'), 'jacobi');
+        catalogPage.undo.history.undo();
+        await settle();
+        out.push(catalogPage.view.colormapVariable, control('color').value, getComputedStyle(document.querySelector('[data-field=color] .info')).visibility);
+        return out;`);
+      expect(await errors()).toEqual([]);
+      expect(seen).toEqual(['local', 'local', 'local', 'local', 'visible']);
+    }, 60_000);
+  });
 
   describe('the Object menu of the title row, which saves the member and its family and sends the member to the tools of the header', () => {
     const open = async ({ width, height, phone } = SIZES[0]!) => {

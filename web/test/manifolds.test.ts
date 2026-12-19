@@ -7,9 +7,10 @@ import {
   MANIFOLD_OFFSET,
   ROUTH_MASS_RATIO,
   closure,
+  derivative,
   equilibriumStarts,
   inverse,
-  largestSingularValue,
+  logLargestSingularValue,
   librationPoints,
   localStability,
   manifoldArc,
@@ -154,14 +155,29 @@ describe('the node factors', () => {
   });
 });
 
+describe('the multipliers', () => {
+  it('give the stable multiplier as the reciprocal of the unstable one', () => {
+    const values = multipliers(monodromy({ model: 'cr3bp/1', state: [0, 0, 0.1, 0, 0, 0], period: 6.813382665320251, mass_ratio: 0.5 }).matrix);
+    expect(Math.hypot(...values[0]!)).toBeGreaterThan(1e10);
+    expect(Math.abs(values[0]![0] * values[5]![0] - 1)).toBeLessThan(1e-12);
+  });
+});
+
 describe('the largest singular value', () => {
-  it('is the 2-norm of a diagonal matrix, and of a matrix with two close singular values', () => {
+  it('is the 2-norm of a diagonal matrix, and of a matrix with two close singular values, in logarithm', () => {
     const diagonal = new Float64Array(36);
     [3, -7, 2, 7 - 1e-9, 0.5, 1].forEach((v, i) => (diagonal[7 * i] = v));
-    expect(largestSingularValue(diagonal)).toBeCloseTo(7, 14);
+    expect(logLargestSingularValue(diagonal)).toBeCloseTo(Math.log(7), 14);
     const shear = Float64Array.from({ length: 36 }, (_, i) => (i % 7 === 0 ? 1 : 0));
     shear[1] = 2;
-    expect(largestSingularValue(shear)).toBeCloseTo(1 + Math.SQRT2, 14);
+    expect(logLargestSingularValue(shear)).toBeCloseTo(Math.log(1 + Math.SQRT2), 14);
+  });
+
+  it('does not overflow on entries near 1e200, and is minus infinity on a zero matrix', () => {
+    const shear = Float64Array.from({ length: 36 }, (_, i) => (i % 7 === 0 ? 1e200 : 0));
+    shear[1] = 2e200;
+    expect(logLargestSingularValue(shear)).toBeCloseTo(Math.log(1 + Math.SQRT2) + 200 * Math.LN10, 12);
+    expect(logLargestSingularValue(new Float64Array(36))).toBe(-Infinity);
   });
 });
 
@@ -172,22 +188,10 @@ describe('the local stability', () => {
       const phases = Array.from({ length: 8 }, (_, i) => (i * recipe.period) / 8 + 0.01);
       const values = localStability(recipe, phases);
       phases.forEach((t, i) => {
-        const direct = Math.log(largestSingularValue(monodromy([state(recipe, t), recipe.period, recipe.mass_ratio]).matrix)) / recipe.period;
+        const direct = logLargestSingularValue(monodromy([state(recipe, t), recipe.period, recipe.mass_ratio]).matrix) / recipe.period;
         expect(Math.abs(values[i]! - direct), `${name} at ${t}`).toBeLessThan(1e-8);
       });
     }
-  });
-
-  it('is the exponent of the STM over a quarter period, wrapped around the period, when the horizon is a quarter period', () => {
-    const recipe = orbit('earth-moon-halo-l1');
-    const horizon = recipe.period / 4;
-    const phases = [0, 0.3, 1.4, 2.2, 2.6, recipe.period + 1, -0.2];
-    const values = localStability(recipe, phases, { horizon });
-    phases.forEach((t, i) => {
-      const from = state(recipe, t - Math.floor(t / recipe.period) * recipe.period);
-      const direct = Math.log(largestSingularValue(monodromy([from, horizon, recipe.mass_ratio]).matrix)) / horizon;
-      expect(Math.abs(values[i]! - direct), `t ${t}`).toBeLessThan(1e-8);
-    });
   });
 
   it('is never negative, and positive on a stable DRO', () => {
@@ -200,10 +204,6 @@ describe('the local stability', () => {
       for (const value of values) expect(value, name).toBeGreaterThanOrEqual(0);
       if (name === 'earth-moon-dro') for (const value of values) expect(value).toBeGreaterThan(0);
     }
-  });
-
-  it('refuses a horizon that is not positive and finite', () => {
-    expect(() => localStability(orbit('earth-moon-dro'), [0], { horizon: 0 })).toThrow(/horizon/);
   });
 });
 
@@ -242,6 +242,22 @@ describe('the starts of the manifolds of a periodic orbit', () => {
       const phases = starts.slice(0, 12).map((s) => s.phase);
       for (let i = 1; i < 12; i++) expect(phases[i]!).toBeGreaterThan(phases[i - 1]!);
       expect(phases[11]!).toBeLessThan(recipe.period);
+    }
+  });
+
+  it('are those of a hyperbolic orbit when its two unstable multipliers nearly tie', () => {
+    const recipe: PeriodicOrbit = { model: 'cr3bp/1', state: [0, 0, 0.991403, 0, 0, 0], period: 5.9460920310183685, mass_ratio: 0.5 };
+    const { status, multiplier, starts } = manifoldStarts(recipe, { count: 2 });
+    expect(status).toBe('hyperbolic');
+    expect(starts.length).toBe(8);
+    const { matrix } = monodromy(recipe);
+    for (const [plus, minus, mapping] of [
+      [4, 6, matrix],
+      [0, 2, inverse(matrix)],
+    ] as const) {
+      const v = starts[plus]!.state.map((x, c) => (x - starts[minus]!.state[c]!) / (2 * MANIFOLD_OFFSET));
+      const w = Array.from({ length: 6 }, (_, i) => v.reduce((sum, x, j) => sum + mapping[6 * i + j]! * x, 0));
+      expect(Math.abs(Math.hypot(...w) / Math.hypot(...v) / multiplier - 1)).toBeLessThan(1e-4);
     }
   });
 
@@ -309,7 +325,7 @@ describe('the starts of the manifolds of a libration point', () => {
     expect(ROUTH_MASS_RATIO).toBeCloseTo(0.0385208965, 10);
     for (const point of [4, 5] as const) {
       expect(equilibriumStarts(ROUTH_MASS_RATIO * 0.999, point).status).toBe('stable');
-      const { status, starts } = equilibriumStarts(0.10878, point, { count: 8 });
+      const { status, multiplier, period, starts } = equilibriumStarts(0.10878, point, { count: 8 });
       expect(status).toBe('spiral');
       expect(starts.map((s) => s.branch)).toEqual([...Array(8).fill('Ws+'), ...Array(8).fill('Wu+')]);
       const base = [...librationPoints(0.10878)[point - 1]!, 0, 0, 0];
@@ -319,6 +335,44 @@ describe('the starts of the manifolds of a libration point', () => {
         expect(Math.abs(major.reduce((sum, x, c) => sum + x * minor[c]!, 0))).toBeLessThan(1e-9);
         expect(Math.hypot(major[0]!, major[1]!, major[2]!)).toBeCloseTo(1, 9);
         expect(major[0]!).toBeGreaterThan(0);
+        const alpha = (half === 0 ? -1 : 1) * (Math.log(multiplier) / period);
+        const beta = (2 * Math.PI) / period;
+        const h = 1e-6;
+        const jacobian = (v: Float64Array) => {
+          const plus = new Float64Array(6);
+          const minus = new Float64Array(6);
+          derivative(
+            base.map((x, c) => x + h * v[c]!),
+            0.10878,
+            plus,
+          );
+          derivative(
+            base.map((x, c) => x - h * v[c]!),
+            0.10878,
+            minus,
+          );
+          return plus.map((x, c) => (x - minus[c]!) / (2 * h));
+        };
+        const [jMajor, jMinor] = [jacobian(major), jacobian(minor)];
+        for (let c = 0; c < 6; c++) {
+          expect(Math.abs(jMajor[c]! - (alpha * major[c]! - beta * minor[c]!))).toBeLessThan(1e-6);
+          expect(Math.abs(jMinor[c]! - (beta * major[c]! + alpha * minor[c]!))).toBeLessThan(1e-6);
+        }
+        const dot = (a: ArrayLike<number>, b: ArrayLike<number>) => Array.from(a).reduce((sum, x, c) => sum + x * b[c]!, 0);
+        for (const start of starts.slice(half, half + 8)) {
+          const d = start.state.map((x, c) => (x - base[c]!) / MANIFOLD_OFFSET);
+          const [a, b] = [dot(d, major) / dot(major, major), dot(d, minor) / dot(minor, minor)];
+          for (let c = 0; c < 6; c++) expect(Math.abs(a * major[c]! + b * minor[c]! - d[c]!)).toBeLessThan(1e-9);
+          expect(Math.hypot(a, b)).toBeCloseTo(1, 9);
+        }
+      }
+    }
+    for (let k = -8; k <= 8; k++) {
+      const mu = ROUTH_MASS_RATIO + k * 2 ** (Math.floor(Math.log2(ROUTH_MASS_RATIO)) - 52);
+      for (const point of [4, 5] as const) {
+        const { status, starts } = equilibriumStarts(mu, point, { count: 4 });
+        expect(status, `${k} ulps`).toBe(mu > ROUTH_MASS_RATIO ? 'spiral' : 'stable');
+        for (const start of starts) for (const x of start.state) expect(Number.isFinite(x)).toBe(true);
       }
     }
     expect(() => equilibriumStarts(0.0121, 6 as 5)).toThrow(/libration point/);
@@ -363,5 +417,7 @@ describe('the manifold arcs', () => {
     expect(manifoldArc(towardEarth, mu, 1, { radii: [0.05, 0] }).stop).toBe('primary');
     expect(manifoldArc(towardEarth, mu, 1).stop).toBe('primary');
     expect(() => manifoldArc(falling, mu, -1)).toThrow(/duration/);
+    const away = { branch: 'Wu+', phase: 0, state: Float64Array.of(1.2, 0, 0, 0, 2, 0) } as const;
+    expect(() => manifoldArc(away, mu, 0.01, { rtol: 1e-50, atol: 1e-50 })).toThrow(/step of the integrator/);
   });
 });

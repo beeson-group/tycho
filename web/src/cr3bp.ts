@@ -546,11 +546,12 @@ export function multipliers(matrix: ArrayLike<number>): [number, number][] {
   const product = (sum * sum - squared - 2) / 2;
   const discriminant = sum * sum - 4 * product;
   const root = Math.sqrt(Math.abs(discriminant));
+  const first = (sum + (sum < 0 ? -root : root)) / 2;
   const sums: [number, number][] =
     discriminant >= 0
       ? [
-          [(sum + root) / 2, 0],
-          [(sum - root) / 2, 0],
+          [first, 0],
+          [first !== 0 ? product / first : 0, 0],
         ]
       : [
           [sum / 2, root / 2],
@@ -562,7 +563,10 @@ export function multipliers(matrix: ArrayLike<number>): [number, number][] {
   ];
   for (const [re, im] of sums) {
     const [dRe, dIm] = complexSqrt(re * re - im * im - 4, 2 * re * im);
-    for (const sign of [1, -1]) values.push([(re + sign * dRe) / 2, (im + sign * dIm) / 2]);
+    const sign = re * dRe + im * dIm < 0 ? -1 : 1;
+    const large: [number, number] = [(re + sign * dRe) / 2, (im + sign * dIm) / 2];
+    const modulus = large[0] * large[0] + large[1] * large[1];
+    values.push(large, [large[0] / modulus, -large[1] / modulus]);
   }
   return values.sort((a, b) => Math.hypot(b[0], b[1]) - Math.hypot(a[0], a[1]) || b[0] - a[0] || b[1] - a[1]);
 }
@@ -650,9 +654,8 @@ const NODE_NORM = 1e3;
 const NEARLY_STABLE = 1e-3;
 const CONVERGED = 1e-13;
 const MOST_ITERATIONS = 50000;
-const STAGNANT = 100;
-const STAGNATED = 1e-9;
 const STRIDE = 2 + 5 * 42;
+const COLLISION = 1e-2;
 const BRANCHES: readonly ManifoldBranch[] = ['Ws+', 'Ws-', 'Wu+', 'Wu-'];
 
 function identity(): Float64Array {
@@ -709,12 +712,17 @@ export function inverse(matrix: ArrayLike<number>): Float64Array {
   return product(product(FROM_CANONICAL, swapped), TO_CANONICAL);
 }
 
-export function largestSingularValue(matrix: ArrayLike<number>): number {
+export function logLargestSingularValue(matrix: ArrayLike<number>): number {
+  let largest = 0;
+  for (let i = 0; i < 36; i++) largest = Math.max(largest, Math.abs(matrix[i]!));
+  if (largest === 0) return -Infinity;
+  const scale = 2 ** Math.floor(Math.log2(largest));
+  const b = Float64Array.from({ length: 36 }, (_, i) => matrix[i]! / scale);
   const c = new Float64Array(36);
   for (let i = 0; i < 6; i++) {
     for (let j = 0; j < 6; j++) {
       let sum = 0;
-      for (let l = 0; l < 6; l++) sum += matrix[6 * l + i]! * matrix[6 * l + j]!;
+      for (let l = 0; l < 6; l++) sum += b[6 * l + i]! * b[6 * l + j]!;
       c[6 * i + j] = sum;
     }
   }
@@ -747,9 +755,9 @@ export function largestSingularValue(matrix: ArrayLike<number>): number {
       }
     }
   }
-  let largest = 0;
-  for (let i = 0; i < 6; i++) largest = Math.max(largest, c[7 * i]!);
-  return Math.sqrt(largest);
+  let diagonal = 0;
+  for (let i = 0; i < 6; i++) diagonal = Math.max(diagonal, c[7 * i]!);
+  return Math.log(diagonal) / 2 + Math.log(scale);
 }
 
 interface Factorization {
@@ -822,46 +830,21 @@ function wrap(t: number, period: number): number {
   return tau < period ? tau : 0;
 }
 
-function across(f: Factorization, s: number, horizon: number): Float64Array {
-  const first = at(f, s);
-  let segment = first.segment;
-  let out = inverse(first.values.subarray(6));
-  const m = f.factors.length;
-  let base = 0;
-  for (;;) {
-    const end = segment + 1 < m ? f.nodes[segment + 1]! : f.period;
-    if (s + horizon - base < end) return product(at(f, s + horizon - base).values.subarray(6), out);
-    out = product(f.factors[segment]!, out);
-    segment++;
-    if (segment === m) {
-      segment = 0;
-      base += f.period;
-    }
-  }
-}
-
 /**
  * The local stability of a periodic orbit at the times `times` in TU, i.e. the natural logarithm of the largest singular value of the state transition matrix
- * from t to t + `horizon`, divided by `horizon`. The horizon is the period by default, and the times are taken modulo the period. Over one period, the matrix
- * is computed as `Phi(t, t_k) M_k Phi(t, t_k)^-1`, where t_k is the last node before t and M_k is the monodromy matrix from t_k. The accuracy of this form
- * is not lost at large multipliers. The local stability is never negative. Throws when the horizon is not positive and finite.
+ * from t to t + T, divided by the period T. The times are taken modulo the period. The matrix is computed as `Phi(t, t_k) M_k Phi(t, t_k)^-1`, where t_k is
+ * the last node before t and M_k is the monodromy matrix from t_k. The accuracy of this form is not lost at large multipliers. The local stability is never
+ * negative.
  */
-export function localStability(orbit: PeriodicOrbitLike, times: ArrayLike<number>, options: { horizon?: number } = {}): Float64Array {
+export function localStability(orbit: PeriodicOrbitLike, times: ArrayLike<number>): Float64Array {
   const f = factorize(orbit);
-  const horizon = options.horizon ?? f.period;
-  if (!(horizon > 0 && horizon < Infinity)) throw new Error(`the horizon of the local stability is positive and finite, not ${horizon}`);
   const cycles: Float64Array[] = [];
   const out = new Float64Array(times.length);
   for (let i = 0; i < times.length; i++) {
-    const tau = wrap(times[i]!, f.period);
-    let stretch: Float64Array;
-    if (horizon === f.period) {
-      const { values, segment } = at(f, tau);
-      const phi = values.subarray(6);
-      cycles[segment] ??= cyclic(f, segment);
-      stretch = product(product(phi, cycles[segment]!), inverse(phi));
-    } else stretch = across(f, tau, horizon);
-    out[i] = Math.log(largestSingularValue(stretch)) / horizon;
+    const { values, segment } = at(f, wrap(times[i]!, f.period));
+    const phi = values.subarray(6);
+    cycles[segment] ??= cyclic(f, segment);
+    out[i] = logLargestSingularValue(product(product(phi, cycles[segment]!), inverse(phi))) / f.period;
   }
   return out;
 }
@@ -870,10 +853,8 @@ function unit(v: Float64Array): Float64Array {
   return scaled(v, norm(v));
 }
 
-function iterate(start: Float64Array, cycle: (v: Float64Array) => Float64Array): Float64Array | undefined {
+function iterate(start: Float64Array, cycle: (v: Float64Array) => Float64Array): Float64Array {
   let v = unit(start);
-  let least = Infinity;
-  let since = 0;
   for (let iteration = 0; iteration < MOST_ITERATIONS; iteration++) {
     let w = cycle(v);
     let dot = 0;
@@ -884,12 +865,8 @@ function iterate(start: Float64Array, cycle: (v: Float64Array) => Float64Array):
     v = w;
     change = Math.sqrt(change);
     if (change < CONVERGED) return v;
-    if (change < least) {
-      least = change;
-      since = 0;
-    } else if (++since === STAGNANT && least < STAGNATED) return v;
   }
-  return undefined;
+  return v;
 }
 
 function largestColumn(matrix: Float64Array): Float64Array {
@@ -922,7 +899,7 @@ function normalized(v: Float64Array): Float64Array {
   return scaled(v, position < 1e-3 * whole ? whole : position);
 }
 
-function directions(f: Factorization, stable: boolean, sign: number): Float64Array[] | undefined {
+function directions(f: Factorization, stable: boolean, sign: number): Float64Array[] {
   const m = f.factors.length;
   const inverses = stable ? f.factors.map(inverse) : [];
   const cycle = (v: Float64Array): Float64Array => {
@@ -932,7 +909,6 @@ function directions(f: Factorization, stable: boolean, sign: number): Float64Arr
   };
   const monodromyMatrix = cyclic(f, 0);
   const first = iterate(largestColumn(stable ? inverse(monodromyMatrix) : monodromyMatrix), cycle);
-  if (!first) return undefined;
   const nodes = [first];
   if (stable) {
     let v: Float64Array = first.map((x) => sign * x);
@@ -985,7 +961,8 @@ function phases(f: Factorization, count: number): number[] {
  * The starts of the manifold arcs of a periodic orbit, `count` per branch, at base points spaced at equal arc length along the orbit from its initial state,
  * with the offset `offset` in DU. The stable and the unstable direction are found by power iteration through the state transition matrices of the segments
  * between the nodes, and carried along the orbit with the state transition matrix. Each direction is scaled to a unit position part, or to a unit state when
- * its position part is below 1e-3 of the state. Its sign is chosen at the phase 0, so that the first nonzero component of the position part, in the order x, y, and z, is positive.
+ * its position part is below 1e-3 of the state. Its sign is chosen at the phase 0, so that the first nonzero component of the position part, in the order x,
+ * y, and z, is positive.
  */
 export function manifoldStarts(orbit: PeriodicOrbitLike, options: { count?: number; offset?: number } = {}): ManifoldStarts {
   const count = options.count ?? 24;
@@ -997,7 +974,6 @@ export function manifoldStarts(orbit: PeriodicOrbitLike, options: { count?: numb
   const sign = multiplier < 0 ? -1 : 1;
   const stableNodes = directions(f, true, sign);
   const unstableNodes = directions(f, false, sign);
-  if (!stableNodes || !unstableNodes) return none('stable');
   const taus = phases(f, count);
   const points = taus.map((tau) => at(f, tau));
   const starts: ManifoldStart[] = [];
@@ -1071,7 +1047,7 @@ export function equilibriumStarts(massRatio: number, point: 1 | 2 | 3 | 4 | 5, o
   const c = uxx * uyy - uxy * uxy;
   const discriminant = b * b - 4 * c;
   const shifted = (direction: Float64Array, side: number) => base.map((x, i) => x + side * direction[i]!);
-  if (discriminant >= 0 && c < 0) {
+  if (point <= 3) {
     const root = Math.sqrt(discriminant);
     const lambda = Math.sqrt((-b + root) / 2);
     const omega = Math.sqrt((b + root) / 2);
@@ -1086,11 +1062,11 @@ export function equilibriumStarts(massRatio: number, point: 1 | 2 | 3 | 4 | 5, o
     }));
     return { status: 'hyperbolic', multiplier: Math.exp(lambda * period), period, starts };
   }
-  if (discriminant >= 0) {
-    const omega = Math.sqrt((b + Math.sqrt(discriminant)) / 2);
+  if (!(massRatio > ROUTH_MASS_RATIO)) {
+    const omega = Math.sqrt((b + Math.sqrt(Math.max(0, discriminant))) / 2);
     return { status: 'stable', multiplier: 1, period: (2 * Math.PI) / omega, starts: [] };
   }
-  const [alpha, beta] = complexSqrt(-b / 2, Math.sqrt(-discriminant) / 2);
+  const [alpha, beta] = complexSqrt(-b / 2, Math.sqrt(Math.max(0, -discriminant)) / 2);
   const period = (2 * Math.PI) / beta;
   const starts: ManifoldStart[] = [];
   for (const branch of ['Ws+', 'Wu+'] as const) {
@@ -1112,7 +1088,8 @@ function reflected(values: ArrayLike<number>): Float64Array {
  * The manifold arc of a start, propagated over the positive duration `duration` in TU, with the steps of {@link propagate}. A stable branch is propagated
  * backward in time through the time reversal of the CR3BP, in which y, vx, vz, and t are negated. After each step, the arc is stopped within `radii[0]` of the
  * primary or `radii[1]` of the secondary in DU, where 0 turns the test off, beyond `escape` from the origin, or at the duration. A step that falls below 1e-14
- * of the time is reported as a stop at the nearer body. Throws when the duration is not positive and finite.
+ * of the time within 0.01 DU of a body is reported as a stop at that body. Throws when the duration is not positive and finite, or when the step falls
+ * elsewhere.
  */
 export function manifoldArc(
   start: ManifoldStart,
@@ -1146,6 +1123,7 @@ export function manifoldArc(
   } catch (error) {
     if (!(error instanceof Error && error.message.startsWith('the step of the integrator'))) throw error;
     const [rho1, rho2] = distances(states.slice(-6));
+    if (Math.min(rho1, rho2) > COLLISION) throw error;
     stop = rho1 <= rho2 ? 'primary' : 'secondary';
   }
   return {

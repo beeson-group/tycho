@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import pytycho as ty
-from pytycho.cr3bp import inverse, largest_singular_value, multipliers, node_factors
+from pytycho.cr3bp import _with_variations, inverse, log_largest_singular_value, multipliers, node_factors
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads((ROOT / "spec" / "objects" / "manifolds.json").read_text())
@@ -108,10 +108,12 @@ def test_the_inverse_of_an_stm_comes_from_the_symplectic_structure():
 
 
 def test_the_largest_singular_value_of_a_diagonal_and_of_a_shear():
-    assert largest_singular_value(np.diag([3, -7, 2, 7 - 1e-9, 0.5, 1])) == pytest.approx(7, abs=1e-14)
+    assert log_largest_singular_value(np.diag([3, -7, 2, 7 - 1e-9, 0.5, 1])) == pytest.approx(math.log(7), abs=1e-14)
     shear = np.eye(6)
     shear[0, 1] = 2
-    assert largest_singular_value(shear) == pytest.approx(1 + math.sqrt(2), abs=1e-14)
+    assert log_largest_singular_value(shear) == pytest.approx(math.log(1 + math.sqrt(2)), abs=1e-14)
+    assert log_largest_singular_value(1e200 * shear) == pytest.approx(math.log(1 + math.sqrt(2)) + 200 * math.log(10), abs=1e-12)
+    assert log_largest_singular_value(np.zeros((6, 6))) == -math.inf
 
 
 @pytest.mark.parametrize("name", ["earth-moon-halo-l1", "sun-earth-halo-l2"])
@@ -120,18 +122,7 @@ def test_the_local_stability_is_the_exponent_of_the_stm_integrated_over_one_peri
     period = recipe["period"]
     phases = [i * period / 8 + 0.01 for i in range(8)]
     for t, value in zip(phases, ty.local_stability(recipe, phases), strict=True):
-        direct = math.log(largest_singular_value(ty.monodromy((_state(recipe, t), period, recipe["mass_ratio"]))[1])) / period
-        assert abs(value - direct) < 1e-8
-
-
-def test_the_local_stability_over_a_quarter_period_wraps_around_the_period():
-    recipe = _orbit("earth-moon-halo-l1")
-    period = recipe["period"]
-    horizon = period / 4
-    phases = [0, 0.3, 1.4, 2.2, 2.6, period + 1, -0.2]
-    for t, value in zip(phases, ty.local_stability(recipe, phases, horizon=horizon), strict=True):
-        start = _state(recipe, t - math.floor(t / period) * period)
-        direct = math.log(largest_singular_value(ty.monodromy((start, horizon, recipe["mass_ratio"]))[1])) / horizon
+        direct = log_largest_singular_value(ty.monodromy((_state(recipe, t), period, recipe["mass_ratio"]))[1]) / period
         assert abs(value - direct) < 1e-8
 
 
@@ -142,8 +133,6 @@ def test_the_local_stability_is_never_negative_and_positive_on_a_stable_dro():
         assert np.all(values >= 0)
         if name == "earth-moon-dro":
             assert np.all(values > 0)
-    with pytest.raises(ValueError, match="horizon"):
-        ty.local_stability(_orbit("earth-moon-dro"), [0], horizon=0)
 
 
 @pytest.mark.parametrize("name", ["earth-moon-halo-l1", "sun-earth-halo-l2"])
@@ -158,6 +147,29 @@ def test_the_starts_lie_along_the_eigenvectors_of_the_monodromy_matrix_at_each_p
             residual = np.linalg.norm(mapping @ v - result.multiplier * v)
             assert residual / (np.linalg.norm(mapping) * np.linalg.norm(v)) < 1e-8
             assert np.linalg.norm(v[:3]) == pytest.approx(1, abs=1e-5)
+
+
+def test_a_near_tie_of_the_unstable_multipliers_still_gives_the_starts_of_a_hyperbolic_orbit():
+    recipe = {"state": [0, 0, 0.991403, 0, 0, 0], "period": 5.9460920310183685, "mass_ratio": 0.5}
+    result = ty.manifold_starts(recipe, count=2)
+    assert result.status == "hyperbolic"
+    assert len(result.starts) == 8
+    matrix = ty.monodromy(recipe)[1]
+    for plus, minus, mapping in ((4, 6, matrix), (0, 2, inverse(matrix))):
+        v = (result.starts[plus].state - result.starts[minus].state) / (2 * ty.MANIFOLD_OFFSET)
+        assert np.linalg.norm(mapping @ v) / np.linalg.norm(v) == pytest.approx(result.multiplier, rel=1e-4)
+
+
+def test_the_stable_multiplier_is_the_reciprocal_of_the_unstable_one():
+    values = multipliers(ty.monodromy({"state": [0, 0, 0.1, 0, 0, 0], "period": 6.813382665320251, "mass_ratio": 0.5})[1])
+    assert abs(values[0]) > 1e10
+    assert abs(values[0] * values[-1] - 1) < 1e-12
+
+
+def test_the_dense_output_of_the_candidate_check_holds_the_state_only():
+    recipe = _orbit("earth-moon-resonant")
+    _, dense = _with_variations(np.array(recipe["state"]), recipe["period"], recipe["mass_ratio"], True)
+    assert dense.shape[1] == 2 + 5 * 6
 
 
 def test_the_starts_begin_at_the_phase_zero_with_a_positive_x_and_follow_the_orbit():
@@ -204,12 +216,29 @@ def test_the_starts_at_the_triangular_points_are_spirals_above_the_routh_critica
         assert result.status == "spiral"
         assert [s.branch for s in result.starts] == ["Ws+"] * 8 + ["Wu+"] * 8
         base = np.concatenate([ty.libration_points(0.10878)[point - 1], np.zeros(3)])
-        for half in (0, 8):
+        rate = math.log(result.multiplier) / result.period
+        beta = 2 * math.pi / result.period
+        for half, alpha in ((0, -rate), (8, rate)):
             major = (result.starts[half].state - base) / ty.MANIFOLD_OFFSET
             minor = (result.starts[half + 2].state - base) / ty.MANIFOLD_OFFSET
             assert abs(major @ minor) < 1e-9
             assert np.linalg.norm(major[:3]) == pytest.approx(1, abs=1e-9)
             assert major[0] > 0
+            h = 1e-6
+            jacobian = [(ty.derivative(base + h * v, 0.10878) - ty.derivative(base - h * v, 0.10878)) / (2 * h) for v in (major, minor)]
+            assert np.max(np.abs(jacobian[0] - (alpha * major - beta * minor))) < 1e-6
+            assert np.max(np.abs(jacobian[1] - (beta * major + alpha * minor))) < 1e-6
+            basis = np.stack([major, minor], axis=1) * ty.MANIFOLD_OFFSET
+            for start in result.starts[half : half + 8]:
+                coordinates, *_ = np.linalg.lstsq(basis, start.state - base, rcond=None)
+                assert np.max(np.abs(basis @ coordinates - (start.state - base))) < 1e-15
+                assert np.linalg.norm(coordinates) == pytest.approx(1, abs=1e-9)
+    for k in range(-8, 9):
+        mu = ty.ROUTH_MASS_RATIO + k * math.ulp(ty.ROUTH_MASS_RATIO)
+        for point in (4, 5):
+            result = ty.equilibrium_starts(mu, point, count=4)
+            assert result.status == ("spiral" if mu > ty.ROUTH_MASS_RATIO else "stable")
+            assert all(np.all(np.isfinite(s.state)) for s in result.starts)
     with pytest.raises(ValueError, match="libration point"):
         ty.equilibrium_starts(0.0121, 6)
 
@@ -248,3 +277,5 @@ def test_an_arc_stops_at_the_propagation_time_at_the_escape_radius_and_at_the_bo
     assert ty.manifold_arc(toward_earth, mu, 1).stop == "primary"
     with pytest.raises(ValueError, match="duration"):
         ty.manifold_arc(falling, mu, -1)
+    with pytest.raises(ValueError, match="step of the integrator"):
+        ty.manifold_arc(ty.ManifoldStart("Wu+", 0.0, np.array([1.2, 0, 0, 0, 2, 0])), mu, 0.01, rtol=1e-50, atol=1e-50)

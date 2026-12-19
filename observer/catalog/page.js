@@ -55,6 +55,7 @@ const MANIFOLD = {
   krein: { label: 'Krein quartet', info: 'The orbit has four complex multipliers off the unit circle.' },
   stable: { label: 'Linearly stable', info: 'Every multiplier of the orbit is on the unit circle.' },
   empty: { label: 'No member in range' },
+  failed: { info: 'The step of the integrator became too small away from both bodies.' },
 };
 const hexOf = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
 const cropped = (name, [lo, hi], stops = 8) => Array.from({ length: stops }, (_, k) => hexOf(tycho.colormap(name, (lo * (stops - 1 - k) + hi * k) / (stops - 1))));
@@ -976,7 +977,7 @@ function syncManifolds() {
   m.status = null;
   if (key === '') return;
   const s = system();
-  const job = { starts: null, next: 0, pushed: performance.now(), mu: s.mass_ratio, count: v.count, offset: v.offset };
+  const job = { starts: null, next: 0, failed: 0, pushed: performance.now(), mu: s.mass_ratio, count: v.count, offset: v.offset };
   job.radii = [s.radius_primary / s.lunit, s.radius_secondary / s.lunit];
   if (point !== null) {
     man.parent = tycho.identifier({ kind: 'equilibrium-point', recipe: { model: 'cr3bp/1', mass_ratio: s.mass_ratio, point }, system: { ...s.system } });
@@ -1015,14 +1016,17 @@ function computeArcs(job) {
     const options = { radii: job.radii, rtol: MANIFOLD.tolerance, atol: MANIFOLD.tolerance };
     try {
       man.arcs[job.next] = tycho.manifoldArc(job.starts[job.next], job.mu, job.duration, options);
-    } catch {}
+    } catch {
+      job.failed++;
+    }
     man.integrations++;
     job.next++;
   }
   const total = job.starts.length;
   const done = job.next >= total;
   const digits = (n) => String(n).padStart(3, '0');
-  if (total > 0) ui.manifolds.status = done ? null : { label: `Computing ${digits(job.next)}/${digits(total)}` };
+  const failed = job.failed > 0 ? { ...MANIFOLD.failed, label: `Failed ${digits(job.failed)}/${digits(total)}` } : null;
+  if (total > 0) ui.manifolds.status = done ? failed : { label: `Computing ${digits(job.next)}/${digits(total)}` };
   const now = performance.now();
   if (done || now - job.pushed >= MANIFOLD.push) {
     job.pushed = now;

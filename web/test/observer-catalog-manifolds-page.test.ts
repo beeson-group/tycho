@@ -281,6 +281,25 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
+  it('tells in the status line how many arcs the integrator failed on', async () => {
+    await open(SIZES[0], 'dark');
+    const seen = await run<{ label: string; tip: string; shown: number }>(`
+      await hyperbolic();
+      part('.head').click();
+      let starts = null;
+      Object.defineProperty(man.job, 'starts', {
+        get: () => starts,
+        set: (found) => {
+          starts = found.map((start, k) => (k % 16 === 5 ? { ...start, state: Float64Array.of(Infinity, 0, 0, 0, 0, 0) } : start));
+        },
+      });
+      await computed();
+      const tip = part('.status tycho-info');
+      return { label: part('.status span').textContent, tip: tip.hidden ? '' : tip.getAttribute('text'), shown: man.arcs.filter((a) => a.stop !== null).length };`);
+    expect(seen).toEqual({ label: 'Failed 006/096', tip: 'The step of the integrator became too small away from both bodies.', shown: 90 });
+    expect(await errors()).toEqual([]);
+  }, 120_000);
+
   it('cancels a computation when the member changes, and leaves only arcs of the new member, without a long task above 50 ms', async () => {
     await open(SIZES[0], 'dark');
     const seen = await run<{ kind: string; stale: number; done: number; total: number; longest: number; gap: number; faults: string[]; parent: boolean }>(`

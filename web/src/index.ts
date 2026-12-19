@@ -93,6 +93,21 @@ export type {
   TableVisibilityDetail,
 } from './runtime/table.js';
 export { TychoMemberCountElement, TychoMemberStripElement } from './runtime/member-strip.js';
+export { MANIFOLD_COLORS, MANIFOLD_SETS, manifoldArrays, manifoldLayers, TychoManifoldsElement } from './runtime/manifolds.js';
+export type {
+  ManifoldArc,
+  ManifoldArcData,
+  ManifoldArrays,
+  ManifoldBranch,
+  ManifoldKind,
+  ManifoldSet,
+  ManifoldSource,
+  ManifoldStatus,
+  ManifoldStop,
+  ManifoldsDetail,
+  ManifoldsValue,
+  ManifoldUnits,
+} from './runtime/manifolds.js';
 export { session } from './runtime/session.js';
 export type { SessionState } from './runtime/session.js';
 export { PageHistory, TychoHistoryButtonsElement } from './runtime/history.js';

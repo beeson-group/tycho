@@ -55,6 +55,7 @@ import { TychoLegendElement, type LegendEntry, type LegendRemoveDetail, type Leg
 import { TychoObjectMenuElement } from './object-menu.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
 import { addBuiltInTool, ONE_ROW_STRIP_PX, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
+import { TychoManifoldsElement } from './manifolds.js';
 import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
@@ -4732,5 +4733,6 @@ export function define(tag = 'tycho-viewer'): void {
   if (!customElements.get('tycho-info')) customElements.define('tycho-info', TychoInfoElement);
   if (!customElements.get('tycho-table')) customElements.define('tycho-table', TychoTableElement);
   if (!customElements.get('tycho-member-strip')) customElements.define('tycho-member-strip', TychoMemberStripElement);
+  if (!customElements.get('tycho-manifolds')) customElements.define('tycho-manifolds', TychoManifoldsElement);
   if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
 }

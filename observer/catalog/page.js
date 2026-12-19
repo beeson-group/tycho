@@ -40,11 +40,13 @@ const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY
 
 const PALETTE = {
   dark: { dim: '#8d8d88', truncate: [0.1, 0.92], local: [0.2, 1] },
-  light: { dim: '#77756f', truncate: [0, 0.95], local: [0, 0.85] },
+  light: { dim: '#77756f', truncate: [0, 0.95], local: [0.2, 0.85] },
 };
 const LOCAL = 'local';
 const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
 const LOCAL_SPAN = 0.05;
+const hexOf = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
+const cropped = (name, [lo, hi], stops = 8) => Array.from({ length: stops }, (_, k) => hexOf(tycho.colormap(name, (lo * (stops - 1 - k) + hi * k) / (stops - 1))));
 
 const BODY_COLOR = {
   Sun: ['#ffcc33', '#fc9601'],
@@ -469,7 +471,9 @@ function sceneOf(arrays) {
             align: 'start',
             baseline: 'bottom',
             entries: [
-              { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
+              local
+                ? { label: LEGEND.member, colormap: cropped(tycho.LOCAL_STABILITY.colormap, palette.local), toggle: 'show-member' }
+                : { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
               local
                 ? { label: LEGEND.family, line: { color: palette.dim, width: 1 }, toggle: 'show-family' }
                 : { label: LEGEND.family, colormap: COLORMAP.slice(1, -1), toggle: 'show-family' },
@@ -1199,7 +1203,7 @@ function syncTable(rebuild) {
     ui.table.caption = `${slot.members.length} members`;
     const digits = String(Math.max(1, slot.members.length)).length;
     const at = (i) => truncate[0] + Math.min(Math.max((value(i) - range[0]) / span, 0), 1) * (truncate[1] - truncate[0]);
-    const hex = (i) => `#${tycho.colormap(COLORMAP, at(i)).map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
+    const hex = (i) => hexOf(tycho.colormap(COLORMAP, at(i)));
     ui.member.colormap = slot.members.length > 1 ? { name: Array.from(slot.members, hex) } : null;
     ui.table.rows = Array.from(slot.members, (i, k) => {
       const m = branch.member(i);

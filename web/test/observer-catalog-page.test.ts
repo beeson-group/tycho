@@ -644,6 +644,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             colors: number;
             muted: unknown[];
             legend: unknown;
+            magma: boolean[];
           }>(`
             await set(control('family'), 'halo');
             await set(control('libr'), '1');
@@ -653,11 +654,19 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             const info = () => getComputedStyle(document.querySelector('[data-field=color] .info')).visibility;
             const title = () => [...v.shadowRoot.querySelectorAll('.cbar-t')].map((t) => t.textContent).join(' | ');
             const strip = () => JSON.stringify(control('member').colormap);
+            const legendBox = () => {
+              const r = v.shadowRoot.querySelector('tycho-legend').getBoundingClientRect();
+              return [r.left, r.top, r.width, r.height].map((x) => Math.round(x * 10) / 10).join(' ');
+            };
             const before = places();
+            const legendBefore = legendBox();
             const shown = [info()];
             const colors = strip();
             const out = [];
-            const check = (what) => out.push(...moved(before).map((place) => what + ': ' + place));
+            const check = (what) => {
+              out.push(...moved(before).map((place) => what + ': ' + place));
+              if (legendBox() !== legendBefore) out.push(what + ': the legend ' + legendBox());
+            };
             await set(control('color'), 'local');
             check('the local stability');
             shown.push(info());
@@ -666,7 +675,11 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             const orbit = [...v.renderer.panels.get('p1').draws.values()].filter((d) => d.layer?.sets?.set === 'orbit').map((d) => d.src.coloring);
             const distinct = Math.min(...orbit.map((c) => (c.kind === 'sample' ? new Set(Array.from({ length: c.rgb.length / 3 }, (_, k) => c.rgb.slice(3 * k, 3 * k + 3).join())).size : 1)));
             const layers = v.scene.panels.rotating.layers.filter((l) => ['family', 'selected'].includes(l.sets?.set)).map((l) => l.color);
-            const legend = v.scene.overlays.find((o) => o.kind === 'legend').entries.find((e) => e.label === 'Family');
+            const entries = v.scene.overlays.find((o) => o.kind === 'legend').entries;
+            const legend = entries.find((e) => e.label === 'Family');
+            const hex = (rgb) => '#' + rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('');
+            const member = entries.find((e) => e.label === 'Member').colormap;
+            const magma = [member[0] === hex(tycho.colormap('magma', 0.2)), member.at(-1) === hex(tycho.colormap('magma', document.documentElement.dataset.theme === 'dark' ? 1 : 0.85))];
             await set(control('member'), Math.floor(control('member').count / 2));
             check('a member in the local stability');
             const unit = (id) => {
@@ -683,7 +696,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             await set(control('color'), 'stability');
             check('the stability index');
             shown.push(info());
-            return { moves: out, info: shown, titles, strip: same, colors: distinct, muted: layers, legend };`);
+            return { moves: out, info: shown, titles, strip: same, colors: distinct, muted: layers, legend, magma };`);
           expect(await errors()).toEqual([]);
           expect(seen.moves).toEqual([]);
           expect(seen.info).toEqual(['hidden', 'visible', 'hidden']);
@@ -693,6 +706,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           expect(new Set(seen.muted).size).toBe(1);
           expect(typeof seen.muted[0]).toBe('string');
           expect(seen.legend).toMatchObject({ line: { color: seen.muted[0] } });
+          expect(seen.magma).toEqual([true, true]);
         }, 120_000);
       }
     }

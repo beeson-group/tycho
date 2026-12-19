@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MANIFOLD_COLORS, manifoldArrays, manifoldLayers, type ManifoldArcData } from '../src/runtime/manifolds';
+import type { ManifoldArc } from '../src/cr3bp';
+import { MANIFOLD_COLORS, manifoldArrays, manifoldLayers } from '../src/runtime/manifolds';
 import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { MemoryArrays } from '../src/container';
 
-function arc(branch: ManifoldArcData['branch'], samples: number, step: number, start = 0): ManifoldArcData {
+function arc(branch: ManifoldArc['branch'], samples: number, step: number, start = 0): Pick<ManifoldArc, 'branch' | 'time' | 'states'> {
   const sign = branch[1] === 's' ? -1 : 1;
   const time = Float64Array.from({ length: samples }, (_, i) => (i === 0 ? 0 : sign * i * step));
   const states = new Float64Array(6 * samples);

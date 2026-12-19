@@ -1,3 +1,4 @@
+import type { ManifoldArc, ManifoldBranch } from '../cr3bp.js';
 import type { TychoObject } from '../objects.js';
 import type { Layer, TrajectorySet } from '../scene.js';
 import { INTERACTION } from './colors.js';
@@ -8,18 +9,12 @@ import type { TychoReadoutsElement } from './readout-grid.js';
 import type { TychoSliderElement } from './slider.js';
 import { partStyle } from './tokens.js';
 
-/** A manifold branch, i.e. the stable or the unstable manifold on the plus or the minus side of the orbit. */
-export type ManifoldBranch = 'Ws+' | 'Ws-' | 'Wu+' | 'Wu-';
-
 /**
  * The kind of source of the manifolds, which decides the controls that apply. With `orbit`, every control applies. A collinear libration
  * point (`collinear`) has one arc per branch, and the arc count is disabled. With `spiral` and `mobius`, the plus and the minus side form
  * one sheet, and only the toggles of the stable and the unstable manifold apply. With `none`, only the header and the source apply.
  */
 export type ManifoldKind = 'orbit' | 'collinear' | 'spiral' | 'mobius' | 'none';
-
-/** The reason why a manifold arc ends: its propagation time, its escape from the system, or an impact on the primary or the secondary. */
-export type ManifoldStop = 'duration' | 'escape' | 'primary' | 'secondary';
 
 /** A source in the select Source of a `<tycho-manifolds>`, e.g. the current member or a libration point. */
 export interface ManifoldSource {
@@ -61,23 +56,12 @@ export interface ManifoldStatus {
 }
 
 /** The picked manifold arc in a `<tycho-manifolds>`, with its departure `phase` in TU, its initial `state` in DU and DU/TU, and its `stop`. */
-export interface ManifoldArc {
-  phase: number;
-  state: ArrayLike<number>;
-  stop: ManifoldStop;
-}
+export type ManifoldPick = Pick<ManifoldArc, 'phase' | 'stop'> & { state: ArrayLike<number> };
 
 /** The detail of the `input` and `change` events of a `<tycho-manifolds>`, with the `key` of the changed part of the value and the whole `value`. */
 export interface ManifoldsDetail {
   key: keyof ManifoldsValue;
   value: ManifoldsValue;
-}
-
-/** An integrated manifold arc, with its `branch`, its signed `time` per sample in TU, and its `states`, six numbers per sample in DU and DU/TU. */
-export interface ManifoldArcData {
-  branch: ManifoldBranch;
-  time: ArrayLike<number>;
-  states: ArrayLike<number>;
 }
 
 /** The colors of the manifolds as `[dark, light]`, violet for the stable tubes, orange for the unstable tubes, and the blue of interaction for the picked arc. */
@@ -166,7 +150,7 @@ function within(time: ArrayLike<number>, duration: number): number {
  * before it calls the function again, e.g. at each step of a drag of the propagation time.
  */
 export function manifoldArrays(
-  arcs: readonly ManifoldArcData[],
+  arcs: readonly Pick<ManifoldArc, 'branch' | 'time' | 'states'>[],
   duration: number,
   picked: number | null,
   options: { maxSamples?: number; length?: number } = {},
@@ -214,7 +198,7 @@ export function manifoldArrays(
 }
 
 const BRANCHES: readonly ManifoldBranch[] = ['Ws+', 'Ws-', 'Wu+', 'Wu-'];
-const STOPS: Record<ManifoldStop, string> = { duration: 'Duration', escape: 'Escape', primary: 'Primary', secondary: 'Secondary' };
+const STOPS: Record<ManifoldArc['stop'], string> = { time: 'Duration', escape: 'Escape', primary: 'Primary', secondary: 'Secondary' };
 const STOP_CHARS = Math.max(...Object.values(STOPS).map((s) => s.length));
 const MOST_PERIODS = 6;
 const OFFSETS: readonly [number, number] = [1e-8, 1e-3];
@@ -331,7 +315,7 @@ export class TychoManifoldsElement extends Base {
   private _units: ManifoldUnits = DU;
   private _kind: ManifoldKind = 'orbit';
   private _status: ManifoldStatus | null = null;
-  private _arc: ManifoldArc | null = null;
+  private _arc: ManifoldPick | null = null;
 
   constructor() {
     super();
@@ -493,11 +477,11 @@ export class TychoManifoldsElement extends Base {
   }
 
   /** The picked arc shown in the readout, or null for a blank readout. */
-  get arc(): ManifoldArc | null {
+  get arc(): ManifoldPick | null {
     return this._arc;
   }
 
-  set arc(a: ManifoldArc | null) {
+  set arc(a: ManifoldPick | null) {
     this._arc = a;
     this.write();
   }

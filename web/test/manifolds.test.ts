@@ -32,7 +32,17 @@ interface Expected {
 }
 interface Cases {
   constants: { local_stability: object; routh_mass_ratio: number; manifold_offset: number; manifold_escape: number; count: number };
-  orbits: Record<string, Expected & { recipe: PeriodicOrbit; multipliers: [number, number][]; phases: number[]; local_stability: number[] }>;
+  orbits: Record<
+    string,
+    Expected & {
+      recipe: PeriodicOrbit;
+      multipliers: [number, number][];
+      phases: number[];
+      local_stability: number[];
+      horizon?: number;
+      local_stability_at_horizon?: number[];
+    }
+  >;
   equilibria: Record<string, Expected & { mass_ratio: number; point: 1 | 2 | 3 | 4 | 5; period: number }>;
 }
 const cases = JSON.parse(readFileSync(new URL('../../spec/objects/manifolds.json', import.meta.url), 'utf-8')) as Cases;
@@ -108,6 +118,9 @@ describe('the shared cases of the local stability and the manifolds', () => {
       close(values[i]![1], im, `${name} multiplier ${i}`);
     });
     closeAll(localStability(expected.recipe, expected.phases), expected.local_stability, name);
+    if (expected.horizon !== undefined) {
+      closeAll(localStability(expected.recipe, expected.phases, { horizon: expected.horizon }), expected.local_stability_at_horizon!, name, ARC_TOLERANCE);
+    }
     const starts = manifoldStarts(expected.recipe, { count });
     expect(starts.status).toBe(expected.status);
     close(starts.multiplier, expected.multiplier, name);
@@ -192,6 +205,58 @@ describe('the local stability', () => {
         expect(Math.abs(values[i]! - direct), `${name} at ${t}`).toBeLessThan(1e-8);
       });
     }
+  });
+
+  it('is the default over one period, bit for bit', () => {
+    const recipe = orbit('earth-moon-halo-l1');
+    const phases = Array.from({ length: 16 }, (_, i) => (i * recipe.period) / 16);
+    expect(Array.from(localStability(recipe, phases, { horizon: recipe.period }))).toEqual(Array.from(localStability(recipe, phases)));
+  });
+
+  it('is continuous at a horizon of one period', () => {
+    const recipe = orbit('earth-moon-halo-l1');
+    const phases = Array.from({ length: 8 }, (_, i) => (i * recipe.period) / 8);
+    const below = localStability(recipe, phases, { horizon: (1 - 1e-6) * recipe.period });
+    const at = localStability(recipe, phases);
+    phases.forEach((_, i) => expect(Math.abs(below[i]! / at[i]! - 1)).toBeLessThan(1e-5));
+  });
+
+  it('tends to the largest eigenvalue of the symmetric part of the Jacobian as the horizon shrinks', () => {
+    const recipe = orbit('earth-moon-halo-l1');
+    const mu = recipe.mass_ratio;
+    const t = 0.3 * recipe.period;
+    const x = state(recipe, t);
+    const h = 1e-6;
+    const jacobian = new Float64Array(36);
+    for (let j = 0; j < 6; j++) {
+      const plus = new Float64Array(6);
+      const minus = new Float64Array(6);
+      derivative(
+        Array.from(x, (v, c) => v + (c === j ? h : 0)),
+        mu,
+        plus,
+      );
+      derivative(
+        Array.from(x, (v, c) => v - (c === j ? h : 0)),
+        mu,
+        minus,
+      );
+      for (let i = 0; i < 6; i++) jacobian[6 * i + j] = (plus[i]! - minus[i]!) / (2 * h);
+    }
+    const epsilon = 1e-7;
+    const shifted = Float64Array.from(
+      { length: 36 },
+      (_, k) => (k % 7 === 0 ? 1 : 0) + (epsilon * (jacobian[k]! + jacobian[6 * (k % 6) + Math.floor(k / 6)]!)) / 2,
+    );
+    const limit = logLargestSingularValue(shifted) / epsilon;
+    const errors = [1e-3, 1e-4].map((fraction) => Math.abs(localStability(recipe, [t], { horizon: fraction * recipe.period })[0]! - limit));
+    expect(errors[1]! / errors[0]!).toBeGreaterThan(0.05);
+    expect(errors[1]! / errors[0]!).toBeLessThan(0.2);
+  });
+
+  it('refuses a horizon that is not above 0 and at most one period', () => {
+    const recipe = orbit('earth-moon-halo-l1');
+    for (const horizon of [0, -1, 1.01 * recipe.period, NaN, Infinity]) expect(() => localStability(recipe, [0], { horizon })).toThrow(RangeError);
   });
 
   it('is never negative, and positive on a stable DRO', () => {

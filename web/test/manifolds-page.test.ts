@@ -118,11 +118,7 @@ interface Change {
   name: string;
   setup?: string;
   act: string;
-  label?: RegExp;
 }
-
-const SLIDER_LABEL = /tycho-slider > (span\.name|tycho-info)\b/;
-const STATUS_LABEL = /div\.status > tycho-info\b/;
 
 const CHANGES: Change[] = [
   ...['Ws+', 'Ws-', 'Wu+', 'Wu-'].map((b) => ({ name: `toggle ${b}`, act: `${part(`.chip[data-branch="${b}"]`)}.click();` })),
@@ -131,24 +127,22 @@ const CHANGES: Change[] = [
   { name: 'step the offset', act: press('offset', 'ArrowLeft') },
   { name: 'step the duration', act: press('duration', 'ArrowLeft') },
   { name: 'pick another source', act: `const s = ${part('select')}; s.value = 'L2'; s.dispatchEvent(new Event('change', { bubbles: true }));` },
-  { name: 'show a status', act: `m.status = { label: 'Computing 037/096' };`, label: STATUS_LABEL },
+  { name: 'show a status', act: `m.status = { label: 'Computing 037/096' };` },
   { name: 'change the status', setup: `m.status = { label: 'Computing 001/096' };`, act: `m.status = { label: 'Computing 096/096' };` },
   {
     name: 'show a status with an info icon',
     setup: `m.status = { label: 'Computing 001/096' };`,
     act: `m.status = { label: 'Krein quartet', info: 'The orbit has four complex multipliers off the unit circle.' };`,
-    label: STATUS_LABEL,
   },
   {
     name: 'clear the status',
     setup: `m.status = { label: 'Krein quartet', info: 'Four complex multipliers.' };`,
     act: `m.status = null;`,
-    label: STATUS_LABEL,
   },
   { name: 'pick an arc', act: ARC },
   { name: 'clear the arc', setup: ARC, act: `m.arc = null; m.object = null;` },
-  { name: 'switch to km and days', act: `m.units = ${KM};`, label: SLIDER_LABEL },
-  { name: 'switch to km and days with an arc', setup: ARC, act: `m.units = ${KM};`, label: SLIDER_LABEL },
+  { name: 'switch to km and days', act: `m.units = ${KM};` },
+  { name: 'switch to km and days with an arc', setup: ARC, act: `m.units = ${KM};` },
   { name: 'set a new period', act: `m.period = 11.7;` },
   ...(['collinear', 'spiral', 'mobius', 'none'] as const).map((k) => ({ name: `switch to the kind ${k}`, act: `m.kind = '${k}';` })),
   { name: 'switch back to the kind orbit', setup: `m.kind = 'none';`, act: `m.kind = 'orbit';` },
@@ -188,8 +182,7 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
     const out = await chrome.evaluate<{ element: string; dx: number; dy: number; dw: number; dh: number }[]>(
       `(async () => { ${frames} return audit.diff(); })()`,
     );
-    const ofLabel = (o: (typeof out)[number]) => c.label !== undefined && c.label.test(o.element) && o.dy === 0 && o.dh === 0;
-    return out.filter((o) => !ofLabel(o)).map((o) => `${c.name}: ${o.element} moved by (${o.dx}, ${o.dy}) and resized by (${o.dw}, ${o.dh})`);
+    return out.map((o) => `${c.name}: ${o.element} moved by (${o.dx}, ${o.dy}) and resized by (${o.dw}, ${o.dh})`);
   }
 
   for (const size of SIZES) {
@@ -283,15 +276,20 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
       expect(await chrome.evaluate(values)).toEqual(['', '', '', '', '', '', '', '']);
       await chrome.evaluate(ARC);
       expect(await chrome.evaluate(values)).toEqual(
-        figures([' 1.2345', 'Secondary', '‒0.836100', ' 0.002100', ' 0.012300', '‒0.263400', ' 0.000000', ' 0.000000']),
+        figures([' 1.2345', 'Secondary', '‒0.836100', ' 0.012300', ' 0.000000', ' 0.002100', '‒0.263400', ' 0.000000']),
       );
       await chrome.evaluate(`m.units = ${KM};`);
       expect(await chrome.evaluate(values)).toEqual(
-        figures(['  5.361', 'Secondary', ' ‒321396.8', '  0.00214', '    4728.1', ' ‒0.26822', '       0.0', '  0.00000']),
+        figures(['  5.361', 'Secondary', ' ‒321396.8', '    4728.1', '       0.0', '  0.00214', ' ‒0.26822', '  0.00000']),
       );
       expect(
         await chrome.evaluate(`[...m.shadowRoot.querySelector('tycho-readouts').shadowRoot.querySelectorAll('dt > span')].map((s) => s.textContent)`),
-      ).toEqual(['Phase, τ [days]', 'Stop', 'x [km]', 'vx [km/s]', 'y [km]', 'vy [km/s]', 'z [km]', 'vz [km/s]']);
+      ).toEqual(['Phase, τ [days]', 'Stop', 'x [km]', 'y [km]', 'z [km]', 'vx [km/s]', 'vy [km/s]', 'vz [km/s]']);
+      expect(await chrome.evaluate(`[...m.shadowRoot.querySelectorAll('tycho-slider')].map((s) => s.shadowRoot.querySelector('.label').textContent)`)).toEqual([
+        'Arcs, N',
+        'Offset, δ [km]',
+        'Duration [days]',
+      ]);
     }, 60000);
 
     it(`gives the controls touch targets of 44 px on a coarse pointer and 30 px otherwise, within the width of the side panel, on ${size.name}`, async () => {

@@ -392,7 +392,7 @@ export class TychoManifoldsElement extends Base {
     this.offset.scale = 'log';
     this.offset.chars = fixedChars({ digits: 2 });
     this.offset.format = (v) => formatFixed(v, { digits: 2 });
-    this.duration = slider('duration', 'Duration, T', TIPS.duration, 'About the duration');
+    this.duration = slider('duration', 'Duration', TIPS.duration, 'About the duration');
     this.duration.chars = fixedChars({ decimals: 3, integers: 3 });
     this.duration.format = (v) => formatFixed(v, { decimals: 3, integers: 3 });
 
@@ -401,7 +401,7 @@ export class TychoManifoldsElement extends Base {
     this.statusText = stamp('span', '') as HTMLSpanElement;
     this.statusInfo = info('', 'About the status');
     this.statusInfo.hidden = true;
-    status.append(this.statusText, this.statusInfo);
+    status.append(this.statusInfo, this.statusText);
 
     const arc = stamp('div', 'arc');
     this.readouts = document.createElement('tycho-readouts') as TychoReadoutsElement;
@@ -602,12 +602,14 @@ export class TychoManifoldsElement extends Base {
     this.count.disabled = none || k === 'collinear';
     this.count.value = v.count;
     this.offset.disabled = none;
+    this.offset.units = [...new Set(['DU', 'km', u.lengthUnit])];
     this.offset.unit = u.lengthUnit;
     this.offset.min = OFFSETS[0] * u.length;
     this.offset.max = OFFSETS[1] * u.length;
     this.offset.value = v.offset * u.length;
     const t = this._period * u.time;
     this.duration.disabled = none;
+    this.duration.units = [...new Set(['TU', 'days', u.timeUnit])];
     this.duration.unit = u.timeUnit;
     this.duration.min = 0;
     this.duration.max = MOST_PERIODS * t;
@@ -631,7 +633,8 @@ export class TychoManifoldsElement extends Base {
       this.readouts.items = [
         { key: 'phase', label: 'Phase, τ', unit: u.timeUnit, format: formats.time, info: TIPS.phase },
         { key: 'stop', label: 'Stop', chars: STOP_CHARS, info: TIPS.stop },
-        ...['x', 'y', 'z'].flatMap((c) => [axis(c, u.lengthUnit, formats.length), axis(`v${c}`, u.velocityUnit, formats.velocity)]),
+        ...['x', 'y', 'z'].map((c) => axis(c, u.lengthUnit, formats.length)),
+        ...['vx', 'vy', 'vz'].map((c) => axis(c, u.velocityUnit, formats.velocity)),
       ];
     }
     const a = this._arc;

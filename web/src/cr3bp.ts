@@ -174,12 +174,12 @@ function integrate(
   duration: number,
   rtol: number,
   atol: number,
-  keep: boolean,
+  keep: number,
   after?: AfterStep,
 ): Steps {
   if (!(duration > 0 && duration < Infinity)) throw new Error(`the duration of a propagation is positive and finite, not ${duration}`);
   const n = y.length;
-  const stride = 2 + 5 * n;
+  const stride = 2 + 5 * keep;
   const k = Array.from({ length: 7 }, () => new Float64Array(n));
   const stage = new Float64Array(n);
   const next = new Float64Array(n);
@@ -230,16 +230,16 @@ function integrate(
       const at = stride * steps;
       dense[at] = t;
       dense[at + 1] = h;
-      for (let i = 0; i < n; i++) {
+      for (let i = 0; i < keep; i++) {
         const difference = next[i]! - y[i]!;
         const bspl = h * k[0]![i]! - difference;
         let d = 0;
         for (let j = 0; j < 7; j++) d += D[j]! * k[j]![i]!;
         dense[at + 2 + i] = y[i]!;
-        dense[at + 2 + n + i] = difference;
-        dense[at + 2 + 2 * n + i] = bspl;
-        dense[at + 2 + 3 * n + i] = difference - h * k[6]![i]! - bspl;
-        dense[at + 2 + 4 * n + i] = h * d;
+        dense[at + 2 + keep + i] = difference;
+        dense[at + 2 + 2 * keep + i] = bspl;
+        dense[at + 2 + 3 * keep + i] = difference - h * k[6]![i]! - bspl;
+        dense[at + 2 + 4 * keep + i] = h * d;
       }
     }
     steps++;
@@ -323,7 +323,7 @@ export function propagate(state: ArrayLike<number>, massRatio: number, duration:
   const y = Float64Array.from({ length: 6 }, (_, i) => state[i]!);
   const rtol = options.rtol ?? INTEGRATOR_TOLERANCE;
   const atol = options.atol ?? INTEGRATOR_TOLERANCE;
-  const { steps, rejected, dense } = integrate(y, derivative, massRatio, duration, rtol, atol, true);
+  const { steps, rejected, dense } = integrate(y, derivative, massRatio, duration, rtol, atol, 6);
   const { maxSamples = Infinity, minSamples = 0 } = options;
   const n = Math.max(2, Math.min(Math.max(steps + 1, Math.floor(minSamples)), Math.floor(maxSamples)));
   const time = new Float64Array(n);
@@ -393,7 +393,7 @@ function withVariations(state: ArrayLike<number>, period: number, massRatio: num
     y[i] = state[i]!;
     y[6 + 7 * i] = 1;
   }
-  return { y, ...integrate(y, variational, massRatio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, keep) };
+  return { y, ...integrate(y, variational, massRatio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, keep ? 6 : 0) };
 }
 
 function fromPosition(a: ArrayLike<number>, at: number, b: ArrayLike<number>): number {
@@ -413,7 +413,7 @@ export function isCandidate(orbit: PeriodicOrbitLike): boolean {
   try {
     const { y, steps, dense } = withVariations(state, period, mass_ratio, true);
     let extent = fromPosition(y, 0, state);
-    for (let j = 0; j < steps; j++) extent = Math.max(extent, fromPosition(dense, 212 * j + 2, state));
+    for (let j = 0; j < steps; j++) extent = Math.max(extent, fromPosition(dense, 32 * j + 2, state));
     const closure = apart(y, state);
     return !(closure <= CLOSURE_TOLERANCE * norm(y.subarray(6)) && closure <= EXTENT_TOLERANCE * extent);
   } catch {
@@ -783,7 +783,7 @@ function factorize(orbit: PeriodicOrbitLike): Factorization {
     firstSteps.push(count);
     return 'changed';
   };
-  const { steps, dense } = integrate(y, variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, true, after);
+  const { steps, dense } = integrate(y, variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, 42, after);
   factors.push(y.slice(6));
   return { state: Float64Array.from(state), period, massRatio: mass_ratio, dense, steps, nodes, firstSteps, factors };
 }
@@ -1142,7 +1142,7 @@ export function manifoldArc(
     return stop === 'time' ? 'go' : 'stop';
   };
   try {
-    integrate(y, derivative, mu, duration, options.rtol ?? INTEGRATOR_TOLERANCE, options.atol ?? INTEGRATOR_TOLERANCE, false, after);
+    integrate(y, derivative, mu, duration, options.rtol ?? INTEGRATOR_TOLERANCE, options.atol ?? INTEGRATOR_TOLERANCE, 0, after);
   } catch (error) {
     if (!(error instanceof Error && error.message.startsWith('the step of the integrator'))) throw error;
     const [rho1, rho2] = distances(states.slice(-6));

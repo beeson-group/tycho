@@ -198,7 +198,7 @@ def _first_step(y: np.ndarray, f0: np.ndarray, mu: float, duration: float, rtol:
 
 
 def _integrate(
-    y: np.ndarray, right_hand_side: Any, mu: float, duration: float, rtol: float, atol: float, keep: bool, after: Any = None
+    y: np.ndarray, right_hand_side: Any, mu: float, duration: float, rtol: float, atol: float, keep: int, after: Any = None
 ) -> tuple[int, int, np.ndarray, float]:
     if not 0 < duration < math.inf:
         raise ValueError(f"the duration of a propagation is positive and finite, not {duration}")
@@ -228,9 +228,11 @@ def _integrate(
                 raise ValueError(f"the step of the integrator fell to {h} at time {t}")
             continue
         if keep:
-            difference = stage - y
-            bspl = h * k[0] - difference
-            dense.append(np.concatenate([[t, h], y, difference, bspl, difference - h * k[6] - bspl, h * _weighted(_D, k)]))
+            difference = stage[:keep] - y[:keep]
+            bspl = h * k[0, :keep] - difference
+            dense.append(
+                np.concatenate([[t, h], y[:keep], difference, bspl, difference - h * k[6, :keep] - bspl, h * _weighted(_D, k[:, :keep])])
+            )
         steps += 1
         t = duration if last else t + h
         y[:] = stage
@@ -245,7 +247,7 @@ def _integrate(
         h *= min(1, grow) if after_reject else grow
         previous_error = max(error, 1e-4)
         after_reject = False
-    return steps, rejected, np.array(dense).reshape(-1, 2 + 5 * y.size), t
+    return steps, rejected, np.array(dense).reshape(-1, 2 + 5 * keep), t
 
 
 def _dense_value(rows: np.ndarray, n: int, theta: Any) -> np.ndarray:
@@ -273,7 +275,7 @@ def propagate(
     body. The runtime takes the same steps.
     """
     y = np.array(state, dtype=np.float64).reshape(6)
-    steps, rejected, dense, _ = _integrate(y, _state_derivative, mass_ratio, float(duration), rtol, atol, True)
+    steps, rejected, dense, _ = _integrate(y, _state_derivative, mass_ratio, float(duration), rtol, atol, 6)
     most = math.inf if max_samples is None else math.floor(max_samples)
     n = int(max(2, min(max(steps + 1, math.floor(min_samples)), most)))
     position = np.arange(n - 1) * steps / (n - 1)
@@ -331,7 +333,7 @@ def monodromy(orbit: Any) -> tuple[np.ndarray, np.ndarray]:
 
 def _with_variations(state: np.ndarray, period: float, mass_ratio: float, keep: bool) -> tuple[np.ndarray, np.ndarray]:
     y = np.concatenate([state, np.eye(6).ravel()])
-    _, _, dense, _ = _integrate(y, _variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, keep)
+    _, _, dense, _ = _integrate(y, _variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, 6 if keep else 0)
     return y, dense
 
 
@@ -663,7 +665,7 @@ def _factorize(orbit: Any) -> _Factorization:
         first_steps.append(count)
         return "changed"
 
-    _, _, dense, _ = _integrate(y, _variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, True, after)
+    _, _, dense, _ = _integrate(y, _variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, 42, after)
     factors.append(y[6:].reshape(6, 6).copy())
     return _Factorization(state, period, mass_ratio, dense, nodes, first_steps, factors)
 
@@ -996,7 +998,7 @@ def manifold_arc(
         return "go" if stop == "time" else "stop"
 
     try:
-        _integrate(y, _state_derivative, mu, float(duration), rtol, atol, False, after)
+        _integrate(y, _state_derivative, mu, float(duration), rtol, atol, 0, after)
     except ValueError as error:
         if not str(error).startswith("the step of the integrator"):
             raise

@@ -586,10 +586,7 @@ export const LOCAL_STABILITY = Object.freeze({
   label: 'Local stability',
   unit: 'TU⁻¹',
   colormap: 'magma',
-  info:
-    'Local stability is the finite-time Lyapunov exponent over one period, i.e. the natural logarithm of the largest singular value of the state ' +
-    'transition matrix over one period from each point, divided by the period. The separation of nearby trajectories grows faster where the value ' +
-    'is larger, and the value is positive on stable orbits as well.',
+  info: 'The one-period finite-time Lyapunov exponent of the full nondimensional state.',
 } as const);
 
 /** The Routh critical mass ratio, `(1 - sqrt(23 / 27)) / 2` or about 0.0385. Above it, L4 and L5 are unstable and their manifolds are spirals. */
@@ -832,16 +829,25 @@ function wrap(t: number, period: number): number {
 
 /**
  * The local stability of a periodic orbit at the times `times` in TU, i.e. the natural logarithm of the largest singular value of the state transition matrix
- * from t to t + T, divided by the period T. The times are taken modulo the period. The matrix is computed as `Phi(t, t_k) M_k Phi(t, t_k)^-1`, where t_k is
- * the last node before t and M_k is the monodromy matrix from t_k. The accuracy of this form is not lost at large multipliers. The local stability is never
- * negative.
+ * from t to t + `horizon`, divided by `horizon`. The singular value is taken in the nondimensional Euclidean norm of the full state. The horizon is the period
+ * T by default, and the times are taken modulo the period. Over one period, the matrix is computed as `Phi(t, t_k) M_k Phi(t, t_k)^-1`, where t_k is the last
+ * node before t and M_k is the monodromy matrix from t_k. The accuracy of this form is not lost at large multipliers. Below one period, the matrix is
+ * integrated from the state at t over the horizon, and the local stability tends to the largest eigenvalue of the symmetric part of the Jacobian as the
+ * horizon shrinks. The local stability is never negative. Throws a `RangeError` when the horizon is not above 0 and at most the period.
  */
-export function localStability(orbit: PeriodicOrbitLike, times: ArrayLike<number>): Float64Array {
+export function localStability(orbit: PeriodicOrbitLike, times: ArrayLike<number>, options: { horizon?: number } = {}): Float64Array {
   const f = factorize(orbit);
+  const horizon = options.horizon ?? f.period;
+  if (!(horizon > 0 && horizon <= f.period))
+    throw new RangeError(`the horizon of the local stability is above 0 and at most the period ${f.period}, not ${horizon}`);
   const cycles: Float64Array[] = [];
   const out = new Float64Array(times.length);
   for (let i = 0; i < times.length; i++) {
     const { values, segment } = at(f, wrap(times[i]!, f.period));
+    if (horizon < f.period) {
+      out[i] = logLargestSingularValue(monodromy([values.subarray(0, 6), horizon, f.massRatio]).matrix) / horizon;
+      continue;
+    }
     const phi = values.subarray(6);
     cycles[segment] ??= cyclic(f, segment);
     out[i] = logLargestSingularValue(product(product(phi, cycles[segment]!), inverse(phi))) / f.period;

@@ -65,6 +65,12 @@ def test_the_shared_cases_of_periodic_orbits(name):
     values = multipliers(ty.monodromy(recipe)[1])
     _close(np.stack([np.real(values), np.imag(values)], axis=1), expected["multipliers"])
     _close(ty.local_stability(recipe, expected["phases"]), expected["local_stability"])
+    if "horizon" in expected:
+        _close(
+            ty.local_stability(recipe, expected["phases"], horizon=expected["horizon"]),
+            expected["local_stability_at_horizon"],
+            ARC_TOLERANCE,
+        )
     result = ty.manifold_starts(recipe, count=COUNT)
     assert result.period == recipe["period"]
     _check_starts(result, expected, recipe["mass_ratio"])
@@ -124,6 +130,40 @@ def test_the_local_stability_is_the_exponent_of_the_stm_integrated_over_one_peri
     for t, value in zip(phases, ty.local_stability(recipe, phases), strict=True):
         direct = log_largest_singular_value(ty.monodromy((_state(recipe, t), period, recipe["mass_ratio"]))[1]) / period
         assert abs(value - direct) < 1e-8
+
+
+def test_the_local_stability_over_the_period_is_the_default():
+    recipe = _orbit("earth-moon-halo-l1")
+    phases = np.arange(16) * recipe["period"] / 16
+    assert np.array_equal(ty.local_stability(recipe, phases, horizon=recipe["period"]), ty.local_stability(recipe, phases))
+
+
+def test_the_local_stability_is_continuous_at_the_period():
+    recipe = _orbit("earth-moon-halo-l1")
+    phases = np.arange(8) * recipe["period"] / 8
+    below = ty.local_stability(recipe, phases, horizon=(1 - 1e-6) * recipe["period"])
+    assert np.all(np.abs(below / ty.local_stability(recipe, phases) - 1) < 1e-5)
+
+
+def test_the_local_stability_tends_to_the_largest_eigenvalue_of_the_symmetric_part_of_the_jacobian():
+    recipe = _orbit("earth-moon-halo-l1")
+    period, mu = recipe["period"], recipe["mass_ratio"]
+    t = 0.3 * period
+    x = _state(recipe, t)
+    h = 1e-6
+    jacobian = np.stack([(ty.derivative(x + h * e, mu) - ty.derivative(x - h * e, mu)) / (2 * h) for e in np.eye(6)], axis=1)
+    limit = float(np.max(np.linalg.eigvalsh((jacobian + jacobian.T) / 2)))
+    frozen = float(np.max(np.real(np.linalg.eigvals(jacobian))))
+    errors = [abs(ty.local_stability(recipe, [t], horizon=fraction * period)[0] - limit) for fraction in (1e-3, 1e-4)]
+    assert 0.05 < errors[1] / errors[0] < 0.2
+    assert errors[1] < 1e-2 * abs(limit - frozen)
+
+
+@pytest.mark.parametrize("horizon", [0, -1, 1.01, math.nan, math.inf])
+def test_a_horizon_outside_the_period_is_refused(horizon):
+    recipe = _orbit("earth-moon-halo-l1")
+    with pytest.raises(ValueError, match="horizon"):
+        ty.local_stability(recipe, [0], horizon=horizon * recipe["period"])
 
 
 def test_the_local_stability_is_never_negative_and_positive_on_a_stable_dro():

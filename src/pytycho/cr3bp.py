@@ -483,11 +483,7 @@ LOCAL_STABILITY = MappingProxyType(
         "label": "Local stability",
         "unit": "TU⁻¹",
         "colormap": "magma",
-        "info": (
-            "Local stability is the finite-time Lyapunov exponent over one period, i.e. the natural logarithm of the largest singular "
-            "value of the state transition matrix over one period from each point, divided by the period. The separation of nearby "
-            "trajectories grows faster where the value is larger, and the value is positive on stable orbits as well."
-        ),
+        "info": "The one-period finite-time Lyapunov exponent of the full nondimensional state.",
     }
 )
 """The label, the unit, the colormap, and the text of the info tooltip of the local stability.
@@ -710,20 +706,29 @@ def _wrap(t: float, period: float) -> float:
     return tau if tau < period else 0.0
 
 
-def local_stability(orbit: Any, times: Any) -> np.ndarray:
+def local_stability(orbit: Any, times: Any, horizon: float | None = None) -> np.ndarray:
     r"""The local stability of a periodic orbit at the times ``times`` in TU.
 
     The local stability is the natural logarithm of the largest singular value of the state transition matrix from :math:`t` to :math:`t +
-    T`, divided by the period :math:`T`. The times are taken modulo the period. The matrix is computed as :math:`\Phi(t, t_k) M_k \Phi(t,
-    t_k)^{-1}`, where :math:`t_k` is the last node of :func:`node_factors` before :math:`t` and :math:`M_k` is the monodromy matrix from
-    :math:`t_k`. The accuracy of this form is not lost at large multipliers. The local stability is never negative. The runtime computes the
-    same numbers.
+    \Delta t`, divided by the horizon :math:`\Delta t`. The singular value is taken in the nondimensional Euclidean norm of the full state.
+    The horizon is the period :math:`T` by default, and the times are taken modulo the period. Over one period, the matrix is computed as
+    :math:`\Phi(t, t_k) M_k \Phi(t, t_k)^{-1}`, where :math:`t_k` is the last node of :func:`node_factors` before :math:`t` and :math:`M_k`
+    is the monodromy matrix from :math:`t_k`. The accuracy of this form is not lost at large multipliers. Below one period, the matrix is
+    integrated from the state at :math:`t` over the horizon, and the local stability tends to the largest eigenvalue of the symmetric part
+    of the Jacobian as the horizon shrinks. The local stability is never negative. Raises ``ValueError`` when the horizon
+    is not above 0 and at most the period. The runtime computes the same numbers.
     """
     f = _factorize(orbit)
+    h = f.period if horizon is None else float(horizon)
+    if not 0 < h <= f.period:
+        raise ValueError(f"the horizon of the local stability is above 0 and at most the period {f.period}, not {h}")
     cycles: dict[int, np.ndarray] = {}
     out = []
     for t in np.atleast_1d(np.asarray(times, dtype=np.float64)).tolist():
         values, segment = _at(f, _wrap(t, f.period))
+        if h < f.period:
+            out.append(log_largest_singular_value(monodromy((values[:6], h, f.mass_ratio))[1]) / h)
+            continue
         phi = values[6:].reshape(6, 6)
         if segment not in cycles:
             cycles[segment] = _cyclic(f, segment)

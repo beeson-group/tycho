@@ -158,19 +158,32 @@ const D = [
 
 type RightHandSide = (y: Float64Array, mu: number, out: Float64Array) => void;
 
+type AfterStep = (y: Float64Array, t: number) => 'go' | 'stop' | 'changed';
+
 interface Steps {
   steps: number;
   rejected: number;
   dense: Float64Array;
+  time: number;
 }
 
-function integrate(y: Float64Array, rightHandSide: RightHandSide, mu: number, duration: number, rtol: number, atol: number, keep: boolean): Steps {
+function integrate(
+  y: Float64Array,
+  rightHandSide: RightHandSide,
+  mu: number,
+  duration: number,
+  rtol: number,
+  atol: number,
+  keep: boolean,
+  after?: AfterStep,
+): Steps {
   if (!(duration > 0 && duration < Infinity)) throw new Error(`the duration of a propagation is positive and finite, not ${duration}`);
   const n = y.length;
+  const stride = 2 + 5 * n;
   const k = Array.from({ length: 7 }, () => new Float64Array(n));
   const stage = new Float64Array(n);
   const next = new Float64Array(n);
-  let dense = new Float64Array(keep ? 32 * 256 : 0);
+  let dense = new Float64Array(keep ? stride * 256 : 0);
   let steps = 0;
   let rejected = 0;
 
@@ -209,36 +222,47 @@ function integrate(y: Float64Array, rightHandSide: RightHandSide, mu: number, du
       continue;
     }
     if (keep) {
-      if (32 * (steps + 1) > dense.length) {
+      if (stride * (steps + 1) > dense.length) {
         const grown = new Float64Array(2 * dense.length);
         grown.set(dense);
         dense = grown;
       }
-      const at = 32 * steps;
+      const at = stride * steps;
       dense[at] = t;
       dense[at + 1] = h;
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < n; i++) {
         const difference = next[i]! - y[i]!;
         const bspl = h * k[0]![i]! - difference;
         let d = 0;
         for (let j = 0; j < 7; j++) d += D[j]! * k[j]![i]!;
         dense[at + 2 + i] = y[i]!;
-        dense[at + 8 + i] = difference;
-        dense[at + 14 + i] = bspl;
-        dense[at + 20 + i] = difference - h * k[6]![i]! - bspl;
-        dense[at + 26 + i] = h * d;
+        dense[at + 2 + n + i] = difference;
+        dense[at + 2 + 2 * n + i] = bspl;
+        dense[at + 2 + 3 * n + i] = difference - h * k[6]![i]! - bspl;
+        dense[at + 2 + 4 * n + i] = h * d;
       }
     }
     steps++;
     t = last ? duration : t + h;
     y.set(next);
     k[0]!.set(k[6]!);
+    if (after) {
+      const go = after(y, t);
+      if (go === 'stop') break;
+      if (go === 'changed') rightHandSide(y, mu, k[0]!);
+    }
     const grow = 1 / Math.max(0.1, Math.min(5, power11Of64(error) / power5Of128(previousError) / 0.9));
     h *= afterReject ? Math.min(1, grow) : grow;
     previousError = Math.max(error, 1e-4);
     afterReject = false;
   }
-  return { steps, rejected, dense };
+  return { steps, rejected, dense, time: t };
+}
+
+function denseValue(dense: Float64Array, n: number, at: number, theta: number, i: number): number {
+  const c = at + 2 + i;
+  const theta1 = 1 - theta;
+  return dense[c]! + theta * (dense[c + n]! + theta1 * (dense[c + 2 * n]! + theta * (dense[c + 3 * n]! + theta1 * dense[c + 4 * n]!)));
 }
 
 function roots(x: number): [number, number, number, number, number] {
@@ -308,12 +332,8 @@ export function propagate(state: ArrayLike<number>, massRatio: number, duration:
     const position = (j * steps) / (n - 1);
     const at = 32 * Math.floor(position);
     const theta = position - Math.floor(position);
-    const theta1 = 1 - theta;
     time[j] = dense[at]! + theta * dense[at + 1]!;
-    for (let i = 0; i < 6; i++) {
-      const c = at + 2 + i;
-      states[6 * j + i] = dense[c]! + theta * (dense[c + 6]! + theta1 * (dense[c + 12]! + theta * (dense[c + 18]! + theta1 * dense[c + 24]!)));
-    }
+    for (let i = 0; i < 6; i++) states[6 * j + i] = denseValue(dense, 6, at, theta, i);
   }
   time[n - 1] = duration;
   states.set(y, 6 * (n - 1));
@@ -393,7 +413,7 @@ export function isCandidate(orbit: PeriodicOrbitLike): boolean {
   try {
     const { y, steps, dense } = withVariations(state, period, mass_ratio, true);
     let extent = fromPosition(y, 0, state);
-    for (let j = 0; j < steps; j++) extent = Math.max(extent, fromPosition(dense, 32 * j + 2, state));
+    for (let j = 0; j < steps; j++) extent = Math.max(extent, fromPosition(dense, 212 * j + 2, state));
     const closure = apart(y, state);
     return !(closure <= CLOSURE_TOLERANCE * norm(y.subarray(6)) && closure <= EXTENT_TOLERANCE * extent);
   } catch {
@@ -510,6 +530,12 @@ export function librationPoints(massRatio: number): number[][] {
  * index is 1 when every eigenvalue lies on the unit circle.
  */
 export function stabilityIndex(matrix: ArrayLike<number>): number {
+  let largest = 1;
+  for (const [re, im] of multipliers(matrix)) largest = Math.max(largest, Math.hypot(re, im));
+  return (largest + 1 / largest) / 2;
+}
+
+export function multipliers(matrix: ArrayLike<number>): [number, number][] {
   let trace = 0;
   let squared = 0;
   for (let i = 0; i < 6; i++) {
@@ -530,12 +556,15 @@ export function stabilityIndex(matrix: ArrayLike<number>): number {
           [sum / 2, root / 2],
           [sum / 2, -root / 2],
         ];
-  let largest = 1;
+  const values: [number, number][] = [
+    [1, 0],
+    [1, 0],
+  ];
   for (const [re, im] of sums) {
     const [dRe, dIm] = complexSqrt(re * re - im * im - 4, 2 * re * im);
-    for (const sign of [1, -1]) largest = Math.max(largest, Math.hypot((re + sign * dRe) / 2, (im + sign * dIm) / 2));
+    for (const sign of [1, -1]) values.push([(re + sign * dRe) / 2, (im + sign * dIm) / 2]);
   }
-  return (largest + 1 / largest) / 2;
+  return values.sort((a, b) => Math.hypot(b[0], b[1]) - Math.hypot(a[0], a[1]) || b[0] - a[0] || b[1] - a[1]);
 }
 
 function complexSqrt(re: number, im: number): [number, number] {
@@ -543,4 +572,588 @@ function complexSqrt(re: number, im: number): [number, number] {
   const a = Math.sqrt(Math.max(0, (r + re) / 2));
   const b = Math.sqrt(Math.max(0, (r - re) / 2));
   return [a, im < 0 ? -b : b];
+}
+
+/**
+ * The label, the unit, the colormap, and the text of the info tooltip of the local stability, as displayed on every page that colors an orbit by {@link
+ * localStability}.
+ */
+export const LOCAL_STABILITY = Object.freeze({
+  label: 'Local stability',
+  unit: 'TU⁻¹',
+  colormap: 'magma',
+  info:
+    'Local stability is the finite-time Lyapunov exponent over one period, i.e. the natural logarithm of the largest singular value of the state ' +
+    'transition matrix over one period from each point, divided by the period. The separation of nearby trajectories grows faster where the value ' +
+    'is larger, and the value is positive on stable orbits as well.',
+} as const);
+
+/** The Routh critical mass ratio, `(1 - sqrt(23 / 27)) / 2` or about 0.0385. Above it, L4 and L5 are unstable and their manifolds are spirals. */
+export const ROUTH_MASS_RATIO = (1 - Math.sqrt(23 / 27)) / 2;
+
+/** The offset of the start of a manifold arc from its base point along the eigenvector by default, in DU. */
+export const MANIFOLD_OFFSET = 1e-5;
+
+/** The distance from the origin beyond which a manifold arc is stopped by default, in DU. */
+export const MANIFOLD_ESCAPE = 5;
+
+/**
+ * A branch of a manifold, i.e. `Ws+` or `Ws-` of the stable manifold, or `Wu+` or `Wu-` of the unstable manifold. The signs `+` and `-` are the two sides of
+ * the orbit along the eigenvector.
+ */
+export type ManifoldBranch = 'Ws+' | 'Ws-' | 'Wu+' | 'Wu-';
+
+/** The start of a manifold arc. */
+export interface ManifoldStart {
+  /** The branch of the arc. */
+  branch: ManifoldBranch;
+  /**
+   * The time of the base point along the periodic orbit from its initial state, in TU. At L1 to L3 the phase is 0, and at L4 and L5 it is the angle of the
+   * start on its circle divided by the imaginary part of the eigenvalue.
+   */
+  phase: number;
+  /** The state of the base point, displaced by the offset along the eigenvector. */
+  state: Float64Array;
+}
+
+/** The starts of the manifold arcs of a periodic orbit or of a libration point, as returned by {@link manifoldStarts} and {@link equilibriumStarts}. */
+export interface ManifoldStarts {
+  /**
+   * The linear stability. It is `hyperbolic` when the multiplier of the largest modulus is real and above 1, and `mobius` when it is below -1, in which case
+   * the two sides form one sheet. It is `spiral` at L4 and L5 above {@link ROUTH_MASS_RATIO}, and `krein` for a quartet of complex multipliers off the unit
+   * circle. It is `stable` when every multiplier is within 1e-3 of the unit circle, or when the power iteration does not converge. Starts are given only for
+   * the first three statuses.
+   */
+  status: 'hyperbolic' | 'mobius' | 'spiral' | 'krein' | 'stable';
+  /** The multiplier of the largest modulus over one period, or its modulus when the status is `krein` or `stable`. */
+  multiplier: number;
+  /**
+   * The period of the orbit, in TU. At L1 to L3 it is 2 pi divided by the frequency of the planar center, and at L4 and L5 it is 2 pi divided by the imaginary
+   * part of the eigenvalue.
+   */
+  period: number;
+  /** The starts of the branches `Ws+`, `Ws-`, `Wu+`, and `Wu-` in this order, with `count` starts each, or of `Ws+` and `Wu+` at L4 and L5. */
+  starts: ManifoldStart[];
+}
+
+/** A manifold arc, i.e. a start propagated over a duration, as returned by {@link manifoldArc}. */
+export type ManifoldArc = ManifoldStart & {
+  /** The time of every sample from 0, in TU, negative on a stable branch. */
+  time: Float64Array;
+  /** The state of every sample, six numbers per sample, from the start. */
+  states: Float64Array;
+  /** The reason of the stop, i.e. `time` at the duration, `primary` or `secondary` at a body, or `escape` beyond the escape radius. */
+  stop: 'time' | 'primary' | 'secondary' | 'escape';
+};
+
+const NODE_NORM = 1e3;
+const NEARLY_STABLE = 1e-3;
+const CONVERGED = 1e-13;
+const MOST_ITERATIONS = 50000;
+const STAGNANT = 100;
+const STAGNATED = 1e-9;
+const STRIDE = 2 + 5 * 42;
+const BRANCHES: readonly ManifoldBranch[] = ['Ws+', 'Ws-', 'Wu+', 'Wu-'];
+
+function identity(): Float64Array {
+  const out = new Float64Array(36);
+  for (let i = 0; i < 6; i++) out[7 * i] = 1;
+  return out;
+}
+
+function product(a: ArrayLike<number>, b: ArrayLike<number>): Float64Array {
+  const out = new Float64Array(36);
+  for (let i = 0; i < 6; i++) {
+    for (let j = 0; j < 6; j++) {
+      let sum = 0;
+      for (let l = 0; l < 6; l++) sum += a[6 * i + l]! * b[6 * l + j]!;
+      out[6 * i + j] = sum;
+    }
+  }
+  return out;
+}
+
+function times(a: ArrayLike<number>, v: ArrayLike<number>): Float64Array {
+  const out = new Float64Array(6);
+  for (let i = 0; i < 6; i++) {
+    let sum = 0;
+    for (let l = 0; l < 6; l++) sum += a[6 * i + l]! * v[l]!;
+    out[i] = sum;
+  }
+  return out;
+}
+
+function scaled(v: Float64Array, by: number): Float64Array {
+  return v.map((x) => x / by);
+}
+
+function velocityShift(sign: number): Float64Array {
+  const out = identity();
+  out[6 * 3 + 1] = -sign;
+  out[6 * 4 + 0] = sign;
+  return out;
+}
+
+const TO_CANONICAL = velocityShift(1);
+const FROM_CANONICAL = velocityShift(-1);
+
+export function inverse(matrix: ArrayLike<number>): Float64Array {
+  const canonical = product(product(TO_CANONICAL, matrix), FROM_CANONICAL);
+  const swapped = new Float64Array(36);
+  for (let i = 0; i < 6; i++) {
+    for (let j = 0; j < 6; j++) {
+      const value = canonical[6 * ((j + 3) % 6) + ((i + 3) % 6)]!;
+      swapped[6 * i + j] = i < 3 === j < 3 ? value : -value;
+    }
+  }
+  return product(product(FROM_CANONICAL, swapped), TO_CANONICAL);
+}
+
+export function largestSingularValue(matrix: ArrayLike<number>): number {
+  const c = new Float64Array(36);
+  for (let i = 0; i < 6; i++) {
+    for (let j = 0; j < 6; j++) {
+      let sum = 0;
+      for (let l = 0; l < 6; l++) sum += matrix[6 * l + i]! * matrix[6 * l + j]!;
+      c[6 * i + j] = sum;
+    }
+  }
+  let total = 0;
+  for (let i = 0; i < 36; i++) total += c[i]! * c[i]!;
+  for (let sweep = 0; sweep < 50; sweep++) {
+    let off = 0;
+    for (let p = 0; p < 6; p++) for (let q = p + 1; q < 6; q++) off += 2 * c[6 * p + q]! * c[6 * p + q]!;
+    if (!(off > 1e-32 * total)) break;
+    for (let p = 0; p < 5; p++) {
+      for (let q = p + 1; q < 6; q++) {
+        const cpq = c[6 * p + q]!;
+        if (cpq === 0) continue;
+        const theta = (c[7 * q]! - c[7 * p]!) / (2 * cpq);
+        const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.hypot(theta, 1));
+        const cos = 1 / Math.sqrt(t * t + 1);
+        const sin = t * cos;
+        for (let r = 0; r < 6; r++) {
+          const rp = c[6 * r + p]!;
+          const rq = c[6 * r + q]!;
+          c[6 * r + p] = cos * rp - sin * rq;
+          c[6 * r + q] = sin * rp + cos * rq;
+        }
+        for (let r = 0; r < 6; r++) {
+          const pr = c[6 * p + r]!;
+          const qr = c[6 * q + r]!;
+          c[6 * p + r] = cos * pr - sin * qr;
+          c[6 * q + r] = sin * pr + cos * qr;
+        }
+      }
+    }
+  }
+  let largest = 0;
+  for (let i = 0; i < 6; i++) largest = Math.max(largest, c[7 * i]!);
+  return Math.sqrt(largest);
+}
+
+interface Factorization {
+  state: Float64Array;
+  period: number;
+  massRatio: number;
+  dense: Float64Array;
+  steps: number;
+  nodes: number[];
+  firstSteps: number[];
+  factors: Float64Array[];
+}
+
+function factorize(orbit: PeriodicOrbitLike): Factorization {
+  const { state, period, mass_ratio } = periodicOrbit(orbit);
+  const y = new Float64Array(42);
+  for (let i = 0; i < 6; i++) {
+    y[i] = state[i]!;
+    y[6 + 7 * i] = 1;
+  }
+  const nodes = [0];
+  const firstSteps = [0];
+  const factors: Float64Array[] = [];
+  let count = 0;
+  const after: AfterStep = (y, t) => {
+    count++;
+    if (!(t < period && norm(y.subarray(6)) > NODE_NORM)) return 'go';
+    factors.push(y.slice(6));
+    y.set(identity(), 6);
+    nodes.push(t);
+    firstSteps.push(count);
+    return 'changed';
+  };
+  const { steps, dense } = integrate(y, variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, true, after);
+  factors.push(y.slice(6));
+  return { state: Float64Array.from(state), period, massRatio: mass_ratio, dense, steps, nodes, firstSteps, factors };
+}
+
+export function nodeFactors(orbit: PeriodicOrbitLike): { nodes: number[]; factors: Float64Array[] } {
+  const { nodes, factors } = factorize(orbit);
+  return { nodes, factors };
+}
+
+function cyclic(f: Factorization, k: number): Float64Array {
+  const m = f.factors.length;
+  let out = identity();
+  for (let j = 0; j < m; j++) out = product(f.factors[(k + j) % m]!, out);
+  return out;
+}
+
+function at(f: Factorization, tau: number): { values: Float64Array; segment: number } {
+  let low = 0;
+  let high = f.steps - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if (f.dense[STRIDE * middle]! <= tau) low = middle;
+    else high = middle - 1;
+  }
+  const start = STRIDE * low;
+  const theta = Math.min(1, Math.max(0, (tau - f.dense[start]!) / f.dense[start + 1]!));
+  const values = new Float64Array(42);
+  for (let i = 0; i < 42; i++) values[i] = denseValue(f.dense, 42, start, theta, i);
+  let segment = 0;
+  while (segment + 1 < f.firstSteps.length && f.firstSteps[segment + 1]! <= low) segment++;
+  return { values, segment };
+}
+
+function wrap(t: number, period: number): number {
+  const tau = t - Math.floor(t / period) * period;
+  return tau < period ? tau : 0;
+}
+
+function across(f: Factorization, s: number, horizon: number): Float64Array {
+  const first = at(f, s);
+  let segment = first.segment;
+  let out = inverse(first.values.subarray(6));
+  const m = f.factors.length;
+  let base = 0;
+  for (;;) {
+    const end = segment + 1 < m ? f.nodes[segment + 1]! : f.period;
+    if (s + horizon - base < end) return product(at(f, s + horizon - base).values.subarray(6), out);
+    out = product(f.factors[segment]!, out);
+    segment++;
+    if (segment === m) {
+      segment = 0;
+      base += f.period;
+    }
+  }
+}
+
+/**
+ * The local stability of a periodic orbit at the times `times` in TU, i.e. the natural logarithm of the largest singular value of the state transition matrix
+ * from t to t + `horizon`, divided by `horizon`. The horizon is the period by default, and the times are taken modulo the period. Over one period, the matrix
+ * is computed as `Phi(t, t_k) M_k Phi(t, t_k)^-1`, where t_k is the last node before t and M_k is the monodromy matrix from t_k. The accuracy of this form
+ * is not lost at large multipliers. The local stability is never negative. Throws when the horizon is not positive and finite.
+ */
+export function localStability(orbit: PeriodicOrbitLike, times: ArrayLike<number>, options: { horizon?: number } = {}): Float64Array {
+  const f = factorize(orbit);
+  const horizon = options.horizon ?? f.period;
+  if (!(horizon > 0 && horizon < Infinity)) throw new Error(`the horizon of the local stability is positive and finite, not ${horizon}`);
+  const cycles: Float64Array[] = [];
+  const out = new Float64Array(times.length);
+  for (let i = 0; i < times.length; i++) {
+    const tau = wrap(times[i]!, f.period);
+    let stretch: Float64Array;
+    if (horizon === f.period) {
+      const { values, segment } = at(f, tau);
+      const phi = values.subarray(6);
+      cycles[segment] ??= cyclic(f, segment);
+      stretch = product(product(phi, cycles[segment]!), inverse(phi));
+    } else stretch = across(f, tau, horizon);
+    out[i] = Math.log(largestSingularValue(stretch)) / horizon;
+  }
+  return out;
+}
+
+function unit(v: Float64Array): Float64Array {
+  return scaled(v, norm(v));
+}
+
+function iterate(start: Float64Array, cycle: (v: Float64Array) => Float64Array): Float64Array | undefined {
+  let v = unit(start);
+  let least = Infinity;
+  let since = 0;
+  for (let iteration = 0; iteration < MOST_ITERATIONS; iteration++) {
+    let w = cycle(v);
+    let dot = 0;
+    for (let i = 0; i < 6; i++) dot += w[i]! * v[i]!;
+    if (dot < 0) w = w.map((x) => -x);
+    let change = 0;
+    for (let i = 0; i < 6; i++) change += (w[i]! - v[i]!) * (w[i]! - v[i]!);
+    v = w;
+    change = Math.sqrt(change);
+    if (change < CONVERGED) return v;
+    if (change < least) {
+      least = change;
+      since = 0;
+    } else if (++since === STAGNANT && least < STAGNATED) return v;
+  }
+  return undefined;
+}
+
+function largestColumn(matrix: Float64Array): Float64Array {
+  let best = 0;
+  let largest = -1;
+  for (let j = 0; j < 6; j++) {
+    let sum = 0;
+    for (let i = 0; i < 6; i++) sum += matrix[6 * i + j]! * matrix[6 * i + j]!;
+    if (sum > largest) {
+      largest = sum;
+      best = j;
+    }
+  }
+  return Float64Array.from({ length: 6 }, (_, i) => matrix[6 * i + best]!);
+}
+
+function anchored(v: Float64Array): boolean {
+  const position = Math.hypot(v[0]!, v[1]!, v[2]!);
+  const whole = norm(v);
+  for (let i = 0; i < 6; i++) {
+    const zero = 1e-9 * (i < 3 ? position : whole);
+    if (Math.abs(v[i]!) > zero) return v[i]! > 0;
+  }
+  return true;
+}
+
+function normalized(v: Float64Array): Float64Array {
+  const position = Math.hypot(v[0]!, v[1]!, v[2]!);
+  const whole = norm(v);
+  return scaled(v, position < 1e-3 * whole ? whole : position);
+}
+
+function directions(f: Factorization, stable: boolean, sign: number): Float64Array[] | undefined {
+  const m = f.factors.length;
+  const inverses = stable ? f.factors.map(inverse) : [];
+  const cycle = (v: Float64Array): Float64Array => {
+    if (stable) for (let k = m - 1; k >= 0; k--) v = unit(times(inverses[k]!, v));
+    else for (let k = 0; k < m; k++) v = unit(times(f.factors[k]!, v));
+    return v;
+  };
+  const monodromyMatrix = cyclic(f, 0);
+  const first = iterate(largestColumn(stable ? inverse(monodromyMatrix) : monodromyMatrix), cycle);
+  if (!first) return undefined;
+  const nodes = [first];
+  if (stable) {
+    let v: Float64Array = first.map((x) => sign * x);
+    const backward: Float64Array[] = [];
+    for (let k = m - 1; k >= 1; k--) {
+      v = unit(times(inverses[k]!, v));
+      backward.unshift(v);
+    }
+    nodes.push(...backward);
+  } else for (let k = 0; k + 1 < m; k++) nodes.push(unit(times(f.factors[k]!, nodes[k]!)));
+  return anchored(first) ? nodes : nodes.map((v) => v.map((x) => -x));
+}
+
+function dominant(matrix: Float64Array): { status: ManifoldStarts['status']; multiplier: number } {
+  const [re, im] = multipliers(matrix)[0]!;
+  const modulus = Math.hypot(re, im);
+  if (modulus < 1 + NEARLY_STABLE) return { status: 'stable', multiplier: modulus };
+  if (im !== 0) return { status: 'krein', multiplier: modulus };
+  return { status: re < 0 ? 'mobius' : 'hyperbolic', multiplier: re };
+}
+
+function phases(f: Factorization, count: number): number[] {
+  const parts = 8;
+  const time: number[] = [0];
+  const length: number[] = [0];
+  let previous = f.state;
+  for (let j = 0; j < f.steps; j++) {
+    const start = STRIDE * j;
+    for (let p = 1; p <= parts; p++) {
+      const theta = p / parts;
+      const point = [0, 1, 2].map((i) => denseValue(f.dense, 42, start, theta, i));
+      length.push(length.at(-1)! + Math.hypot(point[0]! - previous[0]!, point[1]! - previous[1]!, point[2]! - previous[2]!));
+      time.push(f.dense[start]! + theta * f.dense[start + 1]!);
+      previous = Float64Array.from(point);
+    }
+  }
+  const total = length.at(-1)!;
+  const out: number[] = [];
+  let r = 0;
+  for (let i = 0; i < count; i++) {
+    const target = (i * total) / count;
+    while (length[r + 1]! < target) r++;
+    const span = length[r + 1]! - length[r]!;
+    out.push(span > 0 ? time[r]! + ((target - length[r]!) / span) * (time[r + 1]! - time[r]!) : time[r]!);
+  }
+  return out;
+}
+
+/**
+ * The starts of the manifold arcs of a periodic orbit, `count` per branch, at base points spaced at equal arc length along the orbit from its initial state,
+ * with the offset `offset` in DU. The stable and the unstable direction are found by power iteration through the state transition matrices of the segments
+ * between the nodes, and carried along the orbit with the state transition matrix. Each direction is scaled to a unit position part, or to a unit state when
+ * its position part is below 1e-3 of the state. Its sign is chosen at the phase 0, so that the first nonzero component of the position part, in the order x, y, and z, is positive.
+ */
+export function manifoldStarts(orbit: PeriodicOrbitLike, options: { count?: number; offset?: number } = {}): ManifoldStarts {
+  const count = options.count ?? 24;
+  const offset = options.offset ?? MANIFOLD_OFFSET;
+  const f = factorize(orbit);
+  const { status, multiplier } = dominant(cyclic(f, 0));
+  const none = (status: ManifoldStarts['status']): ManifoldStarts => ({ status, multiplier, period: f.period, starts: [] });
+  if (status !== 'hyperbolic' && status !== 'mobius') return none(status);
+  const sign = multiplier < 0 ? -1 : 1;
+  const stableNodes = directions(f, true, sign);
+  const unstableNodes = directions(f, false, sign);
+  if (!stableNodes || !unstableNodes) return none('stable');
+  const taus = phases(f, count);
+  const points = taus.map((tau) => at(f, tau));
+  const starts: ManifoldStart[] = [];
+  for (const branch of BRANCHES) {
+    const nodes = branch[1] === 's' ? stableNodes : unstableNodes;
+    const side = branch[2] === '+' ? offset : -offset;
+    taus.forEach((phase, i) => {
+      const { values, segment } = points[i]!;
+      const direction = normalized(times(values.subarray(6), nodes[segment]!));
+      starts.push({ branch, phase, state: Float64Array.from({ length: 6 }, (_, c) => values[c]! + side * direction[c]!) });
+    });
+  }
+  return { status, multiplier, period: f.period, starts };
+}
+
+function planarHessian(point: ArrayLike<number>, mu: number): [number, number, number] {
+  const x1 = point[0]! + mu;
+  const x2 = point[0]! - 1 + mu;
+  const py = point[1]!;
+  const r1 = x1 * x1 + py * py;
+  const r2 = x2 * x2 + py * py;
+  const g1 = (1 - mu) / (r1 * Math.sqrt(r1));
+  const g2 = mu / (r2 * Math.sqrt(r2));
+  const h1 = (3 * g1) / r1;
+  const h2 = (3 * g2) / r2;
+  return [1 - g1 - g2 + h1 * x1 * x1 + h2 * x2 * x2, (h1 * x1 + h2 * x2) * py, 1 - g1 - g2 + (h1 + h2) * py * py];
+}
+
+function eigenvector(re: number, im: number, uxx: number, uxy: number): [Float64Array, Float64Array] {
+  const xRe = uxy + 2 * re;
+  const xIm = 2 * im;
+  const yRe = re * re - im * im - uxx;
+  const yIm = 2 * re * im;
+  return [Float64Array.of(xRe, yRe, 0, re * xRe - im * xIm, re * yRe - im * yIm, 0), Float64Array.of(xIm, yIm, 0, re * xIm + im * xRe, re * yIm + im * yRe, 0)];
+}
+
+function orthogonalAxes(a: Float64Array, b: Float64Array): [Float64Array, Float64Array] {
+  let aa = 0;
+  let bb = 0;
+  let ab = 0;
+  for (let i = 0; i < 6; i++) {
+    aa += a[i]! * a[i]!;
+    bb += b[i]! * b[i]!;
+    ab += a[i]! * b[i]!;
+  }
+  const phi = -Math.atan2(2 * ab, aa - bb) / 2;
+  const cos = Math.cos(phi);
+  const sin = Math.sin(phi);
+  let major = a.map((x, i) => cos * x - sin * b[i]!);
+  let minor = a.map((x, i) => sin * x + cos * b[i]!);
+  if (norm(minor) > norm(major)) [major, minor] = [minor, major.map((x) => -x)];
+  if (!anchored(major)) [major, minor] = [major.map((x) => -x), minor.map((x) => -x)];
+  const position = Math.hypot(major[0]!, major[1]!, major[2]!);
+  const by = position < 1e-3 * norm(major) ? norm(major) : position;
+  return [scaled(major, by), scaled(minor, by)];
+}
+
+/**
+ * The starts of the manifold arcs of the libration point `point` of the mass ratio `massRatio`, from the eigenvectors of the planar linearized equations of
+ * motion, with the offset `offset` in DU. At L1 to L3, four starts are given at the phase 0. At L4 and L5 above {@link ROUTH_MASS_RATIO}, `count` starts of
+ * `Ws+` and of `Wu+` are placed on a circle in the plane of the real and the imaginary part of each complex eigenvector. Below it, the status is `stable` and
+ * starts are not given. Throws when the point is not 1, 2, 3, 4, or 5.
+ */
+export function equilibriumStarts(massRatio: number, point: 1 | 2 | 3 | 4 | 5, options: { count?: number; offset?: number } = {}): ManifoldStarts {
+  if (![1, 2, 3, 4, 5].includes(point)) throw new Error(`a libration point is 1, 2, 3, 4, or 5, not ${point}`);
+  const count = options.count ?? 24;
+  const offset = options.offset ?? MANIFOLD_OFFSET;
+  const base = Float64Array.of(...librationPoints(massRatio)[point - 1]!, 0, 0, 0);
+  const [uxx, uxy, uyy] = planarHessian(base, massRatio);
+  const b = 4 - uxx - uyy;
+  const c = uxx * uyy - uxy * uxy;
+  const discriminant = b * b - 4 * c;
+  const shifted = (direction: Float64Array, side: number) => base.map((x, i) => x + side * direction[i]!);
+  if (discriminant >= 0 && c < 0) {
+    const root = Math.sqrt(discriminant);
+    const lambda = Math.sqrt((-b + root) / 2);
+    const omega = Math.sqrt((b + root) / 2);
+    const period = (2 * Math.PI) / omega;
+    const stable = eigenvector(-lambda, 0, uxx, uxy)[0];
+    const unstable = eigenvector(lambda, 0, uxx, uxy)[0];
+    const direction = (v: Float64Array) => normalized(anchored(v) ? v : v.map((x) => -x));
+    const starts = BRANCHES.map((branch) => ({
+      branch,
+      phase: 0,
+      state: shifted(direction(branch[1] === 's' ? stable : unstable), branch[2] === '+' ? offset : -offset),
+    }));
+    return { status: 'hyperbolic', multiplier: Math.exp(lambda * period), period, starts };
+  }
+  if (discriminant >= 0) {
+    const omega = Math.sqrt((b + Math.sqrt(discriminant)) / 2);
+    return { status: 'stable', multiplier: 1, period: (2 * Math.PI) / omega, starts: [] };
+  }
+  const [alpha, beta] = complexSqrt(-b / 2, Math.sqrt(-discriminant) / 2);
+  const period = (2 * Math.PI) / beta;
+  const starts: ManifoldStart[] = [];
+  for (const branch of ['Ws+', 'Wu+'] as const) {
+    const [major, minor] = orthogonalAxes(...eigenvector(branch === 'Wu+' ? alpha : -alpha, beta, uxx, uxy));
+    for (let i = 0; i < count; i++) {
+      const angle = (2 * Math.PI * i) / count;
+      const direction = major.map((x, c) => Math.cos(angle) * x + Math.sin(angle) * minor[c]!);
+      starts.push({ branch, phase: angle / beta, state: shifted(direction, offset) });
+    }
+  }
+  return { status: 'spiral', multiplier: Math.exp(alpha * period), period, starts };
+}
+
+function reflected(values: ArrayLike<number>): Float64Array {
+  return Float64Array.from(values, (x, i) => (i % 2 === 1 ? -x : x));
+}
+
+/**
+ * The manifold arc of a start, propagated over the positive duration `duration` in TU, with the steps of {@link propagate}. A stable branch is propagated
+ * backward in time through the time reversal of the CR3BP, in which y, vx, vz, and t are negated. After each step, the arc is stopped within `radii[0]` of the
+ * primary or `radii[1]` of the secondary in DU, where 0 turns the test off, beyond `escape` from the origin, or at the duration. A step that falls below 1e-14
+ * of the time is reported as a stop at the nearer body. Throws when the duration is not positive and finite.
+ */
+export function manifoldArc(
+  start: ManifoldStart,
+  massRatio: number,
+  duration: number,
+  options: { radii?: readonly [number, number]; escape?: number; rtol?: number; atol?: number } = {},
+): ManifoldArc {
+  const stable = start.branch[1] === 's';
+  const [primary, secondary] = options.radii ?? [0, 0];
+  const escape = options.escape ?? MANIFOLD_ESCAPE;
+  const mu = massRatio;
+  const y = stable ? reflected(start.state) : Float64Array.from(start.state);
+  const time = [0];
+  const states = Array.from(y);
+  const distances = (y: ArrayLike<number>) => {
+    const s = y[1]! * y[1]! + y[2]! * y[2]!;
+    return [Math.sqrt((y[0]! + mu) ** 2 + s), Math.sqrt((y[0]! - 1 + mu) ** 2 + s), Math.sqrt(y[0]! * y[0]! + s)] as const;
+  };
+  let stop: ManifoldArc['stop'] = 'time';
+  const after: AfterStep = (y, t) => {
+    time.push(t);
+    states.push(...y);
+    const [rho1, rho2, r] = distances(y);
+    if (rho1 <= primary) stop = 'primary';
+    else if (rho2 <= secondary) stop = 'secondary';
+    else if (r > escape) stop = 'escape';
+    return stop === 'time' ? 'go' : 'stop';
+  };
+  try {
+    integrate(y, derivative, mu, duration, options.rtol ?? INTEGRATOR_TOLERANCE, options.atol ?? INTEGRATOR_TOLERANCE, false, after);
+  } catch (error) {
+    if (!(error instanceof Error && error.message.startsWith('the step of the integrator'))) throw error;
+    const [rho1, rho2] = distances(states.slice(-6));
+    stop = rho1 <= rho2 ? 'primary' : 'secondary';
+  }
+  return {
+    branch: start.branch,
+    phase: start.phase,
+    state: Float64Array.from(start.state),
+    time: Float64Array.from(time, (t) => (stable ? -t : t)),
+    states: stable ? reflected(states) : Float64Array.from(states),
+    stop,
+  };
 }

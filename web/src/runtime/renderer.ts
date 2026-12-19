@@ -406,6 +406,16 @@ function cameraBasis(cam: Camera): { right: THREE.Vector3; up: THREE.Vector3; no
   return { right, up: e3, normal };
 }
 
+const TO_CLIP = new THREE.Matrix4();
+
+function segmentDistance(x: number, y: number, ax: number, ay: number, bx: number, by: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const l = dx * dx + dy * dy;
+  const k = l > 0 ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / l)) : 0;
+  return Math.hypot(x - ax - k * dx, y - ay - k * dy);
+}
+
 function stretchOf(cam: Camera): THREE.Vector3 {
   return cam.kind === '3d' && cam.stretch !== undefined ? new THREE.Vector3(...cam.stretch) : new THREE.Vector3(1, 1, 1);
 }
@@ -1672,6 +1682,48 @@ export class TrajectoryDraw implements Draw {
       this.src.ctx.shared.touch(pairs(this.set, dist, 1, this.src.distPairs!));
       for (const p of this.passes.values()) p.touchDist();
     }
+  }
+
+  nearest(camera: THREE.Camera, rect: Rect, x: number, y: number, reach: number): { member: number; distance: number } | null {
+    if (!this.group.visible || !this.drawsLine) return null;
+    this.baseHolder.updateWorldMatrix(true, false);
+    const e = TO_CLIP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.baseHolder.matrixWorld).elements;
+    const { x: ax, y: ay, z: az } = this.anchor;
+    let best = reach;
+    let found = -1;
+    for (const t of this.members) {
+      const buf = this.geo.ensure(t, 0);
+      const s = this.set.start(t);
+      const n = this.set.count(t);
+      let px = NaN;
+      let py = NaN;
+      for (let i = 0; i < n; i++) {
+        const o = 3 * (s + i);
+        const vx = buf[o]! - ax;
+        const vy = buf[o + 1]! - ay;
+        const vz = buf[o + 2]! - az;
+        const w = e[3]! * vx + e[7]! * vy + e[11]! * vz + e[15]!;
+        const cz = (e[2]! * vx + e[6]! * vy + e[10]! * vz + e[14]!) / w;
+        if (!(w > 0) || !(cz > -1 && cz < 1)) {
+          px = NaN;
+          continue;
+        }
+        const sx = ((e[0]! * vx + e[4]! * vy + e[8]! * vz + e[12]!) / w + 1) * 0.5 * rect.w;
+        const sy = (1 - (e[1]! * vx + e[5]! * vy + e[9]! * vz + e[13]!) / w) * 0.5 * rect.h;
+        const d = Number.isNaN(px) ? Math.hypot(x - sx, y - sy) : segmentDistance(x, y, px, py, sx, sy);
+        if (d < best) {
+          best = d;
+          found = t;
+        }
+        px = sx;
+        py = sy;
+      }
+    }
+    return found < 0 ? null : { member: found, distance: best };
+  }
+
+  get setId(): string {
+    return this.set.id;
   }
 
   screenDist(): boolean {
@@ -3814,6 +3866,23 @@ export class PanelAreaRenderer implements ContextHolder {
       });
     }
     return best.gap < Infinity ? best.depth : null;
+  }
+
+  trajectoryAt(x: number, y: number, sets: ReadonlySet<string>, reach: number): { set: string; member: number } | null {
+    for (const p of this.panels.values()) {
+      const { rect } = p;
+      if (p.plan === null || rect.w < 1 || rect.h < 1 || x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) continue;
+      const cam = p.drawn;
+      cam.updateMatrixWorld();
+      let best: { set: string; member: number; distance: number } | null = null;
+      for (const d of p.draws.values()) {
+        if (!(d instanceof TrajectoryDraw) || !sets.has(d.setId)) continue;
+        const hit = d.nearest(cam, rect, x - rect.x, y - rect.y, best?.distance ?? reach);
+        if (hit !== null) best = { set: d.setId, ...hit };
+      }
+      return best === null ? null : { set: best.set, member: best.member };
+    }
+    return null;
   }
 
   plane(pid: string): PanelPlane | null {

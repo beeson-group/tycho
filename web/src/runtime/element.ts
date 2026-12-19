@@ -55,6 +55,7 @@ import { TychoLegendElement, type LegendEntry, type LegendRemoveDetail, type Leg
 import { TychoObjectMenuElement } from './object-menu.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
 import { addBuiltInTool, ONE_ROW_STRIP_PX, setDisabledByViewer, TychoToolStripElement, type ToolDetail } from './tool-strip.js';
+import { TychoManifoldsElement } from './manifolds.js';
 import { GRID_CSS, gridCell, gridList, reserveChars, TychoReadoutsElement } from './readout-grid.js';
 import { icon, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
@@ -152,6 +153,8 @@ const INNER_GAP = 16;
 export const HOLD_MS = 450;
 export const HOLD_SHOWN_AFTER_MS = 120;
 const HOLD_RING_RADIUS = 14.5;
+const FINE_REACH = 16;
+const COARSE_REACH = 24;
 const HOLD_RING_LENGTH = 2 * Math.PI * HOLD_RING_RADIUS;
 const RELEASED_BY = ['pointerdown', 'keydown', 'scroll'] as const;
 const PRESS_SHOWS = 'Press or Enter: show this view.';
@@ -1905,6 +1908,23 @@ export class TychoViewerElement extends Base {
   panelView(panel: string): PanelView | null {
     const plane = this.board.view(panel);
     return plane === null ? null : this.viewOf(plane);
+  }
+
+  /**
+   * The trajectory of one of the sets `sets` that is drawn nearest to the point at `clientX` and `clientY`, e.g. of a click, in the panel under
+   * the point, as `{ set, member }`, where `member` counts the trajectories of the set from 0. Only trajectories drawn as lines by a layer that
+   * is shown are found. The distance is measured on the screen from the point to the drawn segments, and a trajectory farther than `reach` CSS
+   * pixels is not found. The reach is 16 by default, and 24 when the main pointer is coarse, e.g. a finger. It is null when no trajectory is
+   * found, and outside the panels.
+   */
+  trajectoryAt(clientX: number, clientY: number, sets: readonly string[], reach?: number): { set: string; member: number } | null {
+    if (this.renderer === null) return null;
+    const area = this.panelArea.getBoundingClientRect();
+    if (!(area.width > 0)) return null;
+    const k = this.panelArea.offsetWidth / area.width;
+    const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+    const r = reach ?? (coarse ? COARSE_REACH : FINE_REACH);
+    return this.renderer.trajectoryAt((clientX - area.left) * k, (clientY - area.top) * k, new Set(sets), r * k);
   }
 
   /**
@@ -4713,5 +4733,6 @@ export function define(tag = 'tycho-viewer'): void {
   if (!customElements.get('tycho-info')) customElements.define('tycho-info', TychoInfoElement);
   if (!customElements.get('tycho-table')) customElements.define('tycho-table', TychoTableElement);
   if (!customElements.get('tycho-member-strip')) customElements.define('tycho-member-strip', TychoMemberStripElement);
+  if (!customElements.get('tycho-manifolds')) customElements.define('tycho-manifolds', TychoManifoldsElement);
   if (!customElements.get(tag)) customElements.define(tag, TychoViewerElement);
 }

@@ -495,6 +495,79 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
+  for (const [name, wish] of [
+    ['a planar family', `{ family: 'resonant', branch: '11' }`],
+    ['a family in 3d', `{ family: 'halo', libr: '1', branch: 'N' }`],
+  ] as const)
+    it(`keeps the labels, the colorbar, the legend, and the camera in every frame while the members of ${name} are dragged in the local stability with the manifolds open`, async () => {
+      await open(SIZES[0], 'dark');
+      const seen = await run<{
+        frames: { labels: string; bars: number; legend: number; pose: number[] }[];
+        first: number[];
+        last: number[];
+        reloads: number;
+        steps: number;
+      }>(`
+        await record(${wish});
+        const c = document.querySelector('[name=color]');
+        c.value = 'local';
+        c.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+        part('.head').click();
+        await settle();
+        await computed();
+        const v = document.querySelector('tycho-viewer');
+        const pose = () => {
+          const cam = v.renderer.panels.get('p1').camera;
+          return [...cam.position.toArray(), ...cam.quaternion.toArray(), cam.zoom];
+        };
+        const look = () => {
+          const panel = v.shadowRoot.querySelector('.panel[data-id="p1"]');
+          return {
+            labels: panel?.querySelector('.labels')?.textContent ?? '',
+            bars: panel?.querySelectorAll('.cbar').length ?? 0,
+            legend: v.shadowRoot.querySelectorAll('tycho-legend').length,
+            pose: pose(),
+          };
+        };
+        const first = pose();
+        const frames = [];
+        let on = true;
+        const watch = () => {
+          frames.push(look());
+          if (on) requestAnimationFrame(watch);
+        };
+        watch();
+        let reloads = 0;
+        const load = v.loadArrays.bind(v);
+        v.loadArrays = (...a) => (reloads++, load(...a));
+        const s = catalogPage.ui.member.shadowRoot.querySelector('tycho-slider');
+        const start = Number(s.value);
+        const steps = 12;
+        for (let k = 1; k <= steps; k++) {
+          s.value = String(Math.max(0, start - k));
+          s.dispatchEvent(new Event('input', { bubbles: true }));
+          await frame();
+          await frame();
+        }
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+        await computed();
+        on = false;
+        v.loadArrays = load;
+        return { frames, first, last: pose(), reloads, steps };`);
+      expect(seen.frames.length).toBeGreaterThan(2 * seen.steps);
+      for (const [k, f] of seen.frames.entries()) {
+        expect(f.labels, `the labels in frame ${k}`).toMatch(/L1.*L2/);
+        expect(f.bars, `the colorbar in frame ${k}`).toBe(1);
+        expect(f.legend, `the legend in frame ${k}`).toBe(1);
+        f.pose.forEach((x, j) => expect(x, `the camera in frame ${k}`).toBeCloseTo(seen.first[j]!, 9));
+      }
+      seen.last.forEach((x, j) => expect(x).toBeCloseTo(seen.first[j]!, 9));
+      expect(seen.reloads, 'at most one reload of the scene per step').toBeLessThanOrEqual(seen.steps + 1);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
   it('disables L4 and L5 at a mass ratio below the Routh mass ratio, and shows their spirals with the ± toggles disabled above it', async () => {
     await open(SIZES[0], 'dark');
     const seen = await run<{ below: boolean[]; systems: number; above: boolean[]; kind: string; chips: boolean[]; arcs: string[] }>(`

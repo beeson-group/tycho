@@ -874,6 +874,58 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(spreadRange[1]).toBeCloseTo(spreadHi, 9);
     }, 120_000);
 
+    it('moves the clock to the next time at which the local stability of the orbit takes the value clicked on its colorbar, around the period', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{ x: number; y: number; title: string; cursor: string }>(`
+        await set(control('color'), 'local');
+        const v = document.querySelector('tycho-viewer');
+        v.seek(0);
+        await settle();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.bottom - 0.3 * r.height, title: g.title, cursor: getComputedStyle(g).cursor };`);
+      expect(bar.title).toBe('Drag or click to move the clock to the next time at this value');
+      const frames: number[] = [];
+      for (let k = 0; k < 3; k++) {
+        for (const type of ['mousePressed', 'mouseReleased'] as const)
+          await chrome.send('Input.dispatchMouseEvent', { type, x: bar.x, y: bar.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+        const [frame, scrub] = await run<[number, number]>(
+          `await settle(); return [document.querySelector('tycho-viewer').store.frame, catalogPage.ui.scrub.value];`,
+        );
+        expect(scrub, 'the clock bar of the page follows the clock').toBe(frame);
+        frames.push(frame);
+      }
+      const seen = await run<{ offsets: number[]; frameCount: number }>(`
+        const v = document.querySelector('tycho-viewer');
+        const { drawn } = catalogPage;
+        const orbit = drawn.bold.orbit;
+        const values = drawn.local.get(orbit);
+        const { time } = orbit;
+        const at = (q) => {
+          const t = time[0] + q * (time[time.length - 1] - time[0]);
+          let k = 1;
+          while (k < time.length - 1 && time[k] < t) k++;
+          const w = (t - time[k - 1]) / (time[k] - time[k - 1]);
+          return (1 - w) * values[k - 1] + w * values[k];
+        };
+        const color = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color;
+        const n = v.scene.clock.frame_count;
+        const clicked = color.range[0] + 0.3 * (color.range[1] - color.range[0]);
+        return { offsets: Array.from({ length: n }, (_, f) => at(f / n) - clicked), frameCount: n };`);
+      const n = seen.frameCount;
+      const crossing = (f: number) => Math.sign(seen.offsets[f]!) !== Math.sign(seen.offsets[(f + n - 1) % n]!) || seen.offsets[f] === 0;
+      let from = 0;
+      for (const frame of frames) {
+        expect(crossing(frame), `the local stability takes the clicked value at frame ${frame}`).toBe(true);
+        for (let f = (from + 1) % n; f !== frame; f = (f + 1) % n) expect(crossing(f), `no crossing before frame ${frame}`).toBe(false);
+        from = frame;
+      }
+      expect(new Set(frames).size).toBeGreaterThan(1);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
     it('keeps the local stability after a reload and an undo', async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });

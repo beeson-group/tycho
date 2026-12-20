@@ -17,6 +17,7 @@ export interface Colorbar {
   hi: number;
   marker: number | null;
   band: [number, number] | null;
+  seek: { set: string; trajectory: number; channel: string } | null;
 }
 
 export function colorbarLabel(label: string, unit: string | undefined): string {
@@ -29,7 +30,13 @@ export function mergeColorbars(bars: readonly Colorbar[]): Colorbar[] {
     const key = JSON.stringify([b.label, b.gradient, b.lo, b.hi]);
     const seen = out.get(key);
     if (seen === undefined) out.set(key, b);
-    else out.set(key, { ...seen, marker: seen.marker ?? b.marker, band: seen.band ?? b.band });
+    else
+      out.set(key, {
+        ...seen,
+        marker: seen.marker ?? b.marker,
+        band: seen.band ?? b.band,
+        seek: JSON.stringify(seen.seek) === JSON.stringify(b.seek) ? seen.seek : null,
+      });
   }
   return [...out.values()];
 }

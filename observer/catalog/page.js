@@ -184,7 +184,7 @@ await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
 if (request?.ref.member !== undefined && request.ref.family !== undefined && slot.record.family === request.ref.family) slot.pick(request.ref.member);
 
-const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), local: new WeakMap(), positions: new Int32Array(0) };
+const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), local: new WeakMap(), positions: new Int32Array(0), range: '' };
 let selectedMembers = [];
 if (keptRecord) {
   if (typeof remembered.ranges === 'object' && remembered.ranges !== null) slot.filter(remembered.ranges);
@@ -399,9 +399,9 @@ function sceneOf(arrays) {
   const value = { array: 'family/value', label };
   const local = view.colormapVariable === LOCAL;
   const familyColor = local ? palette.dim : { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
-  const orbitColor = local
-    ? { color: { channel: LOCAL_CHANNEL, colormap: tycho.LOCAL_STABILITY.colormap, range: localRange(), truncate: palette.local } }
-    : {};
+  const orbitRange = local ? localRange() : null;
+  drawn.range = JSON.stringify(orbitRange);
+  const orbitColor = local ? { color: { channel: LOCAL_CHANNEL, colormap: tycho.LOCAL_STABILITY.colormap, range: orbitRange, truncate: palette.local } } : {};
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
@@ -424,7 +424,7 @@ function sceneOf(arrays) {
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
-    ...(inertial ? [] : tycho.manifoldLayers(view.theme, Object.keys(tubes))),
+    ...(inertial ? [] : tycho.manifoldLayers(view.theme, Object.keys(tubes)).map((layer) => ({ ...layer, visible: { input: 'show-manifolds' } }))),
     ...(selected > 0
       ? [{ kind: 'trajectories', ...visible('member'), sets: { set: 'selected' }, members: 'all', color: familyColor, width: 2, head: { size: 6 } }]
       : []),
@@ -494,6 +494,7 @@ function sceneOf(arrays) {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
       ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] && (part === 'points' || currentMember() !== null) }])),
+      'show-manifolds': { kind: 'toggle', default: !man.stale },
     },
     overlays: tiled
       ? []
@@ -569,6 +570,7 @@ async function flush() {
     if (level >= ORBIT) viewer.setInput('member', coloring().value(slot.member));
     if (level !== ARCS) say(notice);
   } catch (error) {
+    if (arcs !== null) viewer.setInput('show-manifolds', !man.stale);
     say(error?.rule === 'catalog-fetch' ? '' : error.message);
   }
   if (level !== ARCS) {
@@ -701,10 +703,10 @@ function buildSettings() {
   });
   fill(
     color.control,
-    [...['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]), [LOCAL, tycho.LOCAL_STABILITY.label]],
+    [...['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]), [LOCAL, tycho.LOCAL_STABILITY.label.toLowerCase()]],
     view.colormapVariable,
   );
-  const localInfo = info(tycho.LOCAL_STABILITY.info, tycho.LOCAL_STABILITY.label);
+  const localInfo = info(tycho.LOCAL_STABILITY.info, tycho.LOCAL_STABILITY.label.toLowerCase());
   color.field.querySelector('.name').append(localInfo);
   const count = select('preview', 'Number of orbits', (n) => {
     view.count = Number(n);
@@ -915,6 +917,7 @@ const man = {
   picked: null,
   drawn: null,
   shown: '',
+  stale: false,
   down: null,
   integrations: 0,
   sends: [],
@@ -972,7 +975,8 @@ function syncManifolds() {
   if (key === man.key) return;
   man.key = key;
   man.job = null;
-  man.arcs = [];
+  man.stale = key !== '' && man.arcs.length > 0;
+  if (!man.stale) man.arcs = [];
   man.picked = null;
   syncPick();
   m.status = null;
@@ -989,6 +993,8 @@ function syncManifolds() {
     m.status = MANIFOLD.empty;
     return;
   } else {
+    man.arcs = [];
+    man.stale = false;
     const { state, period } = slot.branch.member(member);
     man.parent = catalog.address(slot.record.key, member);
     man.planar = catalog.families.find((f) => f.id === slot.record.family).planar;
@@ -1009,6 +1015,7 @@ function adopt(job, found, kind) {
   if (found.starts.length === 0) m.status = MANIFOLD[found.status] ?? null;
   man.arcs = found.starts.map((start) => ({ ...start, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...start.state, ...start.state), stop: null }));
 }
+  man.stale = false;
 
 function computeArcs(job) {
   if (job !== man.job) return;
@@ -1072,7 +1079,7 @@ function pickedArc(event) {
   if (!event.composedPath()[0]?.classList?.contains('pbody')) return;
   const drawnArcs = man.drawn;
   const [x, y] = man.down ?? [NaN, NaN];
-  if (drawnArcs === null || !(Math.hypot(event.clientX - x, event.clientY - y) <= MANIFOLD.moved)) return;
+  if (drawnArcs === null || man.stale || !(Math.hypot(event.clientX - x, event.clientY - y) <= MANIFOLD.moved)) return;
   const hit = viewer.trajectoryAt(event.clientX, event.clientY, MANIFOLD.sets);
   if (hit === null) return;
   const index = drawnArcs.chosen[drawnArcs.packed.members[hit.set]?.[hit.member]];
@@ -1315,7 +1322,8 @@ function picked(i, others = []) {
   notice = kept.length > selectedMembers.length ? `max ${MOST_SHOWN} members` : '';
   syncMember();
   syncTable(false);
-  mark(selectedMembers.join() === before && view.colormapVariable !== LOCAL ? ORBIT : SCENE);
+  const sameRange = view.colormapVariable !== LOCAL || JSON.stringify(localRange()) === drawn.range;
+  mark(selectedMembers.join() === before && sameRange ? ORBIT : SCENE);
 }
 
 function toggled(i) {
@@ -1789,7 +1797,10 @@ if (!preview) {
 }
 darkScheme.addEventListener('change', applyTheme);
 new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
-document.querySelector('#stage').addEventListener('keydown', () => requestAnimationFrame(() => (syncPlay(), syncClock())), true);
+const synced = () => requestAnimationFrame(() => (syncPlay(), syncClock()));
+document.querySelector('#stage').addEventListener('keydown', synced, true);
+document.querySelector('#stage').addEventListener('pointerup', synced, true);
+document.querySelector('#stage').addEventListener('pointermove', (event) => event.buttons !== 0 && synced(), true);
 new ResizeObserver(fitDivider).observe(document.querySelector('#first'));
 phone.addEventListener('change', () => {
   makeViewer();

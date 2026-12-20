@@ -290,6 +290,39 @@ describe.skipIf(chromePath === null)('the slider', () => {
     expect(first).toEqual(settled);
   }, 60000);
 
+  it('keeps its value under a vertical swipe or a cancelled touch, and takes a tap and a horizontal drag of a finger', async () => {
+    await open(SIZES[1]!);
+    await chrome.evaluate(`scrub.value = 0; events.length = 0;`);
+    const touch = (type: string, x: number, y: number) =>
+      chrome.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] });
+    let b = await rail('scrub');
+    await touch('touchStart', xOf(b, 100, 127), b.y);
+    for (let k = 1; k <= 8; k++) await touch('touchMove', xOf(b, 100, 127) + k, b.y - 6 * k);
+    await touch('touchEnd', xOf(b, 100, 127) + 8, b.y - 48);
+    await chrome.evaluate(`window.scrollTo(0, 0)`);
+    b = await rail('scrub');
+    await touch('touchStart', xOf(b, 100, 127), b.y);
+    await touch('touchCancel', xOf(b, 100, 127), b.y);
+    expect(await chrome.evaluate('[scrub.value, events]')).toEqual([0, []]);
+    await touch('touchStart', xOf(b, 100, 127), b.y);
+    await touch('touchEnd', xOf(b, 100, 127), b.y);
+    expect(await chrome.evaluate('[scrub.value, events.map((e) => e.slice(0, 3))]')).toEqual([
+      100,
+      [
+        ['scrub', 'input', 100],
+        ['scrub', 'change', 100],
+      ],
+    ]);
+    await chrome.evaluate(`events.length = 0;`);
+    await touch('touchStart', xOf(b, 30, 127), b.y);
+    for (let k = 1; k <= 8; k++) await touch('touchMove', xOf(b, 30 + (30 * k) / 8, 127), b.y + (k % 2));
+    await touch('touchEnd', xOf(b, 60, 127), b.y);
+    const events = await chrome.evaluate<[string, string, number][]>('events');
+    expect(await chrome.evaluate('scrub.value')).toBe(60);
+    expect(events.filter(([, t]) => t === 'input').length).toBeGreaterThan(1);
+    expect(events.filter(([, t]) => t === 'change')).toEqual([['scrub', 'change', 60, null]]);
+  }, 60000);
+
   for (const s of SIZES) {
     describe(`at the size of a ${s.size}`, () => {
       it('moves no other part when the thumb is dragged across a stop', async () => {

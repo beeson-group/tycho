@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import fs, { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,10 +33,10 @@ function writer(f, html = DECK, options = {}) {
 
 function reads(t, f, name) {
   const read = fs.readFileSync;
-  const file = join(f.dir, name);
+  const files = [join(f.dir, name), realpathSync(join(f.dir, name))];
   const count = { n: 0 };
   fs.readFileSync = function (path, ...rest) {
-    if (path === file) count.n++;
+    if (files.includes(path)) count.n++;
     return read.call(this, path, ...rest);
   };
   syncBuiltinESMExports();
@@ -102,6 +102,23 @@ test('a derived text that tex.js already has is not written again', async (t) =>
   await w.idle();
   assert.equal(f.at('tex.js'), at);
   assert.equal(seen.changes, 0);
+});
+
+test('the edit command reads only the regular files of the talk folder that the preamble names, also through the files that it inputs', { skip: process.platform === 'win32' ? 'mkfifo is not on Windows' : false }, (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'slides tex-outside-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const dir = join(base, 'talk');
+  mkdirSync(dir);
+  writeFileSync(join(base, 'secret.tex'), '\\newcommand{\\leak}{secret}\n');
+  writeFileSync(join(dir, 'preamble.tex'), '\\newcommand{\\A}{a}\n\\input{references.bib}\n');
+  writeFileSync(join(dir, 'references.bib'), '\\input{../secret}\n\\input{pipe}\n');
+  execFileSync('mkfifo', [join(dir, 'pipe.tex')]);
+  const script = `import { deriveTex } from ${JSON.stringify(new URL('../theme/edit.mjs', import.meta.url).href)};\nconst d = deriveTex(${JSON.stringify(dir)}, '');\nconsole.log(JSON.stringify({ text: d.text, unread: d.unread, skipped: d.skipped }));\n`;
+  const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 20_000 }));
+  assert.match(out.text, /"A": "a"/);
+  assert.doesNotMatch(out.text, /leak|secret/);
+  assert.ok(out.skipped.some((line) => /the file \.\.\/secret is not found/.test(line)), out.skipped.join('\n'));
+  assert.deepEqual(out.unread, ['pipe.tex is not read: pipe.tex is not a regular file']);
 });
 
 test('tex.js is not written in a folder without preamble.tex and references.bib', async (t) => {

@@ -80,6 +80,8 @@ const AXES = `
     menu.value = id;
     menu.dispatchEvent(new Event('change', { bubbles: true }));
     await settle();
+    await new Promise((r) => setTimeout(r, 150));
+    await settle();
   };
   window.panelModule = await import(new URL('parameter-panel.js', location.href).href);
   window.places = () =>
@@ -221,6 +223,63 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
       }, 120_000);
     });
   }
+
+  it.skipIf(!fullObserver)(
+    'gives the axis of the local stability along an orbit of little spread the range of the colorbar of the viewer',
+    async () => {
+      await open(SIZES[0]!);
+      const seen = await run<{ spread: number; width: number; range: number[] }>(`
+      await set(control('color'), 'local');
+      await set(control('member'), control('member').count - 1);
+      await axis('x', 'phase');
+      const { panel } = catalogPage.ui;
+      const local = panelModule.alongOrbit(catalogPage.drawn.bold.orbit, 'local');
+      const [lo, hi] = [Math.min(...local), Math.max(...local)];
+      const mean = local.reduce((a, b) => a + b, 0) / local.length;
+      const py = panel.hits.curve.py;
+      const drawn = (Math.max(...py) - Math.min(...py)) / (panel.plot.bottom - panel.plot.top);
+      const range = document.querySelector('tycho-viewer').scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color.range;
+      return { spread: (hi - lo) / mean, width: (0.92 * (hi - lo)) / drawn, range };`);
+      expect(await errors()).toEqual([]);
+      expect(seen.spread).toBeLessThan(0.05);
+      expect(seen.width / (seen.range[1]! - seen.range[0]!)).toBeCloseTo(1, 3);
+    },
+    60_000,
+  );
+
+  it('turns off the bifurcation entries of the legend along the orbit, in place, and hides the curves along the orbit with the entry of the family', async () => {
+    await open(SIZES[0]!);
+    const seen = await run<{ before: string[][]; along: string[][]; after: string[][]; kept: string[]; drawn: boolean[] }>(`
+      const { panel } = catalogPage.ui;
+      const rows = () => [...panel.legend.shadowRoot.querySelectorAll('.row')].map((r) => {
+        const b = r.getBoundingClientRect();
+        return [r.dataset.id, r.tagName, r.classList.contains('off') ? 'off' : 'on', [b.left, b.top, b.width, b.height].map(Math.round).join(' ')];
+      });
+      const press = async (id) => {
+        panel.legend.shadowRoot.querySelector('.row[data-id=' + id + ']').click();
+        await settle();
+      };
+      const before = rows();
+      await axis('x', 'phase');
+      const along = rows();
+      const drawn = [panel.hits.curve !== null];
+      await press('fold');
+      const kept = [...panel.hidden].sort();
+      await press('family');
+      drawn.push(panel.hits.curve !== null);
+      await press('family');
+      drawn.push(panel.hits.curve !== null);
+      await axis('x', 'jacobi');
+      return { before, along, after: rows(), kept, drawn };`);
+    expect(await errors()).toEqual([]);
+    expect(seen.drawn).toEqual([true, false, true]);
+    expect(seen.kept).toEqual(['quadrupling', 'tripling']);
+    expect(seen.along.map(([id, tag, off]) => [id, tag, off])).toEqual(
+      seen.before.map(([id]) => (id === 'family' ? [id, 'BUTTON', 'on'] : [id, 'DIV', 'off'])),
+    );
+    expect(seen.along.map((r) => r[3])).toEqual(seen.before.map((r) => r[3]));
+    expect(seen.after).toEqual(seen.before);
+  }, 60_000);
 
   it('keeps the quantities along the orbit on the axes after a reload', async () => {
     await open(SIZES[0]!);

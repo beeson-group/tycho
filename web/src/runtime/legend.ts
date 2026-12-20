@@ -304,7 +304,7 @@ export class TychoLegendElement extends Base {
   }
 
   private render(): void {
-    this.hidden = this.list.length === 0 || (this.picture && this.list.every((e) => e.hidden === true && e.fixed !== true));
+    this.hidden = this.list.length === 0 || (this.picture && this.list.every((e) => e.hidden === true));
     const focused = this.root.activeElement as HTMLElement | null;
     const focusedId = focused?.dataset.id;
     const focusedPart = focused?.classList.contains('rm') ? 1 : 0;
@@ -313,7 +313,7 @@ export class TychoLegendElement extends Base {
     const keep = new Set<string>();
     let group: string | undefined;
     for (const e of this.list) {
-      if (this.picture && e.hidden === true && e.fixed !== true) continue;
+      if (this.picture && e.hidden === true) continue;
       keep.add(e.id);
       if (e.group !== undefined && e.group !== group) grouped.push(this.heading(e.group));
       group = e.group;
@@ -325,7 +325,7 @@ export class TychoLegendElement extends Base {
         continue;
       }
       const fixed = e.fixed === true;
-      const hidden = !fixed && e.hidden === true;
+      const hidden = e.hidden === true;
       const name = e.detail === undefined ? e.label : `${e.label} · ${e.detail}`;
       const row = document.createElement(fixed ? 'div' : 'button');
       row.className = hidden ? 'row off' : 'row';

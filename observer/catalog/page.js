@@ -945,7 +945,8 @@ function syncManifolds() {
   man.key = key;
   man.job?.cancel();
   man.job = null;
-  man.arcs = key === '' ? [] : man.arcs.map((arc) => ({ ...arc, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...arc.state, ...arc.state), stop: null }));
+  const stub = (arc) => ({ ...arc, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...arc.state, ...arc.state), stop: null });
+  man.arcs = key === '' ? [] : man.arcs.map(stub);
   man.picked = null;
   syncPick();
   m.status = null;
@@ -1172,6 +1173,7 @@ function readoutItems(u) {
 }
 
 let moving = 0;
+const barDrag = { jump: false, came: 0, by: 0 };
 let loading = Promise.resolve();
 
 async function moved(asked) {
@@ -1238,10 +1240,16 @@ function pickedOnBar(event) {
   }
   if (event.detail.id !== 'member') return;
   const { value } = coloring();
-  const distance = (i) => Math.abs(value(i) - event.detail.value);
-  let best = slot.members.includes(slot.member) ? slot.member : slot.members[0];
-  for (const i of slot.members) if (distance(i) < distance(best)) best = i;
-  picked(best);
+  const at = (i) => value(slot.members[i]);
+  const from = Math.max(0, slot.members.indexOf(slot.member));
+  const stops = () => [...new Set(Array.from(slot.members, (m) => value(m)).filter(Number.isFinite))].sort((a, b) => a - b);
+  const k =
+    barDrag.by === 0
+      ? tycho.followValue(at, slot.members.length, from, event.detail.value, barDrag)
+      : tycho.followValue(at, slot.members.length, from, tycho.stepStop(stops(), at(from), barDrag.by) ?? at(from), { jump: true, step: true });
+  Object.assign(barDrag, { jump: false, by: 0 });
+  viewer.setInput('member', at(k));
+  picked(slot.members[k]);
 }
 
 function picked(i, others = []) {
@@ -1617,6 +1625,16 @@ function makeViewer() {
       : { noexport: '', tools: 'zoom reset table', ...(phone.matches ? { minimal: 'panels' } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
+  made.addEventListener('pointerdown', () => Object.assign(barDrag, { jump: true, came: 0, by: 0 }), { capture: true });
+  made.addEventListener(
+    'keydown',
+    (event) => {
+      const by = tycho.barStep(event.key);
+      if (by !== undefined) Object.assign(barDrag, { came: 0, by });
+    },
+    { capture: true },
+  );
+  made.addEventListener('pointermove', () => (barDrag.jump = false), { capture: true });
   made.addEventListener('pointerdown', (event) => (man.down = [event.clientX, event.clientY]));
   made.addEventListener('click', pickedArc);
   made.addEventListener('tycho-table', (event) => {
@@ -1735,9 +1753,8 @@ if (!preview) {
 }
 darkScheme.addEventListener('change', applyTheme);
 new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
-const synced = () => requestAnimationFrame(() => (syncPlay(), syncClock()));
-document.querySelector('#stage').addEventListener('keydown', synced, true);
-document.querySelector('#stage').addEventListener('pointerup', synced, true);
+const synced = () => requestAnimationFrame(() => requestAnimationFrame(() => (syncPlay(), syncClock())));
+for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointercancel']) document.querySelector('#stage').addEventListener(type, synced, true);
 document.querySelector('#stage').addEventListener('pointermove', (event) => event.buttons !== 0 && synced(), true);
 new ResizeObserver(fitDivider).observe(document.querySelector('#first'));
 phone.addEventListener('change', () => {

@@ -20,15 +20,17 @@ export type DerivedTex = {
   key: string;
 };
 
-export function deriveTex(dir: string, html: string, contained = false): DerivedTex {
+export function deriveTex(dir: string, html: string): DerivedTex {
   const files = new Map<string, string>();
   const unread: string[] = [];
   const hash = createHash('sha256');
   const text = (name: string): string | null => {
-    const file = contained ? insideOf(dir, name) : join(dir, name);
     try {
+      const info = statSync(join(dir, name));
+      files.set(name, signature(info));
+      const file = insideOf(dir, name);
       if (file === null) throw Object.assign(new Error(`${name} is outside the talk folder`), { code: 'ENOENT' });
-      files.set(name, signature(statSync(file)));
+      if (!info.isFile()) throw new Error(`${name} is not a regular file`);
       const read = readFileSync(file, 'utf8');
       if (name === 'preamble.tex' || name === 'references.bib') hash.update(`${name}\n${read.length}\n${read}`);
       return read;
@@ -49,7 +51,6 @@ export type TexOptions = {
   onWriteError?: (message: string | null) => void;
   stable?: number;
   retry?: number;
-  contained?: boolean;
 };
 
 const unreadLine = (unread: string[]) => `tex.js is not written, since ${unread.join(', and ')}`;
@@ -64,7 +65,6 @@ export class TexWriter {
   private onWriteError: (message: string | null) => void;
   private stable: number;
   private retry: number;
-  private contained: boolean;
   private html: string;
   private keys: string;
   private watched: Map<string, string>;
@@ -90,10 +90,9 @@ export class TexWriter {
     this.onWriteError = options.onWriteError ?? (() => {});
     this.stable = options.stable ?? STABLE;
     this.retry = options.retry ?? RETRY;
-    this.contained = options.contained === true;
     this.html = html;
     this.keys = keysOf(html);
-    const derived = deriveTex(dir, html, this.contained);
+    const derived = deriveTex(dir, html);
     this.watched = derived.files;
     this.texts = derived.key;
     this.texSig = sigOf(this.file);
@@ -176,7 +175,7 @@ export class TexWriter {
     const html = this.html;
     const settled = this.settled;
     this.settled = null;
-    const derived = deriveTex(this.dir, html, this.contained);
+    const derived = deriveTex(this.dir, html);
     const base = settled ?? this.watched;
     if ([...derived.files].some(([name, sig]) => base.has(name) && base.get(name) !== sig)) return;
     const settle = () => {

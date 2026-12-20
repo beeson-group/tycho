@@ -80,8 +80,12 @@ import {
   sliderStops,
   barEnds,
   barValue,
+  followValue,
+  barStep,
+  stepStop,
   captionPanel,
   type ColorbarLink,
+  type FollowOptions,
   type FrameReport,
   type ReadoutTile,
   sliderDecimals,
@@ -345,6 +349,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .cbar-g i { position: absolute; left: -9px; right: 0; bottom: 0; height: 0; }
 .cbar-g i::before { content: ""; position: absolute; left: 0; top: -4px; border: 4px solid transparent; border-left: 6px solid var(--highlight); border-right: 0; }
 .cbar-g.live i::after { content: ""; position: absolute; left: 9px; right: 0; top: -1px; height: 2px; background: var(--highlight); box-shadow: 0 0 0 1px var(--bg); }
+@media (pointer: coarse) { .cbar-g.live::before { content: ""; position: absolute; inset: 0 -14px; } }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
@@ -559,6 +564,15 @@ interface BarDom {
   range: [number, number];
   link: ColorbarLink | null;
   seek: NonNullable<Colorbar['seek']> | null;
+  placed: string | null;
+}
+
+function placeMark(d: BarDom, at: number | null): void {
+  const bottom = at === null ? '' : `${(100 * at).toFixed(2)}%`;
+  if (bottom === d.placed) return;
+  d.placed = bottom;
+  d.mark.hidden = at === null;
+  if (at !== null) d.mark.style.bottom = bottom;
 }
 
 interface PanelDom {
@@ -2290,6 +2304,7 @@ export class TychoViewerElement extends Base {
         else this.syncPlot(pid, dom);
         dom.barsFor = st;
       }
+      if (dom.plot === null) for (const d of dom.barDom) if (d.seek !== null) this.trackBar(d, q);
       const wrong = errors.get(pid) ?? dom.plotError;
       const text = wrong === '' && dom === said ? status : wrong;
       if (dom.error.textContent !== text) {
@@ -4576,25 +4591,28 @@ export class TychoViewerElement extends Base {
       d.seek = d.link === null ? (b.seek ?? null) : null;
       const value = d.link === null ? null : (this.panelValue({ scene, state: this.store!.state, panel: panel! }, d.link.input) as number);
       const marker = value === null ? b.marker : b.hi === b.lo ? 0.5 : Math.min(1, Math.max(0, (value - b.lo) / (b.hi - b.lo)));
-      d.mark.hidden = marker === null;
-      if (marker !== null) d.mark.style.bottom = `${(100 * marker).toFixed(2)}%`;
+      if (d.seek === null) placeMark(d, marker);
+      else d.placed = null;
       const g = d.grad;
       g.classList.toggle('live', d.link !== null || d.seek !== null);
-      if (d.link === null || value === null) {
+      if ((d.link === null || value === null) && d.seek === null) {
         for (const a of ['role', 'tabindex', 'aria-orientation', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext', 'title'])
           g.removeAttribute(a);
-        if (d.seek !== null) g.title = 'Drag or click to move the clock to the next time at this value';
         return;
       }
       g.setAttribute('role', 'slider');
       g.setAttribute('tabindex', '0');
       g.setAttribute('aria-orientation', 'vertical');
-      g.setAttribute('aria-label', d.link.label);
+      g.setAttribute('aria-label', d.link?.label ?? b.label);
       g.setAttribute('aria-valuemin', String(b.lo));
       g.setAttribute('aria-valuemax', String(b.hi));
+      if (d.seek !== null) {
+        g.title = 'Drag or click to move the clock to the nearest time at this value';
+        return;
+      }
       g.setAttribute('aria-valuenow', String(value));
-      g.setAttribute('aria-valuetext', formatNumber(value));
-      g.title = `Drag or click to set ${d.link.label}`;
+      g.setAttribute('aria-valuetext', formatNumber(value!));
+      g.title = `Drag or click to set ${d.link!.label}`;
     });
   }
 
@@ -4612,31 +4630,41 @@ export class TychoViewerElement extends Base {
     ticks.append(hi, lo);
     body.append(ticks, grad);
     root.append(title, body);
-    const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null, seek: null };
-    let from = 0;
-    const set = oncePerFrame((t: number) => (d.link !== null ? this.setFromBar(d, t) : this.seekFromBar(d, t, from)));
+    const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null, seek: null, placed: null };
+    const drag: FollowOptions = { periodic: true, jump: false, came: 0 };
+    const set = oncePerFrame((t: number) => (d.link !== null ? this.setFromBar(d, t) : this.seekFromBar(d, t, drag)));
     grad.addEventListener('pointerdown', (ev) => {
       if ((d.link === null && d.seek === null) || ev.button !== 0) return;
       ev.preventDefault();
       ev.stopPropagation();
-      grad.focus();
+      grad.focus({ focusVisible: false });
       grad.setPointerCapture(ev.pointerId);
-      from = this.store?.frame ?? 0;
+      [drag.jump, drag.came] = [true, 0];
+      if (d.seek !== null) this.pause();
       const at = (e: PointerEvent) => {
-        const r = grad.getBoundingClientRect();
-        set(r.height > 0 ? (r.bottom - e.clientY) / r.height : 0);
+        const h = grad.clientHeight;
+        set(h > 0 ? (grad.getBoundingClientRect().top + grad.clientTop + h - e.clientY) / h : 0);
       };
       at(ev);
-      follow(grad, at, () => {});
+      follow(
+        grad,
+        (e) => {
+          drag.jump = false;
+          at(e);
+        },
+        () => {},
+      );
     });
     grad.addEventListener('dblclick', stop);
     grad.addEventListener('keydown', (ev) => {
-      if (d.link === null) return;
-      const by: Record<string, number> = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10, Home: -Infinity, End: Infinity };
-      if (!(ev.key in by)) return;
+      if (d.link === null && d.seek === null) return;
+      const by = barStep(ev.key);
+      if (by === undefined) return;
       ev.preventDefault();
       ev.stopPropagation();
-      this.stepBar(pid, d, by[ev.key]!);
+      if (d.link !== null) return this.stepBar(pid, d, by);
+      const frame = this.store!.frame;
+      this.step(Math.min(Math.max(by, -frame), this.scene!.clock.frame_count - 1 - frame));
     });
     return d;
   }
@@ -4656,29 +4684,31 @@ export class TychoViewerElement extends Base {
     this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, value)));
   }
 
-  private seekFromBar(d: BarDom, t: number, from: number): void {
+  private trackBar(d: BarDom, q: number): void {
+    const seek = d.seek!;
+    const set = this.geometry!.sets.get(seek.set);
+    const tc = this.geometry!.readings(seek.set, this.store!.state.clock.channel).clocks[seek.trajectory];
+    if (tc === undefined || !set.hasChannel(seek.channel)) return placeMark(d, null);
+    const [lo, hi] = d.range;
+    const value = channelAtReading(set, tc, seek.trajectory, seek.channel, this.scene!.clock, q);
+    placeMark(d, hi === lo ? 0.5 : Math.min(1, Math.max(0, (value - lo) / (hi - lo))));
+    const text = formatNumber(value);
+    if (d.grad.getAttribute('aria-valuetext') === text) return;
+    d.grad.setAttribute('aria-valuenow', String(value));
+    d.grad.setAttribute('aria-valuetext', text);
+  }
+
+  private seekFromBar(d: BarDom, t: number, drag: FollowOptions): void {
     const scene = this.scene;
     const seek = d.seek;
     if (seek === null || scene === null || this.store === null || this.geometry === null) return;
-    const value = barValue(d.range[0], d.range[1], t);
+    const [lo, hi] = d.range;
     const set = this.geometry.sets.get(seek.set);
     const tc = this.geometry.readings(seek.set, this.store.state.clock.channel).clocks[seek.trajectory];
     if (tc === undefined || !set.hasChannel(seek.channel)) return;
     const n = scene.clock.frame_count;
-    const off = (k: number) => channelAtReading(set, tc, seek.trajectory, seek.channel, scene.clock, ((from + k) % n) / n) - value;
-    let best = 1;
-    let nearest = Infinity;
-    let before = off(0);
-    for (let k = 1; k <= n; k++) {
-      const now = off(k);
-      if (now === 0 || Math.sign(now) !== Math.sign(before)) {
-        best = k;
-        break;
-      }
-      if (Math.abs(now) < nearest) [best, nearest] = [k, Math.abs(now)];
-      before = now;
-    }
-    this.seekFrame((from + best) % n);
+    const valueAt = (k: number) => channelAtReading(set, tc, seek.trajectory, seek.channel, scene.clock, k / n);
+    this.seekFrame(followValue(valueAt, n, this.store.frame, barValue(lo, hi, t), drag));
   }
 
   private stepBar(pid: string, d: BarDom, by: number): void {
@@ -4687,9 +4717,14 @@ export class TychoViewerElement extends Base {
     const st = this.store!.state;
     if (stops.length === 0 || st.panels[pid] === undefined) return;
     const value = this.panelValue({ scene: this.scene!, state: st, panel: st.panels[pid]! }, d.link.input) as number;
-    const i = Math.min(stops.length - 1, Math.max(0, nearestStop(stops, value) + by));
+    const next = stepStop(
+      [...new Set([d.range[0], ...stops, d.range[1]])].sort((x, y) => x - y),
+      value,
+      by,
+    );
+    if (next === undefined) return;
     const input = d.link.input;
-    this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, stops[i]!)));
+    this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, next)));
   }
 
   private startDrag(ev: PointerEvent, payload: DragPayload, capture: HTMLElement, handle: HTMLElement): void {

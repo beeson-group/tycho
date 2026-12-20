@@ -2,7 +2,6 @@ import { LOCAL_STABILITY } from '../cr3bp.js';
 import type { Color, ColorSpec, Overlay } from '../scene.js';
 import { colormap } from './colormaps.js';
 
-const LEAST_SPAN = 0.05;
 const LEGEND_COLORS = 8;
 
 /**
@@ -18,7 +17,7 @@ export function localStabilityRange(values: ArrayLike<number>, time = 1): [numbe
     hi = Math.max(hi, v);
     sum += v;
   }
-  const half = Math.max(hi - lo, (LEAST_SPAN * sum) / values.length) / 2 || 1;
+  const half = Math.max(hi - lo, (LOCAL_STABILITY.span * sum) / values.length) / 2 || 1;
   return [((lo + hi) / 2 - half) / time, ((lo + hi) / 2 + half) / time];
 }
 

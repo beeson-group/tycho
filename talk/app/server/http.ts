@@ -197,6 +197,12 @@ const AGENT_FIELDS = new Set(['agentId', 'vendor', 'model', 'harness', 'phase', 
 const AGENT_SESSION = /^[A-Za-z0-9._-]{1,128}$/;
 const AGENT_LABEL = /^[\p{L}\p{N} ._()+-]{1,64}$/u;
 
+function forRole<T extends { showLinkToken?: string; role: string }>(project: T): Omit<T, 'showLinkToken'> {
+  if (project.role === 'owner') return project;
+  const { showLinkToken: _, ...rest } = project;
+  return rest;
+}
+
 function agentOriginOf(session: string, vendor: string | null, model: string | null, harness: string | null): { session: string; origin: VersionOrigin } | null {
   if (!AGENT_SESSION.test(session) || !AGENT_VENDORS.includes(vendor as AgentVendor) || !model || !AGENT_LABEL.test(model) || !harness || !AGENT_LABEL.test(harness)) return null;
   return { session, origin: { kind: 'agent', vendor: vendor as AgentVendor, model, harness } };
@@ -471,6 +477,7 @@ export async function startAppServer(
         const dashboard = await store.listDashboard(auth.tokenHash);
         writeJson(res, 200, {
           ...dashboard,
+          projects: dashboard.projects.map(forRole),
           currentThemeVersion: config.currentThemeVersion,
           projectWarnBytes: config.projectWarnBytes,
         });
@@ -527,7 +534,7 @@ export async function startAppServer(
         if (method === 'GET') {
           const sizeBytes = await projectSizeBytes(dir);
           writeJson(res, 200, {
-            project: { ...project, sizeBytes, role },
+            project: forRole({ ...project, sizeBytes, role }),
             currentThemeVersion: config.currentThemeVersion,
             upgradeAvailable: project.themeVersion !== config.currentThemeVersion,
             sizeWarning: sizeBytes >= config.projectWarnBytes,
@@ -548,7 +555,7 @@ export async function startAppServer(
           const updated = await store.updateProject(auth.tokenHash, project.id, {
             ...(typeof body.title === 'string' ? { title: body.title } : {}),
           });
-          writeJson(res, 200, { project: { ...updated, role } });
+          writeJson(res, 200, { project: forRole({ ...updated, role }) });
           return;
         }
         if (method === 'DELETE') {

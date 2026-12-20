@@ -11,6 +11,8 @@ export type SlideChanges = { slides: number[]; removed?: { slides: number[]; ele
 
 type Range = { start: number; end: number };
 
+const CELLS = 1 << 18;
+
 export const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 
 const visibility = (t: Token): string => {
@@ -50,7 +52,7 @@ export function slidesOf(text: string, tokens: Token[] = tokenize(text)): Slide[
     }
     for (let i = 0; i < top.inner.length; i++) {
       const s = top.inner[i];
-      const leaf = !top.inner.some((o, j) => j > i && o.start < s.end);
+      const leaf = !(i + 1 < top.inner.length && top.inner[i + 1].start < s.end);
       if (leaf) out.push({ start: s.start, end: s.end, open: s.open, number: past + 1 });
       if (s.vis !== 'uncounted') past++;
     }
@@ -61,15 +63,20 @@ export function slidesOf(text: string, tokens: Token[] = tokenize(text)): Slide[
 function childrenOf(html: string): (Range & { name: string; open: number })[] {
   const out: (Range & { name: string; open: number })[] = [];
   const stack: { name: string; start: number; open: number }[] = [];
+  const opened = new Map<string, number>();
   for (const t of tokenize(html)) {
     if (t.type === 'start') {
       if (stack.length === 1 && (VOID.has(t.name) || t.selfClosing)) out.push({ start: t.start, end: t.end, name: t.name, open: t.end });
-      if (!VOID.has(t.name) && !t.selfClosing) stack.push({ name: t.name, start: t.start, open: t.end });
+      if (!VOID.has(t.name) && !t.selfClosing) {
+        stack.push({ name: t.name, start: t.start, open: t.end });
+        opened.set(t.name, (opened.get(t.name) ?? 0) + 1);
+      }
     } else if (t.type === 'end') {
-      const at = stack.map((s) => s.name).lastIndexOf(t.name);
-      if (at < 0) continue;
+      if (!opened.get(t.name)) continue;
+      let at = stack.length - 1;
+      while (stack[at].name !== t.name) at--;
       if (at === 1) out.push({ start: stack[1].start, end: t.end, name: t.name, open: stack[1].open });
-      stack.length = at;
+      for (const s of stack.splice(at)) opened.set(s.name, opened.get(s.name)! - 1);
     }
   }
   return out;
@@ -82,14 +89,7 @@ export function pairs(a: string[], b: string[], half = false, mid = false): { i:
   let suf = 0;
   while (suf < a.length - pre && suf < b.length - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
   const n = a.length - pre - suf, m = b.length - pre - suf;
-  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[pre + i] === b[pre + j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-  const anchors: [number, number][] = [];
-  for (let i = 0, j = 0; i < n && j < m; ) {
-    if (a[pre + i] === b[pre + j]) anchors.push([i++, j++]);
-    else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++;
-    else j++;
-  }
+  const anchors = (n + 1) * (m + 1) > CELLS ? uniqueAnchors(a.slice(pre, pre + n), b.slice(pre, pre + m)) : lcsAnchors(a.slice(pre, pre + n), b.slice(pre, pre + m));
   anchors.push([n, m]);
   let i0 = 0, j0 = 0;
   for (const [ai, aj] of anchors) {
@@ -100,6 +100,48 @@ export function pairs(a: string[], b: string[], half = false, mid = false): { i:
   }
   for (let k = suf; k > 0; k--) out.push({ i: a.length - k, j: b.length - k, same: true });
   return out;
+}
+
+function lcsAnchors(a: string[], b: string[]): [number, number][] {
+  const n = a.length, m = b.length;
+  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  const anchors: [number, number][] = [];
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    if (a[i] === b[j]) anchors.push([i++, j++]);
+    else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++;
+    else j++;
+  }
+  return anchors;
+}
+
+function uniqueAnchors(a: string[], b: string[]): [number, number][] {
+  const once = (parts: string[]) => {
+    const at = new Map<string, number>();
+    parts.forEach((p, i) => at.set(p, at.has(p) ? -1 : i));
+    return at;
+  };
+  const inA = once(a), inB = once(b);
+  const both: [number, number][] = [];
+  a.forEach((p, i) => {
+    const j = inB.get(p);
+    if (j !== undefined && j >= 0 && inA.get(p) === i) both.push([i, j]);
+  });
+  const tails: number[] = [];
+  const prev = new Int32Array(both.length);
+  both.forEach(([, j], k) => {
+    let lo = 0, hi = tails.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (both[tails[mid]][1] < j) lo = mid + 1;
+      else hi = mid;
+    }
+    prev[k] = lo > 0 ? tails[lo - 1] : -1;
+    tails[lo] = k;
+  });
+  const out: [number, number][] = [];
+  for (let k = tails.length ? tails[tails.length - 1] : -1; k >= 0; k = prev[k]) out.push(both[k]);
+  return out.reverse();
 }
 
 export const shared = (x: string, y: string) => {
@@ -116,6 +158,7 @@ function bestPairs(a: string[], b: string[], half: boolean, mid: boolean): [numb
   if (half) return closePairs(a, b, mid);
   if (n === m) return a.map((_, i) => [i, i]);
   const k = Math.min(n, m);
+  if ((n + 1) * (m + 1) > CELLS) return Array.from({ length: k }, (_, i) => [i, i]);
   const [short, long, flip] = n < m ? [a, b, false] : [b, a, true];
   const score: number[][] = Array.from({ length: k + 1 }, () => new Array(long.length + 1).fill(-Infinity));
   for (let j = 0; j <= long.length; j++) score[0][j] = 0;
@@ -154,6 +197,7 @@ function core(x: string, y: string) {
 
 function closePairs(a: string[], b: string[], mid: boolean): [number, number][] {
   const n = a.length, m = b.length;
+  if ((n + 1) * (m + 1) > CELLS) return [];
   const wa = a.map(words), wb = b.map(words);
   const ia = a.map(inner), ib = b.map(inner);
   const gain = (i: number, j: number) => {

@@ -39,16 +39,42 @@ export function readBibtex(source: string): Bibliography {
   };
   const unclosed = (shut: string): Skip => new Skip(shut === '}' ? 'a brace is not closed' : 'a parenthesis is not closed');
   const name = (i: number): string => NAME.exec(source.slice(i, i + 200))?.[0] ?? '';
-  const group = (i: number): number => {
-    const paren = source[i] === '(';
-    let depth = paren ? 1 : 0;
-    for (let k = i; k < n; k++) {
-      if (source[k] === '{') depth++;
-      else if (source[k] === '}') depth--;
-      else if (paren && source[k] === ')' && depth === 1) depth--;
-      if (depth === 0) return k + 1;
+  let ends: Int32Array | null = null;
+  const endOf = (i: number): number => {
+    if (!ends) {
+      const found = (ends = new Int32Array(n).fill(-1));
+      const opens: number[] = [];
+      const parens: number[][] = [[]];
+      const quotes: number[][] = [[]];
+      const close = (waiting: number[], k: number) => {
+        for (const at of waiting) found[at] = k;
+        waiting.length = 0;
+      };
+      for (let k = 0; k < n; k++) {
+        const c = source[k];
+        const level = opens.length;
+        if (c === '{') {
+          opens.push(k);
+          parens[level + 1] ??= [];
+          quotes[level + 1] ??= [];
+        } else if (c === '}') {
+          close(parens[level], k);
+          close(quotes[level], k);
+          if (level) found[opens.pop()!] = k;
+        } else if (c === ')') close(parens[level], k);
+        else if (c === '(') parens[level].push(k);
+        else if (c === '"') {
+          close(quotes[level], k);
+          quotes[level].push(k);
+        }
+      }
     }
-    throw unclosed(paren ? ')' : '}');
+    return ends[i];
+  };
+  const group = (i: number): number => {
+    const end = endOf(i);
+    if (end < 0) throw unclosed(source[i] === '(' ? ')' : '}');
+    return end + 1;
   };
   const value = (i: number, field: string): [string, number] => {
     let text = '';
@@ -59,12 +85,7 @@ export function readBibtex(source: string): Bibliography {
         text += source.slice(i + 1, end - 1);
         i = end;
       } else if (source[i] === '"') {
-        let depth = 0;
-        let k = i + 1;
-        for (; k < n && !(source[k] === '"' && depth === 0); k++) {
-          if (source[k] === '{') depth++;
-          else if (source[k] === '}' && --depth < 0) break;
-        }
+        const k = endOf(i);
         if (source[k] !== '"') throw new Skip('a quote is not closed');
         text += source.slice(i + 1, k);
         i = k + 1;

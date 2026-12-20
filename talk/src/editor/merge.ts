@@ -178,9 +178,16 @@ function markMoved(a: string[], b: string[]): [string[], string[]] | null {
   const pairs = [...exact, ...loose].sort((p, q) => p[0] - q[0]).filter(([from, , n]) => from >= end && (end = from + n));
   const far = (p: number[]) => Math.abs(p[0] - p[1]), best = pairs.map((p) => p[2]), off = pairs.map(far), prev = pairs.map(() => -1);
   const over = (w: number, d: number, i: number) => w > best[i] || (w === best[i] && d < off[i]);
-  pairs.forEach((p, i) => pairs.forEach((q, j) => {
-    if (j < i && q[1] < p[1] && over(best[j] + p[2], off[j] + far(p), i)) [best[i], off[i], prev[i]] = [best[j] + p[2], off[j] + far(p), j];
-  }));
+  const ranks = [...new Set(pairs.map((p) => p[1]))].sort((x, y) => x - y);
+  const rank = new Map(ranks.map((r, k) => [r, k + 1]));
+  const ahead = (j: number, k: number) => k < 0 || best[j] > best[k] || (best[j] === best[k] && (off[j] < off[k] || (off[j] === off[k] && j < k)));
+  const tree = new Int32Array(ranks.length + 1).fill(-1);
+  pairs.forEach((p, i) => {
+    let j = -1;
+    for (let r = rank.get(p[1])! - 1; r > 0; r -= r & -r) if (tree[r] >= 0 && ahead(tree[r], j)) j = tree[r];
+    if (j >= 0 && over(best[j] + p[2], off[j] + far(p), i)) [best[i], off[i], prev[i]] = [best[j] + p[2], off[j] + far(p), j];
+    for (let r = rank.get(p[1])!; r <= ranks.length; r += r & -r) if (ahead(i, tree[r])) tree[r] = i;
+  });
   const kept = new Set<number>();
   for (let i = best.reduce((t, w, k) => (over(w, off[k], t) ? k : t), pairs.length ? 0 : -1); i >= 0; i = prev[i]) kept.add(i);
   if (kept.size === pairs.length) return null;

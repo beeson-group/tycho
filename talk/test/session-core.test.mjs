@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
@@ -1606,4 +1607,32 @@ test('a key typed in a slide that another person moves and copies goes with the 
   const both = a + c + d + s('Intro 3', 'Moon 31 k01') + e + b;
   assert.equal(mergeTexts(base, typed, moved), both);
   assert.equal(mergeTexts(base, moved, typed), both);
+});
+
+test('the authority keeps no base that is not a version, so that requests with long ones do not fill the memory', { timeout: 120_000 }, () => {
+  const code = `import assert from 'node:assert/strict';
+import { Authority } from ${JSON.stringify(new URL('../src/session/authority.ts', import.meta.url).href)};
+const authority = new Authority('<p>a</p>', { epoch: 'e' });
+for (let seq = 1; seq <= 256; seq++) {
+  const { answer } = authority.submit({ client: 'c' + (seq % 8), seq, base: String(seq).padEnd(1024 * 1024, 'x'), patches: [] }, 'p');
+  assert.deepEqual(answer, { ok: false, reason: 'stale', v: 'e.0' });
+}
+for (const base of [7, null, { n: 0 }, ['e.0']]) assert.equal(authority.submit({ client: 'd', seq: 1, base, patches: [] }, 'p').answer.reason, 'stale');
+assert.equal(authority.submit({ client: 'd', seq: 1, base: 'e.0', patches: [{ start: 0, end: 0, text: 'x' }] }, 'p').answer.ok, true);`;
+  const run = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '-e', code], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr.slice(-2000));
+});
+
+test('an operation that makes the deck longer than 64 MiB is refused, and one that leaves a longer deck no longer is applied', () => {
+  const max = 64 * 1024 * 1024;
+  const near = new Authority('a'.repeat(max - 10), { epoch: 'e' });
+  assert.deepEqual(near.enter([{ start: 0, end: 0, text: 'b'.repeat(11) }], 'p').answer, { ok: false, reason: 'invalid', v: 'e.0' });
+  assert.equal(near.text.length, max - 10);
+  assert.equal(near.enter([{ start: 0, end: 0, text: 'b'.repeat(10) }], 'p').answer.ok, true);
+  assert.equal(near.text.length, max);
+  const long = new Authority('a'.repeat(max + 100), { epoch: 'f' });
+  assert.equal(long.enter([{ start: 0, end: 0, text: 'x' }], 'p').answer.ok, false);
+  assert.equal(long.enter([{ start: 0, end: 1, text: 'x' }], 'p').answer.ok, true);
+  assert.equal(long.enter([{ start: 0, end: 50, text: '' }], 'p').answer.ok, true);
+  assert.equal(long.text.length, max + 50);
 });

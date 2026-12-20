@@ -26,7 +26,7 @@ const ASSET_ATTRS: Record<string, string[]> = {
   track: ['src'],
 };
 
-const TABLE = /(table(?:\[[^\]]*\])?\s*\{)([^}]+)(\})/g;
+const SLIDE_MAX = 4 * 1024 * 1024;
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 
@@ -129,23 +129,72 @@ async function copyUnique(bytes: Buffer, targetRoot: string, relTarget: string, 
   throw new Error(`too many colliding files for ${relTarget}`);
 }
 
+const nextOf = (text: string, stop: RegExp) => {
+  let from = -1;
+  let to = -1;
+  return (at: number): number => {
+    if (at < from || at > to) {
+      stop.lastIndex = from = at;
+      to = stop.exec(text)?.index ?? text.length;
+    }
+    return to;
+  };
+};
+
+function tablesOf(tex: string): { start: number; end: number; open: string; path: string }[] {
+  const out: { start: number; end: number; open: string; path: string }[] = [];
+  const bracket = nextOf(tex, /\]/g);
+  const brace = nextOf(tex, /\}/g);
+  const spaced = nextOf(tex, /\S/g);
+  const after = new Map<number, number>();
+  for (let at = tex.indexOf('table'); at >= 0; at = tex.indexOf('table', at)) {
+    let i = at + 5;
+    if (tex[i] === '[') i = bracket(i + 1) + 1;
+    if (!after.has(i)) after.set(i, spaced(i));
+    i = after.get(i)!;
+    const close = tex[i] === '{' ? brace(i + 1) : tex.length;
+    if (close <= i + 1 || close >= tex.length) {
+      at++;
+      continue;
+    }
+    out.push({ start: at, end: close + 1, open: tex.slice(at, i + 1), path: tex.slice(i + 1, close) });
+    at = close + 1;
+  }
+  return out;
+}
+
 function extractBibEntries(bib: string): Map<string, string> {
   const entries = new Map<string, string>();
-  const re = /@[a-zA-Z]+\s*\{\s*([^,\s]+)\s*,/g;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(bib)) !== null) {
-    const start = match.index;
-    const key = match[1].trim();
-    let depth = 0;
-    let i = bib.indexOf('{', start);
-    for (; i < bib.length; i++) {
-      if (bib[i] === '{') depth++;
-      else if (bib[i] === '}' && --depth === 0) break;
+  const closes = new Int32Array(bib.length).fill(-1);
+  const opens: number[] = [];
+  for (let i = bib.indexOf('{'); i >= 0 && i < bib.length; i++) {
+    if (bib[i] === '{') opens.push(i);
+    else if (bib[i] === '}' && opens.length) closes[opens.pop()!] = i;
+  }
+  const head = /@[a-zA-Z]+\s*\{\s*/y;
+  const keyEnd = nextOf(bib, /[,\s]/g);
+  const spaced = nextOf(bib, /\S/g);
+  const comma = new Map<number, number>();
+  for (let at = bib.indexOf('@'); at >= 0; at = bib.indexOf('@', at)) {
+    head.lastIndex = at;
+    if (!head.exec(bib)) {
+      at++;
+      continue;
     }
-    if (depth === 0) {
-      entries.set(key, bib.slice(start, i + 1).trim());
-      re.lastIndex = i + 1;
+    const end = keyEnd(head.lastIndex);
+    if (!comma.has(end)) comma.set(end, spaced(end));
+    const after = comma.get(end)!;
+    if (end === head.lastIndex || bib[after] !== ',') {
+      at++;
+      continue;
     }
+    const close = closes[bib.indexOf('{', at)];
+    if (close < 0) {
+      at = after + 1;
+      continue;
+    }
+    entries.set(bib.slice(head.lastIndex, end), bib.slice(at, close + 1).trim());
+    at = close + 1;
   }
   return entries;
 }
@@ -185,9 +234,24 @@ function ownFilesOf(html: string): { styles: string[]; scripts: string[] } {
 
 function cssClasses(css: string): Set<string> {
   const out = new Set<string>();
-  for (const [, selector] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]+)\{/g)) {
-    if (selector.trim().startsWith('@')) continue;
-    for (const [, c] of selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) out.add(c);
+  const parts: string[] = [];
+  let at = 0;
+  for (let open = css.indexOf('/*'); open >= 0; open = css.indexOf('/*', at)) {
+    const close = css.indexOf('*/', open + 2);
+    if (close < 0) break;
+    parts.push(css.slice(at, open));
+    at = close + 2;
+  }
+  parts.push(css.slice(at));
+  const text = parts.join('');
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c !== '{' && c !== '}' && c !== ';') continue;
+    const selector = text.slice(start, i);
+    start = i + 1;
+    if (c !== '{' || !selector || selector.trim().startsWith('@')) continue;
+    for (const [, name] of selector.matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)) out.add(name);
   }
   return out;
 }
@@ -223,6 +287,7 @@ export async function transferSlideAssets(
   targetSession?: ProjectSession,
   themeCss?: string,
 ): Promise<TransferResult> {
+  if (slideHtml.length > SLIDE_MAX) throw new Error('the slide is too large to transfer, its limit is 4 MiB');
   const undo = undoLog();
   try {
     const result = await transfer(sourceRoot, targetRoot, slideHtml, undo, targetSession);
@@ -299,8 +364,8 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
     const tabled = new Set<string>();
     if (tex !== null) {
       const csvRenames = new Map<string, string>();
-      for (const m of tex.matchAll(TABLE)) {
-        const csvRel = m[2].trim();
+      for (const table of tablesOf(tex)) {
+        const csvRel = table.path.trim();
         const csvSegs = segmentsOf(csvRel);
         if (!csvSegs || csvRenames.has(csvRel)) continue;
         tabled.add(csvSegs.join('/'));
@@ -311,7 +376,16 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
         if (copiedCsv !== csvRel) csvRenames.set(csvRel, copiedCsv);
         if (copiedCsv !== csvSegs.join('/')) inputRenames.set(csvSegs.join('/'), copiedCsv);
       }
-      if (csvRenames.size) tex = tex.replace(TABLE, (all, open: string, path: string, close: string) => (csvRenames.has(path.trim()) ? `${open}${csvRenames.get(path.trim())}${close}` : all));
+      if (csvRenames.size) {
+        const parts: string[] = [];
+        let kept = 0;
+        for (const { start, end, open, path } of tablesOf(tex)) {
+          parts.push(tex.slice(kept, start), csvRenames.has(path.trim()) ? `${open}${csvRenames.get(path.trim())}}` : tex.slice(start, end));
+          kept = end;
+        }
+        parts.push(tex.slice(kept));
+        tex = parts.join('');
+      }
     }
     for (const input of Array.isArray(figure?.inputs) ? (figure.inputs as string[]) : []) {
       if (segmentsOf(input)?.join('/') !== input || tabled.has(input)) continue;

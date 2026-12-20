@@ -9,7 +9,6 @@ const AT = 'http://talk.invalid/t/';
 const WHAT = 'the single web page was downloaded';
 const LOADED: Record<string, string[]> = { script: ['src'], img: ['src'], video: ['src', 'poster'], audio: ['src'], source: ['src'], track: ['src'] };
 const LINKED = /^(stylesheet|icon|shortcut|apple-touch-icon|apple-touch-icon-precomposed|mask-icon)$/i;
-const CSS_URL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"\s]*))\s*\)/gi;
 const MATHJAX = /(^|\/)vendor\/mathjax\/tex-svg\.js$/;
 const OPEN = 'Beeson.trajectories(';
 const CLOSE = ');\n';
@@ -34,10 +33,52 @@ const CSS_MAX = 16 * 1024 * 1024;
 
 const isExternal = (url: string) => EXTERNAL.test(url) && !/^\s*(data|blob):/i.test(url);
 
+const stopAt = (text: string, stop: RegExp) => {
+  let from = -1;
+  let to = -1;
+  return (at: number): number => {
+    if (at < from || at > to) {
+      stop.lastIndex = from = at;
+      to = stop.exec(text)?.index ?? text.length;
+    }
+    return to;
+  };
+};
+
+function cssUrls(css: string): { start: number; end: number; value: string }[] {
+  const out: { start: number; end: number; value: string }[] = [];
+  const open = /url\(/gi;
+  const ends = { '"': stopAt(css, /"/g), "'": stopAt(css, /'/g) };
+  const word = stopAt(css, /[)'"\s]/g);
+  const spaced = stopAt(css, /\S/g);
+  const after = new Map<number, number>();
+  for (let found = open.exec(css); found; found = open.exec(css)) {
+    let i = spaced(open.lastIndex);
+    let value: string;
+    const quote = css[i];
+    if (quote === '"' || quote === "'") {
+      const end = ends[quote](i + 1);
+      if (end >= css.length) continue;
+      value = css.slice(i + 1, end);
+      i = end + 1;
+    } else {
+      const end = word(i);
+      value = css.slice(i, end);
+      i = end;
+    }
+    if (!after.has(i)) after.set(i, spaced(i));
+    i = after.get(i)!;
+    if (css[i] !== ')') continue;
+    out.push({ start: found.index, end: i + 1, value });
+    open.lastIndex = i + 1;
+  }
+  return out;
+}
+
 export function cssExternalUrls(css: string): string[] {
   const out = new Set<string>();
-  for (const m of css.matchAll(CSS_URL)) {
-    const url = (m[1] ?? m[2] ?? m[3]).trim();
+  for (const { value } of cssUrls(css)) {
+    const url = value.trim();
     if (isExternal(url)) out.add(url);
   }
   for (const url of importsOf(css)) if (isExternal(url)) out.add(url);
@@ -213,8 +254,8 @@ async function build(root: string, html: string, tex: string | null, limit: numb
     let grown = 0;
     const dir = name.includes('/') ? name.slice(0, name.lastIndexOf('/') + 1) : '';
     const urls = new Map<string, string>();
-    for (const m of css.matchAll(CSS_URL)) {
-      const value = m[1] ?? m[2] ?? m[3];
+    const places = cssUrls(css);
+    for (const { value } of places) {
       if (urls.has(value)) continue;
       const at = await locate(value, dir);
       if (at === undefined) {
@@ -230,7 +271,14 @@ async function build(root: string, html: string, tex: string | null, limit: numb
       if (!at || !bytes) missing.push(`${name}: ${value}`);
       else urls.set(value, `url("data:${mimeOf(at.name)};base64,${bytes.toString('base64')}")`);
     }
-    return Buffer.from(css.replace(CSS_URL, (m, a, b, c) => urls.get(a ?? b ?? c) ?? m), 'utf8');
+    const parts: string[] = [];
+    let kept = 0;
+    for (const { start, end, value } of places) {
+      parts.push(css.slice(kept, start), urls.get(value) ?? css.slice(start, end));
+      kept = end;
+    }
+    parts.push(css.slice(kept));
+    return Buffer.from(parts.join(''), 'utf8');
   };
   const dataOf = async (tag: string, value: string, style: boolean): Promise<(string | Buffer | Found)[] | null> => {
     const at = await locate(value);

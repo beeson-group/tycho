@@ -124,3 +124,26 @@ test('as in BibTeX, a backslash does not escape a brace or a quote, and the firs
   assert.deepEqual(skipped, []);
   assert.deepEqual(entries[0].fields, { title: String.raw`a \{ brace}`, note: 'ends at \\', year: '1999' });
 });
+
+test('a file of unclosed braces, quotes, and parentheses is read in linear time, and each unclosed entry is skipped', () => {
+  for (const [line, reason] of [
+    ['@misc{k, title = {\n', 'a brace is not closed'],
+    ['@misc{k, note = "{\n', 'a quote is not closed'],
+    ['@comment{\n', 'a brace is not closed'],
+    ['@comment(\n', 'a parenthesis is not closed'],
+  ]) {
+    const start = performance.now();
+    const { entries, skipped } = readBibtex(`@misc{kept, year = 2000}\n${line.repeat(300_000 / line.length)}`);
+    assert.ok(performance.now() - start < 5000, `${JSON.stringify(line)} took ${performance.now() - start} ms`);
+    assert.deepEqual(entries.map((e) => e.key), ['kept']);
+    assert.equal(skipped[0].reason, reason);
+  }
+  const after = { type: 'misc', key: 'b', fields: { title: 'y' } };
+  const read = (source) => readBibtex(source).entries.map(({ type, key, fields }) => ({ type, key, fields }));
+  assert.deepEqual(read('@misc{a, title = {x\n@misc{b, title = {y}}\n'), [after]);
+  assert.deepEqual(read('@misc{a, note = "x {\n@misc{b, title = {y}}\n'), [after]);
+  assert.deepEqual(read('@comment(a {b) c)\n@misc{b, title = {y}}'), [after]);
+  assert.deepEqual(read('@misc{a, note = "x } y", title={z}}\n@misc{b, title = {y}}'), [after]);
+  assert.deepEqual(read('@preamble{ {a} \n@misc{b, title = "y}"}\n@misc{c, title=1}'), [{ type: 'misc', key: 'c', fields: { title: '1' } }]);
+  assert.deepEqual(read('@comment(a {b} c) @misc{b, title = {y}}'), [after]);
+});

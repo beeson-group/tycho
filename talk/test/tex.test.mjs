@@ -49,6 +49,14 @@ test('the keys of a deck are those of its citations, each once, without those of
   assert.deepEqual(citedKeys('<section></section>'), []);
 });
 
+test('the keys of a deck are read in linear time when comments, scripts, or citations are not closed', () => {
+  for (const tail of ['<!--', '<script>', '<cite ', '<cite data-key="']) {
+    const start = performance.now();
+    assert.deepEqual(citedKeys(`<cite data-key="kept"></cite>${tail.repeat(400_000 / tail.length)}`).slice(0, 1), ['kept']);
+    assert.ok(performance.now() - start < 5000, `${tail} took ${performance.now() - start} ms`);
+  }
+});
+
 test('the script contains the macros, the kinds, and only the cited entries, as references in the house form', () => {
   const { tex: content, missing } = texOf(readPreamble(PREAMBLE), readBibtex(BIB), DECK.replace('szebehely1967, koon2000', 'szebehely1967, nokey, koon2000'));
   assert.deepEqual(content, {

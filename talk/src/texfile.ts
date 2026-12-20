@@ -10,11 +10,45 @@ export type Tex = {
   references: Record<string, Reference>;
 };
 
+function withoutCommentsAndScripts(html: string): string {
+  const parts: string[] = [];
+  let at = 0;
+  for (let open = html.indexOf('<!--'); open >= 0; open = html.indexOf('<!--', at)) {
+    const close = html.indexOf('-->', open + 4);
+    if (close < 0) break;
+    parts.push(html.slice(at, open));
+    at = close + 3;
+  }
+  parts.push(html.slice(at));
+  const text = parts.join('');
+  const open = /<script\b/gi;
+  const close = /<\/script\s*>/gi;
+  parts.length = 0;
+  at = 0;
+  for (;;) {
+    open.lastIndex = at;
+    const start = open.exec(text);
+    if (!start) break;
+    close.lastIndex = start.index + 7;
+    const end = close.exec(text);
+    if (!end) break;
+    parts.push(text.slice(at, start.index));
+    at = close.lastIndex;
+  }
+  parts.push(text.slice(at));
+  return parts.join('');
+}
+
 export function citedKeys(html: string): string[] {
   const keys = new Set<string>();
-  const text = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
-  for (const match of text.matchAll(/<cite\b[^>]*?\sdata-key\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
-    for (const key of (match[1] ?? match[2]).split(',')) if (key.trim()) keys.add(key.trim());
+  const text = withoutCommentsAndScripts(html);
+  const cite = /<cite\b/gi;
+  for (let start = cite.exec(text); start; start = cite.exec(text)) {
+    const end = text.indexOf('>', cite.lastIndex);
+    const match = /\sdata-key\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(text.slice(cite.lastIndex, end < 0 ? text.length : end));
+    if (match) for (const key of (match[1] ?? match[2]).split(',')) if (key.trim()) keys.add(key.trim());
+    if (end < 0) break;
+    cite.lastIndex = end + 1;
   }
   return [...keys];
 }
@@ -78,6 +112,20 @@ export function texScript(tex: Tex): string {
   }
   lines.push('};');
   return `${lines.join('\n')}\n`;
+}
+
+const TEX_START = 'window.beesonTex = ';
+
+export function readTexScript(text: string): Tex | null {
+  let body = text.trim();
+  if (body.endsWith(';')) body = body.slice(0, -1);
+  if (!body.startsWith(TEX_START)) return null;
+  try {
+    const tex = JSON.parse(body.slice(TEX_START.length).replace(/,(\n\s*\})/g, '$1'));
+    return tex && typeof tex === 'object' && !Array.isArray(tex) ? (tex as Tex) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function preambleOf(macros: Record<string, MacroDef>, comments: Record<string, string[]> = {}): string {

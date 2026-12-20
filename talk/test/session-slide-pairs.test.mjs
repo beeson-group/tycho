@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { moveAnchors, startTagAt } from '../src/session/anchor.ts';
@@ -256,4 +257,31 @@ test('a slide whose long run without spaces is replaced, e.g. the data of a plot
     if (large < 24 * small) break;
     assert.ok(attempt < 3, `${large.toFixed(1)} ms for 8 times the length against ${small.toFixed(1)} ms`);
   }
+});
+
+test('the slides of two decks of 8000 slides each are paired within a bounded memory', { timeout: 120_000 }, () => {
+  const code = `import assert from 'node:assert/strict';
+import { pairs } from ${JSON.stringify(new URL('../src/session/slides.ts', import.meta.url).href)};
+const of = (name, k) => Array.from({ length: k }, (_, i) => '<section><h2>' + name + ' ' + i + '</h2></section>');
+const a = of('A', 8000);
+pairs(a, of('B', 8000), true, true);
+pairs(a, of('B', 8000));
+pairs(a, of('C', 7000));
+assert.equal(pairs(a, [...a.slice(1), a[0]], true, true).filter((p) => p.same).length, 7999);`;
+  const run = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '-e', code], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr.slice(-2000));
+});
+
+test('the slides of a section that holds many slides are found in linear time', () => {
+  const text = `<section>${'<section><h2>x</h2></section>'.repeat(100_000)}</section>`;
+  const start = performance.now();
+  assert.equal(slidesOf(text).length, 100_000);
+  assert.ok(performance.now() - start < 5000, `${performance.now() - start} ms`);
+});
+
+test('the elements of a changed slide are compared in linear time when its end tags close no open element', () => {
+  const heavy = (heading) => `<body>\n<section>\n<h2>${heading}</h2>\n${'<b>'.repeat(40_000)}${'</i>'.repeat(40_000)}\n</section>\n</body>\n`;
+  const start = performance.now();
+  assert.deepEqual(changes(heavy('Alpha beta gamma'), heavy('Alpha beta delta')), { slides: [1] });
+  assert.ok(performance.now() - start < 5000, `${performance.now() - start} ms`);
 });

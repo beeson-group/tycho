@@ -22,8 +22,10 @@ export function treeOf(files: { path: string; size: number }[], folders: string[
   };
   for (const path of FIXED) folder(path);
   for (const path of folders) if (!hidden(path, true)) folder(path);
+  const paths = new Set(files.map((file) => file.path));
+  const render = (path: string) => /-(dark|light)\.png$/.test(path) && paths.has(path.replace(/-(dark|light)\.png$/, '.pdf'));
   for (const { path, size } of files) {
-    if (hidden(path, false)) continue;
+    if (hidden(path, false) || render(path)) continue;
     folder(parentOf(path)).children.push({ name: baseName(path), path, folder: false, fixed: !path.includes('/'), size, children: [] });
   }
   const rank = (n: TreeNode) => {

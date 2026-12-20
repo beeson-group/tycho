@@ -125,6 +125,18 @@ test('the File Tree makes, moves, renames, deletes, and zips folders only below 
   assert.ok(existsSync(join(dir, 'src')));
 });
 
+test('the tree hides the dark and light renders of a PDF figure beside their PDF, and shows them without it', () => {
+  const names = (paths) =>
+    treeOf(
+      paths.map((path) => ({ path, size: 1 })),
+      [],
+    )
+      .find((n) => n.name === 'figures')
+      .children.map((n) => n.name);
+  assert.deepEqual(names(['figures/plot.pdf', 'figures/plot-dark.png', 'figures/plot-light.png', 'figures/sky-dark.png']), ['plot.pdf', 'sky-dark.png']);
+  assert.deepEqual(names(['figures/plot-dark.png', 'figures/plot-light.png']), ['plot-dark.png', 'plot-light.png']);
+});
+
 test('the tree lists the five folders and the folders of src always, hides what is written from a source, and sorts folders before files', () => {
   const files = [
     'index.html',

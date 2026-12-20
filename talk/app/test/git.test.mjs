@@ -373,7 +373,7 @@ test('links to GitHub are checked against the account, and only the git routes c
   assert.deepEqual(await srv.store.listScheduledBackups(), []);
 });
 
-test('a pull or a push of a GitHub repository needs write access of the person who starts it, and an auto-backup that of the owner', async (t) => {
+test('the Git status and a pull of a GitHub repository need read access of the person who starts them, a push needs write access, and an auto-backup needs that of the owner', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-access-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const hub = join(root, 'hub');
@@ -403,20 +403,41 @@ test('a pull or a push of a GitHub repository needs write access of the person w
     await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: who.cookie }, body: cur.text.replace(/<p>[^<]*<\/p>/, `<p>${text}</p>`) });
   };
   await edit(carol, 'Carol was here.');
-  for (const [sub, body] of [
-    ['git/pull', {}],
+  const writes = [
     ['git/push', {}],
     ['git/commit', { message: 'Sync', sync: true }],
     ['git/offline-branch', { branch: 'carol/offline', start, files: [] }],
-  ]) {
+  ];
+  const refused = async (sub, body, access) => {
     const res = await post(srv, carol.cookie, `${base}/${sub}`, body);
     assert.equal(res.status, 403, sub);
-    assert.match((await res.json()).error, /write access to beeson-group\/talk/, sub);
-  }
-  const status = await (await send(`${srv.url}${base}/git/status?fetch=1`, { headers: { Cookie: carol.cookie } })).json();
-  assert.match(status.fetchError, /write access to beeson-group\/talk/);
+    assert.match((await res.json()).error, new RegExp(`^you need ${access} access to beeson-group/talk to `), sub);
+  };
+  await refused('git/pull', {}, 'read');
+  for (const [sub, body] of writes) await refused(sub, body, 'write');
+  const fetched = async () => (await send(`${srv.url}${base}/git/status?fetch=1`, { headers: { Cookie: carol.cookie } })).json();
+  assert.match((await fetched()).fetchError, /^you need read access to beeson-group\/talk to fetch from it$/);
   assert.equal((await (await post(srv, carol.cookie, `${base}/git/commit`, { message: 'Local only' })).json()).commit.committed, true);
   assert.equal(remoteHead(), start);
+
+  granted.set('beeson-group/talk:carol', 'read');
+  const peer = join(root, 'peer');
+  execFileSync('git', ['clone', '-q', bare, peer]);
+  writeFileSync(join(peer, 'index.html'), readFileSync(join(peer, 'index.html'), 'utf8').replace(/<p>[^<]*<\/p>/, '<p>The peer was here.</p>'));
+  git(peer, 'commit', '-q', '-am', 'Peer edit');
+  git(peer, 'push', '-q', 'origin', 'main');
+  const peerHead = remoteHead();
+  assert.equal((await fetched()).fetchError, null);
+  for (const [sub, body] of writes) await refused(sub, body, 'write');
+  const pulled = await post(srv, carol.cookie, `${base}/git/pull`);
+  assert.equal(pulled.status, 200);
+  const { pull } = await pulled.json();
+  assert.equal(pull.status, 'conflict-branch');
+  assert.equal(pull.conflictBranchPushed, false);
+  assert.equal(pull.pushError, 'you need write access to beeson-group/talk to push to it');
+  assert.equal(execFileSync('git', ['--git-dir', bare, 'branch', '--list', 'slides-conflict-*'], { encoding: 'utf8' }).trim(), '');
+  assert.equal(remoteHead(), peerHead);
+  git(peer, 'push', '-q', '-f', 'origin', `${start}:main`);
   granted.set('beeson-group/talk:carol', 'write');
   assert.equal((await post(srv, carol.cookie, `${base}/git/push`)).status, 200);
   assert.notEqual(remoteHead(), start);

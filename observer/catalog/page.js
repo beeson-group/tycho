@@ -1,5 +1,5 @@
 import { Catalog, Slot, PARAMETERS, STATE, units, branchName, spread } from './catalog.js';
-import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, BIFURCATION, PHONE } from './parameter-panel.js';
+import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, BIFURCATION, PHONE, alongOrbit } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -186,7 +186,7 @@ await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
 if (request?.ref.member !== undefined && request.ref.family !== undefined && slot.record.family === request.ref.family) slot.pick(request.ref.member);
 
-const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), local: new WeakMap(), positions: new Int32Array(0), range: '' };
+const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), positions: new Int32Array(0), range: '' };
 let selectedMembers = [];
 if (keptRecord) {
   if (typeof remembered.ranges === 'object' && remembered.ranges !== null) slot.filter(remembered.ranges);
@@ -221,14 +221,7 @@ function extentOf(parameter) {
 const memberVariable = () => (view.colormapVariable === LOCAL ? 'stability' : view.colormapVariable);
 
 function localValues() {
-  const orbit = boldOrbit();
-  let values = drawn.local.get(orbit);
-  if (values === undefined) {
-    const { state, period } = slot.branch.member(slot.member);
-    values = tycho.localStability([state, period, system().mass_ratio], orbit.time);
-    drawn.local.set(orbit, values);
-  }
-  return values;
+  return alongOrbit(boldOrbit(), 'local', system().mass_ratio);
 }
 
 function localRange() {
@@ -1170,7 +1163,10 @@ function fitDivider([entry]) {
 function buildClock() {
   ui.scrub = Object.assign(el('tycho-clock'), { label: 'Time', max: CLOCK.frame_count - 1 });
   viewer.setClock(ui.scrub);
-  ui.scrub.addEventListener('input', () => viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds));
+  ui.scrub.addEventListener('input', () => {
+    viewer.seek((ui.scrub.value / CLOCK.frame_count) * CLOCK.seconds);
+    syncClock();
+  });
   ui.scrub.addEventListener('tycho-play', (event) => {
     if (event.detail.playing) viewer.play();
     else viewer.pause();
@@ -1220,6 +1216,7 @@ function syncClock() {
   if (!loaded) return;
   const q = viewer.time / CLOCK.seconds;
   ui.scrub.value = Math.round(q * CLOCK.frame_count);
+  ui.panel.clock = q;
   const { time } = boldOrbit();
   const u = unit();
   const text = `t = ${fixed((time[0] + q * (time[time.length - 1] - time[0])) * u.time, 4)} ${u.timeUnit}`;
@@ -1428,7 +1425,12 @@ function buildChart() {
     drawChart();
     committed();
   };
-  const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes });
+  const onclock = (q) => {
+    viewer.seek(q * CLOCK.seconds);
+    syncPlay();
+    syncClock();
+  };
+  const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes, onclock });
   Object.assign(ui, { panel, chart: panel.canvas, chartBox: panel.box, marks: panel.marks, home: panel.home, plot: panel.plot, hits: panel.hits });
   const kept = view.window;
   view.chart = panel.axes;
@@ -1468,6 +1470,8 @@ function drawChart() {
     marks: bifurcations.map((b) => ({ type: b.type, at: b.at, into: b.into.map((key) => nameOf(catalog.records.get(key), ' ')) })),
     current: currentMember() ?? -1,
     selected: selectedMembers,
+    orbit: (i) => (i === slot.member ? boldOrbit() : selectedOrbit(i)),
+    massRatio: system().mass_ratio,
   });
 }
 

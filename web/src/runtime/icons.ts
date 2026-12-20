@@ -168,6 +168,8 @@ export const GLYPHS = {
   arrowLeftRight: { grid: 24, fill: false, d: ['M7 4 3 8l4 4', 'M3 8h18', 'M17 12l4 4-4 4', 'M21 16H3'] },
   toFirst: { grid: 24, fill: false, d: ['M20 5v14', 'M4 12h12', 'M9 7l-5 5 5 5'] },
   toLast: { grid: 24, fill: false, d: ['M4 5v14', 'M20 12H8', 'M15 7l5 5-5 5'] },
+  sheet: { grid: 24, fill: false, d: ['m12 8 9 4-9 4-9-4z'] },
+  layers: { grid: 24, fill: false, d: ['m12 3 9 4-9 4-9-4z', 'm3 12 9 4 9-4', 'm3 17 9 4 9-4'] },
   play: { grid: 16, fill: true, d: ['M5 3.5v9l7.5-4.5z'] },
   pause: { grid: 16, fill: true, d: ['M4.5 3H7v10H4.5zM9 3h2.5v10H9z'] },
 } as const satisfies Record<string, Glyph>;
@@ -189,8 +191,9 @@ export const GLYPHS = {
  * contribute an object. The icons `eraser`, `lasso`, `arrowLeftRight`, `toFirst`, an arrow to a bar at the left, and `toLast`, an
  * arrow to a bar at the right, are meant for the tools of a page, e.g. for the first and the last member of a family.
  * The icon `image`, a framed picture, is shown on the Copy image button of the footer. The icon `sun`, a disc with rays, is shown on the
- * button of a panel header that turns the camera toward the light, and at the edge of a panel whose light is outside it. Every icon
- * but `play` and `pause` is taken from [Lucide](https://lucide.dev).
+ * button of a panel header that turns the camera toward the light, and at the edge of a panel whose light is outside it. The icons
+ * `sheet`, one flat sheet, and `layers`, a stack of three sheets, tell whether a parameter panel plots quantities along an orbit or one
+ * point per member. Every icon but `play`, `pause`, and `sheet` is taken from [Lucide](https://lucide.dev).
  *
  * @useDeclaredType
  */

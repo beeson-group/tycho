@@ -846,7 +846,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           if (record.branch !== null) await set(control('branch'), record.branch);
           await set(control('member'), catalogPage.slot.members.indexOf(i));
           await set(control('color'), 'local');
-          const values = catalogPage.drawn.local.get(catalogPage.drawn.bold.orbit);
+          const { alongOrbit } = await import(new URL('parameter-panel.js', location.href).href);
+          const values = alongOrbit(catalogPage.drawn.bold.orbit, 'local');
           const color = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color;
           const at = Array.from(values, (x) => (x - color.range[0]) / (color.range[1] - color.range[0]));
           const middle = tycho.colormap('magma', (color.truncate[0] + color.truncate[1]) / 2);

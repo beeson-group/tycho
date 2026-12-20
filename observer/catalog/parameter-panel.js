@@ -67,7 +67,127 @@ export const PARAMETER = {
     unit: () => "",
     integer: true,
   },
+  phase: {
+    name: "phase",
+    long: "Phase along the orbit, θ",
+    log: false,
+    unit: () => "deg",
+    along: true,
+  },
+  local: {
+    name: "local stability",
+    get long() {
+      return tycho.LOCAL_STABILITY.label;
+    },
+    log: false,
+    unit: (u) => (u.dimensional ? "day⁻¹" : tycho.LOCAL_STABILITY.unit),
+    factor: (u) => 1 / u.time,
+    along: true,
+    costly: true,
+  },
+  time: {
+    name: "t",
+    long: "Time along the orbit, t",
+    log: false,
+    unit: (u) => u.timeUnit,
+    factor: (u) => u.time,
+    along: true,
+  },
+  "orbit-x": {
+    name: "x",
+    long: "Position along the orbit, x",
+    log: false,
+    unit: (u) => u.lengthUnit,
+    factor: (u) => u.length,
+    along: true,
+    column: 0,
+  },
+  "orbit-y": {
+    name: "y",
+    long: "Position along the orbit, y",
+    log: false,
+    unit: (u) => u.lengthUnit,
+    factor: (u) => u.length,
+    along: true,
+    column: 1,
+  },
+  "orbit-z": {
+    name: "z",
+    long: "Position along the orbit, z",
+    log: false,
+    unit: (u) => u.lengthUnit,
+    factor: (u) => u.length,
+    along: true,
+    column: 2,
+  },
+  "orbit-vx": {
+    name: "ẋ",
+    long: "Velocity along the orbit, ẋ",
+    log: false,
+    unit: (u) => u.velocityUnit,
+    factor: (u) => u.velocity,
+    along: true,
+    column: 3,
+  },
+  "orbit-vy": {
+    name: "ẏ",
+    long: "Velocity along the orbit, ẏ",
+    log: false,
+    unit: (u) => u.velocityUnit,
+    factor: (u) => u.velocity,
+    along: true,
+    column: 4,
+  },
+  "orbit-vz": {
+    name: "ż",
+    long: "Velocity along the orbit, ż",
+    log: false,
+    unit: (u) => u.velocityUnit,
+    factor: (u) => u.velocity,
+    along: true,
+    column: 5,
+  },
 };
+
+const ALONG = new WeakMap();
+
+export function alongOrbit(orbit, id, massRatio) {
+  let columns = ALONG.get(orbit);
+  if (columns === undefined) ALONG.set(orbit, (columns = {}));
+  if (columns[id] === undefined) {
+    const { time, states } = orbit;
+    const n = time.length;
+    const period = time[n - 1] - time[0];
+    const column = PARAMETER[id].column;
+    if (id === "time") columns[id] = time.map((t) => t - time[0]);
+    else if (id === "phase")
+      columns[id] = time.map((t) => (360 * (t - time[0])) / period);
+    else if (id === "local")
+      columns[id] = tycho.localStability(
+        [states.slice(0, 6), period, massRatio],
+        alongOrbit(orbit, "time"),
+      );
+    else
+      columns[id] = Float64Array.from(
+        { length: n },
+        (_, r) => states[6 * r + column],
+      );
+  }
+  return columns[id];
+}
+
+export function atClock(time, values, clock) {
+  const n = time.length;
+  const t = time[0] + clock * (time[n - 1] - time[0]);
+  let [lo, hi] = [0, n - 1];
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (time[mid] <= t) lo = mid;
+    else hi = mid;
+  }
+  const f = time[hi] > time[lo] ? (t - time[lo]) / (time[hi] - time[lo]) : 0;
+  return values[lo] + Math.min(Math.max(f, 0), 1) * (values[hi] - values[lo]);
+}
 
 export function titled(parameter, u, of = "name") {
   const name = PARAMETER[parameter].unit(u);
@@ -82,6 +202,7 @@ export function axisParameters(u, ids = Object.keys(PARAMETER)) {
     log: PARAMETER[id].log,
     factor: PARAMETER[id].factor?.(u) ?? 1,
     integer: PARAMETER[id].integer ?? false,
+    along: PARAMETER[id].along ?? false,
   }));
 }
 
@@ -156,6 +277,21 @@ const CHART =
   "One parameter of the members against another. A click makes the nearest member current, a click with Command or Control adds it to the shown members or takes it out, and the arrow keys step through the members. " +
   "The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, " +
   "moves the view. A double click or the key 0 resets it.";
+const ALONG_CHART =
+  "Quantities along the current member and the selected members. On a click or a drag, the clock is moved to the nearest point of the current member. " +
+  "The arrow keys step through the members. The wheel, a pinch, and the keys + and - zoom. A double click or the key 0 resets the view.";
+const MODE = {
+  members: {
+    icon: "layers",
+    label: "One point per member",
+    tip: "Each point is one member of the family.",
+  },
+  orbit: {
+    icon: "sheet",
+    label: "Along the orbit",
+    tip: "Each curve follows one displayed member over one period.",
+  },
+};
 const MARGIN = 0.04;
 const DEEPEST = 1 / 2000;
 const ZOOM_DRAG = Math.LN2 / 100;
@@ -163,6 +299,7 @@ const BOX_PIXELS = 4;
 const SHADES = 128;
 const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
 const HIDDEN_AT_FIRST = ["tripling", "quadrupling"];
+const SETTLE = 100;
 
 const STYLE = `
 .parameter-panel {
@@ -190,6 +327,20 @@ const STYLE = `
 .parameter-panel .name,
 .parameter-panel tycho-tool-strip {
   flex: none;
+}
+
+.parameter-panel .mode-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  color: var(--dim);
+}
+
+.parameter-panel .mode svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .parameter-panel > tycho-legend {
@@ -848,18 +999,27 @@ export class ParameterPanel {
   #legendListed = "";
   #onpick;
   #onaxes;
+  #onclock;
+  #clock = 0;
+  #along = false;
+  #kept = {};
+  #current = -1;
+  #changedAt = -Infinity;
+  #settling = 0;
 
-  constructor(container, { x, y, onpick, onaxes } = {}) {
+  constructor(container, { x, y, onpick, onaxes, onclock } = {}) {
     if (!styled) document.head.prepend(tag("style", { text: STYLE }));
     styled = true;
     this.#onpick = onpick;
     this.#onaxes = onaxes;
+    this.#onclock = onclock;
     this.axes = { x, y };
     this.plot = { left: 0, top: 0, right: 0, bottom: 0 };
     this.hits = {
       members: this.#everyMember,
       px: new Float32Array(0),
       py: new Float32Array(0),
+      curve: null,
     };
     this.menus = {};
     const name = container.id || "chart";
@@ -940,11 +1100,15 @@ export class ParameterPanel {
     });
     this.window = this.gestures.window;
     new ResizeObserver(() => this.draw()).observe(this.box);
+    this.mode = tag("span", { class: "mode", role: "img" });
+    this.modeInfo = tag("tycho-info");
+    this.#mode(false);
     container.classList.add("parameter-panel");
     container.append(
       tag(
         "header",
         {},
+        tag("span", { class: "mode-field" }, this.mode, this.modeInfo),
         axis("x", "Abscissa"),
         axis("y", "Ordinate"),
         this.strip,
@@ -961,7 +1125,69 @@ export class ParameterPanel {
     else this.draw();
   }
 
+  get along() {
+    return this.#along;
+  }
+
+  get clock() {
+    return this.#clock;
+  }
+
+  set clock(fraction) {
+    if (fraction === this.#clock) return;
+    this.#clock = fraction;
+    if (this.#along) this.draw();
+  }
+
+  #mode(along) {
+    const mode = MODE[along ? "orbit" : "members"];
+    this.#along = along;
+    if (this.mode.dataset.mode === mode.icon) return;
+    this.mode.dataset.mode = mode.icon;
+    this.mode.replaceChildren(tycho.icon(mode.icon));
+    this.mode.setAttribute("aria-label", mode.label);
+    this.modeInfo.setAttribute("label", `About ${mode.label.toLowerCase()}`);
+    this.modeInfo.text = mode.tip;
+    this.canvas.setAttribute(
+      "aria-label",
+      `Parameter panel. ${along ? ALONG_CHART : CHART}`,
+    );
+  }
+
+  #seek([x, y]) {
+    const { plot } = this;
+    const curve = this.hits.curve;
+    if (
+      curve === null ||
+      x < plot.left ||
+      x > plot.right ||
+      y < plot.top ||
+      y > plot.bottom
+    )
+      return false;
+    const { px, py, time } = curve;
+    let best = { d: Infinity, t: time[0] };
+    for (let k = 0; k + 1 < px.length; k++) {
+      const [dx, dy] = [px[k + 1] - px[k], py[k + 1] - py[k]];
+      const length = dx * dx + dy * dy;
+      const f =
+        length > 0
+          ? Math.min(
+              Math.max(((x - px[k]) * dx + (y - py[k]) * dy) / length, 0),
+              1,
+            )
+          : 0;
+      const d = (px[k] + f * dx - x) ** 2 + (py[k] + f * dy - y) ** 2;
+      if (d < best.d) best = { d, t: time[k] + f * (time[k + 1] - time[k]) };
+    }
+    const span = time[time.length - 1] - time[0];
+    const fraction = span > 0 ? (best.t - time[0]) / span : 0;
+    this.#onclock?.(fraction < 1 ? fraction : 0);
+    return true;
+  }
+
   #pick([x, y], event) {
+    if (this.#along) return this.#seek([x, y]);
     const { plot } = this;
     const { members, px, py } = this.hits;
     let best = null;
@@ -994,12 +1220,24 @@ export class ParameterPanel {
 
   #list(parameters) {
     const ids = parameters.map((p) => p.id);
+    const along = (id) => parameters.find((p) => p.id === id)?.along === true;
     const fallback = { x: ids[0], y: ids[Math.min(1, ids.length - 1)] };
     for (const key of ["x", "y"]) {
       if (ids.length === 0 || ids.includes(this.axes[key])) continue;
       this.axes[key] = fallback[key];
       this.window[key] = [0, 1];
     }
+    if (ids.length > 0 && along(this.axes.x) !== along(this.axes.y)) {
+      const mode = along(this.axes.x);
+      const kept = this.#kept[mode];
+      this.axes.y =
+        ids.includes(kept) && along(kept) === mode
+          ? kept
+          : (ids.find((id) => along(id) === mode && id !== this.axes.x) ??
+            this.axes.x);
+      this.window.y = [0, 1];
+    }
+    if (ids.length > 0) this.#kept[along(this.axes.y)] = this.axes.y;
     const listed = JSON.stringify(parameters.map((p) => [p.id, p.name]));
     for (const key of ["x", "y"]) {
       const control = this.menus[key];
@@ -1013,6 +1251,9 @@ export class ParameterPanel {
       }
       if (control.value !== this.axes[key]) control.value = this.axes[key];
     }
+    for (const option of this.menus.y.options)
+      option.disabled =
+        ids.length > 0 && along(option.value) !== along(this.axes.x);
     this.#listed = listed;
     if (this.#fitted !== listed) this.#fit(listed);
   }
@@ -1040,11 +1281,53 @@ export class ParameterPanel {
     if (data !== undefined) this.#data = data;
     data = this.#data;
     if (data === null) return;
-    this.#list(data.parameters);
+    const parameters = data.orbit
+      ? data.parameters
+      : data.parameters.filter((p) => !p.along);
+    this.#list(parameters);
+    const described = (id) => parameters.find((p) => p.id === id);
+    const along = described(this.axes.x)?.along === true;
+    this.#mode(along);
     const { canvas, plot, window: shownPart } = this;
     const box = this.box.getBoundingClientRect();
-    if (box.width < 40 || box.height < 40 || data.parameters.length === 0)
+    if (box.width < 40 || box.height < 40 || parameters.length === 0) return;
+    const current = data.current ?? -1;
+    const now = performance.now();
+    const hurried = now - this.#changedAt < SETTLE;
+    if (current !== this.#current) {
+      this.#current = current;
+      this.#changedAt = now;
+    }
+    const drawn = along
+      ? [
+          ...(data.selected ?? []).filter((i) => i !== current),
+          ...(current >= 0 ? [current] : []),
+        ]
+      : [];
+    const unready = (i) =>
+      [this.axes.x, this.axes.y].some(
+        (id) =>
+          PARAMETER[id]?.costly && ALONG.get(data.orbit(i))?.[id] === undefined,
+      );
+    const pending = drawn.filter(unready);
+    if (pending.length > (hurried ? 0 : 1)) {
+      if (!hurried)
+        for (const id of [this.axes.x, this.axes.y])
+          if (PARAMETER[id]?.costly)
+            alongOrbit(data.orbit(pending.at(-1)), id, data.massRatio);
+      clearTimeout(this.#settling);
+      this.#settling = setTimeout(() => this.draw(), hurried ? SETTLE : 0);
       return;
+    }
+    const curves = drawn.map((i) => {
+      const orbit = data.orbit(i);
+      return {
+        i,
+        time: alongOrbit(orbit, "time"),
+        x: alongOrbit(orbit, this.axes.x, data.massRatio),
+        y: alongOrbit(orbit, this.axes.y, data.massRatio),
+      };
+    });
     const ratio = devicePixelRatio || 1;
     const [wide, tall] = [
       Math.round(box.width * ratio),
@@ -1065,14 +1348,17 @@ export class ParameterPanel {
     });
     g.font = `12px ${style.fontFamily}`;
 
-    const described = (id) => data.parameters.find((p) => p.id === id);
     const extentOf = (id) => {
       if (data.extents?.[id]) return data.extents[id];
       let [lo, hi] = [Infinity, -Infinity];
-      for (const v of columnOf(data.members, id) ?? []) {
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-      }
+      const columns = described(id)?.along
+        ? curves.map((c) => (id === this.axes.x ? c.x : c.y))
+        : [columnOf(data.members, id) ?? []];
+      for (const column of columns)
+        for (const v of column) {
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
       return lo <= hi ? [lo, hi] : [0, 1];
     };
     const axis = (key) => {
@@ -1172,7 +1458,35 @@ export class ParameterPanel {
     g.beginPath();
     g.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
     g.clip();
-    const count = ax.values.length;
+    const count = columnOf(data.members, "member").length;
+    if (this.#everyMember.length !== count)
+      this.#everyMember = Int32Array.from({ length: count }, (_, i) => i);
+    const shades = new Array(SHADES + 1);
+    let colorOf = () => ink;
+    if (data.color) {
+      const { parameter, colormap, truncate = [0, 1] } = data.color;
+      const values = columnOf(data.members, parameter);
+      const scale = scaleOf(described(parameter)?.log, ...extentOf(parameter));
+      colorOf = (i) => {
+        const shade = Math.round(scale.to(values[i]) * SHADES);
+        return (shades[shade] ??= tycho.colormapCss(
+          colormap,
+          truncate[0] + (shade / SHADES) * (truncate[1] - truncate[0]),
+        ));
+      };
+    }
+    if (along) {
+      this.#curves(g, curves, { px, py, ax, ay, ink, colorOf, current });
+      Object.assign(this.hits, {
+        members: data.shown ?? this.#everyMember,
+        px: new Float32Array(0),
+        py: new Float32Array(0),
+      });
+      g.restore();
+      this.#place([]);
+      return;
+    }
+    this.hits.curve = null;
     const at = (i) => [
       px(ax.values[i] * ax.factor),
       py(ay.values[i] * ay.factor),
@@ -1197,8 +1511,6 @@ export class ParameterPanel {
       }
       g.setLineDash([]);
     }
-    if (this.#everyMember.length !== count)
-      this.#everyMember = Int32Array.from({ length: count }, (_, i) => i);
     const family = !this.hidden.has("family");
     const members = family
       ? (data.shown ?? this.#everyMember)
@@ -1219,20 +1531,6 @@ export class ParameterPanel {
       }
       g.stroke();
       g.globalAlpha = 1;
-    }
-    const shades = new Array(SHADES + 1);
-    let colorOf = () => ink;
-    if (data.color) {
-      const { parameter, colormap, truncate = [0, 1] } = data.color;
-      const values = columnOf(data.members, parameter);
-      const scale = scaleOf(described(parameter)?.log, ...extentOf(parameter));
-      colorOf = (i) => {
-        const shade = Math.round(scale.to(values[i]) * SHADES);
-        return (shades[shade] ??= tycho.colormapCss(
-          colormap,
-          truncate[0] + (shade / SHADES) * (truncate[1] - truncate[0]),
-        ));
-      };
     }
     const colors = Array.from(members, colorOf);
     const [hx, hy] = [new Float32Array(n), new Float32Array(n)];
@@ -1266,26 +1564,8 @@ export class ParameterPanel {
       const [x, y] = at(i);
       g.strokeRect(x - 4.5, y - 4.5, 9, 9);
     }
-    if (family && data.current >= 0 && data.current < count) {
-      const [x, y] = at(data.current);
-      g.globalAlpha = 0.45;
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(Math.round(x) + 0.5, plot.top);
-      g.lineTo(Math.round(x) + 0.5, plot.bottom);
-      g.moveTo(plot.left, Math.round(y) + 0.5);
-      g.lineTo(plot.right, Math.round(y) + 0.5);
-      g.stroke();
-      g.globalAlpha = 1;
-      g.lineWidth = 2;
-      g.fillStyle = ink;
-      g.beginPath();
-      g.arc(x, y, 3, 0, 2 * Math.PI);
-      g.fill();
-      g.beginPath();
-      g.arc(x, y, 8, 0, 2 * Math.PI);
-      g.stroke();
-    }
+    if (family && data.current >= 0 && data.current < count)
+      this.#target(g, ...at(data.current), ink);
     g.restore();
     this.#place(
       (data.marks ?? [])
@@ -1321,6 +1601,63 @@ export class ParameterPanel {
           return { x, y, tip, marker, hollow, collision, shown };
         }),
     );
+  }
+
+  #target(g, x, y, ink) {
+    const { plot } = this;
+    g.strokeStyle = ink;
+    g.globalAlpha = 0.45;
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(Math.round(x) + 0.5, plot.top);
+    g.lineTo(Math.round(x) + 0.5, plot.bottom);
+    g.moveTo(plot.left, Math.round(y) + 0.5);
+    g.lineTo(plot.right, Math.round(y) + 0.5);
+    g.stroke();
+    g.globalAlpha = 1;
+    g.lineWidth = 2;
+    g.fillStyle = ink;
+    g.beginPath();
+    g.arc(x, y, 3, 0, 2 * Math.PI);
+    g.fill();
+    g.beginPath();
+    g.arc(x, y, 8, 0, 2 * Math.PI);
+    g.stroke();
+  }
+
+  #curves(g, curves, { px, py, ax, ay, ink, colorOf, current }) {
+    let hit = null;
+    g.lineJoin = "round";
+    for (const curve of curves) {
+      const mine = curve.i === current;
+      const n = curve.x.length;
+      const [cx, cy] = [new Float32Array(n), new Float32Array(n)];
+      g.strokeStyle = mine ? ink : colorOf(curve.i);
+      g.lineWidth = mine ? 2 : 1.5;
+      g.beginPath();
+      for (let r = 0; r < n; r++) {
+        cx[r] = px(curve.x[r] * ax.factor);
+        cy[r] = py(curve.y[r] * ay.factor);
+        if (r === 0) g.moveTo(cx[r], cy[r]);
+        else g.lineTo(cx[r], cy[r]);
+      }
+      g.stroke();
+      if (mine) hit = { px: cx, py: cy, time: curve.time };
+    }
+    g.lineJoin = "miter";
+    for (const curve of curves) {
+      const x = px(atClock(curve.time, curve.x, this.#clock) * ax.factor);
+      const y = py(atClock(curve.time, curve.y, this.#clock) * ay.factor);
+      if (curve.i === current) {
+        this.#target(g, x, y, ink);
+        hit.at = [x, y];
+      } else {
+        g.strokeStyle = ink;
+        g.lineWidth = 1.5;
+        g.strokeRect(x - 4.5, y - 4.5, 9, 9);
+      }
+    }
+    this.hits.curve = hit;
   }
 
   #legend(data) {

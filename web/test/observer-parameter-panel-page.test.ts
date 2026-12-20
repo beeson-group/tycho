@@ -70,14 +70,30 @@ const given = (n, more = {}) => ({
   ...more,
 });
 const picked = [];
-const panel = new ParameterPanel(document.querySelector('#chart'), { x: 'jacobi', y: 'period', onpick: (i) => picked.push(i) });
+const clocks = [];
+const MU = 0.01215;
+const orbits = new Map();
+const orbitOf = (i) => {
+  if (!orbits.has(i)) orbits.set(i, tycho.propagate([0.8234 - 0.0004 * i, 0, 0, 0, 0.1263 + 0.0008 * i, 0], MU, 2.69 + 0.004 * i, { maxSamples: 2048, minSamples: 256 }));
+  return orbits.get(i);
+};
+const along = (more = {}) => ({ parameters: axisParameters(UNITS), orbit: orbitOf, massRatio: MU, ...more });
+const panel = new ParameterPanel(document.querySelector('#chart'), {
+  x: 'jacobi',
+  y: 'period',
+  onpick: (i) => picked.push(i),
+  onclock: (q) => {
+    clocks.push(q);
+    panel.clock = q;
+  },
+});
 const divider = document.querySelector('tycho-divider');
 const frames = async () => {
   for (let k = 0; k < 3; k++) await new Promise((r) => requestAnimationFrame(r));
 };
 const places = () =>
   [...document.querySelectorAll('#page *')]
-    .filter((e) => !e.closest('.marks, option'))
+    .filter((e) => !e.closest('.marks, option') && !e.matches('.mode *'))
     .map((e) => {
       const r = e.getBoundingClientRect();
       return e.tagName + ' ' + (e.id || e.getAttribute('name') || e.className) + ': ' + [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
@@ -90,6 +106,7 @@ const set = async (control, value) => {
   await frames();
 };
 Object.assign(globalThis, { COLORMAP, UNITS, axisParameters, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf });
+Object.assign(globalThis, { clocks, MU, orbitOf, along, alongOrbit, atClock, PARAMETER });
 </script>
 </body>
 </html>
@@ -160,6 +177,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           chart: number[];
           wide: number;
           legend: number;
+          header: number;
           labels: string[];
         }>(`
           const r = (e) => { const b = e.getBoundingClientRect(); return [b.width, b.height]; };
@@ -170,6 +188,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
             chart: r(document.querySelector('#chart')),
             wide: document.documentElement.scrollWidth - innerWidth,
             legend: panel.legend.getBoundingClientRect().height + parseFloat(getComputedStyle(panel.legend).marginTop),
+            header: document.querySelector('#chart header').getBoundingClientRect().height,
             labels: [...document.querySelectorAll('#chart label')].map((l) => l.textContent + ' for ' + document.getElementById(l.htmlFor).name),
           };`);
         expect(seen.menus).toEqual([
@@ -182,7 +201,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         expect(seen.box[0]).toBe(seen.chart[0]);
         if (phone) expect(seen.legend).toBeLessThan(36);
         else expect(seen.legend).toBeGreaterThan(48);
-        expect(seen.box[1]).toBeCloseTo(400 - 12 - (phone ? 42 : 36) - seen.legend, 1);
+        expect(seen.box[1]).toBeCloseTo(400 - seen.header - seen.legend, 1);
         expect(seen.wide).toBe(0);
       });
 
@@ -686,7 +705,11 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
               if (places().filter((p) => !p.startsWith('SELECT')).some((p, k) => p !== before[k])) moved.push(width + ' ' + id);
             }
             const edge = header.getBoundingClientRect().right;
-            outside.push([...header.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > edge + 0.5 || e.scrollWidth > e.clientWidth + 1).map((e) => width + ' ' + e.tagName));
+            outside.push(
+              [...header.querySelectorAll('*')]
+                .filter((e) => e.getBoundingClientRect().right > edge + 0.5 || (!e.closest('.mode-field') && e.scrollWidth > e.clientWidth + 1))
+                .map((e) => width + ' ' + e.tagName),
+            );
           }
           document.querySelector('#side').style.width = '';
           await set(panel.menus.x, 'jacobi');
@@ -752,6 +775,269 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         expect(seen.found.every((b) => !b.outOfPlane)).toBe(true);
         expect(seen.found[0]!.at).toBeCloseTo(0.1875 * 79, 2);
         expect(seen.marks).toHaveLength(2);
+      });
+
+      it('lists the quantities along the orbit when the page gives the orbits, titles them with their units, and disables in the ordinate each entry that does not pair with the abscissa', async () => {
+        const seen = await run<{
+          names: string[];
+          titles: string[];
+          days: string[];
+          without: string[];
+          steps: { axes: string[]; disabled: string[][]; icon: string }[];
+        }>(`
+          panel.draw(given(20, along()));
+          await set(panel.menus.x, 'jacobi');
+          await set(panel.menus.y, 'period');
+          const state = () => ({
+            axes: [panel.axes.x, panel.axes.y],
+            disabled: [panel.menus.x, panel.menus.y].map((m) => [...m.options].filter((o) => o.disabled).map((o) => o.value)),
+            icon: panel.mode.dataset.mode,
+          });
+          const steps = [state()];
+          for (const [key, id] of [['x', 'phase'], ['y', 'orbit-x'], ['x', 'orbit-y'], ['x', 'jacobi'], ['x', 'local']]) {
+            await set(panel.menus[key], id);
+            steps.push(state());
+          }
+          const names = [...panel.menus.x.options].map((o) => o.textContent);
+          const ids = ['phase', 'local', 'time', 'orbit-x', 'orbit-vz'];
+          const titles = axisParameters(UNITS, ids).map((p) => p.title);
+          const days = axisParameters({ ...UNITS, dimensional: true, time: 2, timeUnit: 'days', length: 3, lengthUnit: 'km' }, ['local', 'time', 'orbit-y']).map((p) => p.title + ' ×' + p.factor);
+          await set(panel.menus.x, 'jacobi');
+          panel.draw(given(20, { parameters: axisParameters(UNITS) }));
+          await frames();
+          const without = [...panel.menus.x.options].map((o) => o.value);
+          panel.draw(given(20));
+          await frames();
+          return { names, titles, days, without, steps };`);
+        const along = ['phase', 'local', 'time', 'orbit-x', 'orbit-y', 'orbit-z', 'orbit-vx', 'orbit-vy', 'orbit-vz'];
+        const perOrbit = ['jacobi', 'period', 'stability', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'member'];
+        expect(seen.names.slice(-9)).toEqual(['phase', 'local stability', 't', 'x', 'y', 'z', 'ẋ', 'ẏ', 'ż']);
+        expect(seen.titles).toEqual([
+          'Phase along the orbit, θ [deg]',
+          'Local stability [TU⁻¹]',
+          'Time along the orbit, t [TU]',
+          'Position along the orbit, x [DU]',
+          'Velocity along the orbit, ż [DU/TU]',
+        ]);
+        expect(seen.days).toEqual(['Local stability [day⁻¹] ×0.5', 'Time along the orbit, t [days] ×2', 'Position along the orbit, y [km] ×3']);
+        expect(seen.without).toEqual(perOrbit);
+        expect(seen.steps).toEqual([
+          { axes: ['jacobi', 'period'], disabled: [[], along], icon: 'layers' },
+          { axes: ['phase', 'local'], disabled: [[], perOrbit], icon: 'sheet' },
+          { axes: ['phase', 'orbit-x'], disabled: [[], perOrbit], icon: 'sheet' },
+          { axes: ['orbit-y', 'orbit-x'], disabled: [[], perOrbit], icon: 'sheet' },
+          { axes: ['jacobi', 'period'], disabled: [[], along], icon: 'layers' },
+          { axes: ['local', 'orbit-x'], disabled: [[], perOrbit], icon: 'sheet' },
+        ]);
+      });
+
+      it('computes the phase from 0 to 360 deg over one period, the time, the state, and the local stability along an orbit once, and reads them at the clock', async () => {
+        const seen = await run<{ ends: number[]; rising: boolean; off: number; state: boolean; local: number; cached: boolean; at: number[] }>(`
+          const o = orbitOf(3);
+          const phase = alongOrbit(o, 'phase');
+          const time = alongOrbit(o, 'time');
+          const period = o.time.at(-1) - o.time[0];
+          let off = 0;
+          let rising = true;
+          for (let k = 0; k < phase.length; k++) {
+            off = Math.max(off, Math.abs(phase[k] - (360 * time[k]) / period));
+            if (k > 0 && phase[k] < phase[k - 1]) rising = false;
+          }
+          const vy = alongOrbit(o, 'orbit-vy');
+          const state = Array.from(vy).every((v, k) => v === o.states[6 * k + 4]);
+          const local = alongOrbit(o, 'local', MU);
+          const wanted = tycho.localStability([o.states.slice(0, 6), period, MU], time);
+          const localOff = Math.max(...Array.from(local, (v, k) => Math.abs(v - wanted[k])));
+          return {
+            ends: [phase[0], phase.at(-1), time[0], time.at(-1) - period],
+            rising,
+            off,
+            state,
+            local: localOff,
+            cached: alongOrbit(o, 'local', MU) === local && alongOrbit(orbitOf(3), 'phase') === phase,
+            at: [atClock(time, phase, 0), atClock(time, phase, 0.25), atClock(time, phase, 0.5), atClock(time, time, 0.75) / period],
+          };`);
+        expect(seen.ends).toEqual([0, 360, 0, 0]);
+        expect(seen.rising).toBe(true);
+        expect(seen.off).toBeLessThan(1e-9);
+        expect(seen.state).toBe(true);
+        expect(seen.local).toBe(0);
+        expect(seen.cached).toBe(true);
+        expect(seen.at[0]).toBe(0);
+        expect(seen.at[1]).toBeCloseTo(90, 9);
+        expect(seen.at[2]).toBeCloseTo(180, 9);
+        expect(seen.at[3]).toBeCloseTo(0.75, 9);
+      });
+
+      it('draws the current member and the selected members as curves along the orbit, with a marker at the clock that follows the clock, and moves the clock by a click or a drag to the nearest point of the current member', async () => {
+        const drawn = await run<{
+          samples: number[];
+          marks: number;
+          markers: number[][];
+          px: number[];
+          py: number[];
+          left: number;
+          top: number;
+          T: number;
+          time: number[];
+        }>(`
+          panel.draw(given(20, along({ current: 7, selected: [2, 12] })));
+          await set(panel.menus.x, 'phase');
+          await set(panel.menus.y, 'local');
+          panel.clock = 0;
+          await new Promise((r) => setTimeout(r, 150));
+          await frames();
+          const curve = panel.hits.curve;
+          const markers = [];
+          for (const q of [0.25, 0.5, 0.75]) {
+            panel.clock = q;
+            markers.push([...panel.hits.curve.at, atClock(panel.hits.curve.time, panel.hits.curve.px, q), atClock(panel.hits.curve.time, panel.hits.curve.py, q)]);
+          }
+          const box = panel.canvas.getBoundingClientRect();
+          const k = [Math.floor(curve.px.length * 0.3), Math.floor(curve.px.length * 0.6)];
+          clocks.length = 0;
+          return {
+            samples: [panel.hits.curve.px.length, orbitOf(7).time.length],
+            marks: panel.marks.children.length,
+            markers,
+            px: k.map((i) => box.left + panel.hits.curve.px[i]),
+            py: k.map((i) => box.top + panel.hits.curve.py[i]),
+            left: box.left,
+            top: box.top,
+            T: panel.hits.curve.time.at(-1),
+            time: k.map((i) => panel.hits.curve.time[i]),
+          };`);
+        expect(drawn.samples[0]).toBe(drawn.samples[1]);
+        expect(drawn.marks).toBe(0);
+        for (const [x, y, wx, wy] of drawn.markers) {
+          expect(x).toBeCloseTo(wx!, 3);
+          expect(y).toBeCloseTo(wy!, 3);
+        }
+        expect(new Set(drawn.markers.map((m) => Math.round(m[0]!))).size).toBe(3);
+        await press(drawn.px[0]!, drawn.py[0]!);
+        const clicked = await run<number[]>('return [...clocks];');
+        expect(clicked.length).toBe(1);
+        expect(clicked[0]).toBeCloseTo(drawn.time[0]! / drawn.T, 2);
+        if (!phone) {
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: drawn.px[0], y: drawn.py[0], button: 'left', clickCount: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: drawn.px[1], y: drawn.py[1], button: 'left', buttons: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: drawn.px[1], y: drawn.py[1], button: 'left', clickCount: 1 });
+          await run('await frames();');
+          const dragged = await run<number[]>('return [...clocks];');
+          expect(dragged.at(-1)).toBeCloseTo(drawn.time[1]! / drawn.T, 2);
+        }
+        const after = await run<{ picked: number; at: number[]; clock: number }>(`
+          const at = panel.hits.curve.at;
+          const out = { picked: picked.length, at, clock: panel.clock };
+          await set(panel.menus.x, 'jacobi');
+          panel.clock = 0;
+          panel.draw(given(20));
+          await frames();
+          return out;`);
+        expect(after.clock).toBeCloseTo(drawn.time[phone ? 0 : 1]! / drawn.T, 2);
+      });
+
+      it('marks the panel with a stack of sheets while it plots the members and with one sheet while it plots along the orbit, explains the mark in an info tooltip, and moves no other part when an axis switches between them or the clock moves', async () => {
+        const seen = await run<{ moves: string[]; marks: string[][]; tips: string[]; buttons: number }>(`
+          panel.draw(given(20, along({ current: 7, selected: [2] })));
+          await set(panel.menus.x, 'jacobi');
+          await set(panel.menus.y, 'period');
+          await frames();
+          const mark = () => [panel.mode.dataset.mode, panel.mode.getAttribute('role'), panel.mode.getAttribute('aria-label'), panel.mode.querySelectorAll('path').length];
+          const tip = () => panel.modeInfo.getAttribute('text');
+          const before = places();
+          const moves = [];
+          const marks = [mark()];
+          const tips = [tip()];
+          for (const [key, id] of [['x', 'phase'], ['y', 'orbit-z'], ['x', 'orbit-x'], ['x', 'stability'], ['x', 'time']]) {
+            await set(panel.menus[key], id);
+            moves.push(...moved(before).map((p) => id + ': ' + p));
+            marks.push(mark());
+            tips.push(tip());
+          }
+          for (const q of [0.1, 0.6, 0.99]) {
+            panel.clock = q;
+            await frames();
+            moves.push(...moved(before).map((p) => 'clock ' + q + ': ' + p));
+          }
+          await set(panel.menus.x, 'jacobi');
+          moves.push(...moved(before).map((p) => 'back: ' + p));
+          const buttons = panel.mode.closest('.mode-field').querySelectorAll('button').length;
+          panel.draw(given(20));
+          await frames();
+          return { moves, marks, tips, buttons };`);
+        expect(seen.moves).toEqual([]);
+        const stack = ['layers', 'img', 'One point per member', 3];
+        const sheet = ['sheet', 'img', 'Along the orbit', 1];
+        expect(seen.marks).toEqual([stack, sheet, sheet, sheet, stack, sheet]);
+        expect(seen.tips[0]).toBe('Each point is one member of the family.');
+        expect(seen.tips[1]).toBe('Each curve follows one displayed member over one period.');
+        expect(seen.buttons).toBe(0);
+      });
+
+      it(`draws the members along the orbit in less than ${REDRAW_BUDGET_MS} ms while they change quickly, and their local stability once they settle`, async () => {
+        const seen = await run<{ ms: number; settled: boolean }>(`
+          panel.draw(given(500, along({ current: 400 })));
+          await set(panel.menus.x, 'phase');
+          await set(panel.menus.y, 'local');
+          const t0 = performance.now();
+          for (let k = 0; k < 20; k++) {
+            panel.draw(given(500, along({ current: 200 + k })));
+            await new Promise((r) => setTimeout(r, 10));
+          }
+          const ms = (performance.now() - t0 - 20 * 10) / 20;
+          await new Promise((r) => setTimeout(r, 250));
+          await frames();
+          const settled = panel.hits.curve.time === alongOrbit(orbitOf(219), 'time');
+          await set(panel.menus.x, 'jacobi');
+          panel.draw(given(20));
+          await frames();
+          return { ms, settled };`);
+        expect(seen.ms).toBeLessThan(REDRAW_BUDGET_MS);
+        expect(seen.settled).toBe(true);
+      });
+
+      it('computes the local stability of 10 members one member per task, and draws them once all are computed', async () => {
+        const seen = await run<{ cold: number; shown: boolean }>(`
+          globalThis.splits = (globalThis.splits ?? 0) + 1;
+          const fresh = Array.from({ length: 10 }, (_, k) => 20 + 30 * globalThis.splits + k);
+          panel.draw(given(500, along({ current: fresh[9], selected: fresh.slice(0, 9) })));
+          await set(panel.menus.x, 'phase');
+          await set(panel.menus.y, 'orbit-x');
+          await new Promise((r) => setTimeout(r, 150));
+          panel.menus.y.value = 'local';
+          panel.menus.y.dispatchEvent(new Event('change', { bubbles: true }));
+          const cold = fresh.filter((i) => {
+            const t0 = performance.now();
+            alongOrbit(orbitOf(i), 'local', MU);
+            return performance.now() - t0 > 1;
+          }).length;
+          await new Promise((r) => setTimeout(r, 300));
+          await frames();
+          const shown = panel.hits.curve?.time === alongOrbit(orbitOf(fresh[9]), 'time');
+          await set(panel.menus.x, 'jacobi');
+          panel.draw(given(20));
+          await frames();
+          return { cold, shown };`);
+        expect(seen.cold).toBeGreaterThanOrEqual(8);
+        expect(seen.shown).toBe(true);
+      });
+
+      it(`moves the marker of the clock along 10 curves of 2048 samples in less than ${REDRAW_BUDGET_MS} ms`, async () => {
+        const ms = await run<number>(`
+          panel.draw(given(500, along({ current: 7, selected: [1, 2, 3, 4, 5, 6, 8, 9, 10] })));
+          await set(panel.menus.x, 'phase');
+          await set(panel.menus.y, 'local');
+          for (let k = 0; k < 10; k++) panel.clock = k / 10;
+          const t0 = performance.now();
+          for (let k = 0; k < 60; k++) panel.clock = k / 60;
+          const ms = (performance.now() - t0) / 60;
+          await set(panel.menus.x, 'jacobi');
+          panel.clock = 0;
+          panel.draw(given(20));
+          await frames();
+          return ms;`);
+        expect(ms).toBeLessThan(REDRAW_BUDGET_MS);
       });
 
       it(`paints 500 members again with their marks in less than ${REDRAW_BUDGET_MS} ms`, async () => {

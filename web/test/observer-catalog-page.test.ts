@@ -371,19 +371,26 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         },
       );
 
-      it('lays the readouts C, T, source, and μ out in two rows of two, each value inside its cell', async () => {
+      it(`lays the readouts C, T, source, and μ out in ${phone ? 'one column' : 'two rows of two'}, each label and value whole inside its cell`, async () => {
         const seen = await run<{ rows: number[][]; inside: boolean }>(`
           const cells = [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('.rgrid > div')];
           const boxes = cells.map((c) => c.getBoundingClientRect());
           const tops = [...new Set(boxes.map((b) => Math.round(b.top)))];
           return {
             rows: tops.map((t) => boxes.flatMap((b, k) => (Math.round(b.top) === t ? [k] : []))),
-            inside: cells.every((c) => c.querySelector('b').getBoundingClientRect().right <= c.getBoundingClientRect().right + 0.5),
+            inside: cells.every((c) => {
+              const label = c.querySelector('dt > span');
+              return c.querySelector('b').getBoundingClientRect().right <= c.getBoundingClientRect().right + 0.5 && label.scrollWidth <= label.clientWidth;
+            }),
           };`);
-        expect(seen.rows).toEqual([
-          [0, 1],
-          [2, 3],
-        ]);
+        expect(seen.rows).toEqual(
+          phone
+            ? [[0], [1], [2], [3]]
+            : [
+                [0, 1],
+                [2, 3],
+              ],
+        );
         expect(seen.inside).toBe(true);
       });
 
@@ -620,6 +627,100 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     });
   }
 
+  for (const { name, width, height, phone, narrowest } of [
+    { name: 'a desktop', width: 1280, height: 800, phone: false, narrowest: false },
+    { name: 'a desktop with the side column at its narrowest', width: 1280, height: 800, phone: false, narrowest: true },
+    { name: 'a phone 320 px wide', width: 320, height: 640, phone: true, narrowest: false },
+  ]) {
+    it(`keeps each label and value of C, T, source, and μ whole, ${phone ? 'in one column' : 'in two rows of two'}, the page as wide as the window, and the cells in place at the longest period and the largest Jacobi constant of the catalog, in both unit systems, on ${name}`, async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      if (narrowest)
+        await run(`
+          const divider = document.querySelector('tycho-divider');
+          for (let k = 0; k < 40; k++) divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+          await settle();`);
+      const seen = await run<{ side: number; rows: number[][]; reached: boolean[]; clipped: string[]; wide: number[]; moves: string[] }>(`
+        const { catalog } = catalogPage;
+        const records = [...catalog.records.values()].filter((r) => r.limits);
+        const days = (r) => catalog.system(r.system).tunit / 86400;
+        const longest = records.reduce((a, b) => (b.limits.period[1] * days(b) > a.limits.period[1] * days(a) ? b : a));
+        const largest = records.reduce((a, b) => (Math.abs(b.limits.jacobi[1]) > Math.abs(a.limits.jacobi[1]) ? b : a));
+        const unit = async (id) => {
+          const input = document.querySelector('#units input[value=' + id + ']');
+          input.checked = true;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          await settle();
+        };
+        const go = async (r, size) => {
+          await set(control('system'), r.system);
+          await set(control('family'), r.family);
+          if (r.libr !== null) await set(control('libr'), String(r.libr));
+          if (r.branch !== null) await set(control('branch'), r.branch);
+          const { slot } = catalogPage;
+          const sizes = slot.members.map((m) => Math.abs(size(slot.branch.member(m))));
+          await set(control('member'), sizes.indexOf(Math.max(...sizes)));
+          return slot.record.key === r.key;
+        };
+        const cells = () => [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('.rgrid > div')];
+        const clipped = () =>
+          cells().flatMap((cell) => {
+            const label = cell.querySelector('dt > span');
+            const b = cell.querySelector('b');
+            const text = document.createRange();
+            text.selectNodeContents(b);
+            const out = label.scrollWidth > label.clientWidth + 0.5 ? ['the label ' + label.textContent] : [];
+            const box = b.getBoundingClientRect();
+            if (text.getBoundingClientRect().width > box.width + 0.5 || box.right > cell.getBoundingClientRect().right + 0.5) out.push('the value ' + b.textContent);
+            return out;
+          });
+        const boxes = () =>
+          cells().flatMap((cell) => [cell, ...cell.querySelectorAll('dt, dd, b')]).map((e) => {
+            const r = e.getBoundingClientRect();
+            return [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+          });
+        const tops = cells().map((c) => Math.round(c.getBoundingClientRect().top));
+        const out = {
+          side: parseFloat(getComputedStyle(document.querySelector('#first')).getPropertyValue('--side')),
+          rows: [...new Set(tops)].map((t) => tops.flatMap((top, k) => (top === t ? [k] : []))),
+          reached: [],
+          clipped: [],
+          wide: [],
+          moves: [],
+        };
+        let before = null;
+        for (const [r, size] of [[longest, (m) => m.period], [largest, (m) => m.jacobi]]) {
+          out.reached.push(await go(r, size));
+          for (const id of ['km', 'du']) {
+            await unit(id);
+            const where = r.key + ' in ' + id;
+            out.clipped.push(...clipped().map((c) => where + ': ' + c));
+            out.wide.push(document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            const now = boxes();
+            if (before !== null) out.moves.push(...now.filter((b, k) => b !== before[k]).map((b) => where + ': ' + b));
+            before = now;
+          }
+        }
+        return out;`);
+      expect(await errors()).toEqual([]);
+      if (narrowest) expect(seen.side).toBe(440);
+      expect(seen.rows).toEqual(
+        phone
+          ? [[0], [1], [2], [3]]
+          : [
+              [0, 1],
+              [2, 3],
+            ],
+      );
+      expect(seen.reached).toEqual([true, true]);
+      expect(seen.clipped).toEqual([]);
+      expect(seen.wide).toEqual([0, 0, 0, 0]);
+      expect(seen.moves).toEqual([]);
+    }, 120_000);
+  }
+
   describe('colors the current orbit by its local stability, and the members and the member strip by the stability index', () => {
     afterAll(() => {
       theme = 'dark';
@@ -745,7 +846,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           if (record.branch !== null) await set(control('branch'), record.branch);
           await set(control('member'), catalogPage.slot.members.indexOf(i));
           await set(control('color'), 'local');
-          const values = catalogPage.drawn.local.get(catalogPage.drawn.bold.orbit);
+          const { alongOrbit } = await import(new URL('parameter-panel.js', location.href).href);
+          const values = alongOrbit(catalogPage.drawn.bold.orbit, 'local');
           const color = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color;
           const at = Array.from(values, (x) => (x - color.range[0]) / (color.range[1] - color.range[0]));
           const middle = tycho.colormap('magma', (color.truncate[0] + color.truncate[1]) / 2);
@@ -771,6 +873,439 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(wide).toBeGreaterThan(0.05);
       expect(spreadRange[0]).toBeCloseTo(spreadLo, 9);
       expect(spreadRange[1]).toBeCloseTo(spreadHi, 9);
+    }, 120_000);
+
+    it.skipIf(!fullObserver)(
+      'spans the axis, the filter, and the colormap of the stability index over at least 1e-4 of its least value, and keeps the data of JPL',
+      async () => {
+        await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+        await chrome.evaluate(READY);
+        const seen = await run<{ data: number[]; extent: number[]; filter: number[]; range: number[]; wide: number[]; wideData: number[] }>(`
+        await set(control('family'), 'short');
+        await set(control('libr'), '4');
+        await set(control('color'), 'stability');
+        const { slot, drawn, coloring } = catalogPage;
+        const data = slot.branch.extent('stability');
+        const slider = catalogPage.ui.filters.stability.slider;
+        const narrow = { data, extent: [...drawn.extents.stability], filter: [slider.min, slider.max], range: coloring().range };
+        await set(control('family'), 'halo');
+        await set(control('libr'), '1');
+        await set(control('branch'), 'N');
+        return { ...narrow, wide: [...catalogPage.drawn.extents.stability], wideData: catalogPage.slot.branch.extent('stability') };`);
+        expect(await errors()).toEqual([]);
+        const [lo, hi] = seen.data;
+        expect(hi - lo, 'the stability index of the short period L4 family varies by round-off only').toBeLessThan(1e-9);
+        expect(seen.extent[0]).toBe(lo);
+        expect(seen.extent[1]).toBeCloseTo(lo * (1 + 1e-4), 12);
+        expect(seen.filter[0]).toBeCloseTo(lo, 12);
+        expect(seen.filter[1]).toBeCloseTo(lo * (1 + 1e-4), 12);
+        expect(seen.range[0]).toBeCloseTo(lo, 12);
+        expect(seen.range[1]).toBeCloseTo(lo * (1 + 1e-4), 12);
+        expect(seen.wide).toEqual(seen.wideData);
+      },
+      120_000,
+    );
+
+    const ALONG = `
+        const v = document.querySelector('tycho-viewer');
+        const orbit = catalogPage.drawn.bold.orbit;
+        const { alongOrbit } = await import(new URL('parameter-panel.js', location.href).href);
+        const values = alongOrbit(orbit, 'local');
+        const { time } = orbit;
+        const at = (q) => {
+          const t = time[0] + q * (time[time.length - 1] - time[0]);
+          let k = 1;
+          while (k < time.length - 1 && time[k] < t) k++;
+          const w = (t - time[k - 1]) / (time[k] - time[k - 1]);
+          return (1 - w) * values[k - 1] + w * values[k];
+        };
+        const [lo, hi] = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color.range;
+        const n = v.scene.clock.frame_count;
+        const along = Array.from({ length: n }, (_, f) => at(f / n));`;
+    const loopDistance = (n: number) => (a: number, b: number) => Math.min((a - b + n) % n, (b - a + n) % n);
+
+    it('moves the clock to the nearest time at which the local stability of the orbit takes the value clicked on its colorbar', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{ x: number; y: number; title: string; along: number[]; clicked: number; start: number }>(`
+        await set(control('color'), 'local');
+        ${ALONG}
+        const start = Math.round(n / 3);
+        v.seekFrame(start);
+        await settle();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.bottom - 0.3 * r.height, title: g.title, along, clicked: lo + 0.3 * (hi - lo), start };`);
+      expect(bar.title).toBe('Drag or click to move the clock to the nearest time at this value');
+      const frames: number[] = [];
+      for (let k = 0; k < 2; k++) {
+        for (const type of ['mousePressed', 'mouseReleased'] as const)
+          await chrome.send('Input.dispatchMouseEvent', { type, x: bar.x, y: bar.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+        const [frame, scrub] = await run<[number, number]>(
+          `await settle(); return [document.querySelector('tycho-viewer').store.frame, catalogPage.ui.scrub.value];`,
+        );
+        expect(scrub, 'the clock bar of the page follows the clock').toBe(frame);
+        frames.push(frame);
+      }
+      const n = bar.along.length;
+      const distance = loopDistance(n);
+      const landings: number[] = [];
+      for (let f = 0; f < n; f++) {
+        const [a, b] = [bar.along[f]! - bar.clicked, bar.along[(f + 1) % n]! - bar.clicked];
+        if (b === 0 || Math.sign(a) !== Math.sign(b)) landings.push(Math.abs(a) <= Math.abs(b) ? f : (f + 1) % n);
+      }
+      expect(landings.length, 'the clicked value is taken at more than one time').toBeGreaterThan(1);
+      const nearest = Math.min(...landings.map((f) => distance(f, bar.start)));
+      expect(Math.min(...landings.map((f) => distance(f, frames[0]!))), 'the local stability takes the clicked value at the frame').toBeLessThanOrEqual(1);
+      expect(distance(frames[0]!, bar.start)).toBeLessThanOrEqual(nearest + 1);
+      expect(frames[1], 'a second click on the same value keeps the clock').toBe(frames[0]);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    it('follows a drag along the local stability colorbar without a jump past a turning point, stops at the turning points, and returns the way it came', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{ x: number; top: number; height: number; along: number[]; lo: number; hi: number; start: number }>(`
+        await set(control('color'), 'local');
+        ${ALONG}
+        const rising = (f) => along[(f + 1) % n] > along[f];
+        let [start, longest] = [0, 0];
+        for (let f = 0; f < n; f++) {
+          if (!rising(f) || rising((f + n - 1) % n)) continue;
+          let length = 0;
+          while (length < n && rising((f + length) % n)) length++;
+          if (length > longest) [start, longest] = [(f + Math.floor(length / 2)) % n, length];
+        }
+        v.seekFrame(start);
+        await settle();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, top: r.top + g.clientTop, height: g.clientHeight, along, lo, hi, start };`);
+      const { along, start } = bar;
+      const n = along.length;
+      const steps = 40;
+      const begin = (along[start]! - bar.lo) / (bar.hi - bar.lo);
+      const ends = [0.01, 0.99];
+      const t = (k: number) =>
+        k <= steps
+          ? begin + ((ends[0]! - begin) * k) / steps
+          : k <= 3 * steps
+            ? ends[0]! + ((ends[1]! - ends[0]!) * (k - steps)) / (2 * steps)
+            : ends[1]! + ((begin - ends[1]!) * (k - 3 * steps)) / steps;
+      const frame = () =>
+        run<number>(
+          `await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return document.querySelector('tycho-viewer').store.frame;`,
+        );
+      const mouse = (type: string, k: number) =>
+        chrome.send('Input.dispatchMouseEvent', {
+          type,
+          x: bar.x,
+          y: bar.top + bar.height * (1 - t(k)),
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          clickCount: 1,
+        });
+      const frames: number[] = [];
+      await mouse('mousePressed', 0);
+      frames.push(await frame());
+      for (let k = 1; k <= 4 * steps; k++) {
+        await mouse('mouseMoved', k);
+        frames.push(await frame());
+      }
+      await mouse('mouseReleased', 4 * steps);
+      const tolerance = 0.02 * (Math.max(...along) - Math.min(...along));
+      const jumps: string[] = [];
+      for (let k = 1; k < frames.length; k++) {
+        const [a, b] = [frames[k - 1]!, frames[k]!];
+        const forward = (b - a + n) % n;
+        const path =
+          forward <= n / 2 ? Array.from({ length: forward + 1 }, (_, i) => (a + i) % n) : Array.from({ length: n - forward + 1 }, (_, i) => (a - i + n) % n);
+        const [low, high] = [Math.min(along[a]!, along[b]!) - tolerance, Math.max(along[a]!, along[b]!) + tolerance];
+        if (path.some((f) => along[f]! < low || along[f]! > high)) jumps.push(`${a} to ${b}`);
+      }
+      const near = (f: number) => [along[(f + n - 1) % n]!, along[(f + 1) % n]!];
+      expect(jumps, 'a step of the drag passes no turning point').toEqual([]);
+      expect(loopDistance(n)(frames[0]!, start), 'the press keeps the clock where the value already is').toBeLessThanOrEqual(1);
+      expect(along[frames[steps]!]!, 'the drag down stops at a turning point').toBeLessThanOrEqual(Math.min(...near(frames[steps]!)) + tolerance);
+      expect(along[frames[3 * steps]!]!, 'the drag up stops at a turning point').toBeGreaterThanOrEqual(Math.max(...near(frames[3 * steps]!)) - tolerance);
+      expect(loopDistance(n)(frames[4 * steps]!, start), 'the drag back returns the way it came').toBeLessThanOrEqual(2);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    const STRETCHES = `
+        const ripple = 0.01 * (Math.max(...along) - Math.min(...along));
+        const low = along.indexOf(Math.min(...along));
+        const turns = [low];
+        let [up, best] = [true, low];
+        for (let k = 1; k <= n; k++) {
+          const f = (low + k) % n;
+          if (up ? along[f] > along[best] : along[f] < along[best]) best = f;
+          else if (Math.abs(along[f] - along[best]) > ripple) {
+            turns.push(best);
+            [up, best] = [!up, f];
+          }
+        }
+        turns.push(low);
+        const stretches = turns.slice(1).map((to, i) => ({ from: turns[i], to, up: i % 2 === 0, length: (to - turns[i] + n) % n }));`;
+
+    it('pauses the clock on a press of the local stability colorbar, and turns a fast drag back from a turning point the way it came', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{ x: number; top: number; height: number; along: number[]; lo: number; hi: number; start: number; first: number; last: number }>(`
+        await set(control('color'), 'local');
+        ${ALONG}
+        ${STRETCHES}
+        const rising = stretches.filter((s) => s.up).reduce((a, b) => (b.length > a.length ? b : a));
+        const start = (rising.from + Math.floor(rising.length / 2)) % n;
+        v.seekFrame(start);
+        await settle();
+        v.play();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, top: r.top + g.clientTop, height: g.clientHeight, along, lo, hi, start, first: rising.from, last: rising.to };`);
+      const { along, first, last } = bar;
+      const n = along.length;
+      const mouse = (type: string, t: number) =>
+        chrome.send('Input.dispatchMouseEvent', {
+          type,
+          x: bar.x,
+          y: bar.top + bar.height * (1 - t),
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          clickCount: 1,
+        });
+      const read = () =>
+        run<[number, boolean]>(
+          `await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const v = document.querySelector('tycho-viewer'); return [v.store.frame, v.playing];`,
+        );
+      await mouse('mousePressed', (along[bar.start]! - bar.lo) / (bar.hi - bar.lo));
+      const [pressed, playing] = await read();
+      await mouse('mouseMoved', 1.05);
+      const [top] = await read();
+      await mouse('mouseMoved', -0.05);
+      const [bottom] = await read();
+      await mouse('mouseReleased', -0.05);
+      const on = (f: number) => (f - first + n) % n <= (last - first + n) % n;
+      expect(playing, 'a press on the colorbar pauses the clock').toBe(false);
+      expect(on(pressed), 'the press keeps the clock on the rising stretch').toBe(true);
+      expect(top, 'the drag up stops at the top of the rising stretch').toBe(last);
+      expect(bottom, 'the drag down turns back the way it came, to the bottom of the rising stretch').toBe(first);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    it('turns a drag of the local stability colorbar back the way it came after a move over more than half of the loop', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{
+        x: number;
+        top: number;
+        height: number;
+        along: number[];
+        lo: number;
+        hi: number;
+        from: number;
+        to: number;
+        up: boolean;
+        length: number;
+      }>(`
+        await set(control('color'), 'local');
+        ${ALONG}
+        ${STRETCHES}
+        const long = stretches.reduce((a, b) => (b.length > a.length ? b : a));
+        v.seekFrame((long.from + 20) % n);
+        await settle();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, top: r.top + g.clientTop, height: g.clientHeight, along, lo, hi, ...long };`);
+      const { along, from, to, up, length } = bar;
+      const n = along.length;
+      const t = (f: number) => (along[f % n]! - bar.lo) / (bar.hi - bar.lo);
+      const mouse = (type: string, at: number) =>
+        chrome.send('Input.dispatchMouseEvent', {
+          type,
+          x: bar.x,
+          y: bar.top + bar.height * (1 - at),
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          clickCount: 1,
+        });
+      const frame = () =>
+        run<number>(
+          `await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return document.querySelector('tycho-viewer').store.frame;`,
+        );
+      const back = from + Math.floor(length / 2);
+      await mouse('mousePressed', t(from + 20));
+      const pressed = await frame();
+      await mouse('mouseMoved', up ? 1.05 : -0.05);
+      const end = await frame();
+      await mouse('mouseMoved', t(back));
+      const returned = await frame();
+      await mouse('mouseReleased', t(back));
+      expect(length, 'the longest stretch is longer than half of the loop').toBeGreaterThan(n / 2);
+      expect(loopDistance(n)(pressed, (from + 20) % n)).toBeLessThanOrEqual(1);
+      expect(end, 'the drag follows the stretch to its end').toBe(to);
+      expect((returned - from + n) % n, 'the drag back stays on the stretch').toBeLessThanOrEqual(length);
+      expect(loopDistance(n)(returned, back % n)).toBeLessThanOrEqual(2);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    it('draws the line of the local stability colorbar at the value of the orbit at the clock, when paused and while playing', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const seen = await run<{ hidden: boolean; shown: number; want: number }[]>(`
+        await set(control('color'), 'local');
+        const v = document.querySelector('tycho-viewer');
+        const mark = v.shadowRoot.querySelector('.panel .cbar-g i');
+        const orbit = catalogPage.drawn.bold.orbit;
+        const { alongOrbit } = await import(new URL('parameter-panel.js', location.href).href);
+        const values = alongOrbit(orbit, 'local');
+        const { time } = orbit;
+        const at = (q) => {
+          const t = time[0] + q * (time[time.length - 1] - time[0]);
+          let k = 1;
+          while (k < time.length - 1 && time[k] < t) k++;
+          const w = (t - time[k - 1]) / (time[k] - time[k - 1]);
+          return (1 - w) * values[k - 1] + w * values[k];
+        };
+        const [lo, hi] = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color.range;
+        const n = v.scene.clock.frame_count;
+        const read = () => ({ hidden: mark.hidden, shown: parseFloat(mark.style.bottom) / 100, want: (at(v.store.frame / n) - lo) / (hi - lo) });
+        const along = Array.from({ length: n }, (_, f) => at(f / n));
+        const out = [];
+        for (const f of [along.indexOf(Math.min(...along)), along.indexOf(Math.max(...along))]) {
+          v.seekFrame(f);
+          await settle();
+          out.push(read());
+        }
+        v.play();
+        await new Promise((r) => setTimeout(r, 600));
+        v.pause();
+        await settle();
+        out.push(read());
+        return out;`);
+      for (const { hidden, shown, want } of seen) {
+        expect(hidden).toBe(false);
+        expect(shown).toBeCloseTo(want, 2);
+      }
+      expect(seen[1]!.want - seen[0]!.want, 'the line spans the bar between the two times').toBeGreaterThan(0.5);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    it('keeps every other part of the page and of the panel in place while the line of the local stability colorbar moves', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const seen = await run<{ page: string[]; panel: string[]; marks: string[] }>(`
+        await set(control('color'), 'local');
+        const v = document.querySelector('tycho-viewer');
+        const mark = v.shadowRoot.querySelector('.panel .cbar-g i');
+        const panel = () =>
+          [...v.shadowRoot.querySelectorAll('.panel *')]
+            .filter((e) => e !== mark)
+            .map((e) => {
+              const r = e.getBoundingClientRect();
+              return e.tagName + ' ' + e.className + ': ' + [r.left, r.top, r.width, r.height].map((x) => Math.round(x * 10) / 10).join(' ');
+            });
+        const n = v.scene.clock.frame_count;
+        v.seekFrame(Math.round(0.2 * n));
+        await settle();
+        const before = [places(), panel(), mark.style.bottom];
+        v.seekFrame(Math.round(0.65 * n));
+        await settle();
+        return { page: moved(before[0]), panel: panel().filter((p, k) => p !== before[1][k]), marks: [before[2], mark.style.bottom] };`);
+      expect(seen.marks[0]).not.toBe(seen.marks[1]);
+      expect(seen.page).toEqual([]);
+      expect(seen.panel).toEqual([]);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    it('names the local stability colorbar as a slider of the clock, steps the clock with its keys, and keeps the clock bar of the page with the clock from the press on', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{
+        x: number;
+        y: number;
+        n: number;
+        along: number[];
+        range: number[];
+        label: string | null;
+        role: string | null;
+        tabindex: string | null;
+      }>(`
+        await set(control('color'), 'local');
+        ${ALONG}
+        v.seekFrame(Math.round(n / 3));
+        await settle();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.bottom - 0.3 * r.height, n, along, range: [lo, hi], label: g.getAttribute('aria-label'), role: g.getAttribute('role'), tabindex: g.getAttribute('tabindex') };`);
+      expect([bar.role, bar.tabindex, bar.label]).toEqual(['slider', '0', 'Local stability [TU⁻¹]']);
+      const read = `
+        await settle();
+        const v = document.querySelector('tycho-viewer');
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        return { frame: v.store.frame, scrub: catalogPage.ui.scrub.value, now: Number(g.getAttribute('aria-valuenow')), focused: v.shadowRoot.activeElement === g, ring: g.matches(':focus-visible') };`;
+      type Read = { frame: number; scrub: number; now: number; focused: boolean; ring: boolean };
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: bar.x, y: bar.y, button: 'left', buttons: 1, clickCount: 1 });
+      const pressed = await run<Read>(read);
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: bar.x, y: bar.y, button: 'left', buttons: 0, clickCount: 1 });
+      expect(pressed.scrub, 'the clock bar of the page follows a press before the release').toBe(pressed.frame);
+      expect([pressed.focused, pressed.ring]).toEqual([true, false]);
+      const seen: Read[] = [];
+      const steps: [string, number][] = [
+        ['ArrowRight', 39],
+        ['ArrowUp', 38],
+        ['ArrowDown', 40],
+        ['PageUp', 33],
+        ['End', 35],
+        ['Home', 36],
+      ];
+      for (const [key, code] of steps) {
+        await chrome.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key, windowsVirtualKeyCode: code });
+        await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code });
+        seen.push(await run<Read>(read));
+      }
+      const f = pressed.frame;
+      expect(seen.map((s) => s.frame)).toEqual([f + 1, f + 2, f + 1, f + 11, bar.n - 1, 0]);
+      for (const s of seen) {
+        expect(s.scrub).toBe(s.frame);
+        expect(s.focused).toBe(true);
+        expect(Math.abs(s.now - bar.along[s.frame]!) / (bar.range[1]! - bar.range[0]!)).toBeLessThan(0.01);
+      }
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    it('takes a tap beside the local stability colorbar on a phone, where the line and its triangle are', async () => {
+      const phone = SIZES.find((s) => s.phone)!;
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: phone.width, height: phone.height, deviceScaleFactor: 1, mobile: true });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{ x: number; y: number; start: number; coarse: boolean; hits: boolean[] }>(`
+        await set(control('color'), 'local');
+        const v = document.querySelector('tycho-viewer');
+        v.pause();
+        v.seekFrame(0);
+        await settle();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        const y = r.bottom - 0.7 * r.height;
+        const hits = [r.left - 12, r.right + 6].map((x) => { const e = v.shadowRoot.elementFromPoint(x, y); return e === g || g.contains(e); });
+        return { x: r.left - 12, y, start: v.store.frame, coarse: matchMedia('(pointer: coarse)').matches, hits };`);
+      expect([bar.coarse, ...bar.hits]).toEqual([true, true, true]);
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bar.x, y: bar.y }] });
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      const frame = await run<number>(`await settle(); return document.querySelector('tycho-viewer').store.frame;`);
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      expect(frame, 'the tap moves the clock').not.toBe(bar.start);
+      expect(await errors()).toEqual([]);
     }, 120_000);
 
     it('keeps the local stability after a reload and an undo', async () => {

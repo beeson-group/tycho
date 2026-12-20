@@ -698,6 +698,9 @@ describe('the chrome under a DOM stand-in', () => {
       expect(one('cbar-g', panels[0]).children[1]!.style.bottom).toBe('37.00%');
       v.setFromBar(dom.barDom[0], 1);
       expect((v.state as State).inputs!.e).toBe(1);
+      expect(stops[stops.length - 1]).toBeLessThan(1);
+      grad.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+      expect((v.state as State).inputs!.e).toBe(stops[stops.length - 1]);
       grad.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
       expect((v.state as State).inputs!.e).toBe(stops[stops.length - 2]);
       grad.dispatchEvent({ type: 'keydown', key: 'Home' });

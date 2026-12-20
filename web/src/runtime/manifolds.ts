@@ -1,6 +1,6 @@
 import type { ManifoldArc, ManifoldBranch } from '../cr3bp.js';
 import type { TychoObject } from '../objects.js';
-import type { Layer, TrajectorySet } from '../scene.js';
+import type { Layer, Overlay, TrajectorySet } from '../scene.js';
 import { INTERACTION } from './colors.js';
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
 import { icon } from './icons.js';
@@ -39,6 +39,8 @@ export interface ManifoldsValue {
 /**
  * The units in which a `<tycho-manifolds>` shows its values, given as the factors from DU, DU/TU, and TU to the units shown and as the
  * names of these units, e.g. `{ length: 384400, lengthUnit: 'km', velocity: 1.02, velocityUnit: 'km/s', time: 4.34, timeUnit: 'days' }`.
+ * With `formats`, the phase, the position, the velocity, and the duration are written in these formats in place of the defaults, e.g.
+ * with as many integer digits as the largest value of a whole catalog, so that no part moves when the system changes.
  */
 export interface ManifoldUnits {
   length: number;
@@ -47,6 +49,7 @@ export interface ManifoldUnits {
   velocityUnit: string;
   time: number;
   timeUnit: string;
+  formats?: Partial<Record<'phase' | 'length' | 'velocity' | 'duration', FixedFormat>>;
 }
 
 /** The status line of a `<tycho-manifolds>`, with a short `label`, e.g. `Computing 037/096`, and an explanation in the tooltip of an info icon. */
@@ -64,28 +67,32 @@ export interface ManifoldsDetail {
   value: ManifoldsValue;
 }
 
-/** The colors of the manifolds as `[dark, light]`, violet for the stable tubes, orange for the unstable tubes, and the blue of interaction for the picked arc. */
+/** The colors of the manifolds as `[dark, light]`, violet for the stable tubes, orange for the unstable tubes, and the blue of interaction for the selected manifold arc. */
 export const MANIFOLD_COLORS = {
   stable: ['#a78bfa', '#6d28d9'],
   unstable: ['#fb923c', '#d95f02'],
   picked: [INTERACTION.dark, INTERACTION.light],
 } as const;
 
-/** The names of the trajectory sets of the stable tubes, of the unstable tubes, and of the picked arc. */
+/** The names of the trajectory sets of the stable tubes, of the unstable tubes, and of the selected manifold arc. */
 export const MANIFOLD_SETS = ['manifold-stable', 'manifold-unstable', 'manifold-arc'] as const;
 
 /** The name of a trajectory set of the manifolds. */
 export type ManifoldSet = (typeof MANIFOLD_SETS)[number];
 
+/** The names of the toggles of the stable and the unstable manifolds, which the entries of {@link manifoldLegend} press and the layers of {@link manifoldLayers} read. */
+export const MANIFOLD_TOGGLES = { stable: 'show-stable-manifold', unstable: 'show-unstable-manifold' } as const;
+
 /**
  * Returns the trajectory layers of the manifolds over the sets of {@link manifoldArrays} in the theme `theme`, with the stable and the
- * unstable tubes first and the picked arc on top. With `sets`, e.g. the keys of `sets` of {@link manifoldArrays}, only the layers of these
- * sets are returned. The layers are not fitted, hence the view is kept when the arcs change.
+ * unstable tubes first and the selected manifold arc on top. With `sets`, e.g. the keys of `sets` of {@link manifoldArrays}, only the layers of these
+ * sets are returned. The layers are not fitted, hence the view is kept when the arcs change. With `toggles`, the stable and the unstable tubes
+ * are omitted while their toggles of {@link MANIFOLD_TOGGLES} are false, and the scene declares these toggles.
  */
-export function manifoldLayers(theme: 'dark' | 'light', sets: Iterable<string> = MANIFOLD_SETS): Layer[] {
+export function manifoldLayers(theme: 'dark' | 'light', sets: Iterable<string> = MANIFOLD_SETS, options: { toggles?: boolean } = {}): Layer[] {
   const k = theme === 'dark' ? 0 : 1;
   const shown = new Set(sets);
-  const layer = (set: ManifoldSet, color: string, width: number, opacity: number): Layer => ({
+  const layer = (set: ManifoldSet, color: string, width: number, opacity: number, toggle?: string): Layer => ({
     kind: 'trajectories',
     sets: { set },
     members: 'all',
@@ -93,13 +100,33 @@ export function manifoldLayers(theme: 'dark' | 'light', sets: Iterable<string> =
     color,
     width,
     opacity,
+    ...(options.toggles === true && toggle !== undefined ? { visible: { input: toggle } } : {}),
   });
   const all: [ManifoldSet, Layer][] = [
-    ['manifold-stable', layer('manifold-stable', MANIFOLD_COLORS.stable[k], 1, 0.6)],
-    ['manifold-unstable', layer('manifold-unstable', MANIFOLD_COLORS.unstable[k], 1, 0.6)],
+    ['manifold-stable', layer('manifold-stable', MANIFOLD_COLORS.stable[k], 1, 0.6, MANIFOLD_TOGGLES.stable)],
+    ['manifold-unstable', layer('manifold-unstable', MANIFOLD_COLORS.unstable[k], 1, 0.6, MANIFOLD_TOGGLES.unstable)],
     ['manifold-arc', layer('manifold-arc', MANIFOLD_COLORS.picked[k], 2.5, 1)],
   ];
   return all.filter(([set]) => shown.has(set)).map(([, l]) => l);
+}
+
+/**
+ * Returns the entries of a legend overlay for the layers of {@link manifoldLayers} in the theme `theme`. The key "selected manifold arc" is
+ * first, so that the other entries keep their places in a legend placed by its bottom. The entries "stable manifold" and "unstable manifold"
+ * press their toggles of {@link MANIFOLD_TOGGLES}. With `kinds`, only the entries of these kinds are returned, e.g. of the arcs drawn.
+ */
+export function manifoldLegend(
+  theme: 'dark' | 'light',
+  kinds: Iterable<'stable' | 'unstable' | 'picked'> = ['stable', 'unstable', 'picked'],
+): Extract<Overlay, { kind: 'legend' }>['entries'] {
+  const k = theme === 'dark' ? 0 : 1;
+  const shown = new Set(kinds);
+  return [
+    ...(shown.has('picked') ? [{ label: 'selected manifold arc', line: { color: MANIFOLD_COLORS.picked[k], width: 2.5 } }] : []),
+    ...(['stable', 'unstable'] as const)
+      .filter((kind) => shown.has(kind))
+      .map((kind) => ({ label: `${kind} manifold`, line: { color: MANIFOLD_COLORS[kind][k], width: 2 }, toggle: MANIFOLD_TOGGLES[kind] })),
+  ];
 }
 
 /** The arrays, the trajectory sets without their frame, and the index in the arcs of each trajectory of each set, from {@link manifoldArrays}. */
@@ -204,14 +231,14 @@ const MOST_PERIODS = 6;
 const OFFSETS: readonly [number, number] = [1e-8, 1e-3];
 const COUNTS: readonly [number, number] = [4, 80];
 const DU: ManifoldUnits = { length: 1, lengthUnit: 'DU', velocity: 1, velocityUnit: 'DU/TU', time: 1, timeUnit: 'TU' };
+const timeUnits = (unit: string) => [...new Set(['TU', 'days', unit])];
 const TIPS = {
-  branches:
-    'Arcs of Wˢ approach the orbit along its stable direction, and arcs of Wᵘ leave it along its unstable direction. The sign is the side of the orbit at which an arc starts.',
-  count: 'The number of arcs on each branch. Their base points are spaced at equal arc length along the orbit.',
-  offset: 'The offset δ is the distance from the base point on the orbit to the first state of an arc, along the stable or the unstable direction.',
-  duration: 'Each arc is propagated for this time, at most six periods of the orbit. Arcs of Wˢ are propagated backward in time.',
-  phase: 'The phase τ is the time from the first state of the orbit to the base point of the arc.',
-  stop: 'An arc is stopped at its propagation time (Duration), at 5 DU from the barycenter (Escape), or at the surface of the primary or the secondary (Primary, Secondary).',
+  branches: 'The sign is the side along the eigenvector at which the arcs are started.',
+  count: 'Each branch has N arcs, and their base points are spaced evenly.',
+  offset: 'Each arc is started δ from its base point along the eigenvector.',
+  duration: 'T is the period of the member, or of the planar linear motion about the point.',
+  phase: 'The phase τ is the time from the initial state of the orbit to the base point.',
+  stop: 'An arc is stopped at the duration, at 5 DU from the barycenter, or at a body.',
 };
 
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
@@ -223,10 +250,11 @@ const CSS = `
 * { box-sizing: border-box; }
 button, select { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
-.head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: var(--control); padding: 0 6px 0 2px; border: 0; border-radius: 4px;
-  background: none; font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
-.head svg { width: 16px; height: 16px; flex: none; }
-@media (hover: hover) { .head:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); } }
+.top { display: flex; align-items: center; gap: 8px; height: var(--control); min-width: 0; }
+.head { display: flex; flex: none; align-items: center; gap: 6px; height: var(--control); padding: 0 10px 0 6px; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--surface); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.head svg { width: 14px; height: 14px; flex: none; }
+@media (hover: hover) { .head:hover { border-color: var(--dim); } }
 .body { display: grid; gap: 8px; padding: 4px 0 6px; }
 .body[hidden] { display: none; }
 .name { display: flex; align-items: center; gap: 2px; min-width: 0; height: 24px; color: var(--dim); white-space: nowrap; }
@@ -247,7 +275,8 @@ select:disabled { opacity: 0.55; }
 .w { display: inline-flex; align-items: center; font-family: 'Times New Roman', serif; font-size: 15px; font-style: italic; }
 .ix { display: inline-grid; grid-template-rows: 1fr 1fr; width: 0.7em; margin-left: 1px; font-family: inherit; font-size: 10px; line-height: 1; text-align: left; }
 .ix span:last-child { font-style: normal; }
-.status { display: flex; align-items: center; gap: 2px; height: 24px; min-width: 0; color: var(--dim); white-space: nowrap; }
+.status { display: flex; flex: 1 1 0; justify-content: flex-end; align-items: center; gap: 2px; min-width: 0; color: var(--dim); white-space: nowrap; }
+.head[aria-expanded='false'] + .status { visibility: hidden; }
 .status span { overflow: hidden; text-overflow: ellipsis; font-variant-numeric: lining-nums tabular-nums; }
 .status tycho-info[hidden] { display: inline-grid; visibility: hidden; }
 .arc { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding-top: 6px; border-top: 1px solid var(--line); }
@@ -269,11 +298,12 @@ function info(text: string, label: string): HTMLElement {
 }
 
 /**
- * The class of the `<tycho-manifolds>` element, the section Manifolds of a side panel, closed at first. Its header opens and closes the
- * section, and only what is below the section is moved then. The section contains a select Source, four toggles of the branches, the
- * sliders of the arc count, the perturbation offset, and the propagation time, a status line, and the readout of the picked arc with an
- * Object menu that saves the arc or sends it to a tool. A control that does not apply to the {@link kind} is disabled in its place. The
- * readout is blank while no arc is picked and keeps its place.
+ * The class of the `<tycho-manifolds>` element, the section Manifolds of a side panel, closed at first. Its header row holds the button
+ * that opens and closes the section, and only what is below the section is moved then. On the right of this row, the status is shown
+ * while the section is open, with its info icon after it. The section contains a select Source, four toggles of the branches, the sliders
+ * of the arc count, the perturbation offset, and the propagation time, and the readout of the selected manifold arc with an Object menu that saves
+ * the arc or sends it to a tool. A control that does not apply to the {@link kind} is disabled in its place. The readout is blank while no
+ * arc is picked and keeps its place. The values are written in the formats of {@link units}.
  *
  * An `input` event is fired at each change by the person at the page, and a `change` event when the change is committed, e.g. at the end
  * of a drag, each a `CustomEvent` with a {@link ManifoldsDetail}. A page trims the arcs on `input` and computes them again on `change`. A
@@ -377,25 +407,25 @@ export class TychoManifoldsElement extends Base {
     this.offset.chars = fixedChars({ digits: 2 });
     this.offset.format = (v) => formatFixed(v, { digits: 2 });
     this.duration = slider('duration', 'Duration', TIPS.duration, 'About the duration');
-    this.duration.chars = fixedChars({ decimals: 3, integers: 3 });
-    this.duration.format = (v) => formatFixed(v, { decimals: 3, integers: 3 });
 
     const status = stamp('div', 'status');
     status.setAttribute('role', 'status');
     this.statusText = stamp('span', '') as HTMLSpanElement;
     this.statusInfo = info('', 'About the status');
     this.statusInfo.hidden = true;
-    status.append(this.statusInfo, this.statusText);
+    status.append(this.statusText, this.statusInfo);
+    const top = stamp('div', 'top');
+    top.append(this.head, status);
 
     const arc = stamp('div', 'arc');
     this.readouts = document.createElement('tycho-readouts') as TychoReadoutsElement;
-    this.readouts.setAttribute('stack', '');
+    this.readouts.setAttribute('columns', '2');
     this.menu = document.createElement('tycho-object-menu') as TychoObjectMenuElement;
     this.menu.offers = ['save'];
-    arc.append(stamp('span', 'name', 'Picked arc'), this.menu, this.readouts);
+    arc.append(stamp('span', 'name', 'Selected manifold arc'), this.menu, this.readouts);
 
-    this.body.append(source, branches, group, status, arc);
-    this.root.append(partStyle(CSS), this.head, this.body);
+    this.body.append(source, branches, group, arc);
+    this.root.append(partStyle(CSS), top, this.body);
     this.listen();
     this.sync();
   }
@@ -463,7 +493,7 @@ export class TychoManifoldsElement extends Base {
     this.sync();
   }
 
-  /** The status line, or null for an empty line, which keeps its height. */
+  /** The status shown in the header row while the section is open, or null for none. */
   get status(): ManifoldStatus | null {
     return this._status === null ? null : { ...this._status };
   }
@@ -476,7 +506,7 @@ export class TychoManifoldsElement extends Base {
     this.statusInfo.setAttribute('text', tip);
   }
 
-  /** The picked arc shown in the readout, or null for a blank readout. */
+  /** The selected manifold arc shown in the readout, or null for a blank readout. */
   get arc(): ManifoldPick | null {
     return this._arc;
   }
@@ -486,7 +516,7 @@ export class TychoManifoldsElement extends Base {
     this.write();
   }
 
-  /** The Object of the picked arc, which the Object menu saves and sends, or null, with which saving and sending are disabled. */
+  /** The Object of the selected manifold arc, which the Object menu saves and sends, or null, with which saving and sending are disabled. */
   get object(): TychoObject | null {
     return this.menu.object;
   }
@@ -575,12 +605,13 @@ export class TychoManifoldsElement extends Base {
     for (const b of BRANCHES) {
       const chip = this.chips[b];
       const minus = b[2] === '-';
-      const sign = joined ? ' ' : minus ? '−' : '+';
+      const sheet = joined && !minus;
+      const sign = sheet ? ' ' : minus ? '−' : '+';
       const ix = this.indices[b];
       if (ix.textContent !== b[1]! + sign) ix.replaceChildren(stamp('span', '', b[1]!), stamp('span', '', sign));
       chip.disabled = none || (joined && minus);
-      chip.setAttribute('aria-pressed', String(v.branches[b]));
-      const side = joined ? '' : minus ? ', minus side' : ', plus side';
+      chip.setAttribute('aria-pressed', String(v.branches[joined ? (`${b.slice(0, 2)}+` as ManifoldBranch) : b]));
+      const side = sheet ? '' : minus ? ', minus side' : ', plus side';
       chip.setAttribute('aria-label', `${b[1] === 's' ? 'Stable' : 'Unstable'} manifold${side}`);
     }
     this.count.disabled = none || k === 'collinear';
@@ -593,7 +624,7 @@ export class TychoManifoldsElement extends Base {
     this.offset.value = v.offset * u.length;
     const t = this._period * u.time;
     this.duration.disabled = none;
-    this.duration.units = [...new Set(['TU', 'days', u.timeUnit])];
+    this.duration.units = timeUnits(u.timeUnit);
     this.duration.unit = u.timeUnit;
     this.duration.min = 0;
     this.duration.max = MOST_PERIODS * t;
@@ -605,20 +636,23 @@ export class TychoManifoldsElement extends Base {
 
   private write(): void {
     const u = this._units;
-    const formats: Record<'time' | 'length' | 'velocity', FixedFormat> = {
-      time: u.time === 1 ? { decimals: 4, integers: 2 } : { decimals: 3, integers: 3 },
+    const formats: Record<'phase' | 'length' | 'velocity' | 'duration', FixedFormat> = {
+      phase: u.time === 1 ? { decimals: 4, integers: 2 } : { decimals: 3, integers: 3 },
       length: u.length === 1 ? { decimals: 6, signed: true } : { decimals: 1, integers: 7, signed: true },
       velocity: u.velocity === 1 ? { decimals: 6, signed: true } : { decimals: 5, integers: 2, signed: true },
+      duration: { decimals: 3, integers: 3 },
+      ...u.formats,
     };
     const key = JSON.stringify([u.timeUnit, u.lengthUnit, u.velocityUnit, formats]);
     if (this.readouts.dataset.units !== key) {
       this.readouts.dataset.units = key;
+      this.duration.chars = fixedChars(formats.duration);
+      this.duration.format = (v) => formatFixed(v, formats.duration);
       const axis = (name: string, unit: string, format: FixedFormat) => ({ key: name, label: name, unit, format });
       this.readouts.items = [
-        { key: 'phase', label: 'Phase, τ', unit: u.timeUnit, format: formats.time, info: TIPS.phase },
+        { key: 'phase', label: 'Phase, τ', unit: u.timeUnit, units: timeUnits(u.timeUnit), format: formats.phase, info: TIPS.phase },
         { key: 'stop', label: 'Stop', chars: STOP_CHARS, info: TIPS.stop },
-        ...['x', 'y', 'z'].map((c) => axis(c, u.lengthUnit, formats.length)),
-        ...['vx', 'vy', 'vz'].map((c) => axis(c, u.velocityUnit, formats.velocity)),
+        ...['x', 'y', 'z'].flatMap((c) => [axis(c, u.lengthUnit, formats.length), axis(`v${c}`, u.velocityUnit, formats.velocity)]),
       ];
     }
     const a = this._arc;

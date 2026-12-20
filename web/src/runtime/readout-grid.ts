@@ -1,8 +1,11 @@
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
 import { partStyle } from './tokens.js';
 
+const CELL = 190;
+const GAP = 24;
+
 export const GRID_CSS = `
-.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 200px)); gap: 2px 24px; margin: 0; }
+.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, ${CELL}px), 200px)); gap: 2px ${GAP}px; margin: 0; }
 .rgrid.stack { grid-template-columns: minmax(0, 1fr); gap: 0; }
 @container (max-width: 380px) { .rgrid.stack > div { flex-direction: column; align-items: flex-start; gap: 0; } .rgrid.stack .text dd { max-width: 100%; } }
 .rgrid[hidden] { display: none; }
@@ -10,6 +13,8 @@ export const GRID_CSS = `
 .rgrid.stack > div { min-height: 20px; }
 .rgrid dt { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--dim); font-size: 12px; white-space: nowrap; }
 .rgrid dt > span { overflow: hidden; text-overflow: ellipsis; }
+.rgrid dt > span[data-alt] { display: inline-flex; flex-direction: column; }
+.rgrid dt > span[data-alt]::after { content: attr(data-alt); height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
 .rgrid dt > tycho-info { margin: -4px 0; }
 .rgrid dd { display: flex; flex: none; margin: 0; white-space: nowrap; }
 .rgrid b { display: block; height: 1.25em; overflow: visible; font-size: 13px; font-weight: 500; line-height: 1.25; text-align: right; white-space: pre;
@@ -31,11 +36,13 @@ export function gridList(stack: boolean): HTMLElement {
   return list;
 }
 
-export function gridCell(label: string, unit: string): GridCell {
+export function gridCell(label: string, unit: string, units: readonly string[] = []): GridCell {
   const root = document.createElement('div');
   const dt = document.createElement('dt');
   const name = document.createElement('span');
   name.textContent = unit === '' ? label : `${label} [${unit}]`;
+  const others = units.filter((u) => u !== unit).map((u) => `${label} [${u}]`);
+  if (others.length > 0) name.dataset.alt = others.join('\n');
   dt.appendChild(name);
   const dd = document.createElement('dd');
   const value = document.createElement('b');
@@ -61,6 +68,8 @@ export interface ReadoutItem {
   key: string;
   label: string;
   unit?: string;
+  /** The units that `unit` may be switched between, e.g. `['TU', 'days']`, so that the label keeps the width of the longest one. */
+  units?: readonly string[];
   format?: FixedFormat;
   chars?: number;
   /** The explanation of the label, shown in the tooltip of an info icon beside the label. */
@@ -73,8 +82,9 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * The class of the `<tycho-readouts>` element, a grid of readouts with a label and a value in each cell. A page gives the items once,
  * with {@link TychoReadoutsElement.items}, and then sets only their values, with {@link TychoReadoutsElement.set}. The cells keep their
  * places and their widths when the values change, and a value is never wrapped onto a second line. The cells are placed in columns of
- * about 200 px, as many as fit in the width of the element, in one column with the attribute `stack`, or in the count of columns given by
- * the attribute `columns`, which share the width of the element.
+ * about 200 px, as many as fit in the width of the element, in one column with the attribute `stack`, or in at most the count of columns
+ * given by the attribute `columns`, which share the width of the element. These columns are at least 190 px wide, and fewer columns are
+ * used in an element too narrow for them.
  *
  * @example
  * ```js
@@ -106,7 +116,7 @@ export class TychoReadoutsElement extends Base {
     this.cells.clear();
     list.replaceChildren();
     for (const item of this.shown) {
-      const cell = gridCell(item.label, item.unit ?? '');
+      const cell = gridCell(item.label, item.unit ?? '', item.units);
       reserveChars(cell.value, item.format !== undefined ? fixedChars(item.format) : (item.chars ?? 1));
       cell.value.textContent = item.format !== undefined ? formatFixed(NaN, item.format) : '';
       cell.root.dataset.key = item.key;
@@ -153,7 +163,8 @@ export class TychoReadoutsElement extends Base {
   private applyLayout(list: HTMLElement): void {
     list.classList.toggle('stack', this.hasAttribute('stack'));
     const columns = Number(this.getAttribute('columns'));
-    list.style.gridTemplateColumns = Number.isInteger(columns) && columns > 0 ? `repeat(${columns}, minmax(0, 1fr))` : '';
+    const share = `(100% - ${(columns - 1) * GAP}px) / ${columns}`;
+    list.style.gridTemplateColumns = Number.isInteger(columns) && columns > 0 ? `repeat(auto-fill, minmax(min(100%, max(${CELL}px, ${share})), 1fr))` : '';
   }
 
   private ensureList(): HTMLElement {

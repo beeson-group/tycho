@@ -230,6 +230,13 @@ input[type='checkbox'] {
   padding: 12px 14px 14px;
 }
 
+#sections {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+  min-height: 0;
+}
+
 #stage {
   grid-area: stage;
   position: relative;
@@ -260,7 +267,9 @@ input[type='checkbox'] {
 }
 
 #clock,
-#member {
+#member,
+#filters,
+#manifolds {
   --tycho-accent: var(--interaction);
 }
 
@@ -415,10 +424,6 @@ button[name='play'] .i {
   opacity: 0.75;
 }
 
-#filters tycho-slider {
-  --tone: var(--interaction);
-}
-
 #member {
   grid-area: member;
   display: grid;
@@ -494,6 +499,14 @@ button[name='play'] .i {
     padding-bottom: 10px;
   }
 
+  #sections {
+    max-height: clamp(120px, calc(100dvh - 590px), 40dvh);
+    margin-right: -14px;
+    padding-right: 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
   #menus {
     grid-template-columns: 1fr 1fr;
   }
@@ -515,7 +528,8 @@ button[name='play'] .i {
   }
 
   #choose,
-  #look {
+  #look,
+  #sections {
     display: contents;
   }
 
@@ -560,6 +574,12 @@ button[name='play'] .i {
     border-top: 1px solid var(--line);
   }
 
+  #manifolds {
+    order: 6;
+    padding: 10px 12px 14px;
+    border-top: 1px solid var(--line);
+  }
+
   #about {
     padding: 8px 12px 40px;
   }
@@ -579,7 +599,7 @@ button[name='play'] .i {
   }
 }
 
-:root[data-preview] :is(#title, #filters, #clock, #about, tycho-divider) {
+:root[data-preview] :is(#title, #filters, #manifolds, #clock, #about, tycho-divider) {
   display: none;
 }
 

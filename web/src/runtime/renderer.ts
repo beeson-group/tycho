@@ -1971,7 +1971,8 @@ export class TrajectoryDraw implements Draw {
       const half = 1.5 * k.width * k.extent;
       band = [at(v - half), at(v + half)];
     }
-    return { label: colorScaleTitle(this.set.def, scale), gradient: gradientCss(scale), stops: gradientStops(scale), lo, hi, marker, band };
+    const seek = 'channel' in spec && member !== null ? { set: this.setId, trajectory: member, channel: spec.channel } : null;
+    return { label: colorScaleTitle(this.set.def, scale), gradient: gradientCss(scale), stops: gradientStops(scale), lo, hi, marker, band, seek };
   }
 
   dispose(): void {
@@ -3089,6 +3090,8 @@ class PanelRender {
   atWindow = false;
   content = '';
   keepView = false;
+  held = false;
+  nextSpec: Camera | null = null;
   needsFit = true;
   userMoved = false;
   fitting = false;
@@ -3619,6 +3622,9 @@ export class PanelAreaRenderer implements ContextHolder {
   refit(pid: string): void {
     const p = this.panels.get(pid);
     if (p) {
+      if (p.nextSpec !== null) p.cameraSpec = p.nextSpec;
+      p.nextSpec = null;
+      p.held = false;
       p.needsFit = true;
       p.userMoved = false;
       p.keptViews.clear();
@@ -4227,12 +4233,19 @@ export class PanelAreaRenderer implements ContextHolder {
       };
     if (!same) p.keptViews.clear();
     const switched = same && prev.scope.scene === scene;
-    if (!same || cameraKey(spec) !== cameraKey(p.cameraSpec)) this.setCamera(p, spec, switched);
+    if (!same || cameraKey(spec) !== cameraKey(p.nextSpec ?? p.cameraSpec)) {
+      if (same && p.keepView && cameraKey({ ...spec, keyframes: undefined }) === cameraKey({ ...p.cameraSpec, keyframes: undefined })) p.nextSpec = spec;
+      else {
+        p.nextSpec = null;
+        this.setCamera(p, spec, switched);
+      }
+    }
     const content = contentKey(plan);
     if (content !== p.content) {
       p.content = content;
       if (!p.keepView && !(same && (p.userMoved || (prev !== null && onlyShownChanged(prev, plan))))) this.refit(p.id);
     }
+    if (p.keepView && !p.needsFit) p.held = true;
     p.keepView = false;
     p.plan = plan;
     p.planBeforeError = null;
@@ -4486,7 +4499,7 @@ export class PanelAreaRenderer implements ContextHolder {
       p.outer = outer;
       p.rect = rect;
       this.advance(p, state, q);
-      if (p.needsFit || (resized && !p.userMoved && !kept)) this.fit(p);
+      if (p.needsFit || (resized && !p.userMoved && !p.held && !kept)) this.fit(p);
       else if (resized) this.aspect(p);
       this.keyed(p, state, q);
       this.keyed3d(p, q);

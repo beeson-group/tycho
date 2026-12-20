@@ -303,6 +303,34 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   }, 60_000);
 
+  it('closes the tooltip of an info icon when the icon is scrolled out of a scrolling box', async () => {
+    await open('grid.html', 390, 844, true);
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    await chrome.evaluate(`(() => {
+      const box = document.createElement('div');
+      box.id = 'scroller';
+      box.style.cssText = 'height: 80px; overflow-y: auto';
+      const grid = document.createElement('tycho-readouts');
+      grid.id = 'scrolled';
+      grid.setAttribute('stack', '');
+      const below = document.createElement('div');
+      below.style.height = '400px';
+      box.append(grid, below);
+      document.body.prepend(box);
+      grid.items = ITEMS;
+    })()`);
+    await chrome.evaluate(frames);
+    await tap(await chrome.evaluate(`center(icon('scrolled'))`));
+    expect(await chrome.evaluate('shown()')).toBe(INFO);
+    await chrome.evaluate(`document.getElementById('scroller').scrollTop = 8`);
+    await pause();
+    expect(await chrome.evaluate('shown()')).toBe(INFO);
+    await chrome.evaluate(`document.getElementById('scroller').scrollTop = 120`);
+    await pause();
+    expect(await chrome.evaluate('shown()')).toBeNull();
+    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  }, 60_000);
+
   it('places the tooltip of an info icon above the icon when the space below it is too small', async () => {
     await open('grid.html', 390, 160, true);
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });

@@ -513,6 +513,14 @@ describe('a highlight kernel (2.7)', () => {
     const bar = (marker: number | null, band: [number, number] | null): Colorbar => ({ label: 'e', gradient: 'g', stops: [], lo: 0, hi: 1, marker, band });
     expect(mergeColorbars([bar(null, null), bar(0.5, [0.4, 0.6]), bar(0.7, null)])).toEqual([bar(0.5, [0.4, 0.6])]);
     expect(mergeColorbars([bar(null, null), { ...bar(null, null), label: 'f' }])).toHaveLength(2);
+    const seek = { set: 's', trajectory: 0, channel: 'c' };
+    expect(
+      mergeColorbars([
+        { ...bar(null, null), seek },
+        { ...bar(null, null), seek: { ...seek } },
+      ]),
+    ).toEqual([{ ...bar(null, null), seek }]);
+    expect(mergeColorbars([{ ...bar(null, null), seek }, bar(null, null)])).toEqual([{ ...bar(null, null), seek: null }]);
   });
 });
 

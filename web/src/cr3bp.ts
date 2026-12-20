@@ -17,6 +17,18 @@ export const CLOSURE_TOLERANCE = 1e-10;
  */
 export const EXTENT_TOLERANCE = 1e-2;
 
+/**
+ * The relative and the absolute tolerance of a step on each entry of the state transition matrix, which is integrated together with the state in {@link
+ * monodromy}, {@link localStability}, and {@link manifoldStarts}.
+ */
+export const VARIATION_TOLERANCE = 1e-10;
+
+/**
+ * The largest {@link symplecticDefect} of the state transition matrix between two nodes of a periodic orbit, relative to the square of its largest entry.
+ * Above it, {@link manifoldStarts} gives the status `unconverged`.
+ */
+export const SYMPLECTIC_TOLERANCE = 1e-6;
+
 /** The largest {@link distance} of two periodic orbits that are the same orbit. */
 export const SAME_ORBIT_TOLERANCE = 1e-9;
 
@@ -177,6 +189,20 @@ function integrate(
   keep: number,
   after?: AfterStep,
 ): Steps {
+  return integrating(y, rightHandSide, mu, duration, rtol, atol, keep, after, false).next().value as Steps;
+}
+
+function* integrating(
+  y: Float64Array,
+  rightHandSide: RightHandSide,
+  mu: number,
+  duration: number,
+  rtol: number,
+  atol: number,
+  keep: number,
+  after: AfterStep | undefined,
+  pauses: boolean,
+): Generator<void, Steps> {
   if (!(duration > 0 && duration < Infinity)) throw new Error(`the duration of a propagation is positive and finite, not ${duration}`);
   const n = y.length;
   const stride = 2 + 5 * keep;
@@ -205,15 +231,17 @@ function integrate(
       if (s === 6) next.set(stage);
       rightHandSide(stage, mu, k[s]!);
     }
-    let sum = 0;
-    for (let i = 0; i < 6; i++) {
+    let state = 0;
+    let variation = 0;
+    for (let i = 0; i < n; i++) {
       let e = 0;
       for (let j = 0; j < 7; j++) e += E[j]! * k[j]![i]!;
-      const scale = atol + rtol * Math.max(Math.abs(y[i]!), Math.abs(next[i]!));
-      const scaled = (h * e) / scale;
-      sum += scaled * scaled;
+      const size = Math.max(Math.abs(y[i]!), Math.abs(next[i]!));
+      const scaled = (h * e) / (i < 6 ? atol + rtol * size : VARIATION_TOLERANCE * (1 + size));
+      if (i < 6) state += scaled * scaled;
+      else variation += scaled * scaled;
     }
-    const error = Math.sqrt(sum / 6);
+    const error = Math.max(Math.sqrt(state / 6), n > 6 ? Math.sqrt(variation / (n - 6)) : 0);
     if (!(error <= 1)) {
       h /= Number.isFinite(error) ? Math.min(5, power11Of64(error) / 0.9) : 5;
       rejected++;
@@ -255,6 +283,7 @@ function integrate(
     h *= afterReject ? Math.min(1, grow) : grow;
     previousError = Math.max(error, 1e-4);
     afterReject = false;
+    if (pauses) yield;
   }
   return { steps, rejected, dense, time: t };
 }
@@ -586,7 +615,7 @@ export const LOCAL_STABILITY = Object.freeze({
   label: 'Local stability',
   unit: 'TU⁻¹',
   colormap: 'magma',
-  info: 'The one-period finite-time Lyapunov exponent of the full nondimensional state.',
+  info: 'The local stability is the finite-time Lyapunov exponent over the next period.',
 } as const);
 
 /** The Routh critical mass ratio, `(1 - sqrt(23 / 27)) / 2` or about 0.0385. Above it, L4 and L5 are unstable and their manifolds are spirals. */
@@ -622,11 +651,11 @@ export interface ManifoldStarts {
   /**
    * The linear stability. It is `hyperbolic` when the multiplier of the largest modulus is real and above 1, and `mobius` when it is below -1, in which case
    * the two sides form one sheet. It is `spiral` at L4 and L5 above {@link ROUTH_MASS_RATIO}, and `krein` for a quartet of complex multipliers off the unit
-   * circle. It is `stable` when every multiplier is within 1e-3 of the unit circle, or when the power iteration does not converge. Starts are given only for
-   * the first three statuses.
+   * circle. It is `stable` when every multiplier is within 1e-3 of the unit circle, or when the power iteration does not converge. It is `unconverged` when
+   * the state transition matrix between two nodes is not symplectic within {@link SYMPLECTIC_TOLERANCE}. Starts are given only for the first three statuses.
    */
-  status: 'hyperbolic' | 'mobius' | 'spiral' | 'krein' | 'stable';
-  /** The multiplier of the largest modulus over one period, or its modulus when the status is `krein` or `stable`. */
+  status: 'hyperbolic' | 'mobius' | 'spiral' | 'krein' | 'stable' | 'unconverged';
+  /** The multiplier of the largest modulus over one period, or its modulus when the status is `krein` or `stable`, and NaN when it is `unconverged`. */
   multiplier: number;
   /**
    * The period of the orbit, in TU. At L1 to L3 it is 2 pi divided by the frequency of the planar center, and at L4 and L5 it is 2 pi divided by the imaginary
@@ -696,6 +725,27 @@ function velocityShift(sign: number): Float64Array {
 
 const TO_CANONICAL = velocityShift(1);
 const FROM_CANONICAL = velocityShift(-1);
+
+/**
+ * The symplectic defect of a state transition matrix of the CR3BP, given by rows, i.e. the largest entry of `C^T J C - J` divided by the square of the largest
+ * entry of `C`, at least 1. `C` is the matrix in the canonical coordinates, whose momenta are `vx - y`, `vy + x`, and `vz`, and `J` is the symplectic matrix
+ * of three pairs. The defect is 0 for an exact state transition matrix, and NaN when an entry is NaN.
+ */
+export function symplecticDefect(matrix: ArrayLike<number>): number {
+  const c = product(product(TO_CANONICAL, matrix), FROM_CANONICAL);
+  let size = 1;
+  for (let i = 0; i < 36; i++) size = Math.max(size, Math.abs(c[i]!));
+  let defect = 0;
+  for (let a = 0; a < 6; a++) {
+    for (let b = 0; b < 6; b++) {
+      let sum = 0;
+      for (let i = 0; i < 3; i++) sum += c[6 * i + a]! * c[6 * (i + 3) + b]! - c[6 * (i + 3) + a]! * c[6 * i + b]!;
+      const j = b === a + 3 ? 1 : a === b + 3 ? -1 : 0;
+      defect = Math.max(defect, Math.abs(sum - j));
+    }
+  }
+  return defect / (size * size);
+}
 
 export function inverse(matrix: ArrayLike<number>): Float64Array {
   const canonical = product(product(TO_CANONICAL, matrix), FROM_CANONICAL);
@@ -769,6 +819,10 @@ interface Factorization {
 }
 
 function factorize(orbit: PeriodicOrbitLike): Factorization {
+  return factorizing(orbit, false).next().value as Factorization;
+}
+
+function* factorizing(orbit: PeriodicOrbitLike, pauses: boolean): Generator<void, Factorization> {
   const { state, period, mass_ratio } = periodicOrbit(orbit);
   const y = new Float64Array(42);
   for (let i = 0; i < 6; i++) {
@@ -788,7 +842,7 @@ function factorize(orbit: PeriodicOrbitLike): Factorization {
     firstSteps.push(count);
     return 'changed';
   };
-  const { steps, dense } = integrate(y, variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, 42, after);
+  const { steps, dense } = yield* integrating(y, variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, 42, after, pauses);
   factors.push(y.slice(6));
   return { state: Float64Array.from(state), period, massRatio: mass_ratio, dense, steps, nodes, firstSteps, factors };
 }
@@ -859,9 +913,10 @@ function unit(v: Float64Array): Float64Array {
   return scaled(v, norm(v));
 }
 
-function iterate(start: Float64Array, cycle: (v: Float64Array) => Float64Array): Float64Array {
+function* iterating(start: Float64Array, cycle: (v: Float64Array) => Float64Array, pauses: boolean): Generator<void, Float64Array> {
   let v = unit(start);
   for (let iteration = 0; iteration < MOST_ITERATIONS; iteration++) {
+    if (pauses) yield;
     let w = cycle(v);
     let dot = 0;
     for (let i = 0; i < 6; i++) dot += w[i]! * v[i]!;
@@ -905,7 +960,7 @@ function normalized(v: Float64Array): Float64Array {
   return scaled(v, position < 1e-3 * whole ? whole : position);
 }
 
-function directions(f: Factorization, stable: boolean, sign: number): Float64Array[] {
+function* directions(f: Factorization, stable: boolean, sign: number, pauses: boolean): Generator<void, Float64Array[]> {
   const m = f.factors.length;
   const inverses = stable ? f.factors.map(inverse) : [];
   const cycle = (v: Float64Array): Float64Array => {
@@ -914,7 +969,7 @@ function directions(f: Factorization, stable: boolean, sign: number): Float64Arr
     return v;
   };
   const monodromyMatrix = cyclic(f, 0);
-  const first = iterate(largestColumn(stable ? inverse(monodromyMatrix) : monodromyMatrix), cycle);
+  const first = yield* iterating(largestColumn(stable ? inverse(monodromyMatrix) : monodromyMatrix), cycle, pauses);
   const nodes = [first];
   if (stable) {
     let v: Float64Array = first.map((x) => sign * x);
@@ -936,12 +991,13 @@ function dominant(matrix: Float64Array): { status: ManifoldStarts['status']; mul
   return { status: re < 0 ? 'mobius' : 'hyperbolic', multiplier: re };
 }
 
-function phases(f: Factorization, count: number): number[] {
+function* phasing(f: Factorization, count: number, pauses: boolean): Generator<void, number[]> {
   const parts = 8;
   const time: number[] = [0];
   const length: number[] = [0];
   let previous = f.state;
   for (let j = 0; j < f.steps; j++) {
+    if (pauses) yield;
     const start = STRIDE * j;
     for (let p = 1; p <= parts; p++) {
       const theta = p / parts;
@@ -971,16 +1027,29 @@ function phases(f: Factorization, count: number): number[] {
  * y, and z, is positive.
  */
 export function manifoldStarts(orbit: PeriodicOrbitLike, options: { count?: number; offset?: number } = {}): ManifoldStarts {
+  return starting(orbit, options, false).next().value as ManifoldStarts;
+}
+
+/**
+ * The computation of {@link manifoldStarts} step by step, as a generator that returns the same starts. It yields after each step of the integrator and each
+ * power iteration, and along the orbit, so that a page can call `next()` until its time for the frame is spent, and go on in the next frame.
+ */
+export function manifoldStartsStepwise(orbit: PeriodicOrbitLike, options: { count?: number; offset?: number } = {}): Generator<void, ManifoldStarts> {
+  return starting(orbit, options, true);
+}
+
+function* starting(orbit: PeriodicOrbitLike, options: { count?: number; offset?: number }, pauses: boolean): Generator<void, ManifoldStarts> {
   const count = options.count ?? 24;
   const offset = options.offset ?? MANIFOLD_OFFSET;
-  const f = factorize(orbit);
+  const f = yield* factorizing(orbit, pauses);
+  if (!f.factors.every((m) => symplecticDefect(m) <= SYMPLECTIC_TOLERANCE)) return { status: 'unconverged', multiplier: NaN, period: f.period, starts: [] };
   const { status, multiplier } = dominant(cyclic(f, 0));
   const none = (status: ManifoldStarts['status']): ManifoldStarts => ({ status, multiplier, period: f.period, starts: [] });
   if (status !== 'hyperbolic' && status !== 'mobius') return none(status);
   const sign = multiplier < 0 ? -1 : 1;
-  const stableNodes = directions(f, true, sign);
-  const unstableNodes = directions(f, false, sign);
-  const taus = phases(f, count);
+  const stableNodes = yield* directions(f, true, sign, pauses);
+  const unstableNodes = yield* directions(f, false, sign, pauses);
+  const taus = yield* phasing(f, count, pauses);
   const points = taus.map((tau) => at(f, tau));
   const starts: ManifoldStart[] = [];
   for (const branch of BRANCHES) {
@@ -1103,6 +1172,26 @@ export function manifoldArc(
   duration: number,
   options: { radii?: readonly [number, number]; escape?: number; rtol?: number; atol?: number } = {},
 ): ManifoldArc {
+  return arcing(start, massRatio, duration, options, false).next().value as ManifoldArc;
+}
+
+/** The computation of {@link manifoldArc} step by step, as a generator that returns the same arc. It yields after each step of the integrator. */
+export function manifoldArcStepwise(
+  start: ManifoldStart,
+  massRatio: number,
+  duration: number,
+  options: { radii?: readonly [number, number]; escape?: number; rtol?: number; atol?: number } = {},
+): Generator<void, ManifoldArc> {
+  return arcing(start, massRatio, duration, options, true);
+}
+
+function* arcing(
+  start: ManifoldStart,
+  massRatio: number,
+  duration: number,
+  options: NonNullable<Parameters<typeof manifoldArc>[3]>,
+  pauses: boolean,
+): Generator<void, ManifoldArc> {
   const stable = start.branch[1] === 's';
   const [primary, secondary] = options.radii ?? [0, 0];
   const escape = options.escape ?? MANIFOLD_ESCAPE;
@@ -1125,7 +1214,7 @@ export function manifoldArc(
     return stop === 'time' ? 'go' : 'stop';
   };
   try {
-    integrate(y, derivative, mu, duration, options.rtol ?? INTEGRATOR_TOLERANCE, options.atol ?? INTEGRATOR_TOLERANCE, 0, after);
+    yield* integrating(y, derivative, mu, duration, options.rtol ?? INTEGRATOR_TOLERANCE, options.atol ?? INTEGRATOR_TOLERANCE, 0, after, pauses);
   } catch (error) {
     if (!(error instanceof Error && error.message.startsWith('the step of the integrator'))) throw error;
     const [rho1, rho2] = distances(states.slice(-6));

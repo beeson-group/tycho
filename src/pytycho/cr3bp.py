@@ -35,6 +35,18 @@ The extent is the largest distance of the positions of the samples of :func:`pro
 the initial position. A periodic orbit whose closure is larger is a candidate, as :func:`is_candidate` tells.
 """
 
+VARIATION_TOLERANCE = 1e-10
+"""The relative and the absolute tolerance of a step on each entry of the state transition matrix.
+
+The matrix is integrated together with the state in :func:`monodromy`, :func:`local_stability`, and :func:`manifold_starts`.
+"""
+
+SYMPLECTIC_TOLERANCE = 1e-6
+"""The largest :func:`symplectic_defect` of the state transition matrix between two nodes of a periodic orbit.
+
+It is relative to the square of the largest entry of the matrix. Above it, :func:`manifold_starts` gives the status ``unconverged``.
+"""
+
 SAME_ORBIT_TOLERANCE = 1e-9
 """The largest :func:`distance` of two periodic orbits that are the same orbit."""
 
@@ -218,8 +230,13 @@ def _integrate(
         for s in range(1, 7):
             stage = y + h * _weighted(_A[s - 1], k)
             right_hand_side(stage, mu, k[s])
-        scale = atol + rtol * np.maximum(np.abs(y[:6]), np.abs(stage[:6]))
-        error = math.sqrt(_sum_of_squares(h * _weighted(_E, k[:, :6]) / scale) / 6)
+        size = np.maximum(np.abs(y), np.abs(stage))
+        scale = np.concatenate([atol + rtol * size[:6], VARIATION_TOLERANCE * (1 + size[6:])])
+        scaled = h * _weighted(_E, k) / scale
+        errors = [math.sqrt(_sum_of_squares(scaled[:6]) / 6)]
+        if y.size > 6:
+            errors.append(math.sqrt(_sum_of_squares(scaled[6:]) / (y.size - 6)))
+        error = float(np.max(errors))
         if not error <= 1:
             h /= min(5, _power_11_64(error) / 0.9) if math.isfinite(error) else 5
             rejected += 1
@@ -483,7 +500,7 @@ LOCAL_STABILITY = MappingProxyType(
         "label": "Local stability",
         "unit": "TU⁻¹",
         "colormap": "magma",
-        "info": "The one-period finite-time Lyapunov exponent of the full nondimensional state.",
+        "info": "The local stability is the finite-time Lyapunov exponent over the next period.",
     }
 )
 """The label, the unit, the colormap, and the text of the info tooltip of the local stability.
@@ -534,10 +551,13 @@ class ManifoldStarts(NamedTuple):
     """The linear stability. It is ``hyperbolic`` when the multiplier of the largest modulus is real and above 1, and ``mobius`` when it is
     below -1, in which case the two sides form one sheet. It is ``spiral`` at L4 and L5 above :data:`ROUTH_MASS_RATIO`, and ``krein`` for
     a quartet of complex multipliers off the unit circle. It is ``stable`` when every multiplier is within 1e-3 of the unit circle, or
-    when the power iteration does not converge. Starts are given only for the first three statuses.
+    when the power iteration does not converge. It is ``unconverged`` when the state transition matrix between two nodes is not symplectic
+    within :data:`SYMPLECTIC_TOLERANCE`. Starts are given only for the first three statuses.
     """
     multiplier: float
-    """The multiplier of the largest modulus over one period, or its modulus when the status is ``krein`` or ``stable``."""
+    """The multiplier of the largest modulus over one period, or its modulus when the status is ``krein`` or ``stable``, and NaN when it is
+    ``unconverged``.
+    """
     period: float
     """The period of the orbit, in TU. At L1 to L3 it is 2 pi divided by the frequency of the planar center, and at L4 and L5 it is 2 pi
     divided by the imaginary part of the eigenvalue.
@@ -593,6 +613,21 @@ def _product(a: np.ndarray, b: np.ndarray) -> np.ndarray:
                 total += x * y
             out.append(total)
     return np.array(out).reshape(6, 6)
+
+
+def symplectic_defect(matrix: Any) -> float:
+    """The symplectic defect of a state transition matrix of the CR3BP.
+
+    It is the largest entry of ``C^T J C - J`` divided by the square of the largest entry of ``C``, at least 1. ``C`` is the matrix in the
+    canonical coordinates, whose momenta are ``vx - y``, ``vy + x``, and ``vz``, and ``J`` is the symplectic matrix of three pairs. The
+    defect is 0 for an exact state transition matrix, and NaN when an entry is NaN.
+    """
+    c = _product(_product(_TO_CANONICAL, np.asarray(matrix, dtype=np.float64).reshape(6, 6)), _FROM_CANONICAL)
+    j = np.block([[np.zeros((3, 3)), np.eye(3)], [-np.eye(3), np.zeros((3, 3))]])
+    residual = c.T @ j @ c - j
+    if np.isnan(residual).any():
+        return math.nan
+    return float(np.max(np.abs(residual)) / max(1.0, float(np.max(np.abs(c)))) ** 2)
 
 
 def inverse(matrix: Any) -> np.ndarray:
@@ -838,6 +873,8 @@ def manifold_starts(orbit: Any, *, count: int = 24, offset: float = MANIFOLD_OFF
     same starts.
     """
     f = _factorize(orbit)
+    if not all(symplectic_defect(a) <= SYMPLECTIC_TOLERANCE for a in f.factors):
+        return ManifoldStarts("unconverged", math.nan, f.period, [])
     status, multiplier = _dominant(_cyclic(f, 0))
     if status not in ("hyperbolic", "mobius"):
         return ManifoldStarts(status, multiplier, f.period, [])

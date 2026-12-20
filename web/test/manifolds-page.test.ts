@@ -132,7 +132,7 @@ const CHANGES: Change[] = [
   {
     name: 'show a status with an info icon',
     setup: `m.status = { label: 'Computing 001/096' };`,
-    act: `m.status = { label: 'Krein quartet', info: 'The orbit has four complex multipliers off the unit circle.' };`,
+    act: `m.status = { label: 'Krein quartet', info: 'Four multipliers of the orbit are complex and off the unit circle.' };`,
   },
   {
     name: 'clear the status',
@@ -264,32 +264,122 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
       expect(seen).toEqual({
         orbit: { chips: ['Ws+', 'Ws−', 'Wu+', 'Wu−'], sliders: [false, false, false], source: false },
         collinear: { chips: ['Ws+', 'Ws−', 'Wu+', 'Wu−'], sliders: [true, false, false], source: false },
-        spiral: { chips: ['Ws', '-Ws', 'Wu', '-Wu'], sliders: [false, false, false], source: false },
-        mobius: { chips: ['Ws', '-Ws', 'Wu', '-Wu'], sliders: [false, false, false], source: false },
+        spiral: { chips: ['Ws', '-Ws−', 'Wu', '-Wu−'], sliders: [false, false, false], source: false },
+        mobius: { chips: ['Ws', '-Ws−', 'Wu', '-Wu−'], sliders: [false, false, false], source: false },
         none: { chips: ['-Ws+', '-Ws−', '-Wu+', '-Wu−'], sliders: [true, true, true], source: false },
       });
     }, 60000);
 
-    it(`writes the picked arc in fixed digits in DU or in km, and blank without an arc, on ${size.name}`, async () => {
+    it(`writes the selected manifold arc in fixed digits in DU or in km, and blank without an arc, on ${size.name}`, async () => {
       await open(size, 'dark');
       const values = `[...m.shadowRoot.querySelector('tycho-readouts').shadowRoot.querySelectorAll('dd b')].map((b) => b.textContent)`;
       expect(await chrome.evaluate(values)).toEqual(['', '', '', '', '', '', '', '']);
       await chrome.evaluate(ARC);
       expect(await chrome.evaluate(values)).toEqual(
-        figures([' 1.2345', 'Secondary', '‒0.836100', ' 0.012300', ' 0.000000', ' 0.002100', '‒0.263400', ' 0.000000']),
+        figures([' 1.2345', 'Secondary', '‒0.836100', ' 0.002100', ' 0.012300', '‒0.263400', ' 0.000000', ' 0.000000']),
       );
       await chrome.evaluate(`m.units = ${KM};`);
       expect(await chrome.evaluate(values)).toEqual(
-        figures(['  5.361', 'Secondary', ' ‒321396.8', '    4728.1', '       0.0', '  0.00214', ' ‒0.26822', '  0.00000']),
+        figures(['  5.361', 'Secondary', ' ‒321396.8', '  0.00214', '    4728.1', ' ‒0.26822', '       0.0', '  0.00000']),
       );
       expect(
         await chrome.evaluate(`[...m.shadowRoot.querySelector('tycho-readouts').shadowRoot.querySelectorAll('dt > span')].map((s) => s.textContent)`),
-      ).toEqual(['Phase, τ [days]', 'Stop', 'x [km]', 'y [km]', 'z [km]', 'vx [km/s]', 'vy [km/s]', 'vz [km/s]']);
+      ).toEqual(['Phase, τ [days]', 'Stop', 'x [km]', 'vx [km/s]', 'y [km]', 'vy [km/s]', 'z [km]', 'vz [km/s]']);
       expect(await chrome.evaluate(`[...m.shadowRoot.querySelectorAll('tycho-slider')].map((s) => s.shadowRoot.querySelector('.label').textContent)`)).toEqual([
         'Arcs, N',
         'Offset, δ [km]',
         'Duration [days]',
       ]);
+    }, 60000);
+
+    it(`keeps the info icons of the readouts in place when the units change, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      const icons = `(async () => { ${frames} return [...${part('tycho-readouts')}.shadowRoot.querySelectorAll('tycho-info')].map((i) => { const r = i.getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round); }); })()`;
+      await chrome.evaluate(`(async () => { ${ARC} })()`);
+      const before = await chrome.evaluate<number[][]>(icons);
+      await chrome.evaluate(`m.units = ${KM};`);
+      expect(before).toHaveLength(2);
+      expect(await chrome.evaluate<number[][]>(icons)).toEqual(before);
+    }, 60000);
+
+    it(`shows the status in the header row, right of the disclosure, with its info icon after the text, and hides it in place while closed, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      const rows = await chrome.evaluate<
+        { label: string; row: number[]; head: number[]; text: number[]; icon: number[]; clipped: boolean; right: number }[]
+      >(`(async () => {
+        const out = [];
+        const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map((x) => Math.round(x)); };
+        const statuses = [
+          { label: 'Computing 096/096' },
+          { label: 'No member in range' },
+          { label: 'Linearly stable', info: 'Every multiplier of the orbit is within 1e-3 of the unit circle.' },
+          { label: 'Not converged', info: 'The state transition matrix is not symplectic within 1e-6.' },
+          { label: 'Failed 006/096', info: 'The step of the integrator became too small away from both bodies.' },
+          null,
+        ];
+        for (const st of statuses) {
+          m.status = st;
+          ${frames}
+          const text = ${part('.status span')};
+          out.push({
+            label: text.textContent,
+            row: box(${part('.top')}),
+            head: box(${part('.head')}),
+            text: box(text),
+            icon: box(${part('.status tycho-info')}),
+            clipped: text.scrollWidth > text.clientWidth,
+            right: Math.round(document.querySelector('aside').getBoundingClientRect().right),
+          });
+        }
+        return out;
+      })()`);
+      const [first] = rows;
+      for (const r of rows) {
+        expect(r.row, r.label).toEqual(first!.row);
+        expect(r.head, r.label).toEqual(first!.head);
+        expect(r.icon, r.label).toEqual(first!.icon);
+        expect(r.clipped, r.label).toBe(false);
+        expect(r.row[2], r.label).toBeLessThanOrEqual(r.right);
+        expect(r.row[3] - r.row[1], r.label).toBe(r.head[3] - r.head[1]);
+        if (r.label === '') continue;
+        expect(r.text[0], r.label).toBeGreaterThan(r.head[2]);
+        expect(r.text[2], r.label).toBeLessThanOrEqual(r.icon[0]);
+        expect(r.text[1], r.label).toBeGreaterThanOrEqual(r.row[1]);
+        expect(r.text[3], r.label).toBeLessThanOrEqual(r.row[3]);
+      }
+      const closed = await chrome.evaluate<string[]>(`(async () => {
+        m.status = { label: 'Computing 037/096' };
+        ${frames}
+        const before = ${part('.status span')}.getBoundingClientRect();
+        ${part('.head')}.click();
+        ${frames}
+        const after = ${part('.status span')}.getBoundingClientRect();
+        return [getComputedStyle(${part('.status')}).visibility, String(before.left === after.left && before.top === after.top && before.width === after.width)];
+      })()`);
+      expect(closed).toEqual(['hidden', 'true']);
+    }, 60000);
+
+    it(`writes the values in the formats of the units, with every value inside its box, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      const formats = `{ phase: { decimals: 3, integers: 6 }, length: { decimals: 1, integers: 10, signed: true }, duration: { decimals: 3, integers: 7 } }`;
+      const seen = await chrome.evaluate<{ values: string[]; duration: string; clipped: string[] }>(`(async () => {
+        m.period = 4263.19;
+        m.units = { length: 208321281.7, lengthUnit: 'km', velocity: 25.24, velocityUnit: 'km/s', time: 95.53, timeUnit: 'days', formats: ${formats} };
+        m.value = { ...m.value, duration: 6 };
+        m.arc = { phase: 4263.0, state: [-4.99, 4.99, -4.99, 0.1, -0.2, 0.0], stop: 'escape' };
+        ${frames}
+        const values = [...m.shadowRoot.querySelector('tycho-readouts').shadowRoot.querySelectorAll('dd b')];
+        const box = ${part('tycho-slider[data-key=duration]')}.shadowRoot.querySelector('input.box:not(.low)');
+        return {
+          values: values.map((b) => b.textContent),
+          duration: box.value,
+          clipped: [...values, box].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent || e.value),
+        };
+      })()`);
+      expect(seen.values.slice(0, 3)).toEqual(figures(['407244.390', 'Escape', '‒1039523195.7']));
+      expect(seen.duration).toMatch(/^\d{7}\.\d{3}$/);
+      expect(seen.clipped).toEqual([]);
+      expect(await chrome.evaluate<number>('document.documentElement.scrollWidth')).toBeLessThanOrEqual(size.width);
     }, 60000);
 
     it(`gives the controls touch targets of 44 px on a coarse pointer and 30 px otherwise, within the width of the side panel, on ${size.name}`, async () => {

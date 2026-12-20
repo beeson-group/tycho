@@ -6,6 +6,7 @@ import {
   MANIFOLD_ESCAPE,
   MANIFOLD_OFFSET,
   ROUTH_MASS_RATIO,
+  SYMPLECTIC_TOLERANCE,
   closure,
   derivative,
   equilibriumStarts,
@@ -14,11 +15,14 @@ import {
   librationPoints,
   localStability,
   manifoldArc,
+  manifoldArcStepwise,
   manifoldStarts,
+  manifoldStartsStepwise,
   monodromy,
   multipliers,
   nodeFactors,
   propagate,
+  symplecticDefect,
   type ManifoldStart,
   type PeriodicOrbit,
 } from '../src/cr3bp.js';
@@ -102,12 +106,15 @@ describe('the shared cases of the local stability and the manifolds', () => {
       cases.constants.manifold_offset,
       cases.constants.manifold_escape,
     ]);
-    expect([index.localStability, index.manifoldStarts, index.equilibriumStarts, index.manifoldArc]).toEqual([
-      localStability,
-      manifoldStarts,
-      equilibriumStarts,
-      manifoldArc,
-    ]);
+    expect([
+      index.localStability,
+      index.manifoldStarts,
+      index.manifoldStartsStepwise,
+      index.equilibriumStarts,
+      index.manifoldArc,
+      index.manifoldArcStepwise,
+      index.symplecticDefect,
+    ]).toEqual([localStability, manifoldStarts, manifoldStartsStepwise, equilibriumStarts, manifoldArc, manifoldArcStepwise, symplecticDefect]);
   });
 
   it.each(Object.keys(cases.orbits))('give the answers of pytycho for the periodic orbit %s', (name) => {
@@ -330,6 +337,58 @@ describe('the starts of the manifolds of a periodic orbit', () => {
     expect(manifoldStarts(orbit('earth-moon-halo-krein')).starts).toEqual([]);
     expect(manifoldStarts(orbit('earth-moon-dro')).starts).toEqual([]);
   });
+
+  it.each(Object.keys(cases.orbits))('are the same when computed step by step, with a yield after each step of the integrator, for the orbit %s', (name) => {
+    const recipe = orbit(name);
+    const steps = manifoldStartsStepwise(recipe, { count });
+    let yields = 0;
+    let step = steps.next();
+    for (; !step.done; step = steps.next()) yields++;
+    expect(yields).toBeGreaterThan(nodeFactors(recipe).nodes.length);
+    expect(step.value).toEqual(manifoldStarts(recipe, { count }));
+  });
+});
+
+describe('the state transition matrix of a long period orbit about L4 or L5', () => {
+  const orbits: [string, number, number[], number][] = [
+    [
+      'Saturn-Enceladus long period L4',
+      1.901109735892602e-7,
+      [0.499999809889026, 0.8660254070428111, 0, 3.6656248320294763e-9, -2.1164528053456255e-9, 0],
+      5546.620800718956,
+    ],
+    ['Sun-Earth long period L5', 3.0542e-6, [0.4999942487691803, -0.8660254037844387, 0, 1.751761699168951e-6, 1.0114085412626295e-6, 0], 1383.806760607603],
+    [
+      'Saturn-Titan long period L4',
+      2.366393158331484e-4,
+      [0.4998870605967501, 0.8660254037844338, 0, 8.030867452908317e-5, -4.649858486797473e-5, 0],
+      157.1045475300433,
+    ],
+  ];
+
+  it.each(orbits)(
+    'is integrated to the tolerance of its entries, so that the orbit %s is stable, as JPL gives it',
+    (_, mu, state, period) => {
+      const recipe: PeriodicOrbit = { model: 'cr3bp/1', state, period, mass_ratio: mu };
+      const starts = manifoldStarts(recipe, { count: 4 });
+      expect(starts.status).toBe('stable');
+      expect(starts.starts).toEqual([]);
+      for (const factor of nodeFactors(recipe).factors) expect(symplecticDefect(factor)).toBeLessThan(SYMPLECTIC_TOLERANCE);
+    },
+    60_000,
+  );
+});
+
+describe('the symplectic defect', () => {
+  it('is near 0 for a monodromy matrix, above the tolerance for a perturbed one, and NaN for a NaN entry', () => {
+    const { matrix } = monodromy(orbit('earth-moon-dro'));
+    expect(symplecticDefect(matrix)).toBeLessThan(1e-12);
+    const perturbed = Float64Array.from(matrix);
+    perturbed[3] = perturbed[3]! + 1e-3 * Math.max(...matrix.map(Math.abs));
+    expect(symplecticDefect(perturbed)).toBeGreaterThan(SYMPLECTIC_TOLERANCE);
+    perturbed[5] = NaN;
+    expect(symplecticDefect(perturbed)).toBeNaN();
+  });
 });
 
 describe('the starts of the manifolds of a libration point', () => {
@@ -484,5 +543,31 @@ describe('the manifold arcs', () => {
     expect(() => manifoldArc(falling, mu, -1)).toThrow(/duration/);
     const away = { branch: 'Wu+', phase: 0, state: Float64Array.of(1.2, 0, 0, 0, 2, 0) } as const;
     expect(() => manifoldArc(away, mu, 0.01, { rtol: 1e-50, atol: 1e-50 })).toThrow(/step of the integrator/);
+  });
+
+  it('are the same when computed step by step, with a yield after each step of the integrator, for each kind of stop', () => {
+    const { starts } = manifoldStarts(recipe, { count: 4 });
+    const falling = { branch: 'Wu-', phase: 0, state: Float64Array.of(1 - mu + 0.01, 0, 0, 0, -0.01, 0) } as const;
+    const away = { branch: 'Wu+', phase: 0, state: Float64Array.of(1.2, 0, 0, 0, 2, 0) } as const;
+    const cases: [ManifoldStart, number, Parameters<typeof manifoldArc>[3]][] = [
+      [starts[2]!, 6 * recipe.period, {}],
+      [starts[8]!, 6 * recipe.period, {}],
+      [away, 20, { escape: 2 }],
+      [falling, 1, { radii: [0, 0.005] }],
+      [falling, 1, {}],
+    ];
+    for (const [start, duration, options] of cases) {
+      const steps = manifoldArcStepwise(start, mu, duration, options);
+      let yields = 0;
+      let step = steps.next();
+      for (; !step.done; step = steps.next()) yields++;
+      const arc = manifoldArc(start, mu, duration, options);
+      expect(yields).toBeGreaterThanOrEqual(arc.time.length - 2);
+      expect(step.value).toEqual(arc);
+    }
+    const failing = manifoldArcStepwise(away, mu, 0.01, { rtol: 1e-50, atol: 1e-50 });
+    expect(() => {
+      while (!failing.next().done);
+    }).toThrow(/step of the integrator/);
   });
 });

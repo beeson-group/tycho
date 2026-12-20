@@ -11,6 +11,8 @@ export {
   MANIFOLD_OFFSET,
   ROUTH_MASS_RATIO,
   SAME_ORBIT_TOLERANCE,
+  SYMPLECTIC_TOLERANCE,
+  VARIATION_TOLERANCE,
   closure,
   derivative,
   distance,
@@ -22,10 +24,13 @@ export {
   librationLayer,
   localStability,
   manifoldArc,
+  manifoldArcStepwise,
   manifoldStarts,
+  manifoldStartsStepwise,
   monodromy,
   propagate,
   stabilityIndex,
+  symplecticDefect,
 } from './cr3bp.js';
 export type {
   ManifoldArc,
@@ -93,7 +98,24 @@ export type {
   TableVisibilityDetail,
 } from './runtime/table.js';
 export { TychoMemberCountElement, TychoMemberStripElement } from './runtime/member-strip.js';
-export { MANIFOLD_COLORS, MANIFOLD_SETS, manifoldArrays, manifoldLayers, TychoManifoldsElement } from './runtime/manifolds.js';
+export {
+  MANIFOLD_COLORS,
+  MANIFOLD_SETS,
+  MANIFOLD_TOGGLES,
+  manifoldArrays,
+  manifoldLayers,
+  manifoldLegend,
+  TychoManifoldsElement,
+} from './runtime/manifolds.js';
+export {
+  chosenManifoldArcs,
+  MANIFOLD_POINTS,
+  MANIFOLD_STATUS,
+  ManifoldComputation,
+  manifoldSources,
+  selectedManifoldArc,
+} from './runtime/manifold-computation.js';
+export type { ComputedManifoldArc, ManifoldComputationOptions, ManifoldOrigin } from './runtime/manifold-computation.js';
 export type {
   ManifoldArrays,
   ManifoldKind,
@@ -130,10 +152,10 @@ export type {
 export type { InputDetail } from './runtime/state.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
 export type { ExportLimits, ExportOptions, ExportSize, ImageOptions, SizePreset } from './runtime/export.js';
-export { formatNumber } from './runtime/readouts.js';
+export { barStep, followValue, formatNumber, stepStop } from './runtime/readouts.js';
 export { fixedChars, formatFixed } from './runtime/fixed.js';
 export type { FixedFormat } from './runtime/fixed.js';
-export type { FrameReport } from './runtime/readouts.js';
+export type { FollowOptions, FrameReport } from './runtime/readouts.js';
 export { colormap, colormapCss } from './runtime/colormaps.js';
 export type { ColormapId } from './runtime/colormaps.js';
 export type { IconName } from './runtime/icons.js';

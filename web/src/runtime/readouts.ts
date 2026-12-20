@@ -506,6 +506,78 @@ export function barValue(lo: number, hi: number, t: number): number {
   return t <= 0 ? lo : t >= 1 ? hi : lo + t * (hi - lo);
 }
 
+const RIPPLE = 0.01;
+
+function spanOf(valueAt: (i: number) => number, count: number): number {
+  let [lo, hi] = [Infinity, -Infinity];
+  for (let i = 0; i < count; i++) {
+    const v = valueAt(i);
+    if (Number.isFinite(v)) [lo, hi] = [Math.min(lo, v), Math.max(hi, v)];
+  }
+  return hi > lo ? hi - lo : 0;
+}
+
+/** How {@link followValue} reaches a value. */
+export interface FollowOptions {
+  /** Whether the index after the last is the first, as for the frames of a loop. */
+  periodic?: boolean;
+  /** Whether the nearest index with the value is reached past turning points, as on a click. */
+  jump?: boolean;
+  /** The direction in which the index at the start was reached, 1 or -1, by which a drag turns back from a turning point. */
+  came?: number;
+  /** The largest turn back of the values that a drag passes as a ripple, by default a hundredth of the span of the values. */
+  tolerance?: number;
+}
+
+/**
+ * Returns the index of `count` values at which a colorbar dragged from the index `from` to `target` lands. A drag stays on the stretch of
+ * `from` and stops at a turning point. A click, with `jump`, lands on the index nearest `from` at which `target` is crossed.
+ */
+export function followValue(valueAt: (i: number) => number, count: number, from: number, target: number, options: FollowOptions = {}): number {
+  const { periodic = false, jump = false, came = 0 } = options;
+  const index = (i: number) => (periodic ? ((i % count) + count) % count : i);
+  const tolerance = options.tolerance ?? RIPPLE * spanOf(valueAt, count);
+  const inside = (i: number) => periodic || (i >= 0 && i < count);
+  const gap = (i: number) => valueAt(index(i)) - target;
+  const start = gap(from);
+  if (start === 0 || !Number.isFinite(start)) return from;
+  const crossed = (a: number, b: number) => Number.isFinite(a) && Number.isFinite(b) && (b === 0 || Math.sign(a) !== Math.sign(b));
+  if (jump) {
+    let [closest, least] = [from, Math.abs(start)];
+    for (let k = 0; k < count; k++)
+      for (const dir of [1, -1]) {
+        const [i, j] = [from + dir * k, from + dir * (k + 1)];
+        if (!inside(i) || !inside(j)) continue;
+        const [a, b] = [gap(i), gap(j)];
+        if (crossed(a, b)) return index(Math.abs(a) <= Math.abs(b) ? i : j);
+        if (Math.abs(b) < least) [closest, least] = [j, Math.abs(b)];
+      }
+    return index(closest);
+  }
+  const walk = (dir: number) => {
+    let [best, least, before] = [from, Math.abs(start), start];
+    const next = inside(from + dir) ? gap(from + dir) : NaN;
+    const direct = crossed(start, next) || Math.abs(next) < Math.abs(start);
+    for (let k = 1; k < count && inside(from + dir * k); k++) {
+      const i = from + dir * k;
+      const now = gap(i);
+      if (!Number.isFinite(now)) break;
+      if (crossed(before, now)) return { at: index(Math.abs(now) <= Math.abs(before) ? i : i - dir), steps: k, least: 0, direct };
+      if (Math.abs(now) < least) [best, least] = [i, Math.abs(now)];
+      else if (Math.abs(now) > least + tolerance) break;
+      before = now;
+    }
+    return { at: index(best), steps: Infinity, least, direct };
+  };
+  const [ahead, behind] = [walk(1), walk(-1)];
+  if (ahead.steps < Infinity && behind.steps < Infinity) {
+    if (ahead.direct !== behind.direct) return ahead.direct ? ahead.at : behind.at;
+    return came > 0 ? behind.at : came < 0 ? ahead.at : ahead.steps <= behind.steps ? ahead.at : behind.at;
+  }
+  if (ahead.steps < Infinity || behind.steps < Infinity) return ahead.steps < Infinity ? ahead.at : behind.at;
+  return behind.least < ahead.least ? behind.at : ahead.at;
+}
+
 export function barEnds(lo: number, hi: number): [string, string] {
   if (Number.isInteger(lo) && Number.isInteger(hi)) return [formatNumber(lo), formatNumber(hi)];
   const span = Math.abs(hi - lo);

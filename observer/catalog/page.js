@@ -1185,6 +1185,7 @@ function readoutItems(u) {
 }
 
 let moving = 0;
+const barDrag = { jump: false, came: 0 };
 let loading = Promise.resolve();
 
 async function moved(asked) {
@@ -1251,10 +1252,11 @@ function pickedOnBar(event) {
   }
   if (event.detail.id !== 'member') return;
   const { value } = coloring();
-  const distance = (i) => Math.abs(value(i) - event.detail.value);
-  let best = slot.members.includes(slot.member) ? slot.member : slot.members[0];
-  for (const i of slot.members) if (distance(i) < distance(best)) best = i;
-  picked(best);
+  const from = Math.max(0, slot.members.indexOf(slot.member));
+  const k = tycho.followValue((i) => value(slot.members[i]), slot.members.length, from, event.detail.value, barDrag);
+  if (k !== from) barDrag.came = Math.sign(k - from);
+  barDrag.jump = false;
+  picked(slot.members[k]);
 }
 
 function picked(i, others = []) {
@@ -1630,6 +1632,9 @@ function makeViewer() {
       : { noexport: '', tools: 'zoom reset table', ...(phone.matches ? { minimal: 'panels' } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
+  const pressed = () => Object.assign(barDrag, { jump: true, came: 0 });
+  made.addEventListener('pointerdown', pressed, { capture: true });
+  made.addEventListener('keydown', pressed, { capture: true });
   made.addEventListener('pointerdown', (event) => (man.down = [event.clientX, event.clientY]));
   made.addEventListener('click', pickedArc);
   made.addEventListener('tycho-table', (event) => {

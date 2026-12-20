@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDERS, ROLE_FOLDERS, ROOT_FILES, SRC_FOLDERS, folderOf, inLayout, isWritten, outsideLayout } from '../src/layout.mjs';
+import { FOLDERS, ROLE_FOLDERS, ROOT_FILES, SRC_FOLDERS, folderOf, folderRefusal, inLayout, isWritten, outsideLayout } from '../src/layout.mjs';
 
 test('the root files, the five folders, and the folders of src are fixed', () => {
   assert.deepEqual(ROOT_FILES, ['index.html', 'preamble.tex', 'references.bib']);
@@ -125,4 +125,16 @@ test('a file written from a source is told apart from one a person made', () => 
 
 test('the message for a path outside the layout names the five folders', () => {
   assert.equal(outsideLayout('media/x.png'), 'media/x.png is not in figures/, videos/, tikz/, data/, or src/');
+});
+
+test('a folder can be made, renamed, or deleted below the five folders and the folders of src, and never inside src/demos', () => {
+  for (const path of ['figures/logos', 'figures/logos/dark', 'src/figures', 'src/vendor/tycho', 'data/runs']) assert.equal(folderRefusal(path), null, path);
+  assert.equal(folderRefusal('figures'), 'figures/ is fixed');
+  assert.equal(folderRefusal('src'), 'src/ is fixed');
+  assert.equal(folderRefusal('src/demos'), 'src/demos/ is fixed');
+  assert.equal(folderRefusal('src/vendor'), 'src/vendor/ is fixed');
+  assert.equal(folderRefusal('media'), outsideLayout('media'));
+  assert.equal(folderRefusal('media/a'), outsideLayout('media/a'));
+  assert.equal(folderRefusal('src/demos/a'), 'A demo is one file in src/demos/');
+  for (const path of ['', 'figures/', 'figures//a', 'figures/../a', './figures/a', 'figures\\a']) assert.equal(folderRefusal(path), outsideLayout(path), path);
 });

@@ -1,0 +1,73 @@
+import { FOLDERS, ROOT_FILES, SRC_FOLDERS, folderOf, folderRefusal, inLayout, isWritten, outsideLayout } from '../../../src/layout.mjs';
+
+export type TreeNode = { name: string; path: string; folder: boolean; fixed: boolean; size: number; children: TreeNode[] };
+export type Outcome = { path: string; error?: undefined } | { error: string; path?: undefined };
+
+const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+const join = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
+const hidden = (path: string, folder: boolean) => isWritten(folder ? `${path}/_` : path);
+const FIXED: string[] = [...FOLDERS, ...SRC_FOLDERS.map((name) => `src/${name}`)];
+
+export function treeOf(files: { path: string; size: number }[], folders: string[]): TreeNode[] {
+  const top: TreeNode = { name: '', path: '', folder: true, fixed: true, size: 0, children: [] };
+  const nodes = new Map<string, TreeNode>([['', top]]);
+  const folder = (path: string): TreeNode => {
+    const known = nodes.get(path);
+    if (known) return known;
+    const node: TreeNode = { name: baseName(path), path, folder: true, fixed: FIXED.includes(path), size: 0, children: [] };
+    nodes.set(path, node);
+    folder(parentOf(path)).children.push(node);
+    return node;
+  };
+  for (const path of FIXED) folder(path);
+  for (const path of folders) if (!hidden(path, true)) folder(path);
+  for (const { path, size } of files) {
+    if (hidden(path, false)) continue;
+    folder(parentOf(path)).children.push({ name: baseName(path), path, folder: false, fixed: !path.includes('/'), size, children: [] });
+  }
+  const rank = (n: TreeNode) => {
+    if (!n.fixed || n.path.split('/').length > 2) return Infinity;
+    return n.folder ? FIXED.indexOf(n.path) : (ROOT_FILES as readonly string[]).indexOf(n.path);
+  };
+  const order = (list: TreeNode[]) => {
+    list.sort((a, b) => Number(b.folder) - Number(a.folder) || rank(a) - rank(b) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const n of list) order(n.children);
+  };
+  order(top.children);
+  return top.children;
+}
+
+const fileRefusal = (path: string) => (inLayout(path) ? null : outsideLayout(path));
+
+export function dropped(name: string, folder: string | null): Outcome {
+  const target = folder ?? folderOf(name);
+  if (target === null) return { error: `Choose a folder for ${name}` };
+  const path = join(target, name);
+  const error = fileRefusal(path);
+  return error ? { error } : { path };
+}
+
+export function made(folder: string, name: string, isFolder: boolean): Outcome {
+  const clean = name.trim();
+  if (!clean) return { error: 'Type a name' };
+  if (clean.includes('/') || clean.includes('\\') || clean === '.' || clean === '..') return { error: 'A name has no /' };
+  if (!isFolder) return dropped(clean, folder || null);
+  const path = join(folder, clean);
+  const error = folderRefusal(path);
+  return error ? { error } : { path };
+}
+
+export function moved(path: string, folder: string, isFolder: boolean): Outcome {
+  const to = join(folder, baseName(path));
+  if (isFolder && (folder === path || folder.startsWith(`${path}/`))) return { error: `${path} cannot be moved into itself` };
+  const error = isFolder ? (folderRefusal(path) ?? folderRefusal(to)) : fileRefusal(to);
+  return error ? { error } : { path: to };
+}
+
+export function renamed(path: string, name: string, isFolder: boolean): Outcome {
+  const refused = isFolder ? folderRefusal(path) : null;
+  if (refused) return { error: refused };
+  const parent = parentOf(path);
+  return parent || isFolder ? made(parent, name, isFolder) : { error: `${path} is fixed` };
+}

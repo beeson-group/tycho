@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type Project } from '../api.ts';
-import { folderOf } from '../../../../src/layout.mjs';
-import { Action, Dialog, failure, NOTE_MS, Segmented, Toast } from './ui.tsx';
+import { FileTree } from './FileTree.tsx';
+import { Action, Dialog, failure, Segmented, Toast } from './ui.tsx';
 
 const listed = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`);
 
@@ -14,7 +14,29 @@ type Props = {
 
 const COPY_ATTEMPTS = 3;
 
-type DrawerKind = null | 'files' | 'exports';
+type DrawerKind = null | 'exports';
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+const PHONE = '(max-width: 599.98px)';
+
+const rectOf = (value: unknown): Rect | null => {
+  if (!value || typeof value !== 'object') return null;
+  const r = value as Record<string, unknown>;
+  const fields = [r.x, r.y, r.width, r.height];
+  return fields.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0) ? { x: r.x as number, y: r.y as number, width: r.width as number, height: r.height as number } : null;
+};
+
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(() => matchMedia(PHONE).matches);
+  useEffect(() => {
+    const query = matchMedia(PHONE);
+    const change = () => setPhone(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  return phone;
+}
 
 function slidesEnd(deck: string): number {
   const doc = new DOMParser().parseFromString(deck, 'text/html');
@@ -59,6 +81,9 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   const [sizeWarning, setSizeWarning] = useState(false);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [files, setFiles] = useState<FileEntry[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [tree, setTree] = useState<{ shown: boolean; rect: Rect | null }>({ shown: false, rect: null });
+  const phone = usePhone();
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [fileText, setFileText] = useState('');
   const [fileIsText, setFileIsText] = useState(false);
@@ -77,12 +102,11 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   const [exportMode, setExportMode] = useState<'dark' | 'light'>('dark');
   const [exportJobs, setExportJobs] = useState<ExportJob[]>([]);
   const [statusNote, setStatusNote] = useState('');
-  const [uploadNote, setUploadNote] = useState<{ text: string; error?: boolean; busy?: boolean } | null>(null);
   const [error, setError] = useState('');
   const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
-  const fromDeck = useRef<(data: { type?: unknown; id?: unknown; op?: unknown; args?: unknown }) => void>(() => {});
+  const fromDeck = useRef<(data: { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown }) => void>(() => {});
 
   const canEdit = project ? project.role === 'owner' || project.role === 'editor' : false;
   const canManage = project ? project.role === 'owner' : false;
@@ -142,6 +166,7 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     try {
       const res = await api.listFiles(projectId);
       setFiles(res.files);
+      setFolders(res.folders);
       setSizeWarning(res.sizeWarning);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load files');
@@ -184,40 +209,6 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     await loadFiles();
     if (id === fileRequest.current) void openFile(path);
     return `Saved ${path}`;
-  };
-
-  useEffect(() => {
-    if (!uploadNote || uploadNote.busy || uploadNote.error) return;
-    const timer = window.setTimeout(() => setUploadNote(null), NOTE_MS);
-    return () => window.clearTimeout(timer);
-  }, [uploadNote]);
-
-  const uploadFile = async (ev: ChangeEvent<HTMLInputElement>) => {
-    const file = ev.target.files?.[0];
-    ev.target.value = '';
-    if (!file || !canEdit) return;
-    const folder = folderOf(file.name);
-    if (folder === null) {
-      setUploadNote({ text: `${file.name} is not of a type that is uploaded`, error: true });
-      return;
-    }
-    const target = folder ? `${folder}/${file.name}` : file.name;
-    setUploadNote({ text: `Uploading ${target}…`, busy: true });
-    try {
-      await api.writeFile(projectId, target, file);
-      await loadFiles();
-      setUploadNote({ text: `Uploaded ${target}` });
-    } catch (err) {
-      setUploadNote({ text: failure(err, 'The upload failed'), error: true });
-    }
-  };
-
-  const deleteFile = async (path: string) => {
-    if (!canEdit || !window.confirm(`Delete ${path}?`)) return null;
-    await api.deleteFile(projectId, path);
-    if (selectedFile === path) setSelectedFile(null);
-    await loadFiles();
-    return `Deleted ${path}`;
   };
 
   const openShare = async () => {
@@ -372,15 +363,27 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     return 'Started, see Recent';
   };
 
-  const openFiles = async () => {
-    setDrawer('files');
-    await loadFiles();
+  const treeShown = tree.shown && (phone || !!tree.rect);
+  useEffect(() => {
+    if (treeShown) void loadFiles();
+  }, [treeShown]);
+
+  const showTree = (shown: boolean) => {
+    setTree((t) => ({ ...t, shown }));
+    toDeck({ type: 'slides:files', shown });
+  };
+
+  const openFromTree = (path: string) => {
+    if (path === 'index.html') return showTree(false);
+    if (phone) showTree(false);
+    void openFile(path);
   };
 
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
     shown: [canEdit && 'slides', 'files', 'git', upgradeAvailable && canEdit && 'theme', 'exports'].filter(Boolean),
+    sheet: phone,
   });
   const toDeck = (message: object) => {
     if (deckOrigin) iframeRef.current?.contentWindow?.postMessage(message, deckOrigin);
@@ -390,11 +393,10 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   };
   useEffect(() => {
     if (ready) tellDeck();
-  }, [ready, project, upgradeAvailable]);
+  }, [ready, project, upgradeAvailable, phone]);
 
   const COMMANDS: Record<string, () => unknown> = {
     slides: openTransfer,
-    files: openFiles,
     git: openUpgrade,
     theme: openUpgrade,
     exports: openExports,
@@ -404,6 +406,7 @@ export function WorkspaceView({ projectId, onBack }: Props) {
       setReady(true);
       tellDeck();
     } else if (data.type === 'slides:back') onBack();
+    else if (data.type === 'slides:files' && typeof data.shown === 'boolean') setTree({ shown: data.shown, rect: rectOf(data.rect) });
     else if (data.type === 'slides:share') void openShare();
     else if (data.type === 'slides:renew')
       void api.createProjectTicket(projectId).then(
@@ -467,6 +470,9 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     <header className="titlebar">
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
         <img src="/brand/favicon-192x192.png" alt="" />
+        <svg className="home" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3.5 9.25 10 3.75l6.5 5.5 M5.25 8v8.25h9.5V8 M8.5 16.25v-4.5h3v4.5" />
+        </svg>
       </button>
       {project && <strong>{project.title}</strong>}
       {upgradeAvailable && canEdit && (
@@ -486,6 +492,10 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     );
 
   const closeDrawer = () => setDrawer(null);
+  const frameRect = (r: Rect) => {
+    const at = iframeRef.current?.getBoundingClientRect();
+    return { left: (at?.left ?? 0) + r.x, top: (at?.top ?? 0) + r.y, width: r.width, height: r.height };
+  };
 
   return (
     <div className="workspace">
@@ -496,61 +506,43 @@ export function WorkspaceView({ projectId, onBack }: Props) {
         <div className="frame" />
       )}
 
-      {drawer === 'files' && (
-        <Dialog title="Files" wide onClose={closeDrawer}>
-          <div className="files">
-            <div className="tree" role="list">
-              {files.map((f) => (
-                <button type="button" role="listitem" key={f.path} aria-current={selectedFile === f.path} title={`${f.path}, ${Math.max(1, Math.round(f.size / 1024))} KB`} onClick={() => void openFile(f.path)}>
-                  {f.path}
-                </button>
-              ))}
-            </div>
-            <div className="stack">
-              {!selectedFile && <p className="muted">{sizeWarning ? 'The project is large. Remove media that the deck does not use.' : 'Choose a file to read or change it.'}</p>}
-              {selectedFile && fileIsText && (
-                <textarea
-                  className="code"
-                  aria-label={selectedFile}
-                  readOnly={!canEdit || fileLoading}
-                  value={fileText}
-                  onChange={(e) => {
-                    setFileText(e.target.value);
-                    setFileDirty(true);
-                  }}
-                />
-              )}
-              {selectedFile && !fileIsText && /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(selectedFile) && <img src={api.rawFileUrl(projectId, selectedFile)} alt={selectedFile} />}
-              {selectedFile && canEdit && (
-                <div className="row">
-                  {selectedFile.includes('/') && (
-                    <Action key={`delete ${selectedFile}`} className="btn plain danger" run={() => deleteFile(selectedFile)} failed="The file could not be deleted">
-                      Delete
-                    </Action>
-                  )}
-                  <span style={{ flex: 1 }} />
-                  {fileIsText && (
-                    <Action key={`save ${selectedFile}`} className="btn primary" disabled={!fileDirty || fileLoading || !fileVersion} run={saveFile} failed="The file could not be saved">
-                      Save
-                    </Action>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+      {treeShown && (
+        <FileTree
+          projectId={projectId}
+          files={files}
+          folders={folders}
+          canEdit={canEdit}
+          sheet={phone}
+          warning={sizeWarning ? 'The project is large. Remove media that the deck does not use.' : undefined}
+          style={phone || !tree.rect ? undefined : frameRect(tree.rect)}
+          onOpen={openFromTree}
+          onChanged={loadFiles}
+          onClose={() => showTree(false)}
+        />
+      )}
+
+      {selectedFile && (
+        <Dialog title={selectedFile} wide onClose={() => setSelectedFile(null)}>
+          {fileIsText && (
+            <textarea
+              className="code"
+              aria-label={selectedFile}
+              readOnly={!canEdit || fileLoading}
+              value={fileText}
+              onChange={(e) => {
+                setFileText(e.target.value);
+                setFileDirty(true);
+              }}
+            />
+          )}
+          {!fileIsText && /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(selectedFile) && <img className="preview" src={api.rawFileUrl(projectId, selectedFile)} alt={selectedFile} />}
           <div className="end">
-            {uploadNote && (
-              <span className={`result${uploadNote.error ? ' error' : ''}${uploadNote.busy ? ' busy' : ''}`} role={uploadNote.error ? 'alert' : 'status'}>
-                {uploadNote.text}
-              </span>
+            {canEdit && fileIsText && (
+              <Action key={`save ${selectedFile}`} className="btn primary" disabled={!fileDirty || fileLoading || !fileVersion} run={saveFile} failed="The file could not be saved">
+                Save
+              </Action>
             )}
-            {canEdit && (
-              <label className="btn" aria-busy={uploadNote?.busy || undefined}>
-                Upload…
-                <input type="file" hidden disabled={uploadNote?.busy} onChange={uploadFile} />
-              </label>
-            )}
-            <button type="button" className="btn" onClick={closeDrawer}>
+            <button type="button" className="btn" onClick={() => setSelectedFile(null)}>
               Done
             </button>
           </div>

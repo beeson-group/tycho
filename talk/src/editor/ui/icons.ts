@@ -28,6 +28,7 @@ const PATHS: Record<string, string[]> = {
   'chevron-right': ['M8 6l4 4-4 4'],
   'chevron-left': ['M12 6l-4 4 4 4'],
   check: ['M5 10.5l3.25 3.25L15 6.5'],
+  home: ['M3.5 9.25 10 3.75l6.5 5.5', 'M5.25 8v8.25h9.5V8', 'M8.5 16.25v-4.5h3v4.5'],
   minus: ['M5 10h10'],
   plus: ['M5 10h10', 'M10 5v10'],
   contrast: ['M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z', 'F10 3.5a6.5 6.5 0 0 0 0 13z'],

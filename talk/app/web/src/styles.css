@@ -979,6 +979,19 @@ textarea.field {
   background: var(--hover);
 }
 
+.titlebar .back .home {
+  display: none;
+  color: var(--text);
+}
+
+.titlebar .back:is(:hover, :focus-visible) img {
+  display: none;
+}
+
+.titlebar .back:is(:hover, :focus-visible) .home {
+  display: block;
+}
+
 .titlebar strong {
   min-width: 0;
   overflow: hidden;
@@ -992,46 +1005,213 @@ textarea.field {
   padding: 0 8px;
 }
 
-.files {
-  display: grid;
-  grid-template-columns: minmax(0, 220px) minmax(0, 1fr);
-  gap: 14px;
-  min-height: 320px;
+.dialog img.preview {
+  max-width: 100%;
+  border-radius: 6px;
 }
 
-.files .tree {
+.file-tree {
+  position: fixed;
+  z-index: 40;
   display: flex;
   flex-direction: column;
-  max-height: 52vh;
-  overflow-y: auto;
+  box-sizing: border-box;
+  background: var(--panel);
+  color: var(--text);
+  font: 12px/1.35 var(--sans);
 }
 
-.files .tree button {
-  height: 26px;
-  padding: 0 8px;
-  overflow: hidden;
+.file-tree.sheet {
+  inset: 0;
+  z-index: 45;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.file-tree header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 44px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+
+.file-tree header strong {
+  flex: 1;
+}
+
+.file-tree .tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 4px 6px;
+}
+
+.file-tree button.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 24px;
+  padding: 0;
   border: 0;
   border-radius: 5px;
   background: transparent;
-  font: 12px var(--mono);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--muted);
   cursor: default;
 }
 
-.files .tree button:hover {
-  background: var(--hover);
+.file-tree.sheet button.icon {
+  width: 36px;
+  height: 36px;
 }
 
-.files .tree button[aria-current="true"] {
-  background: var(--highlight);
+.file-tree button.icon:hover {
+  background: var(--hover);
   color: var(--text);
 }
 
-.files img {
-  max-width: 100%;
+.file-tree button.icon:focus-visible,
+.file-tree .row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.file-tree .rows {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 6px 12px;
   border-radius: 6px;
+  overscroll-behavior: contain;
+}
+
+.file-tree .rows.over {
+  box-shadow: inset 0 0 0 2px var(--select);
+}
+
+.file-tree .row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding-right: 2px;
+  border-radius: 5px;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: default;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.file-tree.sheet .row {
+  height: 40px;
+  font-size: 15px;
+}
+
+.file-tree .row > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.file-tree .row:hover {
+  background: var(--hover);
+}
+
+.file-tree .row[aria-selected="true"] {
+  background: var(--highlight);
+}
+
+.file-tree .row.over {
+  background: color-mix(in srgb, var(--select) 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--select);
+}
+
+.file-tree .row.dragged {
+  opacity: 0.45;
+}
+
+.file-tree .twist {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  color: var(--muted);
+}
+
+.file-tree .row[aria-expanded="true"] .twist svg {
+  transform: rotate(90deg);
+}
+
+.file-tree .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-tree .row .more {
+  visibility: hidden;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.file-tree .row:hover .more,
+.file-tree .row[aria-selected="true"] .more,
+.file-tree .row:focus-within .more {
+  visibility: visible;
+}
+
+@media (any-pointer: coarse) {
+  .file-tree .row .more {
+    visibility: visible;
+  }
+}
+
+.file-tree .name-field {
+  box-sizing: border-box;
+  width: calc(100% - 26px);
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--focus);
+  border-radius: 5px;
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+}
+
+.file-tree.sheet .name-field {
+  height: 40px;
+  font-size: 16px;
+}
+
+.file-tree .note {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  overflow-wrap: anywhere;
+}
+
+.file-tree .note.error {
+  background: var(--error);
+  color: #fff;
+}
+
+.file-tree .warning {
+  flex: none;
+  margin: 0;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
 }
 
 @media (max-width: 699px) {
@@ -1159,13 +1339,5 @@ textarea.field {
     width: 100%;
     max-height: calc(100dvh - 24px);
     padding: 16px;
-  }
-
-  .files {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .files .tree {
-    max-height: 30vh;
   }
 }

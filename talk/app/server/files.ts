@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rename, rm, unlink } from 'node:fs/promises';
 import { dirname, extname, join, sep } from 'node:path';
 import { deckFigures, parseFigure } from '../../scripts/figures.mjs';
 import { NO_FOLLOW } from '../../src/edit/disk.ts';
 import { sameName, segmentsOf, servedSegment } from '../../src/edit/http.ts';
 import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
-import { FOLDERS, inLayout, outsideLayout, ROLE_FOLDERS } from '../../src/layout.mjs';
+import { folderRefusal, FOLDERS, inLayout, outsideLayout, ROLE_FOLDERS } from '../../src/layout.mjs';
 import type { ProjectKind, ProjectSession } from '../../src/edit/project.ts';
 import { diff } from '../../src/session/patch.ts';
 import { writeProjectMeta } from './themes.ts';
@@ -320,8 +320,13 @@ function refusedNew(root: string, rel: string): Failure | null {
 }
 
 export async function listProjectFiles(root: string): Promise<ProjectFileEntry[]> {
+  return (await listProjectTree(root)).files;
+}
+
+export async function listProjectTree(root: string): Promise<{ files: ProjectFileEntry[]; folders: string[] }> {
   const realRoot = realpathSync.native(root);
   const out: ProjectFileEntry[] = [];
+  const folders: string[] = [];
   const walk = async (rel: string[]) => {
     const entries = await readdir(join(realRoot, ...rel), { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
@@ -330,15 +335,17 @@ export async function listProjectFiles(root: string): Promise<ProjectFileEntry[]
       const next = [...rel, entry.name];
       const info = await lstat(join(realRoot, ...next)).catch(() => null);
       if (!info || info.isSymbolicLink()) continue;
-      if (info.isDirectory()) await walk(next);
-      else if (info.isFile()) {
+      if (info.isDirectory()) {
+        folders.push(next.join('/'));
+        await walk(next);
+      } else if (info.isFile()) {
         const path = next.join('/');
         out.push({ path, size: info.size, mtimeMs: info.mtimeMs, kind: kindOf(path) });
       }
     }
   };
   await walk([]);
-  return out.sort((a, b) => (a.path < b.path ? -1 : 1));
+  return { files: out.sort((a, b) => (a.path < b.path ? -1 : 1)), folders: folders.sort() };
 }
 
 export async function projectSizeBytes(root: string): Promise<number> {
@@ -481,4 +488,64 @@ export function deleteProjectFolder(dir: string): void {
   }
   if (info.isSymbolicLink() || !info.isDirectory()) throw new ProjectPathError(403, 'the project folder is not a folder of the projects root');
   rmSync(dir, { recursive: true, force: true });
+}
+
+const touchesFigures = (...paths: string[]) => paths.some((p) => p === 'tikz' || p.startsWith('tikz/') || p === 'figures' || p.startsWith('figures/'));
+
+function changedFolder(root: string, relPath: string): { full: string; rel: string } {
+  const rel = editablePath(relPath);
+  const refused = folderRefusal(rel ?? relPath);
+  if (!rel || refused) throw new ProjectPathError(400, refused ?? 'invalid file path');
+  const found = assertSafeProjectPath(root, rel);
+  if (!lstatSync(found.full).isDirectory()) throw new ProjectPathError(404, 'folder not found');
+  return found;
+}
+
+export async function makeProjectFolder(root: string, relPath: string): Promise<{ ok: true; path: string } | Failure> {
+  try {
+    const rel = editablePath(relPath);
+    const refused = folderRefusal(rel ?? relPath);
+    if (!rel || refused) throw new ProjectPathError(400, refused ?? 'invalid file path');
+    const target = assertSafeProjectPath(root, rel, { allowCreate: true });
+    if (target.exists) throw new ProjectPathError(409, `${rel} exists`);
+    await mkdir(dirname(target.full), { recursive: true });
+    assertSafeProjectPath(root, rel, { allowCreate: true });
+    await mkdir(target.full);
+    return { ok: true, path: rel };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') return { ok: false, status: 409, error: `${relPath} exists` };
+    return failure(e);
+  }
+}
+
+export async function renameProjectFolder(root: string, fromPath: string, toPath: string, session?: ProjectSession): Promise<{ ok: true; from: string; to: string } | Failure> {
+  try {
+    const source = changedFolder(root, fromPath);
+    const to = editablePath(toPath);
+    const refused = folderRefusal(to ?? toPath);
+    if (!to || refused) throw new ProjectPathError(400, refused ?? 'invalid file path');
+    if (to === source.rel || to.startsWith(`${source.rel}/`)) throw new ProjectPathError(400, `${source.rel} cannot be moved into itself`);
+    const target = assertSafeProjectPath(root, to, { allowCreate: true });
+    if (target.exists) throw new ProjectPathError(409, `${to} exists`);
+    await mkdir(dirname(target.full), { recursive: true });
+    if (assertSafeProjectPath(root, to, { allowCreate: true }).exists) throw new ProjectPathError(409, `${to} exists`);
+    await rename(source.full, target.full);
+    if (session && touchesFigures(source.rel, to)) session.figures.changed();
+    session?.mediaWatcher.refresh();
+    return { ok: true, from: source.rel, to };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+export async function deleteProjectSubfolder(root: string, relPath: string, session?: ProjectSession): Promise<{ ok: true } | Failure> {
+  try {
+    const { full, rel } = changedFolder(root, relPath);
+    await rm(full, { recursive: true });
+    if (session && touchesFigures(rel)) session.figures.changed();
+    session?.mediaWatcher.refresh();
+    return { ok: true };
+  } catch (e) {
+    return failure(e);
+  }
 }

@@ -58,3 +58,12 @@ export function outsideLayout(path) {
   const named = FOLDERS.map((folder) => `${folder}/`);
   return `${path} is not in ${named.slice(0, -1).join(', ')}, or ${named.at(-1)}`;
 }
+
+/** @param {string} path @returns {string | null} */
+export function folderRefusal(path) {
+  const parts = path.split('/');
+  const fixed = parts.length === 1 ? FOLDERS : parts.length === 2 && parts[0] === 'src' ? SRC_FOLDERS : [];
+  if (/** @type {readonly string[]} */ (fixed).includes(parts.at(-1) ?? '')) return `${path}/ is fixed`;
+  if (parts[0] === 'src' && parts[1] === 'demos' && parts.length > 2 && inLayout(path)) return 'A demo is one file in src/demos/';
+  return parts.length > 1 && inLayout(`${path}/x`) ? null : outsideLayout(path);
+}

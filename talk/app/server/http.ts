@@ -1,11 +1,13 @@
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { lstat, open, readFile } from 'node:fs/promises';
+import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
 import { STYLE } from '../../scripts/figures.mjs';
 import { error, MIME, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
+import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
@@ -29,11 +31,16 @@ import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from
 import { ExportQueue } from './exports.ts';
 import { CopyGrants, serveCopy } from './grants.ts';
 import {
+  assertSafeProjectPath,
   deleteProjectFolder,
   deleteProjectFile,
+  deleteProjectSubfolder,
   duplicateProjectFolder,
+  editablePath,
   initProjectFolder,
   listProjectFiles,
+  listProjectTree,
+  makeProjectFolder,
   mediaFile,
   normalizeRelPath,
   ProjectPathError,
@@ -41,6 +48,7 @@ import {
   readOnlyNoFollow,
   readProjectFile,
   renameProjectFile,
+  renameProjectFolder,
   statProjectFile,
   writeProjectFile,
 } from './files.ts';
@@ -70,6 +78,7 @@ export type RunningAppServer = {
 };
 
 const JSON_MAX = 16 * 1024 * 1024;
+const ZIP_PIECE = 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
 type Face = 'dashboard' | 'deck' | 'show';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -707,10 +716,10 @@ export async function startAppServer(
       }
 
       if (sub === 'files' && method === 'GET') {
-        const files = await listProjectFiles(dir);
+        const { files, folders } = await listProjectTree(dir);
         const sizeBytes = await projectSizeBytes(dir);
         const git = project.githubRepo ? { repo: project.githubRepo, branch: project.githubBranch || 'main', head: await gitHead(dir) } : null;
-        writeJson(res, 200, { files, sizeBytes, sizeWarning: sizeBytes >= config.projectWarnBytes, git });
+        writeJson(res, 200, { files, folders, sizeBytes, sizeWarning: sizeBytes >= config.projectWarnBytes, git });
         return;
       }
 
@@ -769,6 +778,83 @@ export async function startAppServer(
             else writeJson(res, 200, result);
           }),
         );
+        return;
+      }
+
+      if ((sub === 'folders' || sub === 'folders-rename') && method === 'POST') {
+        if (!canEdit(role)) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        await withFileLock(access.project.id, () =>
+          withProject(res, auth.tokenHash, access, canEdit, false, async (_again, session) => {
+            const result =
+              sub === 'folders' ? await makeProjectFolder(dir, String(body.path ?? '')) : await renameProjectFolder(dir, String(body.from ?? ''), String(body.to ?? ''), session);
+            if (!result.ok) writeJson(res, result.status, { error: result.error });
+            else writeJson(res, sub === 'folders' ? 201 : 200, result);
+          }),
+        );
+        return;
+      }
+
+      if (sub.startsWith('folders/') && method === 'DELETE') {
+        if (!canEdit(role)) {
+          writeJson(res, 403, { error: 'editor permission required' });
+          return;
+        }
+        const relPath = sub.slice('folders/'.length).split('/').map(decodeURIComponent).join('/');
+        await withFileLock(access.project.id, () =>
+          withProject(res, auth.tokenHash, access, canEdit, false, async (_again, session) => {
+            const result = await deleteProjectSubfolder(dir, relPath, session);
+            if (!result.ok) writeJson(res, result.status, { error: result.error });
+            else writeJson(res, 200, result);
+          }),
+        );
+        return;
+      }
+
+      if (sub.startsWith('zip/') && method === 'GET') {
+        const rel = editablePath(sub.slice('zip/'.length).split('/').map(decodeURIComponent).join('/'));
+        if (!rel) {
+          writeJson(res, 400, { error: 'invalid file path' });
+          return;
+        }
+        let full: string;
+        try {
+          full = assertSafeProjectPath(dir, rel).full;
+        } catch (e) {
+          if (!(e instanceof ProjectPathError)) throw e;
+          writeJson(res, e.status, { error: e.message });
+          return;
+        }
+        if (!lstatSync(full).isDirectory()) {
+          writeJson(res, 404, { error: 'folder not found' });
+          return;
+        }
+        const name = rel.slice(rel.lastIndexOf('/') + 1);
+        let zip;
+        try {
+          zip = await zipOf(full, name, null, config.exportMaxBytes, () => true);
+        } catch (e) {
+          if (e instanceof TooLarge) {
+            writeJson(res, 413, { error: `${rel} is too large for a zip` });
+            return;
+          }
+          throw e;
+        }
+        if (!zip) {
+          writeJson(res, 503, { error: 'try again' });
+          return;
+        }
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Length': String(zip.size),
+          'Content-Disposition': `attachment; filename="${name.replace(/["\\\r\n]/g, '_')}.zip"`,
+          'Cache-Control': 'no-store',
+        });
+        for (let at = 0; at < zip.size && !res.destroyed; at += ZIP_PIECE) if (!res.write(await zip.piece(at, Math.min(ZIP_PIECE, zip.size - at)))) await Promise.race([once(res, 'drain'), once(res, 'close')]);
+        res.end();
         return;
       }
 

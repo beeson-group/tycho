@@ -173,12 +173,13 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   const FILE_MENU = `!!document.querySelector('.beeson-edit-menu[aria-label=File] .item')`;
   await until(async () => (await inDeck(FILE_MENU)) || (await inDeck(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'File').click()`), false), 'the File menu to open', 10_000);
   const items = await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
-  for (const label of ['Import Slide From…', 'Files…']) assert.ok(items.includes(label), `${label} in ${items}`);
+  for (const label of ['Import Slide From…', 'Files']) assert.ok(items.includes(label), `${label} in ${items}`);
   for (const label of ['Update Theme…', 'Git and GitHub…', 'Git and GitHub']) assert.equal(items.includes(label), false, `${label} in ${items}`);
-  await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Files…').click()`);
-  await page.waitFor(`${DIALOG_TITLE}.includes('Files')`, 5000);
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-  await page.waitFor(`${DIALOG_TITLE}.length === 0`, 5000);
+  await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Files').click()`);
+  await page.waitFor(`!!document.querySelector('.file-tree .row')`, 5000);
+  await until(async () => (await inDeck(FILE_MENU)) || (await inDeck(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'File').click()`), false), 'the File menu to open again', 10_000);
+  await inDeck(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Files').click()`);
+  await page.waitFor(`!document.querySelector('.file-tree')`, 5000);
 
   await inDeck(`document.querySelector('.beeson-session-share').click()`);
   await page.waitFor(`${DIALOG_TITLE}.includes('Share')`, 5000);

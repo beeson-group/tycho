@@ -52,6 +52,7 @@ const MANIFOLD = {
   tolerance: 1e-10,
   moved: 6,
   points: [1, 2, 3, 4, 5],
+  periods: 6,
   krein: { label: 'Krein quartet', info: 'The orbit has four complex multipliers off the unit circle.' },
   stable: { label: 'Linearly stable', info: 'Every multiplier of the orbit is on the unit circle.' },
   empty: { label: 'No member in range' },
@@ -906,7 +907,6 @@ function buildFilters() {
 const man = {
   key: '',
   job: null,
-  kind: 'orbit',
   period: 1,
   planar: false,
   parent: null,
@@ -962,7 +962,7 @@ function syncManifolds() {
     view.manifolds.source = m.value.source;
   }
   const { length, lengthUnit, velocity, velocityUnit, time, timeUnit } = unit();
-  const units = { length, lengthUnit, velocity, velocityUnit, time, timeUnit };
+  const units = { length, lengthUnit, velocity, velocityUnit, time, timeUnit, formats: ABOUT.manifolds[lengthUnit] };
   if (JSON.stringify(units) !== JSON.stringify(m.units)) m.units = units;
   const v = view.manifolds;
   const point = v.source.startsWith('L') ? Number(v.source.slice(1)) : null;
@@ -1001,7 +1001,7 @@ function syncManifolds() {
 function adopt(job, found, kind) {
   const m = ui.manifolds;
   job.starts = found.starts;
-  job.duration = 6 * found.period;
+  job.duration = MANIFOLD.periods * found.period;
   man.period = m.period = found.period;
   m.kind = kind ?? { hyperbolic: 'orbit', mobius: 'mobius' }[found.status] ?? 'none';
   if (found.starts.length === 0) m.status = MANIFOLD[found.status] ?? null;
@@ -1044,7 +1044,7 @@ function arcLimit(chosen) {
 
 function chosenArcs() {
   const { branches } = view.manifolds;
-  const joined = man.kind === 'spiral' || man.kind === 'mobius';
+  const joined = ui.manifolds.kind === 'spiral' || ui.manifolds.kind === 'mobius';
   const chosen = [];
   man.arcs.forEach((arc, i) => branches[joined ? `${arc.branch.slice(0, 2)}+` : arc.branch] && chosen.push(i));
   return chosen;
@@ -1060,6 +1060,7 @@ function tubeArrays() {
 }
 
 function pickedArc(event) {
+  if (!event.composedPath()[0]?.classList?.contains('pbody')) return;
   const drawnArcs = man.drawn;
   const [x, y] = man.down ?? [NaN, NaN];
   if (drawnArcs === null || !(Math.hypot(event.clientX - x, event.clientY - y) <= MANIFOLD.moved)) return;
@@ -1074,12 +1075,14 @@ function pickedArc(event) {
 
 function syncPick() {
   const m = ui.manifolds;
+  const chosen = chosenArcs();
+  if (!chosen.includes(man.picked)) man.picked = null;
   const arc = man.picked === null ? null : man.arcs[man.picked];
   if (arc === null || arc === undefined) {
     m.arc = null;
     return syncArcSend(null);
   }
-  const limit = arcLimit(chosenArcs());
+  const limit = arcLimit(chosen);
   let n = 1;
   while (n + 1 < arc.time.length && Math.abs(arc.time[n + 1]) <= limit) n++;
   m.arc = { phase: arc.phase, state: arc.state, stop: n + 1 < arc.time.length ? 'time' : arc.stop };
@@ -1540,6 +1543,12 @@ const ABOUT = (() => {
     digitsOf(records.flatMap((r) => (r.limits?.[parameter] ?? []).flatMap((v) => scale(catalog.system(r.system)).map((f) => v * f))));
   const ends = records.flatMap((r) => r.ends.map((e) => (e === null ? '' : endText(e))));
   const mirrors = records.map((r) => catalog.records.get(r.mirror_of)).filter(Boolean).map((m) => nameOf(m));
+  const phaseTu = range('period', () => [1]);
+  const phaseDays = range('period', (s) => [days(s)]);
+  const durationTu = range('period', () => [MANIFOLD.periods]);
+  const durationDays = range('period', (s) => [MANIFOLD.periods * days(s)]);
+  const phase = Math.max(phaseTu, phaseDays) + 3;
+  const duration = Math.max(durationTu, durationDays) + 3;
   return {
     du: sized(digitsOf(systems.map((s) => s.lunit)), 10),
     tus: sized(digitsOf(systems.map((s) => s.tunit)), 10),
@@ -1552,6 +1561,14 @@ const ABOUT = (() => {
     stability: { digits: 5 },
     mirror: Math.max(1, ...mirrors.map((m) => m.length)),
     end: Math.max(1, ...ends.map((e) => e.length)),
+    manifolds: {
+      DU: { phase: sized(phaseTu, phase), duration: sized(durationTu, duration) },
+      km: {
+        phase: sized(phaseDays, phase),
+        duration: sized(durationDays, duration),
+        length: { decimals: 1, integers: digitsOf(systems.map((s) => tycho.MANIFOLD_ESCAPE * s.lunit)), signed: true },
+      },
+    },
   };
 })();
 

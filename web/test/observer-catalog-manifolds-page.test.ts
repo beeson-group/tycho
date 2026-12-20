@@ -112,6 +112,33 @@ const READY = `(async () => {
     }
     throw new Error('the branch does not have a hyperbolic member');
   };
+  window.mobius = async () => {
+    const { slot, catalog } = catalogPage;
+    const mu = catalog.system(slot.record.system).mass_ratio;
+    for (let k = 0; k < slot.members.length; k++) {
+      const { state, period } = slot.branch.member(slot.members[k]);
+      if (tycho.manifoldStarts([state, period, mu], { count: 4 }).status === 'mobius') return member(k);
+    }
+    throw new Error('the branch does not have a Möbius member');
+  };
+  window.record = async (wish) => {
+    for (const [key, value] of Object.entries(wish)) {
+      const s = catalogPage.ui[key];
+      s.value = value;
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    }
+  };
+  window.fits = () => {
+    const values = [...part('tycho-readouts').shadowRoot.querySelectorAll('dd b')];
+    const box = part('tycho-slider[data-key=duration]').shadowRoot.querySelector('input.box:not(.low)');
+    const sections = document.querySelector('#sections');
+    return [
+      ...values.filter((b) => b.scrollWidth > b.clientWidth).map((b) => 'readout ' + b.textContent),
+      ...(box.scrollWidth > box.clientWidth ? ['duration ' + box.value] : []),
+      ...(sections.scrollWidth > sections.clientWidth ? ['#sections ' + sections.scrollWidth + ' > ' + sections.clientWidth] : []),
+    ];
+  };
   window.audit = ${AUDIT};
   await settle();
 })()`;
@@ -439,6 +466,141 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     for (let t0 = Date.now(); !path.endsWith('/o/') && Date.now() - t0 < 10000; await new Promise((r) => setTimeout(r, 100)))
       path = await chrome.evaluate<string>('location.pathname').catch(() => '');
     expect(path).toBe(`${PREFIX}o/`);
+  }, 120_000);
+
+  it('hides both halves of each sheet of a Möbius member when its toggles are turned off', async () => {
+    await open(SIZES[0], 'dark');
+    const seen = await run<{ kind: string; on: string[]; off: string[] }>(`
+      await mobius();
+      part('.head').click();
+      await settle();
+      await computed();
+      const on = Object.keys(man.drawn?.packed.sets ?? {});
+      for (const b of ['Ws+', 'Wu+']) part('.chip[data-branch="' + b + '"]').click();
+      await settle();
+      return { kind: m.kind, on, off: Object.keys(man.drawn?.packed.sets ?? {}) };`);
+    expect(seen).toEqual({ kind: 'mobius', on: ['manifold-stable', 'manifold-unstable'], off: [] });
+    expect(await errors()).toEqual([]);
+  }, 120_000);
+
+  it('does not pick an arc behind the table, its column chips, or the panel header', async () => {
+    await open(SIZES[0], 'dark');
+    await run(`${opened} document.querySelector('tycho-viewer').showTable(true); await settle();`);
+    const spots = await run<[number, number, string][]>(`
+      const v = document.querySelector('tycho-viewer');
+      const table = catalogPage.ui.table;
+      table.shadowRoot.querySelector('.cols').click();
+      await settle();
+      const parts = [...table.shadowRoot.querySelectorAll('.cols, .chip'), table, v.shadowRoot.querySelector('.pheader')];
+      const out = [];
+      for (const e of parts) {
+        const r = e.getBoundingClientRect();
+        let found = null;
+        for (let i = 1; i < 12 && found === null; i++)
+          for (let j = 1; j < 6 && found === null; j++) {
+            const x = r.left + (i / 12) * r.width;
+            const y = r.top + (j / 6) * r.height;
+            const top = v.shadowRoot.elementFromPoint(x, y);
+            if (top?.tagName !== 'CANVAS' && v.trajectoryAt(x, y, ['manifold-stable', 'manifold-unstable']) !== null) found = [x, y, e.className || e.tagName];
+          }
+        if (found !== null) out.push(found);
+      }
+      return out;`);
+    expect(spots.length).toBeGreaterThan(0);
+    for (const [x, y, name] of spots) {
+      await click([x, y]);
+      expect(await run<number | null>('return man.picked;'), name).toBeNull();
+    }
+    expect(await errors()).toEqual([]);
+  }, 120_000);
+
+  it('clears the picked arc when its branch is hidden', async () => {
+    await open(SIZES[0], 'dark');
+    await run(opened);
+    const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
+    expect(at).not.toBeNull();
+    await click(at!);
+    const seen = await run<{ picked: boolean; after: (number | null)[] }>(`
+      const picked = man.picked !== null && m.arc !== null && m.object !== null;
+      const branch = man.arcs[man.picked].branch;
+      part('.chip[data-branch="' + branch + '"]').click();
+      await settle();
+      return { picked, after: [man.picked, m.arc, m.object] };`);
+    expect(seen).toEqual({ picked: true, after: [null, null, null] });
+    expect(await errors()).toEqual([]);
+  }, 120_000);
+
+  for (const size of SIZES)
+    it(`fits every value of the picked arc and the duration in km and days on Sun-Mars and Sun-Earth, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      const found = await run<string[]>(`
+        await units('km');
+        part('.head').click();
+        await settle();
+        const out = [];
+        const look = (name) => out.push(...fits().map((f) => name + ': ' + f));
+        for (const system of ['sun-mars', 'sun-earth']) {
+          await record({ system });
+          for (const wish of system === 'sun-mars' ? [{ family: 'resonant', branch: '13' }, { family: 'longp', libr: '4' }] : [{}]) {
+            await record(wish);
+            await choose('member');
+            await computed();
+            m.value = { ...m.value, duration: 6 };
+            await settle();
+            look(catalogPage.slot.record.key + ' at 6T');
+          }
+          await choose('L1');
+          await computed();
+          const at = findArc('manifold-unstable');
+          if (at === null) throw new Error('no arc of L1 on ' + system);
+          man.down = at;
+          document.querySelector('tycho-viewer').shadowRoot.querySelector('.panel .pbody').dispatchEvent(new MouseEvent('click', { clientX: at[0], clientY: at[1], bubbles: true, composed: true }));
+          await settle();
+          if (m.arc === null) throw new Error('no arc was picked on ' + system);
+          look(system + ' with an arc of L1');
+        }
+        return out;`);
+      expect(found).toEqual([]);
+      expect(await errors()).toEqual([]);
+    }, 240_000);
+
+  it('moves no part of the section when the system changes from Earth-Moon to Sun-Mars in km', async () => {
+    await open(SIZES[0], 'dark');
+    const moved = await run<string[]>(`
+      await units('km');
+      part('.head').click();
+      await settle();
+      await computed();
+      const all = [];
+      const walk = (root) => { for (const e of root.querySelectorAll('*')) { all.push(e); if (e.shadowRoot) walk(e.shadowRoot); } };
+      walk(m.shadowRoot);
+      const own = (e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('') + '|' + e.hidden + '|' + e.getAttribute('style');
+      const before = new Map(all.map((e) => [e, [e.getBoundingClientRect(), own(e)]]));
+      await record({ system: 'sun-mars' });
+      await computed();
+      const out = [];
+      for (const [e, [r, text]] of before) {
+        if (!e.isConnected || own(e) !== text) continue;
+        const n = e.getBoundingClientRect();
+        const d = [n.left - r.left, n.top - r.top, n.width - r.width, n.height - r.height];
+        if (d.some((x) => Math.abs(x) > 0.5)) out.push(e.tagName + '.' + e.className + ' ' + d.map((x) => x.toFixed(1)).join(' '));
+      }
+      return [catalogPage.slot.record.system, ...out];`);
+    expect(moved).toEqual(['sun-mars']);
+    expect(await errors()).toEqual([]);
+  }, 120_000);
+
+  it('shows the status in the visible box of the sections right after the section is opened, on a desktop', async () => {
+    await open(SIZES[0], 'dark');
+    const seen = await run<{ text: string; inside: boolean }>(`
+      part('.head').click();
+      await settle();
+      const s = part('.status span').getBoundingClientRect();
+      const r = document.querySelector('#sections').getBoundingClientRect();
+      return { text: part('.status span').textContent, inside: s.width > 0 && s.top >= r.top && s.bottom <= r.bottom && s.left >= r.left && s.right <= r.right };`);
+    expect(seen.text).not.toBe('');
+    expect(seen.inside).toBe(true);
+    expect(await errors()).toEqual([]);
   }, 120_000);
 
   it('keeps the open state, the source, the branches, N, δ, and the duration after a reload and an undo', async () => {

@@ -429,7 +429,8 @@ test('the Git pane of the cloud menu and its diff say only what is true, each of
   assert.equal(await IN(`${PANE}.closest('body') === document.body && getComputedStyle(${PANE}).gridArea.startsWith('insp')`), true, 'the Git pane is not in the right column');
   await inPane('/No commits yet/');
   assert.doesNotMatch(await IN(PANE_TEXT), /nothing to commit/);
-  await IN(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await page.evaluate(`document.querySelector('iframe').focus()`);
+  for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await page.waitFor(`!${FRAME}.eval(${JSON.stringify(PANE)})`, 5000);
 
   assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/git/commit`, { method: 'POST', cookie: owner, body: { message: 'First' } })).status, 200);

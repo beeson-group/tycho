@@ -65,8 +65,6 @@ export type AppConfig = {
   devAuth: boolean;
   currentThemeVersion: string;
   availableThemeVersions: string[];
-  deckOrigin: string | null;
-  showOrigin: string | null;
   limits: {
     idleEvictMs: number;
     exportConcurrency: number;
@@ -183,7 +181,15 @@ export const api = {
   createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' }) =>
     request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) =>
-    request<{ project: Project; currentThemeVersion: string; upgradeAvailable: boolean; sizeWarning: boolean; projectWarnBytes: number }>(
+    request<{
+      project: Project;
+      deckOrigin: string;
+      showLinkUrl: string | null;
+      currentThemeVersion: string;
+      upgradeAvailable: boolean;
+      sizeWarning: boolean;
+      projectWarnBytes: number;
+    }>(
       `/api/projects/${encodeURIComponent(id)}`,
     ),
   updateProject: (id: string, body: { title?: string }) =>

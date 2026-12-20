@@ -118,7 +118,7 @@ export function App() {
   }
 
   if (route.name === 'project') {
-    return <WorkspaceView projectId={route.id} config={config} onBack={() => navigate('/')} />;
+    return <WorkspaceView projectId={route.id} onBack={() => navigate('/')} />;
   }
 
   return (

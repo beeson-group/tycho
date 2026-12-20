@@ -623,12 +623,12 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it.skipIf(!fullObserver)(
-    'spreads the monodromy and the arcs of the last long period member of Saturn-Enceladus at L4 over many frames, without a step above 25 ms, and shows Computing meanwhile',
+    'spreads the monodromy and the arcs of the first northern dragonfly of Jupiter-Europa over many frames, without a step above 25 ms, and shows Computing meanwhile',
     async () => {
       await open(SIZES[0], 'dark');
       const seen = await run<{ kind: string; frames: number; done: number; arcs: number; chunk: number; same: boolean; waiting: string[] }>(`
-      await record({ system: 'saturn-enceladus', family: 'longp', libr: '4' });
-      await member(catalogPage.slot.members.length - 1);
+      await record({ system: 'jupiter-europa', family: 'dragonfly', branch: 'N' });
+      await member(0);
       window.__measure = true;
       window.__chunk = 0;
       window.__frames = [];

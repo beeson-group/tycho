@@ -930,7 +930,8 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         const v = document.querySelector('tycho-viewer');
         const { drawn } = catalogPage;
         const orbit = drawn.bold.orbit;
-        const values = drawn.local.get(orbit);
+        const { alongOrbit } = await import(new URL('parameter-panel.js', location.href).href);
+        const values = alongOrbit(orbit, 'local');
         const { time } = orbit;
         const at = (q) => {
           const t = time[0] + q * (time[time.length - 1] - time[0]);

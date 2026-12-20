@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { USUAL, kindsOf, readPreamble } from '../src/preamble.ts';
+import { folderTex } from '../src/texfile.ts';
 
 const read = (lines, options) => readPreamble(lines.join('\n'), options);
 const reasons = (preamble) => preamble.skipped.map((s) => `${s.line}: ${s.text} | ${s.reason}`);
@@ -190,4 +191,32 @@ test('every other line is skipped and listed, a statement of several lines once,
 test('a preamble with the line ends of Windows reads as one with the line ends of Unix', () => {
   const lines = ['\\newcommand{\\jac}[2]{%', '  \\frac{\\partial #1}{\\partial #2}%', '}', '\\usepackage{tikz}'];
   assert.deepEqual(readPreamble(lines.join('\r\n')), readPreamble(lines.join('\n')));
+});
+
+test('a file is read once under all the spellings of its name, and the inputs stop after a bound', () => {
+  const normal = (name) => name.split('/').filter((part) => part && part !== '.').join('/');
+  const spellings = Array.from({ length: 300 }, (_, i) => `\\input{${'./'.repeat(i + 1)}preamble.tex}`);
+  const files = { 'preamble.tex': ['\\newcommand{\\A}{a}', ...spellings].join('\n') };
+  const self = folderTex((name) => files[normal(name)] ?? null, '');
+  assert.deepEqual(self.preamble.macros, { A: 'a' });
+  assert.equal(self.preamble.skipped.length, 300);
+  assert.equal(new Set(self.preamble.skipped.map((s) => s.reason)).size, 1);
+  assert.equal(self.preamble.skipped[0].reason, 'the file preamble.tex is read already');
+  const chain = (name) => {
+    const n = name === 'preamble.tex' ? 0 : Number(/^f(\d+)\.tex$/.exec(name)?.[1]);
+    return Number.isInteger(n) ? `\\newcommand{\\m${n}}{x}\n\\input{f${n + 1}}` : null;
+  };
+  const deep = folderTex(chain, '');
+  assert.ok(Object.keys(deep.preamble.macros).length <= 100);
+  assert.match(deep.preamble.skipped.at(-1).reason, /100 files/);
+});
+
+test('a preamble of unclosed braces or brackets is read in linear time', () => {
+  const sources = ['{\n'.repeat(200_000), '\\newcommand{\n'.repeat(200_000), '\\x{\n}a{\n'.repeat(100_000), '\\newcommand\\x[}\n'.repeat(100_000), `${'\\def\\x\n'.repeat(100_000)}{}`];
+  for (const source of sources) {
+    const started = performance.now();
+    const p = readPreamble(source);
+    assert.ok(performance.now() - started < 2000, `${(performance.now() - started).toFixed(0)} ms`);
+    assert.ok(p.skipped.length > 0);
+  }
 });

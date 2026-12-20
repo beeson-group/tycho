@@ -294,7 +294,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const touch = () => {
     lastActive = Date.now();
   };
-  const tex = new TexWriter(root, text, { log, contained: managed, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
+  const tex = new TexWriter(root, text, { log, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
   const onWritten = (n: number, written: string) => {
     touch();
     if (authority.written(n)) appliedTable.write(authority.table());
@@ -413,7 +413,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (request.method !== 'POST') return error(405, 'POST');
       if (closed) return error(503, 'the edit command is stopping');
       dropZip(client);
-      const texOut = deriveTex(root, authority.text, managed);
+      const texOut = deriveTex(root, authority.text);
       const deck = { html: authority.text, bom: disk.bom, tex: texOut.sources && !texOut.unread.length ? texOut.text : null };
       let reserved = 0;
       let zip: Zip | null;
@@ -440,7 +440,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const asked = query.get('mode');
       if (asked !== null && asked !== 'dark' && asked !== 'light') return error(400, 'mode must be dark or light');
       dropZip(client);
-      const texOut = deriveTex(root, authority.text, managed);
+      const texOut = deriveTex(root, authority.text);
       let built;
       let reserved = 0;
       try {

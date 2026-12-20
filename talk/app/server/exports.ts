@@ -104,7 +104,7 @@ const within = (root: string, path: string): boolean => {
 };
 
 export function projectTex(root: string, html: string): string | null {
-  const derived = deriveTex(root, html, true);
+  const derived = deriveTex(root, html);
   return derived.sources && !derived.unread.length ? derived.text : null;
 }
 

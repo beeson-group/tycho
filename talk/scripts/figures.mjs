@@ -367,7 +367,7 @@ function stageFigures(dir, stage) {
   return copied;
 }
 
-export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal, isolated = false }) {
+export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal, isolated = false, session = false }) {
   const started = Date.now();
   dir = resolve(dir);
   const reader = isolated ? insideReader(dir) : read;
@@ -394,7 +394,7 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
   };
   const temporary = realOf(mkdtempSync(join(tmpdir(), 'beeson-figure-')));
   let copied = null;
-  const env = isolated ? texEnv(process.env, temporary) : { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, max_print_line: '10000', error_line: '254', half_error_line: '238' };
+  const env = isolated ? texEnv(process.env, temporary) : { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, ...(session ? texEnv({}, temporary) : { max_print_line: '10000', error_line: '254', half_error_line: '238' }) };
   const base = isolated ? temporary : dir;
   const spawned = isolated ? { cwd: temporary, env, confine: temporary, project: dir, timeout: CONFINED_PASS_TIME } : { cwd: dir, env };
   let passes = 0;

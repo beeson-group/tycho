@@ -103,10 +103,13 @@ export {
   MANIFOLD_SETS,
   MANIFOLD_TOGGLES,
   manifoldArrays,
+  manifoldKindBranches,
+  manifoldKindShown,
   manifoldLayers,
   manifoldLegend,
   TychoManifoldsElement,
 } from './runtime/manifolds.js';
+export { localStabilityColor, localStabilityLegend, localStabilityRange } from './runtime/local-stability.js';
 export {
   chosenManifoldArcs,
   MANIFOLD_POINTS,

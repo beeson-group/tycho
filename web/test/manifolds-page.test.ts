@@ -221,6 +221,30 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
       }, 300000);
     }
 
+    it(`leaves out the selected manifold arc and its Object menu when not pickable, and moves only what is below, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      expect(await chrome.evaluate('m.pickable')).toBe(true);
+      await chrome.evaluate(`(async () => { ${ARC} ${frames} audit.snap(); m.pickable = false; })()`);
+      const out = await chrome.evaluate<{ element: string; dx: number; dy: number; dw: number; dh: number }[]>(
+        `(async () => { ${frames} return audit.diff(); })()`,
+      );
+      const allowed = out.filter(
+        (o) =>
+          (o.element.includes('p.below') && o.dx === 0 && o.dy < 0 && o.dw === 0 && o.dh === 0) ||
+          (o.element.endsWith('tycho-manifolds') && o.dx === 0 && o.dy === 0 && o.dw === 0 && o.dh < 0),
+      );
+      expect(out.filter((o) => !allowed.includes(o))).toEqual([]);
+      expect(allowed.length).toBe(2);
+      const parts = `['.arc', 'tycho-readouts', 'tycho-object-menu'].map((s) => m.shadowRoot.querySelector(s) !== null)`;
+      expect(await chrome.evaluate(`[m.pickable, m.shadowRoot.textContent.includes('Selected manifold arc'), ...${parts}]`)).toEqual([
+        false,
+        false,
+        false,
+        false,
+        false,
+      ]);
+    }, 60000);
+
     it(`fires input and change with the key of each control, and keeps the value in DU and periods, on ${size.name}`, async () => {
       await open(size, 'dark');
       await chrome.evaluate(`(async () => {

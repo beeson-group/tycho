@@ -10,6 +10,17 @@
    "label": "Local stability",
    "unit": "TU⁻¹",
    "colormap": "magma",
+   "truncate": {
+    "dark": [
+     0.2,
+     1
+    ],
+    "light": [
+     0.2,
+     0.85
+    ]
+   },
+   "span": 0.05,
    "info": "The local stability is the finite-time Lyapunov exponent over the next period."
   },
   "routh_mass_ratio": 0.03852089650455137,

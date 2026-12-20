@@ -84,7 +84,9 @@ export const PARAMETER = {
     factor: (u) => 1 / u.time,
     along: true,
     costly: true,
-    span: 0.05,
+    get span() {
+      return tycho.LOCAL_STABILITY.span;
+    },
   },
   time: {
     name: "t",

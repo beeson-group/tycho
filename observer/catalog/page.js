@@ -45,7 +45,6 @@ const PALETTE = {
 };
 const LOCAL = 'local';
 const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
-const LOCAL_SPAN = 0.05;
 const MANIFOLD = {
   sets: ['manifold-stable', 'manifold-unstable'],
   moved: 6,
@@ -222,7 +221,7 @@ function localRange() {
     hi = Math.max(hi, v);
     sum += v;
   }
-  const half = Math.max(hi - lo, (LOCAL_SPAN * sum) / values.length) / 2 || 1;
+  const half = Math.max(hi - lo, (PARAMETER.local.span * sum) / values.length) / 2 || 1;
   const time = unit().time;
   return [((lo + hi) / 2 - half) / time, ((lo + hi) / 2 + half) / time];
 }
@@ -956,7 +955,8 @@ function syncManifolds() {
   man.key = key;
   man.job?.cancel();
   man.job = null;
-  man.arcs = key === '' ? [] : man.arcs.map((arc) => ({ ...arc, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...arc.state, ...arc.state), stop: null }));
+  const stub = (arc) => ({ ...arc, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...arc.state, ...arc.state), stop: null });
+  man.arcs = key === '' ? [] : man.arcs.map(stub);
   man.picked = null;
   syncPick();
   m.status = null;

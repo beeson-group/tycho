@@ -84,6 +84,7 @@ export const PARAMETER = {
     factor: (u) => 1 / u.time,
     along: true,
     costly: true,
+    span: 0.05,
   },
   time: {
     name: "t",
@@ -1350,7 +1351,7 @@ export class ParameterPanel {
 
     const extentOf = (id) => {
       if (data.extents?.[id]) return data.extents[id];
-      let [lo, hi] = [Infinity, -Infinity];
+      let [lo, hi, sum, n] = [Infinity, -Infinity, 0, 0];
       const columns = described(id)?.along
         ? curves.map((c) => (id === this.axes.x ? c.x : c.y))
         : [columnOf(data.members, id) ?? []];
@@ -1358,8 +1359,14 @@ export class ParameterPanel {
         for (const v of column) {
           if (v < lo) lo = v;
           if (v > hi) hi = v;
+          sum += v;
+          n++;
         }
-      return lo <= hi ? [lo, hi] : [0, 1];
+      const span = PARAMETER[id]?.span;
+      if (!(lo <= hi)) return [0, 1];
+      if (span === undefined) return [lo, hi];
+      const half = Math.max(hi - lo, (span * sum) / n) / 2;
+      return [(lo + hi) / 2 - half, (lo + hi) / 2 + half];
     };
     const axis = (key) => {
       const {
@@ -1476,7 +1483,15 @@ export class ParameterPanel {
       };
     }
     if (along) {
-      this.#curves(g, curves, { px, py, ax, ay, ink, colorOf, current });
+      this.#curves(g, this.hidden.has("family") ? [] : curves, {
+        px,
+        py,
+        ax,
+        ay,
+        ink,
+        colorOf,
+        current,
+      });
       Object.assign(this.hits, {
         members: data.shown ?? this.#everyMember,
         px: new Float32Array(0),
@@ -1683,7 +1698,11 @@ export class ParameterPanel {
           }),
         },
       })),
-    ].map((entry) => ({ ...entry, hidden: this.hidden.has(entry.id) }));
+    ].map((entry) =>
+      this.#along && entry.id !== "family"
+        ? { ...entry, hidden: true, fixed: true }
+        : { ...entry, hidden: this.hidden.has(entry.id) },
+    );
     const listed = JSON.stringify(entries);
     if (listed === this.#legendListed) return;
     this.#legendListed = listed;

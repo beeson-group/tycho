@@ -200,6 +200,51 @@ test('sync writes no owned or obeyed file that an editor plants, and uploads no 
   assert.equal(existsSync(join(served, 'notes', 'private.txt')), false);
 });
 
+test('sync uploads the new files of every content folder, and names each new file that it leaves out, with a whole folder once and its count', async () => {
+  const { project, dir } = await makeProject(false);
+  const served = srv.pool.projectDir(project.id);
+  const plant = (root, rel) => {
+    mkdirSync(dirname(join(root, rel)), { recursive: true });
+    writeFileSync(join(root, rel), `${rel}\n`);
+  };
+  plant(served, 'extras/known.txt');
+  await syncProjectCommand(dir, env);
+  const content = ['backdrops/g.json', 'data/c.csv', 'demo/d.html', 'demos/e/f.js', 'figures/a.svg', 'media/b.png', 'videos/h.txt'];
+  const outside = ['CLAUDE.md', 'extras/mine.txt', 'figures/x~1.png', 'notes.txt', 'scripts/one.py', 'scripts/two/three.py'];
+  const ignored = ['.hidden/x.txt', 'node_modules/p/index.js', 'theme/extra.js', 'brand/extra.png', 'check/steps-dark-01.png', '.slides-sync/x.txt', 'styles/beeson-tikz.sty'];
+  for (const rel of [...content, ...outside, ...ignored]) plant(dir, rel);
+  const synced = await syncProjectCommand(dir, env);
+  assert.deepEqual(synced.uploaded.toSorted(), content);
+  for (const rel of content) assert.equal(readFileSync(join(served, rel), 'utf8'), `${rel}\n`, rel);
+  for (const rel of outside) assert.equal(existsSync(join(served, rel)), false, rel);
+  const leftOut = [
+    { path: 'CLAUDE.md', files: 1 },
+    { path: 'extras/mine.txt', files: 1 },
+    { path: 'figures/x~1.png', files: 1 },
+    { path: 'notes.txt', files: 1 },
+    { path: 'scripts/', files: 2 },
+  ];
+  assert.deepEqual(synced.leftOut, leftOut);
+  const printed = await new Promise((done) => {
+    const child = execFile(process.execPath, [CLI, 'sync', dir], { env, encoding: 'utf8' }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr }));
+    child.stdin.end();
+  });
+  assert.equal(printed.status, 0, printed.stderr);
+  assert.equal(
+    printed.stderr,
+    [
+      'These new files were not uploaded:',
+      '  CLAUDE.md',
+      '  extras/mine.txt',
+      '  figures/x~1.png',
+      '  notes.txt',
+      '  scripts/ (2 files)',
+      'A sync uploads the new files of figures/, media/, data/, demo/, demos/, backdrops/, and videos/.',
+      '',
+    ].join('\n'),
+  );
+});
+
 test('a deck changed offline and in the app is merged three ways and uploaded with both edits', async () => {
   const { session, dir } = await makeProject(false);
   const deck = join(dir, 'index.html');

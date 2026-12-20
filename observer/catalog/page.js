@@ -1549,6 +1549,8 @@ const ABOUT = (() => {
   const durationDays = range('period', (s) => [MANIFOLD.periods * days(s)]);
   const phase = Math.max(phaseTu, phaseDays) + 3;
   const duration = Math.max(durationTu, durationDays) + 3;
+  const reach = (s) => tycho.MANIFOLD_ESCAPE ** 2 + (2 * (1 - s.mass_ratio) * s.lunit) / s.radius_primary + (2 * s.mass_ratio * s.lunit) / s.radius_secondary;
+  const fastest = systems.map((s) => Math.sqrt(reach(s)));
   return {
     du: sized(digitsOf(systems.map((s) => s.lunit)), 10),
     tus: sized(digitsOf(systems.map((s) => s.tunit)), 10),
@@ -1562,11 +1564,16 @@ const ABOUT = (() => {
     mirror: Math.max(1, ...mirrors.map((m) => m.length)),
     end: Math.max(1, ...ends.map((e) => e.length)),
     manifolds: {
-      DU: { phase: sized(phaseTu, phase), duration: sized(durationTu, duration) },
+      DU: {
+        phase: sized(phaseTu, phase),
+        duration: sized(durationTu, duration),
+        velocity: { decimals: 6, integers: digitsOf(fastest), signed: true },
+      },
       km: {
         phase: sized(phaseDays, phase),
         duration: sized(durationDays, duration),
         length: { decimals: 1, integers: digitsOf(systems.map((s) => tycho.MANIFOLD_ESCAPE * s.lunit)), signed: true },
+        velocity: { decimals: 5, integers: digitsOf(systems.map((s, i) => (fastest[i] * s.lunit) / s.tunit)), signed: true },
       },
     },
   };

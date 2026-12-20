@@ -564,6 +564,29 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
       expect(await errors()).toEqual([]);
     }, 240_000);
 
+  for (const size of SIZES)
+    it(`fits a start at the escape radius moving at the escape speed of the surface of the primary, in every system and both units, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      const found = await run<string[]>(`
+        part('.head').click();
+        await settle();
+        const out = [];
+        for (const id of ['du', 'km']) {
+          await units(id);
+          for (const s of catalogPage.catalog.systems) {
+            await record({ system: s.id });
+            const v = Math.sqrt((2 * (1 - s.mass_ratio) * s.lunit) / s.radius_primary);
+            const r = tycho.MANIFOLD_ESCAPE;
+            m.arc = { phase: 0, state: Float64Array.of(-r, r, -r, -v, v, -v), stop: 'time' };
+            await settle();
+            out.push(...fits().map((f) => id + ' ' + s.id + ': ' + f));
+          }
+        }
+        return out;`);
+      expect(found).toEqual([]);
+      expect(await errors()).toEqual([]);
+    }, 240_000);
+
   it('moves no part of the section when the system changes from Earth-Moon to Sun-Mars in km', async () => {
     await open(SIZES[0], 'dark');
     const moved = await run<string[]>(`

@@ -480,7 +480,7 @@ describe('pictures displayed at the size written', () => {
       assert.ok(near(box.width, before.width) && near(box.height, 300), `the video of height 300 is drawn at ${Math.round(box.width)} by ${Math.round(box.height)}`);
       assert.equal(await fitOf(page, VIDEO), 'fill', 'the stretched video is letterboxed');
       const edited = await render(page);
-      assert.match(edited, /<video src="..\/..\/demo\/clip-dark.mp4" [^>]*style="width: \d+px; height: 300px(; translate: [^"]+)?">/);
+      assert.match(edited, /<video src="..\/..\/videos\/clip-dark.mp4" [^>]*style="width: \d+px; height: 300px(; translate: [^"]+)?">/);
       await roundTrip(page, edited);
 
       page = await editor(platform, 0);

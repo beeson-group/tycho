@@ -9,7 +9,7 @@ import pytycho as ty
 from pytycho._frames import Context, FrameTree
 from pytycho._thin import _segment_distance
 
-BROUCKE = pathlib.Path(__file__).resolve().parents[2] / "examples" / "broucke"
+BROUCKE = pathlib.Path(__file__).resolve().parents[3] / "examples" / "broucke"
 OUTPUT = pathlib.Path(__file__).resolve().parent / "broucke-sample.js"
 FRAMES = {
     "pulsating": "rotating-pulsating",
@@ -181,7 +181,7 @@ def bodies_of(member, tree):
 
 README = [
     "Members of Broucke's families 7 and 11 of the planar ER3BP, taken from the example data of TyCHO "
-    "for the demo deck and the tests of the template, and written by demo/broucke.py.",
+    "for the demo deck and the tests of the template, and written by src/backdrops/broucke.py.",
     "Each entry of 'families' is one member in one frame: family (7 or 11), branch ('periapsis' for the "
     "members that start on the x axis at true anomaly 0, 'apoapsis' for those that start there at true "
     "anomaly pi), frame, the eccentricity e of the primaries, the mass ratio mu, bbox as [xmin, ymin, "

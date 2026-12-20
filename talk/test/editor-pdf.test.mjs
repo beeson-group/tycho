@@ -13,7 +13,7 @@ const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
 const TONES = tonesOf(readFileSync('theme/beeson.css', 'utf8'));
 const PDF = resolve('test/pages/figure.pdf');
 const PDF_BYTES = new Uint8Array(readFileSync(PDF));
-const PAIR = '<img class="for-dark" src="../../demo/figure-dark.png" alt="A figure, dark version">';
+const PAIR = '<img class="for-dark" src="../../figures/figure-dark.png" alt="A figure, dark version">';
 
 let browser;
 let server;
@@ -99,7 +99,7 @@ test('a PDF inserted into an empty figure box is a render for each mode, in the 
   await chosen;
   await waitText(page, 'data-pdf="figures/figure.pdf"');
   const text = await render(page);
-  assert.match(text, /<div class="figure-box">\s*<img class="for-dark" src="figures\/figure-dark\.png" data-pdf="figures\/figure\.pdf">\s*<img class="for-light" src="figures\/figure-light\.png" data-pdf="figures\/figure\.pdf">\s*<\/div>/);
+  assert.match(text, /<div class="figure-box">\s*<img class="for-dark" src="figures\/figure-dark-2\.png" data-pdf="figures\/figure\.pdf">\s*<img class="for-light" src="figures\/figure-light-2\.png" data-pdf="figures\/figure\.pdf">\s*<\/div>/);
   assert.equal(text.replace(/<div class="figure-box">[\s\S]*?<\/div>/g, ''), before.replace(/<div class="figure-box">[\s\S]*?<\/div>/g, ''));
   await undoRedo(page, before, text);
   inScope(page, text);
@@ -164,9 +164,9 @@ test('the page of a PDF figure and Match the Mode render the PDF again', async (
 });
 
 const DECK = 'test/pages/pdf-figures.tmp.html';
-const STEP = '<img class="fragment fade-up" src="../../demo/figure-light.png" style="width: 600px; rotate: 5deg" data-fragment-index="2" alt="A plot">';
-const VIDEOS = '<video class="for-dark fragment" src="../../demo/clip-dark.mp4" muted loop data-autoplay></video>\n  <video class="for-light fragment" src="../../demo/clip-light.mp4" muted loop data-autoplay></video>';
-const WRITTEN = '<img class="for-dark" src="../../demo/figure-dark.png" data-pdf="figure.pdf" alt="A plot">\n  <img class="for-light" src="../../demo/figure-light.png" data-pdf="figure.pdf" alt="A plot">';
+const STEP = '<img class="fragment fade-up" src="../../figures/figure-light.png" style="width: 600px; rotate: 5deg" data-fragment-index="2" alt="A plot">';
+const VIDEOS = '<video class="for-dark fragment" src="../../videos/clip-dark.mp4" muted loop data-autoplay></video>\n  <video class="for-light fragment" src="../../videos/clip-light.mp4" muted loop data-autoplay></video>';
+const WRITTEN = '<img class="for-dark" src="../../figures/figure-dark.png" data-pdf="figure.pdf" alt="A plot">\n  <img class="for-light" src="../../figures/figure-light.png" data-pdf="figure.pdf" alt="A plot">';
 function writeDeck() {
   const layouts = readFileSync(LAYOUTS, 'utf8');
   const head = layouts.slice(0, layouts.indexOf('<div class="slides">') + '<div class="slides">'.length);
@@ -233,8 +233,8 @@ test('a video of a pair replaced with a PDF is a pair of renders that keeps the 
     await waitText(page, 'data-pdf="figures/figure.pdf"');
     const tags = tagsOf(await render(page), 'A video pair');
     assert.equal(tags.length, 2, tags.join('\n'));
-    assert.match(tags[0], /^<img class="for-dark fragment" src="figures\/figure-dark\.png" data-pdf="figures\/figure\.pdf">$/);
-    assert.match(tags[1], /^<img class="for-light fragment" src="figures\/figure-light\.png" data-pdf="figures\/figure\.pdf">$/);
+    assert.match(tags[0], /^<img class="for-dark fragment" src="figures\/figure-dark-2\.png" data-pdf="figures\/figure\.pdf">$/);
+    assert.match(tags[1], /^<img class="for-light fragment" src="figures\/figure-light-2\.png" data-pdf="figures\/figure\.pdf">$/);
     assert.deepEqual(page.errors, []);
   } finally {
     await page.close();
@@ -262,7 +262,7 @@ test('in a deck opened from a file, the PDF of a figure is chosen once and read 
     await page.waitFor(`!window.BeesonEditor.render().includes('data-page="2"') || !!document.querySelector(${JSON.stringify(ASK)})`, 30000);
     assert.equal(await page.evaluate(`!!document.querySelector(${JSON.stringify(ASK)})`), false);
     await first;
-    assert.match(await render(page), /<img class="for-dark" src="figures\/figure-dark\.png" data-pdf="figure\.pdf" alt="A plot">/);
+    assert.match(await render(page), /<img class="for-dark" src="figures\/figure-dark-2\.png" data-pdf="figure\.pdf" alt="A plot">/);
     assert.deepEqual(page.errors, []);
   } finally {
     await page.close();
@@ -311,7 +311,7 @@ function titledPage() {
   const layouts = readFileSync(LAYOUTS, 'utf8').replaceAll('"../../', '"../../../');
   const head = layouts.slice(0, layouts.indexOf('<div class="slides">') + '<div class="slides">'.length);
   const tail = layouts.slice(layouts.lastIndexOf('</div>\n</div>'));
-  const figure = ['dark', 'light'].map((mode) => `<img class="for-${mode}" src="../../../demo/figure-${mode}.png" data-pdf="media/figure.pdf" alt="A plot">`).join('\n  ');
+  const figure = ['dark', 'light'].map((mode) => `<img class="for-${mode}" src="../../../figures/figure-${mode}.png" data-pdf="media/figure.pdf" alt="A plot">`).join('\n  ');
   mkdirSync(TITLED, { recursive: true });
   writeFileSync(`${TITLED}/index.html`, `${head}\n<section>\n  <h2>A PDF figure</h2>\n  <figure class="figure-box">\n  ${figure}\n  </figure>\n</section>\n${tail}`);
   return `{ const fetched = window.fetch; window.fetch = function (input, init) {
@@ -370,9 +370,9 @@ test('an image of a pair replaced with a PDF is a PDF figure, with the alt of ea
   await replaced;
   await waitText(page, 'data-pdf="figures/figure.pdf"');
   const text = await render(page);
-  const dark = PAIR.replace('src="../../demo/figure-dark.png"', 'src="figures/figure-dark.png"').replace('>', ' data-pdf="figures/figure.pdf">');
-  const light = '<img class="for-light" src="figures/figure-light.png" alt="A figure, light version" data-pdf="figures/figure.pdf">';
-  assert.equal(text, page.source.replace(PAIR, dark).replace('<img class="for-light" src="../../demo/figure-light.png" alt="A figure, light version">', light));
+  const dark = PAIR.replace('src="../../figures/figure-dark.png"', 'src="figures/figure-dark-2.png"').replace('>', ' data-pdf="figures/figure.pdf">');
+  const light = '<img class="for-light" src="figures/figure-light-2.png" alt="A figure, light version" data-pdf="figures/figure.pdf">';
+  assert.equal(text, page.source.replace(PAIR, dark).replace('<img class="for-light" src="../../figures/figure-light.png" alt="A figure, light version">', light));
   await undoRedo(page, page.source, text);
   inScope(page, text);
   assert.deepEqual(page.errors, []);

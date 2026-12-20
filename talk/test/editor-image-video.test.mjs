@@ -12,8 +12,8 @@ const PANEL = '#beeson-edit-panel-format';
 const FIGURE = 4;
 const VIDEO = 10;
 
-const DARK = '<img class="for-dark" src="demo/figure-dark.png" alt="Zero-velocity curves of the Earth–Moon system, dark version">';
-const LIGHT = '<img class="for-light" src="demo/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version">';
+const DARK = '<img class="for-dark" src="figures/figure-dark.png" alt="Zero-velocity curves of the Earth–Moon system, dark version">';
+const LIGHT = '<img class="for-light" src="figures/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version">';
 
 let browser;
 let server;
@@ -178,7 +178,7 @@ async function selectPicture(page) {
 for (const platform of PLATFORMS) {
   if (platform === 'other') test(`${platform}: Shown in on an image of a pair keeps one image in each mode, and a choice back gives the first file`, async (t) => {
     const page = await load(t, platform, { n: FIGURE });
-    const files = { dark: 'demo/figure-dark.png', light: 'demo/figure-light.png' };
+    const files = { dark: 'figures/figure-dark.png', light: 'figures/figure-light.png' };
     await selectPicture(page);
     assert.deepEqual(await selection(page), ['img.for-light']);
 
@@ -232,7 +232,7 @@ for (const platform of PLATFORMS) {
     const page = await load(t, platform, { n: FIGURE });
     const before = await page.evaluate(LAID);
     assert.equal(before.figures.length, 1);
-    await dropFiles(page, await centerOf(page, '.reveal .slides > section.present > p'), [resolve('demo/figure-light.png')]);
+    await dropFiles(page, await centerOf(page, '.reveal .slides > section.present > p'), [resolve('figures/figure-light.png')]);
     await page.waitFor(`window.BeesonEditor.render().includes('<img src="figures/figure-light')`, 20000);
     await sleep(300);
     await frames(page);
@@ -315,12 +315,12 @@ for (const platform of ['other']) {
   test(`${platform}: a picture replaced by a drop is selected, and a redo of an insert or a replace selects its element`, async (t) => {
     const page = await load(t, platform, { n: FIGURE });
     assert.deepEqual(await selection(page), []);
-    assert.equal(await dropFiles(page, await centerOf(page, shownImage), [resolve('demo/figure-dark.png')]), 'Replace Image');
+    assert.equal(await dropFiles(page, await centerOf(page, shownImage), [resolve('figures/figure-dark.png')]), 'Replace Image');
     await page.waitFor(`window.BeesonEditor.render().includes('src="figures/figure-dark')`, 20000);
     await frames(page);
     assert.deepEqual(await selection(page), ['img.for-light'], 'the picture replaced by the drop is not selected');
     await redoSelects(page, 'Replace Image');
-    await choose(page, 'media.replace', [resolve('demo/clip-light.mp4')]);
+    await choose(page, 'media.replace', [resolve('videos/clip-light.mp4')]);
     await redoSelects(page, 'Replace Image with a video');
     await roundTrip(page, 2);
 
@@ -335,7 +335,7 @@ for (const platform of ['other']) {
     await page2.evaluate('window.BeesonEditor.redo()');
     await frames(page2);
     assert.deepEqual(await selection(page2), ['table'], 'the redo of Insert Table does not select its table');
-    await choose(page2, 'insert.image', [resolve('demo/figure-light.png')]);
+    await choose(page2, 'insert.image', [resolve('figures/figure-light.png')]);
     await redoSelects(page2, 'Insert Image');
     await roundTrip(page2, 3);
   });
@@ -400,7 +400,7 @@ for (const platform of PLATFORMS) {
     const page = await load(t, platform, { n: 2 });
     const at = await centerOf(page, '.reveal .slides > section.present > p');
     assert.equal(await dropFiles(page, at, [NOTE_FILE], { drop: false }), null, 'the slide is outlined for a text file');
-    assert.equal(await dropFiles(page, at, [resolve('demo/figure-light.png')], { drop: false }), 'Add Image');
+    assert.equal(await dropFiles(page, at, [resolve('figures/figure-light.png')], { drop: false }), 'Add Image');
     assert.equal(await render(page), page.source);
   });
 }
@@ -663,7 +663,7 @@ for (const platform of ['other']) {
     await frames(page);
     assert.equal((await page.evaluate(TAGGED)).buttons, 4);
     const at = await centerOf(page, '.reveal section.present .figure-box');
-    const data = { items: [], files: [resolve('demo/figure-light.png')], dragOperationsMask: 1 };
+    const data = { items: [], files: [resolve('figures/figure-light.png')], dragOperationsMask: 1 };
     await page.send('Input.dispatchDragEvent', { type: 'dragEnter', x: at.x, y: at.y, data });
     await page.send('Input.dispatchDragEvent', { type: 'dragOver', x: at.x, y: at.y, data });
     await frames(page);

@@ -14,8 +14,8 @@ import { NET } from './helpers/net.mjs';
 import { ACTION, dropFiles, edit, goOffline, goOnline, SHOWN, tab } from './helpers/offline.mjs';
 import { post, raw, until } from './helpers/session.mjs';
 
-const LIGHT = readFileSync(resolve('demo/figure-light.png'));
-const DARK = readFileSync(resolve('demo/figure-dark.png'));
+const LIGHT = readFileSync(resolve('figures/figure-light.png'));
+const DARK = readFileSync(resolve('figures/figure-dark.png'));
 const FAILED = (path) => `Could not send ${path}. Try again`;
 const IMG = /<img [^>]*src="(figures\/[^"]+)"[^>]*>/g;
 const sources = (text) => text.split('<section').slice(1).map((s) => [...s.matchAll(IMG)].map((m) => m[1]));

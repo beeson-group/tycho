@@ -10,6 +10,7 @@ import { select, type TrajectoryData } from '../../trajectories.ts';
 import { SYSTEMS, systemOf } from '../../poincare.ts';
 import { ALPHAS, PLANES, planeOf, shownTori, toriSpec } from '../../tori.ts';
 import { modelOf } from '../steps.ts';
+import { ROLE_FOLDERS } from '../../layout.mjs';
 
 type View = { cx: number; cy: number; half: number };
 type Box = { left: number; top: number; width: number; height: number };
@@ -53,7 +54,7 @@ export const toriPick = (el: Element | null): boolean[] => {
   return ALPHAS.map((_, n) => shown.includes(n));
 };
 const LOGO_FILE = 'brand/transfer.js';
-const BROUCKE_FILE = 'demo/broucke-sample.js';
+const BROUCKE_FILE = `${ROLE_FOLDERS.backdrop}/broucke-sample.js`;
 const MOTION = ['data-duration', 'data-stagger'];
 export const LABELS = [
   { at: 'L1', name: 'L1', text: '\\(\\mathcal{L}_{1}\\)', dy: '-34' },

@@ -8,7 +8,7 @@ import { byteExact, center, click, clickText, press, render, saveAndReopen, type
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
-const IMAGE = resolve('demo/figure-light.png');
+const IMAGE = resolve('figures/figure-light.png');
 const IMAGE_BYTES = readFileSync(IMAGE).length;
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10];
 
@@ -169,7 +169,7 @@ for (const platform of ['other']) {
 }
 
 const PASTE_IMAGE = `(async () => {
-  const bytes = await (await fetch('/demo/figure-light.png')).arrayBuffer();
+  const bytes = await (await fetch('/figures/figure-light.png')).arrayBuffer();
   const data = new DataTransfer();
   data.items.add(new File([bytes], 'image.png', { type: 'image/png' }));
   const ev = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
@@ -251,12 +251,12 @@ for (const platform of ['other']) {
     assert.ok(line, 'the line of the drop is not shown');
     assert.ok(line.y >= line.after2 - 4 && line.y <= line.before3 + 4, JSON.stringify(line));
     await page.send('Input.dispatchDragEvent', { type: 'drop', x: at.x, y: at.y, data });
-    await waitText(page, 'figures/figure-light.png');
+    await waitText(page, 'figures/figure-light-2.png');
     await frames(page);
     const edited = await render(page);
     assert.equal(sectionsOf(edited), sectionsOf(page.source) + 1);
     const slides = edited.split(/\n(?=<section)/).slice(1);
-    assert.match(slides[3], /^<section class="figure">\n {2}<div class="plate">\n {4}<img src="figures\/figure-light.png">\n {2}<\/div>\n {2}<h2><\/h2>\n {2}<p class="caption"><\/p>\n<\/section>/);
+    assert.match(slides[3], /^<section class="figure">\n {2}<div class="plate">\n {4}<img src="figures\/figure-light-2.png">\n {2}<\/div>\n {2}<h2><\/h2>\n {2}<p class="caption"><\/p>\n<\/section>/);
     assert.equal(await page.evaluate('Reveal.getIndices().h'), 3);
     assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-nav .drop').hidden`), true);
     await undoRedo(page, page.source, edited);
@@ -265,7 +265,7 @@ for (const platform of ['other']) {
     await redo(page);
     const saved = await page.evaluate(SAVE_INTO(`nav-drop-${platform}`));
     assert.equal(saved.text, edited);
-    assert.deepEqual(Object.keys(saved.files), ['figure-light.png']);
+    assert.deepEqual(Object.keys(saved.files), ['figure-light-2.png']);
     assert.deepEqual(page.errors, []);
   });
 }

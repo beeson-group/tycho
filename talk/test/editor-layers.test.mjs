@@ -534,7 +534,7 @@ describe('layers in the order of the Object List', () => {
 
     test(`${platform}: the declarations of the layer commands are taken off every element once the slide is in the order of the file, and those of the author are kept`, async (t) => {
       const file = `.r15-2-author-${platform}.html`;
-      const authored = readFileSync(DECK, 'utf8').replace('<ul style="translate: 0px 20px">', '<ul style="translate: 0px 20px; position: relative">').replace('<figure class="figure-box">\n    <img class="for-dark" src="demo/figure-dark.png"', '<figure class="figure-box" style="z-index: 2">\n    <img class="for-dark" src="demo/figure-dark.png"');
+      const authored = readFileSync(DECK, 'utf8').replace('<ul style="translate: 0px 20px">', '<ul style="translate: 0px 20px; position: relative">').replace('<figure class="figure-box">\n    <img class="for-dark" src="figures/figure-dark.png"', '<figure class="figure-box" style="z-index: 2">\n    <img class="for-dark" src="figures/figure-dark.png"');
       assert.ok(authored.includes('position: relative">') && authored.includes('style="z-index: 2"'));
       writeFileSync(file, authored);
       t.after(() => rmSync(file, { force: true }));

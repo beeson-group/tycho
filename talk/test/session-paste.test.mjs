@@ -108,7 +108,7 @@ test('a copy in a session', { timeout: 180_000 }, async (t) => {
   t.after(() => stat.close());
   const server = await talk(t);
   mkdirSync(join(server.talk, 'media'));
-  writeFileSync(join(server.talk, 'media/fig.png'), readFileSync(resolve('demo/figure-light.png')));
+  writeFileSync(join(server.talk, 'media/fig.png'), readFileSync(resolve('figures/figure-light.png')));
   writeFileSync(server.file, server.read().replace('<p>First slide</p>', '<p>First slide</p>\n  <img src="media/fig.png" alt="A figure">'));
   const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
   await ann.waitFor(`${TEXT}.includes('media/fig.png')`);
@@ -216,7 +216,7 @@ test('a copy from another page of the talk folder of a session', { timeout: 330_
   t.after(() => browser.close());
   const server = await talk(t);
   mkdirSync(join(server.talk, 'media'));
-  writeFileSync(join(server.talk, 'media/fig.png'), readFileSync(resolve('demo/figure-light.png')));
+  writeFileSync(join(server.talk, 'media/fig.png'), readFileSync(resolve('figures/figure-light.png')));
   const figure = (text) => text.replace('<p>First slide</p>', '<p>First slide</p>\n  <img src="media/fig.png" alt="A figure">');
   writeFileSync(server.file, figure(server.read()));
   writeFileSync(join(server.talk, 'other.html'), figure(TALK));
@@ -311,7 +311,7 @@ test('a guest of a relay under a path names its deck by a hash of the key, and a
   mkdirSync(join(server.talk, 'old'));
   writeFileSync(join(server.talk, 'old/deck.html'), up(TALK));
   mkdirSync(join(server.talk, folder, 'media'), { recursive: true });
-  writeFileSync(join(server.talk, folder, 'media/fig.png'), readFileSync(resolve('demo/figure-light.png')));
+  writeFileSync(join(server.talk, folder, 'media/fig.png'), readFileSync(resolve('figures/figure-light.png')));
   writeFileSync(join(server.talk, folder, 'a.html'), up(figure(TALK)));
   writeFileSync(join(server.talk, folder, 'b.html'), up(TALK));
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });

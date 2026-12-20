@@ -14,7 +14,7 @@ import { post, raw, until } from './helpers/session.mjs';
 import { PAGE_KEY, pageKey, sealed } from './helpers/page-key.mjs';
 
 const SECRET = 'the secret of the group for this test';
-const IMAGE = resolve('demo/figure-light.png');
+const IMAGE = resolve('figures/figure-light.png');
 const REFUSED = [/ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/, /status of 502/, /status of 410/, /status of 404 .*\/\.session\/events\?/];
 
 async function select(page, expression, from, to) {

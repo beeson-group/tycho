@@ -242,7 +242,7 @@ describe('rows of a new table, and Sort', () => {
       await click(page, await buttonOf(page, 'Insert Image'));
       await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
       const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
-      await page.send('DOM.setFileInputFiles', { files: [resolve('demo/figure-light.png')], objectId: result.objectId });
+      await page.send('DOM.setFileInputFiles', { files: [resolve('figures/figure-light.png')], objectId: result.objectId });
       await page.waitFor(`!!document.querySelector('.reveal section.present .plate > img')`);
       await frames(page);
       assert.equal(await shownPlaceholders(page), 0);
@@ -265,7 +265,7 @@ describe('rows of a new table, and Sort', () => {
       await click(page, await buttonOf(page, 'Insert Video'));
       await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
       const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
-      await page.send('DOM.setFileInputFiles', { files: [resolve('demo/clip-dark.mp4')], objectId: result.objectId });
+      await page.send('DOM.setFileInputFiles', { files: [resolve('videos/clip-dark.mp4')], objectId: result.objectId });
       await page.waitFor(`!!document.querySelector('.reveal section.present .figure-box > video')`);
       await frames(page);
       assert.equal(await shownPlaceholders(page), 0);
@@ -352,7 +352,7 @@ describe('rows of a new table, and Sort', () => {
       assert.ok(+m[3] < 600 && +m[4] < 800, `the box of ${m[3]} by ${m[4]} px is not smaller than the zone`);
       const edited = await render(page);
       const pair = (text, tag) => text.replace(tag, `${tag.slice(0, -1)} style="${style}">`);
-      assert.equal(edited, pair(pair(page.source, '<img class="for-dark" src="../../demo/figure-dark.png" alt="A figure, dark version">'), '<img class="for-light" src="../../demo/figure-light.png" alt="A figure, light version">'));
+      assert.equal(edited, pair(pair(page.source, '<img class="for-dark" src="../../figures/figure-dark.png" alt="A figure, dark version">'), '<img class="for-light" src="../../figures/figure-light.png" alt="A figure, light version">'));
       assert.deepEqual(textProblems(edited, THEME), textProblems(page.source, THEME), 'the resized mask is out of the scope rule');
       await pictureKept(page, edited);
       await roundTrip(page, edited);

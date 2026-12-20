@@ -487,7 +487,7 @@ describe('the first click selects the figure', () => {
       let page = await opened(marked(' data-group="g1"', ' data-group="g1"'));
       await pick(page, 'figure');
       await page.evaluate(`(async () => {
-      const bytes = await (await fetch('/demo/clip-dark.mp4')).arrayBuffer();
+      const bytes = await (await fetch('/videos/clip-dark.mp4')).arrayBuffer();
       await window.BeesonEditor.exec('media.replace', { files: [new File([bytes], 'clip-dark.mp4', { type: 'video/mp4' })] });
     })()`);
       await frames(page);
@@ -496,7 +496,7 @@ describe('the first click selects the figure', () => {
       await roundTrip(page, edited);
       await saved(page, edited, ['clip-dark.mp4', 'clip-dark.png']);
       page = await opened(marked(' data-group="g1" data-locked', ' data-group="g1"'));
-      await dropFile(page, await pictureOf(page), resolve('demo/clip-dark.mp4'));
+      await dropFile(page, await pictureOf(page), resolve('videos/clip-dark.mp4'));
       await page.waitFor(`window.BeesonEditor.render().includes('videos/clip-dark.mp4')`);
       await frames(page);
       edited = await render(page);
@@ -541,7 +541,7 @@ describe('the first click selects the figure', () => {
         assert.match(c[imgs[0]], re);
       };
       await check(page, 'Replace Image', () => page.evaluate(`(async () => {
-      const bytes = await (await fetch('/demo/figure-dark.png')).arrayBuffer();
+      const bytes = await (await fetch('/figures/figure-dark.png')).arrayBuffer();
       await window.BeesonEditor.exec('media.replace', { files: [new File([bytes], 'replaced.png', { type: 'image/png' })] });
     })()`), shownOnly(/ src="figures\/replaced[^"]*\.png"/), {
         same: (text) => text.replace(/figures\/replaced(-\d+)?\.png/g, 'figures/replaced.png'),

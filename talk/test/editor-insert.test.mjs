@@ -583,8 +583,8 @@ describe('a new formula as one history entry', () => {
       await press(page, 'Mod+Enter');
       await sheetClosed(page);
     }, `${NEW} div.math`],
-    ['an image', (page) => choose(page, 'insert.image', 'demo/figure-light.png'), `${NEW} img`],
-    ['a video', (page) => choose(page, 'insert.video', 'demo/clip-dark.mp4'), `${NEW} video`],
+    ['an image', (page) => choose(page, 'insert.image', 'figures/figure-light.png'), `${NEW} img`],
+    ['a video', (page) => choose(page, 'insert.video', 'videos/clip-dark.mp4'), `${NEW} video`],
   ];
 
   for (const platform of ['other']) {

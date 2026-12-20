@@ -39,10 +39,10 @@ function deck() {
     return s.split(from).join(to);
   };
   let videos = slide('Embedding videos');
-  for (const mode of ['dark', 'light']) videos = swap(swap(videos, `demo/clip-${mode}.mp4`, 'media/clip.mp4'), `demo/clip-${mode}.png`, 'media/clip.png');
+  for (const mode of ['dark', 'light']) videos = swap(swap(videos, `videos/clip-${mode}.mp4`, 'media/clip.mp4'), `videos/clip-${mode}.png`, 'media/clip.png');
   const slides = [
     slide('Presenting in HTML'),
-    swap(slide('Chapter one'), 'data-trajectories="demo/broucke-sample.js"', 'data-trajectories="data/broucke.json"'),
+    swap(slide('Chapter one'), 'data-trajectories="src/backdrops/broucke-sample.js"', 'data-trajectories="data/broucke.json"'),
     swap(slide('Figures are first class citizens'), String.raw`\(\mathcal{L}_{1}\)`, String.raw`\(\LL{1}\)`),
     videos,
     '<section>\n  <h2>A TikZ figure</h2>\n  <div class="figure-box tikz" data-figure="cr3bp" style="width: 604px; height: 396px"></div>\n</section>',
@@ -56,7 +56,7 @@ function deck() {
 function build(folder) {
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'index.html'), deck());
-  for (const path of ['theme', 'brand', 'preamble.tex', 'references.bib', 'tikz/cr3bp.tex', 'tikz/cr3bp.js', 'demo/figure-dark.png', 'demo/figure-light.png']) {
+  for (const path of ['theme', 'brand', 'preamble.tex', 'references.bib', 'tikz/cr3bp.tex', 'tikz/cr3bp.js', 'figures/figure-dark.png', 'figures/figure-light.png']) {
     cpSync(resolve(path), join(folder, path), { recursive: true });
   }
   const tex = deckTex(join(folder, 'index.html'));
@@ -64,8 +64,8 @@ function build(folder) {
   mkdirSync(join(folder, 'media'));
   cpSync(resolve('test/pages/clip-a.mp4'), join(folder, 'media/clip.mp4'));
   cpSync(resolve('test/pages/clip-a.png'), join(folder, 'media/clip.png'));
-  const wrapped = readFileSync('demo/broucke-sample.js', 'utf8').trimEnd();
-  assert.ok(wrapped.startsWith(WRAP) && wrapped.endsWith(');'), 'demo/broucke-sample.js is wrapped');
+  const wrapped = readFileSync('src/backdrops/broucke-sample.js', 'utf8').trimEnd();
+  assert.ok(wrapped.startsWith(WRAP) && wrapped.endsWith(');'), 'src/backdrops/broucke-sample.js is wrapped');
   mkdirSync(join(folder, 'data'));
   writeFileSync(join(folder, 'data/broucke.json'), wrapped.slice(WRAP.length, -2));
   for (const path of LEFT_OUT) {

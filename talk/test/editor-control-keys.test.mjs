@@ -216,8 +216,8 @@ describe('the keys after a click on a control', () => {
 
   const P_TAG = '<p>Export your matplotlib figure';
   const FIG_TAG = '<figure class="figure-box">';
-  const DARK_TAG = '<img class="for-dark" src="demo/figure-dark.png" alt="Zero-velocity curves of the Earth–Moon system, dark version">';
-  const LIGHT_TAG = '<img class="for-light" src="demo/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version">';
+  const DARK_TAG = '<img class="for-dark" src="figures/figure-dark.png" alt="Zero-velocity curves of the Earth–Moon system, dark version">';
+  const LIGHT_TAG = '<img class="for-light" src="figures/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version">';
   const withAttr = (tag, attr) => tag.replace(/>$/, ` ${attr}>`);
   const theme = (page) => page.evaluate('document.documentElement.dataset.theme');
   async function flipMode(page) {
@@ -291,8 +291,8 @@ describe('the keys after a click on a control', () => {
       await exec(page, 'figure.whiteFigure');
       await frames(page);
       const text = await render(page);
-      assert.ok(text.includes('<img class="for-light" src="demo/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version" style="scale: -1 1">'), 'the alt or Paper of the dark image is written on the light image');
-      assert.ok(text.includes('<img class="for-dark white-figure" src="demo/figure-dark.png" alt="Curves of the dark version" style="scale: -1 1">'));
+      assert.ok(text.includes('<img class="for-light" src="figures/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version" style="scale: -1 1">'), 'the alt or Paper of the dark image is written on the light image');
+      assert.ok(text.includes('<img class="for-dark white-figure" src="figures/figure-dark.png" alt="Curves of the dark version" style="scale: -1 1">'));
       assert.deepEqual(page.errors, []);
     });
   }

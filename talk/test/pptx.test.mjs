@@ -96,7 +96,7 @@ test('a zip is read back with its names and contents', () => {
 });
 
 test('a video that is shown on two slides is embedded once, and it starts by itself', () => {
-  const video = { path: 'demo/clip-dark.mp4', poster: Buffer.from([1]), x: 10, y: 20, width: 30, height: 40, duration: 6000, loop: true, muted: true };
+  const video = { path: 'videos/clip-dark.mp4', poster: Buffer.from([1]), x: 10, y: 20, width: 30, height: 40, duration: 6000, loop: true, muted: true };
   const deckSlide = { name: 'A & B', images: [Buffer.from([2])], notes: ['One'], videos: [video] };
   const parts = unzip(pptx([deckSlide, deckSlide]));
   assertPackage(parts);

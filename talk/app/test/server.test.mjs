@@ -963,6 +963,22 @@ test('a new file outside the layout is refused, while a file of a project not mo
   });
 });
 
+test('a project made from the demo template of talk/ has every file its deck loads, and none of the TypeScript of talk/src/', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'slides-demo-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'demo');
+  initProjectFolder(dir, { title: 'Orbits', kind: 'talk', themeVersion: '0.0.0', template: 'demo', repoRoot: REPO_ROOT });
+  const deck = readFileSync(join(dir, 'index.html'), 'utf8');
+  const loaded = [...deck.matchAll(/\s(?:src|poster|data-pdf|data-trajectories)="([^"]+)"/g)].map((m) => m[1]);
+  for (const [, name] of deck.matchAll(/\sdata-figure="([\w-]+)"/g)) loaded.push(`tikz/${name}.js`);
+  const own = loaded.filter((rel) => !/^(theme|brand)\//.test(rel));
+  assert.ok(own.includes('src/backdrops/broucke-sample.js') && own.includes('videos/clip-dark.png'), own.join(', '));
+  for (const rel of own) assert.ok(existsSync(join(dir, rel)), `${rel} is missing from the project`);
+  const files = (rel) =>
+    readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${rel}/${e.name}`) : [`${rel}/${e.name}`]));
+  assert.deepEqual(files('src').filter((rel) => rel.endsWith('.ts')), []);
+});
+
 test('a new project and a copy of one have the five folders, and the demo copies the files its deck loads from the layout', (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'slides-layout-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));

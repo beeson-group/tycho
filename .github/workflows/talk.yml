@@ -89,7 +89,7 @@ jobs:
       - run: latex --version && dvisvgm --version
       - run: node --test test/figures.test.mjs
       - name: Compile the demo figures again, since the bytes of the output differ between versions of TeX
-        run: rm figures/*.js && npm run tex
+        run: rm tikz/*.js && npm run tex
 
   check:
     name: check (${{ matrix.os }}, ${{ matrix.browser }})

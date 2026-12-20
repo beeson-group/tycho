@@ -580,7 +580,7 @@ test('the tori of data-tori, the system of data-system, and the plane of data-pl
 test('the file of a Poincaré section or of the tori is loaded once, and only by a deck that displays it', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
-  const files = `[...document.querySelectorAll('script[src*="/backdrops/"]')].map((s) => s.src.split('/').pop()).sort()`;
+  const files = `[...document.querySelectorAll('script[src*="theme/backdrops/"]')].map((s) => s.src.split('/').pop()).sort()`;
   const page = await browser.newPage();
   await page.goto(deckUrl('test-deck.html', 'still'));
   await page.waitFor(deckSettled);
@@ -684,7 +684,7 @@ test('the saddle is displayed from its file of theme/backdrops, loaded once, on 
     }
     return out;
   })()`);
-  const files = await page.evaluate(`[...document.querySelectorAll('script[src*="/backdrops/"]')].map((s) => s.src.split('/').pop())`);
+  const files = await page.evaluate(`[...document.querySelectorAll('script[src*="theme/backdrops/"]')].map((s) => s.src.split('/').pop())`);
   assert.deepEqual(files, ['saddle.js']);
   for (const b of out) {
     assert.equal(b.trajectories, 488);
@@ -824,7 +824,7 @@ test('the normal form without a state or a file is displayed complete in standar
     assertSaddle(d, `backdrop ${i % 2} in the ${i < 2 ? 'dark' : 'light'} mode`);
   }
   assert.ok(drawn[0].accent.off > 0.05, `the unstable manifold is straight in standard coordinates, ${drawn[0].accent.off}`);
-  assert.deepEqual(await page.evaluate(`document.querySelectorAll('script[src*="/backdrops/"]').length`), 0);
+  assert.deepEqual(await page.evaluate(`document.querySelectorAll('script[src*="theme/backdrops/"]').length`), 0);
   assert.deepEqual(await page.evaluate('window.warnings'), []);
   assert.deepEqual(page.errors, []);
 });

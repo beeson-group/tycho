@@ -138,8 +138,8 @@ test('an element of each kind is inserted, and an element is removed, moved, and
   const four = await unitsAt(text, slides.units[3].range.start);
   const end = three.units.at(-1).range.end;
   const options = {
-    image: { src: 'demo/figure-dark.png', alt: 'A figure' },
-    video: { src: 'demo/clip-dark.mp4', poster: 'demo/clip-dark.png' },
+    image: { src: 'figures/figure-dark.png', alt: 'A figure' },
+    video: { src: 'videos/clip-dark.mp4', poster: 'videos/clip-dark.png' },
     formula: { tex: 'a^2' },
   };
   for (const kind of ELEMENT_KINDS) {

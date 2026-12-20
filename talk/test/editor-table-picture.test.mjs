@@ -45,7 +45,7 @@ test('Insert Image on a selected cell puts the picture in the cell, as wide as i
   t.after(() => page.close?.());
   await click(page, body(1, 0));
   await settle(page);
-  await choose(page, [resolve('demo/figure-light.png')]);
+  await choose(page, [resolve('figures/figure-light.png')]);
   let text = await render(page);
   const line = text.match(/<tr><td>L1[^\n]*/)[0];
   assert.match(line, new RegExp(`^<tr><td>L1<br>${IMG.source}</td>`));

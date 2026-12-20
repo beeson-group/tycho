@@ -297,7 +297,7 @@ describe('commands on a figure or its picture', () => {
           const locked = figureOf(page.source, n);
           assert.match(locked, /^<(figure|div) class="(figure-box|plate)" data-locked>/);
           const pic = await pictureOf(page);
-          const outline = await dropFile(page, pic, 'demo/clip-dark.png');
+          const outline = await dropFile(page, pic, 'videos/clip-dark.png');
           assert.equal(outline, 'Add Image', `the outline over the picture of a locked figure of ${NAMES[n]}`);
           await waitText(page, 'figures/clip-dark.png');
           await page.waitFor(`/Insert/.test(window.BeesonEditor.state('edit.undo').label)`, 30000);
@@ -315,7 +315,7 @@ describe('commands on a figure or its picture', () => {
           const page = await load(t, platform, mode, STEPPED);
           await pick(page, from);
           const pic = await pictureOf(page);
-          assert.equal(await dropFile(page, pic, 'demo/clip-dark.mp4'), 'Replace Image');
+          assert.equal(await dropFile(page, pic, 'videos/clip-dark.mp4'), 'Replace Image');
           await waitText(page, 'videos/clip-dark.mp4');
           await frames(page);
           const edited = await render(page);

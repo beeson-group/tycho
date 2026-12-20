@@ -104,16 +104,16 @@ async function pick(page, what, label) {
 }
 
 const pairOf = (step) => [
-  `<video class="for-dark${step}" src="demo/clip-dark.mp4" poster="demo/clip-dark.png" muted loop></video>`,
-  `<video class="for-light${step}" src="demo/clip-light.mp4" poster="demo/clip-light.png" muted loop></video>`,
+  `<video class="for-dark${step}" src="videos/clip-dark.mp4" poster="videos/clip-dark.png" muted loop></video>`,
+  `<video class="for-light${step}" src="videos/clip-light.mp4" poster="videos/clip-light.png" muted loop></video>`,
 ];
 const PLAY_PAIR = pairOf(' fragment play" data-fragment-index="1');
 const withPair = (source, pair) => source.replace(PLAY_PAIR[0], pair[0]).replace(PLAY_PAIR[1], pair[1]);
 
-const CLIP = '<video src="../../demo/clip-dark.mp4" poster="../../demo/clip-dark.png" muted loop data-autoplay></video>';
-const clip = (attrs) => `<video src="../../demo/clip-dark.mp4" poster="../../demo/clip-dark.png" muted loop${attrs}></video>`;
-const STEP_CLIP = '<video class="fragment" data-fragment-index="1" src="../../demo/clip-dark.mp4" poster="../../demo/clip-dark.png" muted loop data-autoplay></video>';
-const stepClip = (head, tail) => `<video${head} src="../../demo/clip-dark.mp4" poster="../../demo/clip-dark.png" muted loop${tail}></video>`;
+const CLIP = '<video src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop data-autoplay></video>';
+const clip = (attrs) => `<video src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop${attrs}></video>`;
+const STEP_CLIP = '<video class="fragment" data-fragment-index="1" src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop data-autoplay></video>';
+const stepClip = (head, tail) => `<video${head} src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop${tail}></video>`;
 
 const checks = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-check')].filter((l) => l.getClientRects().length).map((l) => {
   const i = l.querySelector('input');
@@ -331,13 +331,13 @@ for (const platform of PLATFORMS) {
     const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
     const source = page.source;
     const at = await page.evaluate(`(() => { const v = [...document.querySelectorAll('.reveal section.present video')].find((v) => v.getClientRects().length); const r = v.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    const data = { items: [], files: [resolve('demo/figure-dark.png')], dragOperationsMask: 1 };
+    const data = { items: [], files: [resolve('figures/figure-dark.png')], dragOperationsMask: 1 };
     for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, x: at.x, y: at.y, data });
     const FIGURE_BOX = `window.BeesonEditor.render().split('Starting a video on a click')[1].split('</section>')[0]`;
     await page.waitFor(`/<img[^>]*figure-dark/.test(${FIGURE_BOX}) && ${FIGURE_BOX}.split('<video').length === 2`, 30000);
     await frames(page);
     const img = (await page.evaluate(FIGURE_BOX)).match(/<img [^>]*>/)?.[0];
-    assert.match(img ?? '', /^<img class="for-(dark|light) fragment" src="media\/figure-dark\.png" data-fragment-index="1">$/, `the image is written ${img}`);
+    assert.match(img ?? '', /^<img class="for-(dark|light) fragment" src="figures\/figure-dark-2\.png" data-fragment-index="1">$/, `the image is written ${img}`);
     assert.match((await rowOf(page, 'Figure')).meta, /On Click · Fade In$/);
     await press(page, 'Mod+Z');
     await frames(page);

@@ -38,7 +38,7 @@ async function steps(t, changes) {
 }
 
 test('a text element whose content stops being text asks for a reload', async (t) => {
-  await steps(t, [['a footnote of code alone', (s) => once(s, '<div class="foot">Natural parameter continuation of a Halo family, from <code>demo/tycho-scene.py</code>.</div>', '<div class="foot"><code>demo/tycho-scene.py</code></div>'), true]]);
+  await steps(t, [['a footnote of code alone', (s) => once(s, '<div class="foot">Natural parameter continuation of a Halo family, from <code>src/tycho/tycho-scene.py</code>.</div>', '<div class="foot"><code>src/tycho/tycho-scene.py</code></div>'), true]]);
   await steps(t, [['a label of a space', (s) => once(s, 'data-dy="36">Moon</span>\n  </div>\n  <div class="foot">Slides can', 'data-dy="36"> </span>\n  </div>\n  <div class="foot">Slides can'), true]]);
 });
 
@@ -112,8 +112,8 @@ test('a changed step index and a step taken group the steps as on a fresh page',
 });
 
 test('a figure made a step has the classes of reveal.js before those of the editor, as on a fresh page', async (t) => {
-  const box = '<div class="figure-box">\n    <video class="for-dark" src="demo/clip-dark.mp4"';
-  const step = '<div class="figure-box fragment">\n    <video class="for-dark" src="demo/clip-dark.mp4"';
+  const box = '<div class="figure-box">\n    <video class="for-dark" src="videos/clip-dark.mp4"';
+  const step = '<div class="figure-box fragment">\n    <video class="for-dark" src="videos/clip-dark.mp4"';
   await steps(t, [
     ['a step made', (s) => once(s, box, step), false],
     ['a step taken', (s) => once(s, step, box), false],

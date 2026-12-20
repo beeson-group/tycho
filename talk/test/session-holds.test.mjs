@@ -708,7 +708,7 @@ test('Insert Backdrop and a built-in backdrop are refused on a slide whose backd
     }
   }
   clean(ana);
-  clean(ben, [/status of 404 .*demo\/broucke-sample\.js/]);
+  clean(ben, [/status of 404 .*src\/backdrops\/broucke-sample\.js/]);
 });
 
 async function reload(page) {

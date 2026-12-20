@@ -754,7 +754,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
   const PLATFORMS = ['mac', 'other'];
   const DECK = 'test/pages/editor-r20-8.html';
   const SOURCE = readFileSync(DECK, 'utf8');
-  const FIGURE = '<figure class="figure-box">\n    <img src="../../demo/figure-light.png" alt="A figure">';
+  const FIGURE = '<figure class="figure-box">\n    <img src="../../figures/figure-light.png" alt="A figure">';
   const PANEL = '#beeson-edit-panel-format';
   const GHOST = '0.25';
 
@@ -1047,7 +1047,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.equal((await state(page, 'figure.oval')).checked, false);
       await click(page, `${PANEL} label:has(> [data-command="figure.oval"])`);
       await frames(page);
-      const expected = edited([[FIGURE, '<figure class="figure-box" style="translate: 0px 40px">\n    <img src="../../demo/figure-light.png" alt="A figure" style="width: 600px" class="oval">']]);
+      const expected = edited([[FIGURE, '<figure class="figure-box" style="translate: 0px 40px">\n    <img src="../../figures/figure-light.png" alt="A figure" style="width: 600px" class="oval">']]);
       assert.equal(await render(page), expected);
       assert.equal(await style(page, 'figure img', 'clipPath'), 'inset(0px round 50%)');
       assert.equal((await state(page, 'figure.oval')).checked, true);
@@ -1064,7 +1064,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       await frames(page);
       await press(page, 'Enter');
       await frames(page);
-      assert.match(await render(page), /<img src="\.\.\/\.\.\/demo\/figure-light\.png" alt="A figure" style="width: 600px; scale: 1\.5; clip-path: inset\(16\.667% round 50%\)" class="oval">/);
+      assert.match(await render(page), /<img src="\.\.\/\.\.\/figures\/figure-light\.png" alt="A figure" style="width: 600px; scale: 1\.5; clip-path: inset\(16\.667% round 50%\)" class="oval">/);
       assert.equal(await style(page, 'figure img', 'clipPath'), 'inset(16.667% round 50%)');
       assert.deepEqual(page.errors, []);
     });
@@ -1074,7 +1074,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       await selectPicture(page, '.reveal section.present figure img');
       await exec(page, 'figure.oval');
       await frames(page);
-      const expected = edited([['<img src="../../demo/figure-light.png" alt="A cropped figure" style="scale: 2; clip-path: inset(25%)">', '<img src="../../demo/figure-light.png" alt="A cropped figure" style="scale: 2; clip-path: inset(25% round 50%)" class="oval">']]);
+      const expected = edited([['<img src="../../figures/figure-light.png" alt="A cropped figure" style="scale: 2; clip-path: inset(25%)">', '<img src="../../figures/figure-light.png" alt="A cropped figure" style="scale: 2; clip-path: inset(25% round 50%)" class="oval">']]);
       assert.equal(await render(page), expected);
       assert.equal(await style(page, 'figure img', 'clipPath'), 'inset(25% round 50%)');
       assert.equal(await style(page, 'figure img', 'scale'), '2');
@@ -1092,7 +1092,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       await page.evaluate(`window.__done = window.BeesonEditor.exec('media.replace').then(() => true); 0`);
       await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
       const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
-      await page.send('DOM.setFileInputFiles', { files: [resolve('demo/clip-light.mp4')], objectId: result.objectId });
+      await page.send('DOM.setFileInputFiles', { files: [resolve('videos/clip-light.mp4')], objectId: result.objectId });
       await page.waitFor('window.__done', 20000);
       await frames(page);
       assert.match(await render(page), /<video class="faint"[^>]*>/);

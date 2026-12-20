@@ -675,7 +675,7 @@ describe('the list of backdrops of Media > Backdrop…', () => {
     'Broucke Families',
   ];
   const LOGO = '<div class="backdrop" data-trajectories="brand/transfer.js" data-duration="20" data-cx="-0.84" data-cy="0" data-half="1.128">';
-  const BROUCKE = '<div class="backdrop" data-trajectories="demo/broucke-sample.js" data-trajectories-select="frame=pulsating" data-trajectories-color="family" data-trajectories-ramp="e" data-trajectories-colormap="viridis" data-duration="3" data-stagger="0.6">';
+  const BROUCKE = '<div class="backdrop" data-trajectories="src/backdrops/broucke-sample.js" data-trajectories-select="frame=pulsating" data-trajectories-color="family" data-trajectories-ramp="e" data-trajectories-colormap="viridis" data-duration="3" data-stagger="0.6">';
   const TUBES = '<div class="backdrop" data-backdrop="tubes" data-cx="0.97" data-cy="0" data-half="0.5">';
 
   let browser;
@@ -820,7 +820,7 @@ describe('the list of backdrops of Media > Backdrop…', () => {
       await openList(page, LIST.length);
       await pick(page, 'broucke', before);
       const text = await render(page);
-      assert.equal(tagOf(text, '<h2>Show your steps one at a time'), '<div class="backdrop" data-trajectories="demo/broucke-sample.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating" data-trajectories-color="family" data-trajectories-ramp="e" data-trajectories-colormap="viridis" data-duration="3" data-stagger="0.6">');
+      assert.equal(tagOf(text, '<h2>Show your steps one at a time'), '<div class="backdrop" data-trajectories="src/backdrops/broucke-sample.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating" data-trajectories-color="family" data-trajectories-ramp="e" data-trajectories-colormap="viridis" data-duration="3" data-stagger="0.6">');
       assert.equal((await state(page, 'edit.undo')).label, 'Undo Replace Backdrop');
       assert.equal(await trajectories(page), 8);
       await undo(page);
@@ -897,7 +897,7 @@ describe('Broucke Families and the names of colormaps', () => {
   const MENU = '.beeson-edit-menu.select';
   const LIST = ['Beeson Logo', 'Cislunar Manifolds', 'Earth Manifolds', 'Poincaré Sections', 'Invariant Tori', 'Saddle Manifolds', 'Normal Form', 'Broucke Families'];
   const FAMILIES = ['7', '11', '7/11'];
-  const BROUCKE = '<div class="backdrop" data-trajectories="demo/broucke-sample.js" data-trajectories-select="frame=pulsating" data-trajectories-color="family" data-trajectories-ramp="e" data-trajectories-colormap="viridis" data-duration="3" data-stagger="0.6">';
+  const BROUCKE = '<div class="backdrop" data-trajectories="src/backdrops/broucke-sample.js" data-trajectories-select="frame=pulsating" data-trajectories-color="family" data-trajectories-ramp="e" data-trajectories-colormap="viridis" data-duration="3" data-stagger="0.6">';
   const STEPS = '<h2>Show your steps one at a time';
 
   let browser;
@@ -1033,7 +1033,7 @@ describe('Broucke Families and the names of colormaps', () => {
       await popupItems(page, 'Backdrop');
       await choose(page, 'Broucke Families', page.source);
       const text = await render(page);
-      assert.match(tagOf(text, STEPS), /data-trajectories="demo\/broucke-sample\.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating"/);
+      assert.match(tagOf(text, STEPS), /data-trajectories="src\/backdrops\/broucke-sample\.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating"/);
       assert.doesNotMatch(backdropOf(text, STEPS), /class="label"/);
       assert.equal(await popupText(page, 'Family'), '7');
       assert.equal(await popupText(page, 'Colormap'), 'Viridis');
@@ -1322,7 +1322,7 @@ describe('the Family, Frame, and Branch popups', () => {
     test(`each pick replaces the whole selection with one of the eight as one entry of the history, keeping the frame, and keeping the branch in Frame (${platform})`, async (t) => {
       const page = await load(t, platform, PICKS, 0);
       await selectBackdrop(page);
-      const tag = (select) => `<div class="backdrop" data-trajectories="../../demo/broucke-sample.js" data-trajectories-select="${select}" data-trajectories-color="family" data-trajectories-ramp="e">`;
+      const tag = (select) => `<div class="backdrop" data-trajectories="../../src/backdrops/broucke-sample.js" data-trajectories-select="${select}" data-trajectories-color="family" data-trajectories-ramp="e">`;
       await pickItem(page, 'Family', '7');
       assert.equal(await render(page), page.source);
       const steps = [
@@ -1368,7 +1368,7 @@ describe('the Family, Frame, and Branch popups', () => {
       assert.equal(await render(page), page.source);
       await pickItem(page, 'Family', '7', page.source);
       const text = await render(page);
-      assert.equal(tagOf(text, '<h2>Seven about the barycenter'), '<div class="backdrop" data-trajectories="../../demo/broucke-sample.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating" data-trajectories-color="family" data-trajectories-ramp="e">');
+      assert.equal(tagOf(text, '<h2>Seven about the barycenter'), '<div class="backdrop" data-trajectories="../../src/backdrops/broucke-sample.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating" data-trajectories-color="family" data-trajectories-ramp="e">');
       assert.equal((await state(page, 'edit.undo')).label, 'Undo Family');
       assert.deepEqual([await popupText(page, 'Family'), await popupText(page, 'Frame'), await popupText(page, 'Branch')], ['7', 'Rotating', 'Periapsis']);
       await undo(page);
@@ -1378,7 +1378,7 @@ describe('the Family, Frame, and Branch popups', () => {
       await frames(page);
       await selectBackdrop(page);
       await pickItem(page, 'Family', '11', page.source);
-      assert.equal(tagOf(await render(page), '<h2>Every record'), '<div class="backdrop" data-trajectories="../../demo/broucke-sample.js" data-trajectories-color="family" data-trajectories-ramp="e" data-trajectories-select="family=11,frame=pulsating">');
+      assert.equal(tagOf(await render(page), '<h2>Every record'), '<div class="backdrop" data-trajectories="../../src/backdrops/broucke-sample.js" data-trajectories-color="family" data-trajectories-ramp="e" data-trajectories-select="family=11,frame=pulsating">');
     });
 
     test(`Broucke Families is listed when the first backdrop of its file in the deck is missing and a later one is found (${platform})`, async (t) => {
@@ -1391,7 +1391,7 @@ describe('the Family, Frame, and Branch popups', () => {
       assert.ok(list.includes('Broucke Families'), list.join(', '));
       await pick(page, 'Broucke Families', page.source);
       const tag = tagOf(await render(page), '<h2>A scene');
-      assert.match(tag, /data-trajectories="\.\.\/\.\.\/demo\/broucke-sample\.js"/);
+      assert.match(tag, /data-trajectories="\.\.\/\.\.\/src\/backdrops\/broucke-sample\.js"/);
       assert.match(tag, /data-trajectories-select="family=7,branch=periapsis,frame=pulsating"/);
       assert.equal((await state(page, 'edit.undo')).label, 'Undo Replace Backdrop');
       await undo(page);
@@ -1740,7 +1740,7 @@ describe('picks in the popups give back the bytes', () => {
       assert.deepEqual(items.find((i) => i[0] === 'Broucke Families'), ['Broucke Families', false, false], js(items));
       await press(page, 'Escape');
       const text = await pick(page, 'Backdrop', 'Broucke Families', 'Undo Change Backdrop');
-      assert.match(tagOf(text, '<h2>One family</h2>'), /data-trajectories="\.\.\/\.\.\/demo\/broucke-sample\.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating"/);
+      assert.match(tagOf(text, '<h2>One family</h2>'), /data-trajectories="\.\.\/\.\.\/src\/backdrops\/broucke-sample\.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating"/);
       assert.equal(await popupText(page, 'Backdrop'), 'Broucke Families');
     });
   }
@@ -1757,7 +1757,7 @@ describe('built-in backdrops whose file is not found', () => {
   const KEYS = ['logo', 'tubes', 'wideRibbon', 'poincare', 'tori', 'saddle', 'normalForm', 'broucke'];
   const LIST = ['Beeson Logo', 'Cislunar Manifolds', 'Earth Manifolds', 'Poincaré Sections', 'Invariant Tori', 'Saddle Manifolds', 'Normal Form', 'Broucke Families'];
   const LOGO_TITLE = 'brand/transfer.js is not found next to the deck';
-  const BROUCKE_TITLE = 'demo/broucke-sample.js is not found next to the deck';
+  const BROUCKE_TITLE = 'src/backdrops/broucke-sample.js is not found next to the deck';
 
   let browser;
   let server;
@@ -1836,7 +1836,7 @@ describe('built-in backdrops whose file is not found', () => {
       await press(page, 'Escape');
       await openList(page);
       await press(page, 'Escape');
-      assert.equal(failures(page, 'demo/broucke-sample.js'), 1, page.errors.join('\n'));
+      assert.equal(failures(page, 'src/backdrops/broucke-sample.js'), 1, page.errors.join('\n'));
       assert.equal(failures(page, 'brand/transfer.js'), 1, page.errors.join('\n'));
     });
 
@@ -1877,7 +1877,7 @@ describe('built-in backdrops whose file is not found', () => {
       }
       await openList(page);
       await press(page, 'Escape');
-      assert.equal(failures(page, 'demo/broucke-sample.js'), 1, page.errors.join('\n'));
+      assert.equal(failures(page, 'src/backdrops/broucke-sample.js'), 1, page.errors.join('\n'));
     });
 
     test(`a talk with a Broucke backdrop of its own file offers Broucke Families from this file, with the popups of the backdrop of the deck as they were (${platform})`, async (t) => {
@@ -1891,7 +1891,7 @@ describe('built-in backdrops whose file is not found', () => {
       await page.waitFor(`window.BeesonEditor.render() !== ${js(page.source)}`);
       await frames(page);
       const text = await render(page);
-      assert.match(text, /<div class="backdrop" data-trajectories="\.\.\/\.\.\/demo\/broucke-sample\.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating"[^>]*><\/div>\s*<h2>A content slide without a backdrop/);
+      assert.match(text, /<div class="backdrop" data-trajectories="\.\.\/\.\.\/src\/backdrops\/broucke-sample\.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating"[^>]*><\/div>\s*<h2>A content slide without a backdrop/);
       assert.equal((await state(page, 'edit.undo')).label, 'Undo Add Backdrop');
       await undo(page);
       assert.equal(await render(page), page.source);
@@ -2054,7 +2054,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
       assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Motion']);
       const out = await drawn(page);
       assert.deepEqual({ ...out, inked: out.inked > 1000 }, { count: 1, canvases: ['dots'], labels: 0, inked: true, fitted: true });
-      assert.equal(await page.evaluate(`document.querySelectorAll('script[src*="/backdrops/"]').length`), 0);
+      assert.equal(await page.evaluate(`document.querySelectorAll('script[src*="theme/backdrops/"]').length`), 0);
       assert.deepEqual(page.errors, []);
     });
 

@@ -172,7 +172,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     warmChromeIdleMs: overrides.warmChromeIdleMs ?? positiveInt(env.TYCHO_TALK_WARM_CHROME_IDLE_MS, 5 * 60 * 1000),
     uploadMaxBytes: overrides.uploadMaxBytes ?? positiveInt(env.TYCHO_TALK_UPLOAD_MAX_BYTES, 64 * 1024 * 1024),
     exportMaxBytes: overrides.exportMaxBytes ?? positiveInt(env.TYCHO_TALK_EXPORT_MAX_BYTES, 2 * 1024 * 1024 * 1024),
-    exportTimeoutMs: overrides.exportTimeoutMs ?? (positiveInt(env.TYCHO_TALK_EXPORT_TIMEOUT_MS, 0) || 20 * 60 * 1000),
+    exportTimeoutMs: overrides.exportTimeoutMs ?? (positiveInt(env.TYCHO_TALK_EXPORT_TIMEOUT_MS, 0) || 90 * 60 * 1000),
     projectWarnBytes: overrides.projectWarnBytes ?? positiveInt(env.TYCHO_TALK_PROJECT_WARN_BYTES, 2 * 1024 * 1024 * 1024),
     historyMaxBytes: overrides.historyMaxBytes ?? positiveInt(env.TYCHO_TALK_HISTORY_MAX_BYTES, 32 * 1024 * 1024),
     commentThreadsMax: overrides.commentThreadsMax ?? positiveInt(env.TYCHO_TALK_COMMENT_THREADS_MAX, 2000),

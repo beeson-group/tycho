@@ -156,7 +156,7 @@ export function inputsStamp(root: string, tex: string | null): string {
 }
 
 const CLOSE_WAIT_MS = 10_000;
-const CHECK_MS = 10 * 60_000;
+export const CHECK_MS = 30 * 60_000;
 const THUMBNAIL_MS = 2 * 60_000;
 const THUMB = { talk: { width: 640, height: 360 }, poster: { width: 432, height: 600 } };
 const CACHE_BYTES = 32 * 1024 * 1024;

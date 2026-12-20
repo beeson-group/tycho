@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../server/config.ts';
 import { projectTex } from '../server/exports.ts';
 import { blankDeckHtml } from '../server/files.ts';
-import { deckSlides, Thumbs, WarmVerifier } from '../server/verify.ts';
+import { CHECK_MS, deckSlides, Thumbs, WarmVerifier } from '../server/verify.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -123,6 +123,12 @@ test('a deck that shows more slides than its source has sections is not checked,
     { slide: 1, kind: 'slides', text: 'reveal.js shows 5002 slides, and the source of the deck has 2 sections, hence the deck was not checked' },
   ]);
   assert.deepEqual(result.slidesChecked, []);
+});
+
+test('an export is stopped after 90 minutes and a check after 30 minutes, which is about 3 times what the largest talk needs', () => {
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(tmpdir(), 'slides-deadlines'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false });
+  assert.equal(config.exportTimeoutMs, 90 * 60_000);
+  assert.equal(CHECK_MS, 30 * 60_000);
 });
 
 test('a check that does not finish by its deadline fails with a clear message, and the next check runs', async (t) => {

@@ -460,6 +460,68 @@ test('a deck origin of its own takes a one-time ticket, never the dashboard cook
   assert.equal((await jsonReq(deck, `${path}/index.html`, { cookie: viewerCookie })).status, 403);
 });
 
+test('a request with two cookies of the session, or of one project, is answered as signed out', async (t) => {
+  const { running } = await bootServer(t, { deckPort: 0 });
+  const base = running.url;
+  const deck = running.deckOrigin;
+  const claudio = await signIn(base, 'claudio');
+  const jannik = await signIn(base, 'jannik');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: claudio.cookie, body: { title: 'Twice' } })).data.project;
+  await shareAccepted(base, claudio.cookie, project.id, 'jannik', jannik.cookie, 'editor');
+  const loginOf = async (cookie) => (await jsonReq(base, '/api/auth/me', { cookie })).data.user?.login ?? null;
+  assert.equal(await loginOf(claudio.cookie), 'claudio');
+  for (const cookie of [`${claudio.cookie}; ${jannik.cookie}`, `${jannik.cookie}; ${claudio.cookie}`, `${claudio.cookie}; other=1; ${claudio.cookie}`]) {
+    assert.equal(await loginOf(cookie), null, cookie);
+    assert.equal((await jsonReq(base, '/api/projects', { cookie })).status, 401, cookie);
+    assert.equal((await jsonReq(base, '/api/projects', { method: 'POST', cookie, body: { title: 'As somebody else' } })).status, 401, cookie);
+    assert.equal((await jsonReq(base, `/p/${project.id}/index.html`, { cookie })).status, 401, cookie);
+  }
+  assert.equal(await loginOf(`constructor=1; ${claudio.cookie}; other=1`), 'claudio');
+
+  const page = `/p/${project.id}/index.html`;
+  const landed = async (cookie) => (await land(deck, (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie })).data.launchUrl)).cookie;
+  const [mine, theirs] = [await landed(claudio.cookie), await landed(jannik.cookie)];
+  assert.equal((await jsonReq(deck, page, { cookie: mine })).status, 200);
+  for (const cookie of [`${mine}; ${theirs}`, `${theirs}; ${mine}`]) {
+    assert.equal((await jsonReq(deck, page, { cookie })).status, 401, cookie);
+  }
+});
+
+test('over HTTPS, the session and the OAuth state are read only from cookies that are bound to the host of the dashboard', async (t) => {
+  const { running } = await bootServer(t, { secureCookies: true, githubClientId: 'id', githubClientSecret: 'secret' });
+  const base = running.url;
+  const fetched = globalThis.fetch;
+  globalThis.fetch = (url, init) => (String(url).startsWith(base) ? fetched(url, init) : Promise.reject(new Error(`a test reached ${url}`)));
+  t.after(() => {
+    globalThis.fetch = fetched;
+  });
+  const bound = (name, maxAge) => new RegExp(`^__Host-${name}=[^;]*; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax; Secure$`);
+
+  const login = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'claudio', name: 'Claudio', isOrgMember: true } });
+  assert.match(login.setCookie[0], bound('slides_session', 2592000));
+  const token = login.setCookie[0].split(';')[0].split('=')[1];
+  const loginOf = async (cookie) => (await jsonReq(base, '/api/auth/me', { cookie })).data.user?.login ?? null;
+  assert.equal(await loginOf(`__Host-slides_session=${token}`), 'claudio');
+  assert.equal(await loginOf(`slides_session=${token}`), null);
+  assert.equal(await loginOf(`__host-slides_session=${token}`), null);
+  assert.equal(await loginOf(`slides_session=${token}; __Host-slides_session=${token}`), 'claudio');
+
+  const start = await jsonReq(base, '/api/auth/github');
+  assert.match(start.setCookie[0], bound('slides_oauth_state', 600));
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const callback = (cookie) => jsonReq(base, `/api/auth/github/callback?code=x&state=${state}`, { cookie });
+  for (const cookie of [`slides_oauth_state=${state}`, `__Host-slides_oauth_state=${state}; __Host-slides_oauth_state=${state}`]) {
+    const refused = await callback(cookie);
+    assert.equal(refused.headers.get('location'), '/login?error=invalid%20OAuth%20state', cookie);
+    assert.deepEqual(refused.setCookie, [], cookie);
+  }
+  assert.match((await callback(`__Host-slides_oauth_state=${state}`)).headers.get('location'), /^\/login\?error=a%20test%20reached%20https%3A%2F%2Fgithub\.com/);
+
+  const out = await jsonReq(base, '/api/auth/logout', { method: 'POST', cookie: `__Host-slides_session=${token}` });
+  assert.match(out.setCookie[0], bound('slides_session', 0));
+  assert.equal(await loginOf(`__Host-slides_session=${token}`), null);
+});
+
 test('raw previews are sandboxed, and decks on the shared origin get a protective policy', async (t) => {
   const { running } = await bootServer(t);
   const base = running.url;

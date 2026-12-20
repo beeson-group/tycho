@@ -39,7 +39,7 @@ Name things after the Term column, and do not use a word of the Avoid column. A 
 | Backdrop | Orbits displayed behind the words of a slide or in its figure box. | `drawing`, `data-scene` |
 | Figure box | The box of a content slide in which one figure is placed. | `zone` |
 | Plate | The figure box over a whole figure slide, behind its heading and caption. | |
-| File Tree | The column in which the files of a talk are listed, in place of the Navigator. | `Files dialog`, `file browser`, `explorer` |
+| File Tree | The column with the files of a talk, shown in place of the Navigator. | `Files dialog`, `file browser`, `explorer` |
 | Text element | An element edited in place, such as a heading, paragraph, list item, or cell. | `block` |
 | Text box | A paragraph placed freely on a slide, as in PowerPoint and Keynote. | |
 | Formula | A math display or inline formula of a slide, typeset by MathJax. | `equation` |

@@ -45,7 +45,9 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
   const frames = (count = 2): Promise<void> => chrome.evaluate(`(async () => { for (let i = 0; i < ${count}; i++) await frame(); })()`);
   const told = (): Promise<Told[]> => chrome.evaluate<Told[]>(`log.splice(0)`);
   const along = (t: number): Promise<{ x: number; y: number }> =>
-    chrome.evaluate(`(() => { const r = bar().getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - ${t} * r.height }; })()`);
+    chrome.evaluate(
+      `(() => { const g = bar(); const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + g.clientTop + (1 - ${t}) * g.clientHeight }; })()`,
+    );
   const mouse = async (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', t: number): Promise<void> => {
     const { x, y } = await along(t);
     await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
@@ -118,9 +120,11 @@ describe.skipIf(chromePath === null)('a page that hears the inputs of a viewer s
     await mouse('mousePressed', 0.02);
     await toldNear([0.216]);
     await chrome.evaluate(`(() => {
-      const r = bar().getBoundingClientRect();
+      const g = bar();
+      const r = g.getBoundingClientRect();
       for (let i = 6; i <= 20; i++) {
-        const at = { clientX: r.left + 2, clientY: r.bottom - (i / 20) * r.height, pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 };
+        const clientY = r.top + g.clientTop + (1 - i / 20) * g.clientHeight;
+        const at = { clientX: r.left + 2, clientY, pointerId: 1, pointerType: 'mouse', isPrimary: true, buttons: 1 };
         bar().dispatchEvent(new PointerEvent('pointermove', { ...at, bubbles: true, composed: true }));
       }
     })()`);

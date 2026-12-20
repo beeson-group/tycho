@@ -517,15 +517,15 @@ function spanOf(valueAt: (i: number) => number, count: number): number {
   return hi > lo ? hi - lo : 0;
 }
 
-/** How {@link followValue} reaches a value. */
+/** How {@link followValue} reaches a value, which is also the state of a drag that {@link followValue} keeps from one call to the next. */
 export interface FollowOptions {
   /** Whether the index after the last is the first, as for the frames of a loop. */
   periodic?: boolean;
-  /** Whether the nearest index with the value is reached past turning points, as on a click. */
+  /** Whether the nearest index with the value is reached past turning points, as on a click. Each call clears it. */
   jump?: boolean;
-  /** Whether a jump leaves the index at the start for its neighbor past the value, as a key step does, where a click would stay. */
+  /** Whether a jump leaves the index at the start for its neighbor past the value, as a key step does, where a click would stay. Each call clears it. */
   step?: boolean;
-  /** The direction in which the index at the start was reached, 1 or -1, by which a drag turns back from a turning point. */
+  /** The direction, 1 or -1, of the last move of a drag, by which a drag turns back from a turning point. Each move of a drag sets it. */
   came?: number;
   /** The largest turn back of the values that a drag passes as a ripple, by default a hundredth of the span of the values. */
   tolerance?: number;
@@ -535,10 +535,12 @@ export interface FollowOptions {
  * Returns the index of `count` values at which a colorbar dragged from the index `from` to `target` lands. A drag moves from `from` to the side
  * on which the values move toward `target`, stays on that stretch, and stops at a turning point or at an end. From a turning point, it turns
  * back the way it came, or else moves to the side that lands nearer `target`. A click, with `jump`, lands on the index nearest `from` at which
- * `target` is crossed.
+ * `target` is crossed, and stays at `from` for a `target` within the tolerance of its value, as on a press of the line that marks it.
  */
 export function followValue(valueAt: (i: number) => number, count: number, from: number, target: number, options: FollowOptions = {}): number {
   const { periodic = false, jump = false, step = false, came = 0 } = options;
+  if (jump) options.jump = false;
+  if (step) options.step = false;
   const index = (i: number) => (periodic ? ((i % count) + count) % count : i);
   const tolerance = options.tolerance ?? RIPPLE * spanOf(valueAt, count);
   const inside = (i: number) => periodic || (i >= 0 && i < count);
@@ -547,6 +549,7 @@ export function followValue(valueAt: (i: number) => number, count: number, from:
   if (start === 0 || !Number.isFinite(start)) return from;
   const crossed = (a: number, b: number) => Number.isFinite(a) && Number.isFinite(b) && (b === 0 || Math.sign(a) !== Math.sign(b));
   if (jump) {
+    if (!step && Math.abs(start) <= tolerance) return from;
     let [closest, least] = [from, Math.abs(start)];
     for (let k = 0; k < count; k++)
       for (const dir of [1, -1]) {
@@ -567,19 +570,64 @@ export function followValue(valueAt: (i: number) => number, count: number, from:
       const now = gap(i);
       if (!Number.isFinite(now)) break;
       if (crossed(before, now))
-        return { at: index(Math.abs(now) <= Math.abs(before) ? i : i - dir), steps: k, least: Math.min(Math.abs(now), Math.abs(before)), direct };
+        return { dir, at: index(Math.abs(now) <= Math.abs(before) ? i : i - dir), steps: k, least: Math.min(Math.abs(now), Math.abs(before)), direct };
       if (Math.abs(now) < least) [best, least] = [i, Math.abs(now)];
       else if (Math.abs(now) > least + tolerance) break;
       before = now;
     }
-    return { at: index(best), steps: Infinity, least, direct };
+    return { dir, at: index(best), steps: Infinity, least, direct };
   };
   const [ahead, behind] = [walk(1), walk(-1)];
-  if (ahead.direct !== behind.direct) return ahead.direct ? ahead.at : behind.at;
-  if (ahead.direct && came !== 0) return came > 0 ? behind.at : ahead.at;
-  if (ahead.steps < Infinity !== behind.steps < Infinity) return ahead.steps < Infinity ? ahead.at : behind.at;
-  if (ahead.least !== behind.least) return ahead.least < behind.least ? ahead.at : behind.at;
-  return ahead.steps <= behind.steps ? ahead.at : behind.at;
+  const moved =
+    ahead.direct !== behind.direct
+      ? ahead.direct
+        ? ahead
+        : behind
+      : ahead.direct && came !== 0
+        ? came > 0
+          ? behind
+          : ahead
+        : ahead.steps < Infinity !== behind.steps < Infinity
+          ? ahead.steps < Infinity
+            ? ahead
+            : behind
+          : ahead.least !== behind.least
+            ? ahead.least < behind.least
+              ? ahead
+              : behind
+            : ahead.steps <= behind.steps
+              ? ahead
+              : behind;
+  if (moved.at !== from) options.came = moved.dir;
+  return moved.at;
+}
+
+const BAR_STEPS: Readonly<Record<string, number>> = {
+  ArrowUp: 1,
+  ArrowRight: 1,
+  ArrowDown: -1,
+  ArrowLeft: -1,
+  PageUp: 10,
+  PageDown: -10,
+  Home: -Infinity,
+  End: Infinity,
+};
+
+/** Returns the step by which a key moves a colorbar, as {@link stepStop} takes it, or undefined for a key that does not move it. */
+export function barStep(key: string): number | undefined {
+  return Object.hasOwn(BAR_STEPS, key) ? BAR_STEPS[key] : undefined;
+}
+
+/**
+ * Returns the stop `by` stops beyond `value`, as a key steps a slider: up for a positive `by`, down for a negative one, and to the first or the
+ * last stop for an infinite one. `stops` are sorted from the lowest. A step does not pass the first or the last stop, and is undefined where no
+ * stop lies beyond `value`.
+ */
+export function stepStop(stops: readonly number[], value: number, by: number): number | undefined {
+  let i = -1;
+  if (by > 0) i = stops.findIndex((s) => s > value);
+  else for (let k = stops.length - 1; k >= 0 && i < 0; k--) if (stops[k]! < value) i = k;
+  return i < 0 || by === 0 ? undefined : stops[Math.min(stops.length - 1, Math.max(0, i + by - Math.sign(by)))];
 }
 
 export function barEnds(lo: number, hi: number): [string, string] {

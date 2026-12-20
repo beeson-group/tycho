@@ -590,7 +590,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           }
           await set(control('member'), start);
           const [lo, hi] = catalogPage.coloring().range;
-          const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g').getBoundingClientRect();
+          const g = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g');
+          const r = g.getBoundingClientRect();
           window.__followed = [];
           window.__apart = [];
           const v = document.querySelector('tycho-viewer');
@@ -599,7 +600,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             __followed.push(slot.members.indexOf(slot.member));
             __apart.push(Math.abs(v.state.inputs.member - catalogPage.coloring().value(slot.member)));
           });
-          return { x: r.left + r.width / 2, top: r.top, height: r.height, values, members: Array.from(slot.members), lo, hi, start };`);
+          return { x: r.left + r.width / 2, top: r.top + g.clientTop, height: g.clientHeight, values, members: Array.from(slot.members), lo, hi, start };`);
         const { values, start } = at;
         const steps = 30;
         const begin = (values[start]! - at.lo) / (at.hi - at.lo);
@@ -702,8 +703,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const start = first + Math.floor(longest / 2);
           await set(control('member'), start);
           const [lo, hi] = catalogPage.coloring().range;
-          const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g').getBoundingClientRect();
-          return { x: r.left + r.width / 2, top: r.top, height: r.height, values, lo, hi, start, first, longest };`);
+          const g = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g');
+          const r = g.getBoundingClientRect();
+          return { x: r.left + r.width / 2, top: r.top + g.clientTop, height: g.clientHeight, values, lo, hi, start, first, longest };`);
         const point = (t: number) => ({ x: at.x, y: at.top + at.height * (1 - t) });
         const pointer = (type: string, t: number) =>
           phone
@@ -758,6 +760,70 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen[0]!, 'the first step leaves the member').toBeLessThan(before);
         expect(seen[1]!).toBeLessThan(seen[0]!);
         expect(seen[2]!).toBeLessThan(seen[1]!);
+      });
+
+      it('steps the member to its neighbor along the colorbar with the arrow keys, over the members that the viewer does not display', async () => {
+        const at = await run<{ start: number; low: number; drawn: number; members: number }>(`
+          scrollTo(0, 0);
+          await set(control('family'), 'halo');
+          await set(control('color'), 'stability');
+          await set(document.querySelector('[name=preview]'), 10);
+          const values = Array.from(catalogPage.slot.members, (i) => catalogPage.coloring().value(i));
+          const start = values.indexOf(Math.max(...values));
+          await set(control('member'), start);
+          document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g').focus();
+          return { start, low: values.indexOf(Math.min(...values)), drawn: catalogPage.view.count, members: values.length };`);
+        const key = { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 };
+        const seen: [number, number][] = [];
+        for (let k = 0; k < 12; k++) {
+          await chrome.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
+          await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+          seen.push(
+            await run<[number, number]>(
+              `await settle(); const { slot } = catalogPage; return [slot.members.indexOf(slot.member), catalogPage.coloring().value(slot.member)];`,
+            ),
+          );
+        }
+        await run(`await set(document.querySelector('[name=preview]'), 30); await set(control('color'), 'jacobi');`);
+        expect(await errors()).toEqual([]);
+        expect(at.members).toBeGreaterThan(at.drawn);
+        const path = [at.start, ...seen.map(([m]) => m)];
+        expect(
+          path.every((m, i) => i === 0 || Math.abs(m - path[i - 1]!) <= 1),
+          `each step moves to a neighbor: ${path}`,
+        ).toBe(true);
+        expect(seen.every(([, v], i) => i === 0 || v <= seen[i - 1]![1])).toBe(true);
+        expect(seen.at(-1)![0], 'the steps end at the lowest member').toBe(at.low);
+      });
+
+      it('keeps the member on a press of the line of the colorbar at a turning point', async () => {
+        const at = await run<{ x: number; y: number; peak: number }>(`
+          scrollTo(0, 0);
+          await set(control('family'), 'halo');
+          await set(control('color'), 'stability');
+          const values = Array.from(catalogPage.slot.members, (i) => catalogPage.coloring().value(i));
+          const top = Math.max(...values);
+          const peak = values.findIndex((v, k) => k > 0 && v > values[k - 1] && v > values[k + 1] && v < top);
+          await set(control('member'), peak);
+          const g = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g');
+          const r = g.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: g.querySelector('i').getBoundingClientRect().top, peak };`);
+        const press = async (y: number) => {
+          const point = { x: at.x, y };
+          if (phone) {
+            await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+            await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          } else {
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 });
+            await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0, clickCount: 1 });
+          }
+          return run<number>(`await settle(); return catalogPage.slot.members.indexOf(catalogPage.slot.member);`);
+        };
+        const seen = [await press(at.y), await press(at.y - 1), await press(at.y + 1)];
+        await run(`await set(control('color'), 'jacobi');`);
+        expect(await errors()).toEqual([]);
+        expect(at.peak).toBeGreaterThan(0);
+        expect(seen).toEqual([at.peak, at.peak, at.peak]);
       });
 
       it('reaches more members by a drag along the colorbar than the viewer displays', async () => {

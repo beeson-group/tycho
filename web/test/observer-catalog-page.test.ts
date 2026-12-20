@@ -981,8 +981,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         }
         v.seekFrame(start);
         await settle();
-        const r = v.shadowRoot.querySelector('.panel .cbar-g').getBoundingClientRect();
-        return { x: r.left + r.width / 2, top: r.top, height: r.height, along, lo, hi, start };`);
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, top: r.top + g.clientTop, height: g.clientHeight, along, lo, hi, start };`);
       const { along, start } = bar;
       const n = along.length;
       const steps = 40;
@@ -1034,38 +1035,39 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 120_000);
 
+    const STRETCHES = `
+        const ripple = 0.01 * (Math.max(...along) - Math.min(...along));
+        const low = along.indexOf(Math.min(...along));
+        const turns = [low];
+        let [up, best] = [true, low];
+        for (let k = 1; k <= n; k++) {
+          const f = (low + k) % n;
+          if (up ? along[f] > along[best] : along[f] < along[best]) best = f;
+          else if (Math.abs(along[f] - along[best]) > ripple) {
+            turns.push(best);
+            [up, best] = [!up, f];
+          }
+        }
+        turns.push(low);
+        const stretches = turns.slice(1).map((to, i) => ({ from: turns[i], to, up: i % 2 === 0, length: (to - turns[i] + n) % n }));`;
+
     it('pauses the clock on a press of the local stability colorbar, and turns a fast drag back from a turning point the way it came', async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
       await chrome.evaluate(READY);
-      const bar = await run<{
-        x: number;
-        top: number;
-        height: number;
-        along: number[];
-        lo: number;
-        hi: number;
-        start: number;
-        first: number;
-        longest: number;
-      }>(`
+      const bar = await run<{ x: number; top: number; height: number; along: number[]; lo: number; hi: number; start: number; first: number; last: number }>(`
         await set(control('color'), 'local');
         ${ALONG}
-        const rising = (f) => along[(f + 1) % n] > along[f];
-        let [first, longest] = [0, 0];
-        for (let f = 0; f < n; f++) {
-          if (!rising(f) || rising((f + n - 1) % n)) continue;
-          let length = 0;
-          while (length < n && rising((f + length) % n)) length++;
-          if (length > longest) [first, longest] = [f, length];
-        }
-        const start = (first + Math.floor(longest / 2)) % n;
+        ${STRETCHES}
+        const rising = stretches.filter((s) => s.up).reduce((a, b) => (b.length > a.length ? b : a));
+        const start = (rising.from + Math.floor(rising.length / 2)) % n;
         v.seekFrame(start);
         await settle();
         v.play();
-        const r = v.shadowRoot.querySelector('.panel .cbar-g').getBoundingClientRect();
-        return { x: r.left + r.width / 2, top: r.top, height: r.height, along, lo, hi, start, first, longest };`);
-      const { along, first, longest } = bar;
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, top: r.top + g.clientTop, height: g.clientHeight, along, lo, hi, start, first: rising.from, last: rising.to };`);
+      const { along, first, last } = bar;
       const n = along.length;
       const mouse = (type: string, t: number) =>
         chrome.send('Input.dispatchMouseEvent', {
@@ -1082,17 +1084,73 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         );
       await mouse('mousePressed', (along[bar.start]! - bar.lo) / (bar.hi - bar.lo));
       const [pressed, playing] = await read();
-      await mouse('mouseMoved', 0.99);
+      await mouse('mouseMoved', 1.05);
       const [top] = await read();
       await mouse('mouseMoved', -0.05);
       const [bottom] = await read();
       await mouse('mouseReleased', -0.05);
-      const back = (f: number) => (top - f + n) % n;
+      const on = (f: number) => (f - first + n) % n <= (last - first + n) % n;
       expect(playing, 'a press on the colorbar pauses the clock').toBe(false);
-      expect(loopDistance(n)(pressed, bar.start)).toBeLessThanOrEqual(1);
-      expect(top, 'the drag up stops at the top of the rising stretch').toBe((first + longest) % n);
-      expect(back(bottom), 'the drag down turns back the way it came').toBeLessThanOrEqual(longest);
-      expect(bottom, 'the drag down stops at the bottom of the rising stretch').toBe(first);
+      expect(on(pressed), 'the press keeps the clock on the rising stretch').toBe(true);
+      expect(top, 'the drag up stops at the top of the rising stretch').toBe(last);
+      expect(bottom, 'the drag down turns back the way it came, to the bottom of the rising stretch').toBe(first);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    it('turns a drag of the local stability colorbar back the way it came after a move over more than half of the loop', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{
+        x: number;
+        top: number;
+        height: number;
+        along: number[];
+        lo: number;
+        hi: number;
+        from: number;
+        to: number;
+        up: boolean;
+        length: number;
+      }>(`
+        await set(control('color'), 'local');
+        ${ALONG}
+        ${STRETCHES}
+        const long = stretches.reduce((a, b) => (b.length > a.length ? b : a));
+        v.seekFrame((long.from + 20) % n);
+        await settle();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, top: r.top + g.clientTop, height: g.clientHeight, along, lo, hi, ...long };`);
+      const { along, from, to, up, length } = bar;
+      const n = along.length;
+      const t = (f: number) => (along[f % n]! - bar.lo) / (bar.hi - bar.lo);
+      const mouse = (type: string, at: number) =>
+        chrome.send('Input.dispatchMouseEvent', {
+          type,
+          x: bar.x,
+          y: bar.top + bar.height * (1 - at),
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          clickCount: 1,
+        });
+      const frame = () =>
+        run<number>(
+          `await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return document.querySelector('tycho-viewer').store.frame;`,
+        );
+      const back = from + Math.floor(length / 2);
+      await mouse('mousePressed', t(from + 20));
+      const pressed = await frame();
+      await mouse('mouseMoved', up ? 1.05 : -0.05);
+      const end = await frame();
+      await mouse('mouseMoved', t(back));
+      const returned = await frame();
+      await mouse('mouseReleased', t(back));
+      expect(length, 'the longest stretch is longer than half of the loop').toBeGreaterThan(n / 2);
+      expect(loopDistance(n)(pressed, (from + 20) % n)).toBeLessThanOrEqual(1);
+      expect(end, 'the drag follows the stretch to its end').toBe(to);
+      expect((returned - from + n) % n, 'the drag back stays on the stretch').toBeLessThanOrEqual(length);
+      expect(loopDistance(n)(returned, back % n)).toBeLessThanOrEqual(2);
       expect(await errors()).toEqual([]);
     }, 120_000);
 

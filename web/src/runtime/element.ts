@@ -81,8 +81,11 @@ import {
   barEnds,
   barValue,
   followValue,
+  barStep,
+  stepStop,
   captionPanel,
   type ColorbarLink,
+  type FollowOptions,
   type FrameReport,
   type ReadoutTile,
   sliderDecimals,
@@ -4628,7 +4631,7 @@ export class TychoViewerElement extends Base {
     body.append(ticks, grad);
     root.append(title, body);
     const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null, seek: null, placed: null };
-    const drag = { jump: false, came: 0 };
+    const drag: FollowOptions = { periodic: true, jump: false, came: 0 };
     const set = oncePerFrame((t: number) => (d.link !== null ? this.setFromBar(d, t) : this.seekFromBar(d, t, drag)));
     grad.addEventListener('pointerdown', (ev) => {
       if ((d.link === null && d.seek === null) || ev.button !== 0) return;
@@ -4639,22 +4642,29 @@ export class TychoViewerElement extends Base {
       [drag.jump, drag.came] = [true, 0];
       if (d.seek !== null) this.pause();
       const at = (e: PointerEvent) => {
-        const r = grad.getBoundingClientRect();
-        set(r.height > 0 ? (r.bottom - e.clientY) / r.height : 0);
+        const h = grad.clientHeight;
+        set(h > 0 ? (grad.getBoundingClientRect().top + grad.clientTop + h - e.clientY) / h : 0);
       };
       at(ev);
-      follow(grad, at, () => {});
+      follow(
+        grad,
+        (e) => {
+          drag.jump = false;
+          at(e);
+        },
+        () => {},
+      );
     });
     grad.addEventListener('dblclick', stop);
     grad.addEventListener('keydown', (ev) => {
       if (d.link === null && d.seek === null) return;
-      const by: Record<string, number> = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10, Home: -Infinity, End: Infinity };
-      if (!(ev.key in by)) return;
+      const by = barStep(ev.key);
+      if (by === undefined) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (d.link !== null) return this.stepBar(pid, d, by[ev.key]!);
+      if (d.link !== null) return this.stepBar(pid, d, by);
       const frame = this.store!.frame;
-      this.step(Math.min(Math.max(by[ev.key]!, -frame), this.scene!.clock.frame_count - 1 - frame));
+      this.step(Math.min(Math.max(by, -frame), this.scene!.clock.frame_count - 1 - frame));
     });
     return d;
   }
@@ -4688,7 +4698,7 @@ export class TychoViewerElement extends Base {
     d.grad.setAttribute('aria-valuetext', text);
   }
 
-  private seekFromBar(d: BarDom, t: number, drag: { jump: boolean; came: number }): void {
+  private seekFromBar(d: BarDom, t: number, drag: FollowOptions): void {
     const scene = this.scene;
     const seek = d.seek;
     if (seek === null || scene === null || this.store === null || this.geometry === null) return;
@@ -4697,13 +4707,8 @@ export class TychoViewerElement extends Base {
     const tc = this.geometry.readings(seek.set, this.store.state.clock.channel).clocks[seek.trajectory];
     if (tc === undefined || !set.hasChannel(seek.channel)) return;
     const n = scene.clock.frame_count;
-    const from = this.store.frame;
     const valueAt = (k: number) => channelAtReading(set, tc, seek.trajectory, seek.channel, scene.clock, k / n);
-    const at = followValue(valueAt, n, from, barValue(lo, hi, t), { periodic: true, jump: drag.jump, came: drag.came });
-    const step = (at - from + n) % n;
-    if (!drag.jump && step !== 0) drag.came = step > n / 2 ? -1 : 1;
-    drag.jump = false;
-    this.seekFrame(at);
+    this.seekFrame(followValue(valueAt, n, this.store.frame, barValue(lo, hi, t), drag));
   }
 
   private stepBar(pid: string, d: BarDom, by: number): void {
@@ -4712,9 +4717,14 @@ export class TychoViewerElement extends Base {
     const st = this.store!.state;
     if (stops.length === 0 || st.panels[pid] === undefined) return;
     const value = this.panelValue({ scene: this.scene!, state: st, panel: st.panels[pid]! }, d.link.input) as number;
-    const i = Math.min(stops.length - 1, Math.max(0, nearestStop(stops, value) + by));
+    const next = stepStop(
+      [...new Set([d.range[0], ...stops, d.range[1]])].sort((x, y) => x - y),
+      value,
+      by,
+    );
+    if (next === undefined) return;
     const input = d.link.input;
-    this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, stops[i]!)));
+    this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, next)));
   }
 
   private startDrag(ev: PointerEvent, payload: DragPayload, capture: HTMLElement, handle: HTMLElement): void {

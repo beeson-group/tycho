@@ -420,7 +420,7 @@ export class TychoManifoldsElement extends Base {
 
     const arc = stamp('div', 'arc');
     this.readouts = document.createElement('tycho-readouts') as TychoReadoutsElement;
-    this.readouts.setAttribute('stack', '');
+    this.readouts.setAttribute('columns', '2');
     this.menu = document.createElement('tycho-object-menu') as TychoObjectMenuElement;
     this.menu.offers = ['save'];
     arc.append(stamp('span', 'name', 'Picked arc'), this.menu, this.readouts);
@@ -653,8 +653,7 @@ export class TychoManifoldsElement extends Base {
       this.readouts.items = [
         { key: 'phase', label: 'Phase, τ', unit: u.timeUnit, units: timeUnits(u.timeUnit), format: formats.phase, info: TIPS.phase },
         { key: 'stop', label: 'Stop', chars: STOP_CHARS, info: TIPS.stop },
-        ...['x', 'y', 'z'].map((c) => axis(c, u.lengthUnit, formats.length)),
-        ...['vx', 'vy', 'vz'].map((c) => axis(c, u.velocityUnit, formats.velocity)),
+        ...['x', 'y', 'z'].flatMap((c) => [axis(c, u.lengthUnit, formats.length), axis(`v${c}`, u.velocityUnit, formats.velocity)]),
       ];
     }
     const a = this._arc;

@@ -462,6 +462,42 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
+  for (const size of SIZES)
+    it(`lays out the readouts of the selected manifold arc in the readout grid, in ${size.phone ? 'one column' : 'two columns'}, whose cells keep their places when an arc is selected, cleared, or shown in other units, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      await run(`${opened}
+        window.cells = () =>
+          [...part('tycho-readouts').shadowRoot.querySelectorAll('.rgrid > div')].map((c) => {
+            const r = c.getBoundingClientRect();
+            return [c.dataset.key, ...[r.left, r.top, r.width, r.height].map((x) => (Math.round(2 * x) / 2).toFixed(1))].join(' ');
+          });
+        window.blank = cells();`);
+      const layout = await run<{ keys: string[]; columns: number }>(`
+        const cells = [...part('tycho-readouts').shadowRoot.querySelectorAll('.rgrid > div')];
+        return { keys: cells.map((c) => c.dataset.key), columns: new Set(cells.map((c) => Math.round(c.getBoundingClientRect().left))).size };`);
+      expect(layout).toEqual({ keys: ['phase', 'stop', 'x', 'vx', 'y', 'vy', 'z', 'vz'], columns: size.phone ? 1 : 2 });
+      const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
+      expect(at).not.toBeNull();
+      await tap(size, at!);
+      const seen = await run<Record<string, string[]>>(`
+        const out = { picked: man.picked === null ? ['none'] : cells() };
+        if (man.picked === null) return out;
+        window.blank = cells();
+        await units('km');
+        const km = cells();
+        out.km = km.map((c, i) => c === blank[i] ? 'kept' : c + ' from ' + blank[i]);
+        part('.chip[data-branch="' + man.arcs[man.picked].branch + '"]').click();
+        await settle();
+        out.cleared = cells().map((c, i) => c === km[i] ? 'kept' : c + ' from ' + km[i]);
+        out.values = [...part('tycho-readouts').shadowRoot.querySelectorAll('dd b')].filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent);
+        return out;`);
+      expect(seen.picked).not.toEqual(['none']);
+      expect(seen.km).toEqual(Array(8).fill('kept'));
+      expect(seen.cleared).toEqual(Array(8).fill('kept'));
+      expect(seen.values).toEqual([]);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
   it('trims the arcs when the duration changes, without integrating them again', async () => {
     await open(SIZES[0], 'dark');
     await run(opened);

@@ -34,6 +34,7 @@ export function basics(kit: Kit, c: Colors, o: { lines: boolean; tab: boolean })
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: c.selection },
     '.cm-matchingBracket': { backgroundColor: c.highlight },
     '.cm-placeholder': { color: c.faint },
+    '@media (pointer: coarse)': { '.cm-content': { fontSize: '16px' } },
   });
   const colors = HighlightStyle.define([
     { tag: [tags.keyword, tags.tagName, tags.controlKeyword, tags.definitionKeyword, tags.moduleKeyword], color: c.keyword },

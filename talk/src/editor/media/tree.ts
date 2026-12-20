@@ -73,7 +73,7 @@ async function readyOf(app: App, kind: Placed, path: string, near: string[]): Pr
 
 async function sceneOf(path: string): Promise<string> {
   const response = await fetch(new URL(path, document.baseURI).href).catch(() => null);
-  if (!response?.ok) throw new Error(`${path} cannot be read`);
+  if (!response?.ok) throw new Error(`${path} could not be read`);
   const viewer = new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('tycho-viewer');
   if (!viewer) throw new Error(`${path} does not contain a tycho-viewer`);
   return viewer.outerHTML;

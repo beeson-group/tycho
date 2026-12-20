@@ -202,6 +202,7 @@ test('Blank opens the sheet with Insert, which writes the source and puts the fi
   await wait(phone);
   await phone.evaluate(`${E}.exec('format.tikzSource')`);
   await phone.waitFor(`document.querySelector('${SHEET}')?.open && document.querySelector('${SHEET} textarea').value !== '' && !!document.querySelector('${SHEET} .cm-editor')`);
+  assert.equal(await phone.evaluate(`getComputedStyle(document.querySelector('${SHEET} .cm-content')).fontSize`), '16px');
   const fit = await phone.evaluate(`(() => {
     const d = document.querySelector('${SHEET}').getBoundingClientRect();
     const t = document.querySelector('${SHEET} .cm-editor').getBoundingClientRect();

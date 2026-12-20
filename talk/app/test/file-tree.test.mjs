@@ -487,6 +487,7 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   assert.equal(await page.evaluate(LOADED('codemirror')), false);
   await page.evaluate(`${ROW('preamble.tex')}.click()`);
   await page.waitFor(`!!${VIEW('.cm-editor .cm-lineNumbers')}`, 20_000);
+  assert.equal(await page.evaluate(`getComputedStyle(${VIEW('.cm-content')}).fontSize`), '13px');
   assert.equal(await page.evaluate(LOADED('codemirror')), true);
   assert.equal(await page.evaluate(`!!document.querySelector('.file-tree')`), true);
   assert.equal(await inDeck(`document.querySelector('.beeson-edit-bottom').inert`), true);
@@ -550,6 +551,7 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   await phone.waitFor(`!!${ROW('references.bib')}`, 10_000);
   await phone.evaluate(`${ROW('references.bib')}.click()`);
   await phone.waitFor(`!!${VIEW('.cm-editor')}`, 20_000);
+  assert.equal(await phone.evaluate(`getComputedStyle(${VIEW('.cm-content')}).fontSize`), '16px');
   assert.deepEqual(await phone.evaluate(BOX(VIEW())), [0, 0, 390, 844]);
   if (shots) await phone.screenshot().then((png) => writeFileSync(join(SHOT, `wp2-phone-text-${MODE}.png`), png));
   await phone.evaluate(`${VIEW('header button.back')}.click()`);

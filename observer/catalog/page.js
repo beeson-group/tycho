@@ -36,6 +36,7 @@ const LINK_LIMIT = 1800;
 const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
 const STABILITY_SPAN = 1e-4;
+const HOME_JACOBI = 3.16330141;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
 
@@ -167,11 +168,16 @@ for (const [key, type] of Object.entries(KEPT_VIEW)) {
 }
 
 
+const home = { system: homeSystem, family: 'halo', libr: 1, branch: 'N' };
 const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) ||
   (request !== null && pickedFirst(request)) ||
-  keptRecord || { system: homeSystem, family: 'halo', libr: 1, branch: 'N' };
+  keptRecord || home;
 await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
+if (first === home) {
+  const distance = (i) => Math.abs(slot.branch.value('jacobi', i) - HOME_JACOBI);
+  slot.pick(slot.members.reduce((best, i) => (distance(i) < distance(best) ? i : best), slot.member));
+}
 if (request?.ref.member !== undefined && request.ref.family !== undefined && slot.record.family === request.ref.family) slot.pick(request.ref.member);
 
 const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), positions: new Int32Array(0), range: '' };
@@ -884,6 +890,7 @@ function buildFilters() {
 }
 
 const man = {
+  opened: false,
   key: '',
   job: null,
   period: 1,
@@ -940,7 +947,8 @@ function syncManifolds() {
   const v = view.manifolds;
   const point = v.source.startsWith('L') ? Number(v.source.slice(1)) : null;
   const member = point === null ? currentMember() : null;
-  const key = v.open ? JSON.stringify([slot.record.system, point ?? `${slot.record.key}/${member}`, v.count, v.offset]) : '';
+  man.opened ||= v.open;
+  const key = man.opened ? JSON.stringify([slot.record.system, point ?? `${slot.record.key}/${member}`, v.count, v.offset]) : '';
   if (key === man.key) return;
   man.key = key;
   man.job?.cancel();
@@ -1008,7 +1016,7 @@ function chosenArcs() {
 }
 
 function tubeArrays() {
-  if (!view.manifolds.open || man.arcs.length === 0) return null;
+  if (!man.opened || man.arcs.length === 0) return null;
   const chosen = chosenArcs();
   const at = chosen.indexOf(man.picked);
   const arcs = chosen.map((i) => man.arcs[i]);
@@ -1390,7 +1398,13 @@ function drawChart() {
     selected: selectedMembers,
     orbit: (i) => (i === slot.member ? boldOrbit() : selectedOrbit(i)),
     massRatio: system().mass_ratio,
+    local: view.colormapVariable === LOCAL && currentMember() !== null ? localColors() : undefined,
   });
+}
+
+function localColors() {
+  const values = localValues();
+  return { values, ...tycho.localStabilityColor(tycho.localStabilityRange(values), view.theme) };
 }
 
 function integersOf(id, u) {

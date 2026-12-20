@@ -287,7 +287,6 @@ const MODE = {
   members: {
     icon: "layers",
     label: "One point per member",
-    tip: "Each point is one member of the family.",
   },
   orbit: {
     icon: "sheet",
@@ -1153,7 +1152,9 @@ export class ParameterPanel {
     this.mode.replaceChildren(tycho.icon(mode.icon));
     this.mode.setAttribute("aria-label", mode.label);
     this.modeInfo.setAttribute("label", `About ${mode.label.toLowerCase()}`);
-    this.modeInfo.text = mode.tip;
+    this.modeInfo.text = mode.tip ?? "";
+    this.modeInfo.style.visibility = mode.tip ? "" : "hidden";
+    this.modeInfo.inert = !mode.tip;
     this.canvas.setAttribute(
       "aria-label",
       `Parameter panel. ${along ? ALONG_CHART : CHART}`,
@@ -1496,6 +1497,7 @@ export class ParameterPanel {
         ink,
         colorOf,
         current,
+        local: data.local ?? null,
       });
       Object.assign(this.hits, {
         members: data.shown ?? this.#everyMember,
@@ -1645,23 +1647,26 @@ export class ParameterPanel {
     g.stroke();
   }
 
-  #curves(g, curves, { px, py, ax, ay, ink, colorOf, current }) {
+  #curves(g, curves, { px, py, ax, ay, ink, colorOf, current, local }) {
     let hit = null;
     g.lineJoin = "round";
     for (const curve of curves) {
       const mine = curve.i === current;
       const n = curve.x.length;
       const [cx, cy] = [new Float32Array(n), new Float32Array(n)];
-      g.strokeStyle = mine ? ink : colorOf(curve.i);
-      g.lineWidth = mine ? 2 : 1.5;
-      g.beginPath();
       for (let r = 0; r < n; r++) {
         cx[r] = px(curve.x[r] * ax.factor);
         cy[r] = py(curve.y[r] * ay.factor);
-        if (r === 0) g.moveTo(cx[r], cy[r]);
-        else g.lineTo(cx[r], cy[r]);
       }
-      g.stroke();
+      g.lineWidth = mine ? 2 : 1.5;
+      if (mine && local?.values.length === n)
+        this.#shaded(g, cx, cy, local);
+      else {
+        g.strokeStyle = mine ? ink : colorOf(curve.i);
+        g.beginPath();
+        for (let r = 0; r < n; r++) g.lineTo(cx[r], cy[r]);
+        g.stroke();
+      }
       if (mine) hit = { px: cx, py: cy, time: curve.time };
     }
     g.lineJoin = "miter";
@@ -1678,6 +1683,27 @@ export class ParameterPanel {
       }
     }
     this.hits.curve = hit;
+  }
+
+  #shaded(g, cx, cy, { values, range: [lo, hi], colormap, truncate }) {
+    const shades = new Array(SHADES + 1);
+    let color = "";
+    for (let r = 1; r < cx.length; r++) {
+      const at = ((values[r - 1] + values[r]) / 2 - lo) / (hi - lo);
+      const shade = Math.round(Math.min(1, Math.max(0, at)) * SHADES);
+      const next = (shades[shade] ??= tycho.colormapCss(
+        colormap,
+        truncate[0] + (shade / SHADES) * (truncate[1] - truncate[0]),
+      ));
+      if (next !== color) {
+        if (color !== "") g.stroke();
+        g.strokeStyle = color = next;
+        g.beginPath();
+        g.moveTo(cx[r - 1], cy[r - 1]);
+      }
+      g.lineTo(cx[r], cy[r]);
+    }
+    if (color !== "") g.stroke();
   }
 
   #legend(data) {

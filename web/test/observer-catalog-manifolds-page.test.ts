@@ -344,11 +344,11 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }
 
   for (const size of SIZES)
-    it(`shows the manifolds in the legend only while their arcs are drawn, and keeps the other entries and the parts of the viewer in place when they come and go, on ${size.name}`, async () => {
+    it(`draws no manifold before the section is first opened, keeps the arcs drawn after it is closed, shows the manifolds in the legend only while their arcs are drawn, and keeps the other entries and the parts of the viewer in place when they come and go, on ${size.name}`, async () => {
       await open(size, 'dark');
       const seen = await run<Record<string, string[]>>(`
         await hyperbolic();
-        const out = { closed: entries() };
+        const out = { 'not yet opened': entries() };
         let before = places();
         part('.head').click();
         await settle();
@@ -364,20 +364,25 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
           before = places();
           part('.head').click();
           await settle();
-          out.hidden = entries();
-          out['moved when hidden'] = moved(before);
+          out.closed = entries();
+          out['moved when closed'] = moved(before);
           part('.head').click();
           await settle();
           await computed();
         }
         return out;`);
       expect(seen).toEqual({
-        closed: ['Member', 'Family', 'Libration points'],
+        'not yet opened': ['Member', 'Family', 'Libration points'],
         drawn: ['stable manifold', 'unstable manifold', 'Member', 'Family', 'Libration points'],
         'moved when drawn': [],
         'duration 0': ['Member', 'Family', 'Libration points'],
         'moved at duration 0': [],
-        ...(size.phone ? {} : { hidden: ['Member', 'Family', 'Libration points'], 'moved when hidden': [] }),
+        ...(size.phone
+          ? {}
+          : {
+              closed: ['stable manifold', 'unstable manifold', 'Member', 'Family', 'Libration points'],
+              'moved when closed': [],
+            }),
       });
       const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
       expect(at).not.toBeNull();

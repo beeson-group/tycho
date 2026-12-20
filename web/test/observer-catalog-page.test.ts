@@ -930,6 +930,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
       await chrome.evaluate(READY);
       const bar = await run<{ x: number; y: number; title: string; along: number[]; clicked: number; start: number }>(`
+        await set(control('member'), Math.floor(control('member').count / 2));
         await set(control('color'), 'local');
         ${ALONG}
         const start = Math.round(n / 3);
@@ -1308,6 +1309,35 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 120_000);
 
+    it('gives the parameter panel the local stability of the current member in the colors and the range of its colorbar, only while the colors are by the local stability', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const seen = await run<{ before: boolean; given: unknown[]; colorbar: unknown[]; samples: number[]; after: boolean }>(`
+        const panel = catalogPage.ui.panel;
+        const draw = panel.draw.bind(panel);
+        let last = null;
+        panel.draw = (data) => {
+          if (data !== undefined) last = data;
+          return draw(data);
+        };
+        await set(control('color'), 'jacobi');
+        const before = last.local !== undefined;
+        await set(control('color'), 'local');
+        const v = document.querySelector('tycho-viewer');
+        const orbit = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit' && l.color?.channel !== undefined).color;
+        const { values, range, colormap, truncate } = last.local;
+        const out = { before, given: [range, colormap, truncate], colorbar: [orbit.range, orbit.colormap, orbit.truncate], samples: [values.length, last.orbit(last.current).time.length] };
+        await set(control('color'), 'jacobi');
+        panel.draw = draw;
+        return { ...out, after: last.local !== undefined };`);
+      expect(await errors()).toEqual([]);
+      expect(seen.before).toBe(false);
+      expect(seen.given).toEqual(seen.colorbar);
+      expect(seen.samples[0]).toBe(seen.samples[1]);
+      expect(seen.after).toBe(false);
+    }, 60_000);
+
     it('keeps the local stability after a reload and an undo', async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
@@ -1556,6 +1586,26 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       });
     }
   });
+
+  it('opens at first on the member of the halo orbits of L1 of the Earth and the Moon whose Jacobi constant is nearest 3.16330141', async () => {
+    await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+    await chrome.evaluate(READY);
+    const seen = await run<{ record: unknown[]; member: number; nearest: number; shown: string }>(`
+      const { slot } = catalogPage;
+      const distance = (i) => Math.abs(slot.branch.value('jacobi', i) - 3.16330141);
+      const shown = catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=jacobi] dd b').textContent.trim();
+      return {
+        record: [slot.record.system, slot.record.family, slot.record.libr, slot.record.branch],
+        member: slot.member,
+        nearest: slot.members.reduce((best, i) => (distance(i) < distance(best) ? i : best), slot.members[0]),
+        shown,
+      };`);
+    expect(await errors()).toEqual([]);
+    expect(seen.record).toEqual(['earth-moon', 'halo', 1, 'N']);
+    expect(seen.member).toBe(seen.nearest);
+    if (fullObserver) expect(seen.shown).toBe('3.16330141');
+  }, 60_000);
 
   it('displays the member and its legend sample in the foreground of tycho.observer, which pins the dark scheme', async () => {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

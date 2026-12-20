@@ -947,7 +947,7 @@ async function askYes(question) {
 
 export async function migrateCommand(dir = process.cwd(), { yes = false, ask = null, log = console.log } = {}) {
   const root = resolve(dir);
-  if (!existsSync(join(root, 'index.html'))) throw new Error(`${root} does not contain index.html`);
+  if (!existsSync(join(root, 'index.html'))) throw new Error(`index.html is not in ${root}`);
   const move = async () => {
     const plan = planMove(root);
     for (const line of describePlan(plan)) log(line);

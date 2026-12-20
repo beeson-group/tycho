@@ -334,6 +334,14 @@ test("tycho-talk migrate asks once before it changes anything", async (t) => {
   assert.equal(again.moved.length, 0);
 });
 
+test("tycho-talk migrate on a folder without a deck says that index.html is not in it", async (t) => {
+  const dir = scratch(t, "empty");
+  await assert.rejects(
+    migrateCommand(dir, { log: () => {} }),
+    (e) => e.message === `index.html is not in ${resolve(dir)}`,
+  );
+});
+
 test("tycho-talk migrate without a terminal changes nothing, and with --yes moves without a question", (t) => {
   const dir = olderTalk(join(scratch(t, "cli"), "talk"));
   const before = tree(dir);

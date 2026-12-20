@@ -177,6 +177,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           chart: number[];
           wide: number;
           legend: number;
+          header: number;
           labels: string[];
         }>(`
           const r = (e) => { const b = e.getBoundingClientRect(); return [b.width, b.height]; };
@@ -187,6 +188,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
             chart: r(document.querySelector('#chart')),
             wide: document.documentElement.scrollWidth - innerWidth,
             legend: panel.legend.getBoundingClientRect().height + parseFloat(getComputedStyle(panel.legend).marginTop),
+            header: document.querySelector('#chart header').getBoundingClientRect().height,
             labels: [...document.querySelectorAll('#chart label')].map((l) => l.textContent + ' for ' + document.getElementById(l.htmlFor).name),
           };`);
         expect(seen.menus).toEqual([
@@ -199,7 +201,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         expect(seen.box[0]).toBe(seen.chart[0]);
         if (phone) expect(seen.legend).toBeLessThan(36);
         else expect(seen.legend).toBeGreaterThan(48);
-        expect(seen.box[1]).toBeCloseTo(400 - 12 - (phone ? 42 : 36) - seen.legend, 1);
+        expect(seen.box[1]).toBeCloseTo(400 - seen.header - seen.legend, 1);
         expect(seen.wide).toBe(0);
       });
 

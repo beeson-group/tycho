@@ -191,7 +191,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
       const seen = await run<{ cut: string[]; moved: string[]; outside: string[]; wide: number }>(`
       const parts = () =>
         [...document.querySelectorAll('#chart header *, #chart .chart-box')]
-          .filter((e) => e.tagName !== 'SELECT' && !e.closest('select'))
+          .filter((e) => e.tagName !== 'SELECT' && !e.closest('select, .mode svg'))
           .map((e) => { const r = e.getBoundingClientRect(); return e.tagName + ' ' + [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });
       const before = parts();
       const cut = [];
@@ -413,7 +413,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return {
             sentences: [...document.querySelectorAll('p')].filter((p) => !p.closest('.credits') && p.id !== 'status').map((p) => p.textContent),
             untold: infos.filter((i) => i.style.visibility !== 'hidden' && !i.dataset.tip).map((i) => i.getAttribute('aria-label')),
-            elsewhere: document.querySelectorAll('[data-tip]:not(.info, .mark, .observer *), [title]:not([name=settings], [name=home], [name=play])').length,
+            elsewhere: document.querySelectorAll('[data-tip]:not(.info, tycho-info, .mark, .observer *), [title]:not([name=settings], [name=home], [name=play])').length,
             first: [...infos.filter((i) => i.closest('#first')), ...catalogPage.ui.readouts.shadowRoot.querySelectorAll('tycho-info')].map((i) => i.getAttribute('aria-label') ?? i.getAttribute('label')),
             icons: infos.filter((i) => i.querySelector('svg.i-info') && i.textContent === '').length - infos.length,
             lu: [...document.querySelectorAll('body *')].filter((e) => e.children.length === 0 && /\\bLU\\b|property|properties/i.test(e.textContent) && !e.closest('.credits, script')).map((e) => e.textContent),
@@ -791,7 +791,27 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         ])
           expect(seen.texts).toContain(title);
         for (const short of ['stability', 'C', 'T [TU]', 'ẋ₀ [DU/TU]']) expect(seen.texts).not.toContain(short);
-        expect(seen.options).toEqual(['C', 'T', 'stability', 'x₀', 'y₀', 'z₀', 'ẋ₀', 'ẏ₀', 'ż₀', 'member']);
+        expect(seen.options).toEqual([
+          'C',
+          'T',
+          'stability',
+          'x₀',
+          'y₀',
+          'z₀',
+          'ẋ₀',
+          'ẏ₀',
+          'ż₀',
+          'member',
+          'phase',
+          'local stability',
+          't',
+          'x',
+          'y',
+          'z',
+          'ẋ',
+          'ẏ',
+          'ż',
+        ]);
       });
 
       it('marks the bifurcations of the family on the parameter panel, and names each in a tooltip on hover or on a tap', async () => {

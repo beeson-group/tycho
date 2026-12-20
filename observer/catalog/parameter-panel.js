@@ -313,21 +313,24 @@ const STYLE = `
 .parameter-panel > header {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: end;
   gap: 10px;
   min-height: var(--control);
 }
 
 .parameter-panel .field {
-  display: flex;
+  display: grid;
   flex: 1 0 auto;
-  align-items: center;
-  gap: 6px;
+  gap: 3px;
 }
 
 .parameter-panel .name,
 .parameter-panel tycho-tool-strip {
   flex: none;
+}
+
+.parameter-panel tycho-tool-strip {
+  margin-left: auto;
 }
 
 .parameter-panel .mode-field {

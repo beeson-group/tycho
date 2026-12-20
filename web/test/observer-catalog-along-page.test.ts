@@ -224,9 +224,11 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
     });
   }
 
-  it('gives the axis of the local stability along an orbit of little spread the range of the colorbar of the viewer', async () => {
-    await open(SIZES[0]!);
-    const seen = await run<{ spread: number; width: number; range: number[] }>(`
+  it.skipIf(!fullObserver)(
+    'gives the axis of the local stability along an orbit of little spread the range of the colorbar of the viewer',
+    async () => {
+      await open(SIZES[0]!);
+      const seen = await run<{ spread: number; width: number; range: number[] }>(`
       await set(control('color'), 'local');
       await set(control('member'), control('member').count - 1);
       await axis('x', 'phase');
@@ -238,10 +240,12 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
       const drawn = (Math.max(...py) - Math.min(...py)) / (panel.plot.bottom - panel.plot.top);
       const range = document.querySelector('tycho-viewer').scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color.range;
       return { spread: (hi - lo) / mean, width: (0.92 * (hi - lo)) / drawn, range };`);
-    expect(await errors()).toEqual([]);
-    expect(seen.spread).toBeLessThan(0.05);
-    expect(seen.width / (seen.range[1]! - seen.range[0]!)).toBeCloseTo(1, 3);
-  }, 60_000);
+      expect(await errors()).toEqual([]);
+      expect(seen.spread).toBeLessThan(0.05);
+      expect(seen.width / (seen.range[1]! - seen.range[0]!)).toBeCloseTo(1, 3);
+    },
+    60_000,
+  );
 
   it('turns off the bifurcation entries of the legend along the orbit, in place, and hides the curves along the orbit with the entry of the family', async () => {
     await open(SIZES[0]!);

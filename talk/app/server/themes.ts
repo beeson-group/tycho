@@ -285,7 +285,7 @@ export async function upgradeProjectTheme(
         const { answer } = project.authority.enter(diff(before, nextHtml), personId);
         if (!answer.ok) throw new Error(`the deck changed during the theme upgrade: ${answer.reason}`);
       }
-      const derived = deriveTex(project.root, project.authority.text, true);
+      const derived = deriveTex(project.root, project.authority.text);
       if (derived.sources && !derived.unread.length && derived.text) {
         texUpdated = true;
         writeSafeProjectFileSync(project.root, 'tex.js', derived.text);

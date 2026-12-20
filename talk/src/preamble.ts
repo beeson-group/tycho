@@ -49,6 +49,7 @@ const EXTENSION: Record<string, string> = {
 };
 const UNVENDORED = new Set(['bbm', 'bbold', 'bboldx', 'dsfont']);
 const STYLES = ['plain', 'definition', 'remark'];
+const MOST_FILES = 100;
 
 class Skip extends Error {}
 
@@ -105,6 +106,31 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
   const scan = (file: string, source: string): void => {
     const { text, lines } = uncomment(source);
     const n = text.length;
+    const close = new Int32Array(n).fill(-1);
+    const open = new Int32Array(n);
+    let opened = 0;
+    let depth = 0;
+    let low = 0;
+    let high = 0;
+    for (let k = 0; k < n; k++) {
+      if (text[k] === '\\') close[++k] = -2;
+      else if (text[k] === '{') {
+        open[opened++] = k;
+        high = Math.max(high, ++depth);
+      } else if (text[k] === '}') {
+        low = Math.min(low, --depth);
+        if (opened) close[open[--opened]] = k;
+      }
+    }
+    const shut = new Int32Array(high - low + 1).fill(-1);
+    for (let k = n - 1; k >= 0; k--) {
+      if (close[k] === -2) continue;
+      if (text[k] === '{') depth--;
+      else if (text[k] === '}') depth++;
+      else if (text[k] === ']') shut[depth - low] = k;
+      else if (text[k] === '[') close[k] = shut[depth - low];
+    }
+    const lastBrace = text.lastIndexOf('{');
     let from = 0;
     let at = 0;
 
@@ -122,25 +148,14 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
     };
     const group = (i: number): [string, number] => {
       if (text[i] !== '{') throw new Skip('a brace is expected');
-      let depth = 0;
-      for (let k = i; k < n; k++) {
-        if (text[k] === '\\') k++;
-        else if (text[k] === '{') depth++;
-        else if (text[k] === '}' && --depth === 0) return [text.slice(i + 1, k), k + 1];
-      }
-      throw new Skip('a brace is not closed');
+      if (close[i] < 0) throw new Skip('a brace is not closed');
+      return [text.slice(i + 1, close[i]), close[i] + 1];
     };
     const bracket = (i: number): [string, number] | null => {
       const open = space(i);
       if (text[open] !== '[') return null;
-      let depth = 0;
-      for (let k = open + 1; k < n; k++) {
-        if (text[k] === '\\') k++;
-        else if (text[k] === '{') depth++;
-        else if (text[k] === '}') depth--;
-        else if (text[k] === ']' && depth === 0) return [text.slice(open + 1, k), k + 1];
-      }
-      throw new Skip('a bracket is not closed');
+      if (close[open] < 0) throw new Skip('a bracket is not closed');
+      return [text.slice(open + 1, close[open]), close[open] + 1];
     };
     const argument = (i: number): [string, number] => {
       const start = space(i);
@@ -166,22 +181,29 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
       const preset = bracket(count[1]);
       return preset ? [args, preset[0], preset[1]] : [args, null, count[1]];
     };
-    const lineEnd = (start: number): number => {
-      let depth = 0;
-      let first = -1;
+    const firstLine = (start: number): number => {
       for (let k = start; k < n; k++) {
         if (text[k] === '\\') k++;
-        else if (text[k] === '{') depth++;
-        else if (text[k] === '}') depth--;
-        else if (text[k] === '\n') {
-          if (first < 0) first = k;
-          if (depth <= 0) return k;
-        }
+        else if (text[k] === '\n') return k;
       }
-      return depth > 0 && first >= 0 ? first : n;
+      return n;
+    };
+    const lineEnd = (start: number): number => {
+      let depth = 0;
+      for (let k = start; k < n; k++) {
+        if (text[k] === '\\') k++;
+        else if (text[k] === '{' && depth >= 0) {
+          if (close[k] < 0) return firstLine(start);
+          k = close[k];
+        } else if (text[k] === '{') depth++;
+        else if (text[k] === '}') depth--;
+        else if (text[k] === '\n' && depth <= 0) return k;
+      }
+      return n;
     };
 
     const read = (found: { file: string; text: string }): void => {
+      if (files.size >= MOST_FILES) throw new Skip(`${MOST_FILES} files are read already, the most that the preamble reads`);
       files.add(found.file);
       scan(found.file, found.text);
     };
@@ -205,12 +227,13 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
         case 'def':
         case 'gdef': {
           const [macro, a] = macroName(i);
-          const brace = text.indexOf('{', a);
-          if (brace < 0) throw new Skip('a brace is expected');
+          let brace = a;
+          while (brace < n && /[\s#\d]/.test(text[brace])) brace++;
+          if (brace > lastBrace) throw new Skip('a brace is expected');
           const params = text.slice(a, brace).replace(/\s/g, '');
           let args = 0;
           while (params.startsWith(`#${args + 1}`, 2 * args)) args++;
-          if (params.length !== 2 * args) throw new Skip('a \\def with delimited parameters is not read');
+          if (text[brace] !== '{' || params.length !== 2 * args) throw new Skip('a \\def with delimited parameters is not read');
           const [body, end] = argument(brace);
           define(macro, args ? [body, args] : body);
           return end;

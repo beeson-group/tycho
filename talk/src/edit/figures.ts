@@ -13,7 +13,7 @@ const LISTING = '\0figures';
 export type Box = { width: number | null; height: number | null };
 type Output = { hash: string; inputs?: string[] };
 type Compiled = { figure: Output; text: string } | { errors: FigureError[]; inputs?: string[]; hash?: string };
-type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal; isolated: boolean }) => Promise<Compiled>;
+type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal; isolated: boolean; session: boolean }) => Promise<Compiled>;
 type Tools = { latex: string | null; dvisvgm: string | null };
 export type PreviewAnswer = { figure: Output } | { errors: FigureError[] } | { superseded: true };
 type Preview = { name: string; source: string; box: Box; done: (answer: PreviewAnswer) => void };
@@ -235,7 +235,7 @@ export class FigureWatcher {
     const controller = new AbortController();
     this.running = { controller, client };
     try {
-      const out = await this.compile({ dir: this.dir, name, source, box, tools: this.tools, signal: controller.signal, isolated: this.isolated });
+      const out = await this.compile({ dir: this.dir, name, source, box, tools: this.tools, signal: controller.signal, isolated: this.isolated, session: true });
       return controller.signal.aborted ? null : out;
     } finally {
       this.running = null;

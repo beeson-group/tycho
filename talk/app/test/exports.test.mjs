@@ -6,7 +6,7 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findTools } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
-import { ExportQueue, localVideoFile, offline, readyMessage, stageDeckForChrome } from '../server/exports.ts';
+import { ExportQueue, localVideoFile, offline, pageSteps, readyMessage, stageDeckForChrome } from '../server/exports.ts';
 import { hashToken } from '../server/store.ts';
 import { startAppServer } from '../server/http.ts';
 
@@ -419,6 +419,49 @@ test('a PowerPoint video must be a real file inside the staged project', (t) => 
   assert.throws(() => localVideoFile({ sources: [`${pathToFileURL(join(project, 'media')).href}/../../outside/secret.mp4`], duration: 1 }, roots), /outside the project/);
   assert.throws(() => localVideoFile(video(join(staged.dir, 'media', 'gone.mp4')), roots), /missing/);
   assert.throws(() => localVideoFile({ sources: ['http://10.0.0.1/a.mp4'], duration: 1 }, roots), /not a file of the project/);
+});
+
+test('a PowerPoint export keeps only the fields of the steps that it reads, so the deck cannot name a file to embed', () => {
+  const secret = '/etc/passwd';
+  const listed = [
+    {
+      top: 0,
+      continues: false,
+      name: 'Title',
+      notes: ['First note', 7],
+      recording: { path: secret, data: secret },
+      images: [secret],
+      tops: [secret],
+      offsets: [0],
+      videos: [
+        { sources: ['file:///talk/a.mp4', 3], x: 1, y: 2, width: 3, height: 4, duration: 5, loop: true, muted: false, data: secret, path: secret },
+        { scene: 0, x: 1, y: 2, width: 3, height: 4, data: secret, path: secret },
+      ],
+    },
+    { top: '0', continues: 'yes', name: { length: 1 }, notes: secret, videos: [{ sources: secret, x: '1', duration: null, loop: 1, muted: 'yes' }] },
+    null,
+  ];
+  assert.deepEqual(pageSteps(listed), [
+    {
+      top: 0,
+      continues: false,
+      name: 'Title',
+      notes: ['First note'],
+      videos: [
+        { sources: ['file:///talk/a.mp4'], x: 1, y: 2, width: 3, height: 4, duration: 5, loop: true, muted: false },
+        { scene: 0, x: 1, y: 2, width: 3, height: 4 },
+      ],
+    },
+    {
+      top: NaN,
+      continues: false,
+      name: '',
+      notes: [],
+      videos: [{ sources: [], x: NaN, y: NaN, width: NaN, height: NaN, duration: NaN, loop: false, muted: false }],
+    },
+    { top: NaN, continues: false, name: '', notes: [], videos: [] },
+  ]);
+  assert.deepEqual(pageSteps({ length: 1, 0: listed[0] }), []);
 });
 
 test('staging cleans up its folder and fails when a file cannot be staged', (t) => {

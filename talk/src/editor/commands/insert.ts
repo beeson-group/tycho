@@ -8,7 +8,7 @@ import { injectStyle } from '../ui/dom.ts';
 import { columnOf } from './clipboard.ts';
 import { onCaptionBox } from './figure.ts';
 import { docOf } from './slide.ts';
-import { FLOW_KIDS, freePlace, placeNew, titlePlace, translateOf } from './place.ts';
+import { centerAt, FLOW_KIDS, freePlace, placeNew, titlePlace, translateOf, type Point } from './place.ts';
 import { checkOverlaps } from '../overflow.ts';
 import { overShapes } from './order.ts';
 import { deckKinds } from './text.ts';
@@ -154,21 +154,28 @@ function centerIfOut(app: App, el: Element, floor = FLOOR): void {
   placeNew(app, el, narrow);
 }
 
-async function putPicture(a: App, slot: Element | null, insert: (parent: Element, before: Node | null) => Promise<Element[]>): Promise<Element> {
+type Inserting = (parent: Element, before: Node | null) => Promise<Element[]>;
+
+async function putPicture(a: App, slot: Element | null, insert: Inserting, at: Point | null = null): Promise<Element> {
   const slide = a.current()!;
   const figureBox = slot ?? emptySlot(a, slide);
   const place = figureBox ? { parent: figureBox, before: null } : slide.matches('.title, .closing') ? { parent: slide, before: slide.querySelector(':scope > aside.notes') } : columnPlace(a, slide);
   const [node] = await insert(place.parent, place.before);
-  if (!figureBox) centerIfOut(a, node);
+  if (!figureBox && at) centerAt(a, node, at);
+  else if (!figureBox) centerIfOut(a, node);
   checkOverlaps(a, slide, node);
   a.selection.set('elements', [node]);
   return node;
 }
 
-export async function placeFigure(a: App, name: string): Promise<Element | null> {
+export async function placeFigure(a: App, name: string, slot: Element | null = null, at: Point | null = null): Promise<Element | null> {
+  return placeText(a, `<div class="tikz" data-figure="${name}" style="width: 800px; height: 600px"></div>`, 'Insert TikZ Figure', slot, at);
+}
+
+export async function placeText(a: App, text: string, label: string, slot: Element | null = null, at: Point | null = null): Promise<Element | null> {
   let made: Element | null = null;
-  await a.history.selecting('Insert TikZ Figure', async () => {
-    made = await putPicture(a, null, (p, b) => docOf(a).insert(`<div class="tikz" data-figure="${name}" style="width: 800px; height: 600px"></div>`, p, b, 'Insert TikZ Figure'));
+  await a.history.selecting(label, async () => {
+    made = await putPicture(a, slot, (p, b) => docOf(a).insert(text, p, b, label), at);
   });
   return made;
 }

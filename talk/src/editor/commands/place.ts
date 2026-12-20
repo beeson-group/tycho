@@ -198,6 +198,23 @@ export function translateOf(el: Element): { x: number; y: number } {
   return { x: x ?? 0, y: y ?? 0 };
 }
 
+export type Point = { x: number; y: number };
+
+export function centerAt(app: App, el: Element, at: Point): void {
+  const slides = app.slides() as HTMLElement;
+  const slide = el.closest('section') as HTMLElement | null;
+  if (!slide) return;
+  const s = slides.getBoundingClientRect();
+  const k = slides.offsetWidth ? s.width / slides.offsetWidth : 1;
+  const w = slide.offsetWidth || 1920, h = slide.offsetHeight || 1080;
+  const b = slideBox(app, el);
+  const bw = b.right - b.left, bh = b.bottom - b.top;
+  const x = Math.min(Math.max((at.x - s.left) / k - bw / 2, 0), Math.max(0, w - bw)) - b.left;
+  const y = Math.min(Math.max((at.y - s.top) / k - bh / 2, 0), Math.max(0, h - bh)) - b.top;
+  const t = translateOf(el);
+  app.doc.setTag(el, { translate: { x: Math.round(t.x + x), y: Math.round(t.y + y) } }, 'move');
+}
+
 export function placeNew(app: App, el: Element, picture?: HTMLElement): void {
   const f = freePlace(app, el, picture);
   if (!f) return;

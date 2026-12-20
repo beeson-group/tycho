@@ -6,6 +6,7 @@ import { frameOf } from '../canvas/hit.ts';
 import { download, fileName } from '../file/files.ts';
 import { changedSlides, onSlides, slidesAt } from '../file/follow.ts';
 import { media } from '../media/store.ts';
+import { treeHooks } from '../media/tree.ts';
 import { Dialog, modePicker } from '../ui/dialog.ts';
 import { groupOf } from '../model/groups.ts';
 import { icon } from '../ui/icons.ts';
@@ -35,7 +36,7 @@ export function load(app: App, port: Port): () => Promise<boolean> {
     }
     const bar = document.querySelector<HTMLElement>('.beeson-edit-titlebar .right') ?? document.body;
     const lead = document.querySelector<HTMLElement>('.beeson-edit-titlebar .lead') ?? document.body;
-    return entry.start({ app, port, dialog: (o) => new Dialog(o), modePicker, icon, bar, lead, download: (text) => void download(fileName(), text), define: (command) => (app.commands.define(command), app.invalidate()), menu: (items, options) => openMenu(app, items, options), slidesAt, changedSlides, onSlides, media, presence: hooks(app), slides: slideHooks(app), groups: (els) => groups(app, els), history: historyShell(app), comments: commentsShell(app) });
+    return entry.start({ app, port, dialog: (o) => new Dialog(o), modePicker, icon, bar, lead, download: (text) => void download(fileName(), text), define: (command) => (app.commands.define(command), app.invalidate()), menu: (items, options) => openMenu(app, items, options), slidesAt, changedSlides, onSlides, media, tree: treeHooks(app), presence: hooks(app), slides: slideHooks(app), groups: (els) => groups(app, els), history: historyShell(app), comments: commentsShell(app) });
   };
 }
 

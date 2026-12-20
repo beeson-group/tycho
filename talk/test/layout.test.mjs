@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDERS, ROLE_FOLDERS, ROOT_FILES, SRC_FOLDERS, folderOf, folderRefusal, inLayout, isWritten, outsideLayout } from '../src/layout.mjs';
+import { FOLDERS, ROLE_FOLDERS, ROOT_FILES, SRC_FOLDERS, folderOf, folderRefusal, inLayout, isWritten, outsideLayout, placeable } from '../src/layout.mjs';
 
 test('the root files, the five folders, and the folders of src are fixed', () => {
   assert.deepEqual(ROOT_FILES, ['index.html', 'preamble.tex', 'references.bib']);
@@ -137,4 +137,43 @@ test('a folder can be made, renamed, or deleted below the five folders and the f
   assert.equal(folderRefusal('media/a'), outsideLayout('media/a'));
   assert.equal(folderRefusal('src/demos/a'), 'A demo is one file in src/demos/');
   for (const path of ['', 'figures/', 'figures//a', 'figures/../a', './figures/a', 'figures\\a']) assert.equal(folderRefusal(path), outsideLayout(path), path);
+});
+
+test('a file goes onto a slide by its folder and its type', () => {
+  const kinds = Object.fromEntries(
+    [
+      'figures/a.png',
+      'figures/logos/b.svg',
+      'figures/plot.pdf',
+      'figures/notes.txt',
+      'videos/clip.mp4',
+      'videos/clip.png',
+      'tikz/ring.tex',
+      'tikz/ring.js',
+      'tikz/old/ring.tex',
+      'src/backdrops/orbits.js',
+      'src/backdrops/orbits.py',
+      'src/tycho/halo.html',
+      'src/tycho/halo.py',
+      'data/a.png',
+      'index.html',
+    ].map((path) => [path, placeable(path)]),
+  );
+  assert.deepEqual(kinds, {
+    'figures/a.png': 'image',
+    'figures/logos/b.svg': 'image',
+    'figures/plot.pdf': 'pdf',
+    'figures/notes.txt': null,
+    'videos/clip.mp4': 'video',
+    'videos/clip.png': null,
+    'tikz/ring.tex': 'tikz',
+    'tikz/ring.js': null,
+    'tikz/old/ring.tex': null,
+    'src/backdrops/orbits.js': 'backdrop',
+    'src/backdrops/orbits.py': null,
+    'src/tycho/halo.html': 'scene',
+    'src/tycho/halo.py': null,
+    'data/a.png': null,
+    'index.html': null,
+  });
 });

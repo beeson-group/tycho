@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { placeable } from '../../../../src/layout.mjs';
 import { api, type FileEntry } from '../api.ts';
 import { dropped, made, moved, renamed, treeOf, type Outcome, type TreeNode } from '../tree.ts';
 import { failure, Menu, NOTE_MS, type MenuEntry } from './ui.tsx';
@@ -14,7 +15,11 @@ type Props = {
   onOpen: (path: string) => void;
   onChanged: () => Promise<void>;
   onClose: () => void;
+  onInsert?: (path: string, at: Point | null) => Promise<void>;
+  onHint?: (path: string, at: Point | null) => void;
 };
+
+type Point = { x: number; y: number };
 
 type Draft = { folder: string; kind: 'file' | 'folder' } | { node: TreeNode; kind: 'rename' };
 type Row = { node: TreeNode; depth: number };
@@ -61,7 +66,7 @@ function download(href: string, name: string) {
   a.remove();
 }
 
-export function FileTree({ projectId, files, folders, canEdit, sheet, warning, style, onOpen, onChanged, onClose }: Props) {
+export function FileTree({ projectId, files, folders, canEdit, sheet, warning, style, onOpen, onChanged, onClose, onInsert, onHint }: Props) {
   const tree = useMemo(() => treeOf(files, folders), [files, folders]);
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<string | null>(null);
@@ -74,6 +79,7 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
   const press = useRef<Press | null>(null);
   const eatClick = useRef(false);
   const picker = useRef<HTMLInputElement | null>(null);
+  const aside = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!note || note.error) return;
@@ -191,9 +197,22 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
   const save = (node: TreeNode) =>
     download(node.folder ? api.zipUrl(projectId, node.path) : api.rawFileUrl(projectId, node.path), node.folder ? `${node.name}.zip` : node.name);
 
+  const insert = (node: TreeNode, at: Point | null) => {
+    if (!onInsert) return;
+    setSelected(node.path);
+    onInsert(node.path, at).catch((err: unknown) => setNote({ text: failure(err, 'That did not work'), error: true }));
+  };
+  const onSlide = (node: TreeNode) => !!onInsert && canEdit && !node.folder && !!placeable(node.path);
+  const slideDrag = (p: Press) => !sheet && !p.touch && onSlide(p.node);
+  const offTree = (x: number, y: number) => {
+    const r = aside.current?.getBoundingClientRect();
+    return !r || x < r.left || x >= r.right || y < r.top || y >= r.bottom;
+  };
+
   const menuItems = (node: TreeNode): MenuEntry[] => {
     const items: MenuEntry[] = [{ label: node.folder ? 'Download as zip' : 'Download', onSelect: () => save(node) }];
     if (!canEdit) return items;
+    if (onSlide(node)) items.unshift({ label: 'Insert on Slide', onSelect: () => insert(node, null) }, null);
     if (node.folder)
       items.unshift(
         {
@@ -258,6 +277,7 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
       setDragged(p.node.path);
     }
     setOver(dropAt(ev.clientX, ev.clientY));
+    if (slideDrag(p)) onHint?.(p.node.path, offTree(ev.clientX, ev.clientY) ? { x: ev.clientX, y: ev.clientY } : null);
   };
   const up = (ev: PointerEvent<HTMLElement>) => {
     const p = press.current;
@@ -265,13 +285,17 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
     window.clearTimeout(p.timer);
     press.current = null;
     const folder = p.on ? dropAt(ev.clientX, ev.clientY) : null;
+    const slide = p.on && slideDrag(p) && offTree(ev.clientX, ev.clientY);
     eatClick.current = p.on || p.scrolled;
     window.setTimeout(() => (eatClick.current = false));
     setDragged(null);
     setOver(null);
-    if (p.on && folder !== null) move(p.node, folder);
+    if (p.on && slideDrag(p)) onHint?.(p.node.path, null);
+    if (slide) insert(p.node, { x: ev.clientX, y: ev.clientY });
+    else if (p.on && folder !== null) move(p.node, folder);
   };
   const cancel = () => {
+    if (press.current?.on && slideDrag(press.current)) onHint?.(press.current.node.path, null);
     if (press.current) window.clearTimeout(press.current.timer);
     press.current = null;
     setDragged(null);
@@ -341,8 +365,11 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
   const newRowAt = (folder: string, depth: number) =>
     draft && draft.kind !== 'rename' && draft.folder === folder && <div className="draft-row">{nameField('', depth)}</div>;
 
+  const covered = !!dragged && !sheet && rows.some((r) => r.node.path === dragged && onSlide(r.node));
+
   return (
     <aside
+      ref={aside}
       className={`file-tree${sheet ? ' sheet' : ''}`}
       style={style}
       aria-label="Files"
@@ -350,6 +377,7 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
       onDragLeave={() => setOver(null)}
       onDrop={drop}
     >
+      {covered && <div className="frame-cover" onPointerMove={moveTo} onPointerUp={up} onPointerCancel={cancel} />}
       {sheet && (
         <header>
           <strong>Files</strong>

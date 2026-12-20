@@ -574,3 +574,217 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   assert.equal(await page.evaluate(`${VIEW('.cm-content')}.contentEditable`), 'false');
   assert.equal(await page.evaluate(`!!${VIEW('button.save')}`), false);
 });
+
+const svg = (fill) =>
+  Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="240"><rect width="400" height="240" fill="${fill}"/></svg>`).toString('base64');
+const MOD = process.platform === 'darwin' ? 4 : 2;
+const ON_SLIDE = (sel) => `document.querySelectorAll('.reveal .slides > section.present ${sel}').length`;
+const MENU = `[...document.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`;
+const PICK = (label) => `[...document.querySelectorAll('.menu [role=menuitem]')].find((b) => b.textContent === '${label}').click()`;
+
+test('a file of the tree goes onto the slide from its menu or by a drag, as one undo step, and a viewer cannot place it', { timeout: 300_000 }, async (t) => {
+  const running = await boot(t, { deckPort: 0 });
+  const deck = new URL(running.deckOrigin).origin;
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const shots = process.env.TREE_SHOTS === '1';
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await scheme(page);
+  await page.goto(`${running.url}/`);
+  const login = (p, name) =>
+    p.evaluate(
+      `fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: '${name}', name: '${name}', isOrgMember: true }) })`,
+    );
+  await login(page, 'owner');
+  const { id, inDeck } = await openTalk(page, running, deck, 'Place');
+  const dir = running.pool.projectDir(id);
+  const put = (path, base64) =>
+    page.evaluate(
+      `fetch('/api/projects/${id}/files/${path}', { method: 'PUT', headers: { 'x-slides-app': '1' }, body: Uint8Array.from(atob('${base64}'), (c) => c.charCodeAt(0)) }).then((r) => r.status)`,
+    );
+  const b64 = (text) => Buffer.from(text).toString('base64');
+  for (const [path, body] of [
+    ['figures/box.svg', svg('#3a7')],
+    ['figures/other.svg', svg('#a37')],
+    ['figures/orbit-dark.svg', svg('#222')],
+    ['figures/orbit-light.svg', svg('#eee')],
+    ['figures/plot.pdf', readFileSync(join(REPO_ROOT, 'test', 'pages', 'figure.pdf')).toString('base64')],
+    ['videos/clip.mp4', readFileSync(join(REPO_ROOT, 'test', 'pages', 'clip-a.mp4')).toString('base64')],
+    ['videos/clip.png', readFileSync(join(REPO_ROOT, 'test', 'pages', 'clip-a.png')).toString('base64')],
+    ['tikz/ring.tex', b64('\\begin{tikzpicture}\n\\draw (0,0) circle (1);\n\\end{tikzpicture}\n')],
+    ['src/backdrops/trace.js', readFileSync(join(REPO_ROOT, 'test', 'pages', 'trace-trajectories.js')).toString('base64')],
+    [
+      'src/tycho/halo.html',
+      b64('<!doctype html><title>Halo</title><tycho-viewer theme="dark" class="figure-box" style="width: 640px; height: 360px"></tycho-viewer>'),
+    ],
+    ['src/tycho/empty.html', b64('<!doctype html><title>Empty</title><p>No scene</p>')],
+    ['data/t.csv', b64('a,b\n')],
+  ])
+    assert.equal(await put(path, body), 200, path);
+  await until(async () => (await inDeck(SLIDE)) !== '0 0 0 0', 'the slide to be laid out');
+  const frameAt = await page.evaluate(`(() => { const r = document.querySelector('iframe').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
+  const second = await inDeck(
+    `(() => { const r = document.querySelectorAll('.beeson-edit-nav .row')[1].getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+  );
+  const click = async (at) => {
+    await pointer(page, 'mouseMoved', at);
+    await pointer(page, 'mousePressed', at);
+    await pointer(page, 'mouseReleased', at);
+  };
+  await click({ x: frameAt.x + second.x, y: frameAt.y + second.y });
+  await until(() => inDeck(`document.querySelector('.reveal .slides > section.present h2')?.textContent === 'First slide'`), 'the second slide');
+  const before = await inDeck(SLIDE);
+  const undo = async () => {
+    await page.evaluate(`document.querySelector('iframe').contentWindow.focus()`);
+    for (const type of ['keyDown', 'keyUp'])
+      await page.send('Input.dispatchKeyEvent', { type, key: 'z', code: 'KeyZ', windowsVirtualKeyCode: 90, modifiers: MOD });
+  };
+
+  await inDeck(`${SWITCH('Files')}.click()`);
+  await page.waitFor(`!!${ROW('figures')}`, 10_000);
+  for (const folder of ['figures', 'videos', 'tikz', 'data', 'src', 'src/backdrops', 'src/tycho']) {
+    await page.evaluate(`${ROW(folder)}.click()`);
+    await page.waitFor(`${ROW(folder)}.getAttribute('aria-expanded') === 'true'`, 5000);
+  }
+  const menuOf = async (path) => {
+    await page.waitFor(`!!${ROW(path)}`, 10_000);
+    await page.evaluate(`${ROW(path)}.querySelector('.more').click()`);
+    await page.waitFor(`!!document.querySelector('.menu')`, 5000);
+    return page.evaluate(MENU);
+  };
+  const place = async (path) => {
+    assert.equal((await menuOf(path))[0], 'Insert on Slide', path);
+    await page.evaluate(PICK('Insert on Slide'));
+  };
+  assert.ok(!(await menuOf('data/t.csv')).includes('Insert on Slide'));
+  await page.evaluate(`document.querySelector('.menu [role=menuitem]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await page.waitFor(`!document.querySelector('.menu')`, 5000);
+
+  for (const [path, sel, count] of [
+    ['figures/box.svg', 'img[src="figures/box.svg"]', 1],
+    ['figures/orbit-dark.svg', ':is(img.for-dark[src="figures/orbit-dark.svg"] + img.for-light[src="figures/orbit-light.svg"])', 1],
+    ['videos/clip.mp4', 'video[src="videos/clip.mp4"][poster="videos/clip.png"]', 1],
+    ['tikz/ring.tex', '.tikz[data-figure="ring"]', 1],
+    ['src/backdrops/trace.js', '.backdrop[data-trajectories="src/backdrops/trace.js"]', 1],
+    ['src/tycho/halo.html', 'tycho-viewer.figure-box', 1],
+  ]) {
+    assert.equal(await inDeck(ON_SLIDE(sel)), 0, path);
+    await place(path);
+    await until(async () => (await inDeck(ON_SLIDE(sel))) === count, `Insert on Slide of ${path}`);
+    assert.equal(await inDeck(SLIDE), before, path);
+    if (shots && path === 'figures/box.svg') await page.screenshot().then((png) => writeFileSync(join(SHOT, `wp4-placed-${MODE}.png`), png));
+    await undo();
+    await until(async () => (await inDeck(ON_SLIDE(sel))) === 0, `one undo of ${path}`);
+  }
+
+  await place('figures/plot.pdf');
+  const PDF = 'img[data-pdf="figures/plot.pdf"]';
+  await until(async () => (await inDeck(ON_SLIDE(`${PDF}.for-dark`))) === 1 && (await inDeck(ON_SLIDE(`${PDF}.for-light`))) === 1, 'the PDF in both modes');
+  assert.equal(await inDeck(SLIDE), before);
+  await until(() => existsSync(join(dir, 'figures', 'plot-dark.png')) && existsSync(join(dir, 'figures', 'plot-light.png')), 'the renders of the PDF');
+  await undo();
+  await until(async () => (await inDeck(ON_SLIDE(PDF))) === 0, 'one undo of the PDF');
+
+  await place('src/tycho/empty.html');
+  await page.waitFor(`document.querySelector('.file-tree .note.error')?.textContent === 'src/tycho/empty.html does not contain a tycho-viewer'`, 10_000);
+  await page.evaluate(`document.querySelector('.file-tree .note.error').click()`);
+
+  await page.evaluate(`${ROW('figures/box.svg')}.click()`);
+  await page.waitFor(`!!${VIEW('img')}`, 10_000);
+  await place('figures/box.svg');
+  await page.waitFor(`!${VIEW()}`, 10_000);
+  await until(async () => (await inDeck(ON_SLIDE('img[src="figures/box.svg"]'))) === 1, 'Insert on Slide with a file open');
+  assert.equal(await inDeck(`document.querySelector('.beeson-edit-bottom').inert`), false);
+  assert.equal(await inDeck(SLIDE), before);
+  await undo();
+  await until(async () => (await inDeck(ON_SLIDE('img'))) === 0, 'one undo');
+
+  const slideBox = await inDeck(
+    `(() => { const r = document.querySelector('.reveal .slides > section.present').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`,
+  );
+  const spot = { x: slideBox.x + slideBox.width * 0.4, y: slideBox.y + slideBox.height * 0.55 };
+  const drag = async (path, to, hint) => {
+    const from = await centerOf(page, ROW(path));
+    await pointer(page, 'mouseMoved', from);
+    await pointer(page, 'mousePressed', from);
+    for (let i = 1; i <= 8; i++) await pointer(page, 'mouseMoved', { x: from.x + ((to.x - from.x) * i) / 8, y: from.y + ((to.y - from.y) * i) / 8 });
+    await until(() => inDeck(`document.querySelector('.beeson-drop:not([hidden]) span')?.textContent === '${hint}'`), `the hint ${hint}`, 10_000);
+    assert.equal(await page.evaluate(`!!document.querySelector('.frame-cover')`), true);
+    if (shots) await page.screenshot().then((png) => writeFileSync(join(SHOT, `wp4-drag-${hint.split(' ')[0].toLowerCase()}-desktop-${MODE}.png`), png));
+    await pointer(page, 'mouseReleased', to);
+    await page.waitFor(`!document.querySelector('.frame-cover')`, 5000);
+    await until(() => inDeck(`!document.querySelector('.beeson-drop:not([hidden])')`), 'the hint to go', 5000);
+  };
+  await drag('figures/box.svg', { x: frameAt.x + spot.x, y: frameAt.y + spot.y }, 'Add Image');
+  await until(async () => (await inDeck(ON_SLIDE('img[src="figures/box.svg"]'))) === 1, 'a drag onto the slide');
+  const center = await inDeck(
+    `(() => { const r = document.querySelector('.reveal .slides > section.present img[src="figures/box.svg"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+  );
+  assert.ok(Math.abs(center.x - spot.x) < 3 && Math.abs(center.y - spot.y) < 3, `${JSON.stringify(center)} at ${JSON.stringify(spot)}`);
+  assert.equal(await inDeck(SLIDE), before);
+  await drag('figures/other.svg', { x: frameAt.x + center.x, y: frameAt.y + center.y }, 'Replace Image');
+  await until(
+    async () => (await inDeck(ON_SLIDE('img[src="figures/other.svg"]'))) === 1 && (await inDeck(ON_SLIDE('img[src="figures/box.svg"]'))) === 0,
+    'a drag onto an image',
+  );
+  await undo();
+  await until(async () => (await inDeck(ON_SLIDE('img[src="figures/box.svg"]'))) === 1, 'one undo of the replace');
+  const outside = await page.evaluate(
+    `(() => { const r = document.querySelector('iframe').getBoundingClientRect(); return { x: r.right - 4, y: r.bottom - 4 }; })()`,
+  );
+  const from = await centerOf(page, ROW('figures/other.svg'));
+  await pointer(page, 'mousePressed', from);
+  for (let i = 1; i <= 8; i++) await pointer(page, 'mouseMoved', { x: from.x + ((outside.x - from.x) * i) / 8, y: from.y + ((outside.y - from.y) * i) / 8 });
+  await pointer(page, 'mouseReleased', outside);
+  await new Promise((done) => setTimeout(done, 1000));
+  assert.equal(await inDeck(ON_SLIDE('img')), 1);
+
+  const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
+  await scheme(phone);
+  await phone.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  const onPhone = await deckFrame(phone, deck);
+  await until(
+    () => onPhone(`!!document.querySelector('.beeson-session-switch:not([hidden])') && !!document.querySelector('.reveal .slides section')`),
+    'the editor on a phone',
+  );
+  const small = await onPhone(SLIDE);
+  const shown = await onPhone(ON_SLIDE('img[src="figures/other.svg"]'));
+  await onPhone(`${SWITCH('Files')}.click()`);
+  await phone.waitFor(`!!${ROW('figures')}`, 10_000);
+  await phone.evaluate(`${ROW('figures')}.click()`);
+  await phone.waitFor(`!!${ROW('figures/other.svg')}`, 5000);
+  await phone.evaluate(`${ROW('figures/other.svg')}.querySelector('.more').click()`);
+  await phone.waitFor(`!!document.querySelector('.menu')`, 5000);
+  assert.equal((await phone.evaluate(MENU))[0], 'Insert on Slide');
+  if (shots) await phone.screenshot().then((png) => writeFileSync(join(SHOT, `wp4-menu-phone-${MODE}.png`), png));
+  await phone.evaluate(PICK('Insert on Slide'));
+  await phone.waitFor(`!document.querySelector('.file-tree')`, 10_000);
+  await until(async () => (await onPhone(ON_SLIDE('img[src="figures/other.svg"]'))) === shown + 1, 'Insert on Slide on a phone');
+  assert.equal(await onPhone(SLIDE), small);
+  await phone.close?.();
+
+  if (shots) {
+    await page.evaluate(`${ROW('figures/box.svg')}.querySelector('.more').click()`);
+    await page.waitFor(`!!document.querySelector('.menu')`, 5000);
+    await page.screenshot().then((png) => writeFileSync(join(SHOT, `wp4-menu-desktop-${MODE}.png`), png));
+    await page.evaluate(`document.querySelector('.menu').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  }
+
+  await login(page, 'viewer');
+  await login(page, 'owner');
+  await page.evaluate(
+    `fetch('/api/projects/${id}/shares', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'viewer', role: 'viewer' }) })`,
+  );
+  await login(page, 'viewer');
+  await page.evaluate(
+    `fetch('/api/projects/${id}/invite/respond', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ action: 'accept' }) })`,
+  );
+  await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  const asViewer = await deckFrame(page, deck);
+  await until(() => asViewer(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch for a viewer');
+  await asViewer(`${SWITCH('Files')}.click()`);
+  await page.waitFor(`!!${ROW('figures')}`, 10_000);
+  await page.evaluate(`${ROW('figures')}.click()`);
+  await page.waitFor(`!!${ROW('figures/box.svg')}`, 5000);
+  assert.deepEqual(await menuOf('figures/box.svg'), ['Download']);
+});

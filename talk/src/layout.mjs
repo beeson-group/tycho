@@ -67,3 +67,18 @@ export function folderRefusal(path) {
   if (parts[0] === 'src' && parts[1] === 'demos' && parts.length > 2 && inLayout(path)) return 'A demo is one file in src/demos/';
   return parts.length > 1 && inLayout(`${path}/x`) ? null : outsideLayout(path);
 }
+
+/** @param {string} path @returns {'image' | 'pdf' | 'video' | 'tikz' | 'backdrop' | 'scene' | null} */
+export function placeable(path) {
+  const parts = path.split('/');
+  const name = parts.at(-1) ?? '';
+  const dot = name.lastIndexOf('.');
+  const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+  const of = (/** @type {string} */ folder) => EXTENSIONS.find(([f]) => f === folder)?.[1] ?? [];
+  if (parts[0] === 'figures' && parts.length > 1) return extension === 'pdf' ? 'pdf' : of('figures').includes(extension) ? 'image' : null;
+  if (parts[0] === 'videos' && parts.length > 1) return of('videos').includes(extension) ? 'video' : null;
+  if (parts[0] === 'tikz' && parts.length === 2) return extension === 'tex' && /^[\w-]+\.tex$/i.test(name) ? 'tikz' : null;
+  if (parts[0] === 'src' && parts[1] === 'backdrops' && parts.length > 2) return extension === 'js' ? 'backdrop' : null;
+  if (parts[0] === 'src' && parts[1] === 'tycho' && parts.length > 2) return extension === 'html' ? 'scene' : null;
+  return null;
+}

@@ -1002,6 +1002,12 @@ textarea.field {
   font: 12px/1.35 var(--sans);
 }
 
+.file-tree .frame-cover {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+}
+
 .file-tree.sheet {
   inset: 0;
   z-index: 45;

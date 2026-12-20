@@ -19,6 +19,8 @@ const COPY_ATTEMPTS = 3;
 type DrawerKind = null | 'exports';
 
 type Rect = { x: number; y: number; width: number; height: number };
+type Point = { x: number; y: number };
+type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; ok?: unknown; error?: unknown };
 
 const PHONE = '(max-width: 599.98px)';
 
@@ -103,7 +105,8 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
-  const fromDeck = useRef<(data: { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown }) => void>(() => {});
+  const fromDeck = useRef<(data: FromDeck) => void>(() => {});
+  const inserts = useRef({ asked: 0, waiting: new Map<number, { done(): void; fail(e: Error): void }>() });
 
   const canEdit = project ? project.role === 'owner' || project.role === 'editor' : false;
   const canManage = project ? project.role === 'owner' : false;
@@ -339,6 +342,30 @@ export function WorkspaceView({ projectId, onBack }: Props) {
 
   const openFromTree = (path: string) => setOpened(kindOf(path) === 'deck' ? null : path);
 
+  const inFrame = (at: Point) => {
+    const r = iframeRef.current?.getBoundingClientRect();
+    if (!r || at.x < r.left || at.y < r.top || at.x >= r.right || at.y >= r.bottom) return null;
+    return { x: at.x - r.left, y: at.y - r.top };
+  };
+  const hintOnSlide = (path: string, at: Point | null) => toDeck({ type: 'slides:insert-hint', path, at: at && !openedFile ? inFrame(at) : null });
+  const insertOnSlide = (path: string, at: Point | null) =>
+    new Promise<void>((done, fail) => {
+      const point = at && !openedFile ? inFrame(at) : null;
+      if (at && !point) return done();
+      if (!at) {
+        setOpened(null);
+        if (phone) showTree(false);
+      }
+      const id = ++inserts.current.asked;
+      inserts.current.waiting.set(id, { done, fail });
+      const folder = path.slice(0, path.lastIndexOf('/') + 1);
+      const near = files.map((f) => f.path).filter((p) => p.startsWith(folder) && !p.slice(folder.length).includes('/'));
+      toDeck({ type: 'slides:insert', id, path, near, at: point });
+    }).catch((err: unknown) => {
+      if (phone) setError(failure(err, 'That did not work'));
+      throw err;
+    });
+
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
@@ -373,7 +400,12 @@ export function WorkspaceView({ projectId, onBack }: Props) {
         ({ ticket }) => toDeck({ type: 'slides:ticket', ticket }),
         () => toDeck({ type: 'slides:ticket', ticket: null }),
       );
-    else if (data.type === 'slides:command' && typeof data.id === 'string' && Object.hasOwn(COMMANDS, data.id)) void COMMANDS[data.id]!();
+    else if (data.type === 'slides:insert' && typeof data.id === 'number') {
+      const w = inserts.current.waiting.get(data.id);
+      inserts.current.waiting.delete(data.id);
+      if (data.ok === true) w?.done();
+      else w?.fail(new Error(typeof data.error === 'string' && data.error ? data.error : 'That did not work'));
+    } else if (data.type === 'slides:command' && typeof data.id === 'string' && Object.hasOwn(COMMANDS, data.id)) void COMMANDS[data.id]!();
     else if (data.type === 'slides:git' && typeof data.id === 'number' && typeof data.op === 'string' && Object.hasOwn(GIT, data.op)) {
       const reply = (answer: object) => toDeck({ type: 'slides:git', id: data.id, ...answer });
       GIT[data.op]!(data.args && typeof data.args === 'object' ? (data.args as Record<string, unknown>) : {}).then(
@@ -478,6 +510,8 @@ export function WorkspaceView({ projectId, onBack }: Props) {
           onOpen={openFromTree}
           onChanged={loadFiles}
           onClose={() => showTree(false)}
+          onInsert={canEdit ? insertOnSlide : undefined}
+          onHint={hintOnSlide}
         />
       )}
 

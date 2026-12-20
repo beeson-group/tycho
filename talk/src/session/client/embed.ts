@@ -40,6 +40,11 @@ const ITEMS: Item[] = [
 
 type State = { title: string; shown: Set<string>; files: boolean; sheet: boolean };
 
+const pointOf = (v: unknown): { x: number; y: number } | null => {
+  const p = v as { x?: unknown; y?: unknown } | null;
+  return p && typeof p.x === 'number' && typeof p.y === 'number' && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : null;
+};
+
 const strings = (value: unknown): Set<string> => new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
 export function install(client: Client): void {
@@ -175,6 +180,16 @@ export function install(client: Client): void {
       if (!w) return;
       waiting.delete(id as number);
       return ok === true ? w.done(value) : w.fail(new Error(typeof error === 'string' && error ? error : 'That did not work'));
+    }
+    if (ev.data?.type === 'slides:insert-hint') return client.shell.tree.hint(String(ev.data.path), pointOf(ev.data.at));
+    if (ev.data?.type === 'slides:insert') {
+      const { id, path, near } = ev.data as { id?: unknown; path?: unknown; near?: unknown };
+      const reply = (answer: object) => post({ type: 'slides:insert', id, ...answer });
+      void client.shell.tree.insert(String(path), [...strings(near)], pointOf(ev.data.at)).then(
+        () => reply({ ok: true }),
+        (e: unknown) => reply({ ok: false, error: e instanceof Error ? e.message : String(e) }),
+      );
+      return;
     }
     if (ev.data?.type === 'slides:files') {
       if (typeof ev.data.open === 'boolean') {

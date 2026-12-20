@@ -2,6 +2,7 @@ import type { App } from '../../editor/app.ts';
 import type { Command } from '../../editor/commands.ts';
 import type { Edit } from '../../editor/merge.ts';
 import type { MediaStore } from '../../editor/media/store.ts';
+import type { TreeHooks } from '../../editor/media/tree.ts';
 import type { Port } from '../../editor/session/port.ts';
 import type { PresenceHooks, Shape } from '../../editor/session/presence.ts';
 import type { SlideHooks } from '../../editor/session/slides.ts';
@@ -24,6 +25,7 @@ export type Handover = {
   changedSlides(before: string, after: string): number[];
   onSlides(numbers: number[]): string;
   media: MediaStore;
+  tree: TreeHooks;
   presence: PresenceHooks;
   slides: SlideHooks;
   groups(els: Element[]): { els: Element[]; shape: Shape }[];

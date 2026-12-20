@@ -1751,6 +1751,7 @@ function restore(state, kept) {
   syncTable(true);
   syncAbout();
   mark(slot.record !== before || units ? FIT : SCENE);
+  syncPick();
   for (const [part, shown] of Object.entries(view.shown)) viewer.setInput(`show-${part}`, shown && (part === 'points' || currentMember() !== null));
   undo.restoring = false;
 }

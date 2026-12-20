@@ -530,6 +530,28 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
+  it('trims the picked arc on an undo of the duration, and clears it on an undo that hides its branch', async () => {
+    await open(SIZES[0], 'dark');
+    await run(`${opened}
+      for (const b of ['Wu+', 'Wu-', 'Wu-']) { part('.chip[data-branch="' + b + '"]').click(); await settle(); }`);
+    const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
+    expect(at).not.toBeNull();
+    await click(at!);
+    const seen = await run<{ branch: string; longer: boolean; undone: boolean; hidden: (number | null)[] }>(`
+      const branch = man.arcs[man.picked].branch;
+      const first = m.object.recipe.duration;
+      await press('duration', 'ArrowRight');
+      const longer = m.object.recipe.duration > first;
+      catalogPage.undo.history.undo();
+      await settle();
+      const undone = m.object?.recipe.duration === first;
+      catalogPage.undo.history.undo();
+      await settle();
+      return { branch, longer, undone, hidden: [man.picked, m.arc, m.object] };`);
+    expect(seen).toEqual({ branch: 'Wu-', longer: true, undone: true, hidden: [null, null, null] });
+    expect(await errors()).toEqual([]);
+  }, 120_000);
+
   for (const size of SIZES)
     it(`fits every value of the picked arc and the duration in km and days on Sun-Mars and Sun-Earth, on ${size.name}`, async () => {
       await open(size, 'dark');

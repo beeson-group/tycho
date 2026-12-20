@@ -99,6 +99,15 @@ export type {
 } from './runtime/table.js';
 export { TychoMemberCountElement, TychoMemberStripElement } from './runtime/member-strip.js';
 export { MANIFOLD_COLORS, MANIFOLD_SETS, manifoldArrays, manifoldLayers, TychoManifoldsElement } from './runtime/manifolds.js';
+export {
+  chosenManifoldArcs,
+  MANIFOLD_POINTS,
+  MANIFOLD_STATUS,
+  ManifoldComputation,
+  manifoldSources,
+  selectedManifoldArc,
+} from './runtime/manifold-computation.js';
+export type { ComputedManifoldArc, ManifoldComputationOptions, ManifoldOrigin } from './runtime/manifold-computation.js';
 export type {
   ManifoldArrays,
   ManifoldKind,

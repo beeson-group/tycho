@@ -17,6 +17,18 @@ export const CLOSURE_TOLERANCE = 1e-10;
  */
 export const EXTENT_TOLERANCE = 1e-2;
 
+/**
+ * The relative and the absolute tolerance of a step on each entry of the state transition matrix, which is integrated together with the state in {@link
+ * monodromy}, {@link localStability}, and {@link manifoldStarts}.
+ */
+export const VARIATION_TOLERANCE = 1e-10;
+
+/**
+ * The largest {@link symplecticDefect} of the state transition matrix between two nodes of a periodic orbit, relative to the square of its largest entry.
+ * Above it, {@link manifoldStarts} gives the status `unconverged`.
+ */
+export const SYMPLECTIC_TOLERANCE = 1e-6;
+
 /** The largest {@link distance} of two periodic orbits that are the same orbit. */
 export const SAME_ORBIT_TOLERANCE = 1e-9;
 
@@ -219,15 +231,17 @@ function* integrating(
       if (s === 6) next.set(stage);
       rightHandSide(stage, mu, k[s]!);
     }
-    let sum = 0;
-    for (let i = 0; i < 6; i++) {
+    let state = 0;
+    let variation = 0;
+    for (let i = 0; i < n; i++) {
       let e = 0;
       for (let j = 0; j < 7; j++) e += E[j]! * k[j]![i]!;
-      const scale = atol + rtol * Math.max(Math.abs(y[i]!), Math.abs(next[i]!));
-      const scaled = (h * e) / scale;
-      sum += scaled * scaled;
+      const size = Math.max(Math.abs(y[i]!), Math.abs(next[i]!));
+      const scaled = (h * e) / (i < 6 ? atol + rtol * size : VARIATION_TOLERANCE * (1 + size));
+      if (i < 6) state += scaled * scaled;
+      else variation += scaled * scaled;
     }
-    const error = Math.sqrt(sum / 6);
+    const error = Math.max(Math.sqrt(state / 6), n > 6 ? Math.sqrt(variation / (n - 6)) : 0);
     if (!(error <= 1)) {
       h /= Number.isFinite(error) ? Math.min(5, power11Of64(error) / 0.9) : 5;
       rejected++;
@@ -637,11 +651,11 @@ export interface ManifoldStarts {
   /**
    * The linear stability. It is `hyperbolic` when the multiplier of the largest modulus is real and above 1, and `mobius` when it is below -1, in which case
    * the two sides form one sheet. It is `spiral` at L4 and L5 above {@link ROUTH_MASS_RATIO}, and `krein` for a quartet of complex multipliers off the unit
-   * circle. It is `stable` when every multiplier is within 1e-3 of the unit circle, or when the power iteration does not converge. Starts are given only for
-   * the first three statuses.
+   * circle. It is `stable` when every multiplier is within 1e-3 of the unit circle, or when the power iteration does not converge. It is `unconverged` when
+   * the state transition matrix between two nodes is not symplectic within {@link SYMPLECTIC_TOLERANCE}. Starts are given only for the first three statuses.
    */
-  status: 'hyperbolic' | 'mobius' | 'spiral' | 'krein' | 'stable';
-  /** The multiplier of the largest modulus over one period, or its modulus when the status is `krein` or `stable`. */
+  status: 'hyperbolic' | 'mobius' | 'spiral' | 'krein' | 'stable' | 'unconverged';
+  /** The multiplier of the largest modulus over one period, or its modulus when the status is `krein` or `stable`, and NaN when it is `unconverged`. */
   multiplier: number;
   /**
    * The period of the orbit, in TU. At L1 to L3 it is 2 pi divided by the frequency of the planar center, and at L4 and L5 it is 2 pi divided by the imaginary
@@ -711,6 +725,27 @@ function velocityShift(sign: number): Float64Array {
 
 const TO_CANONICAL = velocityShift(1);
 const FROM_CANONICAL = velocityShift(-1);
+
+/**
+ * The symplectic defect of a state transition matrix of the CR3BP, given by rows, i.e. the largest entry of `C^T J C - J` divided by the square of the largest
+ * entry of `C`, at least 1. `C` is the matrix in the canonical coordinates, whose momenta are `vx - y`, `vy + x`, and `vz`, and `J` is the symplectic matrix
+ * of three pairs. The defect is 0 for an exact state transition matrix, and NaN when an entry is NaN.
+ */
+export function symplecticDefect(matrix: ArrayLike<number>): number {
+  const c = product(product(TO_CANONICAL, matrix), FROM_CANONICAL);
+  let size = 1;
+  for (let i = 0; i < 36; i++) size = Math.max(size, Math.abs(c[i]!));
+  let defect = 0;
+  for (let a = 0; a < 6; a++) {
+    for (let b = 0; b < 6; b++) {
+      let sum = 0;
+      for (let i = 0; i < 3; i++) sum += c[6 * i + a]! * c[6 * (i + 3) + b]! - c[6 * (i + 3) + a]! * c[6 * i + b]!;
+      const j = b === a + 3 ? 1 : a === b + 3 ? -1 : 0;
+      defect = Math.max(defect, Math.abs(sum - j));
+    }
+  }
+  return defect / (size * size);
+}
 
 export function inverse(matrix: ArrayLike<number>): Float64Array {
   const canonical = product(product(TO_CANONICAL, matrix), FROM_CANONICAL);
@@ -1007,6 +1042,7 @@ function* starting(orbit: PeriodicOrbitLike, options: { count?: number; offset?:
   const count = options.count ?? 24;
   const offset = options.offset ?? MANIFOLD_OFFSET;
   const f = yield* factorizing(orbit, pauses);
+  if (!f.factors.every((m) => symplecticDefect(m) <= SYMPLECTIC_TOLERANCE)) return { status: 'unconverged', multiplier: NaN, period: f.period, starts: [] };
   const { status, multiplier } = dominant(cyclic(f, 0));
   const none = (status: ManifoldStarts['status']): ManifoldStarts => ({ status, multiplier, period: f.period, starts: [] });
   if (status !== 'hyperbolic' && status !== 'mobius') return none(status);

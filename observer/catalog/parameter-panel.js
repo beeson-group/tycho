@@ -1309,9 +1309,14 @@ export class ParameterPanel {
         (id) =>
           PARAMETER[id]?.costly && ALONG.get(data.orbit(i))?.[id] === undefined,
       );
-    if (hurried && drawn.some(unready)) {
+    const pending = drawn.filter(unready);
+    if (pending.length > (hurried ? 0 : 1)) {
+      if (!hurried)
+        for (const id of [this.axes.x, this.axes.y])
+          if (PARAMETER[id]?.costly)
+            alongOrbit(data.orbit(pending.at(-1)), id, data.massRatio);
       clearTimeout(this.#settling);
-      this.#settling = setTimeout(() => this.draw(), SETTLE);
+      this.#settling = setTimeout(() => this.draw(), hurried ? SETTLE : 0);
       return;
     }
     const curves = drawn.map((i) => {

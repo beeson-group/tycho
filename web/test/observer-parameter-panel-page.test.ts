@@ -883,6 +883,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           await set(panel.menus.x, 'phase');
           await set(panel.menus.y, 'local');
           panel.clock = 0;
+          await new Promise((r) => setTimeout(r, 150));
           await frames();
           const curve = panel.hits.curve;
           const markers = [];
@@ -992,6 +993,32 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           return { ms, settled };`);
         expect(seen.ms).toBeLessThan(REDRAW_BUDGET_MS);
         expect(seen.settled).toBe(true);
+      });
+
+      it('computes the local stability of 10 members one member per task, and draws them once all are computed', async () => {
+        const seen = await run<{ cold: number; shown: boolean }>(`
+          globalThis.splits = (globalThis.splits ?? 0) + 1;
+          const fresh = Array.from({ length: 10 }, (_, k) => 20 + 30 * globalThis.splits + k);
+          panel.draw(given(500, along({ current: fresh[9], selected: fresh.slice(0, 9) })));
+          await set(panel.menus.x, 'phase');
+          await set(panel.menus.y, 'orbit-x');
+          await new Promise((r) => setTimeout(r, 150));
+          panel.menus.y.value = 'local';
+          panel.menus.y.dispatchEvent(new Event('change', { bubbles: true }));
+          const cold = fresh.filter((i) => {
+            const t0 = performance.now();
+            alongOrbit(orbitOf(i), 'local', MU);
+            return performance.now() - t0 > 1;
+          }).length;
+          await new Promise((r) => setTimeout(r, 300));
+          await frames();
+          const shown = panel.hits.curve?.time === alongOrbit(orbitOf(fresh[9]), 'time');
+          await set(panel.menus.x, 'jacobi');
+          panel.draw(given(20));
+          await frames();
+          return { cold, shown };`);
+        expect(seen.cold).toBeGreaterThanOrEqual(8);
+        expect(seen.shown).toBe(true);
       });
 
       it(`moves the marker of the clock along 10 curves of 2048 samples in less than ${REDRAW_BUDGET_MS} ms`, async () => {

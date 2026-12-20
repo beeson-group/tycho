@@ -956,6 +956,77 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 120_000);
 
+    it('draws the line of the local stability colorbar at the value of the orbit at the clock, when paused and while playing', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const seen = await run<{ hidden: boolean; shown: number; want: number }[]>(`
+        await set(control('color'), 'local');
+        const v = document.querySelector('tycho-viewer');
+        const mark = v.shadowRoot.querySelector('.panel .cbar-g i');
+        const orbit = catalogPage.drawn.bold.orbit;
+        const { alongOrbit } = await import(new URL('parameter-panel.js', location.href).href);
+        const values = alongOrbit(orbit, 'local');
+        const { time } = orbit;
+        const at = (q) => {
+          const t = time[0] + q * (time[time.length - 1] - time[0]);
+          let k = 1;
+          while (k < time.length - 1 && time[k] < t) k++;
+          const w = (t - time[k - 1]) / (time[k] - time[k - 1]);
+          return (1 - w) * values[k - 1] + w * values[k];
+        };
+        const [lo, hi] = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color.range;
+        const n = v.scene.clock.frame_count;
+        const read = () => ({ hidden: mark.hidden, shown: parseFloat(mark.style.bottom) / 100, want: (at(v.store.frame / n) - lo) / (hi - lo) });
+        const along = Array.from({ length: n }, (_, f) => at(f / n));
+        const out = [];
+        for (const f of [along.indexOf(Math.min(...along)), along.indexOf(Math.max(...along))]) {
+          v.seekFrame(f);
+          await settle();
+          out.push(read());
+        }
+        v.play();
+        await new Promise((r) => setTimeout(r, 600));
+        v.pause();
+        await settle();
+        out.push(read());
+        return out;`);
+      for (const { hidden, shown, want } of seen) {
+        expect(hidden).toBe(false);
+        expect(shown).toBeCloseTo(want, 2);
+      }
+      expect(seen[1]!.want - seen[0]!.want, 'the line spans the bar between the two times').toBeGreaterThan(0.5);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    it('keeps every other part of the page and of the panel in place while the line of the local stability colorbar moves', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const seen = await run<{ page: string[]; panel: string[]; marks: string[] }>(`
+        await set(control('color'), 'local');
+        const v = document.querySelector('tycho-viewer');
+        const mark = v.shadowRoot.querySelector('.panel .cbar-g i');
+        const panel = () =>
+          [...v.shadowRoot.querySelectorAll('.panel *')]
+            .filter((e) => e !== mark)
+            .map((e) => {
+              const r = e.getBoundingClientRect();
+              return e.tagName + ' ' + e.className + ': ' + [r.left, r.top, r.width, r.height].map((x) => Math.round(x * 10) / 10).join(' ');
+            });
+        const n = v.scene.clock.frame_count;
+        v.seekFrame(Math.round(0.2 * n));
+        await settle();
+        const before = [places(), panel(), mark.style.bottom];
+        v.seekFrame(Math.round(0.65 * n));
+        await settle();
+        return { page: moved(before[0]), panel: panel().filter((p, k) => p !== before[1][k]), marks: [before[2], mark.style.bottom] };`);
+      expect(seen.marks[0]).not.toBe(seen.marks[1]);
+      expect(seen.page).toEqual([]);
+      expect(seen.panel).toEqual([]);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
     it('keeps the local stability after a reload and an undo', async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });

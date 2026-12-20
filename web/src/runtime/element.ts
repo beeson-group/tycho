@@ -559,6 +559,15 @@ interface BarDom {
   range: [number, number];
   link: ColorbarLink | null;
   seek: NonNullable<Colorbar['seek']> | null;
+  placed: string | null;
+}
+
+function placeMark(d: BarDom, at: number | null): void {
+  const bottom = at === null ? '' : `${(100 * at).toFixed(2)}%`;
+  if (bottom === d.placed) return;
+  d.placed = bottom;
+  d.mark.hidden = at === null;
+  if (at !== null) d.mark.style.bottom = bottom;
 }
 
 interface PanelDom {
@@ -2290,6 +2299,7 @@ export class TychoViewerElement extends Base {
         else this.syncPlot(pid, dom);
         dom.barsFor = st;
       }
+      if (dom.plot === null) for (const d of dom.barDom) if (d.seek !== null) this.trackBar(d, q);
       const wrong = errors.get(pid) ?? dom.plotError;
       const text = wrong === '' && dom === said ? status : wrong;
       if (dom.error.textContent !== text) {
@@ -4576,8 +4586,8 @@ export class TychoViewerElement extends Base {
       d.seek = d.link === null ? (b.seek ?? null) : null;
       const value = d.link === null ? null : (this.panelValue({ scene, state: this.store!.state, panel: panel! }, d.link.input) as number);
       const marker = value === null ? b.marker : b.hi === b.lo ? 0.5 : Math.min(1, Math.max(0, (value - b.lo) / (b.hi - b.lo)));
-      d.mark.hidden = marker === null;
-      if (marker !== null) d.mark.style.bottom = `${(100 * marker).toFixed(2)}%`;
+      if (d.seek === null) placeMark(d, marker);
+      else d.placed = null;
       const g = d.grad;
       g.classList.toggle('live', d.link !== null || d.seek !== null);
       if (d.link === null || value === null) {
@@ -4612,7 +4622,7 @@ export class TychoViewerElement extends Base {
     ticks.append(hi, lo);
     body.append(ticks, grad);
     root.append(title, body);
-    const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null, seek: null };
+    const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null, seek: null, placed: null };
     let from = 0;
     const set = oncePerFrame((t: number) => (d.link !== null ? this.setFromBar(d, t) : this.seekFromBar(d, t, from)));
     grad.addEventListener('pointerdown', (ev) => {
@@ -4654,6 +4664,16 @@ export class TychoViewerElement extends Base {
     const value = barValue(d.range[0], d.range[1], t);
     const input = d.link.input;
     this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, value)));
+  }
+
+  private trackBar(d: BarDom, q: number): void {
+    const seek = d.seek!;
+    const set = this.geometry!.sets.get(seek.set);
+    const tc = this.geometry!.readings(seek.set, this.store!.state.clock.channel).clocks[seek.trajectory];
+    if (tc === undefined || !set.hasChannel(seek.channel)) return placeMark(d, null);
+    const [lo, hi] = d.range;
+    const value = channelAtReading(set, tc, seek.trajectory, seek.channel, this.scene!.clock, q);
+    placeMark(d, hi === lo ? 0.5 : Math.min(1, Math.max(0, (value - lo) / (hi - lo))));
   }
 
   private seekFromBar(d: BarDom, t: number, from: number): void {

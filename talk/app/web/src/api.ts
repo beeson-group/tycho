@@ -8,6 +8,8 @@ export type User = {
   status: 'active' | 'disabled';
 };
 
+export type CliToken = { id: string; name: string; expired: boolean; createdAt: number; lastUsedAt?: number };
+
 export type ProjectRole = 'owner' | 'editor' | 'viewer';
 
 export type Project = {
@@ -172,7 +174,7 @@ export const api = {
   devLogin: (body: { login: string; name?: string; inviteToken?: string; isOrgMember?: boolean }) =>
     request<{ user: User }>('/api/auth/dev-login', { method: 'POST', body: JSON.stringify(body) }),
   logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
-  listCliTokens: () => request<{ tokens: { id: string; name: string; revoked: boolean; createdAt: number; lastUsedAt?: number }[] }>('/api/auth/cli-tokens'),
+  listCliTokens: () => request<{ tokens: CliToken[]; defaultName: string }>('/api/auth/cli-tokens'),
   createCliToken: (name: string) => request<{ id: string; token: string }>('/api/auth/cli-tokens', { method: 'POST', body: JSON.stringify({ name }) }),
   revokeCliToken: (id: string) => request<{ ok: true }>(`/api/auth/cli-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 

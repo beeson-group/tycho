@@ -1,5 +1,16 @@
 import { v } from 'convex/values';
-import { assertInternal, capped, MAX_NAME, mutation, query, requireActiveUser, requireSessionUser } from './lib.ts';
+import {
+  assertInternal,
+  CLI_TOKEN_EXPIRED,
+  cliTokenExpired,
+  mutation,
+  newCliTokenName,
+  query,
+  requireActiveUser,
+  requireSessionUser,
+  type DataModel,
+  type DbReader,
+} from './lib.ts';
 
 export const authenticateOAuth = mutation({
   args: {
@@ -98,8 +109,8 @@ export const whoami = query({
   handler: async (ctx, args) => {
     try {
       return await requireActiveUser(ctx.db, args.tokenHash);
-    } catch {
-      return null;
+    } catch (e) {
+      return (e as Error).message === CLI_TOKEN_EXPIRED ? { expired: true as const } : null;
     }
   },
 });
@@ -124,12 +135,13 @@ export const createCliToken = mutation({
   },
   handler: async (ctx, args) => {
     const user = await requireSessionUser(ctx.db, args.sessionTokenHash);
+    const now = Date.now();
     const id = await ctx.db.insert('cliTokens', {
       tokenHash: args.cliTokenHash,
       userId: user._id,
-      name: capped(args.name.trim() || 'Laptop CLI', MAX_NAME, 'the name of a token'),
+      name: newCliTokenName(args.name, await listedTokens(ctx.db, user._id), now),
       revoked: false,
-      createdAt: Date.now(),
+      createdAt: now,
     });
     return { id };
   },
@@ -143,7 +155,7 @@ export const touchCliToken = mutation({
       .withIndex('by_token_hash', (q) => q.eq('tokenHash', args.tokenHash))
       .first();
     const now = Date.now();
-    if (cli && !cli.revoked && now - (cli.lastUsedAt ?? 0) >= 60_000) await ctx.db.patch(cli._id, { lastUsedAt: now });
+    if (cli && !cli.revoked && !cliTokenExpired(cli, now) && now - (cli.lastUsedAt ?? 0) >= 60_000) await ctx.db.patch(cli._id, { lastUsedAt: now });
     return { ok: true };
   },
 });
@@ -152,11 +164,14 @@ export const listCliTokens = query({
   args: { tokenHash: v.string() },
   handler: async (ctx, args) => {
     const user = await requireActiveUser(ctx.db, args.tokenHash);
-    const items = await ctx.db
-      .query('cliTokens')
-      .withIndex('by_user', (q) => q.eq('userId', user._id))
-      .collect();
-    return items.map(({ _id, name, revoked, createdAt, lastUsedAt }) => ({ id: _id, name, revoked, createdAt, lastUsedAt }));
+    const now = Date.now();
+    return (await listedTokens(ctx.db, user._id)).map(({ _id, name, createdAt, lastUsedAt }) => ({
+      id: _id,
+      name,
+      expired: cliTokenExpired({ createdAt, lastUsedAt }, now),
+      createdAt,
+      lastUsedAt,
+    }));
   },
 });
 
@@ -166,7 +181,15 @@ export const revokeCliToken = mutation({
     const user = await requireActiveUser(ctx.db, args.tokenHash);
     const item = await ctx.db.get(args.id);
     if (!item || (item.userId !== user._id && user.role !== 'admin')) throw new Error('token not found');
-    await ctx.db.patch(item._id, { revoked: true });
+    await ctx.db.delete(item._id);
     return { ok: true };
   },
 });
+
+async function listedTokens(db: DbReader, userId: DataModel['users']['document']['_id']) {
+  const rows = await db
+    .query('cliTokens')
+    .withIndex('by_user', (q) => q.eq('userId', userId))
+    .collect();
+  return rows.filter((t) => !t.revoked);
+}

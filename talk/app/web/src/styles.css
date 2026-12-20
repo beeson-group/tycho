@@ -274,6 +274,13 @@ textarea.field {
   flex-wrap: wrap;
 }
 
+.row.named {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(34px, auto);
+  row-gap: 4px;
+}
+
 .stack {
   display: flex;
   flex-direction: column;

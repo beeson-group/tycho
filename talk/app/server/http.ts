@@ -24,6 +24,7 @@ import {
   verifyProjectTicket,
   type TicketPurpose,
 } from './auth.ts';
+import { freeCliTokenName } from '../convex/lib.ts';
 import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
 import { ExportQueue } from './exports.ts';
 import {
@@ -470,13 +471,14 @@ export async function startAppServer(
 
     if (path === '/api/auth/cli-tokens') {
       if (method === 'GET') {
-        writeJson(res, 200, { tokens: await store.listCliTokens(auth.tokenHash) });
+        const tokens = await store.listCliTokens(auth.tokenHash);
+        writeJson(res, 200, { tokens, defaultName: freeCliTokenName(tokens.map((t) => t.name)) });
         return;
       }
       if (method === 'POST') {
         const body = await readJsonBody(req);
         const { raw, hash } = generateCliToken();
-        const created = await store.createCliToken(auth.tokenHash, hash, String(body.name ?? 'Laptop CLI'));
+        const created = await store.createCliToken(auth.tokenHash, hash, typeof body.name === 'string' ? body.name : '');
         writeJson(res, 201, { id: created.id, token: raw });
         return;
       }

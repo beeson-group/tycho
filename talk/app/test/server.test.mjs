@@ -1829,7 +1829,7 @@ function convexStoreOver(db) {
   return store;
 }
 
-async function contractScenario(store) {
+async function contractScenario(store, travel) {
   const start = Date.now();
   const results = [];
   const step = async (name, run) => {
@@ -1839,7 +1839,7 @@ async function contractScenario(store) {
       results.push([name, { rejected: error.message }]);
     }
   };
-  const later = Date.now() + 60_000;
+  const later = Date.now() + 400 * DAY;
   const signIn = (login, hash, extra = {}) =>
     store.authenticateOAuth({ secret: 'secret', provider: 'github', externalId: login, login, name: login, email: `${login}@lab`, avatarUrl: '', isOrgMember: true, isBootstrapAdmin: false, sessionTokenHash: hash, sessionExpiresAt: later, ...extra });
   await step('admin signs in', () => signIn('ryne', 'a', { isBootstrapAdmin: true }));
@@ -1893,10 +1893,24 @@ async function contractScenario(store) {
   await step('a CLI token', () => store.createCliToken('o', 'cli1', 'Laptop'));
   await step('a CLI token cannot make another', () => store.createCliToken('cli1', 'cli2', 'Phone'));
   await step('whoami by CLI token', () => store.whoami('cli1'));
+  await step('a CLI token under a taken name', () => store.createCliToken('o', 'cli2', ' LAPTOP '));
+  await step('a CLI token without a name', () => store.createCliToken('o', 'cli2', ' '));
+  travel(60 * DAY);
+  await step('use the second CLI token', () => store.touchCliToken('cli2'));
+  travel(31 * DAY);
+  await step('touch the CLI token unused for 91 days', () => store.touchCliToken('cli1'));
+  await step('whoami by the CLI token unused for 91 days', () => store.whoami('cli1'));
+  await step('whoami by the CLI token used 31 days ago', () => store.whoami('cli2'));
+  await step('a CLI token under the name of an expired one', () => store.createCliToken('o', 'cli3', 'laptop'));
+  for (let n = 4; n <= 10; n++) await step(`CLI token ${n}`, () => store.createCliToken('o', `cli${n}`, ''));
+  await step('an eleventh CLI token', () => store.createCliToken('o', 'cli11', 'Spare'));
   await step('CLI tokens', () => store.listCliTokens('o'));
   const [cli] = await store.listCliTokens('o');
   await step('revoke the CLI token', () => store.revokeCliToken('o', cli.id));
   await step('whoami by the revoked CLI token', () => store.whoami('cli1'));
+  await step('CLI tokens after the revocation', () => store.listCliTokens('o'));
+  await step('a tenth CLI token after the revocation', () => store.createCliToken('o', 'cli11', 'Spare'));
+  for (let n = 1; n <= 10; n++) await step(`CLI token ${n} of the viewer`, () => store.createCliToken('v', `clv${n}`, `Laptop ${n}`));
   await step('allow a login', () => store.addAllowlist('a', 'guest', 'visitor'));
   await step('the allowlist', () => store.listAllowlist('a'));
   await step('the allowed guest signs in', () => signIn('guest', 'g', { isOrgMember: false }));
@@ -1921,12 +1935,17 @@ async function contractScenario(store) {
   await step('the disabled viewer', () => store.whoami('v'));
   await step('enable the viewer', () => store.setUserStatus('a', idOf('vic'), 'active'));
   await step('the enabled viewer signs in', () => signIn('vic', 'v2'));
+  await step('CLI tokens of the enabled viewer', () => store.listCliTokens('v2'));
+  await step('whoami by a CLI token of the disabled viewer', () => store.whoami('clv1'));
+  await step('a CLI token of the enabled viewer under an old name', () => store.createCliToken('v2', 'clv11', 'Laptop 1'));
   await step('sign out', () => store.signOut('o'));
   await step('whoami after signing out', () => store.whoami('o'));
   await step('the new owner deletes the talk', () => store.deleteProject('e', project.id));
   await step('the deleted talk', () => store.getAccessForUser(idOf('ann'), project.id));
   return { results, start, later, finish: Date.now() };
 }
+
+const DAY = 86_400_000;
 
 const ID_KINDS = { usr: 'users', prj: 'projects', inv: 'invites', alw: 'allowlist', cli: 'cliTokens', exp: 'exportJobs', mem: 'memberships' };
 
@@ -1957,12 +1976,88 @@ function canonical({ results, start, later, finish }) {
   return rewrite(results);
 }
 
-test('the file store and the Convex functions answer one scenario of three members, a show link, an export, CLI tokens, and admin calls alike', async () => {
+test('the file store and the Convex functions answer one scenario of three members, a show link, an export, CLI tokens, and admin calls alike', async (t) => {
   process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
-  const files = canonical(await contractScenario(new FileStore()));
-  const convex = canonical(await contractScenario(convexStoreOver(fakeDb({}))));
+  const clock = Date.now.bind(Date);
+  let shift = 0;
+  t.mock.method(Date, 'now', () => clock() + shift);
+  const travel = (ms) => {
+    shift += ms;
+  };
+  const files = canonical(await contractScenario(new FileStore(), travel));
+  shift = 0;
+  const convex = canonical(await contractScenario(convexStoreOver(fakeDb({})), travel));
   for (const [i, [name, answer]] of files.entries()) assert.deepEqual([name, convex[i][1]], [name, answer]);
   assert.equal(convex.length, files.length);
+  const answer = (name) => files.find(([step]) => step === name)[1];
+  const names = (list) => list.map((t) => [t.name, t.expired]);
+  assert.deepEqual(answer('a CLI token under a taken name'), { rejected: 'One of your CLI tokens already has this name. Choose another name.' });
+  assert.deepEqual(answer('whoami by the CLI token unused for 91 days'), {
+    rejected: 'This CLI token expired after 90 days without use. Sign in to the dashboard and create a new one under CLI tokens in the account menu.',
+  });
+  assert.equal(answer('whoami by the CLI token used 31 days ago').login, 'claudio');
+  assert.deepEqual(answer('an eleventh CLI token'), { rejected: 'You have 10 CLI tokens, which is the limit. Delete one to create a new one.' });
+  assert.deepEqual(names(answer('CLI tokens')), [
+    ['Laptop', true],
+    ['Laptop 2', false],
+    ['laptop', false],
+    ...[3, 4, 5, 6, 7, 8, 9].map((n) => [`Laptop ${n}`, false]),
+  ]);
+  assert.equal(answer('whoami by the revoked CLI token'), null);
+  assert.equal(answer('CLI tokens after the revocation').length, 9);
+  assert.ok(answer('a tenth CLI token after the revocation').id);
+  assert.deepEqual(answer('CLI tokens of the enabled viewer'), []);
+  assert.equal(answer('whoami by a CLI token of the disabled viewer'), null);
+  assert.ok(answer('a CLI token of the enabled viewer under an old name').id);
+});
+
+test('the CLI token routes propose a free name, refuse a taken name and an eleventh token, and refuse a token unused for 90 days until it is deleted', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const clock = Date.now.bind(Date);
+  let shift = 0;
+  t.mock.method(Date, 'now', () => clock() + shift);
+  let owner = await signIn(base, 'claudio');
+  const list = async () => (await jsonReq(base, '/api/auth/cli-tokens', { cookie: owner.cookie })).data;
+  const create = (body) => jsonReq(base, '/api/auth/cli-tokens', { method: 'POST', cookie: owner.cookie, body });
+  assert.equal((await list()).defaultName, 'Laptop');
+  const first = await create({});
+  assert.equal(first.status, 201);
+  assert.equal((await list()).defaultName, 'Laptop 2');
+  const taken = await create({ name: ' laptop ' });
+  assert.deepEqual([taken.status, taken.data.error], [400, 'One of your CLI tokens already has this name. Choose another name.']);
+  const second = await create({ name: '' });
+  assert.deepEqual((await list()).tokens.map((t) => [t.name, t.expired]), [
+    ['Laptop', false],
+    ['Laptop 2', false],
+  ]);
+
+  shift = 60 * DAY;
+  assert.equal((await jsonReq(base, '/api/projects', { bearer: second.data.token })).status, 200);
+  shift = 91 * DAY;
+  owner = await signIn(base, 'claudio');
+  for (const path of ['/api/projects', '/api/auth/me']) {
+    const refused = await jsonReq(base, path, { bearer: first.data.token });
+    assert.deepEqual(
+      [refused.status, refused.data.error],
+      [401, 'This CLI token expired after 90 days without use. Sign in to the dashboard and create a new one under CLI tokens in the account menu.'],
+      path,
+    );
+  }
+  assert.equal((await jsonReq(base, '/api/projects', { bearer: second.data.token })).status, 200);
+  const listed = await list();
+  assert.deepEqual(listed.tokens.map((t) => [t.name, t.expired]), [
+    ['Laptop', true],
+    ['Laptop 2', false],
+  ]);
+  assert.equal(listed.defaultName, 'Laptop 3');
+  for (let n = 3; n <= 10; n++) assert.equal((await create({})).status, 201);
+  const eleventh = await create({ name: 'Spare' });
+  assert.deepEqual([eleventh.status, eleventh.data.error], [400, 'You have 10 CLI tokens, which is the limit. Delete one to create a new one.']);
+  assert.equal((await jsonReq(base, `/api/auth/cli-tokens/${first.data.id}`, { method: 'DELETE', cookie: owner.cookie })).status, 200);
+  assert.equal((await list()).tokens.some((t) => t.id === first.data.id), false);
+  assert.equal((await jsonReq(base, '/api/auth/me', { bearer: first.data.token })).data.user, null);
+  assert.equal((await create({ name: 'Laptop' })).status, 201);
 });
 
 test('an imported slide styled by a stylesheet of its talk names the files of that talk that the other talk does not load', async (t) => {

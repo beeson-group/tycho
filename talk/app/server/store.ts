@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { ConvexHttpClient } from 'convex/browser';
 import { makeFunctionReference } from 'convex/server';
 import type { ProjectKind } from '../../src/edit/project.ts';
-import { capped, MAX_NAME, MAX_NOTE, MAX_TITLE } from '../convex/lib.ts';
+import { capped, CLI_TOKEN_EXPIRED, cliTokenExpired, MAX_NAME, MAX_NOTE, MAX_TITLE, newCliTokenName } from '../convex/lib.ts';
 import type { Role } from '../../src/session/protocol.ts';
 
 export type UserRecord = {
@@ -92,7 +92,7 @@ export type InviteRecord = {
 export type CliTokenSummary = {
   id: string;
   name: string;
-  revoked: boolean;
+  expired: boolean;
   createdAt: number;
   lastUsedAt?: number;
 };
@@ -209,7 +209,7 @@ function clean<T>(raw: unknown): T {
 const cleanAll = <T>(rows: unknown[]): T[] => rows.map((row) => clean<T>(row));
 
 type SessionRow = { tokenHash: string; userId: string; expiresAt: number; createdAt: number };
-type CliTokenRow = CliTokenSummary & { tokenHash: string; userId: string };
+type CliTokenRow = Omit<CliTokenSummary, 'expired'> & { tokenHash: string; userId: string; revoked: boolean };
 type MembershipRow = { id: string; projectId: string; userId: string; role: 'owner' | 'editor' | 'viewer'; status: 'pending' | 'accepted'; invitedBy: string; createdAt: number; acceptedAt?: number };
 
 type PersistedState = {
@@ -267,6 +267,7 @@ export class FileStore implements AppStore {
     }
     const cli = this.state.cliTokens.find((t) => t.tokenHash === tokenHash && !t.revoked);
     if (cli) {
+      if (cliTokenExpired(cli, now)) throw new Error(CLI_TOKEN_EXPIRED);
       const user = this.state.users.find((u) => u.id === cli.userId);
       if (!user || user.status !== 'active') throw new Error('account disabled');
       return user;
@@ -337,15 +338,20 @@ export class FileStore implements AppStore {
   async whoami(tokenHash: string): Promise<UserRecord | null> {
     try {
       return { ...this.activeUser(tokenHash) };
-    } catch {
+    } catch (e) {
+      if ((e as Error).message === CLI_TOKEN_EXPIRED) throw e;
       return null;
     }
+  }
+
+  private listedTokens(userId: string): CliTokenRow[] {
+    return this.state.cliTokens.filter((t) => t.userId === userId && !t.revoked);
   }
 
   async touchCliToken(tokenHash: string): Promise<void> {
     const now = Date.now();
     const cli = this.state.cliTokens.find((t) => t.tokenHash === tokenHash && !t.revoked);
-    if (!cli || now - (cli.lastUsedAt ?? 0) < CLI_TOUCH_MS) return;
+    if (!cli || cliTokenExpired(cli, now) || now - (cli.lastUsedAt ?? 0) < CLI_TOUCH_MS) return;
     cli.lastUsedAt = now;
     this.save();
   }
@@ -358,25 +364,31 @@ export class FileStore implements AppStore {
   async createCliToken(sessionTokenHash: string, cliTokenHash: string, name: string): Promise<{ id: string }> {
     if (!this.state.sessions.some((s) => s.tokenHash === sessionTokenHash && s.expiresAt > Date.now())) throw new Error('creating a CLI token needs a browser session');
     const user = this.activeUser(sessionTokenHash);
+    const now = Date.now();
+    const label = newCliTokenName(name, this.listedTokens(user.id), now);
     const id = newId('cli');
-    const label = capped(name.trim() || 'Laptop CLI', MAX_NAME, 'the name of a token');
-    this.state.cliTokens.push({ id, tokenHash: cliTokenHash, userId: user.id, name: label, revoked: false, createdAt: Date.now() });
+    this.state.cliTokens.push({ id, tokenHash: cliTokenHash, userId: user.id, name: label, revoked: false, createdAt: now });
     this.save();
     return { id };
   }
 
   async listCliTokens(tokenHash: string): Promise<CliTokenSummary[]> {
     const user = this.activeUser(tokenHash);
-    return this.state.cliTokens
-      .filter((t) => t.userId === user.id)
-      .map(({ id, name, revoked, createdAt, lastUsedAt }) => ({ id, name, revoked, createdAt, lastUsedAt }));
+    const now = Date.now();
+    return this.listedTokens(user.id).map(({ id, name, createdAt, lastUsedAt }) => ({
+      id,
+      name,
+      expired: cliTokenExpired({ createdAt, lastUsedAt }, now),
+      createdAt,
+      lastUsedAt,
+    }));
   }
 
   async revokeCliToken(tokenHash: string, id: string): Promise<void> {
     const user = this.activeUser(tokenHash);
     const item = this.state.cliTokens.find((t) => t.id === id);
     if (!item || (item.userId !== user.id && user.role !== 'admin')) throw new Error('token not found');
-    item.revoked = true;
+    this.state.cliTokens = this.state.cliTokens.filter((t) => t !== item);
     this.save();
   }
 
@@ -796,6 +808,7 @@ export class ConvexStore implements AppStore {
 
   async whoami(tokenHash: string): Promise<UserRecord | null> {
     const raw = await this.q<Record<string, unknown> | null>('auth:whoami', { tokenHash });
+    if (raw?.expired === true) throw new Error(CLI_TOKEN_EXPIRED);
     return raw ? this.normalizeUser(raw) : null;
   }
 

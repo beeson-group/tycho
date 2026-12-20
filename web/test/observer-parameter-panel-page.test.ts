@@ -972,6 +972,28 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         expect(seen.buttons).toBe(0);
       });
 
+      it(`draws the members along the orbit in less than ${REDRAW_BUDGET_MS} ms while they change quickly, and their local stability once they settle`, async () => {
+        const seen = await run<{ ms: number; settled: boolean }>(`
+          panel.draw(given(500, along({ current: 400 })));
+          await set(panel.menus.x, 'phase');
+          await set(panel.menus.y, 'local');
+          const t0 = performance.now();
+          for (let k = 0; k < 20; k++) {
+            panel.draw(given(500, along({ current: 200 + k })));
+            await new Promise((r) => setTimeout(r, 10));
+          }
+          const ms = (performance.now() - t0 - 20 * 10) / 20;
+          await new Promise((r) => setTimeout(r, 250));
+          await frames();
+          const settled = panel.hits.curve.time === alongOrbit(orbitOf(219), 'time');
+          await set(panel.menus.x, 'jacobi');
+          panel.draw(given(20));
+          await frames();
+          return { ms, settled };`);
+        expect(seen.ms).toBeLessThan(REDRAW_BUDGET_MS);
+        expect(seen.settled).toBe(true);
+      });
+
       it(`moves the marker of the clock along 10 curves of 2048 samples in less than ${REDRAW_BUDGET_MS} ms`, async () => {
         const ms = await run<number>(`
           panel.draw(given(500, along({ current: 7, selected: [1, 2, 3, 4, 5, 6, 8, 9, 10] })));

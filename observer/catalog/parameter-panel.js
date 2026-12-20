@@ -83,6 +83,7 @@ export const PARAMETER = {
     unit: (u) => (u.dimensional ? "day⁻¹" : tycho.LOCAL_STABILITY.unit),
     factor: (u) => 1 / u.time,
     along: true,
+    costly: true,
   },
   time: {
     name: "t",
@@ -298,6 +299,7 @@ const BOX_PIXELS = 4;
 const SHADES = 128;
 const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
 const HIDDEN_AT_FIRST = ["tripling", "quadrupling"];
+const SETTLE = 100;
 
 const STYLE = `
 .parameter-panel {
@@ -1001,6 +1003,9 @@ export class ParameterPanel {
   #clock = 0;
   #along = false;
   #kept = {};
+  #current = -1;
+  #changedAt = -Infinity;
+  #settling = 0;
 
   constructor(container, { x, y, onpick, onaxes, onclock } = {}) {
     if (!styled) document.head.prepend(tag("style", { text: STYLE }));
@@ -1287,14 +1292,29 @@ export class ParameterPanel {
     const box = this.box.getBoundingClientRect();
     if (box.width < 40 || box.height < 40 || parameters.length === 0) return;
     const current = data.current ?? -1;
-    const curves = (
-      along
-        ? [
-            ...(data.selected ?? []).filter((i) => i !== current),
-            ...(current >= 0 ? [current] : []),
-          ]
-        : []
-    ).map((i) => {
+    const now = performance.now();
+    const hurried = now - this.#changedAt < SETTLE;
+    if (current !== this.#current) {
+      this.#current = current;
+      this.#changedAt = now;
+    }
+    const drawn = along
+      ? [
+          ...(data.selected ?? []).filter((i) => i !== current),
+          ...(current >= 0 ? [current] : []),
+        ]
+      : [];
+    const unready = (i) =>
+      [this.axes.x, this.axes.y].some(
+        (id) =>
+          PARAMETER[id]?.costly && ALONG.get(data.orbit(i))?.[id] === undefined,
+      );
+    if (hurried && drawn.some(unready)) {
+      clearTimeout(this.#settling);
+      this.#settling = setTimeout(() => this.draw(), SETTLE);
+      return;
+    }
+    const curves = drawn.map((i) => {
       const orbit = data.orbit(i);
       return {
         i,

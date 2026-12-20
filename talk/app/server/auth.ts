@@ -3,12 +3,13 @@ import type { IncomingMessage } from 'node:http';
 import type { ServerConfig } from './config.ts';
 import { hashToken, type AppStore, type UserRecord } from './store.ts';
 
-export const SESSION_COOKIE = 'slides_session';
-const OAUTH_STATE_COOKIE = 'slides_oauth_state';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+const hostCookieName = (name: 'slides_session' | 'slides_oauth_state', secure: boolean) => (secure ? `__Host-${name}` : name);
 
 export function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
+  const repeated = new Set<string>();
   if (!header) return out;
   for (const part of header.split(';')) {
     const eq = part.indexOf('=');
@@ -16,6 +17,7 @@ export function parseCookies(header: string | undefined): Record<string, string>
     const k = part.slice(0, eq).trim();
     const v = part.slice(eq + 1).trim();
     if (k) {
+      if (Object.hasOwn(out, k)) repeated.add(k);
       try {
         out[k] = decodeURIComponent(v);
       } catch {
@@ -23,6 +25,7 @@ export function parseCookies(header: string | undefined): Record<string, string>
       }
     }
   }
+  for (const k of repeated) delete out[k];
   return out;
 }
 
@@ -35,11 +38,13 @@ export function cookieHeader(name: string, value: string, options: { maxAge?: nu
   return parts.join('; ');
 }
 
-export function extractToken(req: IncomingMessage): { raw: string; hash: string; via: 'cookie' | 'bearer' } | null {
+export const sessionCookie = (rawSession: string, secure: boolean): string =>
+  cookieHeader(hostCookieName('slides_session', secure), rawSession, { maxAge: rawSession ? Math.floor(SESSION_TTL_MS / 1000) : 0, secure });
+
+export function extractToken(req: IncomingMessage, secure: boolean): { raw: string; hash: string; via: 'cookie' | 'bearer' } | null {
   const bearer = bearerOf(req);
   if (bearer) return bearer;
-  const cookies = parseCookies(req.headers.cookie);
-  const raw = cookies[SESSION_COOKIE];
+  const raw = parseCookies(req.headers.cookie)[hostCookieName('slides_session', secure)];
   if (raw) return { raw, hash: hashToken(raw), via: 'cookie' };
   return null;
 }
@@ -91,8 +96,13 @@ export const projectCookieName = (projectId: string) => `slides_proj_${projectId
 
 export const projectCookiePath = (projectId: string) => `/p/${encodeURIComponent(projectId)}`;
 
-export async function currentUser(req: IncomingMessage, store: AppStore, bearerOnly = false): Promise<{ user: UserRecord; tokenHash: string; via: 'cookie' | 'bearer' } | null> {
-  const token = bearerOnly ? bearerOf(req) : extractToken(req);
+export async function currentUser(
+  req: IncomingMessage,
+  store: AppStore,
+  secureCookies: boolean,
+  bearerOnly = false,
+): Promise<{ user: UserRecord; tokenHash: string; via: 'cookie' | 'bearer' } | null> {
+  const token = bearerOnly ? bearerOf(req) : extractToken(req, secureCookies);
   if (!token) return null;
   const user = await store.whoami(token.hash);
   if (!user) return null;
@@ -112,7 +122,7 @@ export function buildGithubAuthUrl(config: ServerConfig, inviteToken?: string): 
   });
   return {
     url: `https://github.com/login/oauth/authorize?${params.toString()}`,
-    stateCookie: cookieHeader(OAUTH_STATE_COOKIE, encodedState, { maxAge: 600, secure: config.secureCookies }),
+    stateCookie: cookieHeader(hostCookieName('slides_oauth_state', config.secureCookies), encodedState, { maxAge: 600, secure: config.secureCookies }),
   };
 }
 
@@ -123,8 +133,8 @@ export async function finishGithubOAuth(
   config: ServerConfig,
   store: AppStore,
 ): Promise<{ user: UserRecord; sessionCookie: string; clearStateCookie: string }> {
-  const cookies = parseCookies(req.headers.cookie);
-  if (!state || cookies[OAUTH_STATE_COOKIE] !== state) throw new Error('invalid OAuth state');
+  const stateCookie = hostCookieName('slides_oauth_state', config.secureCookies);
+  if (!state || parseCookies(req.headers.cookie)[stateCookie] !== state) throw new Error('invalid OAuth state');
   let inviteToken = '';
   try {
     const parsed = JSON.parse(Buffer.from(state, 'base64url').toString('utf8'));
@@ -178,8 +188,8 @@ export async function finishGithubOAuth(
 
   return {
     user,
-    sessionCookie: cookieHeader(SESSION_COOKIE, rawSession, { maxAge: Math.floor(SESSION_TTL_MS / 1000), secure: config.secureCookies }),
-    clearStateCookie: cookieHeader(OAUTH_STATE_COOKIE, '', { maxAge: 0, secure: config.secureCookies }),
+    sessionCookie: sessionCookie(rawSession, config.secureCookies),
+    clearStateCookie: cookieHeader(stateCookie, '', { maxAge: 0, secure: config.secureCookies }),
   };
 }
 
@@ -206,7 +216,7 @@ export async function devSignIn(
   });
   return {
     user,
-    sessionCookie: cookieHeader(SESSION_COOKIE, rawSession, { maxAge: Math.floor(SESSION_TTL_MS / 1000), secure: config.secureCookies }),
+    sessionCookie: sessionCookie(rawSession, config.secureCookies),
   };
 }
 

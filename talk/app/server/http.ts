@@ -20,7 +20,7 @@ import {
   parseCookies,
   projectCookieName,
   projectCookiePath,
-  SESSION_COOKIE,
+  sessionCookie,
   verifyProjectTicket,
   type TicketPurpose,
 } from './auth.ts';
@@ -436,14 +436,14 @@ export async function startAppServer(
     }
 
     if (path === '/api/auth/logout' && method === 'POST') {
-      const auth = await currentUser(req, store);
+      const auth = await currentUser(req, store, config.secureCookies);
       if (auth) await store.signOut(auth.tokenHash);
-      writeJson(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(SESSION_COOKIE, '', { maxAge: 0, secure: config.secureCookies }) });
+      writeJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', config.secureCookies) });
       return;
     }
 
     if (path === '/api/auth/me' && method === 'GET') {
-      const auth = await currentUser(req, store);
+      const auth = await currentUser(req, store, config.secureCookies);
       if (!auth) {
         writeJson(res, 200, { user: null });
         return;
@@ -452,7 +452,7 @@ export async function startAppServer(
       return;
     }
 
-    const auth = await currentUser(req, store);
+    const auth = await currentUser(req, store, config.secureCookies);
     if (!auth) {
       writeJson(res, 401, { error: 'sign in required' });
       return;
@@ -1378,7 +1378,7 @@ export async function startAppServer(
   type Calling = { access: ProjectAccess | null; via: 'token' | 'cookie' | 'expired' | 'none' };
 
   async function projectCaller(req: IncomingMessage, projectId: string, deck: boolean): Promise<Calling> {
-    const auth = await currentUser(req, store, deck);
+    const auth = await currentUser(req, store, config.secureCookies, deck);
     if (auth) return { access: await store.getAccess(auth.tokenHash, projectId).catch(() => null), via: 'token' };
     const raw = parseCookies(req.headers.cookie)[projectCookieName(projectId)];
     if (!raw) return { access: null, via: 'none' };
@@ -1446,7 +1446,7 @@ export async function startAppServer(
       return;
     }
     if (!deck && deckOrigin) {
-      const auth = await currentUser(req, store);
+      const auth = await currentUser(req, store, config.secureCookies);
       if (!auth) {
         await sendResponse(req, res, error(401, 'sign in required'));
         return;

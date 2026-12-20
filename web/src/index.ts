@@ -11,6 +11,8 @@ export {
   MANIFOLD_OFFSET,
   ROUTH_MASS_RATIO,
   SAME_ORBIT_TOLERANCE,
+  SYMPLECTIC_TOLERANCE,
+  VARIATION_TOLERANCE,
   closure,
   derivative,
   distance,
@@ -28,6 +30,7 @@ export {
   monodromy,
   propagate,
   stabilityIndex,
+  symplecticDefect,
 } from './cr3bp.js';
 export type {
   ManifoldArc,

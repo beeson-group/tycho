@@ -12,6 +12,8 @@ from .cr3bp import (
     MANIFOLD_OFFSET,
     ROUTH_MASS_RATIO,
     SAME_ORBIT_TOLERANCE,
+    SYMPLECTIC_TOLERANCE,
+    VARIATION_TOLERANCE,
     ManifoldArc,
     ManifoldStart,
     ManifoldStarts,
@@ -29,6 +31,7 @@ from .cr3bp import (
     monodromy,
     propagate,
     stability_index,
+    symplectic_defect,
 )
 from .html import build_embed, build_html, write_html
 from .links import Contribution, contribute, show
@@ -107,6 +110,8 @@ __all__ = [
     "MANIFOLD_OFFSET",
     "ROUTH_MASS_RATIO",
     "SAME_ORBIT_TOLERANCE",
+    "SYMPLECTIC_TOLERANCE",
+    "VARIATION_TOLERANCE",
     "Container",
     "ContainerWriter",
     "Contribution",
@@ -187,6 +192,7 @@ __all__ = [
     "sub",
     "sup",
     "surface",
+    "symplectic_defect",
     "threshold_color",
     "timed_text",
     "trajectories",

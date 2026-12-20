@@ -291,7 +291,6 @@ const MODE = {
   orbit: {
     icon: "sheet",
     label: "Along the orbit",
-    tip: "Each curve follows one displayed member over one period.",
   },
 };
 const MARGIN = 0.04;
@@ -334,11 +333,11 @@ const STYLE = `
   margin-left: auto;
 }
 
-.parameter-panel .mode-field {
+.parameter-panel .mode {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 2px;
+  height: var(--control);
   color: var(--dim);
 }
 
@@ -1106,14 +1105,13 @@ export class ParameterPanel {
     this.window = this.gestures.window;
     new ResizeObserver(() => this.draw()).observe(this.box);
     this.mode = tag("span", { class: "mode", role: "img" });
-    this.modeInfo = tag("tycho-info");
     this.#mode(false);
     container.classList.add("parameter-panel");
     container.append(
       tag(
         "header",
         {},
-        tag("span", { class: "mode-field" }, this.mode, this.modeInfo),
+        this.mode,
         axis("x", "Abscissa"),
         axis("y", "Ordinate"),
         this.strip,
@@ -1151,10 +1149,6 @@ export class ParameterPanel {
     this.mode.dataset.mode = mode.icon;
     this.mode.replaceChildren(tycho.icon(mode.icon));
     this.mode.setAttribute("aria-label", mode.label);
-    this.modeInfo.setAttribute("label", `About ${mode.label.toLowerCase()}`);
-    this.modeInfo.text = mode.tip ?? "";
-    this.modeInfo.style.visibility = mode.tip ? "" : "hidden";
-    this.modeInfo.inert = !mode.tip;
     this.canvas.setAttribute(
       "aria-label",
       `Parameter panel. ${along ? ALONG_CHART : CHART}`,
@@ -1659,8 +1653,7 @@ export class ParameterPanel {
         cy[r] = py(curve.y[r] * ay.factor);
       }
       g.lineWidth = mine ? 2 : 1.5;
-      if (mine && local?.values.length === n)
-        this.#shaded(g, cx, cy, local);
+      if (mine && local?.values.length === n) this.#shaded(g, cx, cy, local);
       else {
         g.strokeStyle = mine ? ink : colorOf(curve.i);
         g.beginPath();

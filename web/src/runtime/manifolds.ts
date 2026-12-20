@@ -254,7 +254,7 @@ const COUNTS: readonly [number, number] = [4, 80];
 const DU: ManifoldUnits = { length: 1, lengthUnit: 'DU', velocity: 1, velocityUnit: 'DU/TU', time: 1, timeUnit: 'TU' };
 const timeUnits = (unit: string) => [...new Set(['TU', 'days', unit])];
 const TIPS = {
-  offset: 'Each arc starts δ from the periodic orbit or the point along the eigenvector.',
+  offset: 'Each arc starts this far along the eigenvector from the periodic orbit or point.',
   phase: 'The phase τ is the time from the initial state of the orbit to the base point.',
   stop: 'An arc is stopped at the duration, at 5 DU from the barycenter, or at a body.',
 };
@@ -274,7 +274,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--highlight)
 .head svg { width: 14px; height: 14px; flex: none; }
 @media (hover: hover) { .head:hover { border-color: var(--dim); } }
 .body { display: grid; gap: 8px; padding: 4px 0 6px; }
-.sliders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; align-items: end; }
+.sliders { display: grid; grid-template-columns: auto auto; gap: 6px 12px; align-items: end; }
 .sliders [data-key='duration'] { grid-column: 1 / -1; }
 .body[hidden] { display: none; }
 .name { display: flex; align-items: center; gap: 2px; min-width: 0; height: 24px; color: var(--dim); white-space: nowrap; }
@@ -425,7 +425,7 @@ export class TychoManifoldsElement extends Base {
     this.count.step = 1;
     this.count.chars = 2;
     this.count.format = (v) => String(Math.round(v)).padStart(2, '0');
-    this.offset = slider('offset', 'Offset, δ', TIPS.offset, 'About the offset');
+    this.offset = slider('offset', 'Offset', TIPS.offset, 'About the offset');
     this.offset.scale = 'log';
     this.offset.chars = fixedChars({ digits: 2 });
     this.offset.format = (v) => formatFixed(v, { digits: 2 });

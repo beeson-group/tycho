@@ -707,7 +707,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
             const edge = header.getBoundingClientRect().right;
             outside.push(
               [...header.querySelectorAll('*')]
-                .filter((e) => e.getBoundingClientRect().right > edge + 0.5 || (!e.closest('.mode-field') && e.scrollWidth > e.clientWidth + 1))
+                .filter((e) => e.getBoundingClientRect().right > edge + 0.5 || (!e.closest('.mode') && e.scrollWidth > e.clientWidth + 1))
                 .map((e) => width + ' ' + e.tagName),
             );
           }
@@ -968,23 +968,29 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         for (const [k, rgb] of seen.shaded.entries()) for (const [c, v] of rgb.entries()) expect(Math.abs(v - seen.wanted[k]![c]!)).toBeLessThan(24);
       });
 
-      it('marks the panel with a stack of sheets while it plots the members and with one sheet while it plots along the orbit, explains only the sheet in an info tooltip, keeps the place of this tooltip beside the stack, and moves no other part when an axis switches between them or the clock moves', async () => {
-        const seen = await run<{ moves: string[]; marks: string[][]; tips: unknown[][]; buttons: number }>(`
+      it('marks the panel with a stack of sheets while it plots the members and with one sheet while it plots along the orbit, with no tooltip, at the left of the header and centered on the menus of the axes, and moves no other part when an axis switches between them or the clock moves', async () => {
+        const seen = await run<{ moves: string[]; marks: string[][]; spots: number[][]; tips: number; buttons: number }>(`
           panel.draw(given(20, along({ current: 7, selected: [2] })));
           await set(panel.menus.x, 'jacobi');
           await set(panel.menus.y, 'period');
           await frames();
           const mark = () => [panel.mode.dataset.mode, panel.mode.getAttribute('role'), panel.mode.getAttribute('aria-label'), panel.mode.querySelectorAll('path').length];
-          const tip = () => [panel.modeInfo.getAttribute('text'), getComputedStyle(panel.modeInfo).visibility, panel.modeInfo.inert];
+          const spot = () => {
+            const m = panel.mode.getBoundingClientRect();
+            const s = panel.menus.x.getBoundingClientRect();
+            const header = panel.mode.parentElement;
+            const edge = header.getBoundingClientRect().left + parseFloat(getComputedStyle(header).paddingLeft);
+            return [Math.round(m.left - edge), Math.round(m.top + m.height / 2 - (s.top + s.height / 2))];
+          };
           const before = places();
           const moves = [];
           const marks = [mark()];
-          const tips = [tip()];
+          const spots = [spot()];
           for (const [key, id] of [['x', 'phase'], ['y', 'orbit-z'], ['x', 'orbit-x'], ['x', 'stability'], ['x', 'time']]) {
             await set(panel.menus[key], id);
             moves.push(...moved(before).map((p) => id + ': ' + p));
             marks.push(mark());
-            tips.push(tip());
+            spots.push(spot());
           }
           for (const q of [0.1, 0.6, 0.99]) {
             panel.clock = q;
@@ -993,16 +999,17 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           }
           await set(panel.menus.x, 'jacobi');
           moves.push(...moved(before).map((p) => 'back: ' + p));
-          const buttons = panel.mode.closest('.mode-field').querySelectorAll('button').length;
+          const tips = panel.mode.parentElement.querySelectorAll('tycho-info').length;
+          const buttons = panel.mode.querySelectorAll('button').length;
           panel.draw(given(20));
           await frames();
-          return { moves, marks, tips, buttons };`);
+          return { moves, marks, spots, tips, buttons };`);
         expect(seen.moves).toEqual([]);
         const stack = ['layers', 'img', 'One point per member', 3];
         const sheet = ['sheet', 'img', 'Along the orbit', 1];
         expect(seen.marks).toEqual([stack, sheet, sheet, sheet, stack, sheet]);
-        expect(seen.tips[0]).toEqual(['', 'hidden', true]);
-        expect(seen.tips[1]).toEqual(['Each curve follows one displayed member over one period.', 'visible', false]);
+        expect(seen.spots).toEqual(seen.marks.map(() => [0, 0]));
+        expect(seen.tips).toBe(0);
         expect(seen.buttons).toBe(0);
       });
 

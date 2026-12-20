@@ -311,12 +311,12 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
       ).toEqual(['Phase, τ [days]', 'Stop', 'x [km]', 'vx [km/s]', 'y [km]', 'vy [km/s]', 'z [km]', 'vz [km/s]']);
       expect(await chrome.evaluate(`[...m.shadowRoot.querySelectorAll('tycho-slider')].map((s) => s.shadowRoot.querySelector('.label').textContent)`)).toEqual([
         'Number of arcs',
-        'Offset, δ [km]',
+        'Offset [km]',
         'Duration [days]',
       ]);
     }, 60000);
 
-    it(`places the sliders of the arc count and the offset side by side in one row with their tracks level, and the duration below them across the section, with each label on as many lines in DU as in km, and on one line in a section 480 px wide, on ${size.name}`, async () => {
+    it(`places the sliders of the arc count and the offset side by side in one row with their tracks level, and the duration below them across the section, with each label on as many lines in DU as in km, and on one line in a section 351 px wide as on a phone 375 px wide, on ${size.name}`, async () => {
       await open(size, 'dark');
       const rows = `(async () => { ${frames} const box = (e) => e.getBoundingClientRect(); const section = box(${part('.sliders')}); return ['count', 'offset', 'duration'].map((k) => { const s = ${part('.sliders')}.querySelector('[data-key=' + k + ']'); const r = box(s); const rail = box(s.shadowRoot.querySelector('.rail')); return { left: Math.round(r.left - section.left), right: Math.round(section.right - r.right), rail: Math.round(rail.top), lines: ((l) => Math.round(box(l).height / parseFloat(getComputedStyle(l).lineHeight)))(s.shadowRoot.querySelector('.label')) }; }); })()`;
       const lines: number[][] = [];
@@ -335,7 +335,7 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
       expect(lines[1]).toEqual(lines[0]);
       expect(lines[0]![0]).toBe(1);
       expect(lines[0]![2]).toBe(1);
-      await chrome.evaluate(`m.style.width = '480px';`);
+      await chrome.evaluate(`m.style.width = '351px';`);
       const wide = await chrome.evaluate<{ rail: number; lines: number }[]>(rows);
       await chrome.evaluate(`m.style.width = '';`);
       expect(wide.map((w) => w.lines)).toEqual([1, 1, 1]);

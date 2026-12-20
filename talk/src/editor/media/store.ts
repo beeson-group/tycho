@@ -50,12 +50,35 @@ function request<T>(r: IDBRequest<T>): Promise<T> {
   });
 }
 
+function moveEarlier(d: IDBDatabase): Promise<void> {
+  const from = location.href.split(/[?#]/)[0];
+  const earlier = IDBKeyRange.bound([from, ''], [from, '￿']);
+  return new Promise((done) => {
+    try {
+      const t = d.transaction(STORE, 'readwrite');
+      const s = t.objectStore(STORE);
+      const q = s.getAll(earlier);
+      q.onsuccess = () => {
+        if (!q.result.length) return;
+        for (const row of q.result as Row[]) {
+          const k = s.getKey([deck(), row.path]);
+          k.onsuccess = () => k.result === undefined && s.put({ ...row, deck: deck() } satisfies Row);
+        }
+        s.delete(earlier);
+      };
+      t.oncomplete = t.onerror = t.onabort = () => done();
+    } catch {
+      done();
+    }
+  });
+}
+
 let opened: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
   opened ??= new Promise((done, fail) => {
     const r = indexedDB.open(DB, 1);
     r.onupgradeneeded = () => r.result.createObjectStore(STORE, { keyPath: ['deck', 'path'] });
-    r.onsuccess = () => done(r.result);
+    r.onsuccess = () => void moveEarlier(r.result).then(() => done(r.result));
     r.onerror = () => fail(r.error);
   });
   return opened;

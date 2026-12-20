@@ -346,7 +346,7 @@ async function probeOf(browser, server) {
   return probe;
 }
 
-test('the save state says that an edit made offline is kept only once a copy contains it, and a crash of the page then keeps it', { timeout: 120_000 }, async (t) => {
+test('the save state says that an edit made offline is kept only once a copy contains it, and a crash of the page then keeps it', { timeout: 420_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -361,11 +361,74 @@ test('the save state says that an edit made offline is kept only once a copy con
   assert.equal(kept.length, 1, 'a copy is in IndexedDB once the save state says that the changes are kept');
   assert.ok(kept[0].mine.includes('<p>First slide before a crash</p>'));
   crash(a);
-  await released(probe, kept[0].id);
   const again = await tab(browser, url);
-  assert.equal(await converge(server, [again]), TALK.replace('<p>First slide</p>', '<p>First slide before a crash</p>'));
+  assert.equal(await converge(server, [again], 'the next page to take over the copy of the crashed page', 300_000), TALK.replace('<p>First slide</p>', '<p>First slide before a crash</p>'));
   clean(again);
+  clean(probe);
 });
+
+const HOLD_LOCK = (id) => `(navigator.locks.request('beeson-session-copy:${id}', () => new Promise((free) => (window.__free = free))), true)`;
+
+test('a page that starts while the copy of a crashed page is still in use is usable at once, and takes the copy over once its lock is free', { timeout: 420_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const url = sessionUrl(server.edit);
+  const a = await tab(browser, url);
+  const probe = await probeOf(browser, server);
+  await converge(server, [a]);
+  const token = await a.evaluate(`${C}.token`);
+  await goOffline(a);
+  await edit(a, 0, 'p', ' before a crash');
+  const id = await copied(a, '<p>First slide before a crash</p>');
+  await probe.evaluate(HOLD_LOCK(id));
+  crash(a);
+  await probe.waitFor('!!window.__free', 300_000);
+  const b = await tab(browser, url);
+  await edit(b, 1, 'p', ' while the copy is in use');
+  const waited = TALK.replace('<p>Second slide</p>', '<p>Second slide while the copy is in use</p>');
+  assert.equal(await converge(server, [b]), waited);
+  assert.ok((await rows(b)).some((r) => r.id === id), 'the copy of the crashed page is taken over while its lock is held');
+  await probe.evaluate('(window.__free(), true)');
+  await until(() => server.read().includes('before a crash'), 'the page to take over the copy');
+  assert.equal(await converge(server, [b]), waited.replace('<p>First slide</p>', '<p>First slide before a crash</p>'));
+  await b.waitFor(`${STATE} === 'Sent your changes on slide 1 from before the page was closed'`);
+  await b.waitFor(`(${ROWS}).then((r) => r.length === 0)`);
+  const late = await (await post(server.edit.port, `${server.edit.base}.session/op`, { token, seq: 9, base: 'x', patches: [{ start: 0, end: 0, text: '<!-- late -->' }] })).json();
+  assert.equal(late.reason, 'unknown', 'the token of the crashed page is retired');
+  clean(b);
+  clean(probe);
+});
+
+for (const how of ['with a copy', 'after its changes were sent']) {
+  test(`a page that starts while another tab keeps a copy does what a new page would do when this tab is closed ${how}`, { timeout: 300_000 }, async (t) => {
+    const browser = await launch({ offline: false });
+    t.after(() => browser.close());
+    const server = await talk(t);
+    const url = sessionUrl(server.edit);
+    const a = await tab(browser, url);
+    await converge(server, [a]);
+    await goOffline(a);
+    await edit(a, 0, 'p', ' in tab A');
+    const id = await copied(a, '<p>First slide in tab A</p>');
+    const b = await tab(browser, url);
+    await converge(server, [b]);
+    assert.ok((await rows(b)).some((r) => r.id === id), 'the copy of a tab that is open is taken over');
+    if (how !== 'with a copy') {
+      await goOnline(a);
+      await converge(server, [a, b]);
+      await b.waitFor(`(${ROWS}).then((r) => !r.some((x) => x.id === ${JSON.stringify(id)}))`);
+    }
+    await a.close();
+    const text = TALK.replace('<p>First slide</p>', '<p>First slide in tab A</p>');
+    await until(() => server.read().includes('in tab A'), 'the page to take over the copy of the closed tab');
+    await b.waitFor(`(${ROWS}).then((r) => r.length === 0)`);
+    await new Promise((done) => setTimeout(done, 1000));
+    assert.equal(await converge(server, [b]), text);
+    assert.equal(await b.evaluate(`!!document.querySelector('dialog.beeson-session-conflicts[open]')`), false);
+    clean(b);
+  });
+}
 
 test('an edit typed after a load that takes over a copy, before hello is answered, is kept with the copy and reaches index.html', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });

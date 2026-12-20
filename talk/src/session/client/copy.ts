@@ -43,6 +43,8 @@ type State = {
   dropping: Promise<unknown> | null;
   stashedAt: number;
   sealed: Sealed | null;
+  freed: Map<string, () => void>;
+  wait: ((id: string) => void) | null;
 };
 
 type Sealed = { of: string; done: string | undefined };
@@ -152,6 +154,28 @@ function stashes(): Row[] {
   return rows;
 }
 
+async function moveEarlier(): Promise<void> {
+  const from = location.origin + location.pathname;
+  const sealAll = async (tokens: unknown): Promise<string | undefined> => seal(Array.isArray(tokens) ? tokens.filter((t): t is Token => typeof t === 'string') : []);
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith(STASH)) continue;
+      const { tokens, ...row } = JSON.parse(localStorage.getItem(k) as string) as Stash & { tokens?: unknown };
+      if (row.key === from) localStorage.setItem(k, JSON.stringify({ ...row, key: key(), sealed: await sealAll(tokens) }));
+    }
+  } catch {}
+  const rows = ((await run('readonly', (s) => s.index('key').getAll(from))) ?? []) as (Row & { tokens?: unknown })[];
+  if (!rows.length) return;
+  const moved = await Promise.all(rows.map(async ({ tokens, ...row }) => ({ ...row, key: key(), sealed: await sealAll(tokens) }) satisfies Row));
+  await run('readwrite', (s) => {
+    for (const row of moved) {
+      const q = s.get(row.id);
+      q.onsuccess = () => q.result?.key === from && s.put(row);
+    }
+  });
+}
+
 function unstash(id: string): void {
   try {
     localStorage.removeItem(STASH + id);
@@ -172,7 +196,34 @@ async function goneOf(): Promise<(row: Row) => boolean> {
 async function deadRows(st: State): Promise<Row[]> {
   const rows = ((await run('readonly', (s) => s.index('key').getAll(key()))) ?? []) as Row[];
   const gone = await goneOf();
-  return rows.filter((r) => r.id !== st.id && gone(r));
+  return rows.filter((r) => r.id !== st.id && (gone(r) || st.freed.has(r.id)));
+}
+
+async function takeStashes(ids: Set<string>): Promise<void> {
+  const stashed = stashes().filter((r) => ids.has(r.id));
+  if (!stashed.length) return;
+  await run('readwrite', (s) => {
+    for (const r of stashed) {
+      const q = s.get(r.id);
+      q.onsuccess = () => {
+        const row = q.result as Row | undefined;
+        if (!row || row.beat < r.beat) s.put({ ...r, files: row?.files ?? [] });
+      };
+    }
+  });
+  for (const r of stashed) unstash(r.id);
+}
+
+async function retireNow(client: Client, tokens: Token[]): Promise<boolean> {
+  if (!tokens.length) return true;
+  try {
+    const answer = await client.transport.hello({ name: '', person: client.person, token: client.token, v: client.version, retire: tokens });
+    if ('taken' in answer) return false;
+    if (answer.token !== client.token) client.transport.bye(answer.token);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function combine(rows: Row[]): { copy: Copy; taken: Row[]; made: number } {
@@ -192,7 +243,7 @@ function combine(rows: Row[]): { copy: Copy; taken: Row[]; made: number } {
 function stateOf(client: Client): State {
   let st = states.get(client);
   if (!st) {
-    st = { id: pageId(), unavailable: false, stored: false, kept: null, last: null, wroteAt: 0, since: null, timer: 0, soon: false, slides: null, restored: null, note: null, early: null, taken: null, left: false, merging: false, made: 0, madeOf: null, retire: [], dropping: null, stashedAt: 0, sealed: null };
+    st = { id: pageId(), unavailable: false, stored: false, kept: null, last: null, wroteAt: 0, since: null, timer: 0, soon: false, slides: null, restored: null, note: null, early: null, taken: null, left: false, merging: false, made: 0, madeOf: null, retire: [], dropping: null, stashedAt: 0, sealed: null, freed: new Map(), wait: null };
     states.set(client, st);
   }
   return st;
@@ -271,7 +322,9 @@ export async function restore(client: Client): Promise<Copy | null> {
   let copy = null as Copy | null;
   let files: Kept[] = [];
   let made = 0;
+  let held: string[] = [];
   try {
+    await moveEarlier();
     const stashed = stashes().filter((r) => r.id !== st.id && r.beat < at && gone(r));
     const tokens = await tokensOfRows([...(((await run('readonly', (s) => s.index('key').getAll(key()))) ?? []) as Row[]), ...stashed]);
     await run('readwrite', (s) => {
@@ -286,6 +339,7 @@ export async function restore(client: Client): Promise<Copy | null> {
           else all.push(row);
           s.put(row);
         }
+        held = all.filter((r) => r.id !== st.id && r.key === key() && !gone(r)).map((r) => r.id);
         const dead = all.filter((r) => r.id !== st.id && r.beat < at && gone(r));
         const old = dead.filter((r) => Date.now() - (r.made ?? r.beat) > OLD);
         let named = new Set<Token>();
@@ -313,6 +367,7 @@ export async function restore(client: Client): Promise<Copy | null> {
   } catch {
     st.unavailable = true;
   }
+  for (const id of held) st.wait?.(id);
   if (copy) st.stored = true;
   if (!copy) return null;
   st.last = copy;
@@ -344,9 +399,22 @@ export async function accept(client: Client, copy: Copy, text: string, v: Versio
 async function rest(client: Client, st: State, update: () => void): Promise<void> {
   st.left = false;
   st.merging = true;
+  const freed = new Map(st.freed);
+  let later = false;
   try {
+    await takeStashes(new Set(freed.keys()));
     const rows = await deadRows(st);
     const tokens = await tokensOfRows(rows);
+    const fresh = new Set<Token>();
+    for (const r of rows) {
+      const more = new Set([...fresh, ...(tokens.get(r.id) ?? [])].filter((t) => !st.retire.includes(t)));
+      if (freed.has(r.id) && tokens.get(r.id) && more.size <= 16) more.forEach((t) => fresh.add(t));
+    }
+    if (await retireNow(client, [...fresh])) st.retire.push(...fresh);
+    else {
+      freed.clear();
+      later = true;
+    }
     const dead = rows.filter((r) => tokens.get(r.id)?.every((t) => st.retire.includes(t)));
     if (!dead.length) return;
     const { copy, taken, made } = combine(dead);
@@ -392,6 +460,15 @@ async function rest(client: Client, st: State, update: () => void): Promise<void
     update();
   } catch {} finally {
     st.merging = false;
+    for (const [id, release] of freed) {
+      st.freed.delete(id);
+      release();
+    }
+    if (later) st.left = true;
+    else if (st.freed.size) {
+      st.left = true;
+      update();
+    }
   }
 }
 
@@ -538,6 +615,15 @@ export function install(client: Client): void {
     if (!st.kept && client.connection !== 'online') write(true);
     else if (st.since !== null && Date.now() - st.since >= EVERY) write(false);
   };
+
+  st.wait = (id) =>
+    void locks()
+      ?.request(lockOf(id), () => new Promise<void>((done) => {
+        st.freed.set(id, done);
+        st.left = true;
+        update();
+      }))
+      .catch(() => {});
 
   client.on('state', update);
   client.on('rebased', (before) => {

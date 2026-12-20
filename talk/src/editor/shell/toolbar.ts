@@ -138,6 +138,12 @@ export function install(app: App): void {
   let late: { commands: Command[] }[] = [];
   let kept: string[] | null = null;
   let show: Show = 'both';
+  const earlierKey = `beeson-edit-toolbar:${location.pathname}`;
+  const earlier = stored(earlierKey);
+  if (earlier !== null) {
+    if (stored(storeKey()) === null) store(storeKey(), earlier);
+    store(earlierKey, null);
+  }
   try {
     const saved = JSON.parse(stored(storeKey()) ?? 'null') as { items?: unknown; show?: unknown } | null;
     if (Array.isArray(saved?.items) && saved.items.every((x) => typeof x === 'string')) kept = saved.items as string[];

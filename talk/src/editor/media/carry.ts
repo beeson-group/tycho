@@ -1,5 +1,6 @@
 import type { App } from '../app.ts';
-import { deckAddress, type Arrival } from '../commands/origin.ts';
+import { deckAddress, inApp, type Arrival } from '../commands/origin.ts';
+import { NOT_TRAJECTORIES, trajectoryText } from '../../session/trajectory.ts';
 import { tokenize } from '../tokens.ts';
 import { Dialog, host } from '../ui/dialog.ts';
 import { injectStyle, make, touchOnly } from '../ui/dom.ts';
@@ -9,7 +10,7 @@ import { FOLDER, media, safeName } from './store.ts';
 type Ref = { start: number; end: number; name: string; path: string };
 type Read = Blob | 'refused' | 'missing' | 'other';
 
-function refsIn(text: string): Ref[] {
+export function refsIn(text: string): Ref[] {
   const out: Ref[] = [];
   for (const t of tokenize(text)) {
     if (t.type !== 'start') continue;
@@ -24,7 +25,9 @@ function refsIn(text: string): Ref[] {
 }
 
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|bmp|mp4|m4v|webm|mov|ogv|pdf)$/i;
-const carried = (r: Ref): boolean => r.name !== 'data-trajectories' && MEDIA.test(r.path.split(/[?#]/)[0]);
+const isTrajectory = (r: Ref): boolean => r.name === 'data-trajectories';
+const isMedia = (r: Ref): boolean => !isTrajectory(r) && MEDIA.test(r.path.split(/[?#]/)[0]);
+const carried = (r: Ref): boolean => isMedia(r) || isTrajectory(r);
 
 async function fetched(url: string, size = -1, credentials: RequestCredentials = 'same-origin'): Promise<Read> {
   try {
@@ -158,7 +161,7 @@ export async function carryFiles(app: App, arrival: Arrival): Promise<void> {
   const all = arrival.texts.map(refsIn);
   if (arrival.origin.session && new URL('.', arrival.origin.deck).href === new URL('.', deckAddress()).href) return;
   const skipped = [...new Set(all.flat().filter((r) => !carried(r)).map((r) => r.path))];
-  if (skipped.length) arrival.notes.push(`${listed(skipped)} ${skipped.length > 1 ? 'were' : 'was'} not copied, since a paste copies only images, videos, and PDF files. Copy ${skipped.length > 1 ? 'them' : 'it'} into the folder of this talk by hand.`);
+  if (skipped.length) arrival.notes.push(`${listed(skipped)} ${skipped.length > 1 ? 'were' : 'was'} not copied, since a paste copies only images, videos, PDF files, and trajectory files. Copy ${skipped.length > 1 ? 'them' : 'it'} into the folder of this talk by hand.`);
   const refs = all.map((list) => list.filter(carried));
   const paths = [...new Set(refs.flat().map((r) => r.path))];
   if (!paths.length) return;
@@ -178,9 +181,15 @@ async function carry(app: App, arrival: Arrival, refs: Ref[][], paths: string[])
   const session = !!arrival.origin.session;
   const base = new URL('.', arrival.origin.deck).href;
   const reachable = (url: URL) => url.origin === location.origin && url.href.startsWith(base);
+  const grant = arrival.origin.grant && inApp() ? arrival.origin.grant : null;
   for (const p of paths) {
     const url = new URL(p, arrival.origin.deck);
-    read.set(p, session || !reachable(url) || [...read.values()].includes('refused') ? 'refused' : await fetched(url.href));
+    let r: Read = session || !reachable(url) || [...read.values()].includes('refused') ? 'refused' : await fetched(url.href);
+    if (r === 'refused' && grant && !stop.signal.aborted) {
+      const given = await fetched(new URL(`.copy/${grant}/${encodeURIComponent(p)}`, location.href).href);
+      if (given instanceof Blob) r = given;
+    }
+    read.set(p, r);
   }
   const name = session ? '' : decoded(new URL('.', arrival.origin.deck).pathname.split('/').filter(Boolean).pop() ?? '');
   const from = session ? 'the talk folder of the session that you copied from' : name ? `the folder ${name}` : arrival.origin.deck;
@@ -190,17 +199,28 @@ async function carry(app: App, arrival: Arrival, refs: Ref[][], paths: string[])
     for (const p of refused) read.set(p, stop.signal.aborted ? 'missing' : ((await folder(p)) ?? 'missing'));
     if (refused.some((p) => read.get(p) instanceof Blob)) folders.set(arrival.origin.deck, folder);
   }
+  const bad: string[] = [];
+  const tracks = new Set(refs.flat().filter(isTrajectory).map((r) => r.path));
+  for (const p of tracks) {
+    const blob = read.get(p);
+    if (!(blob instanceof Blob)) continue;
+    const found = trajectoryText(await blob.text());
+    if (found) read.set(p, new Blob([found], { type: 'text/javascript' }));
+    else bad.push(p);
+  }
   const isTaken = taken(app);
   const to = new Map<string, string>();
   const lost: string[] = [];
   for (const p of paths) {
     const blob = read.get(p);
+    if (bad.includes(p)) continue;
     if (!(blob instanceof Blob) || stop.signal.aborted) {
       lost.push(p);
       continue;
     }
     if (await same(blob, await here(p, blob.size))) continue;
-    const { path, fresh } = await pathFor(blob, decoded(p.split(/[?#]/)[0].split('/').pop() ?? ''), isTaken);
+    const name = decoded(p.split(/[?#]/)[0].split('/').pop() ?? '');
+    const { path, fresh } = await pathFor(blob, tracks.has(p) ? name.replace(/(\.js)?$/i, '.js') : name, isTaken);
     if (stop.signal.aborted) {
       lost.push(p);
       continue;
@@ -219,4 +239,5 @@ async function carry(app: App, arrival: Arrival, refs: Ref[][], paths: string[])
   });
   const why = refused.length && !canPick() ? ', since your browser cannot open folders' : '';
   if (lost.length) arrival.notes.push(`${listed(lost)} ${lost.length > 1 ? 'were' : 'was'} not copied from ${from}${why}.`);
+  if (bad.length) arrival.notes.push(`${listed(bad)} ${bad.length > 1 ? 'were' : 'was'} not copied, since ${NOT_TRAJECTORIES}.`);
 }

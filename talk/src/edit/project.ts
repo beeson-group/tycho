@@ -6,6 +6,7 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import { readPreamble } from '../preamble.ts';
 import { Authority } from '../session/authority.ts';
 import { canEdit, FULL, isToken, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
+import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
 import { classesOf, tokenize } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
@@ -24,7 +25,7 @@ import { Changed, MOST_FILES, TooLarge, zipOf, type Zip } from './zip.ts';
 
 export const MEDIA_MAX = 64 * 1024 * 1024;
 export const GUEST_MEDIA_MAX = 16 * 1024 * 1024;
-const MEDIA_TYPES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'mp4', 'm4v', 'webm', 'mov', 'ogv', 'pdf', 'json']);
+const MEDIA_TYPES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'mp4', 'm4v', 'webm', 'mov', 'ogv', 'pdf', 'json', 'js']);
 const WINDOWS_DEVICES = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 const DEVICE_EXPORT = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?= *\.|$)/i;
 const FIGURE_NAME = /^[\w-]+$/;
@@ -491,7 +492,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const client = clientFor(new URLSearchParams(request.query).get('token'), caller);
     if (client === null || !people.present(client)) return error(404, 'say hello first');
     const clean = cleanName(name);
-    if (!clean) return error(415, 'the file must be an image, a video, a PDF, or json');
+    if (!clean) return error(415, 'the file must be an image, a video, a PDF, json, or a trajectory file');
     if (request.body.length > limits.mediaMax) return error(413, `the file is larger than ${Math.round(limits.mediaMax / MB)} MB`);
     if (!managed && !request.direct && request.body.length > limits.guestMediaMax) return error(413, 'the file is larger than 16 MB, the limit of an upload through the relay');
     const dir = join(root, 'media');
@@ -499,23 +500,28 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const real = await realpath(dir);
     if (!real.startsWith(root + sep)) return error(403, 'the path is outside the talk folder');
     const sent = request.headers['x-content-sha256'];
+    if (sent !== undefined && sent.toLowerCase() !== sha256(request.body)) return error(400, 'the file does not have the SHA-256 of x-content-sha256');
+    let body = request.body;
+    if (clean.endsWith('.js')) {
+      const text = trajectoryText(body.toString('utf8'));
+      if (text === null) return error(415, `${clean} is not taken, since ${NOT_TRAJECTORIES}`);
+      body = Buffer.from(text, 'utf8');
+    }
     if (sent !== undefined) {
-      const hash = sha256(request.body);
-      if (sent.toLowerCase() !== hash) return error(400, 'the file does not have the SHA-256 of x-content-sha256');
-      const same = await sameFile(real, clean, request.body.length, hash);
+      const same = await sameFile(real, clean, body.length, sha256(body));
       if (same) return json(200, { path: `media/${same}` });
     }
     if (uploads.files >= limits.uploadsMax) return error(413, `the session took ${limits.uploadsMax} new files already, the most that it takes until the host starts it again`);
-    if (uploads.bytes + request.body.length > limits.uploadsMaxBytes) return error(413, `the session took ${Math.round(uploads.bytes / MB)} MB of new files already, and it takes at most ${Math.round(limits.uploadsMaxBytes / MB)} MB until the host starts it again`);
+    if (uploads.bytes + body.length > limits.uploadsMaxBytes) return error(413, `the session took ${Math.round(uploads.bytes / MB)} MB of new files already, and it takes at most ${Math.round(limits.uploadsMaxBytes / MB)} MB until the host starts it again`);
     uploads.files++;
-    uploads.bytes += request.body.length;
+    uploads.bytes += body.length;
     const dot = clean.lastIndexOf('.');
     let kept = false;
     try {
       for (let i = 1; i < 1000; i++) {
         const candidate = i === 1 ? clean : `${clean.slice(0, dot)}-${i}${clean.slice(dot)}`;
         try {
-          await writeFile(join(real, candidate), request.body, { flag: 'wx' });
+          await writeFile(join(real, candidate), body, { flag: 'wx' });
           kept = true;
           return json(200, { path: `media/${candidate}` });
         } catch (e) {
@@ -525,7 +531,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     } finally {
       if (!kept) {
         uploads.files--;
-        uploads.bytes -= request.body.length;
+        uploads.bytes -= body.length;
       }
     }
     return error(409, 'too many files of this name');

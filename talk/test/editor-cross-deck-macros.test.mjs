@@ -99,10 +99,10 @@ test('a theme of another version is named in the note of the paste with the sent
   const b = await deck(B);
   t.after(() => b.close());
   const version = await b.evaluate('Beeson.version');
-  await pasteSlides(b, FIRST_B, text.replace(/"version":"[^"]*"/, '"version":"0.0.1"'));
+  await pasteSlides(b, FIRST_B, text.replace(/"version":"[^"]*"/, '"version":"0.0.1"').replace('data/path.js', 'data/extra.js'));
   await pasted(b);
   const { message } = await status(b);
-  assert.match(message, /data\/path\.js was not copied, since a paste copies only images, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
+  assert.match(message, /data\/extra\.js was not copied, since a trajectory file is copied only when its whole content is one call of Beeson\.trajectories with JSON data\./);
   assert.ok(message.includes(`theme version 0.0.1, and this deck version ${version}, hence what you pasted may be drawn differently.`), message);
 });
 

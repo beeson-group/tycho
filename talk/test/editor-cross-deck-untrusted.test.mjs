@@ -66,12 +66,12 @@ for (const [what, other] of [['an address of http, https, or file', () => 'javas
 test('an entry of the macros that is not a macro is skipped, and the note of the files is shown', async (t) => {
   const a = await deck(A);
   t.after(() => a.close());
-  const text = withOrigin(await copySlide(a, BACKDROP), (o) => ({ ...o, macros: [null, { name: 'num', body: 7, args: 0 }] }));
+  const text = withOrigin((await copySlide(a, BACKDROP)).replace('data/path.js', 'data/extra.js'), (o) => ({ ...o, macros: [null, { name: 'num', body: 7, args: 0 }] }));
   const b = await deck(B);
   t.after(() => b.close());
   await pasteSlides(b, FIRST_B, text);
   await pasted(b);
-  assert.match((await status(b)).message, /data\/path\.js was not copied, since a paste copies only images, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
+  assert.match((await status(b)).message, /data\/extra\.js was not copied, since a trajectory file is copied only when its whole content is one call of Beeson\.trajectories with JSON data\./);
   assert.equal(await b.evaluate(`!!document.querySelector('${DIALOG}')`), false);
 });
 

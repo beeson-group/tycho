@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
@@ -72,7 +72,16 @@ test('a figure pasted alone from another deck carries its file', async (t) => {
   assert.deepEqual(errors(b), []);
 });
 
-test('a backdrop pasted from another deck does not carry its trajectory file, which the deck would run as a script, and says so', async (t) => {
+const dataOf = (path) => {
+  const text = readFileSync(`${DIR}/a/${path}`, 'utf8').trim();
+  return JSON.parse(text.slice(text.indexOf('(') + 1, text.lastIndexOf(')')));
+};
+const SAVED_TEXT = (folder, name) => `(async () => {
+  const media = await (await (await navigator.storage.getDirectory()).getDirectoryHandle(${JSON.stringify(folder)})).getDirectoryHandle('media');
+  return (await (await media.getFileHandle(${JSON.stringify(name)})).getFile()).text();
+})()`;
+
+test('a backdrop pasted from another deck carries its trajectory file, written again with nothing but its data', async (t) => {
   const a = await deck(A);
   t.after(() => a.close());
   const text = await copySlide(a, BACKDROP);
@@ -80,11 +89,30 @@ test('a backdrop pasted from another deck does not carry its trajectory file, wh
   t.after(() => b.close());
   await pasteSlides(b, FIRST_B, text);
   await pasted(b);
-  assert.equal(sectionOf(await render(b), BACKDROP), sectionOf(a.source, BACKDROP));
-  assert.match((await status(b)).message, /data\/path\.js was not copied, since a paste copies only images, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
-  assert.deepEqual(await b.evaluate(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.endsWith('/cross-deck/a/data/path.js'))`), []);
+  assert.equal(sectionOf(await render(b), BACKDROP), sectionOf(a.source, BACKDROP).replace('data-trajectories="data/path.js"', 'data-trajectories="media/path.js"'));
+  assert.doesNotMatch((await status(b)).message ?? '', /path\.js/);
   const saved = await b.evaluate(SAVE_INTO('backdrop'));
-  assert.deepEqual(saved.files, {});
+  assert.deepEqual(Object.keys(saved.files), ['path.js']);
+  assert.equal(await b.evaluate(SAVED_TEXT('backdrop', 'path.js')), `Beeson.trajectories(${JSON.stringify(dataOf('data/path.js'))});`);
+});
+
+test('a trajectory file with more than one call of Beeson.trajectories is left out and named, and one with spaces is carried', async (t) => {
+  const a = await deck(A);
+  t.after(() => a.close());
+  const text = await copySlide(a, BACKDROP);
+  const b = await deck(B);
+  t.after(() => b.close());
+  await pasteSlides(b, FIRST_B, text.replace('data/path.js', 'data/extra.js'));
+  await pasted(b);
+  assert.equal(sectionOf(await render(b), BACKDROP), sectionOf(a.source, BACKDROP).replace('data/path.js', 'data/extra.js'));
+  assert.match((await status(b)).message, /data\/extra\.js was not copied, since a trajectory file is copied only when its whole content is one call of Beeson\.trajectories with JSON data\./);
+  assert.equal(await b.evaluate('window.__ran'), undefined);
+  await pasteSlides(b, FIRST_B, text.replace('data/path.js', 'data/spaced.js'));
+  await pasted(b);
+  assert.match(await render(b), /data-trajectories="media\/spaced\.js"/);
+  await b.evaluate(SAVE_INTO('spaced'));
+  assert.equal(await b.evaluate(SAVED_TEXT('spaced', 'spaced.js')), `Beeson.trajectories(${JSON.stringify(dataOf('data/spaced.js'))});`);
+  assert.equal(await b.evaluate('window.__ran'), undefined);
 });
 
 test('a PDF figure pasted from another deck carries its PDF, and data-pdf names it', async (t) => {

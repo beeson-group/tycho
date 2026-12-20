@@ -1,19 +1,35 @@
 import type { App } from '../app.ts';
 import { deckMacros } from '../math.ts';
-import { carryFiles, listed } from '../media/carry.ts';
+import { carryFiles, listed, refsIn } from '../media/carry.ts';
 import { clean, LEFT_OUT } from './clean.ts';
 import { nameMacros } from './macros.ts';
 import { MARK } from './slide.ts';
 
 export type OriginMacro = { name: string; body: string; args: number; default?: string };
 export type Own = { classes: string[]; styles: string[]; scripts: string[] };
-export type Origin = { deck: string; version: string; macros: OriginMacro[]; session?: boolean; own?: Own };
+export type Origin = { deck: string; version: string; macros: OriginMacro[]; session?: boolean; own?: Own; grant?: string };
 
 const OPEN = '<!--beeson-origin ';
 
 let served: boolean | null = null;
 export const setServed = (on: boolean): void => void (served = on);
 const keyed = (): boolean => served ?? new URLSearchParams(location.search).has('session');
+let app = false;
+window.addEventListener('message', (ev) => {
+  if (ev.source === window.parent && ev.data?.type === 'slides:app') app = true;
+});
+export const inApp = (): boolean => app && served === true;
+
+const GRANT = /^[0-9a-f]{32}$/;
+const GRANT_PATHS = 200;
+function grantFor(text: string): string | undefined {
+  const paths = [...new Set(refsIn(text).map((r) => r.path))].filter((p) => p.length <= 1024).slice(0, GRANT_PATHS);
+  if (!paths.length) return;
+  const grant = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const body = JSON.stringify({ grant, paths });
+  void fetch(new URL('.copy', location.href).href, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, credentials: 'same-origin', cache: 'no-store', keepalive: body.length < 60000 }).catch(() => {});
+  return grant;
+}
 
 function hash(s: string): string {
   let h = 0x811c9dc5;
@@ -94,7 +110,8 @@ const themeVersion = (): string => (window as unknown as { Beeson?: { version?: 
 export function originComment(text: string): string {
   const deck = deckAddress();
   const own = ownOf(text);
-  const json = JSON.stringify({ deck, version: themeVersion(), macros: usedMacros(text), ...(deck !== location.href.split(/[?#]/)[0] && { session: true }), ...(own && { own }) } satisfies Origin);
+  const grant = inApp() ? grantFor(text) : undefined;
+  const json = JSON.stringify({ deck, version: themeVersion(), macros: usedMacros(text), ...(deck !== location.href.split(/[?#]/)[0] && { session: true }), ...(own && { own }), ...(grant && { grant }) } satisfies Origin);
   return `${OPEN}${json.replace(/[-<>]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}-->`;
 }
 
@@ -135,6 +152,7 @@ export function originOf(text: string): Origin | null {
       macros: macros.map(({ name, body, args, default: d }: OriginMacro) => ({ name, body, args, default: d })),
       ...(o.session === true && { session: true }),
       ...(own?.classes.length && (own.styles.length || own.scripts.length) && { own }),
+      ...(typeof o.grant === 'string' && GRANT.test(o.grant) && { grant: o.grant }),
     };
   } catch {
     return null;

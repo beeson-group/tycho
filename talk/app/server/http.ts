@@ -27,6 +27,7 @@ import {
 import { freeCliTokenName } from '../convex/lib.ts';
 import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
 import { ExportQueue } from './exports.ts';
+import { CopyGrants, serveCopy } from './grants.ts';
 import {
   deleteProjectFolder,
   deleteProjectFile,
@@ -226,11 +227,12 @@ function agentOriginOf(session: string, vendor: string | null, model: string | n
 
 export async function startAppServer(
   config: ServerConfig,
-  options: { store?: AppStore; log?: (message: string) => void } = {},
+  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants } = {},
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
   const pool = new ProjectPool(config, log);
+  const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
   const usedTickets = new Map<string, number>();
   const fileLocks = new Map<string, Promise<unknown>>();
@@ -1471,6 +1473,12 @@ export async function startAppServer(
       body = await readBody(req, limit);
     } catch {
       await sendResponse(req, res, error(413, 'the body is too large'));
+      return;
+    }
+    if (/^\.copy(\/|$)/.test(rest)) {
+      const userId = first.access.user.id;
+      const call = { method: req.method ?? 'GET', rest, body, headers: req.headers, origin: deckOf(projectId), userId, projectId };
+      await sendResponse(req, res, await serveCopy(grants, { ...call, canRead: async (id) => !!(await store.getAccessForUser(userId, id)), dirOf: (id) => pool.projectDir(id) }));
       return;
     }
     const role = first.access.role;

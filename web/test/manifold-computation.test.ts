@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { equilibriumStarts, manifoldArc, manifoldStarts, type ManifoldArc, type PeriodicOrbit } from '../src/cr3bp.ts';
 import * as index from '../src/index.ts';
 import {
@@ -20,11 +20,13 @@ const RADII = [0.01, 0.005] as const;
 let frames: Map<number, () => void>;
 let last = 0;
 const flush = (most = 100000) => {
-  for (let n = 0; frames.size > 0 && n < most; n++) {
+  let n = 0;
+  for (; frames.size > 0 && n < most; n++) {
     const [id, f] = frames.entries().next().value as [number, () => void];
     frames.delete(id);
     f();
   }
+  return n;
 };
 
 beforeEach(() => {
@@ -62,6 +64,21 @@ describe('a manifold computation', () => {
       const want = manifoldArc(start, recipe.mass_ratio, 6 * found.period, { radii: RADII, rtol: 1e-10, atol: 1e-10 });
       expect(c.arcs[i]).toEqual(want);
     });
+  });
+
+  it('resumes in the next frame an arc that is not done at the end of a chunk', () => {
+    const recipe = orbit('earth-moon-lyapunov-l1');
+    let t = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (t += 1));
+    const c = new ManifoldComputation({ orbit: recipe }, { count: 2, offset: 1e-5, radii: RADII, chunk: 3 }, () => {});
+    const ran = flush();
+    now.mockRestore();
+    const found = manifoldStarts(recipe, { count: 2, offset: 1e-5 });
+    expect([c.done, c.integrations]).toEqual([true, found.starts.length]);
+    expect(ran).toBeGreaterThan(10 * found.starts.length);
+    found.starts.forEach((start, i) =>
+      expect(c.arcs[i]).toEqual(manifoldArc(start, recipe.mass_ratio, 6 * found.period, { radii: RADII, rtol: 1e-10, atol: 1e-10 })),
+    );
   });
 
   it('counts the arcs in its status while they are computed', () => {

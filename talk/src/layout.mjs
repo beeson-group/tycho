@@ -59,5 +59,6 @@ export function isWritten(path) {
 
 /** @param {string} path @returns {string} */
 export function outsideLayout(path) {
-  return `${path} is outside figures/, videos/, tikz/, data/, and src/`;
+  const named = FOLDERS.map((folder) => `${folder}/`);
+  return `${path} is not in ${named.slice(0, -1).join(', ')}, or ${named.at(-1)}`;
 }

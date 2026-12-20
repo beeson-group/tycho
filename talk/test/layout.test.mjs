@@ -124,5 +124,5 @@ test('a file written from a source is told apart from one a person made', () => 
 });
 
 test('the message for a path outside the layout names the five folders', () => {
-  assert.equal(outsideLayout('media/x.png'), 'media/x.png is outside figures/, videos/, tikz/, data/, and src/');
+  assert.equal(outsideLayout('media/x.png'), 'media/x.png is not in figures/, videos/, tikz/, data/, or src/');
 });

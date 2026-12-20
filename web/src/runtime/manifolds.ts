@@ -129,6 +129,27 @@ export function manifoldLegend(
   ];
 }
 
+/**
+ * Whether the toggle of {@link MANIFOLD_TOGGLES} of the manifold `kind` is on, given the `branches` of a {@link ManifoldsValue} and the kind of source
+ * `manifoldKind`. The toggle is on while either side of the manifold is shown. With the kinds `spiral` and `mobius`, the plus side covers both sides, and
+ * the toggle is on while the plus side is shown.
+ */
+export function manifoldKindShown(branches: Record<ManifoldBranch, boolean>, kind: keyof typeof MANIFOLD_TOGGLES, manifoldKind?: ManifoldKind): boolean {
+  const joined = manifoldKind === 'spiral' || manifoldKind === 'mobius';
+  const s = kind === 'stable' ? 's' : 'u';
+  return branches[`W${s}+`] || (!joined && branches[`W${s}-`]);
+}
+
+/** A copy of the `branches` of a {@link ManifoldsValue} in which both sides of the manifold `kind` are shown when `shown` is true, and hidden otherwise. */
+export function manifoldKindBranches(
+  branches: Record<ManifoldBranch, boolean>,
+  kind: keyof typeof MANIFOLD_TOGGLES,
+  shown: boolean,
+): Record<ManifoldBranch, boolean> {
+  const s = kind === 'stable' ? 's' : 'u';
+  return { ...branches, [`W${s}+`]: shown, [`W${s}-`]: shown };
+}
+
 /** The arrays, the trajectory sets without their frame, and the index in the arcs of each trajectory of each set, from {@link manifoldArrays}. */
 export interface ManifoldArrays {
   arrays: Record<string, Float32Array | Uint32Array | { data: Float32Array; shape: [number, number] }>;

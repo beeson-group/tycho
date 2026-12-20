@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { LOCAL_STABILITY } from '../src/cr3bp';
+import * as index from '../src/index';
+import { localStabilityColor, localStabilityLegend, localStabilityRange } from '../src/runtime/local-stability';
+import type { Scene } from '../src/scene';
+import { validate } from '../src/validate';
+import { MemoryArrays } from '../src/container';
+
+const MAGMA = {
+  dark: ['#3b0f70', '#691c80', '#982d7f', '#c73f72', '#ec6061', '#fc9268', '#fec88d', '#fcfdbf'],
+  light: ['#3b0f70', '#61197f', '#862781', '#ae347b', '#d2446d', '#ee6260', '#fb8b66', '#feb780'],
+};
+
+const closeTo = (actual: number[], expected: number[]) => expected.forEach((e, i) => expect(actual[i]).toBeCloseTo(e, 12));
+
+describe('the coloring by the local stability', () => {
+  it('is exported from the runtime, with the part of the colormap of each theme', () => {
+    expect(LOCAL_STABILITY.truncate).toEqual({ dark: [0.2, 1], light: [0.2, 0.85] });
+    expect([index.localStabilityRange, index.localStabilityColor, index.localStabilityLegend]).toEqual([
+      localStabilityRange,
+      localStabilityColor,
+      localStabilityLegend,
+    ]);
+  });
+
+  it('spans the values, divided by the time unit', () => {
+    closeTo(localStabilityRange([1, 3, 2]), [1, 3]);
+    closeTo(localStabilityRange(Float64Array.of(1, 3, 2), 4), [0.25, 0.75]);
+  });
+
+  it('spans at least 5% of the mean of the values, about their middle', () => {
+    closeTo(localStabilityRange([10, 10.1]), [10.05 - 0.25125, 10.05 + 0.25125]);
+    closeTo(localStabilityRange([10, 10.1], 2), [(10.05 - 0.25125) / 2, (10.05 + 0.25125) / 2]);
+  });
+
+  it('spans [-1, 1] when every value is 0', () => {
+    expect(localStabilityRange([0, 0, 0])).toEqual([-1, 1]);
+  });
+
+  it('colors a trajectory over the channel of the local stability, in the part of the colormap of the theme', () => {
+    expect(localStabilityColor([0.1, 0.4], 'dark')).toEqual({ channel: 'Local stability', colormap: 'magma', range: [0.1, 0.4], truncate: [0.2, 1] });
+    expect(localStabilityColor([0.1, 0.4], 'light')).toEqual({ channel: 'Local stability', colormap: 'magma', range: [0.1, 0.4], truncate: [0.2, 0.85] });
+  });
+
+  it('gives a legend entry with the colors of the part of the colormap of the theme, and its toggle when one is given', () => {
+    expect(localStabilityLegend('dark', 'current member', 'show-member')).toEqual({ label: 'current member', colormap: MAGMA.dark, toggle: 'show-member' });
+    expect(localStabilityLegend('light', 'current member')).toEqual({ label: 'current member', colormap: MAGMA.light });
+  });
+
+  it('gives a layer color and a legend entry that a scene validates', () => {
+    const scene = {
+      format: 'tycho-scene',
+      version: '0.6',
+      frames: { rotating: {} },
+      trajectory_sets: {
+        orbit: {
+          frame: 'rotating',
+          trajectories: 1,
+          offsets: 'offsets',
+          positions: 'positions',
+          channels: { time: { array: 'time' }, [LOCAL_STABILITY.label]: { array: 'local', unit: LOCAL_STABILITY.unit } },
+        },
+      },
+      inputs: { 'show-member': { kind: 'toggle', default: true } },
+      overlays: [{ kind: 'legend', at: [0, 1], entries: [localStabilityLegend('dark', 'current member', 'show-member')] }],
+      clock: { mode: 'fraction', channels: ['time'], frame_count: 10 },
+      panels: {
+        main: {
+          frame: 'rotating',
+          reference: { sets: { set: 'orbit' }, member: { index: 0 } },
+          layers: [{ kind: 'trajectories', sets: { set: 'orbit' }, members: 'all', color: localStabilityColor(localStabilityRange([0.2, 0.3]), 'dark') }],
+        },
+      },
+      initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'main' } }, layout: { kind: 'panel', id: 'p1' } },
+    } as unknown as Scene;
+    const arrays = new MemoryArrays({
+      offsets: Uint32Array.of(0, 3),
+      positions: { data: Float32Array.of(0, 0, 0, 1, 0, 0, 1, 1, 0), shape: [3, 3] },
+      time: Float32Array.of(0, 1, 2),
+      local: Float32Array.of(0.2, 0.25, 0.3),
+    });
+    expect(validate(scene, arrays)).toEqual([]);
+  });
+});

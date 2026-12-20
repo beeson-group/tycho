@@ -40,19 +40,17 @@ const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
 
 const PALETTE = {
-  dark: { dim: '#8d8d88', truncate: [0.1, 0.92], local: [0.2, 1] },
-  light: { dim: '#77756f', truncate: [0, 0.95], local: [0.2, 0.85] },
+  dark: { dim: '#8d8d88', truncate: [0.1, 0.92] },
+  light: { dim: '#77756f', truncate: [0, 0.95] },
 };
 const LOCAL = 'local';
 const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
-const LOCAL_SPAN = 0.05;
 const MANIFOLD = {
   sets: ['manifold-stable', 'manifold-unstable'],
   moved: 6,
   periods: 6,
 };
 const hexOf = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
-const cropped = (name, [lo, hi], stops = 8) => Array.from({ length: stops }, (_, k) => hexOf(tycho.colormap(name, (lo * (stops - 1 - k) + hi * k) / (stops - 1))));
 
 const BODY_COLOR = {
   Sun: ['#ffcc33', '#fc9601'],
@@ -215,16 +213,7 @@ function localValues() {
 }
 
 function localRange() {
-  const values = localValues();
-  let [lo, hi, sum] = [Infinity, -Infinity, 0];
-  for (const v of values) {
-    lo = Math.min(lo, v);
-    hi = Math.max(hi, v);
-    sum += v;
-  }
-  const half = Math.max(hi - lo, (LOCAL_SPAN * sum) / values.length) / 2 || 1;
-  const time = unit().time;
-  return [((lo + hi) / 2 - half) / time, ((lo + hi) / 2 + half) / time];
+  return tycho.localStabilityRange(localValues(), unit().time);
 }
 
 function coloring() {
@@ -387,7 +376,7 @@ function sceneOf(arrays) {
   const familyColor = local ? palette.dim : { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
   const orbitRange = local ? localRange() : null;
   drawn.range = JSON.stringify(orbitRange);
-  const orbitColor = local ? { color: { channel: LOCAL_CHANNEL, colormap: tycho.LOCAL_STABILITY.colormap, range: orbitRange, truncate: palette.local } } : {};
+  const orbitColor = local ? { color: tycho.localStabilityColor(orbitRange, view.theme) } : {};
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
@@ -494,7 +483,7 @@ function sceneOf(arrays) {
             entries: [
               ...tycho.manifoldLegend(view.theme, legendKinds()),
               local
-                ? { label: LEGEND.member, colormap: cropped(tycho.LOCAL_STABILITY.colormap, palette.local), toggle: 'show-member' }
+                ? tycho.localStabilityLegend(view.theme, LEGEND.member, 'show-member')
                 : { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
               local
                 ? { label: LEGEND.family, line: { color: palette.dim, width: 1 }, toggle: 'show-family' }
@@ -994,13 +983,11 @@ function showArcs(job) {
 }
 
 function kindShown(kind) {
-  const { branches } = view.manifolds;
-  const joined = ui.manifolds?.kind === 'spiral' || ui.manifolds?.kind === 'mobius';
-  return branches[`W${kind[0]}+`] || (!joined && branches[`W${kind[0]}-`]);
+  return tycho.manifoldKindShown(view.manifolds.branches, kind, ui.manifolds?.kind);
 }
 
 function shownKind(kind, shown) {
-  for (const side of ['+', '-']) view.manifolds.branches[`W${kind[0]}${side}`] = shown;
+  view.manifolds.branches = tycho.manifoldKindBranches(view.manifolds.branches, kind, shown);
   ui.manifolds.value = view.manifolds;
   syncPick();
   refresh(ARCS);

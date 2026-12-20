@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { ManifoldArc } from '../src/cr3bp';
-import { MANIFOLD_COLORS, MANIFOLD_TOGGLES, manifoldArrays, manifoldLayers, manifoldLegend } from '../src/runtime/manifolds';
+import {
+  MANIFOLD_COLORS,
+  MANIFOLD_TOGGLES,
+  manifoldArrays,
+  manifoldKindBranches,
+  manifoldKindShown,
+  manifoldLayers,
+  manifoldLegend,
+} from '../src/runtime/manifolds';
+import * as index from '../src/index';
 import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { MemoryArrays } from '../src/container';
@@ -132,5 +141,42 @@ describe('manifoldLegend', () => {
       initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'main' } }, layout: { kind: 'panel', id: 'p1' } },
     } as unknown as Scene;
     expect(validate(scene, new MemoryArrays(p.arrays))).toEqual([]);
+  });
+});
+
+describe('manifoldKindShown and manifoldKindBranches', () => {
+  const branches = { 'Ws+': false, 'Ws-': true, 'Wu+': true, 'Wu-': false };
+
+  it('are exported from the runtime', () => {
+    expect([index.manifoldKindShown, index.manifoldKindBranches]).toEqual([manifoldKindShown, manifoldKindBranches]);
+  });
+
+  it('show the toggle of a kind while either side of its branches is shown', () => {
+    for (const k of ['orbit', 'collinear', 'none', undefined] as const) {
+      expect(manifoldKindShown(branches, 'stable', k), String(k)).toBe(true);
+      expect(manifoldKindShown(branches, 'unstable', k), String(k)).toBe(true);
+      expect(manifoldKindShown({ ...branches, 'Ws-': false }, 'stable', k), String(k)).toBe(false);
+    }
+  });
+
+  it('show the toggle of a kind while its plus side is shown, for the kinds spiral and mobius, whose plus side covers both sides', () => {
+    for (const k of ['spiral', 'mobius'] as const) {
+      expect(manifoldKindShown(branches, 'stable', k), k).toBe(false);
+      expect(manifoldKindShown(branches, 'unstable', k), k).toBe(true);
+    }
+  });
+
+  it('set both sides of a kind in a new object, and keep the other kind and the given branches', () => {
+    const before = { ...branches };
+    expect(manifoldKindBranches(branches, 'stable', false)).toEqual({ 'Ws+': false, 'Ws-': false, 'Wu+': true, 'Wu-': false });
+    expect(manifoldKindBranches(branches, 'unstable', true)).toEqual({ 'Ws+': false, 'Ws-': true, 'Wu+': true, 'Wu-': true });
+    expect(manifoldKindBranches(branches, 'stable', true)).not.toBe(branches);
+    expect(branches).toEqual(before);
+  });
+
+  it('give back the state of a toggle that was set, for every kind of source', () => {
+    for (const k of ['orbit', 'collinear', 'spiral', 'mobius', 'none'] as const)
+      for (const kind of ['stable', 'unstable'] as const)
+        for (const shown of [false, true]) expect(manifoldKindShown(manifoldKindBranches(branches, kind, shown), kind, k), `${k} ${kind}`).toBe(shown);
   });
 });

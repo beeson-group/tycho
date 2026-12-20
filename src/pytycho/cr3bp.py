@@ -500,10 +500,11 @@ LOCAL_STABILITY = MappingProxyType(
         "label": "Local stability",
         "unit": "TU⁻¹",
         "colormap": "magma",
+        "truncate": {"dark": [0.2, 1], "light": [0.2, 0.85]},
         "info": "The local stability is the finite-time Lyapunov exponent over the next period.",
     }
 )
-"""The label, the unit, the colormap, and the text of the info tooltip of the local stability.
+"""The label, the unit, the colormap, the part of the colormap used in each theme, and the text of the info tooltip of the local stability.
 
 The same values are displayed on every page that colors an orbit by :func:`local_stability`.
 """

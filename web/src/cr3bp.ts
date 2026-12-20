@@ -608,13 +608,14 @@ function complexSqrt(re: number, im: number): [number, number] {
 }
 
 /**
- * The label, the unit, the colormap, and the text of the info tooltip of the local stability, as displayed on every page that colors an orbit by {@link
- * localStability}.
+ * The label, the unit, the colormap, the part of the colormap used in the dark and in the light theme, and the text of the info tooltip of the local
+ * stability, as displayed on every page that colors an orbit by {@link localStability}.
  */
 export const LOCAL_STABILITY = Object.freeze({
   label: 'Local stability',
   unit: 'TU⁻¹',
   colormap: 'magma',
+  truncate: { dark: [0.2, 1], light: [0.2, 0.85] },
   info: 'The local stability is the finite-time Lyapunov exponent over the next period.',
 } as const);
 

@@ -4,18 +4,17 @@ import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { loadConfig } from '../app/server/config.ts';
-import { startAppServer } from '../app/server/http.ts';
-import { launch } from '../scripts/chrome.mjs';
-import { open } from './helpers/client.mjs';
-import { DIR, copySlide, pasteSlides, pasted, render, withOrigin } from './helpers/cross-deck.mjs';
-import { until } from './helpers/session.mjs';
+import { loadConfig } from '../server/config.ts';
+import { startAppServer } from '../server/http.ts';
+import { launch } from '../../scripts/chrome.mjs';
+import { open } from '../../test/helpers/client.mjs';
+import { DIR, copySlide, pasteSlides, pasted, render, withOrigin } from '../../test/helpers/cross-deck.mjs';
+import { until } from '../../test/helpers/session.mjs';
 
-const ROOT = resolve(import.meta.dirname, '..');
+const ROOT = resolve(import.meta.dirname, '..', '..');
 const IMAGE = readFileSync(join(ROOT, DIR, 'a', 'figs', 'orbit.png'));
 const FOLDER = 'dialog.beeson-edit-dialog.deck-folder';
 const TITLE = 'A slide with an image of project A';
-const APP = `(() => { window.postMessage({ type: 'slides:app' }, '*'); return true; })()`;
 
 async function call(base, path, { method = 'GET', cookie, body } = {}) {
   const res = await fetch(`${base}${path}`, {
@@ -43,9 +42,7 @@ async function proxyTo(undo, port) {
 
 async function deck(browser, running, cookie, project) {
   const { launchUrl } = (await call(running.url, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie })).data;
-  const page = await open(browser, `${launchUrl}&edit&session`);
-  await page.evaluate(APP);
-  return page;
+  return open(browser, `${launchUrl}&edit&session`);
 }
 
 const mediaOf = (dataDir, project) => {

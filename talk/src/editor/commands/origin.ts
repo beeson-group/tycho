@@ -15,9 +15,7 @@ let served: boolean | null = null;
 export const setServed = (on: boolean): void => void (served = on);
 const keyed = (): boolean => served ?? new URLSearchParams(location.search).has('session');
 let app = false;
-window.addEventListener('message', (ev) => {
-  if (ev.source === window.parent && ev.data?.type === 'slides:app') app = true;
-});
+export const setApp = (on: boolean): void => void (app = on);
 export const inApp = (): boolean => app && served === true;
 
 const GRANT = /^[0-9a-f]{32}$/;

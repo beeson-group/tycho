@@ -59,24 +59,21 @@ export function outsideLayout(path) {
   return `${path} is not in ${named.slice(0, -1).join(', ')}, or ${named.at(-1)}`;
 }
 
-/** @param {string} path @returns {string | null} */
 export function folderRefusal(path) {
   const parts = path.split('/');
   const fixed = parts.length === 1 ? FOLDERS : parts.length === 2 && parts[0] === 'src' ? SRC_FOLDERS : [];
-  if (/** @type {readonly string[]} */ (fixed).includes(parts.at(-1) ?? '')) return `${path}/ is fixed`;
+  if (fixed.includes(parts.at(-1) ?? '')) return `${path}/ is fixed`;
   if (parts[0] === 'src' && parts[1] === 'demos' && parts.length > 2 && inLayout(path)) return 'A demo is one file in src/demos/';
   return parts.length > 1 && inLayout(`${path}/x`) ? null : outsideLayout(path);
 }
 
-/** @param {string} path @returns {'image' | 'pdf' | 'video' | 'tikz' | 'backdrop' | 'scene' | null} */
 export function placeable(path) {
   const parts = path.split('/');
   const name = parts.at(-1) ?? '';
   const dot = name.lastIndexOf('.');
   const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
-  const of = (/** @type {string} */ folder) => EXTENSIONS.find(([f]) => f === folder)?.[1] ?? [];
-  if (parts[0] === 'figures' && parts.length > 1) return extension === 'pdf' ? 'pdf' : of('figures').includes(extension) ? 'image' : null;
-  if (parts[0] === 'videos' && parts.length > 1) return of('videos').includes(extension) ? 'video' : null;
+  if (parts[0] === 'figures' && parts.length > 1) return extension === 'pdf' ? 'pdf' : EXTENSIONS.figures.includes(extension) ? 'image' : null;
+  if (parts[0] === 'videos' && parts.length > 1) return EXTENSIONS.videos.includes(extension) ? 'video' : null;
   if (parts[0] === 'tikz' && parts.length === 2) return extension === 'tex' && /^[\w-]+\.tex$/i.test(name) ? 'tikz' : null;
   if (parts[0] === 'src' && parts[1] === 'backdrops' && parts.length > 2) return extension === 'js' ? 'backdrop' : null;
   if (parts[0] === 'src' && parts[1] === 'tycho' && parts.length > 2) return extension === 'html' ? 'scene' : null;

@@ -875,11 +875,13 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(spreadRange[1]).toBeCloseTo(spreadHi, 9);
     }, 120_000);
 
-    it('spans the axis, the filter, and the colormap of the stability index over at least 1e-4 of its least value, and keeps the data of JPL', async () => {
-      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
-      await chrome.evaluate(READY);
-      const seen = await run<{ data: number[]; extent: number[]; filter: number[]; range: number[]; wide: number[]; wideData: number[] }>(`
+    it.skipIf(!fullObserver)(
+      'spans the axis, the filter, and the colormap of the stability index over at least 1e-4 of its least value, and keeps the data of JPL',
+      async () => {
+        await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+        await chrome.evaluate(READY);
+        const seen = await run<{ data: number[]; extent: number[]; filter: number[]; range: number[]; wide: number[]; wideData: number[] }>(`
         await set(control('family'), 'short');
         await set(control('libr'), '4');
         await set(control('color'), 'stability');
@@ -891,17 +893,19 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         await set(control('libr'), '1');
         await set(control('branch'), 'N');
         return { ...narrow, wide: [...catalogPage.drawn.extents.stability], wideData: catalogPage.slot.branch.extent('stability') };`);
-      expect(await errors()).toEqual([]);
-      const [lo, hi] = seen.data;
-      expect(hi - lo, 'the stability index of the short period L4 family varies by round-off only').toBeLessThan(1e-9);
-      expect(seen.extent[0]).toBe(lo);
-      expect(seen.extent[1]).toBeCloseTo(lo * (1 + 1e-4), 12);
-      expect(seen.filter[0]).toBeCloseTo(lo, 12);
-      expect(seen.filter[1]).toBeCloseTo(lo * (1 + 1e-4), 12);
-      expect(seen.range[0]).toBeCloseTo(lo, 12);
-      expect(seen.range[1]).toBeCloseTo(lo * (1 + 1e-4), 12);
-      expect(seen.wide).toEqual(seen.wideData);
-    }, 120_000);
+        expect(await errors()).toEqual([]);
+        const [lo, hi] = seen.data;
+        expect(hi - lo, 'the stability index of the short period L4 family varies by round-off only').toBeLessThan(1e-9);
+        expect(seen.extent[0]).toBe(lo);
+        expect(seen.extent[1]).toBeCloseTo(lo * (1 + 1e-4), 12);
+        expect(seen.filter[0]).toBeCloseTo(lo, 12);
+        expect(seen.filter[1]).toBeCloseTo(lo * (1 + 1e-4), 12);
+        expect(seen.range[0]).toBeCloseTo(lo, 12);
+        expect(seen.range[1]).toBeCloseTo(lo * (1 + 1e-4), 12);
+        expect(seen.wide).toEqual(seen.wideData);
+      },
+      120_000,
+    );
 
     it('moves the clock to the next time at which the local stability of the orbit takes the value clicked on its colorbar, around the period', async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

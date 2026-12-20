@@ -313,6 +313,7 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
           { label: 'Computing 096/096' },
           { label: 'No member in range' },
           { label: 'Linearly stable', info: 'Every multiplier of the orbit is on the unit circle.' },
+          { label: 'Not converged', info: 'The state transition matrix is not symplectic to 1e-6, so no arcs are drawn.' },
           { label: 'Failed 006/096', info: 'The step of the integrator became too small away from both bodies.' },
           null,
         ];

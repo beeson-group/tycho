@@ -127,7 +127,7 @@
     "period": 20
    },
    "closure": 1.060139062591175,
-   "monodromy_norm": 4349387365706299904,
+   "monodromy_norm": 6.284385292194876e+25,
    "extent": 1.5341113754512385,
    "candidate": true
   },
@@ -140,7 +140,7 @@
     "period": 20
    },
    "closure": 0.0,
-   "monodromy_norm": 2369121357386961.5,
+   "monodromy_norm": 1.7533587958553188e+33,
    "extent": 0.0,
    "candidate": false
   },
@@ -153,7 +153,7 @@
     "period": 6.28
    },
    "closure": 0.0003729184369938037,
-   "monodromy_norm": 212410886.6964641,
+   "monodromy_norm": 212410877.06583694,
    "extent": 0.0001204047233488579,
    "candidate": true
   },

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 import pytycho as ty
-from pytycho.cr3bp import _with_variations, inverse, log_largest_singular_value, multipliers, node_factors
+from pytycho.cr3bp import _with_variations, inverse, log_largest_singular_value, multipliers, node_factors, symplectic_defect
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads((ROOT / "spec" / "objects" / "manifolds.json").read_text())
@@ -319,3 +319,38 @@ def test_an_arc_stops_at_the_propagation_time_at_the_escape_radius_and_at_the_bo
         ty.manifold_arc(falling, mu, -1)
     with pytest.raises(ValueError, match="step of the integrator"):
         ty.manifold_arc(ty.ManifoldStart("Wu+", 0.0, np.array([1.2, 0, 0, 0, 2, 0])), mu, 0.01, rtol=1e-50, atol=1e-50)
+
+
+@pytest.mark.parametrize(
+    ("mass_ratio", "state", "period"),
+    [
+        (
+            1.901109735892602e-7,
+            [0.499999809889026, 0.8660254070428111, 0, 3.6656248320294763e-9, -2.1164528053456255e-9, 0],
+            5546.620800718956,
+        ),
+        (3.0542e-6, [0.4999942487691803, -0.8660254037844387, 0, 1.751761699168951e-6, 1.0114085412626295e-6, 0], 1383.806760607603),
+        (
+            2.366393158331484e-4,
+            [0.4998870605967501, 0.8660254037844338, 0, 8.030867452908317e-5, -4.649858486797473e-5, 0],
+            157.1045475300433,
+        ),
+    ],
+    ids=["saturn-enceladus-longp-l4", "sun-earth-longp-l5", "saturn-titan-longp-l4"],
+)
+def test_a_long_period_orbit_about_l4_or_l5_is_stable_as_jpl_gives_it(mass_ratio, state, period):
+    recipe = {"model": "cr3bp/1", "state": state, "period": period, "mass_ratio": mass_ratio}
+    result = ty.manifold_starts(recipe, count=4)
+    assert result.status == "stable"
+    assert result.starts == []
+    assert all(symplectic_defect(factor) < ty.SYMPLECTIC_TOLERANCE for factor in node_factors(recipe)[1])
+
+
+def test_the_symplectic_defect_is_near_0_for_a_monodromy_matrix_and_above_the_tolerance_for_a_perturbed_one():
+    matrix = ty.monodromy(_orbit("earth-moon-dro"))[1]
+    assert symplectic_defect(matrix) < 1e-12
+    perturbed = matrix.copy()
+    perturbed[0, 3] += 1e-3 * np.max(np.abs(matrix))
+    assert symplectic_defect(perturbed) > ty.SYMPLECTIC_TOLERANCE
+    perturbed[0, 5] = np.nan
+    assert math.isnan(symplectic_defect(perturbed))

@@ -55,6 +55,7 @@ const MANIFOLD = {
   periods: 6,
   krein: { label: 'Krein quartet', info: 'The orbit has four complex multipliers off the unit circle.' },
   stable: { label: 'Linearly stable', info: 'Every multiplier of the orbit is on the unit circle.' },
+  unconverged: { label: 'Not converged', info: 'The state transition matrix is not symplectic to 1e-6, so no arcs are drawn.' },
   empty: { label: 'No member in range' },
   computing: { label: 'Computing' },
   failed: { info: 'The step of the integrator became too small away from both bodies.' },

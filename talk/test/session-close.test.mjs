@@ -8,7 +8,7 @@ import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, ops, sessionUrl, show, talk, TALK } from './helpers/client.mjs';
 import { type } from './helpers/editor.mjs';
-import { copied, el, released, ROWS, rows, tab } from './helpers/offline.mjs';
+import { copied, crash, el, released, ROWS, rows, tab } from './helpers/offline.mjs';
 import { post, raw, until } from './helpers/session.mjs';
 import { sealed } from './helpers/page-key.mjs';
 import { Transport } from '../src/session/client/transport.ts';
@@ -396,7 +396,7 @@ for (const how of ['is closed', 'crashes']) {
     const second = await tab(browser, net.url, { wait: false });
     await until(() => net.held.some((r) => r.url.includes('/.session/hello')), 'the hello of the second page to be held');
     const kept = await until(async () => (await rows(probe)).find((r) => r.id !== id && r.mine.includes(' both'))?.id, 'the second page to keep the copy under its own record');
-    if (how === 'crashes') void second.send('Page.crash').catch(() => {});
+    if (how === 'crashes') crash(second);
     else await second.close();
     await released(probe, kept);
     net.holding = null;
@@ -558,7 +558,7 @@ test('a word in the copy of a closed page reaches index.html once when the page 
   })`);
   delete net.parked.canary;
   await canary(second, net);
-  void second.send('Page.crash').catch(() => {});
+  crash(second);
   await until(() => net.parked.canary.gone, 'Chrome to cancel the requests of the second page');
   await released(probe, (await rows(probe)).find((r) => r.mine.includes(' both')).id);
   net.holding = null;

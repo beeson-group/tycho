@@ -9,7 +9,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
 import { click, press as key, type } from './helpers/editor.mjs';
-import { ACTION, CONFLICTS, copied, downloads, dropFiles, edit, el, goOffline, goOnline, press, released, ROWS, rows, SHOWN, tab } from './helpers/offline.mjs';
+import { ACTION, CONFLICTS, copied, crash, downloads, dropFiles, edit, el, goOffline, goOnline, press, released, ROWS, rows, SHOWN, tab } from './helpers/offline.mjs';
 import { post, raw, until } from './helpers/session.mjs';
 import { PAGE_KEY, pageKey, sealed } from './helpers/page-key.mjs';
 
@@ -360,33 +360,8 @@ test('the save state says that an edit made offline is kept only once a copy con
   const kept = await rows(a);
   assert.equal(kept.length, 1, 'a copy is in IndexedDB once the save state says that the changes are kept');
   assert.ok(kept[0].mine.includes('<p>First slide before a crash</p>'));
-  a.send('Page.crash').catch(() => {});
-  await released(probe, kept[0].id).catch(async (error) => {
-    const { execSync } = await import('node:child_process');
-    const { readFileSync } = await import('node:fs');
-    const sh = (c) => {
-      try {
-        return execSync(c, { encoding: 'utf8', timeout: 10000 }).trim();
-      } catch (e) {
-        return `failed: ${String(e.message).slice(0, 200)}`;
-      }
-    };
-    const file = (f) => {
-      try {
-        return readFileSync(f, 'utf8').trim();
-      } catch (e) {
-        return `unreadable: ${e.code}`;
-      }
-    };
-    const alive = await Promise.race([probe.evaluate('1 + 1'), new Promise((done) => setTimeout(() => done('no answer in 5 s'), 5000))]).catch((e) => `error: ${e.message}`);
-    const held = await Promise.race([probe.evaluate('navigator.locks.query().then((q) => JSON.stringify(q.held))'), new Promise((done) => setTimeout(() => done('no answer in 5 s'), 5000))]).catch((e) => `error: ${e.message}`);
-    const ps = sh('ps -eo pid,ppid,stat,etime,wchan:24,args')
-      .split('\n')
-      .filter((l) => /chrome|crashpad|apport|coredump/i.test(l))
-      .map((l) => `${l.slice(0, 150)} ${(l.match(/--(no-sandbox|type=[a-z-]+|enable-crash-reporter[^ ]*|crashpad-handler-pid=\d+|renderer-client-id=\d+)/g) ?? []).join(' ')}`)
-      .join('\n');
-    throw new Error([error.message, `probe: ${alive}`, `held: ${held}`, `core_pattern: ${file('/proc/sys/kernel/core_pattern')}`, `ptrace_scope: ${file('/proc/sys/kernel/yama/ptrace_scope')}`, `userns: ${file('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')}`, ps].join('\n'));
-  });
+  crash(a);
+  await released(probe, kept[0].id);
   const again = await tab(browser, url);
   assert.equal(await converge(server, [again]), TALK.replace('<p>First slide</p>', '<p>First slide before a crash</p>'));
   clean(again);

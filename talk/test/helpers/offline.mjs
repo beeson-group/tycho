@@ -69,6 +69,8 @@ export async function copied(page, part, timeout = 15_000) {
   return (await rows(page)).find((r) => r.mine.includes(part)).id;
 }
 
+export const crash = (page) => void page.send('Page.navigate', { url: 'chrome://kill' }).catch(() => {});
+
 export const released = (page, id, timeout = 60_000) => page.waitFor(`navigator.locks.query().then((q) => !q.held.some((l) => l.name === 'beeson-session-copy:${id}'))`, timeout);
 
 export const CONFLICTS = `(() => {

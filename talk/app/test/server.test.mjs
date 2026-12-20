@@ -943,6 +943,39 @@ test('with a wildcard deck origin, each project is served only from the host of 
   }
 });
 
+test('with a hyphen wildcard deck origin, each project is served only from the host of its own label', async (t) => {
+  const { running } = await bootServer(t, { deckPort: 0, deckOrigin: 'http://*-Deck.test' });
+  const base = running.url;
+  const port = running.deckPort;
+  const owner = await signIn(base, 'claudio');
+  const a = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Alpha' } })).data.project;
+  const b = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Beta' } })).data.project;
+  const hostA = `${labelOf(a.id)}-deck.test`;
+  const hostB = `${labelOf(b.id)}-deck.test`;
+  assert.equal((await jsonReq(base, `/api/projects/${a.id}`, { cookie: owner.cookie })).data.deckOrigin, `http://${hostA}`);
+  const ticketOf = async (project) => (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie: owner.cookie })).data.launchUrl;
+  const launchA = await ticketOf(a);
+  assert.ok(launchA.startsWith(`http://${hostA}/p/${a.id}/.auth?ticket=`));
+  const landedA = await hostReq(port, hostA, pathOf(launchA));
+  assert.equal(landedA.status, 302);
+  assert.doesNotMatch(landedA.setCookie[0], /Domain=/i);
+  const cookieA = landedA.setCookie[0].split(';')[0];
+  const page = await hostReq(port, hostA, `/p/${a.id}/index.html`, { cookie: cookieA });
+  assert.equal(page.status, 200);
+  assert.match(page.data, /Alpha/);
+  assert.equal(page.headers['content-security-policy'], `frame-ancestors 'self' ${base}`);
+  for (const host of [hostB, 'deck.test', `${labelOf(a.id)}.deck.test`, `${labelOf('other')}-deck.test`, `x${hostA}`, `${hostA}.evil.test`, '127.0.0.1']) {
+    for (const path of [`/p/${a.id}/index.html`, pathOf(await ticketOf(a))]) {
+      const refused = await hostReq(port, host, path, { cookie: cookieA });
+      assert.deepEqual([refused.status, refused.setCookie], [404, []], `${host} ${path}`);
+    }
+  }
+  const forged = await hostReq(port, hostA, `/p/${a.id}/.session/hello`, { method: 'POST', cookie: cookieA, origin: `http://${hostB}`, body: { name: '' } });
+  assert.equal(forged.status, 403);
+  const own = await hostReq(port, hostA, `/p/${a.id}/.session/hello`, { method: 'POST', cookie: cookieA, origin: `http://${hostA}`, body: { name: '' } });
+  assert.equal(own.status, 200);
+});
+
 test('with a wildcard show origin, a show link is served only from the host of the label of its project', async (t) => {
   const { running } = await bootServer(t, { deckPort: 0, deckOrigin: 'http://*.decks.test', showPort: 0, showOrigin: 'http://*.show.test' });
   const base = running.url;
@@ -977,7 +1010,7 @@ test('a server whose decks share one origin says so at start, with the way to gi
   assert.match(lines[0], /\*\./);
 });
 
-test('a wildcard origin covers neither the dashboard nor the other wildcard, and takes its * only as the first label', () => {
+test('a wildcard origin covers neither the dashboard nor the other wildcard, and takes its * only at the start of its host', () => {
   const base = {
     port: 0,
     host: '127.0.0.1',
@@ -990,8 +1023,9 @@ test('a wildcard origin covers neither the dashboard nor the other wildcard, and
   assert.equal(loadConfig({}, base).deckOrigin, 'https://*.decks.example.org');
   assert.equal(loadConfig({}, { ...base, deckOrigin: 'https://*.Decks.example.org:8443/' }).deckOrigin, 'https://*.decks.example.org:8443');
   const misplaced = ['https://decks.*.example.org', 'https://*.*.example.org', 'https://*decks.example.org', 'https://*.decks.example.org/path'];
-  for (const deckOrigin of [...misplaced, 'https://user@*.decks.example.org']) {
-    assert.throws(() => loadConfig({}, { ...base, deckOrigin }), /TYCHO_TALK_DECK_ORIGIN may hold a \* only as the first label of its host/, deckOrigin);
+  const hyphens = ['https://*-.example.org', 'https://*--deck.example.org', 'https://a*-deck.example.org', 'https://*-deck.*.example.org', 'https://*_deck.example.org'];
+  for (const deckOrigin of [...misplaced, ...hyphens, 'https://user@*.decks.example.org']) {
+    assert.throws(() => loadConfig({}, { ...base, deckOrigin }), /TYCHO_TALK_DECK_ORIGIN may hold a \* only at the start of its host/, deckOrigin);
   }
   for (const deckOrigin of ['https://*.example.org', 'https://*.talk.example.org', 'https://*.example.org:8443']) {
     assert.throws(() => loadConfig({}, { ...base, deckOrigin }), /must differ from the origin of TYCHO_TALK_PUBLIC_URL/, deckOrigin);
@@ -1009,6 +1043,20 @@ test('a wildcard origin covers neither the dashboard nor the other wildcard, and
   assert.equal(loadConfig({}, { ...show, showOrigin: 'https://show.example.org' }).showOrigin, 'https://show.example.org');
   assert.equal(projectOrigin('https://*.decks.example.org:8443', 'prj_1'), `https://${labelOf('prj_1')}.decks.example.org:8443`);
   assert.equal(projectOrigin('https://decks.example.org', 'prj_1'), 'https://decks.example.org');
+
+  const hyphen = { ...base, deckOrigin: 'https://*-deck.example.org' };
+  assert.equal(loadConfig({}, { ...base, deckOrigin: 'https://*-Deck.example.org:8443/' }).deckOrigin, 'https://*-deck.example.org:8443');
+  assert.equal(loadConfig({}, { ...hyphen, publicUrl: 'https://example.org' }).deckOrigin, 'https://*-deck.example.org');
+  assert.equal(projectOrigin('https://*-deck.example.org:8443', 'prj_1'), `https://${labelOf('prj_1')}-deck.example.org:8443`);
+  for (const publicUrl of ['https://talk-deck.example.org', 'https://a.b-deck.example.org']) {
+    assert.throws(() => loadConfig({}, { ...hyphen, publicUrl }), /must differ from the origin of TYCHO_TALK_PUBLIC_URL/, publicUrl);
+  }
+  for (const showOrigin of ['https://*-deck.example.org', 'https://x-deck.example.org']) {
+    assert.throws(() => loadConfig({}, { ...hyphen, showPort: 9001, showOrigin }), /TYCHO_TALK_SHOW_ORIGIN must differ/, showOrigin);
+  }
+  for (const showOrigin of ['https://show.example.org', 'https://deck.example.org', 'https://*-show.example.org']) {
+    assert.equal(loadConfig({}, { ...hyphen, showPort: 9001, showOrigin }).showOrigin, showOrigin);
+  }
 });
 
 test('a server without dev sign-in refuses to share the dashboard origin with decks unless told to', () => {

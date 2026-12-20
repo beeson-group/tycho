@@ -1623,7 +1623,7 @@ export async function startAppServer(
   if (deckListener) deckOrigin = config.deckOrigin ?? `http://${config.host}:${deckListener.port}`;
   if (!isWildcardOrigin(deckOrigin)) {
     log(
-      `all decks are served from one shared origin, ${deckOrigin ?? `${dashboardOrigin}, the origin of the dashboard`}. To serve each project from an origin of its own, set TYCHO_TALK_DECK_PORT, and set TYCHO_TALK_DECK_ORIGIN to a wildcard such as https://*.decks.example.org with DNS records and a certificate for it.`,
+      `all decks are served from one shared origin, ${deckOrigin ?? `${dashboardOrigin}, the origin of the dashboard`}. To serve each project from an origin of its own, set TYCHO_TALK_DECK_PORT, and set TYCHO_TALK_DECK_ORIGIN to a wildcard such as https://*.decks.example.org or https://*-deck.example.org with DNS records and a certificate for it.`,
     );
   }
   const showListener = config.showPort === null ? null : await listen(config.showPort, 'show');

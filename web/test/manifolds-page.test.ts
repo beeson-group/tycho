@@ -132,7 +132,7 @@ const CHANGES: Change[] = [
   {
     name: 'show a status with an info icon',
     setup: `m.status = { label: 'Computing 001/096' };`,
-    act: `m.status = { label: 'Krein quartet', info: 'The orbit has four complex multipliers off the unit circle.' };`,
+    act: `m.status = { label: 'Krein quartet', info: 'Four multipliers of the orbit are complex and off the unit circle.' };`,
   },
   {
     name: 'clear the status',
@@ -270,21 +270,21 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
       });
     }, 60000);
 
-    it(`writes the picked arc in fixed digits in DU or in km, and blank without an arc, on ${size.name}`, async () => {
+    it(`writes the selected manifold arc in fixed digits in DU or in km, and blank without an arc, on ${size.name}`, async () => {
       await open(size, 'dark');
       const values = `[...m.shadowRoot.querySelector('tycho-readouts').shadowRoot.querySelectorAll('dd b')].map((b) => b.textContent)`;
       expect(await chrome.evaluate(values)).toEqual(['', '', '', '', '', '', '', '']);
       await chrome.evaluate(ARC);
       expect(await chrome.evaluate(values)).toEqual(
-        figures([' 1.2345', 'Secondary', '‒0.836100', ' 0.012300', ' 0.000000', ' 0.002100', '‒0.263400', ' 0.000000']),
+        figures([' 1.2345', 'Secondary', '‒0.836100', ' 0.002100', ' 0.012300', '‒0.263400', ' 0.000000', ' 0.000000']),
       );
       await chrome.evaluate(`m.units = ${KM};`);
       expect(await chrome.evaluate(values)).toEqual(
-        figures(['  5.361', 'Secondary', ' ‒321396.8', '    4728.1', '       0.0', '  0.00214', ' ‒0.26822', '  0.00000']),
+        figures(['  5.361', 'Secondary', ' ‒321396.8', '  0.00214', '    4728.1', ' ‒0.26822', '       0.0', '  0.00000']),
       );
       expect(
         await chrome.evaluate(`[...m.shadowRoot.querySelector('tycho-readouts').shadowRoot.querySelectorAll('dt > span')].map((s) => s.textContent)`),
-      ).toEqual(['Phase, τ [days]', 'Stop', 'x [km]', 'y [km]', 'z [km]', 'vx [km/s]', 'vy [km/s]', 'vz [km/s]']);
+      ).toEqual(['Phase, τ [days]', 'Stop', 'x [km]', 'vx [km/s]', 'y [km]', 'vy [km/s]', 'z [km]', 'vz [km/s]']);
       expect(await chrome.evaluate(`[...m.shadowRoot.querySelectorAll('tycho-slider')].map((s) => s.shadowRoot.querySelector('.label').textContent)`)).toEqual([
         'Arcs, N',
         'Offset, δ [km]',
@@ -312,8 +312,8 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
         const statuses = [
           { label: 'Computing 096/096' },
           { label: 'No member in range' },
-          { label: 'Linearly stable', info: 'Every multiplier of the orbit is on the unit circle.' },
-          { label: 'Not converged', info: 'The state transition matrix is not symplectic to 1e-6, so no arcs are drawn.' },
+          { label: 'Linearly stable', info: 'Every multiplier of the orbit is within 1e-3 of the unit circle.' },
+          { label: 'Not converged', info: 'The state transition matrix is not symplectic within 1e-6.' },
           { label: 'Failed 006/096', info: 'The step of the integrator became too small away from both bodies.' },
           null,
         ];

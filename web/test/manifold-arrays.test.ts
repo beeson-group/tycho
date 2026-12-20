@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ManifoldArc } from '../src/cr3bp';
-import { MANIFOLD_COLORS, manifoldArrays, manifoldLayers } from '../src/runtime/manifolds';
+import { MANIFOLD_COLORS, MANIFOLD_TOGGLES, manifoldArrays, manifoldLayers, manifoldLegend } from '../src/runtime/manifolds';
 import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { MemoryArrays } from '../src/container';
@@ -97,5 +97,40 @@ describe('manifoldLayers', () => {
       { kind: 'trajectories', sets: { set: 'manifold-arc' }, members: 'all', fit: false, color: '#5aa9ff', width: 2.5, opacity: 1 },
     ]);
     expect(manifoldLayers('light', ['manifold-unstable']).map((l) => (l as { color: string }).color)).toEqual([MANIFOLD_COLORS.unstable[1]]);
+  });
+});
+
+describe('manifoldLegend', () => {
+  it('gives a toggle entry per kind of manifold in the colors of its layers, and a fixed key for the selected arc, in the colors of the theme', () => {
+    expect(manifoldLegend('dark')).toEqual([
+      { label: 'selected manifold arc', line: { color: '#5aa9ff', width: 2.5 } },
+      { label: 'stable manifold', line: { color: '#a78bfa', width: 2 }, toggle: 'show-stable-manifold' },
+      { label: 'unstable manifold', line: { color: '#fb923c', width: 2 }, toggle: 'show-unstable-manifold' },
+    ]);
+    expect(manifoldLegend('light', ['unstable', 'stable']).map((e) => e.line?.color)).toEqual([MANIFOLD_COLORS.stable[1], MANIFOLD_COLORS.unstable[1]]);
+  });
+
+  it('gives layers that the toggles of its entries show and hide, in a scene that validates', () => {
+    const layers = manifoldLayers('light', ['manifold-stable', 'manifold-unstable', 'manifold-arc'], { toggles: true });
+    expect(layers.map((l) => ('visible' in l ? l.visible : null))).toEqual([{ input: MANIFOLD_TOGGLES.stable }, { input: MANIFOLD_TOGGLES.unstable }, null]);
+    const p = manifoldArrays([arc('Ws+', 20, 0.5), arc('Wu-', 20, 0.5)], 4, 1);
+    const scene = {
+      format: 'tycho-scene',
+      version: '0.6',
+      frames: { rotating: {} },
+      trajectory_sets: Object.fromEntries(Object.entries(p.sets).map(([k, s]) => [k, { frame: 'rotating', ...s }])),
+      inputs: Object.fromEntries(Object.values(MANIFOLD_TOGGLES).map((id) => [id, { kind: 'toggle', default: true }])),
+      overlays: [{ kind: 'legend', at: [0, 1], entries: manifoldLegend('light') }],
+      clock: { mode: 'fraction', channels: ['time'], frame_count: 10 },
+      panels: {
+        main: {
+          frame: 'rotating',
+          reference: { sets: { set: 'manifold-stable' }, member: { index: 0 } },
+          layers: manifoldLayers('light', Object.keys(p.sets), { toggles: true }),
+        },
+      },
+      initial: { clock: { channel: 'time' }, panels: { p1: { panel: 'main' } }, layout: { kind: 'panel', id: 'p1' } },
+    } as unknown as Scene;
+    expect(validate(scene, new MemoryArrays(p.arrays))).toEqual([]);
   });
 });

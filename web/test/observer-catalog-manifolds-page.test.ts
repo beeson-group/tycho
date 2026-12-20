@@ -158,6 +158,40 @@ const READY = `(async () => {
       ...(sections.scrollWidth > sections.clientWidth ? ['#sections ' + sections.scrollWidth + ' > ' + sections.clientWidth] : []),
     ];
   };
+  window.legend = () => {
+    const lg = [...document.querySelector('tycho-viewer').shadowRoot.querySelectorAll('tycho-legend')].find((l) => l.shadowRoot.textContent.includes('Member'));
+    if (lg.collapsed) lg.collapsed = false;
+    return [...lg.shadowRoot.querySelectorAll('.row')].map((r) => {
+      const b = r.getBoundingClientRect();
+      return { row: r, label: r.querySelector('.lb').textContent, off: r.classList.contains('off'), box: [b.left, b.top, b.width, b.height] };
+    });
+  };
+  window.entries = () => legend().map((r) => r.label + (r.off ? ' (off)' : ''));
+  window.entry = async (label) => {
+    legend().find((r) => r.label === label).row.click();
+    await settle();
+  };
+  window.places = () => {
+    const boxes = new Map();
+    const walk = (root) => {
+      for (const e of root.querySelectorAll('*')) {
+        if (['TYCHO-LEGEND', 'STYLE', 'SCRIPT'].includes(e.tagName)) continue;
+        const r = e.getBoundingClientRect();
+        boxes.set(e, [r.left, r.top, r.width, r.height]);
+        if (e.shadowRoot) walk(e.shadowRoot);
+      }
+    };
+    walk(document.querySelector('tycho-viewer').shadowRoot);
+    return { boxes, rows: new Map(legend().map((r) => [r.label, r.box])) };
+  };
+  window.moved = (before) => {
+    const now = places();
+    const far = (a, b) => a.some((x, i) => Math.abs(x - b[i]) > 0.5);
+    const out = [];
+    for (const [e, b] of before.boxes) if (now.boxes.has(e) && far(b, now.boxes.get(e))) out.push(e.tagName.toLowerCase() + '.' + e.className);
+    for (const [label, b] of before.rows) if (now.rows.has(label) && far(b.slice(0, 2), now.rows.get(label))) out.push('the entry ' + label);
+    return out;
+  };
   window.audit = ${AUDIT};
   await settle();
 })()`;
@@ -308,6 +342,161 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
       }, 240_000);
     }
   }
+
+  for (const size of SIZES)
+    it(`shows the manifolds in the legend only while their arcs are drawn, and keeps the other entries and the parts of the viewer in place when they come and go, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      const seen = await run<Record<string, string[]>>(`
+        await hyperbolic();
+        const out = { closed: entries() };
+        let before = places();
+        part('.head').click();
+        await settle();
+        await computed();
+        out.drawn = entries();
+        out['moved when drawn'] = moved(before);
+        before = places();
+        await press('duration', 'Home');
+        out['duration 0'] = entries();
+        out['moved at duration 0'] = moved(before);
+        await press('duration', 'ArrowRight');
+        if (${!size.phone}) {
+          before = places();
+          part('.head').click();
+          await settle();
+          out.hidden = entries();
+          out['moved when hidden'] = moved(before);
+          part('.head').click();
+          await settle();
+          await computed();
+        }
+        return out;`);
+      expect(seen).toEqual({
+        closed: ['Member', 'Family', 'Libration points'],
+        drawn: ['stable manifold', 'unstable manifold', 'Member', 'Family', 'Libration points'],
+        'moved when drawn': [],
+        'duration 0': ['Member', 'Family', 'Libration points'],
+        'moved at duration 0': [],
+        ...(size.phone ? {} : { hidden: ['Member', 'Family', 'Libration points'], 'moved when hidden': [] }),
+      });
+      const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
+      expect(at).not.toBeNull();
+      await run('window.kept = places();');
+      await tap(size, at!);
+      const picked = await run<Record<string, string[]>>(`
+        const out = { picked: entries(), 'moved when picked': moved(kept) };
+        const before = places();
+        part('.chip[data-branch="' + man.arcs[man.picked].branch + '"]').click();
+        await settle();
+        out.cleared = entries();
+        out['moved when cleared'] = moved(before);
+        return out;`);
+      expect(picked.picked).toEqual(['selected manifold arc', 'stable manifold', 'unstable manifold', 'Member', 'Family', 'Libration points']);
+      expect(picked['moved when picked']).toEqual([]);
+      expect(picked.cleared).toEqual(['stable manifold', 'unstable manifold', 'Member', 'Family', 'Libration points']);
+      expect(picked['moved when cleared']).toEqual([]);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+  it('shows and hides both branches of a kind from its legend entry, in sync with the chips, through undo and redo, and on the sheets of a Möbius member', async () => {
+    await open(SIZES[0], 'light');
+    const seen = await run<Record<string, unknown>>(`
+      await hyperbolic();
+      part('.head').click();
+      await settle();
+      await computed();
+      const chips = () => ['Ws+', 'Ws-', 'Wu+', 'Wu-'].map((b) => b + ' ' + part('.chip[data-branch="' + b + '"]').getAttribute('aria-pressed'));
+      const sets = () => Object.keys(man.drawn?.packed.sets ?? {});
+      const colors = Object.fromEntries(
+        legend()
+          .filter((r) => r.label.includes('manifold'))
+          .map((r) => [r.label, [...r.row.querySelectorAll('canvas')].length]),
+      );
+      const out = { colors };
+      await entry('stable manifold');
+      out.off = [entries(), chips(), sets()];
+      part('.chip[data-branch="Ws-"]').click();
+      await settle();
+      out.minus = [entries(), chips(), sets()];
+      part('.chip[data-branch="Ws-"]').click();
+      await settle();
+      out.none = [entries(), chips()];
+      await entry('stable manifold');
+      out.on = [entries(), chips(), sets()];
+      catalogPage.undo.history.undo();
+      await settle();
+      out.undone = [entries(), chips()];
+      catalogPage.undo.history.redo();
+      await settle();
+      out.redone = [entries(), chips()];
+      await mobius();
+      await computed();
+      await entry('unstable manifold');
+      out.mobius = [m.kind, entries(), chips(), sets()];
+      await entry('unstable manifold');
+      out.back = [entries(), chips()];
+      return out;`);
+    const all = ['Ws+ true', 'Ws- true', 'Wu+ true', 'Wu- true'];
+    const rest = ['Member', 'Family', 'Libration points'];
+    expect(seen).toEqual({
+      colors: { 'stable manifold': 1, 'unstable manifold': 1 },
+      off: [['stable manifold (off)', 'unstable manifold', ...rest], ['Ws+ false', 'Ws- false', 'Wu+ true', 'Wu- true'], ['manifold-unstable']],
+      minus: [
+        ['stable manifold', 'unstable manifold', ...rest],
+        ['Ws+ false', 'Ws- true', 'Wu+ true', 'Wu- true'],
+        ['manifold-stable', 'manifold-unstable'],
+      ],
+      none: [
+        ['stable manifold (off)', 'unstable manifold', ...rest],
+        ['Ws+ false', 'Ws- false', 'Wu+ true', 'Wu- true'],
+      ],
+      on: [['stable manifold', 'unstable manifold', ...rest], all, ['manifold-stable', 'manifold-unstable']],
+      undone: [
+        ['stable manifold (off)', 'unstable manifold', ...rest],
+        ['Ws+ false', 'Ws- false', 'Wu+ true', 'Wu- true'],
+      ],
+      redone: [['stable manifold', 'unstable manifold', ...rest], all],
+      mobius: ['mobius', ['stable manifold', 'unstable manifold (off)', ...rest], ['Ws+ true', 'Ws- true', 'Wu+ false', 'Wu- false'], ['manifold-stable']],
+      back: [['stable manifold', 'unstable manifold', ...rest], all],
+    });
+    expect(await errors()).toEqual([]);
+  }, 120_000);
+
+  for (const size of SIZES)
+    it(`lays out the readouts of the selected manifold arc in the readout grid, in ${size.phone ? 'one column' : 'two columns'}, whose cells keep their places when an arc is selected, cleared, or shown in other units, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      await run(`${opened}
+        window.cells = () =>
+          [...part('tycho-readouts').shadowRoot.querySelectorAll('.rgrid > div')].map((c) => {
+            const r = c.getBoundingClientRect();
+            return [c.dataset.key, ...[r.left, r.top, r.width, r.height].map((x) => (Math.round(2 * x) / 2).toFixed(1))].join(' ');
+          });
+        window.blank = cells();`);
+      const layout = await run<{ keys: string[]; columns: number }>(`
+        const cells = [...part('tycho-readouts').shadowRoot.querySelectorAll('.rgrid > div')];
+        return { keys: cells.map((c) => c.dataset.key), columns: new Set(cells.map((c) => Math.round(c.getBoundingClientRect().left))).size };`);
+      expect(layout).toEqual({ keys: ['phase', 'stop', 'x', 'vx', 'y', 'vy', 'z', 'vz'], columns: size.phone ? 1 : 2 });
+      const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
+      expect(at).not.toBeNull();
+      await tap(size, at!);
+      const seen = await run<Record<string, string[]>>(`
+        const out = { picked: man.picked === null ? ['none'] : cells() };
+        if (man.picked === null) return out;
+        window.blank = cells();
+        await units('km');
+        const km = cells();
+        out.km = km.map((c, i) => c === blank[i] ? 'kept' : c + ' from ' + blank[i]);
+        part('.chip[data-branch="' + man.arcs[man.picked].branch + '"]').click();
+        await settle();
+        out.cleared = cells().map((c, i) => c === km[i] ? 'kept' : c + ' from ' + km[i]);
+        out.values = [...part('tycho-readouts').shadowRoot.querySelectorAll('dd b')].filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent);
+        return out;`);
+      expect(seen.picked).not.toEqual(['none']);
+      expect(seen.km).toEqual(Array(8).fill('kept'));
+      expect(seen.cleared).toEqual(Array(8).fill('kept'));
+      expect(seen.values).toEqual([]);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
 
   it('trims the arcs when the duration changes, without integrating them again', async () => {
     await open(SIZES[0], 'dark');
@@ -494,6 +683,96 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await run<string[]>(`return Object.keys(man.drawn.packed.sets);`)).toEqual(['manifold-stable', 'manifold-unstable']);
     expect(await errors()).toEqual([]);
   }, 120_000);
+
+  for (const pinned of THEMES)
+    it(`displays the sliders of the section in the blue of interaction, as the filters, in the ${pinned} theme`, async () => {
+      await open(SIZES[0], pinned);
+      const seen = await run<{ filter: string; sliders: string[]; interaction: string }>(`
+        ${opened}
+        const thumb = (s) => getComputedStyle(s.shadowRoot.querySelector('.thumb')).borderColor;
+        const probe = document.createElement('i');
+        probe.style.color = 'var(--interaction)';
+        document.body.append(probe);
+        const interaction = getComputedStyle(probe).color;
+        probe.remove();
+        return { filter: thumb(document.querySelector('#filters tycho-slider')), sliders: [...m.shadowRoot.querySelectorAll('tycho-slider')].map(thumb), interaction };`);
+      expect(seen.sliders).toHaveLength(3);
+      expect(seen.sliders).toEqual(seen.sliders.map(() => seen.interaction));
+      expect(seen.filter).toBe(seen.interaction);
+    }, 120_000);
+
+  for (const [name, wish] of [
+    ['a planar family', `{ family: 'resonant', branch: '11' }`],
+    ['a family in 3d', `{ family: 'halo', libr: '1', branch: 'N' }`],
+  ] as const)
+    it(`keeps the labels, the colorbar, the legend, and the camera in every frame while the members of ${name} are dragged in the local stability with the manifolds open`, async () => {
+      await open(SIZES[0], 'dark');
+      const seen = await run<{
+        frames: { labels: string; bars: number; legend: number; pose: number[] }[];
+        first: number[];
+        last: number[];
+        reloads: number;
+        steps: number;
+      }>(`
+        await record(${wish});
+        const c = document.querySelector('[name=color]');
+        c.value = 'local';
+        c.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+        part('.head').click();
+        await settle();
+        await computed();
+        const v = document.querySelector('tycho-viewer');
+        const pose = () => {
+          const cam = v.renderer.panels.get('p1').camera;
+          return [...cam.position.toArray(), ...cam.quaternion.toArray(), cam.zoom];
+        };
+        const look = () => {
+          const panel = v.shadowRoot.querySelector('.panel[data-id="p1"]');
+          return {
+            labels: panel?.querySelector('.labels')?.textContent ?? '',
+            bars: panel?.querySelectorAll('.cbar').length ?? 0,
+            legend: v.shadowRoot.querySelectorAll('tycho-legend').length,
+            pose: pose(),
+          };
+        };
+        const first = pose();
+        const frames = [];
+        let on = true;
+        const watch = () => {
+          frames.push(look());
+          if (on) requestAnimationFrame(watch);
+        };
+        watch();
+        let reloads = 0;
+        const load = v.loadArrays.bind(v);
+        v.loadArrays = (...a) => (reloads++, load(...a));
+        const s = catalogPage.ui.member.shadowRoot.querySelector('tycho-slider');
+        const start = Number(s.value);
+        const steps = 12;
+        for (let k = 1; k <= steps; k++) {
+          s.value = String(Math.max(0, start - k));
+          s.dispatchEvent(new Event('input', { bubbles: true }));
+          await frame();
+          await frame();
+        }
+        s.dispatchEvent(new Event('change', { bubbles: true }));
+        await settle();
+        await computed();
+        on = false;
+        v.loadArrays = load;
+        return { frames, first, last: pose(), reloads, steps };`);
+      expect(seen.frames.length).toBeGreaterThan(2 * seen.steps);
+      for (const [k, f] of seen.frames.entries()) {
+        expect(f.labels, `the labels in frame ${k}`).toMatch(/L1.*L2/);
+        expect(f.bars, `the colorbar in frame ${k}`).toBe(1);
+        expect(f.legend, `the legend in frame ${k}`).toBe(1);
+        f.pose.forEach((x, j) => expect(x, `the camera in frame ${k}`).toBeCloseTo(seen.first[j]!, 9));
+      }
+      seen.last.forEach((x, j) => expect(x).toBeCloseTo(seen.first[j]!, 9));
+      expect(seen.reloads, 'at most one reload of the scene per step').toBeLessThanOrEqual(seen.steps + 1);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
 
   it('disables L4 and L5 at a mass ratio below the Routh mass ratio, and shows their spirals with the ± toggles disabled above it', async () => {
     await open(SIZES[0], 'dark');
@@ -761,7 +1040,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     120_000,
   );
 
-  it('shows the status in the visible box of the sections right after the section is opened, and keeps the values of Picked arc 14 px clear of the right edge of the scrolling sections, on a desktop', async () => {
+  it('shows the status in the visible box of the sections right after the section is opened, and keeps the values of Selected manifold arc 14 px clear of the right edge of the scrolling sections, on a desktop', async () => {
     await open(SIZES[0], 'dark');
     const seen = await run<{ text: string; inside: boolean; scrolls: boolean; clear: number }>(`
       part('.head').click();

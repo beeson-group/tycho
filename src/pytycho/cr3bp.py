@@ -500,7 +500,7 @@ LOCAL_STABILITY = MappingProxyType(
         "label": "Local stability",
         "unit": "TU⁻¹",
         "colormap": "magma",
-        "info": "The one-period finite-time Lyapunov exponent of the full nondimensional state.",
+        "info": "The local stability is the finite-time Lyapunov exponent over the next period.",
     }
 )
 """The label, the unit, the colormap, and the text of the info tooltip of the local stability.

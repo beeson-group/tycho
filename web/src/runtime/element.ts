@@ -50,7 +50,8 @@ import {
   type Picture,
   type SizePreset,
 } from './export.js';
-import { GeometryCache } from './geometry.js';
+import { channelAtReading, GeometryCache } from './geometry.js';
+import type { Colorbar } from './overlay.js';
 import { TychoLegendElement, type LegendEntry, type LegendRemoveDetail, type LegendToggleDetail } from './legend.js';
 import { TychoObjectMenuElement } from './object-menu.js';
 import { attachTip, TychoInfoElement, TychoTipElement } from './info.js';
@@ -557,6 +558,7 @@ interface BarDom {
   gradient: string;
   range: [number, number];
   link: ColorbarLink | null;
+  seek: NonNullable<Colorbar['seek']> | null;
 }
 
 interface PanelDom {
@@ -839,8 +841,13 @@ function panelLabels(scene: Scene): string {
 }
 
 function controlsKey(scene: Scene): string {
-  const panels = Object.entries(scene.panels).map(([id, p]) => [id, { ...p, label: null, layers: null }]);
-  return JSON.stringify({ ...scene, title: null, clock: { ...scene.clock, seconds: null }, trajectory_sets: null, panels });
+  const panels = Object.entries(scene.panels).map(([id, p]) => [
+    id,
+    { ...p, label: null, layers: null, camera: p !== undefined && 'camera' in p ? { ...p.camera, keyframes: null } : null },
+  ]);
+  const inputs = Object.entries(scene.inputs ?? {}).map(([id, input]) => [id, { ...input, default: null }]);
+  const overlays = (scene.overlays ?? []).map((o) => (o.kind === 'legend' ? null : o));
+  return JSON.stringify({ ...scene, title: null, clock: { ...scene.clock, seconds: null }, trajectory_sets: null, panels, inputs, overlays });
 }
 
 const WARNINGS = 100;
@@ -1265,11 +1272,13 @@ export class TychoViewerElement extends Base {
    *
    * The WebGL context, the panels, and the state are kept, and the state is repaired against the new scene as a stored state is. A `playTo`
    * under way still pauses at its step when the new scene has the same clock and step. The top bar, the footer, and the panel headers are
-   * built again, closing any open menu, unless the scenes differ only in their trajectory sets and layers. Scenes are compared as JSON
-   * text, in which the order of the keys counts, and passing the same text again is cheapest.
+   * built again, closing any open menu, unless the scenes differ only in their trajectory sets, layers, legends, defaults of inputs, and
+   * camera keyframes. Scenes are compared as JSON text, in which the order of the keys counts, and passing the same text again is cheapest.
    *
    * Without `keepView`, each panel is fitted to what it displays. With `keepView: true`, the cameras, the views of the camera switch, and the
-   * axes of parameter panels stay, unless a panel shows another declared panel, camera, or parameter. With `keepArrays: true`, the arrays
+   * axes of parameter panels stay, unless a panel shows another declared panel, camera, or parameter. A camera that differs only in its
+   * keyframes is kept, and its new keyframes are followed from the next fit, e.g. by the button Reset view. A kept camera is not fitted
+   * again when its panel is resized. With `keepArrays: true`, the arrays
    * shown by the previous call of `loadArrays` or `updateArrays` are kept, and `arrays` adds to them or replaces those of the same name.
    *
    * The arrays are not copied, hence a typed array must not be written into until a later call has replaced it. A typed array over the
@@ -4564,15 +4573,17 @@ export class TychoViewerElement extends Base {
         d.band.style.height = `${(100 * (b.band[1] - b.band[0])).toFixed(2)}%`;
       }
       d.link = declared === undefined || isParameterPanel(declared) ? null : colorbarLink(scene, declared, b.label);
+      d.seek = d.link === null ? (b.seek ?? null) : null;
       const value = d.link === null ? null : (this.panelValue({ scene, state: this.store!.state, panel: panel! }, d.link.input) as number);
       const marker = value === null ? b.marker : b.hi === b.lo ? 0.5 : Math.min(1, Math.max(0, (value - b.lo) / (b.hi - b.lo)));
       d.mark.hidden = marker === null;
       if (marker !== null) d.mark.style.bottom = `${(100 * marker).toFixed(2)}%`;
       const g = d.grad;
-      g.classList.toggle('live', d.link !== null);
+      g.classList.toggle('live', d.link !== null || d.seek !== null);
       if (d.link === null || value === null) {
         for (const a of ['role', 'tabindex', 'aria-orientation', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext', 'title'])
           g.removeAttribute(a);
+        if (d.seek !== null) g.title = 'Drag or click to move the clock to the next time at this value';
         return;
       }
       g.setAttribute('role', 'slider');
@@ -4601,14 +4612,16 @@ export class TychoViewerElement extends Base {
     ticks.append(hi, lo);
     body.append(ticks, grad);
     root.append(title, body);
-    const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null };
-    const set = oncePerFrame((t: number) => this.setFromBar(d, t));
+    const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null, seek: null };
+    let from = 0;
+    const set = oncePerFrame((t: number) => (d.link !== null ? this.setFromBar(d, t) : this.seekFromBar(d, t, from)));
     grad.addEventListener('pointerdown', (ev) => {
-      if (d.link === null || ev.button !== 0) return;
+      if ((d.link === null && d.seek === null) || ev.button !== 0) return;
       ev.preventDefault();
       ev.stopPropagation();
       grad.focus();
       grad.setPointerCapture(ev.pointerId);
+      from = this.store?.frame ?? 0;
       const at = (e: PointerEvent) => {
         const r = grad.getBoundingClientRect();
         set(r.height > 0 ? (r.bottom - e.clientY) / r.height : 0);
@@ -4641,6 +4654,31 @@ export class TychoViewerElement extends Base {
     const value = barValue(d.range[0], d.range[1], t);
     const input = d.link.input;
     this.byControl(() => this.store!.update((s) => withInput(this.scene!, s, input, value)));
+  }
+
+  private seekFromBar(d: BarDom, t: number, from: number): void {
+    const scene = this.scene;
+    const seek = d.seek;
+    if (seek === null || scene === null || this.store === null || this.geometry === null) return;
+    const value = barValue(d.range[0], d.range[1], t);
+    const set = this.geometry.sets.get(seek.set);
+    const tc = this.geometry.readings(seek.set, this.store.state.clock.channel).clocks[seek.trajectory];
+    if (tc === undefined || !set.hasChannel(seek.channel)) return;
+    const n = scene.clock.frame_count;
+    const off = (k: number) => channelAtReading(set, tc, seek.trajectory, seek.channel, scene.clock, ((from + k) % n) / n) - value;
+    let best = 1;
+    let nearest = Infinity;
+    let before = off(0);
+    for (let k = 1; k <= n; k++) {
+      const now = off(k);
+      if (now === 0 || Math.sign(now) !== Math.sign(before)) {
+        best = k;
+        break;
+      }
+      if (Math.abs(now) < nearest) [best, nearest] = [k, Math.abs(now)];
+      before = now;
+    }
+    this.seekFrame((from + best) % n);
   }
 
   private stepBar(pid: string, d: BarDom, by: number): void {

@@ -35,6 +35,7 @@ const SIDE = { min: 440, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
 const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
+const STABILITY_SPAN = 1e-4;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
 
@@ -53,9 +54,9 @@ const MANIFOLD = {
   moved: 6,
   points: [1, 2, 3, 4, 5],
   periods: 6,
-  krein: { label: 'Krein quartet', info: 'The orbit has four complex multipliers off the unit circle.' },
-  stable: { label: 'Linearly stable', info: 'Every multiplier of the orbit is on the unit circle.' },
-  unconverged: { label: 'Not converged', info: 'The state transition matrix is not symplectic to 1e-6, so no arcs are drawn.' },
+  krein: { label: 'Krein quartet', info: 'Four multipliers of the orbit are complex and off the unit circle.' },
+  stable: { label: 'Linearly stable', info: 'Every multiplier of the orbit is within 1e-3 of the unit circle.' },
+  unconverged: { label: 'Not converged', info: 'The state transition matrix is not symplectic within 1e-6.' },
   empty: { label: 'No member in range' },
   computing: { label: 'Computing' },
   failed: { info: 'The step of the integrator became too small away from both bodies.' },
@@ -185,7 +186,7 @@ await catalog.load(catalog.find(first).key);
 const slot = new Slot(catalog, first);
 if (request?.ref.member !== undefined && request.ref.family !== undefined && slot.record.family === request.ref.family) slot.pick(request.ref.member);
 
-const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), local: new WeakMap(), positions: new Int32Array(0) };
+const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), local: new WeakMap(), positions: new Int32Array(0), range: '' };
 let selectedMembers = [];
 if (keptRecord) {
   if (typeof remembered.ranges === 'object' && remembered.ranges !== null) slot.filter(remembered.ranges);
@@ -211,7 +212,8 @@ function extentOf(parameter) {
     const j = STATE.indexOf(parameter);
     const kind = j < 0 ? [] : STATE.slice(j - (j % 3), j - (j % 3) + 3);
     const widest = Math.max(0, ...kind.map((name) => branch.extent(name)).map(([a, b]) => b - a));
-    drawn.extents[parameter] = hi - lo < ROUNDOFF * widest ? [(lo + hi - widest) / 2, (lo + hi + widest) / 2] : [lo, hi];
+    if (parameter === 'stability') drawn.extents[parameter] = [lo, Math.max(hi, lo + STABILITY_SPAN * lo)];
+    else drawn.extents[parameter] = hi - lo < ROUNDOFF * widest ? [(lo + hi - widest) / 2, (lo + hi + widest) / 2] : [lo, hi];
   }
   return drawn.extents[parameter];
 }
@@ -400,9 +402,9 @@ function sceneOf(arrays) {
   const value = { array: 'family/value', label };
   const local = view.colormapVariable === LOCAL;
   const familyColor = local ? palette.dim : { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
-  const orbitColor = local
-    ? { color: { channel: LOCAL_CHANNEL, colormap: tycho.LOCAL_STABILITY.colormap, range: localRange(), truncate: palette.local } }
-    : {};
+  const orbitRange = local ? localRange() : null;
+  drawn.range = JSON.stringify(orbitRange);
+  const orbitColor = local ? { color: { channel: LOCAL_CHANNEL, colormap: tycho.LOCAL_STABILITY.colormap, range: orbitRange, truncate: palette.local } } : {};
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
     orbit: { ...set('orbit', 1), parameters: { value: { ...value, array: 'orbit/value' } } },
@@ -425,7 +427,7 @@ function sceneOf(arrays) {
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
-    ...(inertial ? [] : tycho.manifoldLayers(view.theme, Object.keys(tubes))),
+    ...(inertial ? [] : tycho.manifoldLayers(view.theme, Object.keys(tubes), { toggles: true })),
     ...(selected > 0
       ? [{ kind: 'trajectories', ...visible('member'), sets: { set: 'selected' }, members: 'all', color: familyColor, width: 2, head: { size: 6 } }]
       : []),
@@ -493,6 +495,7 @@ function sceneOf(arrays) {
     trajectory_sets: sets,
     inputs: {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
+      ...Object.fromEntries(Object.entries(tycho.MANIFOLD_TOGGLES).map(([kind, id]) => [id, { kind: 'toggle', default: kindShown(kind) }])),
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
       ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] && (part === 'points' || currentMember() !== null) }])),
     },
@@ -506,6 +509,7 @@ function sceneOf(arrays) {
             align: 'start',
             baseline: 'bottom',
             entries: [
+              ...tycho.manifoldLegend(view.theme, legendKinds()),
               local
                 ? { label: LEGEND.member, colormap: cropped(tycho.LOCAL_STABILITY.colormap, palette.local), toggle: 'show-member' }
                 : { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
@@ -568,6 +572,7 @@ async function flush() {
       await viewer.updateArrays(arcs.packed.arrays);
     }
     if (level >= ORBIT) viewer.setInput('member', coloring().value(slot.member));
+    for (const [kind, id] of Object.entries(tycho.MANIFOLD_TOGGLES)) viewer.setInput(id, kindShown(kind));
     if (level !== ARCS) say(notice);
   } catch (error) {
     say(error?.rule === 'catalog-fetch' ? '' : error.message);
@@ -702,10 +707,10 @@ function buildSettings() {
   });
   fill(
     color.control,
-    [...['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]), [LOCAL, tycho.LOCAL_STABILITY.label]],
+    [...['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]), [LOCAL, tycho.LOCAL_STABILITY.label.toLowerCase()]],
     view.colormapVariable,
   );
-  const localInfo = info(tycho.LOCAL_STABILITY.info, tycho.LOCAL_STABILITY.label);
+  const localInfo = info(tycho.LOCAL_STABILITY.info, tycho.LOCAL_STABILITY.label.toLowerCase());
   color.field.querySelector('.name').append(localInfo);
   const count = select('preview', 'Number of orbits', (n) => {
     view.count = Number(n);
@@ -973,7 +978,7 @@ function syncManifolds() {
   if (key === man.key) return;
   man.key = key;
   man.job = null;
-  man.arcs = [];
+  man.arcs = key === '' ? [] : man.arcs.map((arc) => ({ ...arc, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...arc.state, ...arc.state), stop: null }));
   man.picked = null;
   syncPick();
   m.status = null;
@@ -988,6 +993,7 @@ function syncManifolds() {
   } else if (member === null) {
     m.kind = 'none';
     m.status = MANIFOLD.empty;
+    man.arcs = [];
     return;
   } else {
     const { state, period } = slot.branch.member(member);
@@ -1050,6 +1056,28 @@ function computeArcs(job) {
   }
   if (done) man.job = null;
   else requestAnimationFrame(() => computeArcs(job));
+}
+
+function kindShown(kind) {
+  const { branches } = view.manifolds;
+  const joined = ui.manifolds?.kind === 'spiral' || ui.manifolds?.kind === 'mobius';
+  return branches[`W${kind[0]}+`] || (!joined && branches[`W${kind[0]}-`]);
+}
+
+function shownKind(kind, shown) {
+  for (const side of ['+', '-']) view.manifolds.branches[`W${kind[0]}${side}`] = shown;
+  ui.manifolds.value = view.manifolds;
+  syncPick();
+  refresh(ARCS);
+  remember();
+  committed();
+}
+
+function legendKinds() {
+  if (man.drawn === null || !(view.manifolds.duration > 0)) return [];
+  const kinds = new Set(man.arcs.map((arc) => (arc.branch[1] === 's' ? 'stable' : 'unstable')));
+  if (man.drawn.packed.sets['manifold-arc'] !== undefined) kinds.add('picked');
+  return [...kinds];
 }
 
 function chosenArcs() {
@@ -1290,6 +1318,8 @@ function filtered(ranges) {
 }
 
 function pickedOnBar(event) {
+  const kind = Object.keys(tycho.MANIFOLD_TOGGLES).find((k) => tycho.MANIFOLD_TOGGLES[k] === event.detail.id);
+  if (kind !== undefined) return shownKind(kind, event.detail.value === true);
   const part = event.detail.id.startsWith('show-') ? event.detail.id.slice(5) : null;
   if (part !== null && part !== 'points' && currentMember() === null) {
     if (event.detail.value === true) viewer.setInput(event.detail.id, false);
@@ -1316,7 +1346,8 @@ function picked(i, others = []) {
   notice = kept.length > selectedMembers.length ? `max ${MOST_SHOWN} members` : '';
   syncMember();
   syncTable(false);
-  mark(selectedMembers.join() === before && view.colormapVariable !== LOCAL ? ORBIT : SCENE);
+  const sameRange = view.colormapVariable !== LOCAL || JSON.stringify(localRange()) === drawn.range;
+  mark(selectedMembers.join() === before && sameRange ? ORBIT : SCENE);
 }
 
 function toggled(i) {
@@ -1790,7 +1821,10 @@ if (!preview) {
 }
 darkScheme.addEventListener('change', applyTheme);
 new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
-document.querySelector('#stage').addEventListener('keydown', () => requestAnimationFrame(() => (syncPlay(), syncClock())), true);
+const synced = () => requestAnimationFrame(() => (syncPlay(), syncClock()));
+document.querySelector('#stage').addEventListener('keydown', synced, true);
+document.querySelector('#stage').addEventListener('pointerup', synced, true);
+document.querySelector('#stage').addEventListener('pointermove', (event) => event.buttons !== 0 && synced(), true);
 new ResizeObserver(fitDivider).observe(document.querySelector('#first'));
 phone.addEventListener('change', () => {
   makeViewer();

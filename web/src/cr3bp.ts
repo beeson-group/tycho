@@ -615,7 +615,7 @@ export const LOCAL_STABILITY = Object.freeze({
   label: 'Local stability',
   unit: 'TU⁻¹',
   colormap: 'magma',
-  info: 'The one-period finite-time Lyapunov exponent of the full nondimensional state.',
+  info: 'The local stability is the finite-time Lyapunov exponent over the next period.',
 } as const);
 
 /** The Routh critical mass ratio, `(1 - sqrt(23 / 27)) / 2` or about 0.0385. Above it, L4 and L5 are unstable and their manifolds are spirals. */

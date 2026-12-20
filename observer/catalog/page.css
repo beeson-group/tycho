@@ -267,7 +267,9 @@ input[type='checkbox'] {
 }
 
 #clock,
-#member {
+#member,
+#filters,
+#manifolds {
   --tycho-accent: var(--interaction);
 }
 
@@ -420,10 +422,6 @@ button[name='play'] .i {
 .bins i.in {
   background: var(--interaction);
   opacity: 0.75;
-}
-
-#filters tycho-slider {
-  --tone: var(--interaction);
 }
 
 #member {

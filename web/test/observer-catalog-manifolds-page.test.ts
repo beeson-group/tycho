@@ -495,6 +495,23 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
+  for (const pinned of THEMES)
+    it(`displays the sliders of the section in the blue of interaction, as the filters, in the ${pinned} theme`, async () => {
+      await open(SIZES[0], pinned);
+      const seen = await run<{ filter: string; sliders: string[]; interaction: string }>(`
+        ${opened}
+        const thumb = (s) => getComputedStyle(s.shadowRoot.querySelector('.thumb')).borderColor;
+        const probe = document.createElement('i');
+        probe.style.color = 'var(--interaction)';
+        document.body.append(probe);
+        const interaction = getComputedStyle(probe).color;
+        probe.remove();
+        return { filter: thumb(document.querySelector('#filters tycho-slider')), sliders: [...m.shadowRoot.querySelectorAll('tycho-slider')].map(thumb), interaction };`);
+      expect(seen.sliders).toHaveLength(3);
+      expect(seen.sliders).toEqual(seen.sliders.map(() => seen.interaction));
+      expect(seen.filter).toBe(seen.interaction);
+    }, 120_000);
+
   for (const [name, wish] of [
     ['a planar family', `{ family: 'resonant', branch: '11' }`],
     ['a family in 3d', `{ family: 'halo', libr: '1', branch: 'N' }`],

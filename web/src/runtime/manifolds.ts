@@ -207,6 +207,7 @@ const MOST_PERIODS = 6;
 const OFFSETS: readonly [number, number] = [1e-8, 1e-3];
 const COUNTS: readonly [number, number] = [4, 80];
 const DU: ManifoldUnits = { length: 1, lengthUnit: 'DU', velocity: 1, velocityUnit: 'DU/TU', time: 1, timeUnit: 'TU' };
+const timeUnits = (unit: string) => [...new Set(['TU', 'days', unit])];
 const TIPS = {
   branches: 'Arcs of Wˢ approach the orbit, and arcs of Wᵘ leave it on the side of the sign.',
   count: 'Each branch has N arcs, whose base points are spaced at equal arc length.',
@@ -598,7 +599,7 @@ export class TychoManifoldsElement extends Base {
     this.offset.value = v.offset * u.length;
     const t = this._period * u.time;
     this.duration.disabled = none;
-    this.duration.units = [...new Set(['TU', 'days', u.timeUnit])];
+    this.duration.units = timeUnits(u.timeUnit);
     this.duration.unit = u.timeUnit;
     this.duration.min = 0;
     this.duration.max = MOST_PERIODS * t;
@@ -624,7 +625,7 @@ export class TychoManifoldsElement extends Base {
       this.duration.format = (v) => formatFixed(v, formats.duration);
       const axis = (name: string, unit: string, format: FixedFormat) => ({ key: name, label: name, unit, format });
       this.readouts.items = [
-        { key: 'phase', label: 'Phase, τ', unit: u.timeUnit, format: formats.phase, info: TIPS.phase },
+        { key: 'phase', label: 'Phase, τ', unit: u.timeUnit, units: timeUnits(u.timeUnit), format: formats.phase, info: TIPS.phase },
         { key: 'stop', label: 'Stop', chars: STOP_CHARS, info: TIPS.stop },
         ...['x', 'y', 'z'].map((c) => axis(c, u.lengthUnit, formats.length)),
         ...['vx', 'vy', 'vz'].map((c) => axis(c, u.velocityUnit, formats.velocity)),

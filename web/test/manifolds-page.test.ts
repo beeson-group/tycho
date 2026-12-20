@@ -292,6 +292,16 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
       ]);
     }, 60000);
 
+    it(`keeps the info icons of the readouts in place when the units change, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      const icons = `(async () => { ${frames} return [...${part('tycho-readouts')}.shadowRoot.querySelectorAll('tycho-info')].map((i) => { const r = i.getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round); }); })()`;
+      await chrome.evaluate(`(async () => { ${ARC} })()`);
+      const before = await chrome.evaluate<number[][]>(icons);
+      await chrome.evaluate(`m.units = ${KM};`);
+      expect(before).toHaveLength(2);
+      expect(await chrome.evaluate<number[][]>(icons)).toEqual(before);
+    }, 60000);
+
     it(`shows the status in the header row, right of the disclosure, with its info icon after the text, and hides it in place while closed, on ${size.name}`, async () => {
       await open(size, 'dark');
       const rows = await chrome.evaluate<

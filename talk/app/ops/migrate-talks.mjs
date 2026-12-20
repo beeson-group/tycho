@@ -1,7 +1,23 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +27,7 @@ export const TEMPLATE_DIRS = ['theme', 'brand', 'scripts', 'src', 'test', 'style
 export const TEMPLATE_ROOT_FILES = ['Edit.command', 'Edit.cmd', 'Edit.sh', 'package.json', 'package-lock.json', 'tsconfig.json', 'build.mjs', 'AGENTS.md'];
 const TEMPLATE_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
 const IGNORE_ENTRIES = ['.session/', '.slides-sync/', '.DS_Store'];
+const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 
 function gitBlobSha1(bytes) {
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
@@ -90,14 +107,41 @@ export function templateBlobHashes(templateRoot = TEMPLATE_ROOT) {
   return hashes;
 }
 
+function ownFile(file) {
+  const info = lstatSync(file, { throwIfNoEntry: false });
+  if (info?.isSymbolicLink()) throw new Error(`refusing the link ${basename(file)} of the talk, replace it with the file it points to`);
+  if (info && !info.isFile()) throw new Error(`${basename(file)} of the talk is not a file`);
+  return !!info;
+}
+
+function readOwn(file) {
+  if (!ownFile(file)) return null;
+  const fd = openSync(file, constants.O_RDONLY | NOFOLLOW);
+  try {
+    return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function writeOwn(file, text) {
+  ownFile(file);
+  const fd = openSync(file, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | NOFOLLOW, 0o644);
+  try {
+    writeFileSync(fd, text, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function ensureIgnore(dir) {
   const file = join(dir, '.gitignore');
-  const existing = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const existing = readOwn(file) ?? '';
   const lines = existing.split(/\r?\n/).map((l) => l.trim());
   const missing = IGNORE_ENTRIES.filter((entry) => !lines.includes(entry));
   if (!missing.length) return;
   const prefix = existing && !existing.endsWith('\n') ? `${existing}\n` : existing;
-  writeFileSync(file, `${prefix}${missing.join('\n')}\n`, 'utf8');
+  writeOwn(file, `${prefix}${missing.join('\n')}\n`);
 }
 
 function titleFromDeck(html, fallback) {
@@ -209,9 +253,9 @@ export async function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.
 
   mkdirSync(join(dst, 'media'), { recursive: true });
   mkdirSync(join(dst, 'figures'), { recursive: true });
-  const html = readFileSync(join(dst, 'index.html'), 'utf8');
+  const html = readOwn(join(dst, 'index.html')) ?? '';
   const finalTitle = title?.trim() || titleFromDeck(html, basename(dst));
-  writeFileSync(join(dst, 'project.json'), `${JSON.stringify({ kind, themeVersion, title: finalTitle }, null, 2)}\n`, 'utf8');
+  writeOwn(join(dst, 'project.json'), `${JSON.stringify({ kind, themeVersion, title: finalTitle }, null, 2)}\n`);
   ensureIgnore(dst);
 
   let commitSha = null;

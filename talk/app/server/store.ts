@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { ConvexHttpClient } from 'convex/browser';
 import { makeFunctionReference } from 'convex/server';
 import type { ProjectKind } from '../../src/edit/project.ts';
+import { capped, MAX_NAME, MAX_NOTE, MAX_TITLE } from '../convex/lib.ts';
 import type { Role } from '../../src/session/protocol.ts';
 
 export type UserRecord = {
@@ -136,6 +137,7 @@ export type ScheduledBackup = {
   branch: string;
   minutes: number;
   members: { userId: string; login: string; name: string }[];
+  owner: { login: string; role: string } | null;
 };
 
 export interface AppStore {
@@ -357,7 +359,8 @@ export class FileStore implements AppStore {
     if (!this.state.sessions.some((s) => s.tokenHash === sessionTokenHash && s.expiresAt > Date.now())) throw new Error('creating a CLI token needs a browser session');
     const user = this.activeUser(sessionTokenHash);
     const id = newId('cli');
-    this.state.cliTokens.push({ id, tokenHash: cliTokenHash, userId: user.id, name: name.trim() || 'Laptop CLI', revoked: false, createdAt: Date.now() });
+    const label = capped(name.trim() || 'Laptop CLI', MAX_NAME, 'the name of a token');
+    this.state.cliTokens.push({ id, tokenHash: cliTokenHash, userId: user.id, name: label, revoked: false, createdAt: Date.now() });
     this.save();
     return { id };
   }
@@ -435,11 +438,11 @@ export class FileStore implements AppStore {
     const now = Date.now();
     const project: ProjectRecord = {
       id: newId('prj'),
-      slug: input.slug,
-      title: input.title.trim() || 'Your Title',
+      slug: capped(input.slug, MAX_TITLE, 'the slug'),
+      title: capped(input.title.trim() || 'Your Title', MAX_TITLE, 'the title'),
       kind: input.kind,
       ownerId: user.id,
-      themeVersion: input.themeVersion,
+      themeVersion: capped(input.themeVersion, MAX_NAME, 'the theme version'),
       showLinkEnabled: false,
       sizeBytes: 0,
       archived: false,
@@ -461,8 +464,10 @@ export class FileStore implements AppStore {
     if (role !== 'owner' && role !== 'editor') throw new Error('editor permission required');
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project) throw new Error('project not found');
+    const title = patch.title === undefined ? undefined : capped(patch.title.trim() || 'Your Title', MAX_TITLE, 'the title');
+    if (patch.themeVersion !== undefined) capped(patch.themeVersion, MAX_NAME, 'the theme version');
     const before = { ...project };
-    if (patch.title !== undefined) project.title = patch.title.trim() || 'Your Title';
+    if (title !== undefined) project.title = title;
     if (patch.themeVersion !== undefined) project.themeVersion = patch.themeVersion;
     if (patch.sizeBytes !== undefined) project.sizeBytes = patch.sizeBytes;
     project.updatedAt = Date.now();
@@ -500,7 +505,17 @@ export class FileStore implements AppStore {
       .map((id) => this.state.users.find((u) => u.id === id))
       .filter((u): u is UserRecord => !!u)
       .map((u) => ({ userId: u.id, login: u.login, name: u.name }));
-    return { projectId: p.id, slug: p.slug, themeVersion: p.themeVersion, repo: p.githubRepo, branch: p.githubBranch || 'main', minutes: p.autoBackupMinutes, members };
+    const owner = this.state.users.find((u) => u.id === p.ownerId && u.status === 'active');
+    return {
+      projectId: p.id,
+      slug: p.slug,
+      themeVersion: p.themeVersion,
+      repo: p.githubRepo,
+      branch: p.githubBranch || 'main',
+      minutes: p.autoBackupMinutes,
+      members,
+      owner: owner ? { login: owner.login, role: owner.role } : null,
+    };
   }
 
   async listScheduledBackups(): Promise<ScheduledBackup[]> {
@@ -665,7 +680,8 @@ export class FileStore implements AppStore {
 
   async addAllowlist(tokenHash: string, login: string, note?: string): Promise<{ id: string }> {
     const admin = this.adminUser(tokenHash);
-    const clean = login.trim().toLowerCase();
+    const clean = capped(login.trim().toLowerCase(), MAX_NAME, 'the login');
+    if (note !== undefined) capped(note, MAX_NOTE, 'the note');
     const existing = this.state.allowlist.find((a) => a.login === clean);
     if (existing) return { id: existing.id };
     const id = newId('alw');

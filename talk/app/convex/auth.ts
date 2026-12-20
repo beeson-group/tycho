@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { assertInternal, mutation, query, requireActiveUser, requireSessionUser } from './lib.ts';
+import { assertInternal, capped, MAX_NAME, mutation, query, requireActiveUser, requireSessionUser } from './lib.ts';
 
 export const authenticateOAuth = mutation({
   args: {
@@ -127,7 +127,7 @@ export const createCliToken = mutation({
     const id = await ctx.db.insert('cliTokens', {
       tokenHash: args.cliTokenHash,
       userId: user._id,
-      name: args.name.trim() || 'Laptop CLI',
+      name: capped(args.name.trim() || 'Laptop CLI', MAX_NAME, 'the name of a token'),
       revoked: false,
       createdAt: Date.now(),
     });

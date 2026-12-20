@@ -464,6 +464,25 @@ test('a symbolic link in a talk folder without git fails the migration, which le
   assert.equal(existsSync(join(dst, '.git')), false);
 });
 
+for (const [name, fromGit] of [['project.json', true], ['.gitignore', true], ['index.html', true], ['project.json', false], ['.gitignore', false]]) {
+  test(`the migration writes nothing through a link of the talk at ${name}${fromGit ? ' in a repository' : ''}`, async (t) => {
+    const root = scratch(t, 'migrate-link-target');
+    const src = join(root, 'talk');
+    const outside = join(root, 'outside.txt');
+    writeFileSync(outside, 'kept\n');
+    legacyTalk(src);
+    if (name === 'index.html') rmSync(join(src, 'index.html'));
+    symlinkSync(outside, join(src, name));
+    if (fromGit) {
+      execFileSync('git', ['init', '--quiet', '-b', 'main', src]);
+      git(src, 'add', '-A');
+      git(src, 'commit', '--quiet', '-m', 'talk');
+    }
+    await assert.rejects(migrateTalkFolder({ sourceDir: src, destDir: join(root, 'migrated'), env: gitEnv }), /link/);
+    assert.equal(readFileSync(outside, 'utf8'), 'kept\n');
+  });
+}
+
 test('a submodule of the talk fails the migration with the rule of the pull, and nothing is committed', (t) => {
   const root = scratch(t, 'migrate-submodule');
   const shared = join(root, 'shared');

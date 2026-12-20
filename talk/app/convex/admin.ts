@@ -1,5 +1,5 @@
 import { v } from 'convex/values';
-import { mutation, query, requireAdmin } from './lib.ts';
+import { capped, MAX_NAME, MAX_NOTE, mutation, query, requireAdmin } from './lib.ts';
 
 export const listUsers = query({
   args: { tokenHash: v.string() },
@@ -96,7 +96,8 @@ export const addAllowlist = mutation({
   args: { tokenHash: v.string(), login: v.string(), note: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const admin = await requireAdmin(ctx.db, args.tokenHash);
-    const login = args.login.trim().toLowerCase();
+    const login = capped(args.login.trim().toLowerCase(), MAX_NAME, 'the login');
+    if (args.note !== undefined) capped(args.note, MAX_NOTE, 'the note');
     const existing = await ctx.db
       .query('allowlist')
       .withIndex('by_login', (q) => q.eq('login', login))

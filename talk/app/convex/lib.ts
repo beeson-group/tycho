@@ -9,6 +9,15 @@ export const mutation = mutationGeneric as MutationBuilder<DataModel, 'public'>;
 
 export type EffectiveRole = 'owner' | 'editor' | 'viewer';
 
+export const MAX_TITLE = 200;
+export const MAX_NAME = 100;
+export const MAX_NOTE = 1000;
+
+export function capped(text: string, max: number, what: string): string {
+  if (text.length > max) throw new Error(`${what} is longer than ${max} characters`);
+  return text;
+}
+
 export function assertInternal(secret: string): void {
   const expected = process.env.TYCHO_TALK_INTERNAL_SECRET ?? '';
   if (!expected || secret !== expected) throw new Error('unauthorized internal call');

@@ -279,12 +279,38 @@ function plainSegments(rel) {
   return parts;
 }
 
-const hidden = (part) => part.startsWith('.') || part.endsWith('.') || part.endsWith(' ') || part.toLowerCase() === 'node_modules';
+export const sameName = (name) => name.normalize('NFD').toLowerCase().toUpperCase().normalize('NFD');
+const nameKey = (name) => sameName(name).replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+const keysOf = (names) => new Set([...names].map(nameKey));
+const OWNED_FILE_KEYS = keysOf(OWNED_FILES);
+const OWNED_DIR_KEYS = keysOf(OWNED_DIRS);
+const OBEYED_KEYS = keysOf([
+  'AGENTS.md',
+  'AGENTS.override.md',
+  'AGENT.md',
+  'CLAUDE.md',
+  'CLAUDE.local.md',
+  'GEMINI.md',
+  'QWEN.md',
+  'CRUSH.md',
+  'CONVENTIONS.md',
+  'opencode.json',
+  'opencode.jsonc',
+  'package.json',
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+]);
+const MODULES_KEY = nameKey('node_modules');
+const SHORT_NAME = /~\d/;
+
+const hidden = (part) => part.startsWith('.') || part.endsWith('.') || part.endsWith(' ') || nameKey(part) === MODULES_KEY;
 
 export function safeRel(rel) {
   const parts = plainSegments(rel);
   if (parts.some(hidden)) throw new Error(`refusing the hidden path ${JSON.stringify(rel)}`);
-  if (OWNED_FILES.has(rel) || (parts.length > 1 && OWNED_DIRS.has(parts[0]))) throw new Error(`refusing the path ${JSON.stringify(rel)} outside the synced files`);
+  if (parts.some((p) => SHORT_NAME.test(p) || p.includes(':'))) throw new Error(`refusing the path ${JSON.stringify(rel)}, an alias on Windows`);
+  if (OWNED_FILE_KEYS.has(nameKey(rel)) || (parts.length > 1 && OWNED_DIR_KEYS.has(nameKey(parts[0]))) || OBEYED_KEYS.has(nameKey(parts.at(-1))))
+    throw new Error(`refusing the path ${JSON.stringify(rel)} outside the synced files`);
   return rel;
 }
 
@@ -503,20 +529,22 @@ function collectLocal(root, files, remote) {
     const bytes = readContained(root, rel);
     if (bytes) found.set(rel, { sha: sha256(bytes), size: info.size, mtimeMs: info.mtimeMs });
   };
-  const visit = (rel) => {
+  const visit = (rel, walk) => {
     let info;
     try {
       info = lstatSync(join(root, ...rel.split('/')));
     } catch (e) {
-      if (e.code === 'ENOENT') return;
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return;
       throw e;
     }
     if (info.isSymbolicLink()) throw new Error(`refusing the symlink ${rel}`);
     if (info.isDirectory()) {
-      for (const name of readdirSync(join(root, ...rel.split('/')))) if (!hidden(name)) visit(`${rel}/${name}`);
+      if (walk) for (const name of readdirSync(join(root, ...rel.split('/')))) if (!hidden(name)) visit(`${rel}/${name}`, true);
     } else if (info.isFile() && synced(rel)) add(rel, info);
   };
-  for (const top of new Set([...ROOT_FILES, ...SYNC_DIRS, ...Object.keys(files), ...remote.keys()].map((rel) => rel.split('/')[0]))) visit(top);
+  const walked = new Set([...ROOT_FILES, ...SYNC_DIRS]);
+  for (const top of walked) visit(top, true);
+  for (const rel of new Set([...Object.keys(files), ...remote.keys()])) if (!walked.has(rel.split('/')[0]) && synced(rel)) visit(rel, false);
   return found;
 }
 

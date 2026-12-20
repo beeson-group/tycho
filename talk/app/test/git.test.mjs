@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadConfig } from '../server/config.ts';
 import { collectCoAuthors, createAppJwt, gitDiff, gitEnv, githubHooks, recordCommitCursor } from '../server/git.ts';
 import { startAppServer } from '../server/http.ts';
@@ -371,6 +371,66 @@ test('links to GitHub are checked against the account, and only the git routes c
   const after = await (await send(`${srv.url}${base}/git/status`, { headers: { Cookie: bob.cookie } })).json();
   assert.deepEqual([after.githubRepo, after.autoBackupMinutes], [null, 0]);
   assert.deepEqual(await srv.store.listScheduledBackups(), []);
+});
+
+test('a pull or a push of a GitHub repository needs write access of the person who starts it, and an auto-backup that of the owner', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-git-access-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const hub = join(root, 'hub');
+  const bare = join(hub, 'beeson-group', 'talk.git');
+  mkdirSync(dirname(bare), { recursive: true });
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+  const { srv } = await gitServer(t, join(root, 'data'), { githubHost: pathToFileURL(hub).href });
+  const granted = new Map([['beeson-group/talk:bob', 'write']]);
+  const permission = githubHooks.permission;
+  githubHooks.permission = async (_config, repo, loginName) => granted.get(`${repo}:${loginName}`) ?? 'none';
+  t.after(() => {
+    githubHooks.permission = permission;
+  });
+  const bob = await login(srv.url, 'bob', 'Bob', true);
+  const carol = await login(srv.url, 'carol', 'Carol', true);
+  const project = await newProject(srv, bob, 'Access');
+  const base = `/api/projects/${project.id}`;
+  assert.equal((await post(srv, bob.cookie, `${base}/git/link`, { repo: 'beeson-group/talk', autoBackupMinutes: 5 })).status, 200);
+  assert.equal((await (await post(srv, bob.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
+  await post(srv, bob.cookie, `${base}/shares`, { login: 'carol', role: 'editor' });
+  await post(srv, carol.cookie, `${base}/invite/respond`, { action: 'accept' });
+  const remoteHead = () => execFileSync('git', ['--git-dir', bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim();
+  const start = remoteHead();
+
+  const edit = async (who, text) => {
+    const cur = await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: who.cookie } })).json();
+    await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: who.cookie }, body: cur.text.replace(/<p>[^<]*<\/p>/, `<p>${text}</p>`) });
+  };
+  await edit(carol, 'Carol was here.');
+  for (const [sub, body] of [
+    ['git/pull', {}],
+    ['git/push', {}],
+    ['git/commit', { message: 'Sync', sync: true }],
+    ['git/offline-branch', { branch: 'carol/offline', start, files: [] }],
+  ]) {
+    const res = await post(srv, carol.cookie, `${base}/${sub}`, body);
+    assert.equal(res.status, 403, sub);
+    assert.match((await res.json()).error, /write access to beeson-group\/talk/, sub);
+  }
+  const status = await (await send(`${srv.url}${base}/git/status?fetch=1`, { headers: { Cookie: carol.cookie } })).json();
+  assert.match(status.fetchError, /write access to beeson-group\/talk/);
+  assert.equal((await (await post(srv, carol.cookie, `${base}/git/commit`, { message: 'Local only' })).json()).commit.committed, true);
+  assert.equal(remoteHead(), start);
+  granted.set('beeson-group/talk:carol', 'write');
+  assert.equal((await post(srv, carol.cookie, `${base}/git/push`)).status, 200);
+  assert.notEqual(remoteHead(), start);
+
+  granted.delete('beeson-group/talk:bob');
+  assert.equal((await post(srv, bob.cookie, `${base}/git/pull`)).status, 403);
+  await edit(bob, 'Bob edited after losing access.');
+  const pushed = remoteHead();
+  const now = Date.now();
+  assert.deepEqual(await srv.gitAutoBackup.tick(now), []);
+  assert.equal(remoteHead(), pushed);
+  granted.set('beeson-group/talk:bob', 'write');
+  assert.deepEqual(await srv.gitAutoBackup.tick(now + 6 * 60_000), [project.id]);
+  assert.notEqual(remoteHead(), pushed);
 });
 
 test('a project keeps its history on a relink, a branch with unrelated history is refused with a pointer to an empty repository or a new branch, and the backup interval of the refused branch can still be changed', async (t) => {

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loginCommand, mergeThree, offlineBranchName, openProjectCommand, syncProjectCommand } from '../cli/tycho-talk.mjs';
+import { loginCommand, mergeThree, offlineBranchName, openProjectCommand, safeRel, sameName, syncProjectCommand } from '../cli/tycho-talk.mjs';
+import { sameName as serverSameName } from '../../src/edit/http.ts';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 
@@ -142,6 +143,61 @@ test('tycho-talk open finds a project by its slug, its title, or its slug withou
   assert.equal(await opened('sol-full-test'), sol.id);
   await assert.rejects(opened('twin talk'), (e) => twins.every((p) => e.message.includes(p.slug)) && /several/.test(e.message));
   await assert.rejects(opened('no such talk'), (e) => /not found/.test(e.message) && [sol, ...twins].every((p) => e.message.includes(p.slug)));
+});
+
+test('the sync tool compares names as the server does, and refuses owned files, files that agents and tools obey, and short names', () => {
+  for (const name of ['AGENTS.md', 'agents.md', 'AGENTſ.md', 'Theme', 'ﬁgures', 'Straße', 'İndex.html', 'café', 'cafe\u0301', 'K', 'ǅ', 'ΣΑΣ', 'σας', '']) assert.equal(sameName(name), serverSameName(name), name);
+  const refused = [
+    'agents.md',
+    'AGENTſ.md',
+    'Agents.MD',
+    'AGENTS\u200b.md',
+    'Theme/edit.mjs',
+    'THEME/edit.mjs',
+    'tHeMe/beeson.css',
+    'BRAND/logo.svg',
+    'Check/a.png',
+    'TEX.js',
+    'Project.JSON',
+    'Styles/Beeson-TikZ.sty',
+    'CLAUDE.md',
+    'claude.local.md',
+    'GEMINI.md',
+    'AGENTS.override.md',
+    'figures/AGENTS.md',
+    'media/sub/Claude.md',
+    'package.json',
+    'demo/Package.JSON',
+    'CLAUDE~1/settings.local.json',
+    'GIT~1/config',
+    'media/SLIDES~1/x.txt',
+    'CLAUDE.md::$DATA',
+    'media/a.png:zone',
+    'node_moduleſ/x.js',
+  ];
+  for (const rel of refused) assert.throws(() => safeRel(rel), undefined, rel);
+  for (const rel of ['index.html', 'media/notes~draft.txt', 'demo/figures.py', 'figures/agents.png', 'media/package.json.txt', 'styles/other.sty']) assert.equal(safeRel(rel), rel);
+});
+
+test('sync writes no owned or obeyed file that an editor plants, and uploads no local folder that only the project names', async () => {
+  const { project, dir } = await makeProject(false);
+  const served = srv.pool.projectDir(project.id);
+  const agents = readFileSync(join(dir, 'AGENTS.md'));
+  const editCommand = readFileSync(join(dir, 'theme', 'edit.mjs'));
+  mkdirSync(join(dir, 'notes'));
+  writeFileSync(join(dir, 'notes', 'private.txt'), 'mine\n');
+  for (const rel of ['agents.md', 'AGENTſ.md', 'Theme/edit.mjs', 'CLAUDE.md', 'figures/AGENTS.md', 'package.json', 'notes/a.txt']) {
+    mkdirSync(dirname(join(served, rel)), { recursive: true });
+    writeFileSync(join(served, rel), 'planted\n');
+  }
+  const synced = await syncProjectCommand(dir, env);
+  assert.deepEqual([synced.uploaded, synced.downloaded], [[], ['notes/a.txt']]);
+  assert.ok(readFileSync(join(dir, 'AGENTS.md')).equals(agents));
+  assert.ok(readFileSync(join(dir, 'theme', 'edit.mjs')).equals(editCommand));
+  for (const rel of ['CLAUDE.md', 'figures/AGENTS.md', 'package.json']) assert.equal(existsSync(join(dir, rel)), false, rel);
+  const again = await syncProjectCommand(dir, env);
+  assert.deepEqual([again.uploaded, again.downloaded], [[], []]);
+  assert.equal(existsSync(join(served, 'notes', 'private.txt')), false);
 });
 
 test('a deck changed offline and in the app is merged three ways and uploaded with both edits', async () => {

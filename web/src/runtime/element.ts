@@ -4633,6 +4633,7 @@ export class TychoViewerElement extends Base {
       grad.focus();
       grad.setPointerCapture(ev.pointerId);
       [drag.jump, drag.came] = [true, 0];
+      if (d.seek !== null) this.pause();
       const at = (e: PointerEvent) => {
         const r = grad.getBoundingClientRect();
         set(r.height > 0 ? (r.bottom - e.clientY) / r.height : 0);
@@ -4690,7 +4691,7 @@ export class TychoViewerElement extends Base {
     const valueAt = (k: number) => channelAtReading(set, tc, seek.trajectory, seek.channel, scene.clock, k / n);
     const at = followValue(valueAt, n, from, barValue(lo, hi, t), { periodic: true, jump: drag.jump, came: drag.came });
     const step = (at - from + n) % n;
-    if (step !== 0) drag.came = step > n / 2 ? -1 : 1;
+    if (!drag.jump && step !== 0) drag.came = step > n / 2 ? -1 : 1;
     drag.jump = false;
     this.seekFrame(at);
   }

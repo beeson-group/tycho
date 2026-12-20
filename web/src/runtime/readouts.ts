@@ -523,6 +523,8 @@ export interface FollowOptions {
   periodic?: boolean;
   /** Whether the nearest index with the value is reached past turning points, as on a click. */
   jump?: boolean;
+  /** Whether a jump leaves the index at the start for its neighbor past the value, as a key step does, where a click would stay. */
+  step?: boolean;
   /** The direction in which the index at the start was reached, 1 or -1, by which a drag turns back from a turning point. */
   came?: number;
   /** The largest turn back of the values that a drag passes as a ripple, by default a hundredth of the span of the values. */
@@ -530,11 +532,13 @@ export interface FollowOptions {
 }
 
 /**
- * Returns the index of `count` values at which a colorbar dragged from the index `from` to `target` lands. A drag stays on the stretch of
- * `from` and stops at a turning point. A click, with `jump`, lands on the index nearest `from` at which `target` is crossed.
+ * Returns the index of `count` values at which a colorbar dragged from the index `from` to `target` lands. A drag moves from `from` to the side
+ * on which the values move toward `target`, stays on that stretch, and stops at a turning point or at an end. From a turning point, it turns
+ * back the way it came, or else moves to the side that lands nearer `target`. A click, with `jump`, lands on the index nearest `from` at which
+ * `target` is crossed.
  */
 export function followValue(valueAt: (i: number) => number, count: number, from: number, target: number, options: FollowOptions = {}): number {
-  const { periodic = false, jump = false, came = 0 } = options;
+  const { periodic = false, jump = false, step = false, came = 0 } = options;
   const index = (i: number) => (periodic ? ((i % count) + count) % count : i);
   const tolerance = options.tolerance ?? RIPPLE * spanOf(valueAt, count);
   const inside = (i: number) => periodic || (i >= 0 && i < count);
@@ -549,7 +553,7 @@ export function followValue(valueAt: (i: number) => number, count: number, from:
         const [i, j] = [from + dir * k, from + dir * (k + 1)];
         if (!inside(i) || !inside(j)) continue;
         const [a, b] = [gap(i), gap(j)];
-        if (crossed(a, b)) return index(Math.abs(a) <= Math.abs(b) ? i : j);
+        if (crossed(a, b)) return index(Math.abs(a) <= Math.abs(b) && !(step && i === from) ? i : j);
         if (Math.abs(b) < least) [closest, least] = [j, Math.abs(b)];
       }
     return index(closest);
@@ -562,7 +566,8 @@ export function followValue(valueAt: (i: number) => number, count: number, from:
       const i = from + dir * k;
       const now = gap(i);
       if (!Number.isFinite(now)) break;
-      if (crossed(before, now)) return { at: index(Math.abs(now) <= Math.abs(before) ? i : i - dir), steps: k, least: 0, direct };
+      if (crossed(before, now))
+        return { at: index(Math.abs(now) <= Math.abs(before) ? i : i - dir), steps: k, least: Math.min(Math.abs(now), Math.abs(before)), direct };
       if (Math.abs(now) < least) [best, least] = [i, Math.abs(now)];
       else if (Math.abs(now) > least + tolerance) break;
       before = now;
@@ -570,12 +575,11 @@ export function followValue(valueAt: (i: number) => number, count: number, from:
     return { at: index(best), steps: Infinity, least, direct };
   };
   const [ahead, behind] = [walk(1), walk(-1)];
-  if (ahead.steps < Infinity && behind.steps < Infinity) {
-    if (ahead.direct !== behind.direct) return ahead.direct ? ahead.at : behind.at;
-    return came > 0 ? behind.at : came < 0 ? ahead.at : ahead.steps <= behind.steps ? ahead.at : behind.at;
-  }
-  if (ahead.steps < Infinity || behind.steps < Infinity) return ahead.steps < Infinity ? ahead.at : behind.at;
-  return behind.least < ahead.least ? behind.at : ahead.at;
+  if (ahead.direct !== behind.direct) return ahead.direct ? ahead.at : behind.at;
+  if (ahead.direct && came !== 0) return came > 0 ? behind.at : ahead.at;
+  if (ahead.steps < Infinity !== behind.steps < Infinity) return ahead.steps < Infinity ? ahead.at : behind.at;
+  if (ahead.least !== behind.least) return ahead.least < behind.least ? ahead.at : behind.at;
+  return ahead.steps <= behind.steps ? ahead.at : behind.at;
 }
 
 export function barEnds(lo: number, hi: number): [string, string] {

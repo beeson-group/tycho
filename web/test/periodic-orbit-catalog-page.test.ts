@@ -592,7 +592,13 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const [lo, hi] = catalogPage.coloring().range;
           const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g').getBoundingClientRect();
           window.__followed = [];
-          document.querySelector('tycho-viewer').addEventListener('tycho-input', (e) => e.detail.id === 'member' && __followed.push(slot.members.indexOf(slot.member)));
+          window.__apart = [];
+          const v = document.querySelector('tycho-viewer');
+          v.addEventListener('tycho-input', (e) => {
+            if (e.detail.id !== 'member') return;
+            __followed.push(slot.members.indexOf(slot.member));
+            __apart.push(Math.abs(v.state.inputs.member - catalogPage.coloring().value(slot.member)));
+          });
           return { x: r.left + r.width / 2, top: r.top, height: r.height, values, members: Array.from(slot.members), lo, hi, start };`);
         const { values, start } = at;
         const steps = 30;
@@ -623,8 +629,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           picks.push(await settled());
         }
         await pointer('End', 4 * steps);
-        await run(`await settle(); await set(control('color'), 'jacobi');`);
+        const apart = await run<number[]>(`await settle(); await set(control('color'), 'jacobi'); return __apart;`);
         expect(await errors()).toEqual([]);
+        expect(Math.max(...apart), 'the line on the colorbar shows the value of the current member at once').toBeLessThan(1e-12);
         const path = [start, ...picks.flat()];
         const at3 = (k: number) => [start, ...picks.slice(0, k + 1).flat()].at(-1)!;
         const jumps: string[] = [];
@@ -668,6 +675,91 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(stepped.to).toBeGreaterThan(stepped.from);
       });
 
+      it('turns a fast drag along the colorbar back from a turning point the way it came', async () => {
+        const at = await run<{
+          x: number;
+          top: number;
+          height: number;
+          values: number[];
+          lo: number;
+          hi: number;
+          start: number;
+          first: number;
+          longest: number;
+        }>(`
+          scrollTo(0, 0);
+          await set(control('family'), 'halo');
+          await set(control('color'), 'stability');
+          const { slot } = catalogPage;
+          const values = Array.from(slot.members, (i) => catalogPage.coloring().value(i));
+          let [first, longest] = [0, 0];
+          for (let k = 0; k + 1 < values.length; k++) {
+            if (!(values[k + 1] > values[k]) || (k > 0 && values[k] > values[k - 1])) continue;
+            let length = 0;
+            while (k + length + 1 < values.length && values[k + length + 1] > values[k + length]) length++;
+            if (length > longest) [first, longest] = [k, length];
+          }
+          const start = first + Math.floor(longest / 2);
+          await set(control('member'), start);
+          const [lo, hi] = catalogPage.coloring().range;
+          const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g').getBoundingClientRect();
+          return { x: r.left + r.width / 2, top: r.top, height: r.height, values, lo, hi, start, first, longest };`);
+        const point = (t: number) => ({ x: at.x, y: at.top + at.height * (1 - t) });
+        const pointer = (type: string, t: number) =>
+          phone
+            ? chrome.send('Input.dispatchTouchEvent', { type: `touch${type}`, touchPoints: type === 'End' ? [] : [point(t)] })
+            : chrome.send('Input.dispatchMouseEvent', {
+                type: `mouse${{ Start: 'Pressed', Move: 'Moved', End: 'Released' }[type]}`,
+                ...point(t),
+                button: 'left',
+                buttons: type === 'End' ? 0 : 1,
+                clickCount: 1,
+              });
+        const member = () =>
+          run<number>(
+            `await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return catalogPage.slot.members.indexOf(catalogPage.slot.member);`,
+          );
+        await pointer('Start', (at.values[at.start]! - at.lo) / (at.hi - at.lo));
+        const pressed = await member();
+        await pointer('Move', 0.99);
+        const top = await member();
+        await pointer('Move', 0.01);
+        const bottom = await member();
+        await pointer('End', 0.01);
+        await run(`await settle(); await set(control('color'), 'jacobi');`);
+        expect(await errors()).toEqual([]);
+        expect(Math.abs(pressed - at.start)).toBeLessThanOrEqual(1);
+        expect(top, 'the drag up stops at the top of the rising stretch').toBe(at.first + at.longest);
+        expect(bottom, 'the drag down turns back the way it came, to the bottom of the rising stretch').toBe(at.first);
+      });
+
+      it('steps the member down a steep stretch of the colorbar with the arrow keys', async () => {
+        const start = await run<number>(`
+          scrollTo(0, 0);
+          await set(control('family'), 'halo');
+          await set(control('color'), 'stability');
+          const values = Array.from(catalogPage.slot.members, (i) => catalogPage.coloring().value(i));
+          let start = 0;
+          for (let k = 0; k + 1 < values.length; k++) if (values[k] - values[k + 1] > values[start] - values[start + 1]) start = k;
+          await set(control('member'), start);
+          document.querySelector('tycho-viewer').shadowRoot.querySelector('.cbar-g').focus();
+          return start;`);
+        const key = { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 };
+        const seen: number[] = [];
+        for (let k = 0; k < 3; k++) {
+          await chrome.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
+          await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+          seen.push(await run<number>(`await settle(); return catalogPage.coloring().value(catalogPage.slot.member);`));
+        }
+        const before = await run<number>(
+          `const v = catalogPage.coloring().value(catalogPage.slot.members[${start}]); await set(control('color'), 'jacobi'); return v;`,
+        );
+        expect(await errors()).toEqual([]);
+        expect(seen[0]!, 'the first step leaves the member').toBeLessThan(before);
+        expect(seen[1]!).toBeLessThan(seen[0]!);
+        expect(seen[2]!).toBeLessThan(seen[1]!);
+      });
+
       it('reaches more members by a drag along the colorbar than the viewer displays', async () => {
         const at = await run<{ x: number; top: number; bottom: number; members: number; drawn: number; before: number }>(`
           scrollTo(0, 0);
@@ -680,7 +772,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           return { x: r.left + r.width / 2, top: r.top + 2, bottom: r.bottom - 2, members: catalogPage.slot.members.length, drawn: catalogPage.view.count, before };`);
         expect(at.members).toBeGreaterThan(at.drawn);
         const steps = 80;
-        const point = (k: number) => ({ x: at.x, y: at.top + ((at.bottom - at.top) * k) / steps });
+        const point = (k: number) => ({ x: at.x, y: at.bottom - ((at.bottom - at.top) * k) / steps });
         const pointer = (type: string, k: number) =>
           phone
             ? chrome.send('Input.dispatchTouchEvent', { type: `touch${type}`, touchPoints: type === 'End' ? [] : [point(k)] })

@@ -1753,9 +1753,8 @@ if (!preview) {
 }
 darkScheme.addEventListener('change', applyTheme);
 new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
-const synced = () => requestAnimationFrame(() => (syncPlay(), syncClock()));
-document.querySelector('#stage').addEventListener('keydown', synced, true);
-document.querySelector('#stage').addEventListener('pointerup', synced, true);
+const synced = () => requestAnimationFrame(() => requestAnimationFrame(() => (syncPlay(), syncClock())));
+for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointercancel']) document.querySelector('#stage').addEventListener(type, synced, true);
 document.querySelector('#stage').addEventListener('pointermove', (event) => event.buttons !== 0 && synced(), true);
 new ResizeObserver(fitDivider).observe(document.querySelector('#first'));
 phone.addEventListener('change', () => {

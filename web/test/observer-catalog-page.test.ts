@@ -1105,6 +1105,89 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 120_000);
 
+    it('names the local stability colorbar as a slider of the clock, steps the clock with its keys, and keeps the clock bar of the page with the clock from the press on', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{
+        x: number;
+        y: number;
+        n: number;
+        along: number[];
+        range: number[];
+        label: string | null;
+        role: string | null;
+        tabindex: string | null;
+      }>(`
+        await set(control('color'), 'local');
+        ${ALONG}
+        v.seekFrame(Math.round(n / 3));
+        await settle();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.bottom - 0.3 * r.height, n, along, range: [lo, hi], label: g.getAttribute('aria-label'), role: g.getAttribute('role'), tabindex: g.getAttribute('tabindex') };`);
+      expect([bar.role, bar.tabindex, bar.label]).toEqual(['slider', '0', 'Local stability [TU⁻¹]']);
+      const read = `
+        await settle();
+        const v = document.querySelector('tycho-viewer');
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        return { frame: v.store.frame, scrub: catalogPage.ui.scrub.value, now: Number(g.getAttribute('aria-valuenow')), focused: v.shadowRoot.activeElement === g, ring: g.matches(':focus-visible') };`;
+      type Read = { frame: number; scrub: number; now: number; focused: boolean; ring: boolean };
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: bar.x, y: bar.y, button: 'left', buttons: 1, clickCount: 1 });
+      const pressed = await run<Read>(read);
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: bar.x, y: bar.y, button: 'left', buttons: 0, clickCount: 1 });
+      expect(pressed.scrub, 'the clock bar of the page follows a press before the release').toBe(pressed.frame);
+      expect([pressed.focused, pressed.ring]).toEqual([true, false]);
+      const seen: Read[] = [];
+      const steps: [string, number][] = [
+        ['ArrowRight', 39],
+        ['ArrowUp', 38],
+        ['ArrowDown', 40],
+        ['PageUp', 33],
+        ['End', 35],
+        ['Home', 36],
+      ];
+      for (const [key, code] of steps) {
+        await chrome.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: key, windowsVirtualKeyCode: code });
+        await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code });
+        seen.push(await run<Read>(read));
+      }
+      const f = pressed.frame;
+      expect(seen.map((s) => s.frame)).toEqual([f + 1, f + 2, f + 1, f + 11, bar.n - 1, 0]);
+      for (const s of seen) {
+        expect(s.scrub).toBe(s.frame);
+        expect(s.focused).toBe(true);
+        expect(Math.abs(s.now - bar.along[s.frame]!) / (bar.range[1]! - bar.range[0]!)).toBeLessThan(0.01);
+      }
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    it('takes a tap beside the local stability colorbar on a phone, where the line and its triangle are', async () => {
+      const phone = SIZES.find((s) => s.phone)!;
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: phone.width, height: phone.height, deviceScaleFactor: 1, mobile: true });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{ x: number; y: number; start: number; coarse: boolean; hits: boolean[] }>(`
+        await set(control('color'), 'local');
+        const v = document.querySelector('tycho-viewer');
+        v.pause();
+        v.seekFrame(0);
+        await settle();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        const y = r.bottom - 0.7 * r.height;
+        const hits = [r.left - 12, r.right + 6].map((x) => { const e = v.shadowRoot.elementFromPoint(x, y); return e === g || g.contains(e); });
+        return { x: r.left - 12, y, start: v.store.frame, coarse: matchMedia('(pointer: coarse)').matches, hits };`);
+      expect([bar.coarse, ...bar.hits]).toEqual([true, true, true]);
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bar.x, y: bar.y }] });
+      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      const frame = await run<number>(`await settle(); return document.querySelector('tycho-viewer').store.frame;`);
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      expect(frame, 'the tap moves the clock').not.toBe(bar.start);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
     it('keeps the local stability after a reload and an undo', async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });

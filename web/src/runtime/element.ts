@@ -346,6 +346,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .cbar-g i { position: absolute; left: -9px; right: 0; bottom: 0; height: 0; }
 .cbar-g i::before { content: ""; position: absolute; left: 0; top: -4px; border: 4px solid transparent; border-left: 6px solid var(--highlight); border-right: 0; }
 .cbar-g.live i::after { content: ""; position: absolute; left: 9px; right: 0; top: -1px; height: 2px; background: var(--highlight); box-shadow: 0 0 0 1px var(--bg); }
+@media (pointer: coarse) { .cbar-g.live::before { content: ""; position: absolute; inset: 0 -14px; } }
 .cbar-n { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
@@ -4591,21 +4592,24 @@ export class TychoViewerElement extends Base {
       else d.placed = null;
       const g = d.grad;
       g.classList.toggle('live', d.link !== null || d.seek !== null);
-      if (d.link === null || value === null) {
+      if ((d.link === null || value === null) && d.seek === null) {
         for (const a of ['role', 'tabindex', 'aria-orientation', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext', 'title'])
           g.removeAttribute(a);
-        if (d.seek !== null) g.title = 'Drag or click to move the clock to the nearest time at this value';
         return;
       }
       g.setAttribute('role', 'slider');
       g.setAttribute('tabindex', '0');
       g.setAttribute('aria-orientation', 'vertical');
-      g.setAttribute('aria-label', d.link.label);
+      g.setAttribute('aria-label', d.link?.label ?? b.label);
       g.setAttribute('aria-valuemin', String(b.lo));
       g.setAttribute('aria-valuemax', String(b.hi));
+      if (d.seek !== null) {
+        g.title = 'Drag or click to move the clock to the nearest time at this value';
+        return;
+      }
       g.setAttribute('aria-valuenow', String(value));
-      g.setAttribute('aria-valuetext', formatNumber(value));
-      g.title = `Drag or click to set ${d.link.label}`;
+      g.setAttribute('aria-valuetext', formatNumber(value!));
+      g.title = `Drag or click to set ${d.link!.label}`;
     });
   }
 
@@ -4630,7 +4634,7 @@ export class TychoViewerElement extends Base {
       if ((d.link === null && d.seek === null) || ev.button !== 0) return;
       ev.preventDefault();
       ev.stopPropagation();
-      grad.focus();
+      grad.focus({ focusVisible: false });
       grad.setPointerCapture(ev.pointerId);
       [drag.jump, drag.came] = [true, 0];
       const at = (e: PointerEvent) => {
@@ -4642,12 +4646,14 @@ export class TychoViewerElement extends Base {
     });
     grad.addEventListener('dblclick', stop);
     grad.addEventListener('keydown', (ev) => {
-      if (d.link === null) return;
+      if (d.link === null && d.seek === null) return;
       const by: Record<string, number> = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10, Home: -Infinity, End: Infinity };
       if (!(ev.key in by)) return;
       ev.preventDefault();
       ev.stopPropagation();
-      this.stepBar(pid, d, by[ev.key]!);
+      if (d.link !== null) return this.stepBar(pid, d, by[ev.key]!);
+      const frame = this.store!.frame;
+      this.step(Math.min(Math.max(by[ev.key]!, -frame), this.scene!.clock.frame_count - 1 - frame));
     });
     return d;
   }
@@ -4675,6 +4681,10 @@ export class TychoViewerElement extends Base {
     const [lo, hi] = d.range;
     const value = channelAtReading(set, tc, seek.trajectory, seek.channel, this.scene!.clock, q);
     placeMark(d, hi === lo ? 0.5 : Math.min(1, Math.max(0, (value - lo) / (hi - lo))));
+    const text = formatNumber(value);
+    if (d.grad.getAttribute('aria-valuetext') === text) return;
+    d.grad.setAttribute('aria-valuenow', String(value));
+    d.grad.setAttribute('aria-valuetext', text);
   }
 
   private seekFromBar(d: BarDom, t: number, drag: { jump: boolean; came: number }): void {

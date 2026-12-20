@@ -39,14 +39,21 @@ new PerformanceObserver((list) => {
   for (const e of list.getEntries()) if (window.__measure) window.__longest = Math.max(window.__longest, e.duration);
 }).observe({ type: 'longtask', buffered: false });
 window.__chunk = 0;
+window.__frames = [];
 const raf = window.requestAnimationFrame.bind(window);
 window.requestAnimationFrame = (cb) =>
   raf((t) => {
+    const man = window.__measure ? window.catalogPage?.manifolds : undefined;
+    const job = man?.job;
+    const starts = job?.starts;
+    const integrations = man?.integrations;
     const t0 = performance.now();
     try {
       cb(t);
     } finally {
       if (window.__measure && String(cb).includes('computeArcs')) window.__chunk = Math.max(window.__chunk, performance.now() - t0);
+      if (window.__measure && String(cb).startsWith('async function flush')) __frames.push({ t, kind: 'flush' });
+      if (starts === null && job.starts !== null) __frames.push({ t, kind: 'monodromy', arcs: man.integrations - integrations });
     }
   });
 window.__gap = 0;
@@ -319,6 +326,22 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
+  it('exports a picked arc with a duration within the one set, and draws no arc and clears the picked arc at a duration of 0', async () => {
+    await open(SIZES[0], 'dark');
+    await run(opened);
+    const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
+    expect(at).not.toBeNull();
+    await click(at!);
+    const picked = await run<{ duration: number; limit: number }>(`return { duration: m.object.recipe.duration, limit: m.value.duration * man.period };`);
+    expect(picked.duration).toBeGreaterThan(0);
+    expect(picked.duration).toBeLessThanOrEqual(picked.limit);
+    const zero = await run<{ duration: number; sets: string[]; picked: number | null; arc: unknown; object: unknown }>(`
+      await press('duration', 'Home');
+      return { duration: m.value.duration, sets: Object.keys(man.drawn?.packed.sets ?? {}), picked: man.picked, arc: m.arc, object: m.object };`);
+    expect(zero).toEqual({ duration: 0, sets: [], picked: null, arc: null, object: null });
+    expect(await errors()).toEqual([]);
+  }, 120_000);
+
   it('tells in the status line how many arcs the integrator failed on', async () => {
     await open(SIZES[0], 'dark');
     const seen = await run<{ label: string; tip: string; shown: number }>(`
@@ -338,7 +361,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
-  it('cancels a computation when the member changes, and leaves only arcs of the new member, without a step of the computation above 50 ms', async () => {
+  it('cancels a computation when the member changes, and leaves only arcs of the new member, with each monodromy in a frame without an arc or a flush of the scene, and without a step of the computation above 50 ms', async () => {
     await open(SIZES[0], 'dark');
     const seen = await run<{
       kind: string;
@@ -350,12 +373,14 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
       gap: number;
       faults: string[];
       parent: boolean;
+      monodromies: { arcs: number; flushed: boolean }[];
     }>(`
       await hyperbolic();
       window.__measure = true;
       window.__chunk = 0;
       window.__longest = 0;
       window.__gap = 0;
+      window.__frames = [];
       part('.head').click();
       const faults = new Set();
       const look = () => {
@@ -392,11 +417,18 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
         gap: __gap,
         faults: [...faults],
         parent: man.parent === catalog.address(slot.record.key, slot.member),
+        monodromies: __frames
+          .filter((f) => f.kind === 'monodromy')
+          .map((f) => ({ arcs: f.arcs, flushed: __frames.some((g) => g.kind === 'flush' && g.t === f.t) })),
       };`);
     console.info(
       `longest step ${seen.chunk.toFixed(0)} ms, longest task ${seen.longest.toFixed(0)} ms, largest frame gap ${seen.gap.toFixed(0)} ms during the computation`,
     );
     expect(seen).toMatchObject({ faults: [], kind: 'orbit', stale: 0, done: 96, total: 96, parent: true });
+    expect(seen.monodromies).toEqual([
+      { arcs: 0, flushed: false },
+      { arcs: 0, flushed: false },
+    ]);
     expect(seen.chunk).toBeGreaterThan(0);
     expect(seen.chunk).toBeLessThan(50);
     expect(await errors()).toEqual([]);
@@ -494,18 +526,39 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(path).toBe(`${PREFIX}o/`);
   }, 120_000);
 
-  it('hides both halves of each sheet of a Möbius member when its toggles are turned off', async () => {
+  it('hides both halves of each sheet of a Möbius member when its toggles are turned off, and shows the disabled minus chips with their sign, pressed only while their sheet is shown', async () => {
     await open(SIZES[0], 'dark');
-    const seen = await run<{ kind: string; on: string[]; off: string[] }>(`
+    const seen = await run<{ kind: string; on: string[]; off: string[]; chips: string[][] }>(`
       await mobius();
       part('.head').click();
       await settle();
       await computed();
+      const chips = () =>
+        [...m.shadowRoot.querySelectorAll('.chip')].map((c) => [c.textContent.replace(/\\s/g, ''), c.getAttribute('aria-label'), c.getAttribute('aria-pressed'), String(c.disabled)].join(' | '));
+      const before = chips();
       const on = Object.keys(man.drawn?.packed.sets ?? {});
       for (const b of ['Ws+', 'Wu+']) part('.chip[data-branch="' + b + '"]').click();
       await settle();
-      return { kind: m.kind, on, off: Object.keys(man.drawn?.packed.sets ?? {}) };`);
-    expect(seen).toEqual({ kind: 'mobius', on: ['manifold-stable', 'manifold-unstable'], off: [] });
+      return { kind: m.kind, on, off: Object.keys(man.drawn?.packed.sets ?? {}), chips: [before, chips()] };`);
+    expect(seen).toEqual({
+      kind: 'mobius',
+      on: ['manifold-stable', 'manifold-unstable'],
+      off: [],
+      chips: [
+        [
+          'Ws | Stable manifold | true | false',
+          'Ws− | Stable manifold, minus side | true | true',
+          'Wu | Unstable manifold | true | false',
+          'Wu− | Unstable manifold, minus side | true | true',
+        ],
+        [
+          'Ws | Stable manifold | false | false',
+          'Ws− | Stable manifold, minus side | false | true',
+          'Wu | Unstable manifold | false | false',
+          'Wu− | Unstable manifold, minus side | false | true',
+        ],
+      ],
+    });
     expect(await errors()).toEqual([]);
   }, 120_000);
 
@@ -669,16 +722,25 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     120_000,
   );
 
-  it('shows the status in the visible box of the sections right after the section is opened, on a desktop', async () => {
+  it('shows the status in the visible box of the sections right after the section is opened, and keeps the values of Picked arc 14 px clear of the right edge of the scrolling sections, on a desktop', async () => {
     await open(SIZES[0], 'dark');
-    const seen = await run<{ text: string; inside: boolean }>(`
+    const seen = await run<{ text: string; inside: boolean; scrolls: boolean; clear: number }>(`
       part('.head').click();
       await settle();
+      const sections = document.querySelector('#sections');
       const s = part('.status span').getBoundingClientRect();
-      const r = document.querySelector('#sections').getBoundingClientRect();
-      return { text: part('.status span').textContent, inside: s.width > 0 && s.top >= r.top && s.bottom <= r.bottom && s.left >= r.left && s.right <= r.right };`);
+      const r = sections.getBoundingClientRect();
+      const values = [...part('tycho-readouts').shadowRoot.querySelectorAll('dd b')].map((b) => b.getBoundingClientRect().right);
+      return {
+        text: part('.status span').textContent,
+        inside: s.width > 0 && s.top >= r.top && s.bottom <= r.bottom && s.left >= r.left && s.right <= r.right,
+        scrolls: sections.scrollHeight > sections.clientHeight,
+        clear: Math.min(...values.map((right) => r.right - right)),
+      };`);
     expect(seen.text).not.toBe('');
     expect(seen.inside).toBe(true);
+    expect(seen.scrolls).toBe(true);
+    expect(seen.clear).toBeGreaterThanOrEqual(14);
     expect(await errors()).toEqual([]);
   }, 120_000);
 

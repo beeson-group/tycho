@@ -31,7 +31,7 @@ const END = {
   'member cap': 'The continuation stopped at its cap of new members',
   'time limit': 'The continuation stopped at its time limit',
 };
-const SIDE = { min: 360, default: 520, stage: 480 };
+const SIDE = { min: 440, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
 const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
@@ -995,7 +995,7 @@ function syncManifolds() {
     man.period = m.period = period;
   }
   man.job = job;
-  requestAnimationFrame(() => computeArcs(job));
+  requestAnimationFrame(() => requestAnimationFrame(() => computeArcs(job)));
 }
 
 function adopt(job, found, kind) {
@@ -1010,8 +1010,11 @@ function adopt(job, found, kind) {
 
 function computeArcs(job) {
   if (job !== man.job) return;
+  if (job.starts === null) {
+    adopt(job, tycho.manifoldStarts(job.orbit, { count: job.count, offset: job.offset }));
+    return void requestAnimationFrame(() => computeArcs(job));
+  }
   const end = performance.now() + MANIFOLD.chunk;
-  if (job.starts === null) adopt(job, tycho.manifoldStarts(job.orbit, { count: job.count, offset: job.offset }));
   while (job.next < job.starts.length && performance.now() < end) {
     const options = { radii: job.radii, rtol: MANIFOLD.tolerance, atol: MANIFOLD.tolerance };
     try {
@@ -1036,12 +1039,6 @@ function computeArcs(job) {
   else requestAnimationFrame(() => computeArcs(job));
 }
 
-function arcLimit(chosen) {
-  let first = 0;
-  for (const i of chosen) if (man.arcs[i].stop !== null) first = Math.max(first, Math.abs(man.arcs[i].time[1]));
-  return Math.max(view.manifolds.duration * man.period, first);
-}
-
 function chosenArcs() {
   const { branches } = view.manifolds;
   const joined = ui.manifolds.kind === 'spiral' || ui.manifolds.kind === 'mobius';
@@ -1055,7 +1052,7 @@ function tubeArrays() {
   const chosen = chosenArcs();
   const at = chosen.indexOf(man.picked);
   const arcs = chosen.map((i) => man.arcs[i]);
-  const packed = tycho.manifoldArrays(arcs, arcLimit(chosen), at < 0 ? null : at, { length: unit().length });
+  const packed = tycho.manifoldArrays(arcs, view.manifolds.duration * man.period, at < 0 ? null : at, { length: unit().length });
   return { packed, chosen, key: JSON.stringify(Object.entries(packed.sets).map(([id, s]) => [id, s.trajectories])) };
 }
 
@@ -1075,14 +1072,13 @@ function pickedArc(event) {
 
 function syncPick() {
   const m = ui.manifolds;
-  const chosen = chosenArcs();
-  if (!chosen.includes(man.picked)) man.picked = null;
-  const arc = man.picked === null ? null : man.arcs[man.picked];
-  if (arc === null || arc === undefined) {
+  const limit = view.manifolds.duration * man.period;
+  const arc = man.arcs[man.picked];
+  if (!chosenArcs().includes(man.picked) || !(Math.abs(arc.time[1]) <= limit)) man.picked = null;
+  if (man.picked === null) {
     m.arc = null;
     return syncArcSend(null);
   }
-  const limit = arcLimit(chosen);
   let n = 1;
   while (n + 1 < arc.time.length && Math.abs(arc.time[n + 1]) <= limit) n++;
   m.arc = { phase: arc.phase, state: arc.state, stop: n + 1 < arc.time.length ? 'time' : arc.stop };
@@ -1220,8 +1216,8 @@ function buildMember() {
 
 function readoutItems(u) {
   return [
-    { key: 'jacobi', label: PARAMETER.jacobi.name, format: { decimals: 8, signed: true }, info: TIP.jacobi },
-    { key: 'period', label: PARAMETER.period.name, unit: u.timeUnit, format: { decimals: 7, integers: 3 } },
+    { key: 'jacobi', label: PARAMETER.jacobi.name, format: ABOUT.jacobi, info: TIP.jacobi },
+    { key: 'period', label: PARAMETER.period.name, unit: u.timeUnit, units: ['TU', 'days'], format: ABOUT.memberPeriod[u.timeUnit] },
     { key: 'source', label: 'source', chars: 6, info: TIP.source },
     { key: 'mu', label: 'μ', format: { decimals: 10 } },
   ];
@@ -1543,11 +1539,11 @@ const ABOUT = (() => {
     digitsOf(records.flatMap((r) => (r.limits?.[parameter] ?? []).flatMap((v) => scale(catalog.system(r.system)).map((f) => v * f))));
   const ends = records.flatMap((r) => r.ends.map((e) => (e === null ? '' : endText(e))));
   const mirrors = records.map((r) => catalog.records.get(r.mirror_of)).filter(Boolean).map((m) => nameOf(m));
-  const phaseTu = range('period', () => [1]);
-  const phaseDays = range('period', (s) => [days(s)]);
+  const periodTu = range('period', () => [1]);
+  const periodDays = range('period', (s) => [days(s)]);
   const durationTu = range('period', () => [MANIFOLD.periods]);
   const durationDays = range('period', (s) => [MANIFOLD.periods * days(s)]);
-  const phase = Math.max(phaseTu, phaseDays) + 3;
+  const phase = Math.max(periodTu, periodDays) + 3;
   const duration = Math.max(durationTu, durationDays) + 3;
   const reach = (s) => tycho.MANIFOLD_ESCAPE ** 2 + (2 * (1 - s.mass_ratio) * s.lunit) / s.radius_primary + (2 * s.mass_ratio * s.lunit) / s.radius_secondary;
   const fastest = systems.map((s) => Math.sqrt(reach(s)));
@@ -1559,18 +1555,19 @@ const ABOUT = (() => {
     point: { du: { decimals: 9, signed: true }, km: { ...sized(lkm, 10), signed: true } },
     count: { decimals: 0, integers: digitsOf(records.flatMap((r) => [r.released, r.count, r.jpl ?? 0, r.added ?? 0])) },
     period: { decimals: 6, integers: range('period', (s) => [1, days(s)]) },
+    memberPeriod: { TU: sized(periodTu, 13), days: sized(periodDays, 13) },
     jacobi: { decimals: 8, integers: range('jacobi', () => [1]), signed: true },
     stability: { digits: 5 },
     mirror: Math.max(1, ...mirrors.map((m) => m.length)),
     end: Math.max(1, ...ends.map((e) => e.length)),
     manifolds: {
       DU: {
-        phase: sized(phaseTu, phase),
+        phase: sized(periodTu, phase),
         duration: sized(durationTu, duration),
         velocity: { decimals: 6, integers: digitsOf(fastest), signed: true },
       },
       km: {
-        phase: sized(phaseDays, phase),
+        phase: sized(periodDays, phase),
         duration: sized(durationDays, duration),
         length: { decimals: 1, integers: digitsOf(systems.map((s) => tycho.MANIFOLD_ESCAPE * s.lunit)), signed: true },
         velocity: { decimals: 5, integers: digitsOf(systems.map((s, i) => (fastest[i] * s.lunit) / s.tunit)), signed: true },

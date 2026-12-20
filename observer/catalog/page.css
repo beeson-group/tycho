@@ -503,6 +503,8 @@ button[name='play'] .i {
 
   #sections {
     max-height: clamp(120px, calc(100dvh - 590px), 40dvh);
+    margin-right: -14px;
+    padding-right: 14px;
     overflow-y: auto;
     overscroll-behavior: contain;
   }

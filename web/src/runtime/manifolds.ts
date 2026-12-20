@@ -212,7 +212,8 @@ const TIPS = {
   branches: 'Arcs of Wˢ approach the orbit, and arcs of Wᵘ leave it on the side of the sign.',
   count: 'Each branch has N arcs, whose base points are spaced at equal arc length.',
   offset: 'The offset δ is the distance from the base point to the first state.',
-  duration: 'Arcs are propagated for at most 6T, and arcs of Wˢ are propagated backward.',
+  duration:
+    'Arcs are propagated for at most 6T, and arcs of Wˢ are propagated backward.\nT is the period of the member, or of the planar linear motion about the point.',
   phase: 'The phase τ is the time from the first state of the orbit to the base point.',
   stop: 'An arc is stopped at its duration, at 5 DU from the barycenter, or at a body.',
 };
@@ -581,12 +582,13 @@ export class TychoManifoldsElement extends Base {
     for (const b of BRANCHES) {
       const chip = this.chips[b];
       const minus = b[2] === '-';
-      const sign = joined ? ' ' : minus ? '−' : '+';
+      const sheet = joined && !minus;
+      const sign = sheet ? ' ' : minus ? '−' : '+';
       const ix = this.indices[b];
       if (ix.textContent !== b[1]! + sign) ix.replaceChildren(stamp('span', '', b[1]!), stamp('span', '', sign));
       chip.disabled = none || (joined && minus);
-      chip.setAttribute('aria-pressed', String(v.branches[b]));
-      const side = joined ? '' : minus ? ', minus side' : ', plus side';
+      chip.setAttribute('aria-pressed', String(v.branches[joined ? (`${b.slice(0, 2)}+` as ManifoldBranch) : b]));
+      const side = sheet ? '' : minus ? ', minus side' : ', plus side';
       chip.setAttribute('aria-label', `${b[1] === 's' ? 'Stable' : 'Unstable'} manifold${side}`);
     }
     this.count.disabled = none || k === 'collinear';

@@ -371,19 +371,26 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         },
       );
 
-      it('lays the readouts C, T, source, and μ out in two rows of two, each value inside its cell', async () => {
+      it(`lays the readouts C, T, source, and μ out in ${phone ? 'one column' : 'two rows of two'}, each label and value whole inside its cell`, async () => {
         const seen = await run<{ rows: number[][]; inside: boolean }>(`
           const cells = [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('.rgrid > div')];
           const boxes = cells.map((c) => c.getBoundingClientRect());
           const tops = [...new Set(boxes.map((b) => Math.round(b.top)))];
           return {
             rows: tops.map((t) => boxes.flatMap((b, k) => (Math.round(b.top) === t ? [k] : []))),
-            inside: cells.every((c) => c.querySelector('b').getBoundingClientRect().right <= c.getBoundingClientRect().right + 0.5),
+            inside: cells.every((c) => {
+              const label = c.querySelector('dt > span');
+              return c.querySelector('b').getBoundingClientRect().right <= c.getBoundingClientRect().right + 0.5 && label.scrollWidth <= label.clientWidth;
+            }),
           };`);
-        expect(seen.rows).toEqual([
-          [0, 1],
-          [2, 3],
-        ]);
+        expect(seen.rows).toEqual(
+          phone
+            ? [[0], [1], [2], [3]]
+            : [
+                [0, 1],
+                [2, 3],
+              ],
+        );
         expect(seen.inside).toBe(true);
       });
 
@@ -618,6 +625,100 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         expect(moves).toEqual([]);
       }, 60_000);
     });
+  }
+
+  for (const { name, width, height, phone, narrowest } of [
+    { name: 'a desktop', width: 1280, height: 800, phone: false, narrowest: false },
+    { name: 'a desktop with the side column at its narrowest', width: 1280, height: 800, phone: false, narrowest: true },
+    { name: 'a phone 320 px wide', width: 320, height: 640, phone: true, narrowest: false },
+  ]) {
+    it(`keeps each label and value of C, T, source, and μ whole, ${phone ? 'in one column' : 'in two rows of two'}, the page as wide as the window, and the cells in place at the longest period and the largest Jacobi constant of the catalog, in both unit systems, on ${name}`, async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      if (narrowest)
+        await run(`
+          const divider = document.querySelector('tycho-divider');
+          for (let k = 0; k < 40; k++) divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+          await settle();`);
+      const seen = await run<{ side: number; rows: number[][]; reached: boolean[]; clipped: string[]; wide: number[]; moves: string[] }>(`
+        const { catalog } = catalogPage;
+        const records = [...catalog.records.values()].filter((r) => r.limits);
+        const days = (r) => catalog.system(r.system).tunit / 86400;
+        const longest = records.reduce((a, b) => (b.limits.period[1] * days(b) > a.limits.period[1] * days(a) ? b : a));
+        const largest = records.reduce((a, b) => (Math.abs(b.limits.jacobi[1]) > Math.abs(a.limits.jacobi[1]) ? b : a));
+        const unit = async (id) => {
+          const input = document.querySelector('#units input[value=' + id + ']');
+          input.checked = true;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          await settle();
+        };
+        const go = async (r, size) => {
+          await set(control('system'), r.system);
+          await set(control('family'), r.family);
+          if (r.libr !== null) await set(control('libr'), String(r.libr));
+          if (r.branch !== null) await set(control('branch'), r.branch);
+          const { slot } = catalogPage;
+          const sizes = slot.members.map((m) => Math.abs(size(slot.branch.member(m))));
+          await set(control('member'), sizes.indexOf(Math.max(...sizes)));
+          return slot.record.key === r.key;
+        };
+        const cells = () => [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('.rgrid > div')];
+        const clipped = () =>
+          cells().flatMap((cell) => {
+            const label = cell.querySelector('dt > span');
+            const b = cell.querySelector('b');
+            const text = document.createRange();
+            text.selectNodeContents(b);
+            const out = label.scrollWidth > label.clientWidth + 0.5 ? ['the label ' + label.textContent] : [];
+            const box = b.getBoundingClientRect();
+            if (text.getBoundingClientRect().width > box.width + 0.5 || box.right > cell.getBoundingClientRect().right + 0.5) out.push('the value ' + b.textContent);
+            return out;
+          });
+        const boxes = () =>
+          cells().flatMap((cell) => [cell, ...cell.querySelectorAll('dt, dd, b')]).map((e) => {
+            const r = e.getBoundingClientRect();
+            return [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+          });
+        const tops = cells().map((c) => Math.round(c.getBoundingClientRect().top));
+        const out = {
+          side: parseFloat(getComputedStyle(document.querySelector('#first')).getPropertyValue('--side')),
+          rows: [...new Set(tops)].map((t) => tops.flatMap((top, k) => (top === t ? [k] : []))),
+          reached: [],
+          clipped: [],
+          wide: [],
+          moves: [],
+        };
+        let before = null;
+        for (const [r, size] of [[longest, (m) => m.period], [largest, (m) => m.jacobi]]) {
+          out.reached.push(await go(r, size));
+          for (const id of ['km', 'du']) {
+            await unit(id);
+            const where = r.key + ' in ' + id;
+            out.clipped.push(...clipped().map((c) => where + ': ' + c));
+            out.wide.push(document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            const now = boxes();
+            if (before !== null) out.moves.push(...now.filter((b, k) => b !== before[k]).map((b) => where + ': ' + b));
+            before = now;
+          }
+        }
+        return out;`);
+      expect(await errors()).toEqual([]);
+      if (narrowest) expect(seen.side).toBe(440);
+      expect(seen.rows).toEqual(
+        phone
+          ? [[0], [1], [2], [3]]
+          : [
+              [0, 1],
+              [2, 3],
+            ],
+      );
+      expect(seen.reached).toEqual([true, true]);
+      expect(seen.clipped).toEqual([]);
+      expect(seen.wide).toEqual([0, 0, 0, 0]);
+      expect(seen.moves).toEqual([]);
+    }, 120_000);
   }
 
   describe('colors the current orbit by its local stability, and the members and the member strip by the stability index', () => {

@@ -264,8 +264,8 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
       expect(seen).toEqual({
         orbit: { chips: ['Ws+', 'Ws−', 'Wu+', 'Wu−'], sliders: [false, false, false], source: false },
         collinear: { chips: ['Ws+', 'Ws−', 'Wu+', 'Wu−'], sliders: [true, false, false], source: false },
-        spiral: { chips: ['Ws', '-Ws', 'Wu', '-Wu'], sliders: [false, false, false], source: false },
-        mobius: { chips: ['Ws', '-Ws', 'Wu', '-Wu'], sliders: [false, false, false], source: false },
+        spiral: { chips: ['Ws', '-Ws−', 'Wu', '-Wu−'], sliders: [false, false, false], source: false },
+        mobius: { chips: ['Ws', '-Ws−', 'Wu', '-Wu−'], sliders: [false, false, false], source: false },
         none: { chips: ['-Ws+', '-Ws−', '-Wu+', '-Wu−'], sliders: [true, true, true], source: false },
       });
     }, 60000);

@@ -25,6 +25,7 @@ const anchors = new WeakSet<Element>();
 let bubble: HTMLElement | null = null;
 let shown: HTMLElement | null = null;
 let watcher: MutationObserver | null = null;
+let seen: IntersectionObserver | null = null;
 
 function tipBubble(): HTMLElement {
   if (bubble === null) {
@@ -75,6 +76,9 @@ function show(anchor: HTMLElement): void {
     });
     watcher.observe(anchor, { attributes: true, attributeOldValue: true, attributeFilter: ['data-tip', 'style', 'class'] });
     if (anchor.parentNode !== null) watcher.observe(anchor.parentNode, { childList: true });
+    seen?.disconnect();
+    seen = new IntersectionObserver(([entry]) => shown === anchor && entry?.isIntersecting === false && hide());
+    seen.observe(anchor);
   }
   place(anchor);
 }
@@ -83,6 +87,8 @@ function hide(): void {
   shown = null;
   watcher?.disconnect();
   watcher = null;
+  seen?.disconnect();
+  seen = null;
   if (bubble !== null) bubble.hidden = true;
 }
 
@@ -143,8 +149,9 @@ function listen(): void {
  * tap elsewhere. With `options.tap` false, a click or a tap on the element closes its tooltip and never opens it. It is placed below the element, or above it when the space below is too small, at least 8 px inside the window.
  *
  * The text of the tooltip is `text`, or the attribute `data-tip` of the element when `text` is not given. It is kept in `data-tip`, and
- * a page changes it there. An open tooltip is closed when its text changes or the element is removed, and it follows the element when the
- * element is moved, the page is scrolled, or the window is resized. One tooltip is shown at a time, as the element `<tycho-tip>` with the
+ * a page changes it there. An open tooltip is closed when its text changes, when the element is removed, and when the element is scrolled
+ * out of the window or out of a scrolling box. It follows the element when the element is moved, the page is scrolled, or the window is
+ * resized. One tooltip is shown at a time, as the element `<tycho-tip>` with the
  * id `tycho-tip`, which the attribute `aria-describedby` of the element names.
  *
  * @example

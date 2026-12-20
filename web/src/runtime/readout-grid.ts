@@ -1,8 +1,11 @@
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
 import { partStyle } from './tokens.js';
 
+const CELL = 190;
+const GAP = 24;
+
 export const GRID_CSS = `
-.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 200px)); gap: 2px 24px; margin: 0; }
+.rgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, ${CELL}px), 200px)); gap: 2px ${GAP}px; margin: 0; }
 .rgrid.stack { grid-template-columns: minmax(0, 1fr); gap: 0; }
 @container (max-width: 380px) { .rgrid.stack > div { flex-direction: column; align-items: flex-start; gap: 0; } .rgrid.stack .text dd { max-width: 100%; } }
 .rgrid[hidden] { display: none; }
@@ -79,8 +82,9 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * The class of the `<tycho-readouts>` element, a grid of readouts with a label and a value in each cell. A page gives the items once,
  * with {@link TychoReadoutsElement.items}, and then sets only their values, with {@link TychoReadoutsElement.set}. The cells keep their
  * places and their widths when the values change, and a value is never wrapped onto a second line. The cells are placed in columns of
- * about 200 px, as many as fit in the width of the element, in one column with the attribute `stack`, or in the count of columns given by
- * the attribute `columns`, which share the width of the element.
+ * about 200 px, as many as fit in the width of the element, in one column with the attribute `stack`, or in at most the count of columns
+ * given by the attribute `columns`, which share the width of the element. These columns are at least 190 px wide, and fewer columns are
+ * used in an element too narrow for them.
  *
  * @example
  * ```js
@@ -159,7 +163,8 @@ export class TychoReadoutsElement extends Base {
   private applyLayout(list: HTMLElement): void {
     list.classList.toggle('stack', this.hasAttribute('stack'));
     const columns = Number(this.getAttribute('columns'));
-    list.style.gridTemplateColumns = Number.isInteger(columns) && columns > 0 ? `repeat(${columns}, minmax(0, 1fr))` : '';
+    const share = `(100% - ${(columns - 1) * GAP}px) / ${columns}`;
+    list.style.gridTemplateColumns = Number.isInteger(columns) && columns > 0 ? `repeat(auto-fill, minmax(min(100%, max(${CELL}px, ${share})), 1fr))` : '';
   }
 
   private ensureList(): HTMLElement {

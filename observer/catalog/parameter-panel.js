@@ -278,8 +278,8 @@ const CHART =
   "The wheel, a pinch, a drag with the right button, and the keys + and - zoom. A drag away from the members, or a drag with the wheel button, " +
   "moves the view. A double click or the key 0 resets it.";
 const ALONG_CHART =
-  "Quantities along the current member and the selected members. A click or a drag moves the clock to the nearest point of the current member, " +
-  "and the arrow keys step through the members. The wheel, a pinch, and the keys + and - zoom. A double click or the key 0 resets the view.";
+  "Quantities along the current member and the selected members. On a click or a drag, the clock is moved to the nearest point of the current member. " +
+  "The arrow keys step through the members. The wheel, a pinch, and the keys + and - zoom. A double click or the key 0 resets the view.";
 const MODE = {
   members: {
     icon: "layers",

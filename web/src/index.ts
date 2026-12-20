@@ -23,6 +23,7 @@ export {
   localStability,
   manifoldArc,
   manifoldStarts,
+  manifoldStartsStepwise,
   monodromy,
   propagate,
   stabilityIndex,

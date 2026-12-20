@@ -1010,11 +1010,15 @@ function adopt(job, found, kind) {
 
 function computeArcs(job) {
   if (job !== man.job) return;
+  const end = performance.now() + MANIFOLD.chunk;
   if (job.starts === null) {
-    adopt(job, tycho.manifoldStarts(job.orbit, { count: job.count, offset: job.offset }));
+    job.monodromy ??= tycho.manifoldStartsStepwise(job.orbit, { count: job.count, offset: job.offset });
+    let step;
+    do step = job.monodromy.next();
+    while (!step.done && performance.now() < end);
+    if (step.done) adopt(job, step.value);
     return void requestAnimationFrame(() => computeArcs(job));
   }
-  const end = performance.now() + MANIFOLD.chunk;
   while (job.next < job.starts.length && performance.now() < end) {
     const options = { radii: job.radii, rtol: MANIFOLD.tolerance, atol: MANIFOLD.tolerance };
     try {

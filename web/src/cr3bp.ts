@@ -177,6 +177,20 @@ function integrate(
   keep: number,
   after?: AfterStep,
 ): Steps {
+  return integrating(y, rightHandSide, mu, duration, rtol, atol, keep, after, false).next().value as Steps;
+}
+
+function* integrating(
+  y: Float64Array,
+  rightHandSide: RightHandSide,
+  mu: number,
+  duration: number,
+  rtol: number,
+  atol: number,
+  keep: number,
+  after: AfterStep | undefined,
+  pauses: boolean,
+): Generator<void, Steps> {
   if (!(duration > 0 && duration < Infinity)) throw new Error(`the duration of a propagation is positive and finite, not ${duration}`);
   const n = y.length;
   const stride = 2 + 5 * keep;
@@ -255,6 +269,7 @@ function integrate(
     h *= afterReject ? Math.min(1, grow) : grow;
     previousError = Math.max(error, 1e-4);
     afterReject = false;
+    if (pauses) yield;
   }
   return { steps, rejected, dense, time: t };
 }
@@ -769,6 +784,10 @@ interface Factorization {
 }
 
 function factorize(orbit: PeriodicOrbitLike): Factorization {
+  return factorizing(orbit, false).next().value as Factorization;
+}
+
+function* factorizing(orbit: PeriodicOrbitLike, pauses: boolean): Generator<void, Factorization> {
   const { state, period, mass_ratio } = periodicOrbit(orbit);
   const y = new Float64Array(42);
   for (let i = 0; i < 6; i++) {
@@ -788,7 +807,7 @@ function factorize(orbit: PeriodicOrbitLike): Factorization {
     firstSteps.push(count);
     return 'changed';
   };
-  const { steps, dense } = integrate(y, variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, 42, after);
+  const { steps, dense } = yield* integrating(y, variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, 42, after, pauses);
   factors.push(y.slice(6));
   return { state: Float64Array.from(state), period, massRatio: mass_ratio, dense, steps, nodes, firstSteps, factors };
 }
@@ -859,9 +878,10 @@ function unit(v: Float64Array): Float64Array {
   return scaled(v, norm(v));
 }
 
-function iterate(start: Float64Array, cycle: (v: Float64Array) => Float64Array): Float64Array {
+function* iterating(start: Float64Array, cycle: (v: Float64Array) => Float64Array, pauses: boolean): Generator<void, Float64Array> {
   let v = unit(start);
   for (let iteration = 0; iteration < MOST_ITERATIONS; iteration++) {
+    if (pauses) yield;
     let w = cycle(v);
     let dot = 0;
     for (let i = 0; i < 6; i++) dot += w[i]! * v[i]!;
@@ -905,7 +925,7 @@ function normalized(v: Float64Array): Float64Array {
   return scaled(v, position < 1e-3 * whole ? whole : position);
 }
 
-function directions(f: Factorization, stable: boolean, sign: number): Float64Array[] {
+function* directions(f: Factorization, stable: boolean, sign: number, pauses: boolean): Generator<void, Float64Array[]> {
   const m = f.factors.length;
   const inverses = stable ? f.factors.map(inverse) : [];
   const cycle = (v: Float64Array): Float64Array => {
@@ -914,7 +934,7 @@ function directions(f: Factorization, stable: boolean, sign: number): Float64Arr
     return v;
   };
   const monodromyMatrix = cyclic(f, 0);
-  const first = iterate(largestColumn(stable ? inverse(monodromyMatrix) : monodromyMatrix), cycle);
+  const first = yield* iterating(largestColumn(stable ? inverse(monodromyMatrix) : monodromyMatrix), cycle, pauses);
   const nodes = [first];
   if (stable) {
     let v: Float64Array = first.map((x) => sign * x);
@@ -971,15 +991,27 @@ function phases(f: Factorization, count: number): number[] {
  * y, and z, is positive.
  */
 export function manifoldStarts(orbit: PeriodicOrbitLike, options: { count?: number; offset?: number } = {}): ManifoldStarts {
+  return starting(orbit, options, false).next().value as ManifoldStarts;
+}
+
+/**
+ * The computation of {@link manifoldStarts} step by step, as a generator that returns the same starts. It yields after each step of the integrator and each
+ * power iteration, so that a page can call `next()` until its time for the frame is spent, and go on in the next frame.
+ */
+export function manifoldStartsStepwise(orbit: PeriodicOrbitLike, options: { count?: number; offset?: number } = {}): Generator<void, ManifoldStarts> {
+  return starting(orbit, options, true);
+}
+
+function* starting(orbit: PeriodicOrbitLike, options: { count?: number; offset?: number }, pauses: boolean): Generator<void, ManifoldStarts> {
   const count = options.count ?? 24;
   const offset = options.offset ?? MANIFOLD_OFFSET;
-  const f = factorize(orbit);
+  const f = yield* factorizing(orbit, pauses);
   const { status, multiplier } = dominant(cyclic(f, 0));
   const none = (status: ManifoldStarts['status']): ManifoldStarts => ({ status, multiplier, period: f.period, starts: [] });
   if (status !== 'hyperbolic' && status !== 'mobius') return none(status);
   const sign = multiplier < 0 ? -1 : 1;
-  const stableNodes = directions(f, true, sign);
-  const unstableNodes = directions(f, false, sign);
+  const stableNodes = yield* directions(f, true, sign, pauses);
+  const unstableNodes = yield* directions(f, false, sign, pauses);
   const taus = phases(f, count);
   const points = taus.map((tau) => at(f, tau));
   const starts: ManifoldStart[] = [];

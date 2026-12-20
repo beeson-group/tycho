@@ -53,7 +53,8 @@ window.requestAnimationFrame = (cb) =>
     } finally {
       if (window.__measure && String(cb).includes('computeArcs')) window.__chunk = Math.max(window.__chunk, performance.now() - t0);
       if (window.__measure && String(cb).startsWith('async function flush')) __frames.push({ t, kind: 'flush' });
-      if (starts === null && job.starts !== null) __frames.push({ t, kind: 'monodromy', arcs: man.integrations - integrations });
+      if (starts === null && job.monodromy && String(cb).includes('computeArcs'))
+        __frames.push({ t, kind: 'monodromy', arcs: man.integrations - integrations, done: job.starts !== null });
     }
   });
 window.__gap = 0;
@@ -361,7 +362,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
-  it('cancels a computation when the member changes, and leaves only arcs of the new member, with each monodromy in a frame without an arc or a flush of the scene, and without a step of the computation above 50 ms', async () => {
+  it('cancels a computation when the member changes, and leaves only arcs of the new member, with each monodromy in frames without an arc or a flush of the scene, and without a step of the computation above 50 ms', async () => {
     await open(SIZES[0], 'dark');
     const seen = await run<{
       kind: string;
@@ -373,7 +374,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
       gap: number;
       faults: string[];
       parent: boolean;
-      monodromies: { arcs: number; flushed: boolean }[];
+      monodromies: { arcs: number; flushed: boolean; done: boolean }[];
     }>(`
       await hyperbolic();
       window.__measure = true;
@@ -419,20 +420,52 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
         parent: man.parent === catalog.address(slot.record.key, slot.member),
         monodromies: __frames
           .filter((f) => f.kind === 'monodromy')
-          .map((f) => ({ arcs: f.arcs, flushed: __frames.some((g) => g.kind === 'flush' && g.t === f.t) })),
+          .map((f) => ({ arcs: f.arcs, flushed: __frames.some((g) => g.kind === 'flush' && g.t === f.t), done: f.done })),
       };`);
     console.info(
       `longest step ${seen.chunk.toFixed(0)} ms, longest task ${seen.longest.toFixed(0)} ms, largest frame gap ${seen.gap.toFixed(0)} ms during the computation`,
     );
     expect(seen).toMatchObject({ faults: [], kind: 'orbit', stale: 0, done: 96, total: 96, parent: true });
-    expect(seen.monodromies).toEqual([
-      { arcs: 0, flushed: false },
-      { arcs: 0, flushed: false },
-    ]);
+    expect(seen.monodromies.filter((f) => f.done)).toHaveLength(2);
+    expect(seen.monodromies.filter((f) => f.arcs > 0 || f.flushed)).toEqual([]);
     expect(seen.chunk).toBeGreaterThan(0);
     expect(seen.chunk).toBeLessThan(50);
     expect(await errors()).toEqual([]);
   }, 120_000);
+
+  it.skipIf(!fullObserver)(
+    'spreads the monodromy of the last long period member of Saturn-Enceladus at L4 over many frames, without a step above 50 ms',
+    async () => {
+      await open(SIZES[0], 'dark');
+      const seen = await run<{ kind: string; frames: number; done: number; arcs: number; chunk: number; same: boolean }>(`
+      await record({ system: 'saturn-enceladus', family: 'longp', libr: '4' });
+      await member(catalogPage.slot.members.length - 1);
+      window.__measure = true;
+      window.__chunk = 0;
+      window.__frames = [];
+      part('.head').click();
+      await computed();
+      window.__measure = false;
+      const { slot, catalog } = catalogPage;
+      const { state, period } = slot.branch.member(slot.member);
+      const fresh = tycho.manifoldStarts([state, period, catalog.system(slot.record.system).mass_ratio], { count: m.value.count, offset: m.value.offset }).starts;
+      const monodromies = __frames.filter((f) => f.kind === 'monodromy');
+      return {
+        kind: m.kind,
+        frames: monodromies.length,
+        done: monodromies.filter((f) => f.done).length,
+        arcs: monodromies.reduce((n, f) => n + f.arcs, 0),
+        chunk: __chunk,
+        same: man.arcs.length === fresh.length && man.arcs.every((a, i) => a.state.every((x, c) => x === fresh[i].state[c])),
+      };`);
+      console.info(`monodromy over ${seen.frames} frames, longest step ${seen.chunk.toFixed(0)} ms`);
+      expect(seen).toMatchObject({ kind: 'orbit', done: 1, arcs: 0, same: true });
+      expect(seen.frames).toBeGreaterThan(10);
+      expect(seen.chunk).toBeLessThan(50);
+      expect(await errors()).toEqual([]);
+    },
+    180_000,
+  );
 
   it('keeps the member strip, the parameter panel, and the local stability working while the manifolds are shown', async () => {
     await open(SIZES[0], 'dark');

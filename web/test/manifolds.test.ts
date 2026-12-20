@@ -15,6 +15,7 @@ import {
   localStability,
   manifoldArc,
   manifoldStarts,
+  manifoldStartsStepwise,
   monodromy,
   multipliers,
   nodeFactors,
@@ -102,9 +103,10 @@ describe('the shared cases of the local stability and the manifolds', () => {
       cases.constants.manifold_offset,
       cases.constants.manifold_escape,
     ]);
-    expect([index.localStability, index.manifoldStarts, index.equilibriumStarts, index.manifoldArc]).toEqual([
+    expect([index.localStability, index.manifoldStarts, index.manifoldStartsStepwise, index.equilibriumStarts, index.manifoldArc]).toEqual([
       localStability,
       manifoldStarts,
+      manifoldStartsStepwise,
       equilibriumStarts,
       manifoldArc,
     ]);
@@ -329,6 +331,16 @@ describe('the starts of the manifolds of a periodic orbit', () => {
   it('give no starts for a Krein quartet or a stable orbit', () => {
     expect(manifoldStarts(orbit('earth-moon-halo-krein')).starts).toEqual([]);
     expect(manifoldStarts(orbit('earth-moon-dro')).starts).toEqual([]);
+  });
+
+  it.each(Object.keys(cases.orbits))('are the same when computed step by step, with a yield after each step of the integrator, for the orbit %s', (name) => {
+    const recipe = orbit(name);
+    const steps = manifoldStartsStepwise(recipe, { count });
+    let yields = 0;
+    let step = steps.next();
+    for (; !step.done; step = steps.next()) yields++;
+    expect(yields).toBeGreaterThan(nodeFactors(recipe).nodes.length);
+    expect(step.value).toEqual(manifoldStarts(recipe, { count }));
   });
 });
 

@@ -35,6 +35,7 @@ const SIDE = { min: 440, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
 const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
+const STABILITY_SPAN = 1e-4;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
 
@@ -210,7 +211,8 @@ function extentOf(parameter) {
     const j = STATE.indexOf(parameter);
     const kind = j < 0 ? [] : STATE.slice(j - (j % 3), j - (j % 3) + 3);
     const widest = Math.max(0, ...kind.map((name) => branch.extent(name)).map(([a, b]) => b - a));
-    drawn.extents[parameter] = hi - lo < ROUNDOFF * widest ? [(lo + hi - widest) / 2, (lo + hi + widest) / 2] : [lo, hi];
+    if (parameter === 'stability') drawn.extents[parameter] = [lo, Math.max(hi, lo + STABILITY_SPAN * lo)];
+    else drawn.extents[parameter] = hi - lo < ROUNDOFF * widest ? [(lo + hi - widest) / 2, (lo + hi + widest) / 2] : [lo, hi];
   }
   return drawn.extents[parameter];
 }
@@ -492,9 +494,9 @@ function sceneOf(arrays) {
     trajectory_sets: sets,
     inputs: {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
+      'show-manifolds': { kind: 'toggle', default: !man.stale },
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
       ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] && (part === 'points' || currentMember() !== null) }])),
-      'show-manifolds': { kind: 'toggle', default: !man.stale },
     },
     overlays: tiled
       ? []
@@ -568,9 +570,9 @@ async function flush() {
       await viewer.updateArrays(arcs.packed.arrays);
     }
     if (level >= ORBIT) viewer.setInput('member', coloring().value(slot.member));
+    if (arcs !== null) viewer.setInput('show-manifolds', !man.stale);
     if (level !== ARCS) say(notice);
   } catch (error) {
-    if (arcs !== null) viewer.setInput('show-manifolds', !man.stale);
     say(error?.rule === 'catalog-fetch' ? '' : error.message);
   }
   if (level !== ARCS) {
@@ -915,9 +917,9 @@ const man = {
   parent: null,
   arcs: [],
   picked: null,
+  stale: false,
   drawn: null,
   shown: '',
-  stale: false,
   down: null,
   integrations: 0,
   sends: [],
@@ -991,10 +993,10 @@ function syncManifolds() {
   } else if (member === null) {
     m.kind = 'none';
     m.status = MANIFOLD.empty;
-    return;
-  } else {
     man.arcs = [];
     man.stale = false;
+    return;
+  } else {
     const { state, period } = slot.branch.member(member);
     man.parent = catalog.address(slot.record.key, member);
     man.planar = catalog.families.find((f) => f.id === slot.record.family).planar;
@@ -1013,9 +1015,9 @@ function adopt(job, found, kind) {
   man.period = m.period = found.period;
   m.kind = kind ?? { hyperbolic: 'orbit', mobius: 'mobius' }[found.status] ?? 'none';
   if (found.starts.length === 0) m.status = MANIFOLD[found.status] ?? null;
+  man.stale = false;
   man.arcs = found.starts.map((start) => ({ ...start, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...start.state, ...start.state), stop: null }));
 }
-  man.stale = false;
 
 function computeArcs(job) {
   if (job !== man.job) return;

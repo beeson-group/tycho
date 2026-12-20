@@ -61,7 +61,7 @@ function originOf(url: string, name: string): string {
 
 export const projectLabel = (projectId: string): string => createHash('sha256').update(projectId, 'utf8').digest('hex').slice(0, 32);
 
-export const isWildcardOrigin = (origin: string | null): origin is string => !!origin && /^[a-z][a-z0-9+.-]*:\/\/\*\./i.test(origin);
+export const isWildcardOrigin = (origin: string | null): origin is string => !!origin && /^[a-z][a-z0-9+.-]*:\/\/\*[.-]/i.test(origin);
 
 export const projectOrigin = (origin: string, projectId: string): string => (isWildcardOrigin(origin) ? origin.replace('*', projectLabel(projectId)) : origin);
 
@@ -69,8 +69,8 @@ function wildcardOf(raw: string | null, name: string): string | null {
   if (!raw?.includes('*')) return raw;
   originOf(raw, name);
   const url = new URL(raw);
-  if (!/^\*\.[^*]+$/.test(url.hostname) || raw.split('*').length !== 2 || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new Error(`${name} may hold a * only as the first label of its host, as in https://*.decks.example.org`);
+  if (!/^\*[.-][a-z0-9][^*]*$/.test(url.hostname) || raw.split('*').length !== 2 || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error(`${name} may hold a * only at the start of its host, before a dot or a hyphen, as in https://*.decks.example.org or https://*-deck.example.org`);
   }
   return url.origin;
 }
@@ -80,8 +80,8 @@ function overlaps(a: string, b: string): boolean {
   const [wa, wb] = [isWildcardOrigin(a), isWildcardOrigin(b)];
   if (!wa && !wb) return new URL(a).origin === new URL(b).origin;
   if (wa && wb) return ha === hb;
-  const [domain, host] = wa ? [ha.slice(2), hb] : [hb.slice(2), ha];
-  return host === domain || host.endsWith(`.${domain}`);
+  const [tail, host] = wa ? [ha.slice(1), hb] : [hb.slice(1), ha];
+  return host.endsWith(tail) || `.${host}` === tail;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<ServerConfig> = {}): ServerConfig {

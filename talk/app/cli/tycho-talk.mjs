@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { FOLDERS, ROOT_FILES, inLayout, isWritten } from '../../src/layout.mjs';
+import { applyMove, describePlan, planMove } from './migrate.mjs';
 
 const CLI_PATH = fileURLToPath(import.meta.url);
 const THEME_DIRS = new Set(['theme', 'brand']);
@@ -933,6 +934,40 @@ async function askBranch({ repo, branch, files }) {
   }
 }
 
+async function askYes(question) {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return /^y(es)?$/i.test((await rl.question(question)).trim());
+  } catch {
+    return false;
+  } finally {
+    rl.close();
+  }
+}
+
+export async function migrateCommand(dir = process.cwd(), { yes = false, ask = null, log = console.log } = {}) {
+  const root = resolve(dir);
+  if (!existsSync(join(root, 'index.html'))) throw new Error(`${root} does not contain index.html`);
+  const move = async () => {
+    const plan = planMove(root);
+    for (const line of describePlan(plan)) log(line);
+    const none = { plan, moved: [], rewritten: [] };
+    if (!plan.moves.length) {
+      log('Nothing to move.');
+      return none;
+    }
+    if (!yes && !ask) {
+      log('Run tycho-talk migrate --yes to move them.');
+      return none;
+    }
+    if (!yes && !(await ask(`Move ${plan.moves.length} files? [y/N] `))) return none;
+    const result = applyMove(root, plan);
+    log(`Moved ${result.moved.length} files.`);
+    return { plan, ...result };
+  };
+  return existsSync(join(root, '.slides-sync')) ? locked(root, move) : move();
+}
+
 async function tokenFrom(flags, env) {
   if (flags['token-stdin']) return (await readAll(process.stdin)).trim();
   if (env.TYCHO_TALK_CLI_TOKEN) return env.TYCHO_TALK_CLI_TOKEN.trim();
@@ -1122,7 +1157,7 @@ export async function hookCommand(harness, event, rawStdin, dir = process.cwd(),
 function parseFlags(argv) {
   const flags = {};
   const pos = [];
-  const bare = new Set(['token-stdin', 'force', 'all', 'changed', 'allow-insecure-http', 'help']);
+  const bare = new Set(['token-stdin', 'force', 'all', 'changed', 'allow-insecure-http', 'help', 'yes']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
@@ -1148,6 +1183,8 @@ const USAGE = `Usage: tycho-talk <command>
                                          edits that conflict with the app on this branch of the repository
   watch [dir]                            sync on every change
   check [dir] [--slides 2,3] [--all]     sync, then check the changed slides in Chrome on the server
+  migrate [dir] [--yes]                  move the files of an older talk into figures/, videos/, tikz/,
+                                         data/, and src/, after one question
   hook <harness> <event> [dir]           run by the hooks of claude, codex, cursor, and antigravity
 
   --allow-insecure-http                  accept an http server that is not on localhost`;
@@ -1243,6 +1280,10 @@ async function main() {
     for (const p of res.problems) console.error(`slide ${p.slide} (${p.kind}): ${p.text}`);
     if (res.problems.length) process.exit(1);
     console.log('no problems');
+    return;
+  }
+  if (cmd === 'migrate') {
+    await migrateCommand(pos[0] || process.cwd(), { yes: flags.yes === true, ask: process.stdin.isTTY ? askYes : null });
     return;
   }
   if (cmd === 'hook') {

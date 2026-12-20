@@ -80,6 +80,8 @@ const AXES = `
     menu.value = id;
     menu.dispatchEvent(new Event('change', { bubbles: true }));
     await settle();
+    await new Promise((r) => setTimeout(r, 150));
+    await settle();
   };
   window.panelModule = await import(new URL('parameter-panel.js', location.href).href);
   window.places = () =>

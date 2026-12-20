@@ -17,7 +17,7 @@ const E = 'window.BeesonEditor';
 const SECRET = 'a secret of the relay of the tests';
 const ONLY = 'Only the host changes a TikZ figure';
 const CSV = 't,x,y\n0,1,0\n1,0.5,0.2\n2,0.25,0.3\n';
-const DECAY = writeFigure(fromHeader('figures/decay.csv', ['t', 'x', 'y']));
+const DECAY = writeFigure(fromHeader('data/decay.csv', ['t', 'x', 'y']));
 const ORBIT = '\\begin{tikzpicture}\n\\draw[accent] (0,0) circle (1);\n\\end{tikzpicture}\n';
 const DECK = TALK.replace('<p>First slide</p>', '<p>First slide</p>\n  <div class="tikz" data-figure="decay" style="width: 500px; height: 300px"></div>\n  <div class="tikz" data-figure="orbit" style="width: 300px; height: 300px; translate: 600px -300px"></div>');
 const PANEL = '#beeson-edit-panel-format';
@@ -36,8 +36,8 @@ const clear = (page) => page.evaluate(`${C}.app.note = null, ${C}.app.report()`)
 test('a guest is told that only the host changes a TikZ figure, and sees the figures and their state', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
   const folder = talkFolder(t, DECK);
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
-  mkdirSync(join(folder.talk, 'figures'));
-  for (const [name, text] of [['decay.csv', CSV], ['decay.tex', DECAY], ['orbit.tex', ORBIT]]) writeFileSync(join(folder.talk, 'figures', name), text);
+  for (const name of ['tikz', 'data']) mkdirSync(join(folder.talk, name));
+  for (const [name, text] of [['data/decay.csv', CSV], ['tikz/decay.tex', DECAY], ['tikz/orbit.tex', ORBIT]]) writeFileSync(join(folder.talk, name), text);
   const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config } });
   t.after(async () => {
     await stopEdit(edit);
@@ -92,6 +92,6 @@ test('a guest is told that only the host changes a TikZ figure, and sees the fig
   assert.equal(pane.off, true);
   assert.equal(pane.edit, true);
   assert.ok(!pane.text.includes('no longer in the shape'), pane.text);
-  assert.equal(read('figures/decay.tex'), DECAY);
-  assert.equal(read('figures/orbit.tex'), ORBIT);
+  assert.equal(read('tikz/decay.tex'), DECAY);
+  assert.equal(read('tikz/orbit.tex'), ORBIT);
 });

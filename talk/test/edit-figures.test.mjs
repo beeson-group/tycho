@@ -14,7 +14,8 @@ const TOOLS = { latex: '/nonexistent/latex', dvisvgm: '/nonexistent/dvisvgm' };
 function folder(t, files = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'slides figures-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  mkdirSync(join(dir, 'figures'));
+  mkdirSync(join(dir, 'tikz'));
+  mkdirSync(join(dir, 'data'));
   const write = (name, text) => writeFileSync(join(dir, name), text);
   for (const [name, text] of Object.entries(files)) write(name, text);
   const read = (name) => {
@@ -28,8 +29,8 @@ function folder(t, files = {}) {
 }
 
 function output(dir, name, source, box) {
-  const inputs = [...source.matchAll(/\{(figures\/[\w-]+\.csv)\}/g)].map((m) => m[1]);
-  if (source.includes('FAIL')) return { errors: [{ file: `figures/${name}.tex`, line: 1, message: 'Undefined control sequence' }], inputs };
+  const inputs = [...source.matchAll(/\{(data\/[\w-]+\.csv)\}/g)].map((m) => m[1]);
+  if (source.includes('FAIL')) return { errors: [{ file: `tikz/${name}.tex`, line: 1, message: 'Undefined control sequence' }], inputs };
   const figure = { hash: figureHash({ dir, source, box, inputs }), width: 10, height: 10, scale: 1, parts: 0, inputs, dark: '<svg>dark</svg>', light: '<svg>light</svg>' };
   return { figure, text: figureScript(name, figure) };
 }
@@ -69,19 +70,19 @@ async function twoPolls(w) {
 }
 
 test('at the start each missing or stale figure is compiled once and written, and a current one is not compiled', async (t) => {
-  const f = folder(t, { 'figures/a.tex': DRAWING, 'figures/b.tex': DRAWING.replace('1,1', '2,2'), 'figures/c.tex': DRAWING.replace('1,1', '3,3') });
+  const f = folder(t, { 'tikz/a.tex': DRAWING, 'tikz/b.tex': DRAWING.replace('1,1', '2,2'), 'tikz/c.tex': DRAWING.replace('1,1', '3,3') });
   const html = deck(tag('a'), tag('b'), tag('c'), tag('a', 100, 100));
   const box = { width: 600, height: 400 };
-  f.write('figures/c.js', output(f.dir, 'c', f.read('figures/c.tex'), box).text);
-  f.write('figures/b.js', output(f.dir, 'b', DRAWING, box).text);
+  f.write('tikz/c.js', output(f.dir, 'c', f.read('tikz/c.tex'), box).text);
+  f.write('tikz/b.js', output(f.dir, 'b', DRAWING, box).text);
   const { w, c, seen } = watcher(f, html);
   await w.idle();
   assert.deepEqual(c.calls.map((call) => call.name).sort(), ['a', 'b']);
   assert.deepEqual(c.calls.find((call) => call.name === 'a').box, box);
-  for (const name of ['a', 'b']) assert.equal(f.read(`figures/${name}.js`), output(f.dir, name, f.read(`figures/${name}.tex`), box).text);
-  assert.deepEqual(readdirSync(join(f.dir, 'figures')).filter((name) => name.startsWith('.')), [], 'a temporary file is left');
+  for (const name of ['a', 'b']) assert.equal(f.read(`tikz/${name}.js`), output(f.dir, name, f.read(`tikz/${name}.tex`), box).text);
+  assert.deepEqual(readdirSync(join(f.dir, 'tikz')).filter((name) => name.startsWith('.')), [], 'a temporary file is left');
   const state = w.state();
-  for (const name of ['a', 'b', 'c']) assert.equal(state.outputs[name], output(f.dir, name, f.read(`figures/${name}.tex`), box).figure.hash);
+  for (const name of ['a', 'b', 'c']) assert.equal(state.outputs[name], output(f.dir, name, f.read(`tikz/${name}.tex`), box).figure.hash);
   assert.equal(state.uncompiled, 0);
   assert.equal(state.compiling, null);
   assert.deepEqual(state.errors, {});
@@ -93,14 +94,14 @@ test('at the start each missing or stale figure is compiled once and written, an
 });
 
 test('a change of a source, of an input, or of the preamble is compiled once it is stable', async (t) => {
-  const f = folder(t, { 'figures/a.tex': '\\begin{tikzpicture}\\draw plot file {figures/a.csv};\\end{tikzpicture}\n', 'figures/a.csv': '0 0\n' });
+  const f = folder(t, { 'tikz/a.tex': '\\begin{tikzpicture}\\draw plot file {data/a.csv};\\end{tikzpicture}\n', 'data/a.csv': '0 0\n' });
   const { w, c } = watcher(f, deck(tag('a')));
   await w.idle();
   assert.equal(c.calls.length, 1);
   const rev = w.rev;
   for (const [file, text] of [
-    ['figures/a.tex', `${f.read('figures/a.tex')}% changed\n`],
-    ['figures/a.csv', '1 1\n'],
+    ['tikz/a.tex', `${f.read('tikz/a.tex')}% changed\n`],
+    ['data/a.csv', '1 1\n'],
     ['preamble.tex', '\\newcommand{\\x}{x}\n'],
   ]) {
     const before = c.calls.length;
@@ -113,20 +114,20 @@ test('a change of a source, of an input, or of the preamble is compiled once it 
     assert.equal(c.calls.length, before + 1, `a change of ${file} is not compiled`);
   }
   assert.ok(w.rev > rev);
-  assert.equal(w.state().outputs.a, output(f.dir, 'a', f.read('figures/a.tex'), { width: 600, height: 400 }).figure.hash);
+  assert.equal(w.state().outputs.a, output(f.dir, 'a', f.read('tikz/a.tex'), { width: 600, height: 400 }).figure.hash);
   await w.stop();
 });
 
 test('after a failed compile the errors are told, the last good output is kept, and the same inputs are not compiled again', async (t) => {
-  const f = folder(t, { 'figures/a.tex': DRAWING });
+  const f = folder(t, { 'tikz/a.tex': DRAWING });
   const { w, c, seen } = watcher(f, deck(tag('a')));
   await w.idle();
-  const good = f.read('figures/a.js');
-  f.write('figures/a.tex', DRAWING.replace('\\draw', '\\FAIL'));
+  const good = f.read('tikz/a.js');
+  f.write('tikz/a.tex', DRAWING.replace('\\draw', '\\FAIL'));
   await twoPolls(w);
   assert.equal(c.calls.length, 2);
-  assert.equal(f.read('figures/a.js'), good);
-  assert.deepEqual(w.state().errors, { a: [{ file: 'figures/a.tex', line: 1, message: 'Undefined control sequence' }] });
+  assert.equal(f.read('tikz/a.js'), good);
+  assert.deepEqual(w.state().errors, { a: [{ file: 'tikz/a.tex', line: 1, message: 'Undefined control sequence' }] });
   assert.equal(w.state().uncompiled, 1);
   assert.ok(w.state().compiled.a);
   for (let i = 0; i < 3; i++) await twoPolls(w);
@@ -134,20 +135,20 @@ test('after a failed compile the errors are told, the last good output is kept, 
   w.written(deck(tag('a', 300, 300)));
   await w.idle();
   assert.equal(c.calls.length, 3);
-  f.write('figures/new.csv', '0 0\n');
+  f.write('data/new.csv', '0 0\n');
   for (let i = 0; i < 3; i++) await twoPolls(w);
   assert.equal(c.calls.length, 4);
-  f.write('figures/a.tex', DRAWING);
+  f.write('tikz/a.tex', DRAWING);
   await twoPolls(w);
   assert.equal(c.calls.length, 5);
   assert.deepEqual(w.state().errors, {});
   assert.equal(w.state().uncompiled, 0);
-  assert.ok(seen.log.some((line) => line.includes('figures/a.tex:1: Undefined control sequence')), seen.log.join('\n'));
+  assert.ok(seen.log.some((line) => line.includes('tikz/a.tex:1: Undefined control sequence')), seen.log.join('\n'));
   await w.stop();
 });
 
 test('a figure without a source or with an invalid name is not compiled, and is not counted as not compiled, since npm run check tells it', async (t) => {
-  const f = folder(t, { 'figures/a.tex': DRAWING, 'figures/bad name.tex': DRAWING });
+  const f = folder(t, { 'tikz/a.tex': DRAWING, 'tikz/bad name.tex': DRAWING });
   const html = deck(tag('a'), tag('lost'), tag('bad name'), '<div class="tikz"></div>');
   f.write('index.html', html);
   const { w, c } = watcher(f, html);
@@ -157,7 +158,7 @@ test('a figure without a source or with an invalid name is not compiled, and is 
   assert.equal(w.state().uncompiled, 0);
   assert.deepEqual(Object.keys(w.state().outputs).sort(), ['a', 'lost']);
   assert.equal(w.state().outputs.lost, null);
-  f.write('figures/lost.tex', DRAWING);
+  f.write('tikz/lost.tex', DRAWING);
   await twoPolls(w);
   assert.deepEqual(c.calls.map((call) => call.name), ['a', 'lost']);
   assert.equal(w.state().uncompiled, 0);
@@ -165,23 +166,23 @@ test('a figure without a source or with an invalid name is not compiled, and is 
 });
 
 test('an output written by another program is told with its hash, and an output that is stale for it is compiled', async (t) => {
-  const f = folder(t, { 'figures/a.tex': DRAWING });
+  const f = folder(t, { 'tikz/a.tex': DRAWING });
   const { w, c, seen } = watcher(f, deck(tag('a')));
   await w.idle();
   const changes = seen.changes;
   const box = { width: 600, height: 400 };
   const pulled = `${DRAWING}% pulled\n`;
-  f.write('figures/a.tex', pulled);
-  f.write('figures/a.js', output(f.dir, 'a', pulled, box).text);
+  f.write('tikz/a.tex', pulled);
+  f.write('tikz/a.js', output(f.dir, 'a', pulled, box).text);
   await twoPolls(w);
   assert.equal(c.calls.length, 1);
   assert.ok(seen.changes > changes);
   assert.equal(w.state().outputs.a, output(f.dir, 'a', pulled, box).figure.hash);
-  f.write('figures/a.tex', DRAWING);
+  f.write('tikz/a.tex', DRAWING);
   await twoPolls(w);
   assert.equal(c.calls.length, 2);
   const stale = output(f.dir, 'a', `${DRAWING}% old\n`, box);
-  f.write('figures/a.js', stale.text);
+  f.write('tikz/a.js', stale.text);
   await twoPolls(w);
   assert.equal(c.calls.length, 3);
   assert.equal(w.state().outputs.a, output(f.dir, 'a', DRAWING, box).figure.hash);
@@ -189,17 +190,17 @@ test('an output written by another program is told with its hash, and an output 
 });
 
 test('an output written again with the same size and time, as within one tick of the clock of Windows, is read again', async (t) => {
-  const f = folder(t, { 'figures/a.tex': DRAWING });
+  const f = folder(t, { 'tikz/a.tex': DRAWING });
   const { w, c } = watcher(f, deck(tag('a')));
   await w.idle();
   assert.equal(c.calls.length, 1);
-  const file = join(f.dir, 'figures', 'a.js');
+  const file = join(f.dir, 'tikz', 'a.js');
   const second = Math.floor(Date.now() / 1000);
   utimesSync(file, second, second);
   await twoPolls(w);
   const stale = output(f.dir, 'a', `${DRAWING}% old\n`, { width: 600, height: 400 });
-  assert.equal(stale.text.length, f.read('figures/a.js').length);
-  f.write('figures/a.js', stale.text);
+  assert.equal(stale.text.length, f.read('tikz/a.js').length);
+  f.write('tikz/a.js', stale.text);
   utimesSync(file, second, second);
   await twoPolls(w);
   assert.equal(c.calls.length, 2);
@@ -207,9 +208,9 @@ test('an output written again with the same size and time, as within one tick of
 });
 
 test('a preview is compiled before the stale figures and writes nothing, and a newer preview of the same page takes the place of one that waits', async (t) => {
-  const f = folder(t, { 'figures/a.tex': DRAWING, 'figures/b.tex': DRAWING });
-  f.write('figures/a.js', output(f.dir, 'a', DRAWING, { width: 600, height: 400 }).text);
-  f.write('figures/b.js', output(f.dir, 'b', DRAWING, { width: 600, height: 400 }).text);
+  const f = folder(t, { 'tikz/a.tex': DRAWING, 'tikz/b.tex': DRAWING });
+  f.write('tikz/a.js', output(f.dir, 'a', DRAWING, { width: 600, height: 400 }).text);
+  f.write('tikz/b.js', output(f.dir, 'b', DRAWING, { width: 600, height: 400 }).text);
   const { w, c } = watcher(f, deck(tag('a'), tag('b')));
   await w.idle();
   assert.equal(c.calls.length, 0);
@@ -218,7 +219,7 @@ test('a preview is compiled before the stale figures and writes nothing, and a n
   const second = w.preview('page-1', 'a', `${DRAWING}% 2\n`, { width: 100, height: 100 });
   const other = w.preview('page-2', 'b', `${DRAWING}% other\n`, { width: 100, height: 100 });
   const third = w.preview('page-1', 'a', `${DRAWING}% 3\n`, { width: 100, height: 100 });
-  f.write('figures/b.tex', `${DRAWING}% changed\n`);
+  f.write('tikz/b.tex', `${DRAWING}% changed\n`);
   for (let i = 0; i < 2; i++) {
     w.poll();
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -233,16 +234,16 @@ test('a preview is compiled before the stale figures and writes nothing, and a n
   );
   assert.deepEqual(answers[0], { superseded: true });
   assert.equal(answers[2].figure.hash, output(f.dir, 'a', `${DRAWING}% 3\n`, { width: 100, height: 100 }).figure.hash);
-  assert.equal(f.read('figures/a.tex'), DRAWING);
-  assert.equal(f.read('figures/a.js'), output(f.dir, 'a', DRAWING, { width: 600, height: 400 }).text);
+  assert.equal(f.read('tikz/a.tex'), DRAWING);
+  assert.equal(f.read('tikz/a.js'), output(f.dir, 'a', DRAWING, { width: 600, height: 400 }).text);
   const failed = await w.preview('page-1', 'a', '\\FAIL', { width: 100, height: 100 });
-  assert.deepEqual(failed, { errors: [{ file: 'figures/a.tex', line: 1, message: 'Undefined control sequence' }] });
+  assert.deepEqual(failed, { errors: [{ file: 'tikz/a.tex', line: 1, message: 'Undefined control sequence' }] });
   assert.deepEqual(w.state().errors, {}, 'a failed preview is told as an error of the figure');
   await w.stop();
 });
 
 test('without latex or dvisvgm nothing is compiled, and the state tells it', async (t) => {
-  const f = folder(t, { 'figures/a.tex': DRAWING });
+  const f = folder(t, { 'tikz/a.tex': DRAWING });
   const { w, c } = watcher(f, deck(tag('a')), { tools: { latex: null, dvisvgm: '/nonexistent/dvisvgm' } });
   await w.idle();
   await twoPolls(w);
@@ -253,8 +254,8 @@ test('without latex or dvisvgm nothing is compiled, and the state tells it', asy
 });
 
 test('a figure whose preamble changes during its compile is compiled again', async (t) => {
-  const f = folder(t, { 'figures/a.tex': DRAWING, 'preamble.tex': 'one\n' });
-  f.write('figures/a.js', output(f.dir, 'a', `${DRAWING}% old\n`, { width: 600, height: 400 }).text);
+  const f = folder(t, { 'tikz/a.tex': DRAWING, 'preamble.tex': 'one\n' });
+  f.write('tikz/a.js', output(f.dir, 'a', `${DRAWING}% old\n`, { width: 600, height: 400 }).text);
   const read = [];
   const compile = async ({ dir, name, source, box }) => {
     const texts = { preamble: readFileSync(join(dir, 'preamble.tex'), 'utf8') };
@@ -272,13 +273,13 @@ test('a figure whose preamble changes during its compile is compiled again', asy
 });
 
 test('a stop ends the compile that runs, and a newer preview of a page ends the preview of this page that runs', async (t) => {
-  const f = folder(t, { 'figures/a.tex': DRAWING });
+  const f = folder(t, { 'tikz/a.tex': DRAWING });
   const signals = [];
   const compile = ({ name, signal }) => {
     signals.push(signal);
     return new Promise((done) => signal.addEventListener('abort', () => done({ errors: [{ file: null, line: null, message: 'stopped' }] }), { once: true }));
   };
-  f.write('figures/a.js', output(f.dir, 'a', DRAWING, { width: 600, height: 400 }).text);
+  f.write('tikz/a.js', output(f.dir, 'a', DRAWING, { width: 600, height: 400 }).text);
   const { w } = watcher(f, deck(tag('a')), { compiler: { compile } });
   await w.idle();
   const first = w.preview('page-1', 'a', `${DRAWING}% 1\n`, { width: 100, height: 100 });

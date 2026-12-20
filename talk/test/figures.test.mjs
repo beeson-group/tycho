@@ -63,8 +63,8 @@ test('latex and dvisvgm are looked up only in TYCHO_TALK_TEXBIN, or in the forme
 const CSV = 't,x,y\n0,1,0\n1,0.6,0.3\n2,0.37,0.45\n3,0.22,0.5\n4,0.14,0.48\n5,0.08,0.44\n';
 const DECAY = `\\begin{tikzpicture}
 \\begin{axis}[xlabel={$t$}, ylabel={amplitude}]
-\\addplot+[part=x, mark=none] table[x=t, y=x, col sep=comma]{figures/decay.csv} node[pos=1, anchor=west] {$x(t)$};
-\\addplot+[part=y, mark=none] table[x=t, y=y, col sep=comma]{figures/decay.csv} node[pos=1, anchor=west] {$y(t)$};
+\\addplot+[part=x, mark=none] table[x=t, y=x, col sep=comma]{data/decay.csv} node[pos=1, anchor=west] {$x(t)$};
+\\addplot+[part=y, mark=none] table[x=t, y=y, col sep=comma]{data/decay.csv} node[pos=1, anchor=west] {$y(t)$};
 \\end{axis}
 \\end{tikzpicture}
 `;
@@ -152,7 +152,7 @@ test('an SVG of dvisvgm is kept without its prolog and comments, with ids unique
 });
 
 test('the script of a figure is one assignment in ASCII to window.beesonFigures', () => {
-  const figure = { hash: '0123456789abcdef', width: 600, height: 480, scale: 1, parts: ['x'], inputs: ['figures/decay.csv'], dark: "<svg><text>\u00e9</text></svg>", light: '<svg></svg>' };
+  const figure = { hash: '0123456789abcdef', width: 600, height: 480, scale: 1, parts: ['x'], inputs: ['data/decay.csv'], dark: "<svg><text>\u00e9</text></svg>", light: '<svg></svg>' };
   const script = figureScript('decay', figure);
   assert.ok(!/[^\x20-\x7e\n]/.test(script), 'a character outside ASCII');
   assert.match(script, /^\(window\.beesonFigures \?\?= \{\}\)\["decay"\] = \{\n/);
@@ -161,14 +161,14 @@ test('the script of a figure is one assignment in ASCII to window.beesonFigures'
 });
 
 test('a pgfplots figure from a CSV file is fitted to its box, with its curves as parts in the colors of each mode', { skip: WITHOUT_TEX }, async (t) => {
-  const dir = folder(t, { 'figures/decay.tex': DECAY, 'figures/decay.csv': CSV });
+  const dir = folder(t, { 'tikz/decay.tex': DECAY, 'data/decay.csv': CSV });
   const { figure, text, errors } = await compileFigure({ dir, name: 'decay', box: { width: 600, height: 480 } });
   assert.equal(errors, undefined);
   assert.ok(Math.abs(figure.width - 600) <= 2, `width ${figure.width}`);
   assert.ok(Math.abs(figure.height - 480) <= 2, `height ${figure.height}`);
   assert.equal(figure.scale, 1);
   assert.deepEqual(figure.parts, ['x', 'y']);
-  assert.deepEqual(figure.inputs, ['figures/decay.csv']);
+  assert.deepEqual(figure.inputs, ['data/decay.csv']);
   for (const mode of ['dark', 'light']) {
     const svg = figure[mode];
     assert.ok(svg.startsWith('<svg') && svg.trimEnd().endsWith('</svg>'));
@@ -181,11 +181,11 @@ test('a pgfplots figure from a CSV file is fitted to its box, with its curves as
   assert.match(figure.light, /#c8571e/i);
   assert.doesNotMatch(figure.dark, /#c8571e/i);
   assert.deepEqual(run(text).decay, figure);
-  assert.throws(() => readFileSync(join(dir, 'figures', 'decay.js')));
+  assert.throws(() => readFileSync(join(dir, 'tikz', 'decay.js')));
 });
 
 test('a TikZ figure is fitted to its box by a scale of its coordinates, up or down, with its text at 36 px', { skip: WITHOUT_TEX }, async (t) => {
-  const dir = folder(t, { 'figures/orbit.tex': ORBIT });
+  const dir = folder(t, { 'tikz/orbit.tex': ORBIT });
   const natural = (await compileFigure({ dir, name: 'orbit' })).figure;
   assert.deepEqual(natural.parts, ['moon']);
   for (const box of [{ width: 900, height: 900 }, { width: 400, height: 900 }, { width: 2000, height: 300 }]) {
@@ -200,7 +200,7 @@ test('a TikZ figure is fitted to its box by a scale of its coordinates, up or do
 });
 
 test('a figure is compiled without blocking the event loop', { skip: WITHOUT_TEX }, async (t) => {
-  const dir = folder(t, { 'figures/orbit.tex': ORBIT });
+  const dir = folder(t, { 'tikz/orbit.tex': ORBIT });
   let ticks = 0;
   const timer = setInterval(() => ticks++, 5);
   try {
@@ -215,7 +215,7 @@ test('a figure is compiled without blocking the event loop', { skip: WITHOUT_TEX
 
 test('a TikZ figure without a width or a height is compiled in its box without an error', { skip: WITHOUT_TEX }, async (t) => {
   const sources = { empty: '\\begin{tikzpicture}\n\\end{tikzpicture}\n', flat: '\\begin{tikzpicture}\n\\draw[line width=0pt] (0,0) -- (2,0);\n\\end{tikzpicture}\n' };
-  const dir = folder(t, Object.fromEntries(Object.entries(sources).map(([name, text]) => [`figures/${name}.tex`, text])));
+  const dir = folder(t, Object.fromEntries(Object.entries(sources).map(([name, text]) => [`tikz/${name}.tex`, text])));
   for (const name of Object.keys(sources)) {
     const { errors, figure } = await compileFigure({ dir, name, box: { width: 600, height: 400 } });
     assert.equal(errors, undefined, `${name}: ${JSON.stringify(errors)}`);
@@ -224,11 +224,11 @@ test('a TikZ figure without a width or a height is compiled in its box without a
 });
 
 test('an error of TeX is given with the file and the line of the source, and with the line of the preamble', { skip: WITHOUT_TEX }, async (t) => {
-  const dir = folder(t, { 'figures/decay.tex': DECAY, 'figures/decay.csv': CSV, 'preamble.tex': '\\documentclass{article}\n\\newcommand{\\R}{\\mathbb{R}}\n\\begin{document}\n' });
+  const dir = folder(t, { 'tikz/decay.tex': DECAY, 'data/decay.csv': CSV, 'preamble.tex': '\\documentclass{article}\n\\newcommand{\\R}{\\mathbb{R}}\n\\begin{document}\n' });
   const broken = DECAY.replace('\\end{tikzpicture}', '\\undefinedmacro\n\\end{tikzpicture}');
   const { errors, figure } = await compileFigure({ dir, name: 'decay', source: broken });
   assert.equal(figure, undefined);
-  assert.deepEqual(errors[0], { file: 'figures/decay.tex', line: 6, message: 'Undefined control sequence' });
+  assert.deepEqual(errors[0], { file: 'tikz/decay.tex', line: 6, message: 'Undefined control sequence' });
   writeFileSync(join(dir, 'preamble.tex'), '\\documentclass{article}\n\\usepackage{notapackage}\n\\begin{document}\n');
   assert.deepEqual((await compileFigure({ dir, name: 'decay' })).errors[0], { file: 'preamble.tex', line: 2, message: "LaTeX Error: File `notapackage.sty' not found" });
   writeFileSync(join(dir, 'preamble.tex'), '\\newcommand{\\amp}{\\textit{amplitude}}\n');
@@ -237,7 +237,7 @@ test('an error of TeX is given with the file and the line of the source, and wit
 
 test('a figure knows the commands of amsmath, amssymb, and bm that a macro of the preamble uses', { skip: WITHOUT_TEX }, async (t) => {
   const preamble = '\\newcommand{\\vb}[1]{\\boldsymbol{#1}}\n\\newcommand{\\R}{\\mathbb{R}}\n';
-  const dir = folder(t, { 'figures/decay.tex': DECAY, 'figures/decay.csv': CSV, 'preamble.tex': preamble });
+  const dir = folder(t, { 'tikz/decay.tex': DECAY, 'data/decay.csv': CSV, 'preamble.tex': preamble });
   for (const label of ['$\\vb{r}$', '$\\R$', '$\\bm{v}$', '$\\text{a}$']) {
     const { errors } = await compileFigure({ dir, name: 'decay', source: DECAY.replace('{amplitude}', `{${label}}`) });
     assert.equal(errors, undefined, `${label}: ${JSON.stringify(errors)}`);
@@ -248,7 +248,7 @@ test('a figure knows the commands of amsmath, amssymb, and bm that a macro of th
 
 test('a figure is compiled with a preamble that defines an operator and kinds of theorem', { skip: WITHOUT_TEX }, async (t) => {
   const preamble = '\\DeclareMathOperator{\\Jac}{J}\n\\newtheorem{theorem}{Theorem}\n\\theoremstyle{definition}\n\\newtheorem*{remark}{Remark}\n';
-  const dir = folder(t, { 'figures/decay.tex': DECAY, 'figures/decay.csv': CSV, 'preamble.tex': preamble });
+  const dir = folder(t, { 'tikz/decay.tex': DECAY, 'data/decay.csv': CSV, 'preamble.tex': preamble });
   const source = DECAY.replace('{amplitude}', '{$\\Jac x$}');
   assert.equal((await compileFigure({ dir, name: 'decay', source })).errors, undefined);
   writeFileSync(join(dir, 'preamble.tex'), `\\usepackage{amsmath,amsthm}\n${preamble}`);
@@ -256,7 +256,7 @@ test('a figure is compiled with a preamble that defines an operator and kinds of
 });
 
 test('the demo figure compiles with the demo preamble', { skip: WITHOUT_TEX }, async (t) => {
-  const dir = folder(t, { 'figures/cr3bp.tex': readFileSync('figures/cr3bp.tex', 'utf8'), 'preamble.tex': readFileSync('preamble.tex', 'utf8') });
+  const dir = folder(t, { 'tikz/cr3bp.tex': readFileSync('tikz/cr3bp.tex', 'utf8'), 'preamble.tex': readFileSync('preamble.tex', 'utf8') });
   const { errors, figure } = await compileFigure({ dir, name: 'cr3bp', box: { width: 800, height: 700 } });
   assert.equal(errors, undefined, JSON.stringify(errors));
   assert.ok(figure.parts.length > 0);
@@ -270,17 +270,17 @@ const tex = (root, texbin) => {
   return { out: `${done.stdout}${done.stderr}`, status: done.status };
 };
 const output = (root, name, box, inputs = []) => {
-  const hash = figureHash({ dir: root, source: readFileSync(join(root, 'figures', `${name}.tex`), 'utf8'), box, inputs });
-  writeFileSync(join(root, 'figures', `${name}.js`), figureScript(name, { hash, width: 10, height: 10, scale: 1, parts: [], inputs, dark: '<svg></svg>', light: '<svg></svg>' }));
+  const hash = figureHash({ dir: root, source: readFileSync(join(root, 'tikz', `${name}.tex`), 'utf8'), box, inputs });
+  writeFileSync(join(root, 'tikz', `${name}.js`), figureScript(name, { hash, width: 10, height: 10, scale: 1, parts: [], inputs, dark: '<svg></svg>', light: '<svg></svg>' }));
 };
 
 test('the hash of a figure is read with LF line ends, and it changes with the source, the files it reads, the preamble, and the box', (t) => {
-  const root = folder(t, { 'figures/decay.csv': CSV, 'preamble.tex': '\\newcommand{\\amp}{a}\n', 'more.tex': 'x\n' });
-  const base = { dir: root, source: DECAY, box: { width: 600, height: 480 }, inputs: ['figures/decay.csv', 'more.tex'] };
+  const root = folder(t, { 'data/decay.csv': CSV, 'preamble.tex': '\\newcommand{\\amp}{a}\n', 'more.tex': 'x\n' });
+  const base = { dir: root, source: DECAY, box: { width: 600, height: 480 }, inputs: ['data/decay.csv', 'more.tex'] };
   const hash = figureHash(base);
   assert.match(hash, /^[0-9a-f]{16}$/);
   assert.equal(figureHash({ ...base, source: DECAY.replace(/\n/g, '\r\n') }), hash);
-  writeFileSync(join(root, 'figures/decay.csv'), CSV.replace(/\n/g, '\r\n'));
+  writeFileSync(join(root, 'data/decay.csv'), CSV.replace(/\n/g, '\r\n'));
   assert.equal(figureHash(base), hash);
   assert.notEqual(figureHash({ ...base, source: DECAY.replace('amplitude', 'a') }), hash);
   assert.notEqual(figureHash({ ...base, box: { width: 600, height: 400 } }), hash);
@@ -288,9 +288,9 @@ test('the hash of a figure is read with LF line ends, and it changes with the so
   writeFileSync(join(root, 'more.tex'), 'y\n');
   assert.notEqual(figureHash(base), hash);
   writeFileSync(join(root, 'more.tex'), 'x\n');
-  writeFileSync(join(root, 'figures/decay.csv'), `${CSV}6,0.05,0.4\n`);
+  writeFileSync(join(root, 'data/decay.csv'), `${CSV}6,0.05,0.4\n`);
   assert.notEqual(figureHash(base), hash);
-  writeFileSync(join(root, 'figures/decay.csv'), CSV);
+  writeFileSync(join(root, 'data/decay.csv'), CSV);
   assert.equal(figureHash(base), hash);
   rmSync(join(root, 'preamble.tex'));
   assert.notEqual(figureHash(base), hash);
@@ -301,35 +301,35 @@ test('the figures of a deck are listed as current, stale, or missing, without Te
     'index.html': page(`<section><div class="tikz" data-figure="decay" style="width: 600px; height: 480px"></div></section>
 <section><div class="tikz" data-figure="orbit"></div><div class="tikz" data-figure="lost"></div></section>
 <section><div class="tikz" data-figure="new" style="width: 300px"></div><div class="tikz" data-figure="decay" style="width: 600px; height: 480px"></div><div class="tikz"></div></section>`),
-    'figures/decay.tex': DECAY,
-    'figures/decay.csv': CSV,
-    'figures/orbit.tex': ORBIT,
-    'figures/new.tex': ORBIT,
+    'tikz/decay.tex': DECAY,
+    'data/decay.csv': CSV,
+    'tikz/orbit.tex': ORBIT,
+    'tikz/new.tex': ORBIT,
   });
-  output(root, 'decay', { width: 600, height: 480 }, ['figures/decay.csv']);
+  output(root, 'decay', { width: 600, height: 480 }, ['data/decay.csv']);
   output(root, 'orbit', { width: 100, height: null });
   const deck = join(root, 'index.html');
   const states = () => Object.fromEntries(figureStatus(deck).map((figure) => [figure.name, figure.state]));
   assert.deepEqual(figureStatus(deck).map((figure) => figure.name), ['decay', 'orbit', 'lost', 'new', null]);
   assert.deepEqual(states(), { decay: 'current', orbit: 'stale', lost: 'no source', new: 'missing', null: 'invalid' });
-  assert.deepEqual(figureStatus(deck)[0], { name: 'decay', box: { width: 600, height: 480 }, file: 'figures/decay.js', source: 'figures/decay.tex', state: 'current' });
+  assert.deepEqual(figureStatus(deck)[0], { name: 'decay', box: { width: 600, height: 480 }, file: 'tikz/decay.js', source: 'tikz/decay.tex', state: 'current' });
   assert.deepEqual(figureProblems(deck), [
-    'figures/orbit.js is stale, run npm run tex',
-    'figures/lost.tex is not found, for the TikZ figure lost of index.html',
-    'figures/new.js is missing, run npm run tex',
+    'tikz/orbit.js is stale, run npm run tex',
+    'tikz/lost.tex is not found, for the TikZ figure lost of index.html',
+    'tikz/new.js is missing, run npm run tex',
     'index.html: a TikZ figure without a name in data-figure, or with a name other than letters, digits, - and _',
   ]);
-  writeFileSync(join(root, 'figures/decay.csv'), `${CSV}6,0.05,0.4\n`);
+  writeFileSync(join(root, 'data/decay.csv'), `${CSV}6,0.05,0.4\n`);
   assert.equal(states().decay, 'stale');
-  writeFileSync(join(root, 'figures/decay.csv'), CSV);
+  writeFileSync(join(root, 'data/decay.csv'), CSV);
   output(root, 'orbit', { width: null, height: null });
   assert.equal(states().decay, 'current');
   assert.equal(states().orbit, 'current');
   writeFileSync(join(root, 'preamble.tex'), '\\newcommand{\\amp}{a}\n');
   assert.equal(states().decay, 'stale');
   assert.equal(states().orbit, 'stale');
-  writeFileSync(join(root, 'figures/orbit.js'), 'window.beesonFigures = null;\n');
-  output(root, 'decay', { width: 600, height: 480 }, ['figures/decay.csv']);
+  writeFileSync(join(root, 'tikz/orbit.js'), 'window.beesonFigures = null;\n');
+  output(root, 'decay', { width: 600, height: 480 }, ['data/decay.csv']);
   assert.deepEqual(states(), { decay: 'current', orbit: 'stale', lost: 'no source', new: 'missing', null: 'invalid' });
   assert.deepEqual(figureProblems(join(root, 'index.html')).length, 4);
 });
@@ -337,21 +337,21 @@ test('the figures of a deck are listed as current, stale, or missing, without Te
 test('npm run tex without TeX writes tex.js, lists each stale figure as not compiled, and ends nonzero only while one is stale', (t) => {
   const root = folder(t, {
     'index.html': page('<section><div class="tikz" data-figure="decay" style="width: 600px; height: 480px"></div><div class="tikz" data-figure="orbit"></div></section>'),
-    'figures/decay.tex': DECAY,
-    'figures/decay.csv': CSV,
-    'figures/orbit.tex': ORBIT,
+    'tikz/decay.tex': DECAY,
+    'data/decay.csv': CSV,
+    'tikz/orbit.tex': ORBIT,
     'texbin/.keep': '',
   });
-  output(root, 'decay', { width: 600, height: 480 }, ['figures/decay.csv']);
+  output(root, 'decay', { width: 600, height: 480 }, ['data/decay.csv']);
   const { out, status } = tex(root, join(root, 'texbin'));
   assert.ok(readFileSync(join(root, 'tex.js'), 'utf8').includes('window.beesonTex'));
   assert.match(out, /tex\.js: 0 macros/);
-  assert.match(out, /^figures\/decay\.js: up to date$/m);
-  assert.match(out, /^figures\/orbit\.js: not compiled, since latex is not found\. install TeX Live, or put latex and dvisvgm on the PATH$/m);
+  assert.match(out, /^tikz\/decay\.js: up to date$/m);
+  assert.match(out, /^tikz\/orbit\.js: not compiled, since latex is not found\. install TeX Live, or put latex and dvisvgm on the PATH$/m);
   assert.equal(status, 1);
   output(root, 'orbit', { width: null, height: null });
   const again = tex(root, join(root, 'texbin'));
-  assert.match(again.out, /^figures\/orbit\.js: up to date$/m);
+  assert.match(again.out, /^tikz\/orbit\.js: up to date$/m);
   assert.equal(again.status, 0);
 });
 
@@ -365,33 +365,33 @@ test('npm run tex prints nothing of figures for a deck without one', (t) => {
 test('npm run tex compiles each stale figure, skips one that is up to date, and keeps the last good output after an error', { skip: WITHOUT_TEX }, (t) => {
   const root = folder(t, {
     'index.html': page('<section><div class="tikz" data-figure="decay" style="width: 600px; height: 480px"></div><div class="tikz" data-figure="orbit"></div></section>'),
-    'figures/decay.tex': DECAY,
-    'figures/decay.csv': CSV,
-    'figures/orbit.tex': ORBIT,
+    'tikz/decay.tex': DECAY,
+    'data/decay.csv': CSV,
+    'tikz/orbit.tex': ORBIT,
   });
   const first = tex(root);
-  assert.match(first.out, /^figures\/decay\.js: compiled in \d+\.\d s, 600 by 480 px$/m);
-  assert.match(first.out, /^figures\/orbit\.js: compiled in \d+\.\d s, \d+ by \d+ px$/m);
+  assert.match(first.out, /^tikz\/decay\.js: compiled in \d+\.\d s, 600 by 480 px$/m);
+  assert.match(first.out, /^tikz\/orbit\.js: compiled in \d+\.\d s, \d+ by \d+ px$/m);
   assert.equal(first.status, 0);
   const deck = join(root, 'index.html');
   assert.deepEqual(figureStatus(deck).map((figure) => figure.state), ['current', 'current']);
-  const good = readFileSync(join(root, 'figures/decay.js'), 'utf8');
-  assert.equal(run(good).decay.inputs[0], 'figures/decay.csv');
+  const good = readFileSync(join(root, 'tikz/decay.js'), 'utf8');
+  assert.equal(run(good).decay.inputs[0], 'data/decay.csv');
   const second = tex(root);
-  assert.match(second.out, /^figures\/decay\.js: up to date$/m);
-  assert.match(second.out, /^figures\/orbit\.js: up to date$/m);
-  writeFileSync(join(root, 'figures/decay.tex'), DECAY.replace('\\end{tikzpicture}', '\\undefinedmacro\n\\end{tikzpicture}'));
+  assert.match(second.out, /^tikz\/decay\.js: up to date$/m);
+  assert.match(second.out, /^tikz\/orbit\.js: up to date$/m);
+  writeFileSync(join(root, 'tikz/decay.tex'), DECAY.replace('\\end{tikzpicture}', '\\undefinedmacro\n\\end{tikzpicture}'));
   const broken = tex(root);
-  assert.match(broken.out, /^figures\/decay\.tex:6: Undefined control sequence$/m);
-  assert.match(broken.out, /^figures\/decay\.js: not compiled, the last good output is kept$/m);
+  assert.match(broken.out, /^tikz\/decay\.tex:6: Undefined control sequence$/m);
+  assert.match(broken.out, /^tikz\/decay\.js: not compiled, the last good output is kept$/m);
   assert.equal(broken.status, 1);
-  assert.equal(readFileSync(join(root, 'figures/decay.js'), 'utf8'), good);
+  assert.equal(readFileSync(join(root, 'tikz/decay.js'), 'utf8'), good);
   assert.equal(figureStatus(deck)[0].state, 'stale');
 });
 
 test('an output compiled while its preamble or a file that it reads changes is not current for the new text', { skip: WITHOUT_TEX }, async (t) => {
-  for (const changed of ['preamble.tex', 'figures/decay.csv']) {
-    const dir = folder(t, { 'figures/decay.tex': DECAY, 'figures/decay.csv': CSV, 'preamble.tex': '\\documentclass{article}\n\\newcommand{\\vel}{v}\n\\begin{document}\n\\end{document}\n' });
+  for (const changed of ['preamble.tex', 'data/decay.csv']) {
+    const dir = folder(t, { 'tikz/decay.tex': DECAY, 'data/decay.csv': CSV, 'preamble.tex': '\\documentclass{article}\n\\newcommand{\\vel}{v}\n\\begin{document}\n\\end{document}\n' });
     const box = { width: 600, height: 480 };
     const compiling = compileFigure({ dir, name: 'decay', box });
     await new Promise((done) => setTimeout(done, 50));
@@ -399,7 +399,7 @@ test('an output compiled while its preamble or a file that it reads changes is n
     writeFileSync(file, readFileSync(file, 'utf8').replace('\\vel}{v}', '\\vel}{u}').replace('5,0.08,0.44', '5,0.08,0.4'));
     const { figure, errors } = await compiling;
     assert.equal(errors, undefined);
-    const source = readFileSync(join(dir, 'figures/decay.tex'), 'utf8');
+    const source = readFileSync(join(dir, 'tikz/decay.tex'), 'utf8');
     assert.notEqual(figure.hash, figureHash({ dir, source, box, inputs: figure.inputs }), `${changed} changed during the compile`);
   }
 });

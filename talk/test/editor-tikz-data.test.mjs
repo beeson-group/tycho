@@ -16,8 +16,8 @@ const DECAY = `% From Data: the TikZ Figure pane of the editor reads and writes 
   xlabel={t},
   ylabel={},
 ]
-\\addplot+[part=x, data1, mark=none] table[x index=0, y index=1, col sep=comma, header=false, skip first n=1] {figures/decay.csv} node[pos=1, anchor=west] {x};
-\\addplot+[part=y-pos, data2, mark=none] table[x index=0, y index=2, col sep=comma, header=false, skip first n=1] {figures/decay.csv} node[pos=1, anchor=west] {y pos};
+\\addplot+[part=x, data1, mark=none] table[x index=0, y index=1, col sep=comma, header=false, skip first n=1] {data/decay.csv} node[pos=1, anchor=west] {x};
+\\addplot+[part=y-pos, data2, mark=none] table[x index=0, y index=2, col sep=comma, header=false, skip first n=1] {data/decay.csv} node[pos=1, anchor=west] {y pos};
 \\end{axis}
 \\end{tikzpicture}
 `;
@@ -26,19 +26,19 @@ test('From Data writes one curve per column after the first, each a part with a 
   assert.deepEqual(headerOf('\uFEFFt, x,"y pos"\r\n0,1,2\r\n'), ['t', 'x', 'y pos']);
   assert.deepEqual(headerOf('\n\nt,x\n'), ['t', 'x']);
   assert.deepEqual(headerOf('t,"a,b", "say ""hi""" ,y\n'), ['t', 'a,b', 'say "hi"', 'y']);
-  const figure = fromHeader('figures/decay.csv', ['t', 'x', 'y pos']);
+  const figure = fromHeader('data/decay.csv', ['t', 'x', 'y pos']);
   assert.equal(writeFigure(figure), DECAY);
   assert.deepEqual(figure.curves.map((c) => [c.part, c.column, c.color, c.kind, c.label]), [['x', 1, 'data1', 'line', 'x'], ['y-pos', 2, 'data2', 'line', 'y pos']]);
-  const odd = fromHeader('figures/odd.csv', ['time_s', 'a_b', 'A B', 'a-b', '%']);
+  const odd = fromHeader('data/odd.csv', ['time_s', 'a_b', 'A B', 'a-b', '%']);
   assert.deepEqual(odd.curves.map((c) => [c.part, c.label]), [['a_b', 'a\\_b'], ['a-b', 'A B'], ['a-b-2', 'a-b'], ['curve', '\\%']]);
   assert.equal(odd.x, 0);
   assert.equal(odd.axes.x.label, 'time\\_s');
-  assert.equal(fromHeader('figures/many.csv', Array.from({ length: 10 }, (_, i) => `c${i}`)).curves.at(-1).color, 'data1');
+  assert.equal(fromHeader('data/many.csv', Array.from({ length: 10 }, (_, i) => `c${i}`)).curves.at(-1).color, 'data1');
 });
 
 test('a source of From Data is read and written again as the same text, with every field of the TikZ Figure pane', () => {
-  assert.deepEqual(readFigure(DECAY), fromHeader('figures/decay.csv', ['t', 'x', 'y pos']));
-  const figure = fromHeader('figures/decay.csv', ['t', 'x', 'y']);
+  assert.deepEqual(readFigure(DECAY), fromHeader('data/decay.csv', ['t', 'x', 'y pos']));
+  const figure = fromHeader('data/decay.csv', ['t', 'x', 'y']);
   const variants = [
     figure,
     { ...figure, labels: 'legend' },
@@ -62,7 +62,7 @@ test('a source that From Data would not write is not read', () => {
     DECAY.replace('% From Data', '% from data'),
     DECAY.replace('\\end{axis}', '\\draw (0,0) -- (1,1);\n\\end{axis}'),
     DECAY.replace('mark=none] table[x index=0, y index=1', 'mark=none, thick] table[x index=0, y index=1'),
-    DECAY.replace('figures/decay.csv} node[pos=1, anchor=west] {y pos}', 'figures/other.csv} node[pos=1, anchor=west] {y pos}'),
+    DECAY.replace('data/decay.csv} node[pos=1, anchor=west] {y pos}', 'data/other.csv} node[pos=1, anchor=west] {y pos}'),
     DECAY.replace('  ylabel={},\n', '  ylabel={},\n  grid=major,\n'),
     DECAY.replace('table[x index=0, y index=1', 'table[x index=1, y index=1'),
     DECAY.replace(/\n$/, ''),
@@ -74,9 +74,9 @@ test('a source that From Data would not write is not read', () => {
 test('a source of From Data compiles, with each curve a part', { skip: WITHOUT_TEX }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'slides from-data-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  mkdirSync(join(dir, 'figures'));
-  writeFileSync(join(dir, 'figures', 'decay.csv'), 't,x,y pos\n0,1,0\n1,0.5,0.2\n2,0.25,0.3\n3,0.12,0.35\n');
-  const figure = fromHeader('figures/decay.csv', ['t', 'x', 'y pos']);
+  mkdirSync(join(dir, 'data'));
+  writeFileSync(join(dir, 'data', 'decay.csv'), 't,x,y pos\n0,1,0\n1,0.5,0.2\n2,0.25,0.3\n3,0.12,0.35\n');
+  const figure = fromHeader('data/decay.csv', ['t', 'x', 'y pos']);
   for (const variant of [figure, { ...figure, labels: 'legend', axes: { ...figure.axes, y: { label: 'amplitude', min: '0.01', max: '2', log: true } }, curves: figure.curves.map((c) => ({ ...c, kind: 'both' })) }]) {
     const out = await compileFigure({ dir, name: 'decay', source: writeFigure(variant), box: { width: 600, height: 400 } });
     assert.equal(out.errors, undefined, JSON.stringify(out.errors));
@@ -94,12 +94,12 @@ test('a CSV file is written from its first line that is not blank, and a { in th
 test('a source of From Data compiles whatever the names in the header of its CSV file', { skip: WITHOUT_TEX, timeout: 300000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'slides from-data-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  mkdirSync(join(dir, 'figures'));
+  mkdirSync(join(dir, 'data'));
   const headers = ['t,%,y', 't,#,y', 't,\\x,y_1', 't,"a,b",y', ',a,b', 't,^~$&,}', '\n\nt,x,y'];
   for (const [i, header] of headers.entries()) {
     const { text, columns } = csvOf(`d${i}.csv`, `${header}\n0,1,2\n1,2,3\n`);
-    writeFileSync(join(dir, 'figures', `d${i}.csv`), text);
-    const source = writeFigure(fromHeader(`figures/d${i}.csv`, columns));
+    writeFileSync(join(dir, 'data', `d${i}.csv`), text);
+    const source = writeFigure(fromHeader(`data/d${i}.csv`, columns));
     const out = await compileFigure({ dir, name: `d${i}`, source, box: { width: 600, height: 400 } });
     assert.equal(out.errors, undefined, `${header}: ${JSON.stringify(out.errors)}\n${source}`);
     assert.equal(out.figure.parts.length, 2, header);

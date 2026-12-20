@@ -56,7 +56,7 @@ function deck() {
 function build(folder) {
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, 'index.html'), deck());
-  for (const path of ['theme', 'brand', 'preamble.tex', 'references.bib', 'figures/cr3bp.tex', 'figures/cr3bp.js', 'demo/figure-dark.png', 'demo/figure-light.png']) {
+  for (const path of ['theme', 'brand', 'preamble.tex', 'references.bib', 'tikz/cr3bp.tex', 'tikz/cr3bp.js', 'demo/figure-dark.png', 'demo/figure-light.png']) {
     cpSync(resolve(path), join(folder, path), { recursive: true });
   }
   const tex = deckTex(join(folder, 'index.html'));

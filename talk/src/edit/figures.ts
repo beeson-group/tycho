@@ -3,12 +3,15 @@ import { readdirSync, statSync, type Stats } from 'node:fs';
 import { readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { canConfine, compileFigure, deckFigures, figureHash, figureStates, findTools, insideOf, insideReader, readFigure, STYLE } from '../../scripts/figures.mjs';
+import { ROLE_FOLDERS } from '../layout.mjs';
 import type { FigureError, FigureState } from '../session/protocol.ts';
 import { renameRetried, signature } from './disk.ts';
 
 const STABLE = 300;
 const COARSEST_MTIME_TICK = 2000;
 const LISTING = '\0figures';
+const TIKZ = ROLE_FOLDERS.tikz;
+const READ = [TIKZ, ROLE_FOLDERS.table];
 
 export type Box = { width: number | null; height: number | null };
 type Output = { hash: string; inputs?: string[] };
@@ -130,15 +133,17 @@ export class FigureWatcher {
   }
 
   private listing(): string {
-    try {
-      return readdirSync(join(this.dir, 'figures')).filter((name) => !name.startsWith('.')).sort().join('/');
-    } catch {
-      return '';
-    }
+    return READ.map((folder) => {
+      try {
+        return readdirSync(join(this.dir, folder)).filter((name) => !name.startsWith('.')).sort().join('/');
+      } catch {
+        return '';
+      }
+    }).join('\n');
   }
 
   private output(name: string): Output | null {
-    const file = join(this.dir, 'figures', `${name}.js`);
+    const file = join(this.dir, TIKZ, `${name}.js`);
     const sig = this.watched.get(file) ?? '';
     const cached = this.read.get(name);
     if (cached && sig && cached.sig === sig && !this.recent.has(file)) return cached.figure;
@@ -165,7 +170,7 @@ export class FigureWatcher {
     };
     watch(join(this.dir, 'preamble.tex'));
     watch(STYLE);
-    for (const { name } of deckFigures(this.html)) if (name && /^[\w-]+$/.test(name)) watch(join(this.dir, 'figures', `${name}.js`));
+    for (const { name } of deckFigures(this.html)) if (name && /^[\w-]+$/.test(name)) watch(join(this.dir, TIKZ, `${name}.js`));
     this.watched = watched;
     const listing = this.listing();
     watched.set(LISTING, listing);
@@ -269,11 +274,11 @@ export class FigureWatcher {
     }
     const now = this.states().find((f) => f.name === name);
     if (now?.text !== figure.text || JSON.stringify(now?.box) !== JSON.stringify(figure.box)) return this.evaluate();
-    const folder = this.isolated ? insideOf(this.dir, 'figures') : join(this.dir, 'figures');
+    const folder = this.isolated ? insideOf(this.dir, TIKZ) : join(this.dir, TIKZ);
     const file = join(folder ?? this.dir, `${name}.js`);
     const tmp = join(folder ?? this.dir, `.${name}.js.${randomBytes(6).toString('hex')}.tmp`);
     try {
-      if (folder === null) throw new Error('figures is a link out of the talk folder');
+      if (folder === null) throw new Error(`${TIKZ} is a link out of the talk folder`);
       await writeFile(tmp, out.text);
       await renameRetried(tmp, file);
       delete this.errors[name];
@@ -295,8 +300,14 @@ function statOf(path: string): Stats | null {
   }
 }
 
-const listingOf = (dir: string) =>
-  readdir(join(dir, 'figures')).then(
-    (names) => names.filter((name) => !name.startsWith('.')).sort().join('/'),
-    () => '',
-  );
+const listingOf = async (dir: string) =>
+  (
+    await Promise.all(
+      READ.map((folder) =>
+        readdir(join(dir, folder)).then(
+          (names) => names.filter((name) => !name.startsWith('.')).sort().join('/'),
+          () => '',
+        ),
+      ),
+    )
+  ).join('\n');

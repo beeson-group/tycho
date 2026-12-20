@@ -25,10 +25,10 @@ const MARKS = `[...document.querySelectorAll('.reveal .slides .tikz[data-figure=
 test('a new output of a figure on disk is displayed on every page, in each instance of the figure', { timeout: 120_000 }, async (t) => {
   const folder = talkFolder(t, DECK);
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
-  mkdirSync(join(folder.talk, 'figures'));
+  mkdirSync(join(folder.talk, 'tikz'));
   mkdirSync(join(folder.root, 'no-tex'));
-  writeFileSync(join(folder.talk, 'figures', 'orbit.tex'), '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
-  writeFileSync(join(folder.talk, 'figures', 'orbit.js'), output('1111111111111111', 'one'));
+  writeFileSync(join(folder.talk, 'tikz', 'orbit.tex'), '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
+  writeFileSync(join(folder.talk, 'tikz', 'orbit.js'), output('1111111111111111', 'one'));
   const server = { ...folder, file: join(folder.talk, 'index.html'), read: () => DECK };
   server.edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, TYCHO_TALK_TEXBIN: join(folder.root, 'no-tex') } });
   t.after(async () => {
@@ -43,7 +43,7 @@ test('a new output of a figure on disk is displayed on every page, in each insta
     await page.waitFor(`${MARKS} === 'one-dark one-dark'`);
     await page.evaluate(`window.__figures = []; ${C}.on('figures', (state) => window.__figures.push(state.outputs.orbit))`);
   }
-  writeFileSync(join(folder.talk, 'figures', 'orbit.js'), output('2222222222222222', 'two'));
+  writeFileSync(join(folder.talk, 'tikz', 'orbit.js'), output('2222222222222222', 'two'));
   for (const page of list) {
     await front(page);
     await page.waitFor(`${MARKS} === 'two-dark two-dark'`, 20_000);
@@ -63,10 +63,10 @@ test('a new output of a figure on disk is displayed on every page, in each insta
 test('the title bar tells the figure being compiled, the count of the figures not compiled, and the last compile until the next edit', { timeout: 120_000 }, async (t) => {
   const folder = talkFolder(t, DECK);
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
-  mkdirSync(join(folder.talk, 'figures'));
+  mkdirSync(join(folder.talk, 'tikz'));
   mkdirSync(join(folder.root, 'no-tex'));
-  writeFileSync(join(folder.talk, 'figures', 'orbit.tex'), '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
-  writeFileSync(join(folder.talk, 'figures', 'orbit.js'), output('1111111111111111', 'one'));
+  writeFileSync(join(folder.talk, 'tikz', 'orbit.tex'), '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
+  writeFileSync(join(folder.talk, 'tikz', 'orbit.js'), output('1111111111111111', 'one'));
   const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, TYCHO_TALK_TEXBIN: join(folder.root, 'no-tex') } });
   t.after(async () => {
     await stopEdit(edit);

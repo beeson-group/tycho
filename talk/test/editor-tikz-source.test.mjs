@@ -48,8 +48,8 @@ async function button(page, label) {
 async function session(t, deck = DECK) {
   const folder = talkFolder(t, deck);
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
-  mkdirSync(join(folder.talk, 'figures'));
-  writeFileSync(join(folder.talk, 'figures', 'orbit.tex'), ORBIT);
+  mkdirSync(join(folder.talk, 'tikz'));
+  writeFileSync(join(folder.talk, 'tikz', 'orbit.tex'), ORBIT);
   const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config } });
   t.after(async () => {
     await stopEdit(edit);
@@ -96,8 +96,8 @@ test('Edit Source shows the source, renders a preview on a pause in typing, list
   await wait(p);
   assert.equal(await sheet(p), null);
   assert.equal(await p.evaluate(DRAWN), output);
-  assert.equal(read('figures/orbit.tex'), ORBIT);
-  assert.deepEqual(p.errors.filter((e) => !/figures\/[\w-]+\.js/.test(e)), []);
+  assert.equal(read('tikz/orbit.tex'), ORBIT);
+  assert.deepEqual(p.errors.filter((e) => !/tikz\/[\w-]+\.js/.test(e)), []);
 });
 
 test('Apply writes the source over the text that the sheet opened with, and offers the text of another person who changed it since', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
@@ -109,34 +109,34 @@ test('Apply writes the source over the text that the sheet opened with, and offe
   const square = '\\begin{tikzpicture}\n\\draw[violet] (0,0) rectangle (2,2);\n\\end{tikzpicture}\n';
   await typeSource(p, square);
   await press(p, 'Mod+Enter');
-  await until(() => read('figures/orbit.tex') === square, 'the source to be written');
+  await until(() => read('tikz/orbit.tex') === square, 'the source to be written');
   assert.equal(await sheet(p), null);
   await p.waitFor(`window.beesonFigures.orbit.hash !== ${JSON.stringify(hash)}`, 60_000);
 
   await p.evaluate(`${E}.exec('format.tikzSource')`);
   await p.waitFor(`document.querySelector('${SHEET}')?.open && document.querySelector('${SHEET} textarea').value === ${JSON.stringify(square)}`);
   const theirs = square.replace('violet', 'red');
-  write('figures/orbit.tex', theirs);
+  write('tikz/orbit.tex', theirs);
   const mine = square.replace('violet', 'blue');
   await typeSource(p, mine);
   await button(p, 'Apply');
   await p.waitFor(`/changed/.test(document.querySelector('${SHEET} .note')?.textContent ?? '')`);
   const asked = await sheet(p);
-  assert.equal(asked.note, 'Someone else changed figures/orbit.tex since this sheet opened. Use their text, or apply yours over it.');
-  assert.equal(read('figures/orbit.tex'), theirs);
+  assert.equal(asked.note, 'Someone else changed tikz/orbit.tex since this sheet opened. Use their text, or apply yours over it.');
+  assert.equal(read('tikz/orbit.tex'), theirs);
   await button(p, 'Use Their Text');
   assert.equal((await sheet(p)).source, theirs);
   await typeSource(p, theirs.replace('(2,2)', '(3,2)'));
   await button(p, 'Apply');
-  await until(() => read('figures/orbit.tex') === theirs.replace('(2,2)', '(3,2)'), 'the source to be written over their text');
+  await until(() => read('tikz/orbit.tex') === theirs.replace('(2,2)', '(3,2)'), 'the source to be written over their text');
   assert.equal(await sheet(p), null);
 });
 
 test('after Apply the slide shows the last good output when the compile of the source fails, and a preview is compiled in the box of the style', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
   const bare = '<div class="tikz" data-figure="bare" style="translate: 700px -300px"></div>';
   const { edit, read, write, remove } = await session(t, DECK.replace('translate: 0px 120px"></div>', `translate: 0px 120px"></div>\n  ${bare}`));
-  write('figures/part.tex', '\\draw[blue] (0,0) rectangle (3,1);\n');
-  write('figures/bare.tex', ORBIT);
+  write('tikz/part.tex', '\\draw[blue] (0,0) rectangle (3,1);\n');
+  write('tikz/bare.tex', ORBIT);
   const p = await page(t, edit);
   const output = await p.evaluate(DRAWN);
   await p.evaluate(`(() => {
@@ -151,14 +151,14 @@ test('after Apply the slide shows the last good output when the compile of the s
   await wait(p);
   await p.evaluate(`${E}.exec('format.tikzSource')`);
   await p.waitFor(`document.querySelector('${SHEET}')?.open && document.querySelector('${SHEET} textarea').value !== ''`);
-  const input = '\\begin{tikzpicture}\n\\input{figures/part.tex}\n\\end{tikzpicture}\n';
+  const input = '\\begin{tikzpicture}\n\\input{tikz/part.tex}\n\\end{tikzpicture}\n';
   await typeSource(p, input);
   await p.waitFor(`(${DRAWN}) !== ${JSON.stringify(output)} && (${DRAWN}) !== ''`, 60_000);
   assert.deepEqual(await p.evaluate('window.boxes'), [{ width: 600, height: 400 }]);
 
-  remove('figures/part.tex');
+  remove('tikz/part.tex');
   await button(p, 'Apply');
-  await until(() => read('figures/orbit.tex') === input, 'the source to be written');
+  await until(() => read('tikz/orbit.tex') === input, 'the source to be written');
   await p.waitFor(`${C}.figures?.errors.orbit?.length > 0 && ${C}.figures.compiling === null`, 60_000);
   await p.waitFor(`(${DRAWN}) === ${JSON.stringify(output)}`, 10_000);
 
@@ -175,7 +175,7 @@ test('Blank opens the sheet with Insert, which writes the source and puts the fi
   const { edit, read } = await session(t);
   const p = await page(t, edit);
   const text = await p.evaluate(`${E}.render()`);
-  const written = () => readdirSync(join(edit.folder, 'figures')).sort();
+  const written = () => readdirSync(join(edit.folder, 'tikz')).sort();
   const blank = async () => {
     await p.evaluate(`${E}.exec('insert.tikzBlank')`);
     await p.waitFor(`document.querySelector('${SHEET}')?.open && document.querySelector('${SHEET} textarea').value !== ''`);
@@ -193,7 +193,7 @@ test('Blank opens the sheet with Insert, which writes the source and puts the fi
   const source = (await sheet(p)).source;
   await button(p, 'Insert');
   await until(() => /<div class="tikz" data-figure="figure" style="width: 800px; height: 600px/.test(read('index.html')), 'index.html to hold the figure figure');
-  assert.equal(read('figures/figure.tex'), source);
+  assert.equal(read('tikz/figure.tex'), source);
   assert.equal(await sheet(p), null);
   assert.deepEqual(await p.evaluate(`${E}.selection().map((e) => e.dataset.figure)`), ['figure']);
 

@@ -13,6 +13,7 @@ import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } 
 import { Disk, readOwnFile, readText, renameRetried } from './disk.ts';
 import { UNCONFINED } from '../../scripts/figures.mjs';
 import { FigureWatcher, type Box } from './figures.ts';
+import { ROLE_FOLDERS } from '../layout.mjs';
 import { History, type HistoryOptions } from './history.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { hostPolicy, refusedScripts } from './policy.ts';
@@ -566,7 +567,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const textBody = route === 'data' ? body.text : body.source;
     if (typeof textBody !== 'string') return error(400, `${route === 'data' ? 'text' : 'source'} is missing`);
     if (Buffer.byteLength(textBody) > limits.sourceMax) return error(413, 'the file is larger than 16 MB');
-    const dir = join(root, 'figures');
+    const folder = route === 'data' ? ROLE_FOLDERS.table : ROLE_FOLDERS.tikz;
+    const dir = join(root, folder);
     await mkdir(dir, { recursive: true });
     const real = await realpath(dir);
     if (!real.startsWith(root + sep)) return error(403, 'the path is outside the talk folder');
@@ -576,13 +578,13 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const bytes = Buffer.from(textBody, 'utf8');
       return oneAtATime(async () => {
         const same = await sameFile(real, clean, bytes.length, sha256(bytes));
-        if (same) return json(200, { path: `figures/${same}` });
+        if (same) return json(200, { path: `${folder}/${same}` });
         for (let i = 1; i < 1000; i++) {
           const candidate = i === 1 ? clean : `${clean.slice(0, -4)}-${i}.csv`;
           try {
             await writeFile(join(real, candidate), bytes, { flag: 'wx' });
             figures.changed();
-            return json(200, { path: `figures/${candidate}` });
+            return json(200, { path: `${folder}/${candidate}` });
           } catch (e) {
             if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
           }
@@ -613,21 +615,21 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (typeof name !== 'string' || !FIGURE_NAME.test(name) || WINDOWS_DEVICES.test(name)) return error(400, 'the name of a figure is letters, digits, - and _');
     return oneAtATime(async () => {
       const file = join(real, `${name}.tex`);
-      if (managed && (await lstat(file).then((info) => !info.isFile(), () => false))) return error(403, `figures/${name}.tex is not a file of the talk folder`);
+      if (managed && (await lstat(file).then((info) => !info.isFile(), () => false))) return error(403, `${folder}/${name}.tex is not a file of the talk folder`);
       const current = await readFile(file, 'utf8').catch((e) => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw e;
       });
       const bomMark = current?.startsWith('\ufeff') ? '\ufeff' : '';
       const unmarked = bomMark ? current!.slice(1) : current;
-      if (unmarked !== body.base) return json(409, { error: `figures/${name}.tex changed since it was read`, text: unmarked });
+      if (unmarked !== body.base) return json(409, { error: `${folder}/${name}.tex changed since it was read`, text: unmarked });
       const tmp = join(real, `.${name}.tex.${randomBytes(6).toString('hex')}.tmp`);
       try {
         await writeFile(tmp, bomMark + textBody.replace(/^\ufeff/, ''));
         await renameRetried(tmp, file);
       } catch (e) {
         await unlink(tmp).catch(() => {});
-        return error(500, `could not write figures/${name}.tex: ${(e as Error).message}`);
+        return error(500, `could not write ${folder}/${name}.tex: ${(e as Error).message}`);
       }
       figures.changed();
       return json(200, { name });

@@ -19,7 +19,7 @@
 <script>
 const append = HTMLHeadElement.prototype.append;
 HTMLHeadElement.prototype.append = function (...nodes) {
-  if (!nodes.some((node) => node.src?.includes('figures/'))) return append.apply(this, nodes);
+  if (!nodes.some((node) => node.src?.includes('tikz/'))) return append.apply(this, nodes);
   setTimeout(() => Beeson.theme.set('light'));
   setTimeout(() => append.apply(this, nodes), 300);
 };

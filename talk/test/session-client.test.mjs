@@ -202,10 +202,10 @@ for (const [what, from, to, shown] of [
     const browser = await launch({ offline: false });
     t.after(() => browser.close());
     const server = await talk(t);
-    mkdirSync(join(server.talk, 'figures'));
-    const two = readFileSync('test/pages/figures/two.js', 'utf8');
-    writeFileSync(join(server.talk, 'figures', 'two.js'), two);
-    writeFileSync(join(server.talk, 'figures', 'three.js'), two.replaceAll('"two"', '"three"').replaceAll('tikz-two-', 'tikz-three-'));
+    mkdirSync(join(server.talk, 'tikz'));
+    const two = readFileSync('test/pages/tikz/two.js', 'utf8');
+    writeFileSync(join(server.talk, 'tikz', 'two.js'), two);
+    writeFileSync(join(server.talk, 'tikz', 'three.js'), two.replaceAll('"two"', '"three"').replaceAll('tikz-two-', 'tikz-three-'));
     writeFileSync(server.file, TALK.replace('  <p>First slide</p>\n', `  <p>First slide</p>\n${FIGURE}`));
     const a = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
     const b = await open(browser, sessionUrl(server.edit), { name: 'Ben' });

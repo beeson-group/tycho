@@ -524,8 +524,8 @@ test('a managed project reads no source through a link out of its folder and ref
   const { base, projectDir, themeDir, brandDir } = makeFixture();
   writeFileSync(join(base, 'secret.tex'), '\\newcommand{\\leaked}{TOPSECRET}\n');
   symlinkSync(join(base, 'secret.tex'), join(projectDir, 'preamble.tex'));
-  mkdirSync(join(projectDir, 'figures'));
-  symlinkSync(join(base, 'secret.tex'), join(projectDir, 'figures', 'fig.tex'));
+  mkdirSync(join(projectDir, 'tikz'));
+  symlinkSync(join(base, 'secret.tex'), join(projectDir, 'tikz', 'fig.tex'));
   const project = openProject({ root: projectDir, name: 'orbital-talk', managed: true, overlays: { theme: themeDir, brand: brandDir } });
   t.after(async () => {
     await project.close();
@@ -554,13 +554,15 @@ function inflateAll(bytes) {
 test('a TikZ figure of a project is compiled in a staged folder, with an environment of TeX alone and no secret of the server', { skip: !canConfine() }, async (t) => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-env-')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(join(base, 'talk', 'data'), { recursive: true });
   mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
   mkdirSync(join(base, 'bin'));
-  writeFileSync(join(base, 'talk', 'figures', 'data.csv'), 'x,y\n1,2\n');
+  writeFileSync(join(base, 'talk', 'data', 'data.csv'), 'x,y\n1,2\n');
+  writeFileSync(join(base, 'talk', 'figures', 'logo.png'), 'png\n');
   writeFileSync(join(base, 'outside.csv'), 'secret\n');
-  symlinkSync(join(base, 'outside.csv'), join(base, 'talk', 'figures', 'linked.csv'));
+  symlinkSync(join(base, 'outside.csv'), join(base, 'talk', 'data', 'linked.csv'));
   const latex = join(base, 'bin', 'latex');
-  writeFileSync(latex, '#!/bin/sh\n{ env; echo "PWD=$(pwd -P)"; ls figures; cat ../outside.csv 2>&1; } | sed "s/^/beeson-figure-source.tex:1: /" > beeson-figure.log\nexit 1\n');
+  writeFileSync(latex, '#!/bin/sh\n{ env; echo "PWD=$(pwd -P)"; ls data figures; cat ../outside.csv 2>&1; } | sed "s/^/beeson-figure-source.tex:1: /" > beeson-figure.log\nexit 1\n');
   chmodSync(latex, 0o755);
   process.env.TYCHO_TALK_INTERNAL_SECRET = 'server-only-value';
   process.env.CONVEX_DEPLOY_KEY = 'convex-only-value';
@@ -578,6 +580,7 @@ test('a TikZ figure of a project is compiled in a staged folder, with an environ
   assert.ok(pwd && !pwd.includes(join(base, 'talk')), pwd);
   assert.ok(lines.includes('data.csv'));
   assert.ok(!lines.includes('linked.csv'));
+  assert.ok(!lines.includes('logo.png'));
   assert.ok(!lines.includes('secret'));
 });
 
@@ -585,12 +588,12 @@ const tools = findTools();
 test('TeX of a project figure reads the files of its folder and no file outside it', { skip: !(canConfine() && tools.latex && tools.dvisvgm) }, async (t) => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-confined-')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
-  mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
-  writeFileSync(join(base, 'talk', 'figures', 'part.tex'), '\\draw (0,0) -- (1,1);\n');
+  mkdirSync(join(base, 'talk', 'tikz'), { recursive: true });
+  writeFileSync(join(base, 'talk', 'tikz', 'part.tex'), '\\draw (0,0) -- (1,1);\n');
   writeFileSync(join(base, 'secret.tex'), 'TOPSECRETWORD\n');
-  const good = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: '\\begin{tikzpicture}\\input{figures/part}\\end{tikzpicture}\n', tools, isolated: true });
+  const good = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: '\\begin{tikzpicture}\\input{tikz/part}\\end{tikzpicture}\n', tools, isolated: true });
   assert.ok(good.figure, JSON.stringify(good.errors));
-  assert.deepEqual(good.figure.inputs, ['figures/part.tex']);
+  assert.deepEqual(good.figure.inputs, ['tikz/part.tex']);
   const bad = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: `\\begin{tikzpicture}\\node {\\input{${join(base, 'secret.tex')}}};\\end{tikzpicture}\n`, tools, isolated: true });
   assert.ok(bad.errors?.length);
   assert.ok(!JSON.stringify(bad).includes('TOPSECRETWORD'));
@@ -801,7 +804,7 @@ test('a managed figure stages no oversized input or output and leaves no staging
     else process.env.TMPDIR = before;
     rmSync(base, { recursive: true, force: true });
   });
-  mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
+  mkdirSync(join(base, 'talk', 'data'), { recursive: true });
   mkdirSync(join(base, 'bin'));
   const latex = join(base, 'bin', 'latex');
   const dvisvgm = join(base, 'bin', 'dvisvgm');
@@ -810,18 +813,18 @@ test('a managed figure stages no oversized input or output and leaves no staging
   chmodSync(latex, 0o755);
   chmodSync(dvisvgm, 0o755);
   const output = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm }, isolated: true });
-  assert.match(output.errors?.[0]?.message ?? '', /figures\/fig\.js would be larger than 16 MB/);
-  writeFileSync(join(base, 'talk', 'figures', 'big.csv'), '');
-  truncateSync(join(base, 'talk', 'figures', 'big.csv'), 17 * 1024 * 1024);
+  assert.match(output.errors?.[0]?.message ?? '', /tikz\/fig\.js would be larger than 16 MB/);
+  writeFileSync(join(base, 'talk', 'data', 'big.csv'), '');
+  truncateSync(join(base, 'talk', 'data', 'big.csv'), 17 * 1024 * 1024);
   const input = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm }, isolated: true });
-  assert.match(input.errors?.[0]?.message ?? '', /figures\/big\.csv is larger than 16 MB/);
+  assert.match(input.errors?.[0]?.message ?? '', /data\/big\.csv is larger than 16 MB/);
   assert.deepEqual(readdirSync(temp), []);
 });
 
 test('a managed figure bounds the files that TeX writes and does not read an oversized log', { skip: !canConfine() }, async (t) => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-written-')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
-  mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
+  mkdirSync(join(base, 'talk', 'tikz'), { recursive: true });
   mkdirSync(join(base, 'bin'));
   const latex = join(base, 'bin', 'latex');
   writeFileSync(latex, '#!/bin/sh\n/usr/bin/yes a | /usr/bin/head -c 100000000 > beeson-figure.dvi\nprintf "! wrote %s\\n" "$(/usr/bin/wc -c < beeson-figure.dvi | /usr/bin/tr -d \' \')"\nexit 1\n');

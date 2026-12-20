@@ -67,14 +67,14 @@ export interface ManifoldsDetail {
   value: ManifoldsValue;
 }
 
-/** The colors of the manifolds as `[dark, light]`, violet for the stable tubes, orange for the unstable tubes, and the blue of interaction for the picked arc. */
+/** The colors of the manifolds as `[dark, light]`, violet for the stable tubes, orange for the unstable tubes, and the blue of interaction for the selected manifold arc. */
 export const MANIFOLD_COLORS = {
   stable: ['#a78bfa', '#6d28d9'],
   unstable: ['#fb923c', '#d95f02'],
   picked: [INTERACTION.dark, INTERACTION.light],
 } as const;
 
-/** The names of the trajectory sets of the stable tubes, of the unstable tubes, and of the picked arc. */
+/** The names of the trajectory sets of the stable tubes, of the unstable tubes, and of the selected manifold arc. */
 export const MANIFOLD_SETS = ['manifold-stable', 'manifold-unstable', 'manifold-arc'] as const;
 
 /** The name of a trajectory set of the manifolds. */
@@ -85,7 +85,7 @@ export const MANIFOLD_TOGGLES = { stable: 'show-stable-manifold', unstable: 'sho
 
 /**
  * Returns the trajectory layers of the manifolds over the sets of {@link manifoldArrays} in the theme `theme`, with the stable and the
- * unstable tubes first and the picked arc on top. With `sets`, e.g. the keys of `sets` of {@link manifoldArrays}, only the layers of these
+ * unstable tubes first and the selected manifold arc on top. With `sets`, e.g. the keys of `sets` of {@link manifoldArrays}, only the layers of these
  * sets are returned. The layers are not fitted, hence the view is kept when the arcs change. With `toggles`, the stable and the unstable tubes
  * are omitted while their toggles of {@link MANIFOLD_TOGGLES} are false, and the scene declares these toggles.
  */
@@ -233,13 +233,12 @@ const COUNTS: readonly [number, number] = [4, 80];
 const DU: ManifoldUnits = { length: 1, lengthUnit: 'DU', velocity: 1, velocityUnit: 'DU/TU', time: 1, timeUnit: 'TU' };
 const timeUnits = (unit: string) => [...new Set(['TU', 'days', unit])];
 const TIPS = {
-  branches: 'Arcs of Wˢ approach the orbit, and arcs of Wᵘ leave it on the side of the sign.',
-  count: 'Each branch has N arcs, whose base points are spaced at equal arc length.',
-  offset: 'The offset δ is the distance from the base point to the first state.',
-  duration:
-    'Arcs are propagated for at most 6T, and arcs of Wˢ are propagated backward.\nT is the period of the member, or of the planar linear motion about the point.',
-  phase: 'The phase τ is the time from the first state of the orbit to the base point.',
-  stop: 'An arc is stopped at its duration, at 5 DU from the barycenter, or at a body.',
+  branches: 'The sign is the side along the eigenvector at which the arcs are started.',
+  count: 'Each branch has N arcs, and their base points are spaced evenly.',
+  offset: 'Each arc is started δ from its base point along the eigenvector.',
+  duration: 'T is the period of the member, or of the planar linear motion about the point.',
+  phase: 'The phase τ is the time from the initial state of the orbit to the base point.',
+  stop: 'An arc is stopped at the duration, at 5 DU from the barycenter, or at a body.',
 };
 
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
@@ -302,7 +301,7 @@ function info(text: string, label: string): HTMLElement {
  * The class of the `<tycho-manifolds>` element, the section Manifolds of a side panel, closed at first. Its header row holds the button
  * that opens and closes the section, and only what is below the section is moved then. On the right of this row, the status is shown
  * while the section is open, with its info icon after it. The section contains a select Source, four toggles of the branches, the sliders
- * of the arc count, the perturbation offset, and the propagation time, and the readout of the picked arc with an Object menu that saves
+ * of the arc count, the perturbation offset, and the propagation time, and the readout of the selected manifold arc with an Object menu that saves
  * the arc or sends it to a tool. A control that does not apply to the {@link kind} is disabled in its place. The readout is blank while no
  * arc is picked and keeps its place. The values are written in the formats of {@link units}.
  *
@@ -423,7 +422,7 @@ export class TychoManifoldsElement extends Base {
     this.readouts.setAttribute('columns', '2');
     this.menu = document.createElement('tycho-object-menu') as TychoObjectMenuElement;
     this.menu.offers = ['save'];
-    arc.append(stamp('span', 'name', 'Picked arc'), this.menu, this.readouts);
+    arc.append(stamp('span', 'name', 'Selected manifold arc'), this.menu, this.readouts);
 
     this.body.append(source, branches, group, arc);
     this.root.append(partStyle(CSS), top, this.body);
@@ -507,7 +506,7 @@ export class TychoManifoldsElement extends Base {
     this.statusInfo.setAttribute('text', tip);
   }
 
-  /** The picked arc shown in the readout, or null for a blank readout. */
+  /** The selected manifold arc shown in the readout, or null for a blank readout. */
   get arc(): ManifoldPick | null {
     return this._arc;
   }
@@ -517,7 +516,7 @@ export class TychoManifoldsElement extends Base {
     this.write();
   }
 
-  /** The Object of the picked arc, which the Object menu saves and sends, or null, with which saving and sending are disabled. */
+  /** The Object of the selected manifold arc, which the Object menu saves and sends, or null, with which saving and sending are disabled. */
   get object(): TychoObject | null {
     return this.menu.object;
   }

@@ -1040,7 +1040,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     120_000,
   );
 
-  it('shows the status in the visible box of the sections right after the section is opened, and keeps the values of Picked arc 14 px clear of the right edge of the scrolling sections, on a desktop', async () => {
+  it('shows the status in the visible box of the sections right after the section is opened, and keeps the values of Selected manifold arc 14 px clear of the right edge of the scrolling sections, on a desktop', async () => {
     await open(SIZES[0], 'dark');
     const seen = await run<{ text: string; inside: boolean; scrolls: boolean; clear: number }>(`
       part('.head').click();

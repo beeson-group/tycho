@@ -79,8 +79,9 @@ export async function showFirstFrames(page, recordings) {
     })))`);
 }
 
-export async function recordScenes(browser, deck, boxes, mode) {
+export async function recordScenes(browser, deck, boxes, mode, maxBytes = Infinity) {
   const recordings = new Map();
+  let total = 0;
   if (!boxes.size) return recordings;
   const page = await browser.newPage();
   try {
@@ -100,9 +101,15 @@ export async function recordScenes(browser, deck, boxes, mode) {
       if (result.error) {
         throw new Error(`the scene on the slide "${name}" was not recorded: ${result.error}. Export with --still to show each scene as a still of its first frame`);
       }
+      total += result.bytes;
+      if (!Number.isSafeInteger(result.bytes) || result.bytes < 0 || total > maxBytes) {
+        throw new Error(`the scene on the slide "${name}" was not recorded: its recording would bring the recordings to more than ${maxBytes} bytes`);
+      }
       const parts = [];
       for (let from = 0; from < result.bytes; from += PART) {
-        parts.push(Buffer.from(await page.evaluate(`window.beesonRecording.read(${from}, ${from + PART})`), 'base64'));
+        const part = Buffer.from(await page.evaluate(`window.beesonRecording.read(${from}, ${from + PART})`), 'base64');
+        if (part.length > Math.min(PART, result.bytes - from)) throw new Error(`the scene on the slide "${name}" was not recorded: a part of its recording is larger than asked for`);
+        parts.push(part);
       }
       recordings.set(id, { data: Buffer.concat(parts), poster: Buffer.from(result.poster, 'base64'), duration: result.duration, loop: result.loop });
     }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type Project } from '../api.ts';
+import { folderOf } from '../../../../src/layout.mjs';
 import { Action, Dialog, failure, NOTE_MS, Segmented, Toast } from './ui.tsx';
 
 const listed = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`);
@@ -195,8 +196,12 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     const file = ev.target.files?.[0];
     ev.target.value = '';
     if (!file || !canEdit) return;
-    const folder = /\.(tex|csv|sty)$/i.test(file.name) ? 'figures' : 'media';
-    const target = `${folder}/${file.name}`;
+    const folder = folderOf(file.name);
+    if (folder === null) {
+      setUploadNote({ text: `${file.name} is not of a type that is uploaded`, error: true });
+      return;
+    }
+    const target = folder ? `${folder}/${file.name}` : file.name;
     setUploadNote({ text: `Uploading ${target}…`, busy: true });
     try {
       await api.writeFile(projectId, target, file);

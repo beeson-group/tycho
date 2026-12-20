@@ -5,10 +5,9 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { FOLDERS, ROOT_FILES, inLayout, isWritten } from '../../src/layout.mjs';
 
 const CLI_PATH = fileURLToPath(import.meta.url);
-const ROOT_FILES = new Set(['index.html', 'preamble.tex', 'references.bib']);
-const SYNC_DIRS = new Set(['figures', 'media', 'data', 'demo', 'demos', 'backdrops', 'videos']);
 const THEME_DIRS = new Set(['theme', 'brand']);
 const OWNED_DIRS = new Set([...THEME_DIRS, 'check']);
 const TEX_STYLE = 'styles/beeson-tikz.sty';
@@ -540,9 +539,9 @@ function collectLocal(root, files, remote) {
     if (info.isSymbolicLink()) throw new Error(`refusing the symlink ${rel}`);
     if (info.isDirectory()) {
       if (walk) for (const name of readdirSync(join(root, ...rel.split('/')))) if (!hidden(name)) visit(`${rel}/${name}`, true);
-    } else if (info.isFile() && synced(rel)) add(rel, info);
+    } else if (info.isFile() && synced(rel) && (rel in files || remote.has(rel) || (inLayout(rel) && !isWritten(rel)))) add(rel, info);
   };
-  const walked = new Set([...ROOT_FILES, ...SYNC_DIRS]);
+  const walked = new Set([...ROOT_FILES, ...FOLDERS]);
   for (const top of walked) visit(top, true);
   for (const rel of new Set([...Object.keys(files), ...remote.keys()])) if (!walked.has(rel.split('/')[0]) && synced(rel)) visit(rel, false);
   return found;
@@ -554,7 +553,7 @@ function leftOutOf(root, known) {
     const missed = [];
     for (const name of readdirSync(rel ? join(root, ...rel.split('/')) : root).sort()) {
       const path = rel ? `${rel}/${name}` : name;
-      if (hidden(name) || (!rel && OWNED_DIR_KEYS.has(nameKey(name))) || OWNED_FILE_KEYS.has(nameKey(path))) continue;
+      if (hidden(name) || (!rel && OWNED_DIR_KEYS.has(nameKey(name))) || OWNED_FILE_KEYS.has(nameKey(path)) || isWritten(path)) continue;
       let info;
       try {
         info = lstatSync(join(root, ...path.split('/')));
@@ -985,7 +984,7 @@ export async function openProjectCommand(projectRef, targetDir, env = process.en
     if (readdirSync(root).length && !options.force) throw new Error(`${root} is not empty, pass --force to sync into it`);
   }
   mkdirSync(root, { recursive: true });
-  for (const folder of ['figures', 'media']) if (!containedFolder(root, folder)) mkdirSync(join(root, folder));
+  for (const folder of FOLDERS) if (!containedFolder(root, folder)) mkdirSync(join(root, folder));
   const previous = existsSync(stateFilePath(root)) ? readSyncState(root) : null;
   const same = previous && previous.serverUrl === origin && previous.projectId === project.id;
   writeSyncState(root, { serverUrl: origin, projectId: project.id, slug: project.slug, files: same ? previous.files : {}, turns: {} });
@@ -1185,7 +1184,7 @@ async function main() {
     if (res.offline) console.error(`Offline (${res.error}). Local files kept untouched.`);
     else console.log(`Synced: ${res.uploaded.length} uploaded, ${res.downloaded.length} downloaded, ${res.removed.length} removed`);
     if (res.leftOut?.length) {
-      const folders = [...SYNC_DIRS].map((d) => `${d}/`);
+      const folders = FOLDERS.map((d) => `${d}/`);
       const counted = (f) => (f.path.endsWith('/') ? ` (${f.files} ${f.files === 1 ? 'file' : 'files'})` : '');
       console.error(
         [

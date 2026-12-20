@@ -34,6 +34,7 @@ import {
   duplicateProjectFolder,
   initProjectFolder,
   listProjectFiles,
+  mediaFile,
   normalizeRelPath,
   ProjectPathError,
   projectSizeBytes,
@@ -877,7 +878,7 @@ export async function startAppServer(
                 writeJson(res, result.status, { error: result.error });
                 return;
               }
-              if (session && (relPath.startsWith('media/') || relPath.startsWith('figures/'))) session.mediaWatcher.refresh();
+              if (session && mediaFile(result.path)) session.mediaWatcher.refresh();
               writeJson(res, 200, isDeck && session ? { ...result, version: String(session.authority.version), sha256: sha256(deckBytes(session)) } : result);
             }),
           );

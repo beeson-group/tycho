@@ -222,7 +222,7 @@ test('a deck on an origin of its own reads the files of another project opened b
   assert.equal(await pageSignIn(page, 'claudio'), 200);
   const create = (title) => page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: ${JSON.stringify(title)} }) }).then((r) => r.json()).then((d) => d.project.id)`);
   const [from, into] = [await create('Copied from'), await create('Pasted into')];
-  assert.equal(await page.evaluate(`fetch('/api/projects/${from}/files/media/carried.png', { method: 'PUT', headers: { 'x-slides-app': '1' }, body: new Uint8Array([137, 80, 78, 71]) }).then((r) => r.status)`), 200);
+  assert.equal(await page.evaluate(`fetch('/api/projects/${from}/files/figures/carried.png', { method: 'PUT', headers: { 'x-slides-app': '1' }, body: new Uint8Array([137, 80, 78, 71]) }).then((r) => r.status)`), 200);
   const visit = async (id) => {
     await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
     const inDeck = await deckFrame(page, deck);
@@ -231,7 +231,7 @@ test('a deck on an origin of its own reads the files of another project opened b
   };
   await visit(from);
   const inDeck = await visit(into);
-  await inDeck(`void fetch('/p/${from}/media/carried.png').then((r) => (document.documentElement.dataset.carried = r.status))`);
+  await inDeck(`void fetch('/p/${from}/figures/carried.png').then((r) => (document.documentElement.dataset.carried = r.status))`);
   await until(() => inDeck(`!!document.documentElement.dataset.carried`), 'the file of the other project to be read');
   assert.equal(await inDeck(`document.documentElement.dataset.carried`), '200');
 });
@@ -979,8 +979,8 @@ test('a conditional write paused before its write is not undone by a rename of i
   const cookie = await signIn(base, 'claudio');
   const created = await call(base, '/api/projects', { method: 'POST', cookie, body: { title: 'Rename race', kind: 'talk' } });
   const id = created.data.project.id;
-  assert.equal((await call(base, `/api/projects/${id}/files/media/a.txt`, { method: 'PUT', cookie, body: 'original\n' })).status, 200);
-  const read = await call(base, `/api/projects/${id}/files/media/a.txt`, { cookie });
+  assert.equal((await call(base, `/api/projects/${id}/files/data/a.txt`, { method: 'PUT', cookie, body: 'original\n' })).status, 200);
+  const read = await call(base, `/api/projects/${id}/files/data/a.txt`, { cookie });
 
   const realMkdir = fsp.mkdir;
   let release;
@@ -988,7 +988,7 @@ test('a conditional write paused before its write is not undone by a rename of i
   const atWrite = new Promise((r) => (reached = r));
   let hold = new Promise((r) => (release = r));
   fsp.mkdir = async (...args) => {
-    if (hold && String(args[0]).endsWith('media')) {
+    if (hold && String(args[0]).endsWith('data')) {
       const waiting = hold;
       hold = null;
       reached();
@@ -1002,16 +1002,16 @@ test('a conditional write paused before its write is not undone by a rename of i
     syncBuiltinESMExports();
   });
 
-  const put = call(base, `/api/projects/${id}/files/media/a.txt`, { method: 'PUT', cookie, body: 'edited\n', headers: { 'if-match': read.data.version } });
+  const put = call(base, `/api/projects/${id}/files/data/a.txt`, { method: 'PUT', cookie, body: 'edited\n', headers: { 'if-match': read.data.version } });
   await atWrite;
-  const moving = call(base, `/api/projects/${id}/files-rename`, { method: 'POST', cookie, body: { from: 'media/a.txt', to: 'media/b.txt' } });
+  const moving = call(base, `/api/projects/${id}/files-rename`, { method: 'POST', cookie, body: { from: 'data/a.txt', to: 'data/b.txt' } });
   await Promise.race([moving, new Promise((r) => setTimeout(r, 300))]);
   release();
   const [wrote, moved] = await Promise.all([put, moving]);
   assert.equal(moved.status, 200);
   const paths = (await call(base, `/api/projects/${id}/files`, { cookie })).data.files.map((f) => f.path);
-  assert.ok(!paths.includes('media/a.txt'), `PUT ${wrote.status} recreated media/a.txt`);
-  const after = await call(base, `/api/projects/${id}/files/media/b.txt`, { cookie });
+  assert.ok(!paths.includes('data/a.txt'), `PUT ${wrote.status} recreated data/a.txt`);
+  const after = await call(base, `/api/projects/${id}/files/data/b.txt`, { cookie });
   assert.equal(after.data.text, wrote.status === 200 ? 'edited\n' : 'original\n');
 });
 

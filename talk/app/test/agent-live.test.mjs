@@ -143,8 +143,8 @@ test('CLI sync, agent hooks, agent presence, per-turn history, and warm Chrome c
   assert.deepEqual([preHook.agent.agent.vendor, preHook.agent.agent.model, preHook.agent.agent.harness], ['anthropic', 'Claude Fable 5.2', 'claude']);
   assert.ok(session.people.list().some((p) => p.agent?.vendor === 'anthropic' && p.agent?.owner === 'Alice'));
 
-  writeFileSync(join(localDir, 'media', 'chart.png'), ONE_PX_PNG);
-  const edited = readFileSync(join(localDir, 'index.html'), 'utf8').replace('<p>Start editing here.</p>', '<p>Updated by coding agent.</p><img src="media/chart.png" alt="Chart" style="width: 320px; height: 200px">');
+  writeFileSync(join(localDir, 'figures', 'chart.png'), ONE_PX_PNG);
+  const edited = readFileSync(join(localDir, 'index.html'), 'utf8').replace('<p>Start editing here.</p>', '<p>Updated by coding agent.</p><img src="figures/chart.png" alt="Chart" style="width: 320px; height: 200px">');
   writeFileSync(join(localDir, 'index.html'), edited, 'utf8');
   const postHook = await hookCommand('claude', 'PostToolUse', JSON.stringify({ session_id: 'sess-42', model: 'Claude Fable 5.2', tool_name: 'Edit', tool_input: { new_string: 'Updated by coding agent.' } }), localDir, env);
   assert.equal(postHook.ok, true);
@@ -165,11 +165,11 @@ test('CLI sync, agent hooks, agent presence, per-turn history, and warm Chrome c
     if (statSync(file).isFile()) assert.doesNotMatch(readFileSync(file, 'utf8'), /secret prompt/, String(name));
   }
 
-  const firstHash = session.mediaWatcher.snapshot()['media/chart.png'];
+  const firstHash = session.mediaWatcher.snapshot()['figures/chart.png'];
   assert.ok(firstHash);
-  writeFileSync(join(localDir, 'media', 'chart.png'), Buffer.concat([ONE_PX_PNG, Buffer.from('extra')]));
+  writeFileSync(join(localDir, 'figures', 'chart.png'), Buffer.concat([ONE_PX_PNG, Buffer.from('extra')]));
   await syncProjectCommand(localDir, env);
-  assert.notEqual(session.mediaWatcher.snapshot()['media/chart.png'], firstHash);
+  assert.notEqual(session.mediaWatcher.snapshot()['figures/chart.png'], firstHash);
 
   const cleanCheck = await checkProjectCommand({ slides: [2] }, localDir, env);
   assert.deepEqual(cleanCheck.problems, []);
@@ -181,8 +181,8 @@ test('CLI sync, agent hooks, agent presence, per-turn history, and warm Chrome c
   assert.deepEqual([none.slidesChecked, none.message], [[], 'no changed slides']);
 
   const overlapping = edited.replace(
-    '<p>Updated by coding agent.</p><img src="media/chart.png" alt="Chart" style="width: 320px; height: 200px">',
-    '<p style="width: 500px">Overlapping text across the chart figure</p><img src="media/chart.png" alt="Chart" style="width: 500px; height: 300px; translate: 0px -120px">',
+    '<p>Updated by coding agent.</p><img src="figures/chart.png" alt="Chart" style="width: 320px; height: 200px">',
+    '<p style="width: 500px">Overlapping text across the chart figure</p><img src="figures/chart.png" alt="Chart" style="width: 500px; height: 300px; translate: 0px -120px">',
   );
   writeFileSync(join(localDir, 'index.html'), overlapping, 'utf8');
   const overlapCheck = await checkProjectCommand({}, localDir, env);
@@ -263,9 +263,9 @@ test('raw files keep their exact bytes, symlinks and unsafe paths are refused, a
 
   const outside = join(root, 'outside.png');
   writeFileSync(outside, ONE_PX_PNG);
-  symlinkSync(outside, join(dir, 'media', 'evil.png'));
+  symlinkSync(outside, join(dir, 'figures', 'evil.png'));
   await assert.rejects(syncProjectCommand(dir, env), /symlink/);
-  rmSync(join(dir, 'media', 'evil.png'));
+  rmSync(join(dir, 'figures', 'evil.png'));
   for (const bad of ['../x', '/etc/passwd', 'C:/x', 'media/.hidden', 'media\\x', 'media/a\0b', 'theme/beeson.css', 'media//x']) assert.throws(() => safeRel(bad), bad);
   assert.equal(safeRel('media/sub/a.png'), 'media/sub/a.png');
 
@@ -608,18 +608,18 @@ const putFile = (project, path, body) =>
 test('the hello answer of a session carries the media snapshot', async () => {
   const { srv, alice } = lab;
   const { project, session } = await liveProject('Hello Media Talk');
-  assert.equal((await putFile(project, 'media/chart.png', ONE_PX_PNG)).status, 200);
-  const hash = session.mediaWatcher.snapshot()['media/chart.png'];
+  assert.equal((await putFile(project, 'figures/chart.png', ONE_PX_PNG)).status, 200);
+  const hash = session.mediaWatcher.snapshot()['figures/chart.png'];
   assert.ok(hash);
   const res = await write(srv.url, alice.cookie, `/p/${project.id}/.session/hello`, { name: '' });
   assert.equal(res.status, 200);
-  assert.equal((await res.json()).media?.['media/chart.png'], hash);
+  assert.equal((await res.json()).media?.['figures/chart.png'], hash);
 });
 
 test('a live show and an editor reload an image supplied after the page loaded', async (t) => {
   const { srv, alice } = lab;
   const { project, showLinkToken, session } = await liveProject('Late Media Talk');
-  retext(session, '<p class="sub">Beeson Group</p>', '<p class="sub">Beeson Group</p>\n    <img src="media/late.png" alt="late" style="width: 40px; height: 20px">');
+  retext(session, '<p class="sub">Beeson Group</p>', '<p class="sub">Beeson Group</p>\n    <img src="figures/late.png" alt="late" style="width: 40px; height: 20px">');
   const show = await livePage(t, showLinkToken);
   const editor = await browser.newPage();
   t.after(() => editor.close());
@@ -630,7 +630,7 @@ test('a live show and an editor reload an image supplied after the page loaded',
   const loaded = `document.querySelector('.reveal img[alt="late"]')?.naturalWidth > 0`;
   assert.equal(await show.evaluate(loaded), false);
   assert.equal(await editor.evaluate(loaded), false);
-  assert.equal((await putFile(project, 'media/late.png', ONE_PX_PNG)).status, 200);
+  assert.equal((await putFile(project, 'figures/late.png', ONE_PX_PNG)).status, 200);
   await front(show);
   await show.waitFor(loaded);
   await front(editor);
@@ -684,8 +684,8 @@ test('a slide copied from one project is pasted into another with its files, wit
   const { srv, alice } = lab;
   const from = await liveProject('Copied From Talk');
   const into = await liveProject('Pasted Into Talk');
-  assert.equal((await putFile(from.project, 'media/carried.png', ONE_PX_PNG)).status, 200);
-  retext(from.session, '<p>Start editing here.</p>', '<p>Start editing here.</p>\n  <img src="media/carried.png" alt="carried">');
+  assert.equal((await putFile(from.project, 'figures/carried.png', ONE_PX_PNG)).status, 200);
+  retext(from.session, '<p>Start editing here.</p>', '<p>Start editing here.</p>\n  <img src="figures/carried.png" alt="carried">');
   const at = alice.cookie.indexOf('=');
   const editor = async (project) => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -697,7 +697,7 @@ test('a slide copied from one project is pasted into another with its files, wit
     return page;
   };
   const text = await copySlide(await editor(from.project), 'First slide');
-  assert.ok(text.includes('media/carried.png'), text.slice(0, 300));
+  assert.ok(text.includes('figures/carried.png'), text.slice(0, 300));
   const page = await editor(into.project);
   await pasteSlides(page, 'First slide', text);
   await page.waitFor(`window.__pasted !== false || !!document.querySelector('dialog.deck-folder[open]')`, 30000);
@@ -705,8 +705,8 @@ test('a slide copied from one project is pasted into another with its files, wit
   await pasted(page);
   assert.equal((await status(page)).message?.includes('not copied') ?? false, false);
   await page.waitFor(`[...document.querySelectorAll('.reveal img[alt="carried"]')].some((i) => i.naturalWidth > 0)`);
-  await page.waitFor(`window.BeesonEditor.render().includes('src="media/carried.png"')`);
-  const read = async () => (await fetch(`${srv.url}/api/projects/${into.project.id}/files/media/carried.png?raw=1`, { headers: { Cookie: alice.cookie } })).status;
+  await page.waitFor(`window.BeesonEditor.render().includes('src="figures/carried.png"')`);
+  const read = async () => (await fetch(`${srv.url}/api/projects/${into.project.id}/files/figures/carried.png?raw=1`, { headers: { Cookie: alice.cookie } })).status;
   for (let i = 0; i < 100 && (await read()) !== 200; i++) await new Promise((done) => setTimeout(done, 100));
   assert.equal(await read(), 200);
 });

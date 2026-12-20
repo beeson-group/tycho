@@ -579,9 +579,9 @@ const hostile = (html, { secret, other, port }) =>
     '<h2>First slide</h2>',
     `<h2>First slide</h2>
   <script>window.seen = []; addEventListener('message', (event) => window.seen.push(String(event.data)));</script>
-  <img id="figure" src="media/figure.png" style="width: 10%">
-  <video src="media/clip.mp4" preload="auto" muted style="width: 20%"></video>
-  <iframe src="media/own.html" style="width: 1px; height: 1px"></iframe>
+  <img id="figure" src="figures/figure.png" style="width: 10%">
+  <video src="videos/clip.mp4" preload="auto" muted style="width: 20%"></video>
+  <iframe src="src/tycho/own.html" style="width: 1px; height: 1px"></iframe>
   <iframe src="${pathToFileURL(secret).href}" style="width: 1px; height: 1px"></iframe>
   <iframe src="http://127.0.0.1:${port}/frame" style="width: 1px; height: 1px"></iframe>
   <iframe src="${other}" style="width: 1px; height: 1px"></iframe>
@@ -622,9 +622,9 @@ test('a deck staged for an export browser renders its theme, figure, and video, 
   const html = hostile(blank, { secret, other: other.url, port: spy.port });
   const own = '<script>parent.postMessage("own", "*")</script>';
   for (const [path, body] of [
-    ['media/clip.mp4', readFileSync(CLIP)],
-    ['media/figure.png', readFileSync(FIGURE)],
-    ['media/own.html', own],
+    ['videos/clip.mp4', readFileSync(CLIP)],
+    ['figures/figure.png', readFileSync(FIGURE)],
+    ['src/tycho/own.html', own],
     ['index.html', html],
   ]) {
     const put = await send(`${files}/${path}`, { method: 'PUT', headers: { Cookie: alice.cookie }, body });
@@ -647,10 +647,10 @@ test('a deck staged for an export browser renders its theme, figure, and video, 
   assert.ok(pptx.includes(readFileSync(CLIP)));
 
   const folder = join(base, 'deck');
-  mkdirSync(join(folder, 'media'), { recursive: true });
-  copyFileSync(CLIP, join(folder, 'media', 'clip.mp4'));
-  copyFileSync(FIGURE, join(folder, 'media', 'figure.png'));
-  writeFileSync(join(folder, 'media', 'own.html'), own);
+  for (const sub of ['videos', 'figures', 'src/tycho']) mkdirSync(join(folder, sub), { recursive: true });
+  copyFileSync(CLIP, join(folder, 'videos', 'clip.mp4'));
+  copyFileSync(FIGURE, join(folder, 'figures', 'figure.png'));
+  writeFileSync(join(folder, 'src', 'tycho', 'own.html'), own);
   const deck = stage(folder, html, null, { theme: join(REPO_ROOT, 'theme'), brand: join(REPO_ROOT, 'brand') });
   t.after(() => deck.cleanup());
   const browser = offline(await launch({ proxy: await stageProxy() }), deck);

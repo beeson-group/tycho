@@ -68,30 +68,32 @@ const sealKey = (): Promise<CryptoKey | null> =>
   })());
 
 async function seal(tokens: Token[]): Promise<string | undefined> {
-  const k = tokens.length ? await sealKey() : null;
-  if (!k) return undefined;
+  if (!tokens.length) return undefined;
+  const k = await sealKey();
+  if (!k) return '';
   try {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(tokens))));
     return btoa(String.fromCharCode(...iv, ...data));
   } catch {
-    return undefined;
+    return '';
   }
 }
 
-async function unseal(sealed: unknown): Promise<Token[]> {
+async function unseal(sealed: unknown): Promise<Token[] | null> {
+  if (sealed === undefined) return [];
   const k = typeof sealed === 'string' ? await sealKey() : null;
-  if (!k) return [];
+  if (!k) return null;
   try {
     const bytes = Uint8Array.from(atob(sealed as string), (c) => c.charCodeAt(0));
     const v: unknown = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, k, bytes.slice(12))));
-    return Array.isArray(v) ? v.filter((t): t is Token => typeof t === 'string') : [];
+    return Array.isArray(v) ? v.filter((t): t is Token => typeof t === 'string') : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-async function tokensOfRows(rows: Row[]): Promise<Map<string, Token[]>> {
+async function tokensOfRows(rows: Row[]): Promise<Map<string, Token[] | null>> {
   return new Map(await Promise.all(rows.map(async (r) => [r.id, await unseal(r.sealed)] as const)));
 }
 const lockOf = (id: string): string => `beeson-session-copy:${id}`;
@@ -226,7 +228,7 @@ function sealedOf(client: Client, st: State): string | undefined {
       })
       .catch(() => {});
   }
-  return st.sealed.done;
+  return st.sealed.done ?? (tokens.length ? '' : undefined);
 }
 
 export function beforeJoin(client: Client, fn: (() => Copy | null) | null): void {
@@ -299,7 +301,7 @@ export async function restore(client: Client): Promise<Copy | null> {
         st.retire = [...named];
         files = taken.flatMap((r) => r.files ?? []);
         for (const r of [...old, ...taken]) s.delete(r.id);
-        if (copy) s.put({ id: st.id, key: key(), ...copy, files, beat: Date.now(), made } satisfies Row);
+        if (copy) s.put({ id: st.id, key: key(), ...copy, files, beat: Date.now(), made, sealed: named.size ? '' : undefined } satisfies Row);
       };
     });
     st.kept = copy;
@@ -345,7 +347,7 @@ async function rest(client: Client, st: State, update: () => void): Promise<void
   try {
     const rows = await deadRows(st);
     const tokens = await tokensOfRows(rows);
-    const dead = rows.filter((r) => (tokens.get(r.id) ?? []).every((t) => st.retire.includes(t)));
+    const dead = rows.filter((r) => tokens.get(r.id)?.every((t) => st.retire.includes(t)));
     if (!dead.length) return;
     const { copy, taken, made } = combine(dead);
     st.left = dead.length > taken.length;

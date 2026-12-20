@@ -535,14 +535,17 @@ test('the next page retires the tokens of the closed pages of the copies that it
   const c = await tab(browser, sessionUrl(server.edit), { script: 'window.__blockOps = true' });
   await plant(probe, row('d', '<li>Beta</li>', '<li>Beta by D</li>', now, d.token));
   await plant(probe, JSON.stringify({ id: 'e', base: TALK, v: a.v, mine: TALK.replace('<li>Alpha</li>', '<li>Alpha by E</li>'), beat: now, made: now }));
+  await plant(probe, JSON.stringify({ id: 'f', base: TALK, v: a.v, mine: TALK.replace('<h2>Two</h2>', '<h2>Two by F</h2>'), beat: now, made: now, sealed: '' }));
+  await plant(probe, JSON.stringify({ id: 'g', base: TALK, v: a.v, mine: TALK.replace('<p>Second slide</p>', '<p>Second slide by G</p>'), beat: now, made: now, sealed: btoa('x'.repeat(40)) }));
   await c.evaluate(`(window.__blockOps = false, ${C}.tryNow(), true)`);
   await front(c);
   await c.waitFor(`!!document.querySelector('dialog.beeson-session-conflicts[open]')`);
   await press(c, 'Keep mine');
   const text = await converge(server, [c]);
   assert.ok(text.includes('<p>TOKTB slide</p>') && !text.includes('by D'), 'the copy of the page closed after the join is left for the next join');
+  assert.ok(!text.includes('by F') && !text.includes('by G'), 'a copy whose tokens are not sealed yet, or whose seal cannot be opened, is left as well');
   assert.ok(text.includes('<li>Alpha by E</li>'), 'the copy of the older client is merged');
-  await probe.waitFor(`(${ROWS}).then((r) => r.map((x) => x.id).join() === 'd')`);
+  await probe.waitFor(`(${ROWS}).then((r) => r.map((x) => x.id).sort().join() === 'd,f,g')`);
   const late = async (page) => (await call('op', { token: page.token, seq: 1, base: page.v, patches: [{ start: 0, end: 0, text: '<!-- late -->' }] })).reason ?? 'ok';
   assert.deepEqual([await late(a), await late(b)], ['unknown', 'unknown']);
   clean(c);

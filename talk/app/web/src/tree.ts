@@ -1,4 +1,4 @@
-import { FOLDERS, ROOT_FILES, SRC_FOLDERS, folderOf, folderRefusal, inLayout, isWritten, outsideLayout } from '../../../src/layout.mjs';
+import { FOLDERS, ROLE_FOLDERS, ROOT_FILES, SRC_FOLDERS, folderOf, folderRefusal, inLayout, isWritten, outsideLayout } from '../../../src/layout.mjs';
 
 export type TreeNode = { name: string; path: string; folder: boolean; fixed: boolean; size: number; children: TreeNode[] };
 export type Outcome = { path: string; error?: undefined } | { error: string; path?: undefined };
@@ -22,8 +22,22 @@ export function treeOf(files: { path: string; size: number }[], folders: string[
   };
   for (const path of FIXED) folder(path);
   for (const path of folders) if (!hidden(path, true)) folder(path);
-  const paths = new Set(files.map((file) => file.path));
-  const render = (path: string) => /-(dark|light)\.png$/.test(path) && paths.has(path.replace(/-(dark|light)\.png$/, '.pdf'));
+  const slug = (stem: string) =>
+    stem
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  const pdfs = new Set(files.filter((file) => /\.pdf$/i.test(file.path)).map((file) => slug(baseName(file.path).slice(0, -4))));
+  const render = (path: string) => {
+    if (parentOf(path) !== ROLE_FOLDERS.image) return false;
+    const name = baseName(path);
+    return [name, name.replace(/-(?:[a-z0-9]{4}|\d+)\.png$/, '.png')]
+      .filter((n) => /-(?:dark|light)\.png$/.test(n))
+      .map((n) => slug(n.replace(/-(?:dark|light)\.png$/, '')))
+      .some((stem) => pdfs.has(stem) || pdfs.has(stem.replace(/-page-\d+$/, '')));
+  };
   for (const { path, size } of files) {
     if (hidden(path, false) || render(path)) continue;
     folder(parentOf(path)).children.push({ name: baseName(path), path, folder: false, fixed: !path.includes('/'), size, children: [] });

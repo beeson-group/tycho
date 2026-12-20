@@ -993,7 +993,7 @@ textarea.field {
 
 .file-tree {
   position: fixed;
-  z-index: 40;
+  z-index: 41;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -1190,7 +1190,7 @@ textarea.field {
 
 .file-tree .note.error {
   background: var(--error);
-  color: #fff;
+  color: var(--on-ink);
 }
 
 .file-tree .warning {

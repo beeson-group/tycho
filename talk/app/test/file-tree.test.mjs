@@ -135,6 +135,10 @@ test('the tree hides the dark and light renders of a PDF figure beside their PDF
       .children.map((n) => n.name);
   assert.deepEqual(names(['figures/plot.pdf', 'figures/plot-dark.png', 'figures/plot-light.png', 'figures/sky-dark.png']), ['plot.pdf', 'sky-dark.png']);
   assert.deepEqual(names(['figures/plot-dark.png', 'figures/plot-light.png']), ['plot-dark.png', 'plot-light.png']);
+  assert.deepEqual(
+    names(['figures/sub/My Plot.pdf', 'figures/my-plot-dark-9vz3.png', 'figures/my-plot-light-trhj.png', 'figures/my-plot-page-2-dark.png', 'figures/my-plot-light-2.png', 'figures/my-plot-darker.png']),
+    ['sub', 'my-plot-darker.png'],
+  );
 });
 
 test('the tree lists the five folders and the folders of src always, hides what is written from a source, and sorts folders before files', () => {
@@ -388,6 +392,14 @@ test(
     );
     await dropFiles(['notes.zip'], blank);
     await page.waitFor(`document.querySelector('.file-tree .note.error')?.textContent === 'Choose a folder for notes.zip'`, 5000);
+    for (const value of ['dark', 'light']) {
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+      const contrast = await page.evaluate(
+        `(() => { const s = getComputedStyle(document.querySelector('.file-tree .note.error')); const lum = (c) => { const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; const [hi, lo] = [lum(s.color), lum(s.backgroundColor)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); })()`,
+      );
+      assert.ok(contrast >= 4.5, `the error note in the ${value} theme has a contrast of ${contrast}`);
+    }
+    await scheme(page);
     await dropFiles(['halo.png'], blank);
     await until(() => existsSync(join(running.pool.projectDir(id), 'figures', 'halo.png')), 'a file dropped on the tree to go to the folder of its type');
     await dropFiles(['halo.png', 'run.py'], await centerOf(page, ROW('src')));
@@ -507,6 +519,16 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   const view = await page.evaluate(BOX(VIEW()));
   assert.ok(view[0] >= tree[0] + tree[2] && view[0] <= tree[0] + tree[2] + 2, `${view} beside ${tree}`);
   assert.ok(view[2] > 600 && view[3] >= tree[3], `${view}`);
+  await page.evaluate(`${ROW('preamble.tex')}.querySelector('.more').click()`);
+  await page.waitFor(`!!document.querySelector('.menu')`, 5000);
+  assert.equal(
+    await page.evaluate(
+      `(() => { const r = document.querySelector('.menu [role=menuitem]').getBoundingClientRect(); return !!document.elementFromPoint(r.right - 4, r.top + r.height / 2)?.closest('.menu'); })()`,
+    ),
+    true,
+  );
+  await page.evaluate(`document.querySelector('.menu [role=menuitem]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await page.waitFor(`!document.querySelector('.menu')`, 5000);
 
   await page.evaluate(`${VIEW('.cm-content')}.focus()`);
   await page.send('Input.insertText', { text: '%% wp2\n' });
@@ -660,6 +682,10 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
     await page.evaluate(`${ROW(folder)}.click()`);
     await page.waitFor(`${ROW(folder)}.getAttribute('aria-expanded') === 'true'`, 5000);
   }
+  await inDeck(`${SWITCH('Slides')}.click()`);
+  await page.waitFor(`!document.querySelector('.file-tree')`, 5000);
+  await inDeck(`${SWITCH('Files')}.click()`);
+  await page.waitFor(`${ROW('src/tycho')}?.getAttribute('aria-expanded') === 'true'`, 5000);
   const menuOf = async (path) => {
     await page.waitFor(`!!${ROW(path)}`, 10_000);
     await page.evaluate(`${ROW(path)}.querySelector('.more').click()`);

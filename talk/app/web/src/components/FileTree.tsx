@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type PointerEvent, type SetStateAction } from 'react';
 import { placeable } from '../../../../src/layout.mjs';
 import { api, type FileEntry } from '../api.ts';
 import { dropped, made, moved, renamed, treeOf, type Outcome, type TreeNode } from '../tree.ts';
@@ -17,6 +17,8 @@ type Props = {
   onClose: () => void;
   onInsert?: (path: string, at: Point | null) => Promise<void>;
   onHint?: (path: string, at: Point | null) => void;
+  open: Set<string>;
+  setOpen: Dispatch<SetStateAction<Set<string>>>;
 };
 
 type Point = { x: number; y: number };
@@ -66,9 +68,8 @@ function download(href: string, name: string) {
   a.remove();
 }
 
-export function FileTree({ projectId, files, folders, canEdit, sheet, warning, style, onOpen, onChanged, onClose, onInsert, onHint }: Props) {
+export function FileTree({ projectId, files, folders, canEdit, sheet, warning, style, onOpen, onChanged, onClose, onInsert, onHint, open, setOpen }: Props) {
   const tree = useMemo(() => treeOf(files, folders), [files, folders]);
-  const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);

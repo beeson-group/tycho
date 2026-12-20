@@ -87,6 +87,7 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   const phone = usePhone();
   const [opened, setOpened] = useState<string | null>(null);
   const drafts = useRef(new Map<string, Draft>());
+  const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set());
   const [showShare, setShowShare] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [inviteLogin, setInviteLogin] = useState('');
@@ -512,6 +513,8 @@ export function WorkspaceView({ projectId, onBack }: Props) {
           onClose={() => showTree(false)}
           onInsert={canEdit ? insertOnSlide : undefined}
           onHint={hintOnSlide}
+          open={openFolders}
+          setOpen={setOpenFolders}
         />
       )}
 

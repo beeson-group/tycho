@@ -58,6 +58,29 @@ describe('followValue', () => {
     expect(followValue(along(hump), hump.length, 3, 1.4, { came: 1, tolerance: 0.5 })).toBe(1);
   });
 
+  it('turns a drag back from a turning point to the end of the side it came from when only the other side reaches the value', () => {
+    const peak = [0, 1, 2, 3, 4, 3, 2, 1, 0, -1];
+    expect(followValue(along(peak), peak.length, 4, -0.4, { came: 1 })).toBe(0);
+    expect(followValue(along(peak), peak.length, 4, -0.4, { came: -1 })).toBe(8);
+  });
+
+  it('keeps a drag on the side that moves toward the value when only the other side reaches it past a peak within the tolerance', () => {
+    const near = [2, 3, 3.9, 4, 3, 2, 1, 0];
+    expect(followValue(along(near), near.length, 2, 1.4, { tolerance: 0.5 })).toBe(0);
+  });
+
+  it('moves a drag from a turning point it did not come to on the side that lands nearer the value', () => {
+    const gap = [2, 0.9, 3.07, 3.06, 2.93, 2.66];
+    expect(followValue(along(gap), gap.length, 2, 3)).toBe(3);
+  });
+
+  it('leaves the start on a step, as of a key, where a click would stay', () => {
+    const steep = [0, 1, 2, 2.45, 2.485, 2.52, 3];
+    expect(followValue(along(steep), steep.length, 4, 2.4767, { jump: true })).toBe(4);
+    expect(followValue(along(steep), steep.length, 4, 2.4767, { jump: true, step: true })).toBe(3);
+    expect(followValue(along(steep), steep.length, 4, 2.51, { jump: true, step: true })).toBe(5);
+  });
+
   it('stays where the value is already reached, and does not pass a value that is not finite', () => {
     expect(followValue(along(HUMP), HUMP.length, 3, 3)).toBe(3);
     expect(followValue(along([0, 1, NaN, 3]), 4, 1, 3)).toBe(1);

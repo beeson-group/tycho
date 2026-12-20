@@ -1034,6 +1034,68 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 120_000);
 
+    it('pauses the clock on a press of the local stability colorbar, and turns a fast drag back from a turning point the way it came', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{
+        x: number;
+        top: number;
+        height: number;
+        along: number[];
+        lo: number;
+        hi: number;
+        start: number;
+        first: number;
+        longest: number;
+      }>(`
+        await set(control('color'), 'local');
+        ${ALONG}
+        const rising = (f) => along[(f + 1) % n] > along[f];
+        let [first, longest] = [0, 0];
+        for (let f = 0; f < n; f++) {
+          if (!rising(f) || rising((f + n - 1) % n)) continue;
+          let length = 0;
+          while (length < n && rising((f + length) % n)) length++;
+          if (length > longest) [first, longest] = [f, length];
+        }
+        const start = (first + Math.floor(longest / 2)) % n;
+        v.seekFrame(start);
+        await settle();
+        v.play();
+        const r = v.shadowRoot.querySelector('.panel .cbar-g').getBoundingClientRect();
+        return { x: r.left + r.width / 2, top: r.top, height: r.height, along, lo, hi, start, first, longest };`);
+      const { along, first, longest } = bar;
+      const n = along.length;
+      const mouse = (type: string, t: number) =>
+        chrome.send('Input.dispatchMouseEvent', {
+          type,
+          x: bar.x,
+          y: bar.top + bar.height * (1 - t),
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          clickCount: 1,
+        });
+      const read = () =>
+        run<[number, boolean]>(
+          `await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const v = document.querySelector('tycho-viewer'); return [v.store.frame, v.playing];`,
+        );
+      await mouse('mousePressed', (along[bar.start]! - bar.lo) / (bar.hi - bar.lo));
+      const [pressed, playing] = await read();
+      await mouse('mouseMoved', 0.99);
+      const [top] = await read();
+      await mouse('mouseMoved', -0.05);
+      const [bottom] = await read();
+      await mouse('mouseReleased', -0.05);
+      const back = (f: number) => (top - f + n) % n;
+      expect(playing, 'a press on the colorbar pauses the clock').toBe(false);
+      expect(loopDistance(n)(pressed, bar.start)).toBeLessThanOrEqual(1);
+      expect(top, 'the drag up stops at the top of the rising stretch').toBe((first + longest) % n);
+      expect(back(bottom), 'the drag down turns back the way it came').toBeLessThanOrEqual(longest);
+      expect(bottom, 'the drag down stops at the bottom of the rising stretch').toBe(first);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
     it('draws the line of the local stability colorbar at the value of the orbit at the clock, when paused and while playing', async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });

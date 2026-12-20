@@ -24,14 +24,37 @@ export const DEFAULTS = {
   endedMs: 24 * 60 * 60 * 1000,
   endedBytes: 1024,
   connections: 2048,
+  sessionHosts: false,
 };
 
 const KEY = /^[A-Za-z0-9_-]{22,128}$/;
 const HOP = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'trailers', 'transfer-encoding', 'upgrade', 'host', 'content-length']);
 const PRIVATE = new Set(['authorization', 'cookie', 'set-cookie', 'forwarded', 'service-worker-allowed', 'clear-site-data']);
+const ANSWER = new Set([
+  'accept-ranges',
+  'cache-control',
+  'content-disposition',
+  'content-encoding',
+  'content-language',
+  'content-range',
+  'content-type',
+  'etag',
+  'expires',
+  'last-modified',
+  'location',
+  'retry-after',
+  'vary',
+  'x-content-type-options',
+  'x-edit-command',
+  'x-session-version',
+  'x-slides-managed',
+  'x-slides-role',
+]);
 
 const digest = (s) => createHash('sha256').update(String(s)).digest();
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && timingSafeEqual(digest(a), digest(b));
+const labelOf = (key) => digest(key).toString('hex').slice(0, 32);
+const firstLabel = (host) => /^[^.:]*/.exec(String(host ?? '').toLowerCase())[0];
 
 function forwardable(headers, max) {
   const named = new Set(String(headers.connection ?? '').toLowerCase().split(',').map((s) => s.trim()));
@@ -43,6 +66,15 @@ function forwardable(headers, max) {
     if (typeof value !== 'string' && !Array.isArray(value)) continue;
     if (++count > max) break;
     out[k] = Array.isArray(value) ? value.join(', ') : value;
+  }
+  return out;
+}
+
+function answerable(headers) {
+  const out = {};
+  for (const [name, value] of Object.entries(headers)) {
+    const k = name.toLowerCase();
+    if (ANSWER.has(k) && typeof value === 'string' && !/[\r\n]/.test(value)) out[k] = value;
   }
   return out;
 }
@@ -163,7 +195,7 @@ export async function startRelay({ port = 0, host, secret, ...options } = {}) {
       ended.delete(key);
       if (session) session.token = token;
       else sessions.set(key, { token, queue: [], pending: new Map(), pulls: [], lastPull: Date.now(), held: 0 });
-      return answer(res, 200, { token });
+      return answer(res, 200, limits.sessionHosts ? { token, label: labelOf(key) } : { token });
     }
     if (!authorized(req, null)) return answer(res, 401, 'wrong secret');
     if (!session) return answer(res, 404, 'no session of this key');
@@ -236,7 +268,7 @@ export async function startRelay({ port = 0, host, secret, ...options } = {}) {
       try {
         const raw = String(req.headers['x-relay-headers'] ?? '{}');
         const parsed = raw.length <= 16384 ? JSON.parse(raw) : {};
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) headers = forwardable(Object.fromEntries(Object.entries(parsed).filter(([, v]) => typeof v === 'string' && !/[\r\n]/.test(v))), limits.headers);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) headers = answerable(parsed);
       } catch {}
       if (Number.isInteger(status) && status >= 200 && status <= 599) entry.finish(status, body, headers);
       else entry.finish(502, 'the edit command gave a malformed answer');
@@ -249,7 +281,9 @@ export async function startRelay({ port = 0, host, secret, ...options } = {}) {
     const q = url.indexOf('?');
     const path = q < 0 ? url : url.slice(0, q);
     const key = path.split('/')[1] ?? '';
-    if (!KEY.test(key)) return answer(res, 404, 'not found');
+    if (!KEY.test(key) || !path.startsWith(`/${key}/`)) return answer(res, 404, 'not found');
+    if (limits.sessionHosts && firstLabel(req.headers.host) !== labelOf(key))
+      return answer(res, 421, 'this session is served at an address of its own, open the link that the host sent');
     const session = sessions.get(key);
     if (!session) {
       const end = ended.get(key);
@@ -376,10 +410,11 @@ if (isMain) {
     process.exit(1);
   }
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
-    process.stderr.write('usage: node scripts/relay.mjs --port N [--host ADDRESS] [--secret-file PATH]\n');
+    process.stderr.write('usage: node scripts/relay.mjs --port N [--host ADDRESS] [--secret-file PATH] [--session-hosts]\n');
     process.exit(2);
   }
-  const relay = await startRelay({ port, host: option('--host'), secret });
+  const sessionHosts = args.includes('--session-hosts') || process.env.TYCHO_TALK_RELAY_SESSION_HOSTS === '1';
+  const relay = await startRelay({ port, host: option('--host'), secret, sessionHosts });
   process.stdout.write(`relay listening on port ${relay.port}\n`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => relay.close().then(() => process.exit(0)));
 }

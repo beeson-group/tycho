@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,6 +69,24 @@ async function healthServer(t, answer) {
   return `http://127.0.0.1:${server.address().port}/api/health`;
 }
 
+const OLD_DECK = '<!doctype html>\n<section><div class="zone"><img src="media/a.png"></div><div data-figure="f"></div></section>\n';
+
+function olderProject(dir, themeVersion, extra = {}) {
+  const files = {
+    'index.html': OLD_DECK,
+    'media/a.png': 'png',
+    'figures/f.tex': '\\begin{tikzpicture}\\end{tikzpicture}\n',
+    'figures/f.js': 'window.f = 1;\n',
+    'project.json': JSON.stringify({ kind: 'talk', themeVersion }) + '\n',
+    ...extra,
+  };
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(join(dir, rel, '..'), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+  }
+  return dir;
+}
+
 async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-beta.3', loaded = [SERVER, BACKUP], env = '', answer, convexInstalled = false } = {}) {
   const root = scratch(t, 'run');
   const previous = checkout(join(root, 'tycho-talk-app'), previousVersion);
@@ -76,7 +95,7 @@ async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-bet
   const dataDir = join(root, 'tycho-talk-data');
   mkdirSync(join(dataDir, 'projects', 'prj_1'), { recursive: true });
   writeFileSync(join(dataDir, 'store.json'), '{"users":[]}\n');
-  writeFileSync(join(dataDir, 'projects', 'prj_1', 'project.json'), JSON.stringify({ kind: 'talk', themeVersion: previousVersion }) + '\n');
+  olderProject(join(dataDir, 'projects', 'prj_1'), previousVersion);
   const envFile = join(root, 'server.env');
   writeFileSync(envFile, `TYCHO_TALK_INTERNAL_SECRET=very-secret-value\n${env}`);
   const agentsDir = join(root, 'LaunchAgents');
@@ -94,7 +113,7 @@ async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-bet
     bin,
     'launchctl',
     log,
-    `if [ "$1" = print ]; then grep -qx "$2" "${loadedFile}" || exit 113; fi\nif [ "$1" = bootout ] && [ ! -f "${release}" ]; then echo "release missing" >> "${log}"; fi`,
+    `if [ "$1" = print ]; then grep -qx "$2" "${loadedFile}" || exit 113; fi\nif [ "$1" = bootout ] && [ ! -f "${release}" ]; then echo "release missing" >> "${log}"; fi\nif [ -f "${join(dataDir, 'projects', 'prj_1', 'figures', 'a.png')}" ]; then echo "prj_1 moved" >> "${log}"; fi`,
   );
   let served = previousVersion;
   const healthUrl = await healthServer(t, answer ?? (() => ({ ok: true, themeVersion: served })));
@@ -361,4 +380,58 @@ test('a release that an interrupted deploy had moved aside is put back and not i
   assert.equal(await s.run(), 0, s.lines.join('\n'));
   assert.equal(readFileSync(join(s.themesDir, '0.9.0-beta.2', 'theme', 'beeson.css'), 'utf8'), '/* moved aside */\n');
   assert.equal(existsSync(aside), false);
+});
+
+const project = (s, id = 'prj_1') => join(s.dataDir, 'projects', id);
+
+test('a dry run prints the move of each project and changes nothing', async (t) => {
+  const s = await setup(t);
+  const before = snapshot(s.dataDir);
+  assert.equal(await s.run({ dryRun: true }), 0, s.lines.join('\n'));
+  assert.deepEqual(snapshot(s.dataDir), before);
+  for (const move of ['media/a.png → figures/a.png', 'figures/f.js → tikz/f.js'])
+    assert.ok(
+      s.lines.some((line) => line.trim() === move),
+      s.lines.join('\n'),
+    );
+});
+
+test('a deploy moves each project into the layout while the server is stopped, and sets the theme version of a moved project', async (t) => {
+  const s = await setup(t);
+  assert.equal(await s.run(), 0, s.lines.join('\n'));
+  const calls = s.calls();
+  const bootout = calls.findIndex((c) => c.endsWith(`launchctl bootout gui/${process.getuid()}/${SERVER}`));
+  const bootstrap = calls.findIndex((c) => c.endsWith(`${SERVER}.plist`) && c.includes('launchctl bootstrap'));
+  assert.ok(bootout >= 0 && bootstrap > bootout, calls.join('\n'));
+  assert.ok(!calls.slice(0, bootout + 2).includes('prj_1 moved'), calls.join('\n'));
+  assert.equal(calls[bootstrap + 1], 'prj_1 moved', calls.join('\n'));
+  const dir = project(s);
+  assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), OLD_DECK.replace('media/a.png', 'figures/a.png').replace('"zone"', '"figure-box"'));
+  for (const rel of ['figures/a.png', 'tikz/f.tex', 'tikz/f.js']) assert.equal(existsSync(join(dir, rel)), true, rel);
+  for (const rel of ['media', 'figures/f.tex']) assert.equal(existsSync(join(dir, rel)), false, rel);
+  assert.equal(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')).themeVersion, '0.9.0-beta.3');
+});
+
+test('a project whose move fails is left as it was, and the deploy moves the others', async (t) => {
+  const s = await setup(t);
+  const broken = olderProject(project(s, 'prj_2'), '0.9.0-beta.2', { videos: 'a file where a folder goes', 'media/clip.mp4': 'mp4' });
+  const before = snapshot(broken);
+  assert.equal(await s.run(), 0, s.lines.join('\n'));
+  assert.deepEqual(snapshot(broken), before);
+  assert.ok(s.lines.some((line) => line.startsWith('prj_2 was left as it was')), s.lines.join('\n'));
+  assert.equal(existsSync(join(project(s), 'figures', 'a.png')), true);
+});
+
+test('a deploy commits a moved project that has a repository, as the server does', async (t) => {
+  const s = await setup(t);
+  const dir = project(s);
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.com' };
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { env, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'Start');
+  assert.equal(await s.run(), 0, s.lines.join('\n'));
+  assert.equal(git('status', '--porcelain'), '');
+  assert.equal(git('log', '-1', '--format=%an|%s'), 'tycho.talk Auto-Backup|Move the files into the layout of a talk folder');
+  assert.match(git('show', '--stat', '--format=', 'HEAD'), /\{media => figures\}\/a\.png/);
 });

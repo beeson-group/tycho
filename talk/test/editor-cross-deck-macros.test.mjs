@@ -102,7 +102,7 @@ test('a theme of another version is named in the note of the paste with the sent
   await pasteSlides(b, FIRST_B, text.replace(/"version":"[^"]*"/, '"version":"0.0.1"'));
   await pasted(b);
   const { message } = await status(b);
-  assert.match(message, /data\/path\.js was not copied, since a paste copies only pictures, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
+  assert.match(message, /data\/path\.js was not copied, since a paste copies only images, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
   assert.ok(message.includes(`theme version 0.0.1, and this deck version ${version}, hence what you pasted may be drawn differently.`), message);
 });
 

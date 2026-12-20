@@ -81,7 +81,7 @@ test('a backdrop pasted from another deck does not carry its trajectory file, wh
   await pasteSlides(b, FIRST_B, text);
   await pasted(b);
   assert.equal(sectionOf(await render(b), BACKDROP), sectionOf(a.source, BACKDROP));
-  assert.match((await status(b)).message, /data\/path\.js was not copied, since a paste copies only pictures, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
+  assert.match((await status(b)).message, /data\/path\.js was not copied, since a paste copies only images, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
   assert.deepEqual(await b.evaluate(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.endsWith('/cross-deck/a/data/path.js'))`), []);
   const saved = await b.evaluate(SAVE_INTO('backdrop'));
   assert.deepEqual(saved.files, {});

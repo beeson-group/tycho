@@ -71,7 +71,7 @@ test('an entry of the macros that is not a macro is skipped, and the note of the
   t.after(() => b.close());
   await pasteSlides(b, FIRST_B, text);
   await pasted(b);
-  assert.match((await status(b)).message, /data\/path\.js was not copied, since a paste copies only pictures, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
+  assert.match((await status(b)).message, /data\/path\.js was not copied, since a paste copies only images, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
   assert.equal(await b.evaluate(`!!document.querySelector('${DIALOG}')`), false);
 });
 

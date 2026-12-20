@@ -158,7 +158,7 @@ export async function carryFiles(app: App, arrival: Arrival): Promise<void> {
   const all = arrival.texts.map(refsIn);
   if (arrival.origin.session && new URL('.', arrival.origin.deck).href === new URL('.', deckAddress()).href) return;
   const skipped = [...new Set(all.flat().filter((r) => !carried(r)).map((r) => r.path))];
-  if (skipped.length) arrival.notes.push(`${listed(skipped)} ${skipped.length > 1 ? 'were' : 'was'} not copied, since a paste copies only pictures, videos, and PDF files. Copy ${skipped.length > 1 ? 'them' : 'it'} into the folder of this talk by hand.`);
+  if (skipped.length) arrival.notes.push(`${listed(skipped)} ${skipped.length > 1 ? 'were' : 'was'} not copied, since a paste copies only images, videos, and PDF files. Copy ${skipped.length > 1 ? 'them' : 'it'} into the folder of this talk by hand.`);
   const refs = all.map((list) => list.filter(carried));
   const paths = [...new Set(refs.flat().map((r) => r.path))];
   if (!paths.length) return;

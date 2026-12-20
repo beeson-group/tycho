@@ -43,19 +43,9 @@ window.__frames = [];
 const raf = window.requestAnimationFrame.bind(window);
 window.requestAnimationFrame = (cb) =>
   raf((t) => {
-    const man = window.__measure ? window.catalogPage?.manifolds : undefined;
-    const job = man?.job;
-    const starts = job?.starts;
-    const integrations = man?.integrations;
-    const t0 = performance.now();
-    try {
-      cb(t);
-    } finally {
-      if (window.__measure && String(cb).includes('computeArcs')) window.__chunk = Math.max(window.__chunk, performance.now() - t0);
-      if (window.__measure && String(cb).startsWith('async function flush')) __frames.push({ t, kind: 'flush' });
-      if (starts === null && job.monodromy && String(cb).includes('computeArcs'))
-        __frames.push({ t, kind: 'monodromy', arcs: man.integrations - integrations, done: job.starts !== null });
-    }
+    window.__t = t;
+    cb(t);
+    if (window.__measure && String(cb).startsWith('async function flush')) __frames.push({ t, kind: 'flush' });
   });
 window.__gap = 0;
 let last = 0;
@@ -79,10 +69,20 @@ const READY = `(async () => {
   };
   window.m = catalogPage.ui.manifolds;
   window.man = catalogPage.manifolds;
+  window.busy = () => man.job !== null && !man.job.done;
+  const prototype = tycho.ManifoldComputation.prototype;
+  const step = prototype.step;
+  prototype.step = function () {
+    const [starts, integrations, t0] = [this.starts, this.integrations, performance.now()];
+    step.call(this);
+    if (!window.__measure) return;
+    window.__chunk = Math.max(window.__chunk, performance.now() - t0);
+    if (starts === null && this.monodromy) __frames.push({ t: window.__t, kind: 'monodromy', arcs: this.integrations - integrations, done: this.starts !== null });
+  };
   window.part = (selector) => m.shadowRoot.querySelector(selector);
   window.computed = async () => {
     const t0 = Date.now();
-    while (man.job !== null) {
+    while (busy()) {
       if (Date.now() - t0 > 60000) throw new Error('the manifolds were not computed');
       await frame();
     }
@@ -310,7 +310,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
         const statuses = await run<string[]>(`
           const seen = new Set();
           await press('count', 'ArrowLeft');
-          while (man.job !== null) { seen.add(part('.status span').textContent); await frame(); }
+          while (busy()) { seen.add(part('.status span').textContent); await frame(); }
           await computed();
           seen.add(part('.status span').textContent);
           return [...seen];`);
@@ -501,16 +501,18 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   it('trims the arcs when the duration changes, without integrating them again', async () => {
     await open(SIZES[0], 'dark');
     await run(opened);
-    const before = await run<[number, number]>(`return [man.integrations, man.drawn.packed.arrays['manifold-stable/time'].length];`);
+    const before = await run<[number, number]>(`return [man.job.integrations, man.drawn.packed.arrays['manifold-stable/time'].length];`);
     expect(before[0]).toBe(96);
     await drag('duration', 0.33, 0.9, 12);
     await run(`await press('duration', 'End');`);
-    const after = await run<[number, number, number]>(`return [man.integrations, man.drawn.packed.arrays['manifold-stable/time'].length, m.value.duration];`);
+    const after = await run<[number, number, number]>(
+      `return [man.job.integrations, man.drawn.packed.arrays['manifold-stable/time'].length, m.value.duration];`,
+    );
     expect(after[0]).toBe(before[0]);
     expect(after[1]).toBeGreaterThan(before[1]);
     expect(after[2]).toBeCloseTo(6, 9);
     await drag('duration', 0.9, 0.1, 12);
-    const trimmed = await run<[number, number]>(`return [man.integrations, man.drawn.packed.arrays['manifold-stable/time'].length];`);
+    const trimmed = await run<[number, number]>(`return [man.job.integrations, man.drawn.packed.arrays['manifold-stable/time'].length];`);
     expect(trimmed[0]).toBe(before[0]);
     expect(trimmed[1]).toBeLessThan(before[1]);
     expect(await errors()).toEqual([]);
@@ -587,7 +589,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
       const { slot, catalog } = catalogPage;
       const position = slot.position;
       await member(position > 0 ? position - 1 : position + 1);
-      while (man.job !== null) {
+      while (busy()) {
         look();
         await frame();
       }

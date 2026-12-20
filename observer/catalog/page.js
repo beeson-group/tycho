@@ -48,18 +48,8 @@ const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
 const LOCAL_SPAN = 0.05;
 const MANIFOLD = {
   sets: ['manifold-stable', 'manifold-unstable'],
-  chunk: 8,
-  push: 100,
-  tolerance: 1e-10,
   moved: 6,
-  points: [1, 2, 3, 4, 5],
   periods: 6,
-  krein: { label: 'Krein quartet', info: 'Four multipliers of the orbit are complex and off the unit circle.' },
-  stable: { label: 'Linearly stable', info: 'Every multiplier of the orbit is within 1e-3 of the unit circle.' },
-  unconverged: { label: 'Not converged', info: 'The state transition matrix is not symplectic within 1e-6.' },
-  empty: { label: 'No member in range' },
-  computing: { label: 'Computing' },
-  failed: { info: 'The step of the integrator became too small away from both bodies.' },
 };
 const hexOf = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
 const cropped = (name, [lo, hi], stops = 8) => Array.from({ length: stops }, (_, k) => hexOf(tycho.colormap(name, (lo * (stops - 1 - k) + hi * k) / (stops - 1))));
@@ -915,21 +905,15 @@ const man = {
   drawn: null,
   shown: '',
   down: null,
-  integrations: 0,
   sends: [],
 };
-
-function manifoldSources() {
-  const spiral = system().mass_ratio > tycho.ROUTH_MASS_RATIO;
-  return [{ value: 'member', label: 'Member' }, ...MANIFOLD.points.map((k) => ({ value: `L${k}`, label: `L${k}`, disabled: k > 3 && !spiral }))];
-}
 
 function buildManifolds() {
   const m = el('tycho-manifolds', { id: 'manifolds' });
   ui.manifolds = m;
   const kept = view.manifolds;
   m.value = { ...m.value, ...kept, branches: { ...m.value.branches, ...kept.branches }, open: kept.open === true };
-  m.sources = manifoldSources();
+  m.sources = tycho.manifoldSources(system().mass_ratio);
   view.manifolds = m.value;
   man.sends = [
     ...ui.sends.map((s) => ({ ...s, planar: true, link: null, ready: false })),
@@ -956,7 +940,7 @@ function buildManifolds() {
 function syncManifolds() {
   const m = ui.manifolds;
   if (m === undefined) return;
-  const sources = manifoldSources();
+  const sources = tycho.manifoldSources(system().mass_ratio);
   if (JSON.stringify(sources) !== JSON.stringify(m.sources)) {
     m.sources = sources;
     view.manifolds.source = m.value.source;
@@ -970,6 +954,7 @@ function syncManifolds() {
   const key = v.open ? JSON.stringify([slot.record.system, point ?? `${slot.record.key}/${member}`, v.count, v.offset]) : '';
   if (key === man.key) return;
   man.key = key;
+  man.job?.cancel();
   man.job = null;
   man.arcs = key === '' ? [] : man.arcs.map((arc) => ({ ...arc, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...arc.state, ...arc.state), stop: null }));
   man.picked = null;
@@ -977,78 +962,35 @@ function syncManifolds() {
   m.status = null;
   if (key === '') return;
   const s = system();
-  const job = { starts: null, next: 0, failed: 0, pushed: performance.now(), mu: s.mass_ratio, count: v.count, offset: v.offset };
-  job.radii = [s.radius_primary / s.lunit, s.radius_secondary / s.lunit];
+  const radii = [s.radius_primary / s.lunit, s.radius_secondary / s.lunit];
+  const options = { count: v.count, offset: v.offset, radii, periods: MANIFOLD.periods };
   if (point !== null) {
     man.parent = tycho.identifier({ kind: 'equilibrium-point', recipe: { model: 'cr3bp/1', mass_ratio: s.mass_ratio, point }, system: { ...s.system } });
     man.planar = true;
-    adopt(job, tycho.equilibriumStarts(s.mass_ratio, point, { count: v.count, offset: v.offset }), point <= 3 ? 'collinear' : 'spiral');
+    man.job = new tycho.ManifoldComputation({ massRatio: s.mass_ratio, point }, options, showArcs);
+    showArcs(man.job);
   } else if (member === null) {
     m.kind = 'none';
-    m.status = MANIFOLD.empty;
+    m.status = tycho.MANIFOLD_STATUS.empty;
     man.arcs = [];
-    return;
   } else {
     const { state, period } = slot.branch.member(member);
     man.parent = catalog.address(slot.record.key, member);
     man.planar = catalog.families.find((f) => f.id === slot.record.family).planar;
-    job.orbit = [state, period, s.mass_ratio];
+    man.job = new tycho.ManifoldComputation({ orbit: { state, period, mass_ratio: s.mass_ratio } }, options, showArcs);
     man.period = m.period = period;
-    m.status = MANIFOLD.computing;
+    m.status = man.job.status;
   }
-  man.job = job;
-  requestAnimationFrame(() => requestAnimationFrame(() => computeArcs(job)));
 }
 
-function adopt(job, found, kind) {
-  const m = ui.manifolds;
-  job.starts = found.starts;
-  job.duration = MANIFOLD.periods * found.period;
-  man.period = m.period = found.period;
-  m.kind = kind ?? { hyperbolic: 'orbit', mobius: 'mobius' }[found.status] ?? 'none';
-  if (found.starts.length === 0) m.status = MANIFOLD[found.status] ?? null;
-  man.arcs = found.starts.map((start) => ({ ...start, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...start.state, ...start.state), stop: null }));
-}
-
-function computeArcs(job) {
+function showArcs(job) {
   if (job !== man.job) return;
-  const end = performance.now() + MANIFOLD.chunk;
-  if (job.starts === null) {
-    job.monodromy ??= tycho.manifoldStartsStepwise(job.orbit, { count: job.count, offset: job.offset });
-    let step;
-    do step = job.monodromy.next();
-    while (!step.done && performance.now() < end);
-    if (step.done) adopt(job, step.value);
-    return void requestAnimationFrame(() => computeArcs(job));
-  }
-  const options = { radii: job.radii, rtol: MANIFOLD.tolerance, atol: MANIFOLD.tolerance };
-  while (job.next < job.starts.length && performance.now() < end) {
-    job.arc ??= tycho.manifoldArcStepwise(job.starts[job.next], job.mu, job.duration, options);
-    try {
-      let step;
-      do step = job.arc.next();
-      while (!step.done && performance.now() < end);
-      if (!step.done) break;
-      man.arcs[job.next] = step.value;
-    } catch {
-      job.failed++;
-    }
-    job.arc = null;
-    man.integrations++;
-    job.next++;
-  }
-  const total = job.starts.length;
-  const done = job.next >= total;
-  const digits = (n) => String(n).padStart(3, '0');
-  const failed = job.failed > 0 ? { ...MANIFOLD.failed, label: `Failed ${digits(job.failed)}/${digits(total)}` } : null;
-  if (total > 0) ui.manifolds.status = done ? failed : { label: `Computing ${digits(job.next)}/${digits(total)}` };
-  const now = performance.now();
-  if (done || now - job.pushed >= MANIFOLD.push) {
-    job.pushed = now;
-    refresh(ARCS);
-  }
-  if (done) man.job = null;
-  else requestAnimationFrame(() => computeArcs(job));
+  const m = ui.manifolds;
+  m.kind = job.kind;
+  m.status = job.status;
+  man.period = m.period = job.period;
+  man.arcs = job.arcs;
+  refresh(ARCS);
 }
 
 function kindShown(kind) {
@@ -1074,11 +1016,7 @@ function legendKinds() {
 }
 
 function chosenArcs() {
-  const { branches } = view.manifolds;
-  const joined = ui.manifolds.kind === 'spiral' || ui.manifolds.kind === 'mobius';
-  const chosen = [];
-  man.arcs.forEach((arc, i) => branches[joined ? `${arc.branch.slice(0, 2)}+` : arc.branch] && chosen.push(i));
-  return chosen;
+  return tycho.chosenManifoldArcs(man.arcs, view.manifolds.branches, ui.manifolds.kind);
 }
 
 function tubeArrays() {
@@ -1106,28 +1044,13 @@ function pickedArc(event) {
 
 function syncPick() {
   const m = ui.manifolds;
-  const limit = view.manifolds.duration * man.period;
-  const arc = man.arcs[man.picked];
-  if (!chosenArcs().includes(man.picked) || !(Math.abs(arc.time[1]) <= limit)) man.picked = null;
-  if (man.picked === null) {
-    m.arc = null;
-    return syncArcSend(null);
-  }
-  let n = 1;
-  while (n + 1 < arc.time.length && Math.abs(arc.time[n + 1]) <= limit) n++;
-  m.arc = { phase: arc.phase, state: arc.state, stop: n + 1 < arc.time.length ? 'time' : arc.stop };
-  syncArcSend(arcObject(arc, n));
-}
-
-function arcObject(arc, n) {
   const s = system();
-  const state = arc.branch[1] === 's' ? arc.states.subarray(6 * n, 6 * n + 6) : arc.state;
-  return {
-    kind: 'trajectory',
-    recipe: { model: 'cr3bp/1', mass_ratio: s.mass_ratio, state: Array.from(state), duration: Math.abs(arc.time[n]) },
-    source: { name: 'manifold arc', parent: man.parent, branch: arc.branch, phase: arc.phase },
-    system: { ...s.system },
-  };
+  const arc = chosenArcs().includes(man.picked) ? man.arcs[man.picked] : null;
+  const selected = arc && tycho.selectedManifoldArc(arc, s.mass_ratio, view.manifolds.duration * man.period);
+  if (selected === null) man.picked = null;
+  m.arc = selected?.pick ?? null;
+  const source = selected && { name: 'manifold arc', parent: man.parent, branch: arc.branch, phase: arc.phase };
+  syncArcSend(selected && { kind: 'trajectory', recipe: selected.recipe, source, system: { ...s.system } });
 }
 
 let arcSends = 0;

@@ -67,10 +67,29 @@ export function plainLiteral(text: string): boolean {
 
 const squeezed = (text: string) => text.replace(/\s+/g, ' ').trim();
 
+const LINE_END = /[\n\r\u2028\u2029]/g;
+
+function afterComments(text: string): string {
+  let at = 0;
+  for (;;) {
+    while (at < text.length && /\s/.test(text.charAt(at))) at++;
+    if (text.startsWith('//', at)) {
+      LINE_END.lastIndex = at;
+      const end = LINE_END.exec(text);
+      if (!end) return '';
+      at = end.index + 1;
+    } else if (text.startsWith('/*', at)) {
+      const end = text.indexOf('*/', at + 2);
+      if (end < 0) return text.slice(at);
+      at = end + 2;
+    } else return text.slice(at);
+  }
+}
+
 const START = 'Beeson.start(';
 
 export function runsInSession(text: string): boolean {
-  if (squeezed(text) === THEME_MODE) return true;
+  if (squeezed(afterComments(text)) === THEME_MODE) return true;
   let call = text.trim();
   if (call.endsWith(';')) call = call.slice(0, -1).trimEnd();
   if (!call.startsWith(START) || !call.endsWith(')')) return false;

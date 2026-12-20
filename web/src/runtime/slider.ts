@@ -35,6 +35,7 @@ export interface SliderDetail {
 }
 
 const SNAP_PX = 8;
+const SLOP_PX = 8;
 const ROW_PX = 14;
 const LABEL_GAP_PX = 6;
 const CAPTURE_MS = 180;
@@ -270,6 +271,7 @@ export class TychoSliderElement extends Base {
   private dirty = true;
   private editing = [false, false];
   private dragged: boolean | null = null;
+  private press: [number, number] | null = null;
   private docks: Dock[] = [];
   private names: (HTMLSpanElement | null)[] = [];
   private docked = -1;
@@ -965,24 +967,38 @@ export class TychoSliderElement extends Base {
 
   private listen(): void {
     const rail = this.rail;
-    rail.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || this.disabled) return;
-      e.preventDefault();
-      e.stopPropagation();
+    const seek = (from: number, to: number) => {
       if (this.range) {
-        const at = this.qAt(e.clientX);
+        const at = this.qAt(from);
         const [dl, dh] = [Math.abs(at - this.ql), Math.abs(at - this.q)];
         this.active = dl < dh || (dl === dh && at < this.q) ? 0 : 1;
       } else this.active = 1;
       (this.active ? this.thumb : this.lowThumb).focus({ preventScroll: true });
+      this.fromX(to, true);
+    };
+    rail.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || this.disabled) return;
+      e.preventDefault();
+      e.stopPropagation();
       rail.setPointerCapture(e.pointerId);
       this.dragged = false;
-      this.fromX(e.clientX, true);
+      this.press = e.pointerType === 'mouse' ? null : [e.clientX, e.clientY];
+      if (this.press === null) seek(e.clientX, e.clientX);
     });
     rail.addEventListener('pointermove', (e) => {
-      if (rail.hasPointerCapture(e.pointerId)) this.fromX(e.clientX, false);
+      if (!rail.hasPointerCapture(e.pointerId)) return;
+      const p = this.press;
+      if (p === null) return this.fromX(e.clientX, false);
+      const [dx, dy] = [Math.abs(e.clientX - p[0]), Math.abs(e.clientY - p[1])];
+      if (Math.max(dx, dy) < SLOP_PX) return;
+      this.press = null;
+      if (dx > dy) return seek(p[0], e.clientX);
+      this.dragged = null;
+      rail.releasePointerCapture(e.pointerId);
     });
     const up = (e: PointerEvent) => {
+      if (e.type === 'pointerup' && this.press !== null) seek(this.press[0], this.press[0]);
+      this.press = null;
       if (rail.hasPointerCapture(e.pointerId)) rail.releasePointerCapture(e.pointerId);
       const dragged = this.dragged;
       this.dragged = null;

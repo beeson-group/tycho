@@ -14,6 +14,7 @@ import { UNCONFINED } from '../../scripts/figures.mjs';
 import { FigureWatcher, type Box } from './figures.ts';
 import { History, type HistoryOptions } from './history.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
+import { hostPolicy, refusedScripts } from './policy.ts';
 import { MediaWatcher } from './media.ts';
 import { MAX_STATE, People, personIdOf, type AuthIdentity } from './people.ts';
 import { RELAY_BODY } from './relay.ts';
@@ -124,9 +125,12 @@ export function cleanStem(raw: string, fallback: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^[-_]+|[-_]+$/g, '')
-    .slice(0, 80);
+    .replace(/-{2,}/g, '-');
+  let from = 0;
+  let to = stem.length;
+  while (from < to && (stem[from] === '-' || stem[from] === '_')) from++;
+  while (to > from && (stem[to - 1] === '-' || stem[to - 1] === '_')) to--;
+  stem = stem.slice(from, Math.min(to, from + 80));
   if (!stem) stem = fallback;
   if (WINDOWS_DEVICES.test(stem)) stem = `${stem}-file`;
   return stem;
@@ -858,6 +862,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     return error(404, 'not found');
   }
 
+  const refused = new Set<string>();
   function indexHtml(request: Request, caller?: Caller): Response {
     let version = authority.version;
     let html = authority.text;
@@ -867,12 +872,22 @@ export function openProject(options: ProjectOptions): ProjectSession {
     }
     if (managed && caller?.role === 'show') html = withoutNotes(html);
     const extra: Record<string, string> = managed && caller ? { 'x-slides-managed': '1', 'x-slides-role': caller.role } : {};
+    const guard = (text: string): Record<string, string> => {
+      if (managed || !request.direct) return {};
+      for (const script of refusedScripts(text)) {
+        const line = script.replace(/\s+/g, ' ').trim().slice(0, 60);
+        if (refused.has(line)) continue;
+        refused.add(line);
+        log(`an inline script of index.html does not run in the page of the host while the session runs: ${line}. Move it into a file of the talk folder, and load it with src`);
+      }
+      return { 'Content-Security-Policy': hostPolicy(text) };
+    };
     if (names.has('version') || names.has('aside')) {
       if (names.has('edit') || names.has('session')) return error(400, 'a version is shown without edit and session');
       const query = new URLSearchParams(request.query);
       const found = names.has('version') ? history.textOf(query.get('version')) : history.asideText(query.get('aside'));
       if (found === null) return error(404, 'there is no such version');
-      return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', ...extra }, body: Buffer.from(disk.bom ? `\ufeff${found}` : found, 'utf8') };
+      return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', ...extra, ...guard(found) }, body: Buffer.from(disk.bom ? `\ufeff${found}` : found, 'utf8') };
     }
     if (names.has('session')) {
       const mode = request.headers['sec-fetch-mode'];
@@ -894,7 +909,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
     }
     const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
-    return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra }, body };
+    return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra, ...guard(html) }, body };
   }
 
   async function handle(request: Request, rest: string, caller?: Caller): Promise<Response> {
@@ -910,7 +925,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const file = await fileInside(root, segments, overlays);
     if (!file) return error(404, 'not found');
     if (managed && caller?.role === 'show' && file.startsWith(root + sep) && !shownToShowLink(relative(root, file).split(sep))) return error(404, 'not found');
-    return serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY);
+    const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY);
+    if (managed || !request.direct || !/\.html?$/i.test(file)) return served;
+    return { ...served, headers: { ...served.headers, 'Content-Security-Policy': hostPolicy(await readFile(file, 'utf8'), true) } };
   }
 
   let closing: Promise<number> | null = null;

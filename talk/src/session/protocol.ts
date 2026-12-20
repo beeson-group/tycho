@@ -192,3 +192,5 @@ export function parseVersion(v: unknown): { epoch: string; n: number } | null {
   const m = /^([A-Za-z0-9_-]{1,32})\.(0|[1-9][0-9]{0,14})$/.exec(v);
   return m ? { epoch: m[1], n: Number(m[2]) } : null;
 }
+
+export const PREVIEW_SCRIPT = 'history.pushState = history.replaceState = () => {};';

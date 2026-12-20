@@ -1,7 +1,7 @@
 import { readBibtex, type Bibliography, type Entry } from '../../bibtex.ts';
 import { readPreamble, type MacroDef, type Preamble, type Resolve, type Skipped } from '../../preamble.ts';
 import { matches, referenceOf, referenceParts } from '../../reference.ts';
-import { texOf, texScript, type Tex } from '../../texfile.ts';
+import { readTexScript, texOf, texScript, type Tex } from '../../texfile.ts';
 import type { App } from '../app.ts';
 import type { Entry as Step } from '../history.ts';
 import { trapTab } from '../ui/dialog.ts';
@@ -424,11 +424,15 @@ function sheets(host: TexHost): TexSheets {
   const redraw = (): Promise<void> =>
     (redrawing = redrawing.catch(() => {}).then(async () => {
       const found = await fetched('tex.js');
-      if (found === null || !parses(found)) return;
-      const script = document.createElement('script');
-      script.textContent = found;
-      document.head.append(script);
-      script.remove();
+      if (found === null) return;
+      const read = readTexScript(found);
+      if (read) (window as unknown as { beesonTex?: Tex }).beesonTex = read;
+      else if (parses(found)) {
+        const script = document.createElement('script');
+        script.textContent = found;
+        document.head.append(script);
+        script.remove();
+      } else return;
       const tex = (window as unknown as { beesonTex?: Tex }).beesonTex;
       if (!tex) return;
       refresh();

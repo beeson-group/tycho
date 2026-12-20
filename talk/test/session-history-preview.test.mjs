@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
@@ -197,13 +198,15 @@ test('the preview of a deck with a hidden slide, a changed step, and changed not
   clean(ann);
 });
 
-const late = (text) => text.replace('Beeson.start({})', `Beeson.start({ plugins: [{ id: 'late', init: () => new Promise((done) => setTimeout(done, 1500)) }] })`);
+const LATE = `Beeson.start({ plugins: [{ id: 'late', init: () => new Promise((done) => setTimeout(done, 1500)) }] });\n`;
+const late = (text) => text.replace('<script>Beeson.start({});</script>', '<script src="late.js"></script>');
 
 test('the preview of a deck whose plugin of reveal.js starts after the page is loaded opens at the first changed slide that is shown', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { env: HELD });
   writeFileSync(server.file, late(STEPS('Third slide', 'Step text', 'A note')));
+  writeFileSync(join(server.talk, 'late.js'), LATE);
   await server.edit.child.kill();
   await server.edit.exited;
   await server.start();

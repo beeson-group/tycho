@@ -1422,6 +1422,13 @@ test('the preview of a version shows a sentence that a person removed struck thr
   clean(ben);
 });
 
+const SCRIPTS = {
+  'moved.js': `{const s=document.currentScript.parentNode;s.querySelector('div.box').append(s.querySelector('p'))}\n`,
+  'swap.js': `{const p=document.currentScript.parentNode;p.insertBefore(p.querySelector('i'),p.firstChild)}\n`,
+  'zero.js': '0\n',
+  'cited.js': `window.beesonTex = { references: { floquet1883: { authors: 'G. Floquet', title: 'Sur les équations différentielles linéaires', year: '1883' } } };\n`,
+};
+
 async function tintsOf(t, cases) {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -1441,6 +1448,7 @@ async function tintsOf(t, cases) {
     last = slide;
   });
   const server = await crafted(t, { jsonl: `${lines.join('\n')}\n`, text: TALK.slice(0, at) + last + TALK.slice(at) }, HELD);
+  for (const [name, text] of Object.entries(SCRIPTS)) writeFileSync(join(server.talk, name), text);
   const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
   await openPane(ann);
   const doc = `${FRAME}.contentDocument`;
@@ -1466,7 +1474,7 @@ test('Show changes tints a paragraph only where the page has as many paragraphs 
   const seen = await tintsOf(t, [
     { name: 'p-closed', html: '<p>Same<ul><li>x</li></ul></p>\n  <p>Same</p>\n  <p>Same</p>', marks: [['Same', 2]] },
     { name: 'p-same', html: '<p>Same</p>\n  <p>Same</p>', marks: [['Same', 1]] },
-    { name: 'p-moved', html: `<div class="box"></div>\n  <p>Same typed</p>\n  <p>Same typed</p>\n  <script>{const s=document.currentScript.parentNode;s.querySelector('div.box').append(s.querySelector('p'))}</script>`, marks: [['typed', 0]] },
+    { name: 'p-moved', html: `<div class="box"></div>\n  <p>Same typed</p>\n  <p>Same typed</p>\n  <script src="moved.js"></script>`, marks: [['typed', 0]] },
   ]);
   assert.deepEqual(seen, {
     'p-closed': { tints: [], outlined: ['p[2]'] },
@@ -1476,7 +1484,7 @@ test('Show changes tints a paragraph only where the page has as many paragraphs 
 });
 
 test('Show changes tints a paragraph with a character reference in an attribute, and neither one moved by a script nor one short of a text node', { timeout: 360_000 }, async (t) => {
-  const swap = `<p><b>xx</b><i>xx</i><script>{const p=document.currentScript.parentNode;p.insertBefore(p.querySelector('i'),p.firstChild)}</script></p>`;
+  const swap = `<p><b>xx</b><i>xx</i><script src="swap.js"></script></p>`;
   const seen = await tintsOf(t, [
     { name: 'href-amp', html: '<p>See <a href="https://example.org/?a=1&amp;b=2">here</a> typed</p>', marks: [['typed', 0]] },
     { name: 'script-swap', html: swap, marks: [['xx', 1]] },
@@ -1490,7 +1498,7 @@ test('Show changes tints a paragraph with a character reference in an attribute,
 });
 
 test('Show changes tints the children of a slide to which the theme appends a list of references, a running head, or the step that shows every step again', { timeout: 360_000 }, async (t) => {
-  const tex = `<script>window.beesonTex = { references: { floquet1883: { authors: 'G. Floquet', title: 'Sur les équations différentielles linéaires', year: '1883' } } };</script>`;
+  const tex = `<script src="cited.js"></script>`;
   const seen = await tintsOf(t, [
     { name: 'cited', html: `<p>Floquet <cite data-key="floquet1883"></cite> showed it</p>\n  <div class="foot">Caption typed here</div>\n  <div class="theorem">A theorem typed here</div>\n  ${tex}`, marks: [['typed', 0], ['typed', 1]] },
     { name: 'run', html: '<p>Before</p>\n</section>\n<section class="section">\n  <h2>Part</h2>\n</section>\n<section>\n  <h2>After</h2>\n  <div class="foot">Caption typed here</div>', marks: [['typed', 0]] },
@@ -1504,7 +1512,7 @@ test('Show changes tints the children of a slide to which the theme appends a li
 });
 
 test('Show changes tints a paragraph with a dollar or a backslash that MathJax shows as written, and leaves out math', { timeout: 300_000 }, async (t) => {
-  const lines = [String.raw`Costs $5 a seat typed`, String.raw`Run <code>C:\talk\Edit.cmd</code> typed`, String.raw`In the editor, <code>\cite{</code> opens it, typed`, String.raw`Then <code>\refresh</code> typed`, String.raw`A formula \(x^2\) typed`, String.raw`A display \[x^2\] typed`, String.raw`A break \\ typed`, String.raw`A price \$5 typed`, String.raw`An \begin{align}x\end{align} typed`, String.raw`See \ref{e1} typed`, String.raw`See \eqref{e1} typed`, '<MATH><mi>x</mi></MATH> typed', '<script>0</script> typed'];
+  const lines = [String.raw`Costs $5 a seat typed`, String.raw`Run <code>C:\talk\Edit.cmd</code> typed`, String.raw`In the editor, <code>\cite{</code> opens it, typed`, String.raw`Then <code>\refresh</code> typed`, String.raw`A formula \(x^2\) typed`, String.raw`A display \[x^2\] typed`, String.raw`A break \\ typed`, String.raw`A price \$5 typed`, String.raw`An \begin{align}x\end{align} typed`, String.raw`See \ref{e1} typed`, String.raw`See \eqref{e1} typed`, '<MATH><mi>x</mi></MATH> typed', '<script src="zero.js"></script> typed'];
   const seen = await tintsOf(t, [{ name: 'math', html: lines.map((l) => `<p>${l}</p>`).join('\n  '), marks: lines.map((_, k) => ['typed', k]) }]);
   assert.deepEqual(seen, { math: { tints: ['typed in p[0]', 'typed in p[1]', 'typed in p[2]', 'typed in p[3]'], outlined: lines.map((_, k) => `p[${k}]`) } });
 });

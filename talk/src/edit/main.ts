@@ -131,3 +131,4 @@ const isMain = (() => {
 })();
 
 if (isMain) void main(process.argv.slice(2));
+export { hostPolicy, runsInSession } from './policy.ts';

@@ -92,11 +92,11 @@ describe('keys listed in context menus and the sheet', () => {
       await page.evaluate(SLOW_SEEK);
       const r = await boxOf(page, SLIDER);
       await clickText(page, { x: r.left + 8 + (r.width - 16) * 0.5, y: r.top + r.height / 2 });
-      await captured(page, `window.BeesonEditor.render().includes('poster="videos/${clip}.png"')`);
+      await captured(page, `window.BeesonEditor.render().includes('poster="videos/${clip}-2.png"')`);
       const half = await posterBytes(page, video);
       await page.evaluate(`document.querySelector(${js(SLIDER)}).focus()`);
       await press(page, 'Home');
-      await captured(page, `window.BeesonEditor.render().includes('poster="videos/${clip}-2.png"')`);
+      await captured(page, `window.BeesonEditor.render().includes('poster="videos/${clip}-3.png"')`);
       const first = await posterBytes(page, video);
       assert.notEqual(half, first, 'the poster at the middle of the video is its first frame');
       await page.evaluate('window.showDirectoryPicker = () => navigator.storage.getDirectory()');

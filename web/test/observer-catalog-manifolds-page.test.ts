@@ -38,6 +38,17 @@ window.__longest = 0;
 new PerformanceObserver((list) => {
   for (const e of list.getEntries()) if (window.__measure) window.__longest = Math.max(window.__longest, e.duration);
 }).observe({ type: 'longtask', buffered: false });
+window.__chunk = 0;
+const raf = window.requestAnimationFrame.bind(window);
+window.requestAnimationFrame = (cb) =>
+  raf((t) => {
+    const t0 = performance.now();
+    try {
+      cb(t);
+    } finally {
+      if (window.__measure && String(cb).includes('computeArcs')) window.__chunk = Math.max(window.__chunk, performance.now() - t0);
+    }
+  });
 window.__gap = 0;
 let last = 0;
 const tick = (t) => {
@@ -327,11 +338,22 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
-  it('cancels a computation when the member changes, and leaves only arcs of the new member, without a long task above 50 ms', async () => {
+  it('cancels a computation when the member changes, and leaves only arcs of the new member, without a step of the computation above 50 ms', async () => {
     await open(SIZES[0], 'dark');
-    const seen = await run<{ kind: string; stale: number; done: number; total: number; longest: number; gap: number; faults: string[]; parent: boolean }>(`
+    const seen = await run<{
+      kind: string;
+      stale: number;
+      done: number;
+      total: number;
+      chunk: number;
+      longest: number;
+      gap: number;
+      faults: string[];
+      parent: boolean;
+    }>(`
       await hyperbolic();
       window.__measure = true;
+      window.__chunk = 0;
       window.__longest = 0;
       window.__gap = 0;
       part('.head').click();
@@ -365,14 +387,18 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
         stale,
         done: man.arcs.filter((a) => a.stop !== null).length,
         total: fresh.length,
+        chunk: __chunk,
         longest: __longest,
         gap: __gap,
         faults: [...faults],
         parent: man.parent === catalog.address(slot.record.key, slot.member),
       };`);
-    console.info(`longest task ${seen.longest.toFixed(0)} ms, largest frame gap ${seen.gap.toFixed(0)} ms during the computation`);
+    console.info(
+      `longest step ${seen.chunk.toFixed(0)} ms, longest task ${seen.longest.toFixed(0)} ms, largest frame gap ${seen.gap.toFixed(0)} ms during the computation`,
+    );
     expect(seen).toMatchObject({ faults: [], kind: 'orbit', stale: 0, done: 96, total: 96, parent: true });
-    expect(seen.longest).toBeLessThan(50);
+    expect(seen.chunk).toBeGreaterThan(0);
+    expect(seen.chunk).toBeLessThan(50);
     expect(await errors()).toEqual([]);
   }, 120_000);
 

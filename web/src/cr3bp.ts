@@ -1130,18 +1130,32 @@ function reflected(values: ArrayLike<number>): Float64Array {
  * of the time within 0.01 DU of a body is reported as a stop at that body. Throws when the duration is not positive and finite, or when the step falls
  * elsewhere.
  */
-export function manifoldArc(start: ManifoldStart, massRatio: number, duration: number, options: ManifoldArcOptions = {}): ManifoldArc {
+export function manifoldArc(
+  start: ManifoldStart,
+  massRatio: number,
+  duration: number,
+  options: { radii?: readonly [number, number]; escape?: number; rtol?: number; atol?: number } = {},
+): ManifoldArc {
   return arcing(start, massRatio, duration, options, false).next().value as ManifoldArc;
 }
 
 /** The computation of {@link manifoldArc} step by step, as a generator that returns the same arc. It yields after each step of the integrator. */
-export function manifoldArcStepwise(start: ManifoldStart, massRatio: number, duration: number, options: ManifoldArcOptions = {}): Generator<void, ManifoldArc> {
+export function manifoldArcStepwise(
+  start: ManifoldStart,
+  massRatio: number,
+  duration: number,
+  options: { radii?: readonly [number, number]; escape?: number; rtol?: number; atol?: number } = {},
+): Generator<void, ManifoldArc> {
   return arcing(start, massRatio, duration, options, true);
 }
 
-type ManifoldArcOptions = { radii?: readonly [number, number]; escape?: number; rtol?: number; atol?: number };
-
-function* arcing(start: ManifoldStart, massRatio: number, duration: number, options: ManifoldArcOptions, pauses: boolean): Generator<void, ManifoldArc> {
+function* arcing(
+  start: ManifoldStart,
+  massRatio: number,
+  duration: number,
+  options: NonNullable<Parameters<typeof manifoldArc>[3]>,
+  pauses: boolean,
+): Generator<void, ManifoldArc> {
   const stable = start.branch[1] === 's';
   const [primary, secondary] = options.radii ?? [0, 0];
   const escape = options.escape ?? MANIFOLD_ESCAPE;

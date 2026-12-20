@@ -323,8 +323,8 @@ function info(text: string, label: string): HTMLElement {
  * that opens and closes the section, and only what is below the section is moved then. On the right of this row, the status is shown
  * while the section is open, with its info icon after it. The section contains a select Source, four toggles of the branches, the sliders
  * of the arc count, the perturbation offset, and the propagation time, and the readout of the selected manifold arc with an Object menu that saves
- * the arc or sends it to a tool. A control that does not apply to the {@link kind} is disabled in its place. The readout is blank while no
- * arc is picked and keeps its place. The values are written in the formats of {@link units}.
+ * the arc or sends it to a tool, unless {@link pickable} is false. A control that does not apply to the {@link kind} is disabled in its place.
+ * The readout is blank while no arc is picked and keeps its place. The values are written in the formats of {@link units}.
  *
  * An `input` event is fired at each change by the person at the page, and a `change` event when the change is committed, e.g. at the end
  * of a drag, each a `CustomEvent` with a {@link ManifoldsDetail}. A page trims the arcs on `input` and computes them again on `change`. A
@@ -351,6 +351,7 @@ export class TychoManifoldsElement extends Base {
   private readonly duration: TychoSliderElement;
   private readonly statusText: HTMLSpanElement;
   private readonly statusInfo: HTMLElement;
+  private readonly arcPart: HTMLElement;
   private readonly readouts: TychoReadoutsElement;
   private readonly menu: TychoObjectMenuElement;
   private _value: ManifoldsValue = {
@@ -367,6 +368,7 @@ export class TychoManifoldsElement extends Base {
   private _kind: ManifoldKind = 'orbit';
   private _status: ManifoldStatus | null = null;
   private _arc: ManifoldPick | null = null;
+  private _pickable = true;
 
   constructor() {
     super();
@@ -438,14 +440,14 @@ export class TychoManifoldsElement extends Base {
     const top = stamp('div', 'top');
     top.append(this.head, status);
 
-    const arc = stamp('div', 'arc');
+    this.arcPart = stamp('div', 'arc');
     this.readouts = document.createElement('tycho-readouts') as TychoReadoutsElement;
     this.readouts.setAttribute('columns', '2');
     this.menu = document.createElement('tycho-object-menu') as TychoObjectMenuElement;
     this.menu.offers = ['save'];
-    arc.append(stamp('span', 'name', 'Selected manifold arc'), this.menu, this.readouts);
+    this.arcPart.append(stamp('span', 'name', 'Selected manifold arc'), this.menu, this.readouts);
 
-    this.body.append(source, branches, group, arc);
+    this.body.append(source, branches, group, this.arcPart);
     this.root.append(partStyle(CSS), top, this.body);
     this.listen();
     this.sync();
@@ -535,6 +537,20 @@ export class TychoManifoldsElement extends Base {
   set arc(a: ManifoldPick | null) {
     this._arc = a;
     this.write();
+  }
+
+  /**
+   * Whether an arc can be picked, true by default. When it is false, the readout of the selected manifold arc and its Object menu are left out of the
+   * section, e.g. on a page whose board does not let an arc be picked. It is set once, before the element is shown.
+   */
+  get pickable(): boolean {
+    return this._pickable;
+  }
+
+  set pickable(p: boolean) {
+    this._pickable = p;
+    if (p) this.body.append(this.arcPart);
+    else this.arcPart.remove();
   }
 
   /** The Object of the selected manifold arc, which the Object menu saves and sends, or null, with which saving and sending are disabled. */

@@ -72,7 +72,7 @@ async function selectFigure(page) {
 
 async function openTex(page) {
   await clickText(page, await displayPoint(page));
-  await page.waitFor(`(() => { const f = document.activeElement; return f?.matches('.beeson-math textarea') && f.value.trim() && f.selectionStart === 0 && f.selectionEnd === f.value.length; })()`);
+  await page.waitFor(`(() => { const f = document.querySelector('.beeson-math textarea'); return !!f && (f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement)) && f.value.trim() && f.selectionStart === 0 && f.selectionEnd === f.value.length; })()`);
 }
 
 async function frameDisplay(page) {
@@ -150,7 +150,7 @@ for (const platform of PLATFORMS) {
     const page = await load(t, platform);
     const li = `Reveal.getCurrentSlide().querySelector('li')`;
     await openFormula(page, '.reveal section.present li mjx-container');
-    await page.waitFor(`!!document.activeElement?.matches('.beeson-math textarea')`);
+    await page.waitFor(`!!document.activeElement?.matches('.beeson-math :is(textarea, .cm-content)')`);
     await press(page, 'Escape');
     await page.waitFor(`(() => { const s = window.BeesonEditor.selection(); return !document.querySelector('.beeson-math') && s.length === 1 && s[0].contains(${li}); })()`);
     const kind = await page.evaluate(`window.BeesonEditor.selection()[0].localName`);
@@ -165,7 +165,7 @@ for (const platform of PLATFORMS) {
   test(`the copy key in the TeX field of a display as a click opens it copies the display, with its TeX as the plain text (${platform})`, async (t) => {
     const page = await load(t, platform);
     await openTex(page);
-    const tex = await page.evaluate('document.activeElement.value');
+    const tex = await page.evaluate(`document.querySelector('.beeson-math textarea').value`);
     await clipKey(page, 'copy');
     await page.waitFor(`navigator.clipboard.readText().then((t) => t === ${js(tex)})`);
     const copied = await html(page);
@@ -184,10 +184,10 @@ for (const platform of PLATFORMS) {
   test(`the copy key in the TeX field copies only the selected TeX once the selection is changed (${platform})`, async (t) => {
     const page = await load(t, platform);
     await openTex(page);
-    const tex = await page.evaluate('document.activeElement.value');
+    const tex = await page.evaluate(`document.querySelector('.beeson-math textarea').value`);
     await press(page, 'ArrowRight');
     for (let i = 0; i < 3; i++) await press(page, 'Shift+ArrowLeft');
-    await page.waitFor(`document.activeElement.selectionStart === ${tex.length - 3} && document.activeElement.selectionEnd === ${tex.length}`);
+    await page.waitFor(`(() => { const f = document.querySelector('.beeson-math textarea'); return f.selectionStart === ${tex.length - 3} && f.selectionEnd === ${tex.length}; })()`);
     await clipKey(page, 'copy');
     await page.waitFor(`navigator.clipboard.readText().then((t) => t === ${js(tex.slice(-3))})`);
     assert.ok(!(await html(page)).includes(MARK), 'the display is on the clipboard');

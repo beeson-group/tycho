@@ -51,7 +51,7 @@ dialog.beeson-edit-dialog .command { margin: 0 0 16px; padding: 8px 10px; border
 [data-beside="left"]::before { right: -7px; top: calc(var(--arrow) - 6px); border-width: 1px 1px 0 0; }
 `;
 
-const FOCUSABLE = 'button:not([disabled]):not([hidden]):not([tabindex="-1"]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button:not([disabled]):not([hidden]):not([tabindex="-1"]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]):not([hidden]), .cm-content, [tabindex]:not([tabindex="-1"])';
 
 let returnPressesDefault = false;
 

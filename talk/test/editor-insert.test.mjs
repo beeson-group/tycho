@@ -136,8 +136,8 @@ describe('keys typed right after an insert', () => {
       await exec(page, 'insert.formula');
       await burst(page, 'abc d');
       await wait(page, 300);
-      await until(page, `(() => { const f = document.querySelector('.beeson-math textarea'); return !!f && f.value === 'abc d' && f === document.activeElement; })()`);
-      const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return f && { value: f.value, focused: f === document.activeElement }; })()`);
+      await until(page, `(() => { const f = document.querySelector('.beeson-math textarea'); return !!f && f.value === 'abc d' && (f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement)); })()`);
+      const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return f && { value: f.value, focused: (f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement)) }; })()`);
       assert.deepEqual(field, { value: 'abc d', focused: true });
       assert.deepEqual(page.errors, []);
     });
@@ -156,7 +156,7 @@ describe('keys typed right after an insert', () => {
         burst(page, 'abc d'),
       ]);
       await until(page, `document.querySelector('.beeson-math textarea')?.value === 'abc d'`);
-      const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return f && { value: f.value, focused: f === document.activeElement }; })()`);
+      const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return f && { value: f.value, focused: (f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement)) }; })()`);
       assert.deepEqual(field, { value: 'abc d', focused: true });
       assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(P)}).textContent`), before);
       assert.deepEqual(page.errors, []);
@@ -171,8 +171,8 @@ describe('keys typed right after an insert', () => {
       await burst(page, 'abc d');
       assert.ok(await until(page, `!!document.querySelector('.beeson-math textarea')`), 'the TeX field does not open');
       await wait(page, 300);
-      await until(page, `(() => { const f = document.querySelector('.beeson-math textarea'); return !!f && f.value === 'abc d' && f === document.activeElement; })()`);
-      const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return { value: f.value, focused: f === document.activeElement }; })()`);
+      await until(page, `(() => { const f = document.querySelector('.beeson-math textarea'); return !!f && f.value === 'abc d' && (f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement)); })()`);
+      const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return { value: f.value, focused: (f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement)) }; })()`);
       assert.deepEqual(field, { value: 'abc d', focused: true });
       assert.equal((await state(page, 'view.slideDark')).checked, dark, 'a key of the TeX flips the mode of the slide');
       await page.evaluate(`[...document.querySelectorAll('.beeson-math button')].find((b) => b.textContent === 'Insert').click()`);
@@ -396,7 +396,7 @@ describe('a new formula as one history entry', () => {
     return edited;
   }
 
-  const sheetOpen = (page) => page.waitFor(`!!document.querySelector('.beeson-math textarea') && document.activeElement === document.querySelector('.beeson-math textarea')`);
+  const sheetOpen = (page) => page.waitFor(`!!document.querySelector('.beeson-math textarea') && !!document.activeElement?.matches('.beeson-math :is(textarea, .cm-content)')`);
   const sheetClosed = (page) => page.waitFor(`!document.querySelector('.beeson-math')`);
   async function noEntry(page) {
     await sleep(300);

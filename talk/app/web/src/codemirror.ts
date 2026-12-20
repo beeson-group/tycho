@@ -3,6 +3,7 @@ import { HighlightStyle, StreamLanguage, bracketMatching, syntaxHighlighting } f
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
+import { basics, type Colors } from '../../../src/codemirror.ts';
 
 const tex = () => import('@codemirror/legacy-modes/mode/stex').then((m) => StreamLanguage.define(m.stex));
 const script = () => import('@codemirror/lang-javascript').then((m) => m.javascript());
@@ -21,27 +22,27 @@ const LANGUAGES: Record<string, () => Promise<Extension>> = {
 
 export const languageOf = (path: string): Promise<Extension> => LANGUAGES[path.slice(path.lastIndexOf('.') + 1).toLowerCase()]?.() ?? Promise.resolve([]);
 
-const theme = EditorView.theme({
-  '&': { height: '100%', color: 'var(--text)', backgroundColor: 'var(--panel)', fontSize: '13px' },
-  '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.5' },
-  '.cm-content': { caretColor: 'var(--text)' },
-  '.cm-cursor': { borderLeftColor: 'var(--text)' },
-  '.cm-gutters': { backgroundColor: 'var(--panel)', color: 'var(--faint)', border: 'none' },
-  '.cm-activeLine': { backgroundColor: 'var(--hover)' },
-  '.cm-activeLineGutter': { backgroundColor: 'var(--hover)', color: 'var(--muted)' },
-  '&.cm-focused': { outline: 'none' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': { backgroundColor: 'var(--code-selection)' },
-  '.cm-matchingBracket': { backgroundColor: 'var(--highlight)' },
-});
-
-const colors = HighlightStyle.define([
-  { tag: [tags.keyword, tags.tagName, tags.controlKeyword, tags.definitionKeyword, tags.moduleKeyword], color: 'var(--code-keyword)' },
-  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: 'var(--code-string)' },
-  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: 'var(--code-number)' },
-  { tag: [tags.comment, tags.meta], color: 'var(--muted)', fontStyle: 'italic' },
-  { tag: [tags.attributeName, tags.propertyName, tags.typeName, tags.className], color: 'var(--code-name)' },
-  { tag: [tags.bracket, tags.punctuation, tags.operator], color: 'var(--muted)' },
-]);
+const KIT = {
+  commands: { defaultKeymap, history, historyKeymap, indentWithTab },
+  language: { HighlightStyle, bracketMatching, syntaxHighlighting },
+  view: { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers },
+  highlight: { tags },
+};
+const COLORS: Colors = {
+  text: 'var(--text)',
+  background: 'var(--panel)',
+  faint: 'var(--faint)',
+  muted: 'var(--muted)',
+  hover: 'var(--hover)',
+  highlight: 'var(--highlight)',
+  font: 'var(--mono)',
+  keyword: 'var(--code-keyword)',
+  string: 'var(--code-string)',
+  number: 'var(--code-number)',
+  name: 'var(--code-name)',
+  selection: 'var(--code-selection)',
+};
+const sized = EditorView.theme({ '&': { height: '100%', fontSize: '13px' } });
 
 export type Code = { text(): string; destroy(): void };
 
@@ -51,17 +52,9 @@ export function mount(parent: HTMLElement, o: { text: string; language: Extensio
     state: EditorState.create({
       doc: o.text,
       extensions: [
-        lineNumbers(),
-        highlightActiveLineGutter(),
-        highlightActiveLine(),
-        drawSelection(),
-        history(),
-        bracketMatching(),
-        keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+        ...basics(KIT, COLORS, { lines: true, tab: true }),
+        sized,
         o.language,
-        syntaxHighlighting(colors),
-        theme,
-        EditorView.lineWrapping,
         EditorState.readOnly.of(o.readOnly),
         EditorView.editable.of(!o.readOnly),
         EditorView.updateListener.of((u) => {

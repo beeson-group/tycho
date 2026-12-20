@@ -6,7 +6,7 @@ import { launch } from '../scripts/chrome.mjs';
 import { findTools } from '../scripts/figures.mjs';
 import { front } from './helpers/apply.mjs';
 import { C, open, sessionUrl, TALK } from './helpers/client.mjs';
-import { center, click, press } from './helpers/editor.mjs';
+import { center, click, press, type } from './helpers/editor.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
@@ -34,7 +34,7 @@ const sheet = (page) => page.evaluate(`(() => {
     hint: d.querySelector('.hint')?.textContent ?? '',
     buttons: [...d.querySelectorAll('button')].filter((b) => b.offsetWidth).map((b) => b.textContent),
     errors: [...d.querySelectorAll('.errors li')].map((li) => li.textContent),
-    marked: [...d.querySelectorAll('.gutter .error')].map((l) => l.textContent),
+    marked: [...d.querySelectorAll('.cm-lineNumbers .error')].map((l) => l.textContent),
     note: d.querySelector('.note')?.textContent ?? '',
   };
 })()`);
@@ -201,13 +201,30 @@ test('Blank opens the sheet with Insert, which writes the source and puts the fi
   await phone.evaluate(`${C}.app.selection.set('elements', [document.querySelector('${FIGURE}')])`);
   await wait(phone);
   await phone.evaluate(`${E}.exec('format.tikzSource')`);
-  await phone.waitFor(`document.querySelector('${SHEET}')?.open && document.querySelector('${SHEET} textarea').value !== ''`);
+  await phone.waitFor(`document.querySelector('${SHEET}')?.open && document.querySelector('${SHEET} textarea').value !== '' && !!document.querySelector('${SHEET} .cm-editor')`);
   const fit = await phone.evaluate(`(() => {
     const d = document.querySelector('${SHEET}').getBoundingClientRect();
-    const t = document.querySelector('${SHEET} textarea').getBoundingClientRect();
+    const t = document.querySelector('${SHEET} .cm-editor').getBoundingClientRect();
     const b = [...document.querySelectorAll('${SHEET} button')].filter((b) => b.offsetWidth).map((b) => b.getBoundingClientRect());
     return { left: d.left, right: d.right, width: innerWidth, field: t.width, buttons: b.every((r) => r.right <= innerWidth && r.left >= 0) };
   })()`);
   assert.ok(fit.left >= 0 && fit.right <= fit.width, JSON.stringify(fit));
   assert.ok(fit.field > 250 && fit.buttons, JSON.stringify(fit));
+});
+
+test('the source is a CodeMirror editor that numbers its lines, takes typing, keeps its own undo, and applies at Mod+Enter', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
+  const { edit, read } = await session(t);
+  const p = await page(t, edit);
+  await click(p, await center(p, FIGURE), { count: 2 });
+  await p.waitFor(`!!document.querySelector('${SHEET} .cm-content')?.contains(document.activeElement) && document.querySelector('${SHEET} textarea').hidden`);
+  assert.equal(await p.evaluate(`document.querySelectorAll('${SHEET} .cm-lineNumbers .cm-gutterElement:not([style*="hidden"])').length > 0 && !document.querySelector('${SHEET} .gutter')`), true);
+  await type(p, '% ');
+  await p.waitFor(`document.querySelector('${SHEET} textarea').value === ${JSON.stringify(`% ${ORBIT}`)}`);
+  await press(p, 'Mod+Z');
+  await p.waitFor(`document.querySelector('${SHEET} textarea').value === ${JSON.stringify(ORBIT)}`);
+  assert.equal(await p.evaluate(`${E}.status().undo`), false, 'the undo in the field is a step of the deck');
+  await type(p, '% ');
+  await press(p, 'Mod+Enter');
+  await until(() => read('tikz/orbit.tex') === `% ${ORBIT}`, 'the source to be written');
+  assert.equal(await sheet(p), null);
 });

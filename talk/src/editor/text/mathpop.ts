@@ -1,6 +1,7 @@
 import { HOST, type App, type MathPop } from '../app.ts';
 import type { Entry } from '../history.ts';
 import { completionText, completions, contentWithInline, contentWithTex, deckMacros, glyphOf, isName, mathLookup, previewTex, type Macro } from '../math.ts';
+import { caretOf, code, editing, holds } from '../ui/code.ts';
 import { popoverBeside, type Side } from '../ui/dialog.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { isLabel } from './labels.ts';
@@ -12,7 +13,10 @@ const CSS = `
 .beeson-math { position: fixed; z-index: 70; display: flex; flex-direction: column; gap: 10px; width: min(440px, calc(100vw - 32px)); box-sizing: border-box; padding: 16px 18px 14px; border: 1px solid var(--ed-menu-line, #555); border-radius: 14px; background: var(--ed-panel, #222); color: var(--ed-text, #eee); font: 13px/1.4 var(--ed-font, system-ui, sans-serif); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.14); }
 .beeson-math .title { color: var(--ed-muted, #999); font: 500 12px/1.2 var(--ed-font, system-ui, sans-serif); }
 .beeson-math textarea { font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; min-height: 7.5em; padding: 8px 10px; border: 0; border-radius: 7px; background: var(--ed-control, #333); box-shadow: inset 0 0 0 1px var(--ed-control-line, #555); color: inherit; resize: vertical; outline: none; }
-.beeson-math textarea:focus { box-shadow: inset 0 0 0 1px var(--ed-select, #96f), 0 0 0 2px var(--ed-focus, rgba(150, 100, 255, 0.5)); }
+.beeson-math textarea:focus, .beeson-math .cm-editor.cm-focused { box-shadow: inset 0 0 0 1px var(--ed-select, #96f), 0 0 0 2px var(--ed-focus, rgba(150, 100, 255, 0.5)); }
+.beeson-math .cm-editor { overflow: hidden; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--ed-control-line, #555); font-size: 13px; }
+.beeson-math .cm-scroller { min-height: 7.5em; max-height: 40vh; overflow: auto; }
+.beeson-math .cm-content { padding: 8px 6px; }
 .beeson-math textarea::placeholder, .beeson-tex textarea::placeholder { color: var(--ed-faint, #777); }
 .beeson-math .row { display: flex; gap: 8px; align-items: center; }
 .beeson-math button { font: inherit; min-width: 72px; padding: 4px 14px; border: 1px solid var(--ed-control-line, #555); border-radius: 6px; background: var(--ed-control, #333); color: var(--ed-text, #eee); cursor: default; white-space: nowrap; box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12); }
@@ -94,7 +98,7 @@ export function attachCompletion(field: HTMLTextAreaElement): void {
   const update = () => {
     const before = field.value.slice(0, field.selectionStart);
     const m = field.selectionStart === field.selectionEnd ? /\\([A-Za-z]*)$/.exec(before) : null;
-    if (!m || document.activeElement !== field) return close();
+    if (!m || !editing(field)) return close();
     from = m.index;
     const macros = deckMacros();
     items = completions(m[1], macros);
@@ -120,7 +124,7 @@ export function attachCompletion(field: HTMLTextAreaElement): void {
       return li;
     }));
     if (!list.isConnected) document.body.append(list);
-    const p = caretPoint(field);
+    const p = caretOf(field) ?? caretPoint(field);
     list.style.left = `${Math.max(8, Math.min(p.x - 8, window.innerWidth - list.offsetWidth - 8))}px`;
     list.style.top = `${p.y + list.offsetHeight + 4 > window.innerHeight ? Math.max(8, p.y - list.offsetHeight - 20) : p.y + 4}px`;
     field.setAttribute('aria-expanded', 'true');
@@ -142,7 +146,7 @@ export function attachCompletion(field: HTMLTextAreaElement): void {
     return true;
   };
   field.addEventListener('input', update);
-  field.addEventListener('blur', () => setTimeout(() => document.activeElement !== field && close(), 0));
+  field.addEventListener('blur', () => setTimeout(() => !editing(field) && close(), 0));
   field.addEventListener('pointerdown', () => setTimeout(update, 0));
 }
 
@@ -182,6 +186,7 @@ export function texEditor(options: { display(): boolean; label: string; placehol
     timer = window.setTimeout(() => void refresh(), 150);
   });
   attachCompletion(field);
+  code(field, { lines: false });
   const settle = async () => {
     window.clearTimeout(timer);
     while (shown !== key()) await refresh();
@@ -250,7 +255,7 @@ export function install(app: App): void {
   let bound: (() => Element) | null = null;
 
   window.addEventListener('keydown', (ev) => {
-    if (completing && ev.target === completing.field && completing.key(ev)) {
+    if (completing && holds(completing.field, ev.target) && completing.key(ev)) {
       ev.preventDefault();
       ev.stopImmediatePropagation();
     }
@@ -339,7 +344,7 @@ export function install(app: App): void {
     row.append(hint, cancel, apply);
     box.append(title, field, ed.preview, ed.message, row);
     box.addEventListener('mousedown', (ev) => {
-      if (!(ev.target as Element).closest('textarea, button')) ev.preventDefault();
+      if (!(ev.target as Element).closest('textarea, button, .cm-editor')) ev.preventDefault();
     });
     document.body.append(box);
     unplace = popoverBeside(app, box, sheet.textEl(), { sides: SIDES });
@@ -380,7 +385,7 @@ export function install(app: App): void {
       if (ev.key !== 'Tab') return;
       ev.preventDefault();
       const stops = [field, apply, cancel].filter((el) => !el.disabled);
-      const at = stops.indexOf(document.activeElement as HTMLTextAreaElement);
+      const at = editing(field) ? 0 : stops.indexOf(document.activeElement as HTMLButtonElement);
       stops[(at + (ev.shiftKey ? -1 : 1) + stops.length) % stops.length].focus();
     });
     popover = box;
@@ -464,7 +469,7 @@ export function install(app: App): void {
   sheetApi = { open: openSheet };
   const wholeTex = () => {
     const f = opened?.field;
-    return f && document.activeElement === f && f.value.trim() && f.value === opened?.tex && f.selectionStart === 0 && f.selectionEnd === f.value.length ? openFor : null;
+    return f && openFor && editing(f) && f.value.trim() && f.value === opened?.tex && f.selectionStart === 0 && f.selectionEnd === f.value.length ? { formula: openFor, tex: f.value } : null;
   };
   const math: MathPop = { isOpen: () => !!popover && !leaving, open: openMath, close: closeMath, setMath, hold, wholeTex };
   app.math = math;

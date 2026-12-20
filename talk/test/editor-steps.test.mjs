@@ -502,7 +502,7 @@ describe('Play From, code line steps, and Delay', () => {
       await sleep(200);
       await press(page, 'Escape');
       await sleep(200);
-      await clickText(page, `${PANEL} textarea[name="tex"]`);
+      await clickText(page, `${PANEL} .ed-tex :is(textarea, .cm-content)`);
       await press(page, 'Mod+ArrowDown');
       await type(page, String.raw` + \L`);
       await page.waitFor(`[...document.querySelectorAll('.beeson-complete [role=option]')].every((o) => o.querySelector('.glyph svg'))`);

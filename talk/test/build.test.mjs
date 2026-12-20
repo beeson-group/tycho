@@ -96,6 +96,18 @@ test('the theme bundle carries none of the editor, which is all in theme/editor.
   assert.ok(editor.includes('BeesonEditor'));
 });
 
+test('CodeMirror is in theme/vendor/codemirror/codemirror.js, which the editor loads on first use, and not in theme/editor.js', () => {
+  const vendored = readFileSync(resolve('theme/vendor/codemirror/codemirror.js'), 'utf8');
+  const editor = readFileSync(resolve('theme/editor.js'), 'utf8');
+  assert.match(vendored, /^\/\*! CodeMirror 6\.\d+\.\d+, https:\/\/codemirror\.net, MIT license, bundled by scripts\/vendor\.mjs\. \*\//);
+  assert.ok(existsSync(resolve('theme/vendor/codemirror/LICENSE')));
+  for (const mark of ['Unrecognized extension value', 'Calls to EditorView.update are not allowed']) {
+    assert.ok(vendored.includes(mark), `${mark} is not in the vendored CodeMirror`);
+    assert.ok(!editor.includes(mark), `${mark} is in theme/editor.js`);
+  }
+  assert.ok(editor.includes('vendor/codemirror/codemirror.js'));
+});
+
 test('theme/editor.js is under 1536 kB', () => {
   const size = statSync(resolve('theme/editor.js')).size;
   assert.ok(size < 1536 * 1024, `theme/editor.js is ${Math.round(size / 1024)} kB`);

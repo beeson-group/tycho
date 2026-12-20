@@ -602,7 +602,7 @@ test('a formula is reached with Tab and opened with Enter, and the controls carr
   assert.deepEqual(info, { tabindex: '0', role: 'button', label: 'Formula. Press Enter to open its TeX', focused: true });
   await trusted(page, 'Enter');
   assert.equal(await page.evaluate(`document.querySelector('.beeson-math textarea')?.getAttribute('aria-label')`), 'TeX of the formula');
-  assert.equal(await page.evaluate(`document.activeElement === document.querySelector('.beeson-math textarea')`), true);
+  assert.equal(await page.evaluate(`document.activeElement.matches('.beeson-math :is(textarea, .cm-content)')`), true);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-math').getAttribute('role')`), 'dialog');
   await trusted(page, 'Escape');
   assert.equal(await page.evaluate(`!!document.querySelector('.beeson-math')`), false);
@@ -910,7 +910,7 @@ test('a toolbar button pressed by keyboard keeps the focus, and Tab is kept insi
   await sleep(400);
   const tab = async (shift) => {
     await trusted(page, shift ? 'Shift+Tab' : 'Tab');
-    return page.evaluate(`(() => { const a = document.activeElement; return a.tagName === 'TEXTAREA' ? 'field' : a.textContent; })()`);
+    return page.evaluate(`(() => { const a = document.activeElement; return a.matches('textarea, .cm-content') ? 'field' : a.textContent; })()`);
   };
   assert.equal(await tab(false), 'Apply');
   assert.equal(await tab(false), 'Cancel');

@@ -206,7 +206,7 @@ test('managed project enforces auth, show link, viewer commenting without editin
     editor,
   );
   assert.equal(okMedia.status, 200);
-  assert.equal(JSON.parse(okMedia.body).path, 'media/small.png');
+  assert.equal(JSON.parse(okMedia.body).path, 'figures/small.png');
 
   const badPreamble = await project.handle(
     req('PUT', '/p/1/.session/source/preamble.tex', { body: { token: eHello.token, base: '', text: '\\input{../secret}' } }),
@@ -422,13 +422,27 @@ test('live serving, the single web page, and the zip take mount names and their 
 
 test('a show link reads the deck and its published files only', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
-  mkdirSync(join(projectDir, 'figures'));
-  mkdirSync(join(projectDir, 'media'));
   writeFileSync(join(projectDir, 'preamble.tex'), '\\newcommand{\\unpublished}{1}\n');
   writeFileSync(join(projectDir, 'references.bib'), '@misc{a, title={b}}\n');
-  writeFileSync(join(projectDir, 'figures', 'fig.tex'), '\\draw (0,0) -- (1,1);\n');
-  writeFileSync(join(projectDir, 'figures', 'fig.js'), '(window.beesonFigures ??= {})["fig"] = {\n};\n');
-  writeFileSync(join(projectDir, 'media', 'a.png'), Buffer.from([1, 2, 3]));
+  const files = {
+    'tikz/fig.tex': '\\draw (0,0) -- (1,1);\n',
+    'tikz/fig.js': '(window.beesonFigures ??= {})["fig"] = {\n};\n',
+    'figures/a.png': 'png',
+    'figures/logos/b.svg': '<svg/>',
+    'videos/clip.mp4': 'mp4',
+    'src/backdrops/arcs.js': 'Beeson.trajectories([]);',
+    'src/demos/map.js': 'demo',
+    'src/tycho/scene.html': 'scene',
+    'src/vendor/font.woff2': 'font',
+    'src/figures/halo.py': 'print(1)',
+    'data/decay.csv': 't,x',
+    'media/old.png': 'png',
+    'demo/clip.mp4': 'mp4',
+  };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(projectDir, path, '..'), { recursive: true });
+    writeFileSync(join(projectDir, path), text);
+  }
   writeFileSync(join(projectDir, 'notes.md'), 'draft\n');
   const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
   t.after(async () => {
@@ -437,8 +451,10 @@ test('a show link reads the deck and its published files only', async (t) => {
   });
   const show = { userId: 'show-anon', name: 'Show', role: 'show' };
   const status = async (path, caller = show) => (await project.handle(req('GET', `/p/1/${path}`), path, caller)).status;
-  for (const path of ['index.html', 'theme/beeson.css', 'brand/mark.svg', 'media/a.png', 'figures/fig.js']) assert.equal(await status(path), 200, path);
-  for (const path of ['project.json', 'preamble.tex', 'references.bib', 'figures/fig.tex', 'notes.md']) assert.equal(await status(path), 404, path);
+  const shown = ['index.html', 'theme/beeson.css', 'brand/mark.svg', 'tikz/fig.js', 'figures/a.png', 'figures/logos/b.svg', 'videos/clip.mp4', 'src/backdrops/arcs.js', 'src/demos/map.js', 'src/tycho/scene.html', 'src/vendor/font.woff2'];
+  for (const path of shown) assert.equal(await status(path), 200, path);
+  const hidden = ['project.json', 'preamble.tex', 'references.bib', 'tikz/fig.tex', 'notes.md', 'src/figures/halo.py', 'data/decay.csv', 'media/old.png', 'demo/clip.mp4'];
+  for (const path of hidden) assert.equal(await status(path), 404, path);
   const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
   assert.equal(await status('preamble.tex', owner), 200);
 });
@@ -599,13 +615,13 @@ test('TeX of a project figure reads the files of its folder and no file outside 
   assert.ok(!JSON.stringify(bad).includes('TOPSECRETWORD'));
 });
 
-test('a show link reads the demo folder and no unpublished file through a link in a published folder', async (t) => {
+test('a show link reads the videos folder and no unpublished file through a link in a published folder', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
-  mkdirSync(join(projectDir, 'demo'));
-  mkdirSync(join(projectDir, 'media'));
-  writeFileSync(join(projectDir, 'demo', 'clip.mp4'), Buffer.from([0, 0, 0, 24]));
+  mkdirSync(join(projectDir, 'videos'));
+  mkdirSync(join(projectDir, 'figures'));
+  writeFileSync(join(projectDir, 'videos', 'clip.mp4'), Buffer.from([0, 0, 0, 24]));
   writeFileSync(join(projectDir, 'preamble.tex'), '\\newcommand{\\unpublished}{TOPSECRET}\n');
-  symlinkSync('../preamble.tex', join(projectDir, 'media', 'leak.png'));
+  symlinkSync('../preamble.tex', join(projectDir, 'figures', 'leak.png'));
   const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
   t.after(async () => {
     await project.close();
@@ -614,9 +630,9 @@ test('a show link reads the demo folder and no unpublished file through a link i
   const show = { userId: 'show-anon', name: 'Show', role: 'show' };
   const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
   const status = async (path, caller = show) => (await project.handle(req('GET', `/p/1/${path}`), path, caller)).status;
-  assert.equal(await status('demo/clip.mp4'), 200);
-  assert.equal(await status('media/leak.png'), 404);
-  assert.equal(await status('media/leak.png', owner), 200);
+  assert.equal(await status('videos/clip.mp4'), 200);
+  assert.equal(await status('figures/leak.png'), 404);
+  assert.equal(await status('figures/leak.png', owner), 200);
 });
 
 test('a managed project writes no linked source and reads no linked metadata or session state', async (t) => {

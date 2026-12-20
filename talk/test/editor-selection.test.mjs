@@ -642,7 +642,7 @@ describe('a Ctrl press on a Mac, undo mid-drop', () => {
     assert.match(locked, /data-locked/);
     await page.evaluate(`(() => {
     window.__undone = new Promise((done) => {
-      const look = () => (window.BeesonEditor.render().includes('media/clip-dark.png') ? done(Promise.resolve(window.BeesonEditor.undo()).then(() => true)) : setTimeout(look, 0));
+      const look = () => (window.BeesonEditor.render().includes('figures/clip-dark.png') ? done(Promise.resolve(window.BeesonEditor.undo()).then(() => true)) : setTimeout(look, 0));
       look();
     });
     return true;
@@ -656,7 +656,7 @@ describe('a Ctrl press on a Mac, undo mid-drop', () => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
     await frames(page);
     const again = await render(page);
-    assert.ok(again.includes('media/clip-dark.png') && again.includes('data-locked'), 'a redo does not add the picture again');
+    assert.ok(again.includes('figures/clip-dark.png') && again.includes('data-locked'), 'a redo does not add the picture again');
     assert.deepEqual(page.errors, []);
   });
 });

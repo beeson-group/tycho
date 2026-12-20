@@ -21,7 +21,7 @@ after(async () => {
 
 const FIGS = ['figs/orbit.png', 'figs/clip.mp4', 'figs/clip.png', 'figs/shared.png'];
 const DIALOG = 'dialog.beeson-edit-dialog.deck-folder';
-const CARRIED = (text) => text.replace('src="figs/orbit.png"', 'src="media/orbit-2.png"').replace('src="figs/clip.mp4"', 'src="media/clip.mp4"').replace('poster="figs/clip.png"', 'poster="media/clip-2.png"');
+const CARRIED = (text) => text.replace('src="figs/orbit.png"', 'src="figures/orbit-2.png"').replace('src="figs/clip.mp4"', 'src="videos/clip.mp4"').replace('poster="figs/clip.png"', 'poster="videos/clip-2.png"');
 
 async function decks(t) {
   const a = await openDeck(browser, `${serverA.origin}/${A}?${QUERY}`, A);
@@ -73,7 +73,7 @@ test('a refused read asks once for the folder of the first deck, and reads the f
   await pasted(b);
   assert.equal(await b.evaluate(`!!document.querySelector('${DIALOG}[open]')`), false);
   assert.equal(await b.evaluate('window.__picks.length'), 1);
-  assert.match(sectionOf(await render(b), FIRST_B), /<img src="media\/orbit-2\.png" alt="An orbit of deck A">/);
+  assert.match(sectionOf(await render(b), FIRST_B), /<img src="figures\/orbit-2\.png" alt="An orbit of deck A">/);
   assert.deepEqual(errors(b), []);
 });
 
@@ -99,7 +99,7 @@ test('without showDirectoryPicker, the folder is read from an input with webkitd
   await answer(b, 'Choose Folder…');
   await pasted(b);
   assert.equal(await b.evaluate('window.__inputs'), 1);
-  const expected = CARRIED(sectionOf(a.source, FILES)).replace('poster="media/clip-2.png"', 'poster="figs/clip.png"');
+  const expected = CARRIED(sectionOf(a.source, FILES)).replace('poster="videos/clip-2.png"', 'poster="figs/clip.png"');
   assert.equal(sectionOf(await render(b), FILES), expected);
   assert.match((await status(b)).message, /figs\/clip\.png was not copied from the folder a\./);
 });

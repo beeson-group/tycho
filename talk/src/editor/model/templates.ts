@@ -1,3 +1,4 @@
+import { ROLE_FOLDERS } from '../../layout.mjs';
 import { eolOf } from './units.ts';
 
 export type Layout = 'title' | 'section' | 'content' | 'narrow' | 'wide' | 'figure' | 'split' | 'closing';
@@ -66,9 +67,9 @@ export function elementText(kind: ElementKind, style: TextStyle, base: string, o
     case 'text':
       return ['<p></p>'];
     case 'image':
-      return [lines([[0, '<figure class="figure-box">'], ...(o.pictures ?? [`<img src="${attr(o.src ?? 'media/image.png')}" alt="${attr(o.alt ?? '')}">`]).map((t) => [1, t] as [number, string]), [0, '</figure>']], style, base)];
+      return [lines([[0, '<figure class="figure-box">'], ...(o.pictures ?? [`<img src="${attr(o.src ?? `${ROLE_FOLDERS.image}/image.png`)}" alt="${attr(o.alt ?? '')}">`]).map((t) => [1, t] as [number, string]), [0, '</figure>']], style, base)];
     case 'video': {
-      const src = o.src ?? 'media/video.mp4';
+      const src = o.src ?? `${ROLE_FOLDERS.video}/video.mp4`;
       const poster = o.poster ?? src.replace(/\.[^./]*$/, '.png');
       return [lines([[0, '<div class="figure-box">'], [1, `<video src="${attr(src)}" poster="${attr(poster)}" muted loop data-autoplay></video>`], [0, '</div>']], style, base)];
     }

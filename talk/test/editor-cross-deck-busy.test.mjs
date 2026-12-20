@@ -64,7 +64,7 @@ test('the page is inert behind a dialog while the files are read, and one undo t
   await pasted(b);
   assert.equal(await b.evaluate(OPEN), false);
   const first = sectionOf(b.source, FIRST_B);
-  const section = sectionOf(a.source, FILES).replace('src="figs/orbit.png"', 'src="media/orbit-2.png"').replace('src="figs/clip.mp4"', 'src="media/clip.mp4"').replace('poster="figs/clip.png"', 'poster="media/clip-2.png"');
+  const section = sectionOf(a.source, FILES).replace('src="figs/orbit.png"', 'src="figures/orbit-2.png"').replace('src="figs/clip.mp4"', 'src="videos/clip.mp4"').replace('poster="figs/clip.png"', 'poster="videos/clip-2.png"');
   assert.equal(await render(b), b.source.replace(first, `${first}\n    ${section}`));
   await b.evaluate('window.BeesonEditor.undo()');
   assert.equal(await render(b), b.source);
@@ -99,7 +99,7 @@ for (const [when, busy] of [['as the dialog opens', 0], ['after a long task with
   hold = false;
   release();
   await pasted(b);
-  assert.match(sectionOf(await render(b), FILES), /src="media\/orbit-2\.png"/);
+  assert.match(sectionOf(await render(b), FILES), /src="figures\/orbit-2\.png"/);
 });
 
 test('a fast paste ends with the dialog closed', async (t) => {

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { extname, join } from 'node:path';
+import { ROLE_FOLDERS } from '../layout.mjs';
 
-const WATCHED_DIRS = ['media', 'figures'];
+const WATCHED_DIRS: string[] = [ROLE_FOLDERS.image, ROLE_FOLDERS.video];
 const MEDIA_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp', '.mp4', '.m4v', '.webm', '.mov', '.ogv']);
 
 export class MediaWatcher {

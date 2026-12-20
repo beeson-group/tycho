@@ -249,7 +249,7 @@ describe('rows of a new table, and Sort', () => {
       assert.equal(await undoLabel(page), 'Undo Insert Image');
       assert.equal((await state(page, 'insert.image')).label, 'Image…');
       const edited = await render(page);
-      assert.equal(edited, page.source.replace('<div class="plate"></div>', '<div class="plate">\n    <img src="media/figure-light.png">\n  </div>'));
+      assert.equal(edited, page.source.replace('<div class="plate"></div>', '<div class="plate">\n    <img src="figures/figure-light.png">\n  </div>'));
       await undo(page);
       await frames(page);
       await byteExact(page);
@@ -272,7 +272,7 @@ describe('rows of a new table, and Sort', () => {
       assert.equal(await undoLabel(page), 'Undo Insert Video');
       assert.equal((await state(page, 'insert.video')).label, 'Video…');
       const edited = await render(page);
-      assert.match(edited, /<div class="figure-box">\s*<video [^>]*src="media\/clip-dark\.mp4"[^>]*><\/video>\s*<\/div>/);
+      assert.match(edited, /<div class="figure-box">\s*<video [^>]*src="videos\/clip-dark\.mp4"[^>]*><\/video>\s*<\/div>/);
       await undo(page);
       await frames(page);
       await byteExact(page);

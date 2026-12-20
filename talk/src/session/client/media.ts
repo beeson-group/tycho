@@ -158,14 +158,13 @@ export function install(client: Client): void {
     let f: MediaFile | null = null;
     try {
       for (f of files) {
-        const name = f.path.slice(f.path.lastIndexOf('/') + 1);
         const hash = await sha256(f.blob);
         const abort = new AbortController();
         const timer = setTimeout(() => abort.abort(), wait + (UPLOAD_PER_MB * f.blob.size) / MB);
         let response: Response;
         let answer: { path?: unknown; error?: unknown } | null;
         try {
-          response = await fetch(client.url(`media/${encodeURIComponent(name)}`, { token: client.token }), { method: 'PUT', body: f.blob, headers: { 'Content-Type': f.blob.type || 'application/octet-stream', ...(hash && { 'x-content-sha256': hash }) }, cache: 'no-store', signal: abort.signal });
+          response = await fetch(client.url(`media/${encodeURIComponent(f.path)}`, { token: client.token }), { method: 'PUT', body: f.blob, headers: { 'Content-Type': f.blob.type || 'application/octet-stream', ...(hash && { 'x-content-sha256': hash }) }, cache: 'no-store', signal: abort.signal });
           const body = await response.text();
           try {
             answer = JSON.parse(body);
@@ -208,7 +207,8 @@ export function install(client: Client): void {
 
   const lose = (named: MediaFile[]): void => {
     const lost = named.find((f) => given.has(f));
-    const line = lost ? `${lost.path} is not in the talk folder, since ${given.get(lost)}. Delete it from the deck, or ${client.host ? 'add the file to media/ by hand and load the page again' : 'ask the host to add the file to media/, then load the page again'}.` : null;
+    const folder = lost ? lost.path.slice(0, lost.path.lastIndexOf('/') + 1) : '';
+    const line = lost ? `${lost.path} is not in the talk folder, since ${given.get(lost)}. Delete it from the deck, or ${client.host ? `add the file to ${folder} by hand and load the page again` : `ask the host to add the file to ${folder}, then load the page again`}.` : null;
     if (line === st.lost) return;
     st.lost = line;
     client.refresh();

@@ -2,7 +2,7 @@ import type { App } from '../app.ts';
 import { addCompanion, plural } from '../file/files.ts';
 import { Dialog, host } from '../ui/dialog.ts';
 import { make } from '../ui/dom.ts';
-import { FOLDER, media, type MediaFile } from './store.ts';
+import { media, type MediaFile } from './store.ts';
 
 type Permission = 'granted' | 'denied' | 'prompt';
 type Folder = FileSystemDirectoryHandle & {
@@ -13,10 +13,9 @@ type DirectoryPicker = (o?: { id?: string; mode?: 'read' | 'readwrite'; startIn?
 
 const picker = (): DirectoryPicker | undefined => (window as unknown as { showDirectoryPicker?: DirectoryPicker }).showDirectoryPicker;
 const baseName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
-const list = (files: MediaFile[]) => {
-  const n = files.map((f) => baseName(f.path));
-  return n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`;
-};
+const folderName = (path: string) => path.slice(0, path.lastIndexOf('/'));
+const list = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`);
+const foldersOf = (files: MediaFile[]) => [...new Set(files.map((f) => folderName(f.path)))];
 
 function downloadBlob(name: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
@@ -55,7 +54,7 @@ export function install(app: App): void {
       if (error instanceof DOMException && error.name === 'AbortError') throw stopped(what);
       if (!(error instanceof DOMException) || (error.name !== 'SecurityError' && error.name !== 'NotAllowedError')) throw error;
     }
-    ask.text.textContent = `${what ? `The files ${what} are read and written` : `The new images and videos are written into the folder ${FOLDER}`} next to ${deck.name}. Folders can be written into only after you choose them, hence choose the folder of ${deck.name}.`;
+    ask.text.textContent = `${what ? `The files ${what} are read and written` : 'The new files are written into folders'} next to ${deck.name}. Folders can be written into only after you choose them, hence choose the folder of ${deck.name}.`;
     if ((await ask.open('choose')) !== 'choose') throw stopped(what);
     try {
       return await show({ id: 'beeson-deck', mode: 'readwrite', startIn: deck });
@@ -83,20 +82,25 @@ export function install(app: App): void {
     async write(text, deck) {
       const files = media.unsaved(text);
       if (!files.length) return '';
-      const into = await (await folderOf(deck)).getDirectoryHandle(FOLDER, { create: true });
+      const root = await folderOf(deck);
       for (const f of files) {
+        let into: FileSystemDirectoryHandle = root;
+        for (const name of folderName(f.path).split('/')) into = await into.getDirectoryHandle(name, { create: true });
         const writable = await (await into.getFileHandle(baseName(f.path), { create: true })).createWritable();
         await writable.write(f.blob);
         await writable.close();
       }
       media.saved(files);
-      return `${plural(files.length, 'new file')} written into ${FOLDER}`;
+      return `${plural(files.length, 'new file')} written into ${list(foldersOf(files))}`;
     },
     download(text) {
       const files = media.unsaved(text);
       for (const f of files) downloadBlob(baseName(f.path), f.blob);
       media.saved(files);
-      return files.length ? `Put ${list(files)} into the folder ${FOLDER} next to it` : '';
+      const into = foldersOf(files).map(
+        (folder) => `${list(files.filter((f) => folderName(f.path) === folder).map((f) => baseName(f.path)))} into the folder ${folder}`,
+      );
+      return files.length ? `Put ${list(into)} next to it` : '';
     },
   });
 }

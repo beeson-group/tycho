@@ -183,13 +183,15 @@ const SAVE_INTO = (folder) => `(async () => {
   window.BeesonEditor.attach(deck);
   await window.BeesonEditor.save();
   const files = {};
-  try {
-    const media = await dir.getDirectoryHandle('media');
-    for await (const [name, h] of media.entries()) {
-      const f = await h.getFile();
-      files[name] = { size: f.size, head: [...new Uint8Array(await f.slice(0, 8).arrayBuffer())] };
-    }
-  } catch {}
+  for (const folder of ['figures', 'videos']) {
+    try {
+      const media = await dir.getDirectoryHandle(folder);
+      for await (const [name, h] of media.entries()) {
+        const f = await h.getFile();
+        files[folder + '/' + name] = { size: f.size, head: [...new Uint8Array(await f.slice(0, 8).arrayBuffer())] };
+      }
+    } catch {}
+  }
   return { text: await (await deck.getFile()).text(), files, picked: window.__picked };
 })()`;
 
@@ -202,14 +204,14 @@ async function reopen(page, text) {
 }
 
 for (const platform of PLATFORMS) {
-  test(`${platform}: an image dropped onto an empty zone is written into media/ at the save`, async () => {
+  test(`${platform}: an image dropped onto an empty zone is written into figures/ at the save`, async () => {
     const page = await mediaPage(platform);
     const before = await emptyFigureBox(page);
     const outline = await dropFiles(page, await centerOf(page, '.reveal section.present > .figure-box'), [IMAGE]);
     assert.match(outline ?? '', /^Add (Image|Media) Here$/);
-    await waitText(page, 'media/figure-light.png');
+    await waitText(page, 'figures/figure-light.png');
     const after = await render(page);
-    assert.equal(after, before.replace(SPLIT_FIGURE_BOX, '<div class="figure-box">\n    <img src="media/figure-light.png">\n  </div>'));
+    assert.equal(after, before.replace(SPLIT_FIGURE_BOX, '<div class="figure-box">\n    <img src="figures/figure-light.png">\n  </div>'));
     assert.match((await shownFrom(page, '.reveal section.present > .figure-box > img'))[0], /^blob:/);
     assert.equal((await status(page)).undo, true);
     await undoRedo(page, before, after);
@@ -218,10 +220,10 @@ for (const platform of PLATFORMS) {
     const saved = await page.evaluate(SAVE_INTO(`drop-${platform}`));
     assert.equal(saved.text, after);
     assert.equal(saved.picked, 1);
-    assert.deepEqual(Object.keys(saved.files), ['figure-light.png']);
-    assert.equal(saved.files['figure-light.png'].size, IMAGE_BYTES);
-    assert.deepEqual(saved.files['figure-light.png'].head, PNG);
-    assert.match((await status(page)).message, /1 new file written into media/);
+    assert.deepEqual(Object.keys(saved.files), ['figures/figure-light.png']);
+    assert.equal(saved.files['figures/figure-light.png'].size, IMAGE_BYTES);
+    assert.deepEqual(saved.files['figures/figure-light.png'].head, PNG);
+    assert.match((await status(page)).message, /1 new file written into figures/);
     await reopen(page, saved.text);
     assert.equal((await page.evaluate(SAVE_INTO(`drop-${platform}`))).picked, 0);
     assert.deepEqual(page.errors, []);
@@ -231,14 +233,14 @@ for (const platform of PLATFORMS) {
     const page = await mediaPage(platform);
     const before = await emptyFigureBox(page);
     await dropFiles(page, await centerOf(page, '.reveal section.present > .figure-box'), [IMAGE]);
-    await waitText(page, 'media/figure-light.png');
+    await waitText(page, 'figures/figure-light.png');
     await undo(page);
     assert.equal(await render(page), before);
     const saved = await page.evaluate(SAVE_INTO(`undo-${platform}`));
     assert.equal(saved.text, before);
     assert.deepEqual(saved.files, {});
     assert.equal(saved.picked, 0);
-    assert.equal(await page.evaluate(`(async () => { const root = await navigator.storage.getDirectory(); const dir = await root.getDirectoryHandle('undo-${platform}'); try { await dir.getDirectoryHandle('media'); return true; } catch { return false; } })()`), false);
+    assert.equal(await page.evaluate(`(async () => { const root = await navigator.storage.getDirectory(); const dir = await root.getDirectoryHandle('undo-${platform}'); try { await dir.getDirectoryHandle('figures'); return true; } catch { return false; } })()`), false);
     assert.deepEqual(page.errors, []);
   });
 
@@ -265,7 +267,7 @@ for (const platform of PLATFORMS) {
     await choose(page, [VIDEO]);
     await page.waitFor('window.__done', 30000);
     const after = await render(page);
-    assert.equal(after, before.replace(SPLIT_FIGURE_BOX, '<div class="figure-box">\n    <video src="media/clip-dark.mp4" poster="media/clip-dark.png" muted loop data-autoplay></video>\n  </div>'));
+    assert.equal(after, before.replace(SPLIT_FIGURE_BOX, '<div class="figure-box">\n    <video src="videos/clip-dark.mp4" poster="videos/clip-dark.png" muted loop data-autoplay></video>\n  </div>'));
     const [src, poster] = await page.evaluate(`(() => { const v = document.querySelector('.reveal section.present > .figure-box > video'); return [v.getAttribute('src'), v.getAttribute('poster')]; })()`);
     assert.match(src, /^blob:/);
     assert.match(poster, /^blob:/);
@@ -273,9 +275,9 @@ for (const platform of PLATFORMS) {
     await inScope(page);
     const saved = await page.evaluate(SAVE_INTO(`video-${platform}`));
     assert.equal(saved.text, after);
-    assert.deepEqual(Object.keys(saved.files).sort(), ['clip-dark.mp4', 'clip-dark.png']);
-    assert.equal(saved.files['clip-dark.mp4'].size, VIDEO_BYTES);
-    assert.deepEqual(saved.files['clip-dark.png'].head, PNG);
+    assert.deepEqual(Object.keys(saved.files).sort(), ['videos/clip-dark.mp4', 'videos/clip-dark.png']);
+    assert.equal(saved.files['videos/clip-dark.mp4'].size, VIDEO_BYTES);
+    assert.deepEqual(saved.files['videos/clip-dark.png'].head, PNG);
     await reopen(page, saved.text);
     assert.deepEqual(page.errors, []);
   });
@@ -291,8 +293,8 @@ for (const platform of PLATFORMS) {
     const old = dark ? DARK : LIGHT;
     await tap(page, 'Replace…');
     await choose(page, [IMAGE]);
-    await waitText(page, 'media/figure-light.png');
-    const after = page.source.replace(old, old.replace(/src="[^"]*"/, 'src="media/figure-light.png"'));
+    await waitText(page, 'figures/figure-light.png');
+    const after = page.source.replace(old, old.replace(/src="[^"]*"/, 'src="figures/figure-light.png"'));
     assert.equal(await render(page), after);
     assert.equal((await status(page)).undo, true);
     await undoRedo(page, page.source, after);
@@ -303,7 +305,7 @@ for (const platform of PLATFORMS) {
     assert.equal(pane, 'figure-light.png');
     const saved = await page.evaluate(SAVE_INTO(`replace-${platform}`));
     assert.equal(saved.text, after);
-    assert.deepEqual(Object.keys(saved.files), ['figure-light.png']);
+    assert.deepEqual(Object.keys(saved.files), ['figures/figure-light.png']);
     await reopen(page, saved.text);
 
     await page.evaluate(`Reveal.slide(${slideWith(CLIP)})`);
@@ -313,13 +315,13 @@ for (const platform of PLATFORMS) {
     await frames(page);
     assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`), 'video');
     await tap(page, 'Capture Poster');
-    await waitText(page, 'poster="media/clip-dark.png"');
-    const captured = base.replace(CLIP, CLIP.replace('poster="../../demo/clip-dark.png"', 'poster="media/clip-dark.png"'));
+    await waitText(page, 'poster="videos/clip-dark.png"');
+    const captured = base.replace(CLIP, CLIP.replace('poster="../../demo/clip-dark.png"', 'poster="videos/clip-dark.png"'));
     assert.equal(await render(page), captured);
     await undoRedo(page, base, captured);
     const again = await page.evaluate(SAVE_INTO(`replace-${platform}`));
-    assert.deepEqual(Object.keys(again.files).sort(), ['clip-dark.png', 'figure-light.png']);
-    assert.deepEqual(again.files['clip-dark.png'].head, PNG);
+    assert.deepEqual(Object.keys(again.files).sort(), ['figures/figure-light.png', 'videos/clip-dark.png']);
+    assert.deepEqual(again.files['videos/clip-dark.png'].head, PNG);
     await reopen(page, again.text);
     assert.deepEqual(page.errors, []);
   });
@@ -328,8 +330,8 @@ for (const platform of PLATFORMS) {
     const page = await mediaPage(platform, slideWith(WHITE_FIGURE));
     const outline = await dropFiles(page, await centerOf(page, '.reveal section.present .plate > img'), [VIDEO]);
     assert.equal(outline, 'Replace Image');
-    await waitText(page, 'media/clip-dark.mp4');
-    const after = page.source.replace(WHITE_FIGURE, '<video src="media/clip-dark.mp4" poster="media/clip-dark.png" muted loop data-autoplay></video>');
+    await waitText(page, 'videos/clip-dark.mp4');
+    const after = page.source.replace(WHITE_FIGURE, '<video src="videos/clip-dark.mp4" poster="videos/clip-dark.png" muted loop data-autoplay></video>');
     assert.equal(await render(page), after);
     await undoRedo(page, page.source, after);
     await inScope(page);
@@ -341,7 +343,7 @@ for (const platform of PLATFORMS) {
     const page = await mediaPage(platform);
     await emptyFigureBox(page);
     await dropFiles(page, await centerOf(page, '.reveal section.present > .figure-box'), [IMAGE]);
-    await waitText(page, 'media/figure-light.png');
+    await waitText(page, 'figures/figure-light.png');
     await page.evaluate(`(async () => {
       const root = await navigator.storage.getDirectory();
       const dir = await root.getDirectoryHandle('ask-${platform}', { create: true });
@@ -360,7 +362,7 @@ for (const platform of PLATFORMS) {
     await page.waitFor('window.__saved');
     const written = await page.evaluate(`(async () => {
       const root = await navigator.storage.getDirectory();
-      const media = await (await root.getDirectoryHandle('ask-${platform}')).getDirectoryHandle('media');
+      const media = await (await root.getDirectoryHandle('ask-${platform}')).getDirectoryHandle('figures');
       return [(await (await media.getFileHandle('figure-light.png')).getFile()).size, window.__calls];
     })()`);
     assert.deepEqual(written, [IMAGE_BYTES, 2]);
@@ -378,12 +380,12 @@ for (const platform of PLATFORMS) {
     }`);
     const before = await emptyFigureBox(page);
     await dropFiles(page, await centerOf(page, '.reveal section.present > .figure-box'), [IMAGE]);
-    await waitText(page, 'media/figure-light.png');
+    await waitText(page, 'figures/figure-light.png');
     await page.evaluate('window.BeesonEditor.save()');
     const downloads = await page.evaluate('Promise.all(window.__downloads)');
     assert.deepEqual(downloads.map((d) => d.name), ['figure-light.png', 'editor-layouts.html']);
     assert.equal(downloads[0].size, IMAGE_BYTES);
-    assert.match((await status(page)).message, /Put figure-light\.png into the folder media next to it/);
+    assert.match((await status(page)).message, /Put figure-light\.png into the folder figures next to it/);
     assert.notEqual(await render(page), before);
     assert.deepEqual(page.errors, []);
   });
@@ -392,10 +394,10 @@ for (const platform of PLATFORMS) {
     const page = await mediaPage(platform, 0, { hold: true });
     await emptyFigureBox(page);
     await dropFiles(page, await centerOf(page, '.reveal section.present > .figure-box'), [IMAGE]);
-    await waitText(page, 'media/figure-light.png');
+    await waitText(page, 'figures/figure-light.png');
     await page.evaluate('window.__release()');
     await page.waitFor('window.__writes.length === 2 && window.__writes.every((w) => w.done)');
-    assert.deepEqual(await page.evaluate(ROWS), [['media/figure-light.png', IMAGE_BYTES]]);
+    assert.deepEqual(await page.evaluate(ROWS), [['figures/figure-light.png', IMAGE_BYTES]]);
     assert.deepEqual(page.errors, []);
   });
 
@@ -403,11 +405,11 @@ for (const platform of PLATFORMS) {
     let page = await mediaPage(platform, 0, { drafts: true });
     await emptyFigureBox(page);
     await dropFiles(page, await centerOf(page, '.reveal section.present > .figure-box'), [IMAGE]);
-    await waitText(page, 'media/figure-light.png');
+    await waitText(page, 'figures/figure-light.png');
     const edited = await render(page);
     await page.waitFor(`!!Object.keys(localStorage).find((k) => k.startsWith('beeson-draft:'))`);
     await page.waitFor(`${ROWS}.then((rows) => rows.length === 1)`);
-    assert.deepEqual(await page.evaluate(ROWS), [['media/figure-light.png', IMAGE_BYTES]]);
+    assert.deepEqual(await page.evaluate(ROWS), [['figures/figure-light.png', IMAGE_BYTES]]);
 
     page = await load(platform, { clear: false, drafts: true });
     await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
@@ -438,7 +440,7 @@ for (const platform of PLATFORMS) {
       const root = await navigator.storage.getDirectory();
       const dir = await root.getDirectoryHandle('restore-${platform}');
       const deck = await dir.getFileHandle('deck.html');
-      const media = await dir.getDirectoryHandle('media');
+      const media = await dir.getDirectoryHandle('figures');
       const f = await (await media.getFileHandle('figure-light.png')).getFile();
       return { text: await (await deck.getFile()).text(), size: f.size, draft: Object.keys(localStorage).filter((k) => k.startsWith('beeson-draft:')).length };
     })()`);
@@ -452,9 +454,9 @@ for (const platform of PLATFORMS) {
   test(`${platform}: Replace… on a picture hidden by the mode adds a twin with its step`, async () => {
     writeHiddenDeck();
     const cases = [
-      [0, '.plate', IMAGE, HIDDEN_IMAGE, '<img class="for-light fragment fade-up faint" src="media/figure-light.png" style="width: 400px; rotate: 5deg" data-fragment-index="1" alt="A plot">'],
-      [1, '.plate', VIDEO, HIDDEN_VIDEO, '<video class="for-light fragment play" src="media/clip-dark.mp4" poster="media/clip-dark.png" muted loop data-fragment-index="1"></video>'],
-      [2, '.plate', IMAGE, HIDDEN_PDF, '<img class="for-light fragment" src="media/figure-light.png" alt="A page">'],
+      [0, '.plate', IMAGE, HIDDEN_IMAGE, '<img class="for-light fragment fade-up faint" src="figures/figure-light.png" style="width: 400px; rotate: 5deg" data-fragment-index="1" alt="A plot">'],
+      [1, '.plate', VIDEO, HIDDEN_VIDEO, '<video class="for-light fragment play" src="videos/clip-dark.mp4" poster="videos/clip-dark.png" muted loop data-fragment-index="1"></video>'],
+      [2, '.plate', IMAGE, HIDDEN_PDF, '<img class="for-light fragment" src="figures/figure-light.png" alt="A page">'],
     ];
     for (const [n, slot, file, hidden, twin] of cases) {
       const page = await mediaPage(platform, n, { deck: HIDDEN_DECK, query: '&theme=light' });

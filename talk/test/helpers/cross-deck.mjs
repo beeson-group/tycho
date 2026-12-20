@@ -110,10 +110,13 @@ export const SAVE_INTO = (folder) => `(async () => {
   window.BeesonEditor.attach(deck);
   await window.BeesonEditor.save();
   const files = {};
-  try {
-    const media = await dir.getDirectoryHandle('media');
-    for await (const [name, h] of media.entries()) files[name] = (await h.getFile()).size;
-  } catch {}
+  for (const folder of ['figures', 'videos', 'src/backdrops']) {
+    try {
+      let media = dir;
+      for (const name of folder.split('/')) media = await media.getDirectoryHandle(name);
+      for await (const [name, h] of media.entries()) files[folder + '/' + name] = (await h.getFile()).size;
+    } catch {}
+  }
   return { text: await (await deck.getFile()).text(), files };
 })()`;
 

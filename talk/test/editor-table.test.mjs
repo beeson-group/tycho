@@ -1348,8 +1348,8 @@ describe('the Table pane, merged cells, and locked controls', () => {
       await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
       await clickText(page, `${ASK} button.primary`);
       await choose(page, resolve(`demo/${clip}.mp4`));
-      await page.waitFor(`window.BeesonEditor.render().includes('poster="media/${clip}.png"')`);
-      const captured = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="demo/${clip}.png"`, `poster="media/${clip}.png"`));
+      await page.waitFor(`window.BeesonEditor.render().includes('poster="videos/${clip}.png"')`);
+      const captured = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="demo/${clip}.png"`, `poster="videos/${clip}.png"`));
       assert.equal(await render(page), captured);
       assert.doesNotMatch((await page.evaluate('window.BeesonEditor.status()')).message ?? '', /cannot/);
       assert.deepEqual(textProblems(captured, THEME).filter((p) => !textProblems(page.source, THEME).includes(p)), []);
@@ -1361,7 +1361,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
       await clickText(page, video);
       await settle(page);
       await tap(page, 'Capture Poster');
-      await page.waitFor(`window.BeesonEditor.render().includes('poster="media/${clip}')`);
+      await page.waitFor(`window.BeesonEditor.render().includes('poster="videos/${clip}')`);
       assert.equal(await page.evaluate(`!!document.querySelector(${js(ASK)})`), false);
       assert.deepEqual(page.errors, []);
     });

@@ -233,7 +233,7 @@ for (const platform of PLATFORMS) {
     const before = await page.evaluate(LAID);
     assert.equal(before.figures.length, 1);
     await dropFiles(page, await centerOf(page, '.reveal .slides > section.present > p'), [resolve('demo/figure-light.png')]);
-    await page.waitFor(`window.BeesonEditor.render().includes('<img src="media/figure-light')`, 20000);
+    await page.waitFor(`window.BeesonEditor.render().includes('<img src="figures/figure-light')`, 20000);
     await sleep(300);
     await frames(page);
     const now = await page.evaluate(LAID);
@@ -316,7 +316,7 @@ for (const platform of ['other']) {
     const page = await load(t, platform, { n: FIGURE });
     assert.deepEqual(await selection(page), []);
     assert.equal(await dropFiles(page, await centerOf(page, shownImage), [resolve('demo/figure-dark.png')]), 'Replace Image');
-    await page.waitFor(`window.BeesonEditor.render().includes('src="media/figure-dark')`, 20000);
+    await page.waitFor(`window.BeesonEditor.render().includes('src="figures/figure-dark')`, 20000);
     await frames(page);
     assert.deepEqual(await selection(page), ['img.for-light'], 'the picture replaced by the drop is not selected');
     await redoSelects(page, 'Replace Image');
@@ -483,7 +483,7 @@ test('other: a poster is captured from the Poster Frame slider when each seek of
   await click(page, { x: r.left + r.width * 0.6, y: r.top + r.height / 2 });
   await captured(page, `window.BeesonEditor.render() !== ${js(before)}`);
   assert.ok(await page.evaluate('window.__lateSeeks.length > 0'), 'no seek of the capture is delayed');
-  assert.match(await render(page), /poster="media\/clip-light\.png"/);
+  assert.match(await render(page), /poster="videos\/clip-light\.png"/);
   assert.deepEqual(page.errors, []);
 });
 

@@ -186,7 +186,7 @@ const SAVE_INTO = (folder) => `(async () => {
   await window.BeesonEditor.save();
   const files = {};
   try {
-    const media = await dir.getDirectoryHandle('media');
+    const media = await dir.getDirectoryHandle('figures');
     for await (const [name, h] of media.entries()) {
       const f = await h.getFile();
       files[name] = { size: f.size, head: [...new Uint8Array(await f.slice(0, 8).arrayBuffer())] };
@@ -199,7 +199,7 @@ const SPLIT_FIGURE_BOX = '<div class="figure-box"></div>';
 const waitText = (page, text) => page.waitFor(`window.BeesonEditor.render().includes(${JSON.stringify(text)})`, 30000);
 
 for (const platform of ['other']) {
-  test(`an image pasted from the clipboard fills an empty zone and is written into media/ at the save (${platform})`, async (t) => {
+  test(`an image pasted from the clipboard fills an empty zone and is written into figures/ at the save (${platform})`, async (t) => {
     const page = await load(t, platform);
     await exec(page, 'slide.new.split');
     await frames(page);
@@ -207,9 +207,9 @@ for (const platform of ['other']) {
     await press(page, 'Escape');
     await press(page, 'Escape');
     assert.equal(await page.evaluate(PASTE_IMAGE), true, 'the paste is left to the browser');
-    await waitText(page, 'media/image.png');
+    await waitText(page, 'figures/image.png');
     const edited = await render(page);
-    assert.equal(edited, before.replace(SPLIT_FIGURE_BOX, '<div class="figure-box">\n    <img src="media/image.png">\n  </div>'));
+    assert.equal(edited, before.replace(SPLIT_FIGURE_BOX, '<div class="figure-box">\n    <img src="figures/image.png">\n  </div>'));
     assert.match(await page.evaluate(`document.querySelector('.reveal section.present > .figure-box > img').getAttribute('src')`), /^blob:/);
     assert.equal((await status(page)).undo, true);
     await undoRedo(page, before, edited);
@@ -226,10 +226,10 @@ for (const platform of ['other']) {
     await clickText(page, '.reveal section.present > h2');
     await press(page, 'End');
     assert.equal(await page.evaluate(PASTE_IMAGE), true);
-    await waitText(page, 'media/image.png');
+    await waitText(page, 'figures/image.png');
     const edited = await render(page);
     assert.ok(edited.includes('<h2>Text, a list, and a backdrop</h2>'), 'the heading was changed');
-    assert.match(edited, /<figure class="figure-box">\n {4}<img src="media\/image.png">\n {2}<\/figure>/);
+    assert.match(edited, /<figure class="figure-box">\n {4}<img src="figures\/image.png">\n {2}<\/figure>/);
     assert.equal(await page.evaluate(`document.querySelectorAll('.reveal section.present h2 img').length`), 0);
     await undoRedo(page, page.source, edited);
     assert.deepEqual(page.errors, []);
@@ -251,12 +251,12 @@ for (const platform of ['other']) {
     assert.ok(line, 'the line of the drop is not shown');
     assert.ok(line.y >= line.after2 - 4 && line.y <= line.before3 + 4, JSON.stringify(line));
     await page.send('Input.dispatchDragEvent', { type: 'drop', x: at.x, y: at.y, data });
-    await waitText(page, 'media/figure-light.png');
+    await waitText(page, 'figures/figure-light.png');
     await frames(page);
     const edited = await render(page);
     assert.equal(sectionsOf(edited), sectionsOf(page.source) + 1);
     const slides = edited.split(/\n(?=<section)/).slice(1);
-    assert.match(slides[3], /^<section class="figure">\n {2}<div class="plate">\n {4}<img src="media\/figure-light.png">\n {2}<\/div>\n {2}<h2><\/h2>\n {2}<p class="caption"><\/p>\n<\/section>/);
+    assert.match(slides[3], /^<section class="figure">\n {2}<div class="plate">\n {4}<img src="figures\/figure-light.png">\n {2}<\/div>\n {2}<h2><\/h2>\n {2}<p class="caption"><\/p>\n<\/section>/);
     assert.equal(await page.evaluate('Reveal.getIndices().h'), 3);
     assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-nav .drop').hidden`), true);
     await undoRedo(page, page.source, edited);

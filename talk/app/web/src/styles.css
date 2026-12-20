@@ -1157,9 +1157,14 @@ textarea.field {
   }
 }
 
+.file-tree .menu-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+}
+
 .file-tree .name-field {
   box-sizing: border-box;
-  width: calc(100% - 26px);
   height: 26px;
   padding: 0 6px;
   border: 1px solid var(--focus);

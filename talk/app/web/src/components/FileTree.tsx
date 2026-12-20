@@ -344,7 +344,7 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
   const nameField = (initial: string, depth: number) => (
     <input
       className="name-field"
-      style={{ marginLeft: depth * 14 + 22 }}
+      style={{ marginLeft: depth * 14 + 22, width: `calc(100% - ${depth * 14 + 26}px)` }}
       defaultValue={initial}
       aria-label="Name"
       autoFocus
@@ -466,6 +466,7 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
           {note.text}
         </p>
       )}
+      {menu && <div className="menu-cover" />}
       {menu && <Menu anchor={menu.anchor} items={menuItems(menu.node)} label={menu.node.name} onClose={() => setMenu(null)} />}
     </aside>
   );

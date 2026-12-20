@@ -405,6 +405,33 @@ test(
     await dropFiles(['halo.png', 'run.py'], await centerOf(page, ROW('src')));
     await until(() => ['halo.png', 'run.py'].every((n) => existsSync(join(running.pool.projectDir(id), 'src', n))), 'two files dropped on src to go into src');
 
+    await page.evaluate(`${ROW('figures/logos')}.getAttribute('aria-expanded') === 'true' || ${ROW('figures/logos')}.click()`);
+    await page.waitFor(`!!${ROW('figures/logos/a.png')}`, 5000);
+    const ROWS = `(() => { const r = document.querySelector('.file-tree .rows'); return [r.scrollWidth - r.clientWidth, r.scrollLeft]; })()`;
+    assert.deepEqual(await page.evaluate(ROWS), [0, 0]);
+    await page.evaluate(`${ROW('figures/logos/a.png')}.querySelector('.more').click()`);
+    await page.waitFor(`!!document.querySelector('.menu')`, 5000);
+    await page.evaluate(PICK('Rename'));
+    await page.waitFor(`!!document.querySelector('.file-tree .name-field')`, 5000);
+    assert.deepEqual(await page.evaluate(ROWS), [0, 0], 'the name field of a nested row is wider than the tree');
+    await page.evaluate(`document.querySelector('.file-tree .name-field').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await page.waitFor(`!document.querySelector('.file-tree .name-field')`, 5000);
+
+    const more = await centerOf(page, `${ROW('src')}.querySelector('.more')`);
+    const click = async (at) => {
+      await pointer(page, 'mouseMoved', at);
+      await pointer(page, 'mousePressed', at);
+      await pointer(page, 'mouseReleased', at);
+    };
+    await click(more);
+    await page.waitFor(`!!document.querySelector('.menu')`, 5000);
+    await click(more);
+    await page.waitFor(`!document.querySelector('.menu')`, 5000).catch(() => assert.fail('a second click on the button of a row leaves its menu open'));
+    await click(more);
+    await page.waitFor(`!!document.querySelector('.menu')`, 5000);
+    await click(await centerOf(page, `document.querySelector('iframe')`));
+    await page.waitFor(`!document.querySelector('.menu')`, 5000).catch(() => assert.fail('a click on the slide leaves the menu of a row open'));
+
     await page.evaluate(`${ROW('index.html')}.click()`);
     assert.equal(await page.evaluate(`!!document.querySelector('.file-tree')`), true);
     await inDeck(`${SWITCH('Slides')}.click()`);
@@ -446,6 +473,11 @@ test(
     await until(() => existsSync(join(running.pool.projectDir(id), 'data', 'a.png')), 'a long press and a drag to move a.png into data');
     await phone.evaluate(`document.querySelector('.file-tree header button').click()`);
     await phone.waitFor(`!document.querySelector('.file-tree')`, 10_000);
+    assert.equal(await onPhone(`${SWITCH('Slides')}.getAttribute('aria-pressed')`), 'true');
+    await onPhone(`${SWITCH('Files')}.click()`);
+    await phone.waitFor(`!!${ROW('index.html')}`, 10_000);
+    await phone.evaluate(`${ROW('index.html')}.click()`);
+    await phone.waitFor(`!document.querySelector('.file-tree')`, 10_000).catch(() => assert.fail('index.html leaves the sheet of a phone over the deck'));
     assert.equal(await onPhone(`${SWITCH('Slides')}.getAttribute('aria-pressed')`), 'true');
 
     const login = (name) =>

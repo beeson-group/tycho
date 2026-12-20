@@ -341,7 +341,11 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     toDeck({ type: 'slides:files', shown });
   };
 
-  const openFromTree = (path: string) => setOpened(kindOf(path) === 'deck' ? null : path);
+  const openFromTree = (path: string) => {
+    const deck = kindOf(path) === 'deck';
+    setOpened(deck ? null : path);
+    if (deck && phone) showTree(false);
+  };
 
   const inFrame = (at: Point) => {
     const r = iframeRef.current?.getBoundingClientRect();

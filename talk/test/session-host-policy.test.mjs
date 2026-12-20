@@ -34,10 +34,12 @@ test('only the start of the theme and its choice of the mode run as inline scrip
 
 test('the choice of the mode runs in a session with comments in front of it', () => {
   const line = '// the mode before the first paint, so that a light deck is not shown dark for a moment';
-  for (const text of [`\n${line}${MODE}`, `/* the mode */\n  ${line}${MODE}`, `/* a */ /* b */${MODE}`]) assert.equal(runsInSession(text), true, text);
-  const refused = [`${line}\nalert(1)${MODE}`, `/* open${MODE}`, `${MODE}// after\nalert(1)`, `/* a */ alert(1) /* b */${MODE}`, `// a\u2028alert(1)\n${MODE}`, `// a\ralert(1)\n${MODE}`];
+  const open = `/${'*'}`;
+  const block = (text) => `${open} ${text} *${'/'}`;
+  for (const text of [`\n${line}${MODE}`, `${block('the mode')}\n  ${line}${MODE}`, `${block('a')} ${block('b')}${MODE}`]) assert.equal(runsInSession(text), true, text);
+  const refused = [`${line}\nalert(1)${MODE}`, `${open} open${MODE}`, `${MODE}// after\nalert(1)`, `${block('a')} alert(1) ${block('b')}${MODE}`, `// a\u2028alert(1)\n${MODE}`, `// a\ralert(1)\n${MODE}`];
   for (const text of refused) assert.equal(runsInSession(text), false, text);
-  assert.equal(runsInSession(`${'/* a */ '.repeat(100_000)}${MODE}`), true);
+  assert.equal(runsInSession(`${`${block('a')} `.repeat(100_000)}${MODE}`), true);
   assert.equal(runsInSession(`${'//'.repeat(200_000)}`), false);
 });
 

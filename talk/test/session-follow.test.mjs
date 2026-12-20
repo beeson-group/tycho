@@ -150,6 +150,8 @@ test('a click on an avatar follows the person to the slide, and brings the selec
   clean(ben);
 });
 
+const SHOW_STARTED = `(() => { try { return !!document.querySelector('body > .beeson-edit-show iframe')?.contentWindow?.document.querySelector('.reveal.ready'); } catch { return false; } })()`;
+
 test('following stops at the avatar, Stop, Escape, a selection, a slide, an edit, and a show, and the pill tells why', { timeout: 180_000 }, async (t) => {
   const { browser, url, server, pages: [ana, ben], ids: [anaId] } = await session(t, ['Ana', 'Ben']);
   await ben.evaluate(`${F}.notice = 60000`);
@@ -196,7 +198,7 @@ test('following stops at the avatar, Stop, Escape, a selection, a slide, an edit
   await t.test('a show of Ben stops it, and Ben is presenting for the others', async () => {
     await follow();
     await ben.evaluate(`void ${C}.app.commands.run('file.present')`);
-    await ben.waitFor(`!!document.querySelector('body > .beeson-edit-show')`);
+    await ben.waitFor(SHOW_STARTED);
     await stopped('a show');
     await ana.waitFor(`${C}.resolved().some((r) => r.name === 'Ben' && r.mode === 'present')`);
     await key(ben, 'Escape');
@@ -211,7 +213,7 @@ test('following stops at the avatar, Stop, Escape, a selection, a slide, an edit
     await ben.waitFor(`${HEADING} === 'One'`);
     await front(ana);
     await ana.evaluate(`void ${C}.app.commands.run('file.present')`);
-    await ana.waitFor(`!!document.querySelector('body > .beeson-edit-show')`);
+    await ana.waitFor(SHOW_STARTED);
     await untilPill(ben, { text: 'Ana is presenting', button: 'Stop', on: true });
     await front(ana);
     await key(ana, 'Escape');

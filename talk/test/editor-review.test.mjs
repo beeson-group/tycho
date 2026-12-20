@@ -867,7 +867,7 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
     if (log.at(-1)?.phase === now.phase) return;
     log.push(now);
     if (${escape} && now.phase === 'play') {
-      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      (document.activeElement ?? document.body).dispatchEvent(Object.assign(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }), { [Symbol.for('beeson-own-event')]: true }));
       log.push({ phase: 'escaped', removed: !document.querySelector('.beeson-edit-preview') });
     }
   }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-phase'] });

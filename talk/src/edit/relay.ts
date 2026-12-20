@@ -72,10 +72,10 @@ type Pulled = { id: string; method: string; path: string; query: string; headers
 
 export class RelayLink {
   readonly relay: string;
-  readonly link: string;
   private secret: string;
   private key: string;
   private token = '';
+  private label = '';
   private handle: (request: Request) => Promise<Response>;
   private running = false;
   private registering: Promise<void> | null = null;
@@ -92,7 +92,6 @@ export class RelayLink {
     this.key = key;
     this.handle = handle;
     this.log = log;
-    this.link = `${relay}/${key}/index.html?edit&session`;
     this.kept = kept;
     try {
       const saved = kept && JSON.parse(readFileSync(kept.file, 'utf8'));
@@ -102,6 +101,12 @@ export class RelayLink {
 
   get active(): boolean {
     return this.running;
+  }
+
+  get link(): string {
+    if (!this.label) return `${this.relay}/${this.key}/index.html?edit&session`;
+    const url = new URL(this.relay);
+    return `${url.protocol}//${this.label}.${url.host}${url.pathname.replace(/\/+$/, '')}/${this.key}/index.html?edit&session`;
   }
 
   async start(): Promise<void> {
@@ -131,9 +136,10 @@ export class RelayLink {
           throw new Taken();
         }
         if (!response.ok) throw new Error(`the relay refused the session with ${response.status} ${(await response.text()).slice(0, 200)}`);
-        const { token } = (await response.json()) as { token?: unknown };
+        const { token, label } = (await response.json()) as { token?: unknown; label?: unknown };
         if (typeof token !== 'string') throw new Error('the relay did not give a token');
         this.token = token;
+        this.label = typeof label === 'string' && /^[0-9a-f]{32}$/.test(label) ? label : '';
         if (this.kept) {
           try {
             writeFileSync(this.kept.file, JSON.stringify({ relay: this.relay, folder: this.kept.folder, token }), { mode: 0o600 });

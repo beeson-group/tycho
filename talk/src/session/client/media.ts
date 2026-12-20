@@ -1,6 +1,6 @@
 import type { MediaFile } from '../../editor/media/store.ts';
 import type { SrcEl } from '../../editor/source.ts';
-import type { Attr } from '../../editor/tokens.ts';
+import { type Attr, tokenize } from '../../editor/tokens.ts';
 import { addMediaBust, mediaPathOf } from '../../media-bust.ts';
 import { diff } from '../patch.ts';
 import type { Client } from './client.ts';
@@ -9,7 +9,8 @@ import { Failure } from './transport.ts';
 const MB = 1024 * 1024;
 const HOST_MAX = 64 * MB;
 const GUEST_MAX = 16 * MB;
-const TAKEN = /\.(png|jpe?g|gif|webp|avif|svg|bmp|mp4|m4v|webm|mov|ogv|pdf)$/i;
+const TAKEN = /\.(png|jpe?g|gif|webp|avif|svg|bmp|mp4|m4v|webm|mov|ogv|pdf|js)$/i;
+const SCRIPT = /\.js$/i;
 const VIDEO = /\.(mp4|m4v|webm|mov|ogv)$/i;
 const UPLOAD_WAIT = 30_000;
 const UPLOAD_PER_MB = 1000;
@@ -37,6 +38,16 @@ function inserted(base: string, text: string): [number, number][] {
   for (const p of diff(base, text)) {
     out.push([p.start + shift, p.start + shift + p.text.length]);
     shift += p.text.length - (p.end - p.start);
+  }
+  return out;
+}
+
+function trajectoriesIn(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const t of tokenize(text)) {
+    if (t.type !== 'start') continue;
+    const value = t.attrs.find((a) => a.name === 'data-trajectories')?.value;
+    if (value) out.add(value);
   }
   return out;
 }
@@ -96,12 +107,12 @@ export function install(client: Client): void {
       return ranges.some(([from, to]) => a.start >= from && a.end <= to);
     };
     const out: { el: Element; name: string; path: string }[] = [];
-    for (const el of client.app.slides().querySelectorAll('img, video, source')) {
+    for (const el of client.app.slides().querySelectorAll('img, video, source, [data-trajectories]')) {
       const s = pairing.elements.get(el) ?? pairing.inner.get(el);
       if (!s || stuck.has(el)) continue;
-      for (const name of ['src', 'poster', 'data-pdf']) {
+      for (const name of ['src', 'poster', 'data-pdf', 'data-trajectories']) {
         const live = el.getAttribute(name);
-        const path = name === 'data-pdf' ? pdfOf(el, live) : store.pathOf(live);
+        const path = name === 'data-trajectories' ? (live && former.get(live)?.path) || null : name === 'data-pdf' ? pdfOf(el, live) : store.pathOf(live);
         if (!path || path === live) continue;
         const edit = tagEdits.get(el)?.attrs?.[name];
         const a = s.attrs.find((x) => x.name === name);
@@ -203,9 +214,16 @@ export function install(client: Client): void {
     client.refresh();
   };
 
+  const unsaved = (text: string): MediaFile[] => {
+    const named = store.unsaved(text);
+    if (!named.some((f) => SCRIPT.test(f.path))) return named;
+    const tracks = trajectoriesIn(text);
+    return named.filter((f) => !SCRIPT.test(f.path) || tracks.has(f.path));
+  };
+
   client.hooks.ready = (text) => {
     if (client.ended) return true;
-    const named = store.unsaved(text);
+    const named = unsaved(text);
     lose(named);
     const files = named.filter((f) => !given.has(f));
     if (files.length) {
@@ -223,11 +241,11 @@ export function install(client: Client): void {
     return true;
   };
 
-  client.hooks.held = (text) => (client.ended || (moved && scan().length) ? [] : store.unsaved(text).filter((f) => !given.has(f)).map((f) => f.path));
+  client.hooks.held = (text) => (client.ended || (moved && scan().length) ? [] : unsaved(text).filter((f) => !given.has(f)).map((f) => f.path));
 
   client.on('me', () => st.failed && st.network && retry(client));
   client.on('applied', () => {
-    if (given.size && !client.ended) lose(store.unsaved(client.port.text()));
+    if (given.size && !client.ended) lose(unsaved(client.port.text()));
   });
   const lastMedia = new Map<string, string>();
   let based = false;

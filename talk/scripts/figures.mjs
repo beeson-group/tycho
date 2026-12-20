@@ -205,10 +205,60 @@ const px = (style, key) => {
   return match ? Number(match[1]) : null;
 };
 
+function withoutCommentsAndScripts(html) {
+  const parts = [];
+  let at = 0;
+  for (let open = html.indexOf('<!--'); open >= 0; open = html.indexOf('<!--', at)) {
+    const close = html.indexOf('-->', open + 4);
+    if (close < 0) break;
+    parts.push(html.slice(at, open));
+    at = close + 3;
+  }
+  parts.push(html.slice(at));
+  const text = parts.join('');
+  const open = /<script\b/gi;
+  const close = /<\/script\s*>/gi;
+  parts.length = 0;
+  at = 0;
+  for (;;) {
+    open.lastIndex = at;
+    const start = open.exec(text);
+    if (!start) break;
+    close.lastIndex = start.index + 7;
+    const end = close.exec(text);
+    if (!end) break;
+    parts.push(text.slice(at, start.index));
+    at = close.lastIndex;
+  }
+  parts.push(text.slice(at));
+  return parts.join('');
+}
+
+function divTags(text) {
+  const tags = [];
+  const open = /<div\b/gi;
+  for (let at = 0; at < text.length; ) {
+    open.lastIndex = at;
+    const start = open.exec(text);
+    if (!start) break;
+    let i = start.index + 4;
+    while (i < text.length && text[i] !== '>') {
+      if (text[i] !== '"' && text[i] !== "'") i++;
+      else {
+        const quote = text.indexOf(text[i], i + 1);
+        if (quote < 0) break;
+        i = quote + 1;
+      }
+    }
+    if (text[i] === '>') tags.push(text.slice(start.index, i + 1));
+    at = i + 1;
+  }
+  return tags;
+}
+
 export function deckFigures(html) {
-  const text = html.replace(/<!--[\s\S]*?-->/g, '').replace(/<script\b[\s\S]*?<\/script\s*>/gi, '');
   const figures = [];
-  for (const [tag] of text.matchAll(/<div\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi)) {
+  for (const tag of divTags(withoutCommentsAndScripts(html))) {
     const values = attributes(tag);
     if (!(values.class ?? '').split(/\s+/).includes('tikz')) continue;
     const style = values.style ?? '';

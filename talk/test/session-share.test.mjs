@@ -469,17 +469,16 @@ test('Leave Session reads Leaving… while it waits, is not offered twice, and t
   await caretAtEnd(lea, `document.querySelector('.reveal .slides > section h2')`);
   await typeKeys(lea, ' offline');
   await lea.waitFor(`!${C}.acked()`);
-  const during = await lea.evaluate(`(async () => {
-    const me = document.querySelector('.beeson-session-people .me');
-    const open = () => me.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    const read = () => [...(document.querySelector('.beeson-edit-menu')?.querySelectorAll('.note, .item') ?? [])].map((el) => el.textContent.trim());
-    open();
-    const before = read();
-    [...document.querySelectorAll('.beeson-edit-menu .item')].find((el) => el.textContent.trim() === 'Leave Session').click();
-    await new Promise((done) => setTimeout(done, 0));
-    open();
-    return { before, after: read(), state: ${STATE} };
-  })()`);
+  const read = `[...(document.querySelector('.beeson-edit-menu')?.querySelectorAll('.note, .item') ?? [])].map((el) => el.textContent.trim())`;
+  const menu = async () => {
+    await lea.evaluate(`(document.querySelector('.beeson-session-people .me').focus(), true)`);
+    await key(lea, 'Enter');
+  };
+  await menu();
+  const before = await lea.evaluate(read);
+  await lea.evaluate(`([...document.querySelectorAll('.beeson-edit-menu .item')].find((el) => el.textContent.trim() === 'Leave Session').click(), true)`);
+  await menu();
+  const during = { before, after: await lea.evaluate(read), state: await lea.evaluate(STATE) };
   assert.deepEqual(during, { before: ['Lea Lane', 'Change Name…', 'Leave Session'], after: ['Lea Lane', 'Change Name…'], state: 'Leaving…' });
   await lea.waitFor(`document.querySelector('dialog.beeson-session-left')?.open`);
   assert.deepEqual(await lea.evaluate(`[...document.querySelectorAll('dialog.beeson-session-left')].map((d) => d.querySelector('p').textContent)`), [

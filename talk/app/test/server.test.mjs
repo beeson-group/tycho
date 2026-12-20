@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs';
-import { loadConfig } from '../server/config.ts';
+import { loadConfig, projectOrigin } from '../server/config.ts';
 import { blankDeckHtml, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { transferSlideAssets } from '../server/transfer.ts';
@@ -72,7 +72,7 @@ function cookieOf(res) {
   return first ? first.split(';')[0] : '';
 }
 
-async function bootServer(t, extra = {}) {
+async function bootServer(t, extra = {}, log = () => {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-test-'));
   const config = loadConfig(
     {},
@@ -88,7 +88,7 @@ async function bootServer(t, extra = {}) {
       ...extra,
     },
   );
-  const running = await startAppServer(config, { log: () => {} });
+  const running = await startAppServer(config, { log });
   t.after(async () => {
     await running.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -836,6 +836,181 @@ test('a file of a project is not opened through a linked parent folder on macOS'
   else await (await linked).close();
 });
 
+test('a file is not written over project.json under another spelling, nor through a short name of a hidden folder', async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides-names-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'project.json'), '{}\n');
+  mkdirSync(join(dir, '.git', 'hooks'), { recursive: true });
+  for (const rel of ['project.jſon', 'Project.JSON', 'PROJECT.JSON', 'GIT~1/hooks/pre-commit', 'SESSIO~1/x.txt', 'media/CLAUDE~2/x.txt']) {
+    const written = await writeProjectFile(dir, rel, Buffer.from('planted'), 1024);
+    assert.equal(written.ok, false, rel);
+    assert.ok([400, 403].includes(written.status), rel);
+  }
+  assert.equal(readFileSync(join(dir, 'project.json'), 'utf8'), '{}\n');
+  assert.deepEqual(readdirSync(dir).sort(), ['.git', 'project.json']);
+  assert.equal((await writeProjectFile(dir, 'media/notes~draft.txt', Buffer.from('kept'), 1024)).ok, true);
+});
+
+const labelOf = (projectId) => createHash('sha256').update(projectId).digest('hex').slice(0, 32);
+const pathOf = (address) => new URL(address).pathname + new URL(address).search;
+
+function hostReq(port, host, path, { method = 'GET', cookie, origin, body } = {}) {
+  const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
+  const headers = { host, ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}) };
+  if (payload) Object.assign(headers, { 'content-type': 'application/json', 'content-length': String(payload.length) });
+  return new Promise((done, fail) => {
+    const req = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let data = text;
+        try {
+          data = JSON.parse(text);
+        } catch {}
+        done({ status: res.statusCode, headers: res.headers, setCookie: res.headers['set-cookie'] ?? [], data });
+      });
+    });
+    req.on('error', fail);
+    req.end(payload);
+  });
+}
+
+test('with a wildcard deck origin, each project is served only from the host of its own label', async (t) => {
+  const logged = [];
+  const { running } = await bootServer(t, { deckPort: 0, deckOrigin: 'http://*.Decks.test' }, (m) => logged.push(m));
+  assert.equal(logged.filter((m) => /one shared origin/.test(m)).length, 0);
+  const base = running.url;
+  const port = running.deckPort;
+  const owner = await signIn(base, 'claudio');
+  const a = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Alpha' } })).data.project;
+  const b = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Beta' } })).data.project;
+  const hostA = `${labelOf(a.id)}.decks.test`;
+  const hostB = `${labelOf(b.id)}.decks.test`;
+  assert.equal(projectOrigin('http://*.decks.test', a.id), `http://${hostA}`);
+
+  const handoff = await jsonReq(base, `/p/${a.id}/index.html?edit`, { cookie: owner.cookie });
+  assert.equal(handoff.status, 302);
+  const location = new URL(handoff.headers.get('location'));
+  assert.equal(location.origin, `http://${hostA}`);
+  assert.equal(location.pathname, `/p/${a.id}/.auth`);
+  assert.equal((await jsonReq(base, `/api/projects/${a.id}`, { cookie: owner.cookie })).data.deckOrigin, `http://${hostA}`);
+  const ticketOf = async (project) => (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie: owner.cookie })).data.launchUrl;
+  const launchA = await ticketOf(a);
+  assert.ok(launchA.startsWith(`http://${hostA}/p/${a.id}/.auth?ticket=`));
+
+  const misplaced = await hostReq(port, hostA, pathOf(await ticketOf(b)));
+  assert.deepEqual([misplaced.status, misplaced.setCookie], [404, []]);
+  const landedA = await hostReq(port, hostA.toUpperCase(), pathOf(launchA));
+  assert.equal(landedA.status, 302);
+  assert.doesNotMatch(landedA.setCookie[0], /Domain=/i);
+  const cookieA = landedA.setCookie[0].split(';')[0];
+  const landedB = await hostReq(port, hostB, pathOf(await ticketOf(b)));
+  const cookieB = landedB.setCookie[0].split(';')[0];
+
+  const page = await hostReq(port, hostA, `/p/${a.id}/index.html`, { cookie: cookieA });
+  assert.equal(page.status, 200);
+  assert.match(page.data, /Alpha/);
+  assert.equal(page.headers['content-security-policy'], `frame-ancestors 'self' ${base}`);
+  assert.equal((await hostReq(port, hostB, `/p/${b.id}/index.html`, { cookie: cookieB })).status, 200);
+  for (const cookie of [`${cookieA}; ${cookieB}`, `slides_proj_${b.id}=expired`]) {
+    const crossed = await hostReq(port, hostA, `/p/${b.id}/index.html`, { cookie });
+    assert.deepEqual([crossed.status, crossed.setCookie], [404, []]);
+  }
+  for (const host of ['decks.test', `${labelOf('other')}.decks.test`, `x${hostA}`, `${hostA}.evil.test`, '127.0.0.1', '']) {
+    for (const path of [`/p/${a.id}/index.html`, `/p/${a.id}`, pathOf(await ticketOf(a))]) {
+      const refused = await hostReq(port, host, path, { cookie: cookieA });
+      assert.deepEqual([refused.status, refused.setCookie], [404, []], `${host} ${path}`);
+    }
+  }
+
+  const forged = await hostReq(port, hostB, `/p/${b.id}/.session/hello`, { method: 'POST', cookie: cookieB, origin: `http://${hostA}`, body: { name: '' } });
+  assert.equal(forged.status, 403);
+  const own = await hostReq(port, hostB, `/p/${b.id}/.session/hello`, { method: 'POST', cookie: cookieB, origin: `http://${hostB}`, body: { name: '' } });
+  assert.equal(own.status, 200);
+
+  const link = await jsonReq(base, `/api/projects/${a.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } });
+  const token = link.data.showLinkToken;
+  assert.equal(link.data.url, `http://${hostA}/s/${token}/`);
+  assert.equal((await jsonReq(base, `/api/projects/${a.id}`, { cookie: owner.cookie })).data.showLinkUrl, link.data.url);
+  const fromDashboard = await jsonReq(base, `/s/${token}/index.html`);
+  assert.equal(fromDashboard.status, 302);
+  assert.equal(fromDashboard.headers.get('location'), `http://${hostA}/s/${token}/index.html`);
+  assert.equal((await jsonReq(base, '/s/unknown-token/index.html')).status, 404);
+  assert.equal((await hostReq(port, hostA, `/s/${token}/index.html`)).status, 200);
+  for (const host of [hostB, 'decks.test', `${labelOf('other')}.decks.test`]) {
+    assert.equal((await hostReq(port, host, `/s/${token}/index.html`)).status, 404, host);
+  }
+});
+
+test('with a wildcard show origin, a show link is served only from the host of the label of its project', async (t) => {
+  const { running } = await bootServer(t, { deckPort: 0, deckOrigin: 'http://*.decks.test', showPort: 0, showOrigin: 'http://*.show.test' });
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const a = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Alpha' } })).data.project;
+  const b = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Beta' } })).data.project;
+  const enable = async (project) =>
+    (await jsonReq(base, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } })).data;
+  const [linkA, linkB] = [await enable(a), await enable(b)];
+  const [hostA, hostB] = [`${labelOf(a.id)}.show.test`, `${labelOf(b.id)}.show.test`];
+  assert.equal(linkA.url, `http://${hostA}/s/${linkA.showLinkToken}/`);
+  const fromDashboard = await jsonReq(base, `/s/${linkA.showLinkToken}/index.html`);
+  assert.equal(fromDashboard.headers.get('location'), `http://${hostA}/s/${linkA.showLinkToken}/index.html`);
+
+  const port = running.showPort;
+  const shown = await hostReq(port, hostA.toUpperCase(), `/s/${linkA.showLinkToken}/index.html`);
+  assert.equal(shown.status, 200);
+  assert.match(shown.data, /Alpha/);
+  assert.equal((await hostReq(port, hostB, `/s/${linkB.showLinkToken}/index.html`)).status, 200);
+  for (const host of [hostB, 'show.test', `${labelOf(a.id)}.decks.test`, `${labelOf('other')}.show.test`, '127.0.0.1']) {
+    assert.equal((await hostReq(port, host, `/s/${linkA.showLinkToken}/index.html`)).status, 404, host);
+  }
+  assert.equal((await hostReq(running.deckPort, `${labelOf(a.id)}.decks.test`, `/s/${linkA.showLinkToken}/index.html`)).status, 404);
+});
+
+test('a server whose decks share one origin says so at start, with the way to give each project its own', async (t) => {
+  const logged = [];
+  await bootServer(t, { deckPort: 0 }, (m) => logged.push(m));
+  const lines = logged.filter((m) => /one shared origin/.test(m));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /TYCHO_TALK_DECK_ORIGIN/);
+  assert.match(lines[0], /\*\./);
+});
+
+test('a wildcard origin covers neither the dashboard nor the other wildcard, and takes its * only as the first label', () => {
+  const base = {
+    port: 0,
+    host: '127.0.0.1',
+    repoRoot: REPO_ROOT,
+    devAuth: false,
+    publicUrl: 'https://talk.example.org',
+    deckPort: 9000,
+    deckOrigin: 'https://*.decks.example.org',
+  };
+  assert.equal(loadConfig({}, base).deckOrigin, 'https://*.decks.example.org');
+  assert.equal(loadConfig({}, { ...base, deckOrigin: 'https://*.Decks.example.org:8443/' }).deckOrigin, 'https://*.decks.example.org:8443');
+  const misplaced = ['https://decks.*.example.org', 'https://*.*.example.org', 'https://*decks.example.org', 'https://*.decks.example.org/path'];
+  for (const deckOrigin of [...misplaced, 'https://user@*.decks.example.org']) {
+    assert.throws(() => loadConfig({}, { ...base, deckOrigin }), /TYCHO_TALK_DECK_ORIGIN may hold a \* only as the first label of its host/, deckOrigin);
+  }
+  for (const deckOrigin of ['https://*.example.org', 'https://*.talk.example.org', 'https://*.example.org:8443']) {
+    assert.throws(() => loadConfig({}, { ...base, deckOrigin }), /must differ from the origin of TYCHO_TALK_PUBLIC_URL/, deckOrigin);
+  }
+  assert.throws(() => loadConfig({}, { ...base, publicUrl: 'https://decks.example.org' }), /must differ from the origin of TYCHO_TALK_PUBLIC_URL/);
+  assert.throws(() => loadConfig({}, { ...base, publicUrl: 'https://a.b.decks.example.org' }), /must differ from the origin of TYCHO_TALK_PUBLIC_URL/);
+  const show = { ...base, showPort: 9001 };
+  const covered = ['https://*.decks.example.org', 'https://*.decks.example.org:8443', 'https://*.example.org', 'https://decks.example.org'];
+  for (const showOrigin of [...covered, 'https://x.decks.example.org']) {
+    assert.throws(() => loadConfig({}, { ...show, showOrigin }), /TYCHO_TALK_SHOW_ORIGIN must differ from the origins of TYCHO_TALK_PUBLIC_URL and TYCHO_TALK_DECK_ORIGIN/, showOrigin);
+  }
+  const under = { ...show, deckOrigin: 'https://decks.show.example.org', showOrigin: 'https://*.show.example.org' };
+  assert.throws(() => loadConfig({}, under), /TYCHO_TALK_SHOW_ORIGIN must differ/);
+  assert.equal(loadConfig({}, { ...show, showOrigin: 'https://*.show.example.org' }).showOrigin, 'https://*.show.example.org');
+  assert.equal(loadConfig({}, { ...show, showOrigin: 'https://show.example.org' }).showOrigin, 'https://show.example.org');
+  assert.equal(projectOrigin('https://*.decks.example.org:8443', 'prj_1'), `https://${labelOf('prj_1')}.decks.example.org:8443`);
+  assert.equal(projectOrigin('https://decks.example.org', 'prj_1'), 'https://decks.example.org');
+});
+
 test('a server without dev sign-in refuses to share the dashboard origin with decks unless told to', () => {
   const base = { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, devAuth: false };
   assert.throws(() => loadConfig({}, base), /TYCHO_TALK_DECK_PORT and TYCHO_TALK_DECK_ORIGIN/);
@@ -1212,6 +1387,62 @@ test('in both stores an admin reaches a talk only as its owner or through a shar
   };
   await reassignProjectOwner._handler(ctx, { tokenHash: 'a', projectId: 'projects1', newOwnerId: 'users1' });
   assert.equal((await getAccess._handler(ctx, asAdmin)).role, 'owner');
+});
+
+test('a token name or a title past its cap is refused with 400, and the file store still saves and signs people in', async (t) => {
+  const { running, dataDir } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const tooLong = await jsonReq(base, '/api/auth/cli-tokens', { method: 'POST', cookie: owner.cookie, body: { name: 'n'.repeat(101) } });
+  assert.equal(tooLong.status, 400);
+  assert.match(tooLong.data.error, /longer than 100 characters/);
+  assert.equal((await jsonReq(base, '/api/auth/cli-tokens', { method: 'POST', cookie: owner.cookie, body: { name: 'n'.repeat(100) } })).status, 201);
+  const longTitle = await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'T'.repeat(201) } });
+  assert.equal(longTitle.status, 400);
+  assert.match(longTitle.data.error, /longer than 200 characters/);
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'T'.repeat(200) } })).data.project;
+  assert.equal(project.title, 'T'.repeat(200));
+  const renamed = await jsonReq(base, `/api/projects/${project.id}`, { method: 'PATCH', cookie: owner.cookie, body: { title: 'R'.repeat(201) } });
+  assert.equal(renamed.status, 400);
+  assert.equal((await signIn(base, 'ryne')).status, 200);
+  const saved = readFileSync(join(dataDir, 'store.json'), 'utf8');
+  assert.ok(saved.length < 100_000);
+  assert.ok(!saved.includes('R'.repeat(201)));
+});
+
+test('both stores cap the strings that a signed-in person writes', async () => {
+  const files = new FileStore();
+  const login = (name, hash, extra) => files.authenticateOAuth({ provider: 'github', externalId: name, login: name, name, email: '', avatarUrl: '', isOrgMember: true, isBootstrapAdmin: false, sessionTokenHash: hash, sessionExpiresAt: Date.now() + 60_000, ...extra });
+  await login('ryne', 'a', { isBootstrapAdmin: true });
+  await assert.rejects(files.createCliToken('a', 'cli', 'n'.repeat(101)), /longer than 100 characters/);
+  await assert.rejects(files.createProject('a', { slug: 's', title: 'T'.repeat(201), kind: 'talk', themeVersion: '1' }), /longer than 200 characters/);
+  const talk = await files.createProject('a', { slug: 's', title: 'Orbits', kind: 'talk', themeVersion: '1' });
+  await assert.rejects(files.updateProject('a', talk.id, { title: 'T'.repeat(201) }), /longer than 200 characters/);
+  assert.equal((await files.getAccess('a', talk.id)).project.title, 'Orbits');
+  await assert.rejects(files.addAllowlist('a', 'l'.repeat(101)), /longer than 100 characters/);
+  await assert.rejects(files.addAllowlist('a', 'ana', 'n'.repeat(1001)), /longer than 1000 characters/);
+
+  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
+  const db = fakeDb({
+    users: [{ _id: 'users1', login: 'ryne', name: 'Ryne', role: 'admin', status: 'active' }],
+    sessions: [{ _id: 'sessions1', tokenHash: 'a', userId: 'users1', expiresAt: Date.now() + 60_000 }],
+    projects: [{ _id: 'projects1', slug: 'orbits', title: 'Orbits', kind: 'talk', ownerId: 'users1', themeVersion: '1', showLinkEnabled: false, sizeBytes: 5, archived: false, createdAt: 1, updatedAt: 2 }],
+    memberships: [],
+    allowlist: [],
+    cliTokens: [],
+  });
+  const ctx = { db };
+  const create = { tokenHash: 'a', slug: 'orbits-2', title: 'Orbits', kind: 'talk', themeVersion: '1' };
+  await assert.rejects(projectsModule.createProject._handler(ctx, { ...create, title: 'T'.repeat(201) }), /longer than 200 characters/);
+  await assert.rejects(projectsModule.createProject._handler(ctx, { ...create, slug: 's'.repeat(201) }), /longer than 200 characters/);
+  await assert.rejects(projectsModule.createProject._handler(ctx, { ...create, themeVersion: 'v'.repeat(101) }), /longer than 100 characters/);
+  await assert.rejects(updateProject._handler(ctx, { tokenHash: 'a', projectId: 'projects1', title: 'T'.repeat(201) }), /longer than 200 characters/);
+  await assert.rejects(updateProject._handler(ctx, { tokenHash: 'a', projectId: 'projects1', themeVersion: 'v'.repeat(101) }), /longer than 100 characters/);
+  assert.equal((await db.get('projects1')).title, 'Orbits');
+  await assert.rejects(authModule.createCliToken._handler(ctx, { sessionTokenHash: 'a', cliTokenHash: 'c', name: 'n'.repeat(101) }), /longer than 100 characters/);
+  await assert.rejects(adminModule.addAllowlist._handler(ctx, { tokenHash: 'a', login: 'l'.repeat(101) }), /longer than 100 characters/);
+  await assert.rejects(adminModule.addAllowlist._handler(ctx, { tokenHash: 'a', login: 'ana', note: 'n'.repeat(1001) }), /longer than 1000 characters/);
+  assert.equal((await projectsModule.createProject._handler(ctx, { ...create, title: 'T'.repeat(200) })).title, 'T'.repeat(200));
 });
 
 test('the Convex store refuses a used-up invite with its own message', async () => {
@@ -1598,7 +1829,7 @@ function convexStoreOver(db) {
   return store;
 }
 
-async function contractScenario(store) {
+async function contractScenario(store, travel) {
   const start = Date.now();
   const results = [];
   const step = async (name, run) => {
@@ -1608,7 +1839,7 @@ async function contractScenario(store) {
       results.push([name, { rejected: error.message }]);
     }
   };
-  const later = Date.now() + 60_000;
+  const later = Date.now() + 400 * DAY;
   const signIn = (login, hash, extra = {}) =>
     store.authenticateOAuth({ secret: 'secret', provider: 'github', externalId: login, login, name: login, email: `${login}@lab`, avatarUrl: '', isOrgMember: true, isBootstrapAdmin: false, sessionTokenHash: hash, sessionExpiresAt: later, ...extra });
   await step('admin signs in', () => signIn('ryne', 'a', { isBootstrapAdmin: true }));
@@ -1662,10 +1893,24 @@ async function contractScenario(store) {
   await step('a CLI token', () => store.createCliToken('o', 'cli1', 'Laptop'));
   await step('a CLI token cannot make another', () => store.createCliToken('cli1', 'cli2', 'Phone'));
   await step('whoami by CLI token', () => store.whoami('cli1'));
+  await step('a CLI token under a taken name', () => store.createCliToken('o', 'cli2', ' LAPTOP '));
+  await step('a CLI token without a name', () => store.createCliToken('o', 'cli2', ' '));
+  travel(60 * DAY);
+  await step('use the second CLI token', () => store.touchCliToken('cli2'));
+  travel(31 * DAY);
+  await step('touch the CLI token unused for 91 days', () => store.touchCliToken('cli1'));
+  await step('whoami by the CLI token unused for 91 days', () => store.whoami('cli1'));
+  await step('whoami by the CLI token used 31 days ago', () => store.whoami('cli2'));
+  await step('a CLI token under the name of an expired one', () => store.createCliToken('o', 'cli3', 'laptop'));
+  for (let n = 4; n <= 10; n++) await step(`CLI token ${n}`, () => store.createCliToken('o', `cli${n}`, ''));
+  await step('an eleventh CLI token', () => store.createCliToken('o', 'cli11', 'Spare'));
   await step('CLI tokens', () => store.listCliTokens('o'));
   const [cli] = await store.listCliTokens('o');
   await step('revoke the CLI token', () => store.revokeCliToken('o', cli.id));
   await step('whoami by the revoked CLI token', () => store.whoami('cli1'));
+  await step('CLI tokens after the revocation', () => store.listCliTokens('o'));
+  await step('a tenth CLI token after the revocation', () => store.createCliToken('o', 'cli11', 'Spare'));
+  for (let n = 1; n <= 10; n++) await step(`CLI token ${n} of the viewer`, () => store.createCliToken('v', `clv${n}`, `Laptop ${n}`));
   await step('allow a login', () => store.addAllowlist('a', 'guest', 'visitor'));
   await step('the allowlist', () => store.listAllowlist('a'));
   await step('the allowed guest signs in', () => signIn('guest', 'g', { isOrgMember: false }));
@@ -1690,12 +1935,17 @@ async function contractScenario(store) {
   await step('the disabled viewer', () => store.whoami('v'));
   await step('enable the viewer', () => store.setUserStatus('a', idOf('vic'), 'active'));
   await step('the enabled viewer signs in', () => signIn('vic', 'v2'));
+  await step('CLI tokens of the enabled viewer', () => store.listCliTokens('v2'));
+  await step('whoami by a CLI token of the disabled viewer', () => store.whoami('clv1'));
+  await step('a CLI token of the enabled viewer under an old name', () => store.createCliToken('v2', 'clv11', 'Laptop 1'));
   await step('sign out', () => store.signOut('o'));
   await step('whoami after signing out', () => store.whoami('o'));
   await step('the new owner deletes the talk', () => store.deleteProject('e', project.id));
   await step('the deleted talk', () => store.getAccessForUser(idOf('ann'), project.id));
   return { results, start, later, finish: Date.now() };
 }
+
+const DAY = 86_400_000;
 
 const ID_KINDS = { usr: 'users', prj: 'projects', inv: 'invites', alw: 'allowlist', cli: 'cliTokens', exp: 'exportJobs', mem: 'memberships' };
 
@@ -1726,12 +1976,88 @@ function canonical({ results, start, later, finish }) {
   return rewrite(results);
 }
 
-test('the file store and the Convex functions answer one scenario of three members, a show link, an export, CLI tokens, and admin calls alike', async () => {
+test('the file store and the Convex functions answer one scenario of three members, a show link, an export, CLI tokens, and admin calls alike', async (t) => {
   process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
-  const files = canonical(await contractScenario(new FileStore()));
-  const convex = canonical(await contractScenario(convexStoreOver(fakeDb({}))));
+  const clock = Date.now.bind(Date);
+  let shift = 0;
+  t.mock.method(Date, 'now', () => clock() + shift);
+  const travel = (ms) => {
+    shift += ms;
+  };
+  const files = canonical(await contractScenario(new FileStore(), travel));
+  shift = 0;
+  const convex = canonical(await contractScenario(convexStoreOver(fakeDb({})), travel));
   for (const [i, [name, answer]] of files.entries()) assert.deepEqual([name, convex[i][1]], [name, answer]);
   assert.equal(convex.length, files.length);
+  const answer = (name) => files.find(([step]) => step === name)[1];
+  const names = (list) => list.map((t) => [t.name, t.expired]);
+  assert.deepEqual(answer('a CLI token under a taken name'), { rejected: 'One of your CLI tokens already has this name. Choose another name.' });
+  assert.deepEqual(answer('whoami by the CLI token unused for 91 days'), {
+    rejected: 'This CLI token expired after 90 days without use. Sign in to the dashboard and create a new one under CLI tokens in the account menu.',
+  });
+  assert.equal(answer('whoami by the CLI token used 31 days ago').login, 'claudio');
+  assert.deepEqual(answer('an eleventh CLI token'), { rejected: 'You have 10 CLI tokens, which is the limit. Delete one to create a new one.' });
+  assert.deepEqual(names(answer('CLI tokens')), [
+    ['Laptop', true],
+    ['Laptop 2', false],
+    ['laptop', false],
+    ...[3, 4, 5, 6, 7, 8, 9].map((n) => [`Laptop ${n}`, false]),
+  ]);
+  assert.equal(answer('whoami by the revoked CLI token'), null);
+  assert.equal(answer('CLI tokens after the revocation').length, 9);
+  assert.ok(answer('a tenth CLI token after the revocation').id);
+  assert.deepEqual(answer('CLI tokens of the enabled viewer'), []);
+  assert.equal(answer('whoami by a CLI token of the disabled viewer'), null);
+  assert.ok(answer('a CLI token of the enabled viewer under an old name').id);
+});
+
+test('the CLI token routes propose a free name, refuse a taken name and an eleventh token, and refuse a token unused for 90 days until it is deleted', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const clock = Date.now.bind(Date);
+  let shift = 0;
+  t.mock.method(Date, 'now', () => clock() + shift);
+  let owner = await signIn(base, 'claudio');
+  const list = async () => (await jsonReq(base, '/api/auth/cli-tokens', { cookie: owner.cookie })).data;
+  const create = (body) => jsonReq(base, '/api/auth/cli-tokens', { method: 'POST', cookie: owner.cookie, body });
+  assert.equal((await list()).defaultName, 'Laptop');
+  const first = await create({});
+  assert.equal(first.status, 201);
+  assert.equal((await list()).defaultName, 'Laptop 2');
+  const taken = await create({ name: ' laptop ' });
+  assert.deepEqual([taken.status, taken.data.error], [400, 'One of your CLI tokens already has this name. Choose another name.']);
+  const second = await create({ name: '' });
+  assert.deepEqual((await list()).tokens.map((t) => [t.name, t.expired]), [
+    ['Laptop', false],
+    ['Laptop 2', false],
+  ]);
+
+  shift = 60 * DAY;
+  assert.equal((await jsonReq(base, '/api/projects', { bearer: second.data.token })).status, 200);
+  shift = 91 * DAY;
+  owner = await signIn(base, 'claudio');
+  for (const path of ['/api/projects', '/api/auth/me']) {
+    const refused = await jsonReq(base, path, { bearer: first.data.token });
+    assert.deepEqual(
+      [refused.status, refused.data.error],
+      [401, 'This CLI token expired after 90 days without use. Sign in to the dashboard and create a new one under CLI tokens in the account menu.'],
+      path,
+    );
+  }
+  assert.equal((await jsonReq(base, '/api/projects', { bearer: second.data.token })).status, 200);
+  const listed = await list();
+  assert.deepEqual(listed.tokens.map((t) => [t.name, t.expired]), [
+    ['Laptop', true],
+    ['Laptop 2', false],
+  ]);
+  assert.equal(listed.defaultName, 'Laptop 3');
+  for (let n = 3; n <= 10; n++) assert.equal((await create({})).status, 201);
+  const eleventh = await create({ name: 'Spare' });
+  assert.deepEqual([eleventh.status, eleventh.data.error], [400, 'You have 10 CLI tokens, which is the limit. Delete one to create a new one.']);
+  assert.equal((await jsonReq(base, `/api/auth/cli-tokens/${first.data.id}`, { method: 'DELETE', cookie: owner.cookie })).status, 200);
+  assert.equal((await list()).tokens.some((t) => t.id === first.data.id), false);
+  assert.equal((await jsonReq(base, '/api/auth/me', { bearer: first.data.token })).data.user, null);
+  assert.equal((await create({ name: 'Laptop' })).status, 201);
 });
 
 test('an imported slide styled by a stylesheet of its talk names the files of that talk that the other talk does not load', async (t) => {

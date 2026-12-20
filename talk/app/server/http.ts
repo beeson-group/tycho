@@ -24,8 +24,10 @@ import {
   verifyProjectTicket,
   type TicketPurpose,
 } from './auth.ts';
-import type { ServerConfig } from './config.ts';
+import { freeCliTokenName } from '../convex/lib.ts';
+import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
 import { ExportQueue } from './exports.ts';
+import { CopyGrants, serveCopy } from './grants.ts';
 import {
   deleteProjectFolder,
   deleteProjectFile,
@@ -197,6 +199,21 @@ const AGENT_FIELDS = new Set(['agentId', 'vendor', 'model', 'harness', 'phase', 
 const AGENT_SESSION = /^[A-Za-z0-9._-]{1,128}$/;
 const AGENT_LABEL = /^[\p{L}\p{N} ._()+-]{1,64}$/u;
 
+function framedBy(headers: Record<string, string>, ancestors: string): Record<string, string> {
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === 'content-security-policy');
+  const policy = `frame-ancestors ${ancestors}`;
+  return key ? { ...headers, [key]: `${headers[key]}, ${policy}` } : { ...headers, 'Content-Security-Policy': policy };
+}
+
+function labelAt(req: IncomingMessage, home: string): string | null {
+  const domain = new URL(home).hostname.slice(1);
+  const host = String(req.headers.host ?? '')
+    .toLowerCase()
+    .replace(/:\d*$/, '');
+  const label = host.endsWith(domain) ? host.slice(0, -domain.length) : '';
+  return /^[0-9a-f]{32}$/.test(label) ? label : null;
+}
+
 function forRole<T extends { showLinkToken?: string; role: string }>(project: T): Omit<T, 'showLinkToken'> {
   if (project.role === 'owner') return project;
   const { showLinkToken: _, ...rest } = project;
@@ -210,11 +227,12 @@ function agentOriginOf(session: string, vendor: string | null, model: string | n
 
 export async function startAppServer(
   config: ServerConfig,
-  options: { store?: AppStore; log?: (message: string) => void } = {},
+  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants } = {},
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
   const pool = new ProjectPool(config, log);
+  const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
   const usedTickets = new Map<string, number>();
   const fileLocks = new Map<string, Promise<unknown>>();
@@ -237,6 +255,8 @@ export async function startAppServer(
   let dashboardOrigin = '';
   let deckOrigin: string | null = null;
   let showOrigin: string | null = null;
+  const deckOf = (projectId: string) => projectOrigin(deckOrigin ?? dashboardOrigin, projectId);
+  const showUrlOf = (projectId: string, token: string) => `${projectOrigin(showOrigin ?? deckOrigin ?? publicUrl, projectId)}/s/${token}/`;
 
   const ticketFor = (access: ProjectAccess, sid: string, purpose: TicketPurpose, ttl: number) =>
     mintProjectTicket(ticketSecret, { uid: access.user.id, pid: access.project.id, sid, purpose, exp: Date.now() + ttl });
@@ -453,13 +473,14 @@ export async function startAppServer(
 
     if (path === '/api/auth/cli-tokens') {
       if (method === 'GET') {
-        writeJson(res, 200, { tokens: await store.listCliTokens(auth.tokenHash) });
+        const tokens = await store.listCliTokens(auth.tokenHash);
+        writeJson(res, 200, { tokens, defaultName: freeCliTokenName(tokens.map((t) => t.name)) });
         return;
       }
       if (method === 'POST') {
         const body = await readJsonBody(req);
         const { raw, hash } = generateCliToken();
-        const created = await store.createCliToken(auth.tokenHash, hash, String(body.name ?? 'Laptop CLI'));
+        const created = await store.createCliToken(auth.tokenHash, hash, typeof body.name === 'string' ? body.name : '');
         writeJson(res, 201, { id: created.id, token: raw });
         return;
       }
@@ -535,6 +556,8 @@ export async function startAppServer(
           const sizeBytes = await projectSizeBytes(dir);
           writeJson(res, 200, {
             project: forRole({ ...project, sizeBytes, role }),
+            deckOrigin: deckOf(project.id),
+            showLinkUrl: role === 'owner' && project.showLinkEnabled && project.showLinkToken ? showUrlOf(project.id, project.showLinkToken) : null,
             currentThemeVersion: config.currentThemeVersion,
             upgradeAvailable: project.themeVersion !== config.currentThemeVersion,
             sizeWarning: sizeBytes >= config.projectWarnBytes,
@@ -569,7 +592,7 @@ export async function startAppServer(
 
       if (sub === 'ticket' && method === 'POST') {
         const ticket = ticketFor(access, auth.tokenHash, 'ticket', TICKET_TTL_MS);
-        writeJson(res, 200, { ticket, launchUrl: `${deckOrigin ?? dashboardOrigin}/p/${encodeURIComponent(project.id)}/.auth?ticket=${encodeURIComponent(ticket)}` });
+        writeJson(res, 200, { ticket, launchUrl: `${deckOf(project.id)}/p/${encodeURIComponent(project.id)}/.auth?ticket=${encodeURIComponent(ticket)}` });
         return;
       }
 
@@ -635,7 +658,7 @@ export async function startAppServer(
         const result = await store.setShowLink(auth.tokenHash, project.id, enabled, token);
         writeJson(res, 200, {
           ...result,
-          url: result.showLinkEnabled && result.showLinkToken ? `${showOrigin ?? deckOrigin ?? publicUrl}/s/${result.showLinkToken}/` : null,
+          url: result.showLinkEnabled && result.showLinkToken ? showUrlOf(project.id, result.showLinkToken) : null,
         });
         return;
       }
@@ -986,7 +1009,7 @@ export async function startAppServer(
           let found: boolean | null = null;
           if (url.searchParams.get('fetch') === '1' && current.githubRepo) {
             try {
-              found = await gitFetch(dir, config, current.githubRepo, branch);
+              found = await gitFetch(dir, config, current.githubRepo, branch, auth.user);
             } catch (e) {
               fetchError = redact(e instanceof Error ? e.message : String(e));
             }
@@ -1071,7 +1094,7 @@ export async function startAppServer(
           const authorEmail = userGitEmail(auth.user);
           if (sync) {
             if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
-            const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session });
+            const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user });
             writeJson(res, 200, { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) });
             return;
           }
@@ -1100,6 +1123,7 @@ export async function startAppServer(
             primaryUserId: auth.user.id,
             members,
             session,
+            actor: auth.user,
           });
           if (pull.themeVersion && pull.themeVersion !== current.themeVersion) {
             await store.updateProject(auth.tokenHash, project.id, { themeVersion: pull.themeVersion });
@@ -1121,7 +1145,7 @@ export async function startAppServer(
         await withGit(canEdit, async ({ project: current }) => {
           if (!current.githubRepo) throw new GitError('link a GitHub repository before pushing', 400);
           const branch = current.githubBranch || 'main';
-          const pushed = await gitPush(dir, config, current.githubRepo, branch);
+          const pushed = await gitPush(dir, config, current.githubRepo, branch, auth.user);
           writeJson(res, 200, { pushed, status: await gitStatus(dir, branch) });
         });
         return;
@@ -1148,6 +1172,7 @@ export async function startAppServer(
             primaryUserId: auth.user.id,
             members,
             session,
+            actor: auth.user,
           });
           writeJson(res, 200, { repo: current.githubRepo, ...made });
         });
@@ -1366,6 +1391,18 @@ export async function startAppServer(
   async function serveProjectRoute(req: IncomingMessage, res: ServerResponse, url: URL, match: RegExpExecArray, deck: boolean): Promise<void> {
     const projectId = decodeURIComponent(match[1]);
     const base = `/p/${encodeURIComponent(projectId)}`;
+    const isolated = deck && isWildcardOrigin(deckOrigin);
+    if (isolated && labelAt(req, deckOrigin!) !== projectLabel(projectId)) {
+      await sendResponse(req, res, error(404, 'not found'));
+      return;
+    }
+    if (isolated && !SAFE_METHODS.has(req.method ?? 'GET')) {
+      const site = req.headers['sec-fetch-site'];
+      if ((site !== undefined && site !== 'same-origin') || (req.headers.origin !== undefined && req.headers.origin !== deckOf(projectId))) {
+        await sendResponse(req, res, error(403, 'cross-origin write rejected'));
+        return;
+      }
+    }
     if (!match[2]) {
       res.writeHead(302, { Location: `${base}/${url.search}` });
       res.end();
@@ -1421,7 +1458,7 @@ export async function startAppServer(
       }
       const query = rawQueryWithout(url.search, 'ticket').replace(/^\?/, '&');
       res.writeHead(302, {
-        Location: `${deckOrigin}${base}/.auth?ticket=${encodeURIComponent(ticketFor(access, auth.tokenHash, 'ticket', TICKET_TTL_MS))}${query}`,
+        Location: `${deckOf(projectId)}${base}/.auth?ticket=${encodeURIComponent(ticketFor(access, auth.tokenHash, 'ticket', TICKET_TTL_MS))}${query}`,
         'Cache-Control': 'no-store',
         'Referrer-Policy': 'no-referrer',
       });
@@ -1438,6 +1475,12 @@ export async function startAppServer(
       await sendResponse(req, res, error(413, 'the body is too large'));
       return;
     }
+    if (/^\.copy(\/|$)/.test(rest)) {
+      const userId = first.access.user.id;
+      const call = { method: req.method ?? 'GET', rest, body, headers: req.headers, origin: deckOf(projectId), userId, projectId };
+      await sendResponse(req, res, await serveCopy(grants, { ...call, canRead: async (id) => !!(await store.getAccessForUser(userId, id)), dirOf: (id) => pool.projectDir(id) }));
+      return;
+    }
     const role = first.access.role;
     const reading = req.method === 'GET' || req.method === 'HEAD';
     let pin = first.access.project.themeVersion;
@@ -1449,7 +1492,8 @@ export async function startAppServer(
         const caller: Caller = { userId: again.access.user.id, name: again.access.user.name, role: again.access.role, direct: true };
         const query = url.search.startsWith('?') ? url.search.slice(1) : '';
         const response = await session!.handle(toProjectRequest(req, url.pathname, query, body), rest, caller);
-        await sendResponse(req, res, { ...response, headers: { ...protect(response.headers), 'x-edit-command': '1' } });
+        const headers = isolated ? framedBy(response.headers, `'self' ${dashboardOrigin}`) : protect(response.headers);
+        await sendResponse(req, res, { ...response, headers: { ...headers, 'x-edit-command': '1' } });
         return { done: true };
       }, true, reading);
       const outcome = reading ? await lease() : await admit(projectId, lease);
@@ -1467,8 +1511,12 @@ export async function startAppServer(
 
   async function serveShowRoute(req: IncomingMessage, res: ServerResponse, url: URL, match: RegExpExecArray, face: Face): Promise<void> {
     const home = showOrigin ?? deckOrigin;
+    const showToken = decodeURIComponent(match[1]);
+    const gone = (): Promise<void> => sendResponse(req, res, /^\/(index\.html)?$/.test(match[2] ?? '/') ? { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: DEAD_SHOW } : error(404, 'show link not found'));
     if (face === 'dashboard' && home) {
-      res.writeHead(302, { Location: `${home}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' });
+      const found = isWildcardOrigin(home) ? await store.getByShowToken(showToken) : null;
+      if (isWildcardOrigin(home) && !found) return gone();
+      res.writeHead(302, { Location: `${found ? projectOrigin(home, found.id) : home}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' });
       res.end();
       return;
     }
@@ -1476,15 +1524,18 @@ export async function startAppServer(
       await sendResponse(req, res, error(404, 'show links are served from their own origin'));
       return;
     }
-    const showToken = decodeURIComponent(match[1]);
+    const label = isWildcardOrigin(home) ? labelAt(req, home) : null;
+    if (isWildcardOrigin(home) && !label) {
+      await sendResponse(req, res, error(404, 'not found'));
+      return;
+    }
     if (!match[2]) {
       res.writeHead(302, { Location: `/s/${encodeURIComponent(showToken)}/${url.search}` });
       res.end();
       return;
     }
-    const gone = (): Promise<void> => sendResponse(req, res, /^\/(index\.html)?$/.test(match[2]) ? { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: DEAD_SHOW } : error(404, 'show link not found'));
     const project = await store.getByShowToken(showToken);
-    if (!project) {
+    if (!project || (label && projectLabel(project.id) !== label)) {
       await gone();
       return;
     }
@@ -1570,7 +1621,11 @@ export async function startAppServer(
   dashboardOrigin = new URL(publicUrl).origin;
   const deckListener = config.deckPort === null ? null : await listen(config.deckPort, 'deck');
   if (deckListener) deckOrigin = config.deckOrigin ?? `http://${config.host}:${deckListener.port}`;
-  else log('decks are served from the origin of the dashboard; set TYCHO_TALK_DECK_PORT and TYCHO_TALK_DECK_ORIGIN to isolate them on their own origin');
+  if (!isWildcardOrigin(deckOrigin)) {
+    log(
+      `all decks are served from one shared origin, ${deckOrigin ?? `${dashboardOrigin}, the origin of the dashboard`}. To serve each project from an origin of its own, set TYCHO_TALK_DECK_PORT, and set TYCHO_TALK_DECK_ORIGIN to a wildcard such as https://*.decks.example.org with DNS records and a certificate for it.`,
+    );
+  }
   const showListener = config.showPort === null ? null : await listen(config.showPort, 'show');
   if (showListener) showOrigin = config.showOrigin ?? `http://${config.host}:${showListener.port}`;
   const servers = [main, deckListener, showListener].flatMap((listener) => (listener ? [listener.server] : []));

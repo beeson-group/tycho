@@ -1,8 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { api, copyText, type User } from '../api.ts';
+import { api, copyText, type CliToken, type User } from '../api.ts';
 import { Action, ago, Dialog, failure, initials, Menu, useMenu } from './ui.tsx';
-
-type Token = { id: string; name: string; revoked: boolean; createdAt: number; lastUsedAt?: number };
 
 export type Section = 'all' | 'yours' | 'shared' | 'admin';
 
@@ -71,18 +69,23 @@ export function Shell({ user, section, counts, onGo, onLogout, tools, children }
 }
 
 function CliTokens({ onClose }: { onClose: () => void }) {
-  const [list, setList] = useState<Token[]>([]);
+  const [list, setList] = useState<CliToken[]>([]);
+  const [proposed, setProposed] = useState('');
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [created, setCreated] = useState('');
 
-  const load = async () => setList((await api.listCliTokens()).tokens);
+  const load = async () => {
+    const { tokens, defaultName } = await api.listCliTokens();
+    setList(tokens);
+    setProposed(defaultName);
+  };
   useEffect(() => {
     load().catch((err) => setError(failure(err, 'The tokens could not be loaded')));
   }, []);
 
   const create = async () => {
-    setCreated((await api.createCliToken(name.trim() || 'Laptop')).token);
+    setCreated((await api.createCliToken(name.trim())).token);
     setName('');
     await load();
     return 'Created, copy it below';
@@ -93,8 +96,8 @@ function CliTokens({ onClose }: { onClose: () => void }) {
       <p className="muted">
         A token signs in the <code className="mono">tycho-talk</code> command on a laptop, with <code className="mono">tycho-talk login</code>.
       </p>
-      <div className="row">
-        <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder="Laptop" aria-label="Token name" />
+      <div className="row named">
+        <input className="field" value={name} onChange={(e) => setName(e.target.value)} placeholder={proposed} aria-label="Token name" />
         <Action type="submit" run={create} failed="The token could not be created">
           Create
         </Action>
@@ -116,12 +119,10 @@ function CliTokens({ onClose }: { onClose: () => void }) {
           {list.map((t) => (
             <div key={t.id}>
               <span className="grow">{t.name}</span>
-              <span className="muted">{t.revoked ? 'Revoked' : t.lastUsedAt ? `Used ${ago(t.lastUsedAt)}` : 'Never used'}</span>
-              {!t.revoked && (
-                <Action className="btn plain danger" run={() => api.revokeCliToken(t.id).then(load)} failed="The token could not be revoked">
-                  Revoke
-                </Action>
-              )}
+              <span className="muted">{t.expired ? 'Expired' : t.lastUsedAt ? `Used ${ago(t.lastUsedAt)}` : 'Never used'}</span>
+              <Action className="btn plain danger" run={() => api.revokeCliToken(t.id).then(load)} failed="The token could not be deleted">
+                Delete
+              </Action>
             </div>
           ))}
         </div>

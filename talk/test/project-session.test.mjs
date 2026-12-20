@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { inflateRawSync } from 'node:zlib';
 import { canConfine, compileFigure, findTools, sandboxProfile } from '../scripts/figures.mjs';
 import { externalUrlsOf, openProject, readProjectMeta } from '../theme/edit.mjs';
-import { singleOf } from '../src/edit/single.ts';
+import { cleanStem } from '../src/edit/project.ts';
+import { cssExternalUrls, singleOf } from '../src/edit/single.ts';
 import { install as installEnd } from '../src/session/client/end.ts';
 import { textOf } from '../src/session/client/dom.ts';
 
@@ -831,4 +832,22 @@ test('a managed figure bounds the files that TeX writes and does not read an ove
   writeFileSync(latex, '#!/bin/sh\n{ echo "beeson-figure-source.tex:1: from the log"; /usr/bin/yes a | /usr/bin/head -c 20000000; } > beeson-figure.log\necho "! from stdout"\nexit 1\n');
   const log = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm: latex }, isolated: true });
   assert.equal(log.errors?.[0]?.message, 'from stdout');
+});
+
+test('a stem is cleaned in linear time, with its dashes and underscores trimmed at both ends before it is cut to 80 characters', () => {
+  const start = performance.now();
+  assert.equal(cleanStem(`a${'_'.repeat(200_000)}a`, 'x'), `a${'_'.repeat(79)}`);
+  assert.ok(performance.now() - start < 5000, `${performance.now() - start} ms`);
+  assert.equal(cleanStem('_-Été à Paris!_-', 'x'), 'ete-a-paris');
+  assert.equal(cleanStem('__--__', 'media'), 'media');
+  assert.equal(cleanStem('con', 'x'), 'con-file');
+});
+
+test('the URLs of a style are read in linear time when a url( is not closed', () => {
+  for (const tail of [`url(${' '.repeat(300_000)}`, 'url('.repeat(75_000), `url("a"${' '.repeat(300_000)}`, `url(${"url('a'".repeat(40_000)}`]) {
+    const start = performance.now();
+    assert.deepEqual(cssExternalUrls(`a { background: url( "https://a.test/x.png" ) } ${tail}`), ['https://a.test/x.png']);
+    assert.ok(performance.now() - start < 5000, `${tail.slice(0, 8)} took ${performance.now() - start} ms`);
+  }
+  assert.deepEqual(cssExternalUrls(`a{b:url(https://b.test/y.woff)} c{d:URL('//c.test/z')} e{f:url()} g{h:url("data:x")} i{j:url(https://d.test/a b)}`), ['https://b.test/y.woff', '//c.test/z']);
 });

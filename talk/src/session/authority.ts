@@ -10,7 +10,7 @@ type Entry = {
 };
 
 export type Submission = { answer: OpAnswer; op?: AppliedOp };
-type Kept = { answer: OpAnswer; base: unknown; patches: string };
+type Kept = { answer: OpAnswer; base: Version; patches: string };
 export type Observer = (op: AppliedOp, text: string) => void;
 
 export type AuthorityOptions = {
@@ -23,6 +23,7 @@ export type AuthorityOptions = {
 
 const ANSWERS_PER_CLIENT = 32;
 const CLIENTS = 1024;
+const DECK_MAX = 64 * 1024 * 1024;
 
 const randomEpoch = () => {
   const bytes = new Uint8Array(6);
@@ -110,6 +111,7 @@ export class Authority {
   submit(request: OpRequest, author: string): Submission {
     const { client, seq } = request ?? ({} as OpRequest);
     if (typeof client !== 'string' || !Number.isSafeInteger(seq) || seq < 1) return { answer: this.refuse('invalid') };
+    if (!parseVersion(request.base)) return { answer: this.refuse('stale') };
     const patches = checksum(JSON.stringify(request.patches) ?? '');
     const earlier = this.answers.get(client)?.get(seq);
     if (earlier) return { answer: earlier.base === request.base && earlier.patches === patches ? earlier.answer : this.refuse('invalid') };
@@ -151,6 +153,8 @@ export class Authority {
     for (let i = first; i < this.log.length && patches; i++) patches = shift(patches, this.log[i].op.patches, true);
     if (!patches) return { answer: this.refuse('conflict') };
     if (!valid(patches, this.text.length, this.text)) return { answer: this.refuse('invalid') };
+    const grown = patches.reduce((sum, p) => sum + p.text.length - (p.end - p.start), this.text.length);
+    if (grown > DECK_MAX && grown > this.text.length) return { answer: this.refuse('invalid') };
     patches = patches.filter((p) => p.start !== p.end || p.text !== '');
     const inverse = invert(this.text, patches);
     const lengthBefore = this.text.length;

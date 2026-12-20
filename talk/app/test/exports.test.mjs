@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { deckUrl, launch } from '../../scripts/chrome.mjs';
 import { findTools } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
-import { ExportQueue, localVideoFile, offline, pageSteps, readyMessage, stageDeckForChrome } from '../server/exports.ts';
+import { ExportQueue, STEPS_MAX, VIDEOS_MAX, localVideoFile, offline, pageSteps, readyMessage } from '../server/exports.ts';
+import { stage, stageProxy } from '../server/stage.ts';
 import { hashToken } from '../server/store.ts';
 import { startAppServer } from '../server/http.ts';
 
@@ -398,27 +401,56 @@ test('a talk folder or single web page export that needs the network at show tim
   assert.equal(singleDone.fileName ?? null, null);
 });
 
-test('a PowerPoint video must be a real file inside the staged project', (t) => {
+test('a PowerPoint video must be a real file inside the staged project', async (t) => {
   const base = mkdtempSync(join(tmpdir(), 'slides-pptx-media-'));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const project = join(base, 'project');
   const outside = join(base, 'outside');
   mkdirSync(join(project, 'media'), { recursive: true });
+  mkdirSync(join(base, 'other', 'media'), { recursive: true });
   mkdirSync(outside);
   writeFileSync(join(project, 'media', 'ok.mp4'), 'mp4');
+  writeFileSync(join(base, 'other', 'media', 'ok.mp4'), 'other');
   writeFileSync(join(outside, 'secret.mp4'), 'secret');
   symlinkSync(join(outside, 'secret.mp4'), join(project, 'media', 'escape.mp4'));
   symlinkSync(outside, join(project, 'linked'));
-  const staged = stageDeckForChrome(project, '<!doctype html>', null, {}, () => {});
-  t.after(() => staged.cleanup());
-  const roots = [staged.dir, project];
-  const video = (path) => ({ sources: [pathToFileURL(path).href], duration: 1000 });
-  assert.equal(localVideoFile(video(join(staged.dir, 'media', 'ok.mp4')), roots), realpathSync(join(project, 'media', 'ok.mp4')));
-  assert.throws(() => localVideoFile(video(join(staged.dir, 'media', 'escape.mp4')), roots), /outside the project/);
-  assert.throws(() => localVideoFile(video(join(staged.dir, 'linked', 'secret.mp4')), roots), /outside the project/);
-  assert.throws(() => localVideoFile({ sources: [`${pathToFileURL(join(project, 'media')).href}/../../outside/secret.mp4`], duration: 1 }, roots), /outside the project/);
-  assert.throws(() => localVideoFile(video(join(staged.dir, 'media', 'gone.mp4')), roots), /missing/);
-  assert.throws(() => localVideoFile({ sources: ['http://10.0.0.1/a.mp4'], duration: 1 }, roots), /not a file of the project/);
+  const staged = stage(project, '<!doctype html>', null, {});
+  const other = stage(join(base, 'other'), '<!doctype html>', null, {});
+  t.after(() => {
+    staged.cleanup();
+    other.cleanup();
+  });
+  const video = (address) => ({ sources: [address], duration: 1000 });
+  const at = (path, deck = staged) => new URL(path, deck.url).href;
+  assert.equal(await localVideoFile(video(at('media/ok.mp4')), staged), realpathSync(join(project, 'media', 'ok.mp4')));
+  const refused = [
+    at('media/escape.mp4'),
+    at('linked/secret.mp4'),
+    `${at('media')}/%2e%2e/%2e%2e/outside/secret.mp4`,
+    at('media/gone.mp4'),
+    at('media/ok.mp4', other),
+    pathToFileURL(join(project, 'media', 'ok.mp4')).href,
+    'http://10.0.0.1/a.mp4',
+  ];
+  for (const address of refused) await assert.rejects(localVideoFile(video(address), staged), /not a file of the project/, address);
+  staged.cleanup();
+  await assert.rejects(localVideoFile(video(at('media/ok.mp4')), staged), /not a file of the project/);
+});
+
+test('a PowerPoint export refuses a deck with too many steps or videos in a step, and cuts long text', () => {
+  const step = { top: 0, continues: false, name: 'x'.repeat(200_000), notes: ['n'.repeat(80_000), 'm'.repeat(80_000), 'never'], videos: [] };
+  assert.equal(pageSteps(Array.from({ length: STEPS_MAX }, () => ({ top: 0 }))).length, STEPS_MAX);
+  assert.throws(() => pageSteps(Array.from({ length: STEPS_MAX + 1 }, () => ({ top: 0 }))), /2001 steps, more than the 2000/);
+  const box = { x: 0, y: 0, width: 1, height: 1, duration: 1, sources: Array.from({ length: 50 }, (_, n) => `http://a/${n}.mp4`) };
+  assert.equal(pageSteps([{ videos: Array.from({ length: VIDEOS_MAX }, () => box) }])[0].videos.length, VIDEOS_MAX);
+  assert.throws(() => pageSteps([{ videos: Array.from({ length: VIDEOS_MAX + 1 }, () => box) }]), /101 videos and scenes, more than the 100/);
+  const [kept] = pageSteps([step]);
+  assert.equal(kept.name.length, 100_000);
+  assert.deepEqual(
+    kept.notes.map((note) => note.length),
+    [80_000, 20_000],
+  );
+  assert.equal(pageSteps([{ videos: [box] }])[0].videos[0].sources.length, 10);
 });
 
 test('a PowerPoint export keeps only the fields of the steps that it reads, so the deck cannot name a file to embed', () => {
@@ -464,29 +496,241 @@ test('a PowerPoint export keeps only the fields of the steps that it reads, so t
   assert.deepEqual(pageSteps({ length: 1, 0: listed[0] }), []);
 });
 
-test('staging cleans up its folder and fails when a file cannot be staged', (t) => {
-  const project = mkdtempSync(join(tmpdir(), 'slides-stage-fail-'));
-  t.after(() => rmSync(project, { recursive: true, force: true }));
-  writeFileSync(join(project, 'figure.png'), 'png');
-  const before = new Set(readdirSync(tmpdir()).filter((n) => n.startsWith('slides-export-stage-')));
-  assert.throws(
-    () =>
-      stageDeckForChrome(project, '<!doctype html>', null, {}, () => {}, () => {
-        throw new Error('could not stage figure.png for the export: disk full');
-      }),
-    /disk full/,
-  );
-  const after = readdirSync(tmpdir()).filter((n) => n.startsWith('slides-export-stage-') && !before.has(n));
-  assert.deepEqual(after, []);
-});
-
-test('pages of an export browser block every network request before they load anything', async () => {
+test('pages of an export browser block every network request before they load anything, and send the key of their staged deck', async () => {
   const calls = [];
   const page = { send: async (method, params) => calls.push([method, params]), close: async () => {} };
-  const browser = offline({ newPage: async () => page, close: async () => {} });
+  const browser = offline(
+    { newPage: async () => page, close: async () => {} },
+    { open: (p) => p.send('Network.setExtraHTTPHeaders', { headers: { key: 'k' } }) },
+  );
   assert.equal(await browser.newPage(), page);
   assert.deepEqual(calls, [
     ['Network.enable', undefined],
-    ['Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*', 'ftp://*'] }],
+    ['Network.setBlockedURLs', { urls: ['https://*', 'ws://*', 'wss://*', 'ftp://*'] }],
+    ['Network.setExtraHTTPHeaders', { headers: { key: 'k' } }],
   ]);
+});
+
+test('the staging listener answers only GET and HEAD for a file of a staged deck that carries its key', async (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'slides-stage-proxy-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(join(base, 'a', 'media'), { recursive: true });
+  writeFileSync(join(base, 'a', 'media', 'x.txt'), 'inside');
+  writeFileSync(join(base, 'a', 'project.json'), '{"secret":1}');
+  const proxy = new URL(await stageProxy());
+  const keys = [];
+  const deck = stage(join(base, 'a'), '<!doctype html><p>deck</p>', 'tex', {});
+  await deck.open({ send: async (_m, params) => keys.push(params.headers) });
+  t.after(() => deck.cleanup());
+  const ask = (method, path, headers = keys[0]) =>
+    new Promise((done, fail) => {
+      const req = request({ host: proxy.hostname, port: proxy.port, method, path, headers }, (res) => {
+        const parts = [];
+        res.on('data', (part) => parts.push(part));
+        res.on('end', () => done({ status: res.statusCode, body: Buffer.concat(parts).toString('utf8') }));
+      });
+      req.on('error', fail);
+      req.end();
+    });
+  const at = (path) => new URL(path, deck.url).href;
+  assert.deepEqual(await ask('GET', deck.url), { status: 200, body: '<!doctype html><p>deck</p>' });
+  assert.deepEqual(await ask('GET', at('media/x.txt')), { status: 200, body: 'inside' });
+  assert.deepEqual(await ask('GET', at('tex.js')), { status: 200, body: 'tex' });
+  assert.equal((await ask('HEAD', at('media/x.txt'))).status, 200);
+  assert.equal((await ask('GET', at('project.json'))).status, 404);
+  assert.equal((await ask('GET', at('media/x.txt'), {})).status, 403);
+  assert.equal((await ask('GET', at('media/x.txt'), { 'x-tycho-stage': 'wrong' })).status, 403);
+  assert.equal((await ask('POST', at('media/x.txt'))).status, 403);
+  assert.equal((await ask('OPTIONS', at('media/x.txt'))).status, 403);
+  assert.equal((await ask('GET', 'http://127.0.0.1:1/media/x.txt')).status, 403);
+  assert.equal((await ask('GET', 'http://example.com/media/x.txt')).status, 403);
+  assert.equal((await ask('GET', '/media/x.txt')).status, 403);
+  assert.equal((await ask('GET', at('media/x.txt').replace('.localhost/', '.localhost:8080/'))).status, 403);
+  const connect = await new Promise((done, fail) => {
+    const req = request({ host: proxy.hostname, port: proxy.port, method: 'CONNECT', path: 'example.com:443' });
+    req.on('connect', (res, socket) => {
+      socket.destroy();
+      done(res.statusCode);
+    });
+    req.on('error', fail);
+    req.end();
+  });
+  assert.equal(connect, 403);
+  deck.cleanup();
+  assert.equal((await ask('GET', at('media/x.txt'))).status, 403);
+});
+
+const CLIP = join(REPO_ROOT, 'test', 'pages', 'clip-a.mp4');
+const FIGURE = join(REPO_ROOT, 'test', 'pages', 'clip-a.png');
+
+async function listener(t) {
+  const hits = [];
+  const server = createServer((req, res) => {
+    hits.push(req.url);
+    res.end('<script>parent.postMessage("loopback", "*")</script>');
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => new Promise((done) => server.close(done)));
+  return { hits, port: server.address().port };
+}
+
+const hostile = (html, { secret, other, port }) =>
+  html.replace(
+    '<h2>First slide</h2>',
+    `<h2>First slide</h2>
+  <script>window.seen = []; addEventListener('message', (event) => window.seen.push(String(event.data)));</script>
+  <img id="figure" src="media/figure.png" style="width: 10%">
+  <video src="media/clip.mp4" preload="auto" muted style="width: 20%"></video>
+  <iframe src="media/own.html" style="width: 1px; height: 1px"></iframe>
+  <iframe src="${pathToFileURL(secret).href}" style="width: 1px; height: 1px"></iframe>
+  <iframe src="http://127.0.0.1:${port}/frame" style="width: 1px; height: 1px"></iframe>
+  <iframe src="${other}" style="width: 1px; height: 1px"></iframe>
+  <script>
+    for (const address of ['http://127.0.0.1:${port}/fetch', 'http://localhost:${port}/fetch', '${new URL('media/secret.txt', other).href}'])
+      fetch(address).then((response) => response.text()).then((text) => window.seen.push('read ' + text), () => {});
+  </script>`,
+  );
+
+test('a deck staged for an export browser renders its theme, figure, and video, and reaches no outside file, loopback port, or other deck', async (t) => {
+  const base = mkdtempSync(join(tmpdir(), 'slides-stage-reach-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const spy = await listener(t);
+  const secret = join(base, 'secret.html');
+  writeFileSync(secret, '<script>parent.postMessage("file", "*")</script>');
+  mkdirSync(join(base, 'other', 'media'), { recursive: true });
+  writeFileSync(join(base, 'other', 'media', 'secret.txt'), 'other deck');
+  const other = stage(join(base, 'other'), '<script>parent.postMessage("other deck", "*")</script>', null, {});
+  t.after(() => other.cleanup());
+
+  const dataDir = mkdtempSync(join(tmpdir(), 'slides-stage-reach-data-'));
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'] });
+  const srv = await startAppServer(config, { log: () => {} });
+  t.after(async () => {
+    await srv.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const { project } = await (
+    await send(`${srv.url}/api/projects`, {
+      method: 'POST',
+      headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Reach', template: 'blank' }),
+    })
+  ).json();
+  const files = `${srv.url}/api/projects/${project.id}/files`;
+  const blank = (await (await send(`${files}/index.html`, { headers: { Cookie: alice.cookie } })).json()).text;
+  const html = hostile(blank, { secret, other: other.url, port: spy.port });
+  const own = '<script>parent.postMessage("own", "*")</script>';
+  for (const [path, body] of [
+    ['media/clip.mp4', readFileSync(CLIP)],
+    ['media/figure.png', readFileSync(FIGURE)],
+    ['media/own.html', own],
+    ['index.html', html],
+  ]) {
+    const put = await send(`${files}/${path}`, { method: 'PUT', headers: { Cookie: alice.cookie }, body });
+    assert.ok(put.ok, await put.text());
+  }
+
+  const exported = await send(`${srv.url}/api/projects/${project.id}/exports`, {
+    method: 'POST',
+    headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ format: 'pptx', mode: 'dark', still: true }),
+  });
+  const { job } = await exported.json();
+  const done = await waitForExport(srv.url, alice.cookie, project.id, job.id, 180_000);
+  assert.equal(done.status, 'done', done.error);
+  const pptx = Buffer.from(
+    await (await send(`${srv.url}/api/projects/${project.id}/exports/${job.id}/download`, { headers: { Cookie: alice.cookie } })).arrayBuffer(),
+  );
+  assert.ok(pptx.includes('ppt/media/video1.mp4'));
+  assert.ok(!pptx.includes('ppt/media/video2.mp4'));
+  assert.ok(pptx.includes(readFileSync(CLIP)));
+
+  const folder = join(base, 'deck');
+  mkdirSync(join(folder, 'media'), { recursive: true });
+  copyFileSync(CLIP, join(folder, 'media', 'clip.mp4'));
+  copyFileSync(FIGURE, join(folder, 'media', 'figure.png'));
+  writeFileSync(join(folder, 'media', 'own.html'), own);
+  const deck = stage(folder, html, null, { theme: join(REPO_ROOT, 'theme'), brand: join(REPO_ROOT, 'brand') });
+  t.after(() => deck.cleanup());
+  const browser = offline(await launch({ proxy: await stageProxy() }), deck);
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(deckUrl(deck.url));
+  await page.waitFor(`window.Reveal?.isReady() && document.getElementById('figure').complete && document.querySelector('video').readyState >= 2`, 60_000);
+  await page.waitFor(`window.seen.includes('own')`, 30_000);
+  await new Promise((done) => setTimeout(done, 3000));
+  const shown = await page.evaluate(`({
+    origin: location.origin,
+    secure: isSecureContext,
+    figure: document.getElementById('figure').naturalWidth,
+    video: document.querySelector('video').duration,
+    theme: [...document.styleSheets].filter((sheet) => sheet.href?.includes('/theme/')).reduce((sum, sheet) => sum + sheet.cssRules.length, 0),
+    seen: window.seen,
+  })`);
+  assert.equal(shown.origin, new URL(deck.url).origin);
+  assert.equal(shown.secure, true);
+  assert.equal(shown.figure, 240);
+  assert.ok(shown.video > 0, String(shown.video));
+  assert.ok(shown.theme > 100, String(shown.theme));
+  assert.deepEqual(shown.seen, ['own']);
+  assert.deepEqual(spy.hits, []);
+});
+
+test('an export that does not finish by its deadline fails with a clear message, and the export after it runs', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'slides-export-deadline-'));
+  const config = loadConfig(
+    {},
+    {
+      host: '127.0.0.1',
+      port: 0,
+      dataDir,
+      repoRoot: REPO_ROOT,
+      devAuth: true,
+      secureCookies: false,
+      adminLogins: ['alice'],
+      exportConcurrency: 1,
+      exportTimeoutMs: 3000,
+    },
+  );
+  const srv = await startAppServer(config, { log: () => {} });
+  t.after(async () => {
+    await srv.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const { project } = await (
+    await send(`${srv.url}/api/projects`, {
+      method: 'POST',
+      headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Stuck', template: 'blank' }),
+    })
+  ).json();
+  const files = `${srv.url}/api/projects/${project.id}/files`;
+  const blank = (await (await send(`${files}/index.html`, { headers: { Cookie: alice.cookie } })).json()).text;
+  const stuck = blank.replace('<script>Beeson.start({});</script>', '');
+  assert.notEqual(stuck, blank);
+  const put = await send(`${files}/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: stuck });
+  assert.ok(put.ok, await put.text());
+  const start = Date.now();
+  const ask = async (format) =>
+    (
+      await (
+        await send(`${srv.url}/api/projects/${project.id}/exports`, {
+          method: 'POST',
+          headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ format, mode: 'dark' }),
+        })
+      ).json()
+    ).job;
+  const pdf = await ask('pdf');
+  const single = await ask('single');
+  const [pdfDone, singleDone] = await Promise.all([
+    waitForExport(srv.url, alice.cookie, project.id, pdf.id),
+    waitForExport(srv.url, alice.cookie, project.id, single.id),
+  ]);
+  assert.equal(pdfDone.status, 'failed');
+  assert.match(pdfDone.error, /the export did not finish within 3 s, hence it was stopped/);
+  assert.equal(singleDone.status, 'done', singleDone.error);
+  assert.ok(Date.now() - start < 60_000);
 });

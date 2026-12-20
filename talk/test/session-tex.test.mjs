@@ -185,9 +185,9 @@ test('a formula of an open Edit Formula field is applied after the macro that it
     const c = document.querySelector('tr[data-case="a macro that is not defined yet"] mjx-container');
     window.__formula = c;
     c.focus();
-    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     return true;
   })()`);
+  await press(ann, 'Enter');
   await ann.waitFor(`document.querySelector('.beeson-math textarea')?.value === '\\\\Q'`);
   server.write('preamble.tex', `${server.read('preamble.tex')}\\newcommand{\\Q}{\\mathbb{Q}}\n`);
   await ann.waitFor(`!!window.beesonTex.macros.Q && !window.__formula.isConnected`);
@@ -215,9 +215,9 @@ async function fieldOpen(t, cell, index) {
   await ann.evaluate(`(() => {
     const c = document.querySelectorAll('${CELL} mjx-container')[${index}];
     c.focus();
-    c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     return true;
   })()`);
+  await press(ann, 'Enter');
   await ann.waitFor(`!!document.querySelector('.beeson-math textarea')`);
   await press(ann, 'End');
   await typeKeys(ann, '^n');

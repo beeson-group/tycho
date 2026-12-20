@@ -1056,3 +1056,14 @@ test('a live merge that drops the edits of this page to keep the tags in order r
   assert.ok(lost.dropped.length > 0);
   assert.deepEqual(live(base.replace('Same words', 'Some words'), base.replace('Same words', 'Sane words')).dropped, []);
 });
+
+test('a slide moved in a deck of 40000 slides is found in a time that grows with the count of slides times its logarithm', () => {
+  const slides = Array.from({ length: 40_000 }, (_, i) => `<section>\n<p>Slide ${i}</p>\n</section>\n`);
+  const start = performance.now();
+  const found = changes(slides.join(''), [...slides.slice(1), slides[0]].join(''));
+  assert.ok(performance.now() - start < 5000, `${performance.now() - start} ms`);
+  assert.deepEqual(found, [
+    { start: 0, end: slides[0].length, text: '' },
+    { start: slides.join('').length, end: slides.join('').length, text: slides[0] },
+  ]);
+});

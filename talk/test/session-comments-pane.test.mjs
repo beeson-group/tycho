@@ -9,6 +9,7 @@ import { center, click, clickText, contrast, drag, GROUND, INK, press, type, typ
 import { NET } from './helpers/net.mjs';
 import { copied, goOffline, ROWS, tab } from './helpers/offline.mjs';
 import { post as request, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { PAGE_KEY } from './helpers/page-key.mjs';
 
 const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
@@ -875,7 +876,7 @@ test('a draft stays on the second of two elements that read the same, with the s
   clean(b);
 });
 
-const KEPT = `(() => { const d = JSON.parse(sessionStorage.getItem('beeson-session-comment-texts:' + location.pathname) || 'null')?.draft; return d && { text: d.text, fields: Object.keys(d.el ?? {}).sort() }; })()`;
+const KEPT = `(() => { const d = JSON.parse(sessionStorage.getItem('beeson-session-comment-texts:' + ${PAGE_KEY}) || 'null')?.draft; return d && { text: d.text, fields: Object.keys(d.el ?? {}).sort() }; })()`;
 
 test('a draft that a browser kept without the text before its element is found by its index among the elements that read the same', { timeout: 660_000 }, async (t) => {
   const browser = await launch({ offline: false });
@@ -1000,7 +1001,7 @@ test('a draft goes to its slide, and not to an element that reads the same, when
   await show(a, 'Two');
   await a.evaluate(`(() => { const x = document.querySelector('${DRAFT}'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); return true; })()`);
   await typeKeys(a, '!');
-  const OWN = `JSON.parse(sessionStorage.getItem('beeson-session-comment-texts:' + location.pathname) || 'null')?.draft?.el?.own?.twin`;
+  const OWN = `JSON.parse(sessionStorage.getItem('beeson-session-comment-texts:' + ${PAGE_KEY}) || 'null')?.draft?.el?.own?.twin`;
   await a.waitFor(`JSON.stringify(${OWN}) === '[0,2]'`);
   await a.evaluate('(window.__before = true, location.reload())').catch(() => {});
   await until(() => a.evaluate('!window.__before && !!window.BeesonEditor').catch(() => false), 'the page to load again');
@@ -1038,7 +1039,7 @@ test('a draft goes to its slide, and not to an element that reads the same, when
   await show(a, 'Two');
   await a.evaluate(`(() => { const x = document.querySelector('${DRAFT}'); x.focus(); x.setSelectionRange(x.value.length, x.value.length); return true; })()`);
   await typeKeys(a, '!');
-  const OWN = `JSON.parse(sessionStorage.getItem('beeson-session-comment-texts:' + location.pathname) || 'null')?.draft?.el?.own?.twin`;
+  const OWN = `JSON.parse(sessionStorage.getItem('beeson-session-comment-texts:' + ${PAGE_KEY}) || 'null')?.draft?.el?.own?.twin`;
   await a.waitFor(`JSON.stringify(${OWN}) === '[0,2]'`);
   const count = await loads(a);
   const accept = setInterval(() => a.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => {}), 200);
@@ -1308,10 +1309,14 @@ test('Enter, Tab, and Escape do nothing in a field while an input method compose
   await a.waitFor(`document.activeElement?.matches('${DRAFT}')`);
   await typeKeys(a, 'Hi @Be');
   await sees(a, `document.querySelectorAll('${PANE} .draft .people li').length`, 1);
-  const key = (init) => a.evaluate(`document.querySelector('${DRAFT}').dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...${JSON.stringify(init)} }))`);
-  await key({ key: 'Enter', isComposing: true });
-  await key({ key: 'Tab', keyCode: 229 });
-  await key({ key: 'Escape', isComposing: true });
+  const key = async ({ key }) => {
+    const base = { key, code: key, windowsVirtualKeyCode: 229, modifiers: 0 };
+    await a.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
+    await a.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+  };
+  await key({ key: 'Enter' });
+  await key({ key: 'Tab' });
+  await key({ key: 'Escape' });
   assert.deepEqual(await a.evaluate(`[document.querySelector('${DRAFT}')?.value ?? null, document.querySelector('${PANE} .draft .people')?.hidden ?? null]`), ['Hi @Be', false]);
   await press(a, 'Escape');
   await key({ key: 'Escape', keyCode: 229 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { byteExact, click, editorPage, state } from './helpers/editor.mjs';
+import { byteExact, click, editorPage, press, state } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-table-rows.html';
 const js = (v) => JSON.stringify(v);
@@ -38,7 +38,7 @@ test('Show Table Row by Row gives each body row a step of its own, as the rows o
   assert.equal((await state(page, 'steps.listDelivery')).label, 'Show Table Row by Row');
   await click(page, '.reveal section.present tbody tr:nth-child(1) td', { button: 'right' });
   await page.waitFor(`[...document.querySelectorAll('.beeson-edit-menu.cell .item .label')].some((l) => l.textContent === 'Show Table Row by Row')`);
-  await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await press(page, 'Escape');
   await exec(page, 'steps.listDelivery');
   await byteExact(page, [[body(ROWS), body(stepped([0, 1, 2]))]]);
   assert.equal((await state(page, 'edit.undo')).label, 'Undo Show Table Row by Row');

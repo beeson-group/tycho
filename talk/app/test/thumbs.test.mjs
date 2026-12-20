@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { loadConfig } from '../server/config.ts';
 import { projectTex } from '../server/exports.ts';
-import { Thumbs } from '../server/verify.ts';
+import { blankDeckHtml } from '../server/files.ts';
+import { CHECK_MS, deckSlides, Thumbs, WarmVerifier } from '../server/verify.ts';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const HTML = '<div class="reveal"><div class="slides"><section><h2>\\(\\inside + \\outside\\)</h2></section></div></div>';
 
@@ -57,4 +62,87 @@ test('a thumbnail that failed is tried again after the retry delay, not refused 
   assert.equal(thumbs.get('p1', root, '1.0.0', 'light'), null);
   await settle();
   assert.equal(String(thumbs.get('p1', root, '1.0.0', 'light')), 'image');
+});
+
+test('the slides of a deck are found in linear time, however many tags are left open or closed without an opening', () => {
+  const deck = `<div class="slides"><section>${'<a>'.repeat(50_000)}${'</b>'.repeat(50_000)}</section><section>two</section></div>`;
+  const started = performance.now();
+  const { coords } = deckSlides(deck);
+  assert.ok(performance.now() - started < 5000, `${Math.round(performance.now() - started)} ms`);
+  assert.deepEqual(coords, [
+    [0, 0],
+    [1, 0],
+  ]);
+  assert.deepEqual(
+    deckSlides('<div class="slides"><section><p>a</section><section><section><b>x</section><section>y</section></section><section>z</div>').coords,
+    [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [2, 0],
+    ],
+  );
+});
+
+function verifier(t, checkMs) {
+  const base = mkdtempSync(join(tmpdir(), 'slides-verify-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const config = loadConfig(
+    {},
+    {
+      host: '127.0.0.1',
+      port: 0,
+      dataDir: join(base, 'data'),
+      repoRoot: REPO_ROOT,
+      devAuth: true,
+      secureCookies: false,
+      warmChromeTabs: 1,
+      warmChromeIdleMs: 0,
+    },
+  );
+  const session = { root: join(base, 'talk'), authority: { text: '', version: '' } };
+  mkdirSync(session.root);
+  writeFileSync(join(session.root, 'tex.js'), '');
+  const verify = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session) }, () => {}, undefined, undefined, checkMs);
+  t.after(() => verify.close());
+  const check = (text, version) => {
+    session.authority = { text, version };
+    return verify.check({ projectId: 'p', projectSlug: 'p', themeVersion: config.currentThemeVersion });
+  };
+  return check;
+}
+
+test('a deck that shows more slides than its source has sections is not checked, and the result names both counts', async (t) => {
+  const check = verifier(t);
+  const more = blankDeckHtml('Verify').replace(
+    '<script src="theme/vendor/reveal/reveal.js">',
+    `<script>document.querySelector('.slides').append(...Array.from({ length: 5000 }, () => document.createElement('section')))</script>\n<script src="theme/vendor/reveal/reveal.js">`,
+  );
+  const result = await check(more, 'more');
+  assert.deepEqual(result.problems, [
+    { slide: 1, kind: 'slides', text: 'reveal.js shows 5002 slides, and the source of the deck has 2 sections, hence the deck was not checked' },
+  ]);
+  assert.deepEqual(result.slidesChecked, []);
+});
+
+test('an export is stopped after 90 minutes and a check after 30 minutes, which is about 3 times what the largest talk needs', () => {
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(tmpdir(), 'slides-deadlines'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false });
+  assert.equal(config.exportTimeoutMs, 90 * 60_000);
+  assert.equal(CHECK_MS, 30 * 60_000);
+});
+
+test('a check that does not finish by its deadline fails with a clear message, and the next check runs', async (t) => {
+  const check = verifier(t, 3000);
+  const blank = blankDeckHtml('Verify');
+  const stuck = blank.replace('<script>Beeson.start({});</script>', '');
+  assert.notEqual(stuck, blank);
+  const started = Date.now();
+  await assert.rejects(check(stuck, 'stuck'), /the check did not finish within 3 s, hence it was stopped/);
+  assert.ok(Date.now() - started < 60_000);
+  const result = await check(blank, 'blank');
+  assert.equal(result.totalSlides, 2);
+  assert.deepEqual(
+    result.problems.filter((problem) => problem.kind === 'slides'),
+    [],
+  );
 });

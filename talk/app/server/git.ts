@@ -19,6 +19,7 @@ const GIT_IGNORE_LINES = ['.session/', '.slides-sync/', '.DS_Store'];
 const RESERVED = ['.session', '.slides-sync'];
 const REPO_SLUG = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const WRITE_ROLES = new Set(['admin', 'maintain', 'write']);
+const READ_ROLES = new Set([...WRITE_ROLES, 'triage', 'read']);
 const ENV_KEYS = ['PATH', 'Path', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT', 'SystemRoot', 'USERPROFILE', 'LANG', 'LC_ALL'];
 const BOT_NAME = 'tycho.talk Auto-Backup';
 const BOT_EMAIL = 'tycho-talk-bot@users.noreply.github.com';
@@ -183,14 +184,33 @@ async function collaboratorPermission(config: ServerConfig, repo: string, login:
 
 export const githubHooks: { permission: RepoPermission } = { permission: collaboratorPermission };
 
-export async function authorizeRepoLink(config: ServerConfig, repo: string, user: { login: string; role: string }): Promise<void> {
-  if (user.role === 'admin') return;
+export type GitActor = { login: string; role: string; self?: boolean };
+
+type Access = 'read' | 'write';
+
+const missingAccess = (repo: string, user: GitActor, access: Access, use: string) =>
+  new GitError(`${user.self === false ? `${user.login} needs` : 'you need'} ${access} access to ${repo} ${use}`, 403);
+
+async function accessOf(config: ServerConfig, repo: string, user: GitActor): Promise<Access | null> {
+  if (user.role === 'admin') return 'write';
   const owner = repo.split('/')[0].toLowerCase();
   const orgs = config.githubAllowedOrgs.length ? config.githubAllowedOrgs : config.githubOrg ? [config.githubOrg] : [];
   const allowed = new Set([...orgs, user.login].map((o) => o.toLowerCase()));
   if (!allowed.has(owner)) throw new GitError(`repositories of ${owner} cannot be linked on this server`, 403);
   const level = await githubHooks.permission(config, repo, user.login);
-  if (!WRITE_ROLES.has(level)) throw new GitError(`you need write access to ${repo} to link it`, 403);
+  return WRITE_ROLES.has(level) ? 'write' : READ_ROLES.has(level) ? 'read' : null;
+}
+
+export async function authorizeRepoLink(config: ServerConfig, repo: string, user: GitActor): Promise<void> {
+  if ((await accessOf(config, repo, user)) !== 'write') throw missingAccess(repo, user, 'write', 'to link it');
+}
+
+async function authorizeRepoUse(config: ServerConfig, repo: string, actor: GitActor | null, need: Access, use: string): Promise<Access> {
+  if (!REPO_SLUG.test(repo)) return 'write';
+  if (!actor) throw new GitError(`the project has no owner who could have ${need} access to ${repo}`, 403);
+  const access = await accessOf(config, repo, actor);
+  if (!access || (need === 'write' && access !== 'write')) throw missingAccess(repo, actor, need, use);
+  return access;
 }
 
 export function validateRepoInput(repo: string, allowLocal: boolean): { normalized: string; isLocal: boolean } {
@@ -298,7 +318,7 @@ export async function linkGitRepo(dir: string, config: ServerConfig, repo: strin
     (r) => r.stdout.trim(),
     () => '',
   );
-  if (head && (await gitFetch(dir, config, repo, safeBranch).catch(() => false)) && !(await related(dir, head, `refs/remotes/origin/${safeBranch}`))) {
+  if (head && (await fetchBranch(dir, config, repo, safeBranch).catch(() => false)) && !(await related(dir, head, `refs/remotes/origin/${safeBranch}`))) {
     throw unrelatedHistory(safeBranch);
   }
   return { repo: repo.trim(), branch: safeBranch };
@@ -614,7 +634,14 @@ export async function gitCommit(
   return { committed: true, sha, message: subject, coAuthors };
 }
 
-export async function gitPush(dir: string, config: ServerConfig, repo: string, branch: string): Promise<{ branch: string; sha: string }> {
+export async function gitPush(
+  dir: string,
+  config: ServerConfig,
+  repo: string,
+  branch: string,
+  actor: GitActor | null,
+): Promise<{ branch: string; sha: string }> {
+  await authorizeRepoUse(config, repo, actor, 'write', 'to push to it');
   const safeBranch = await validateBranchName(branch);
   const env = await transportEnv(dir, config, repo);
   await runGit(dir, ['push', 'origin', `HEAD:refs/heads/${safeBranch}`], env);
@@ -645,8 +672,10 @@ export async function gitOfflineBranch(
     primaryUserId?: string | null;
     members?: Member[];
     session?: ProjectSession;
+    actor: GitActor | null;
   },
 ): Promise<{ branch: string; sha: string; start: string }> {
+  await authorizeRepoUse(config, options.repo, options.actor, 'write', 'to push to it');
   const branch = await validateBranchName(options.branch);
   if (branch === options.linkedBranch) throw new GitError(`the offline edits go on a new branch, not on ${branch}, which the app pulls`, 400);
   const head = await gitHead(dir);
@@ -663,7 +692,7 @@ export async function gitOfflineBranch(
   }
   await gitCommit(dir, { ...options, message: `Save the edits of the app before the offline edits of ${options.authorName}` });
   try {
-    await gitPush(dir, config, options.repo, options.linkedBranch);
+    await gitPush(dir, config, options.repo, options.linkedBranch, options.actor);
   } catch {
     throw new GitError(`the edits of the app could not be pushed to ${options.linkedBranch} of ${options.repo} first. Press Pull and Push in the Git drawer of the app, then run tycho-talk sync again`, 412);
   }
@@ -691,7 +720,12 @@ export async function gitOfflineBranch(
   }
 }
 
-export async function gitFetch(dir: string, config: ServerConfig, repo: string, branch: string): Promise<boolean> {
+export async function gitFetch(dir: string, config: ServerConfig, repo: string, branch: string, actor: GitActor | null): Promise<boolean> {
+  await authorizeRepoUse(config, repo, actor, 'read', 'to fetch from it');
+  return fetchBranch(dir, config, repo, branch);
+}
+
+async function fetchBranch(dir: string, config: ServerConfig, repo: string, branch: string): Promise<boolean> {
   if (!existsSync(join(dir, '.git'))) return false;
   const safeBranch = await validateBranchName(branch);
   const env = await transportEnv(dir, config, repo);
@@ -718,10 +752,16 @@ async function freeConflictBranch(dir: string): Promise<string> {
   throw new GitError('no free name for a conflict branch was found', 500);
 }
 
-async function saveConflict(dir: string, sha: string, env: Record<string, string>): Promise<{ conflictBranch: string; conflictBranchPushed: boolean; pushError?: string }> {
+async function saveConflict(
+  dir: string,
+  sha: string,
+  env: Record<string, string>,
+  pushRefusal: string | null,
+): Promise<{ conflictBranch: string; conflictBranchPushed: boolean; pushError?: string }> {
   const existing = (await runGit(dir, ['for-each-ref', '--points-at', sha, '--format=%(refname:short)', 'refs/heads/slides-conflict-*'])).stdout.split('\n')[0].trim();
   const conflictBranch = existing || (await freeConflictBranch(dir));
   if (!existing) await runGit(dir, ['branch', conflictBranch, sha]);
+  if (pushRefusal) return { conflictBranch, conflictBranchPushed: false, pushError: pushRefusal };
   try {
     await runGit(dir, ['push', 'origin', `refs/heads/${conflictBranch}:refs/heads/${conflictBranch}`], env);
     return { conflictBranch, conflictBranchPushed: true };
@@ -760,13 +800,16 @@ export async function gitPullSafe(
     primaryUserId?: string | null;
     members?: Member[];
     session?: ProjectSession;
+    actor: GitActor | null;
   },
 ): Promise<GitPullResult> {
+  const access = await authorizeRepoUse(config, options.repo, options.actor, 'read', 'to pull from it');
+  const pushRefusal = access === 'write' || !options.actor ? null : missingAccess(options.repo, options.actor, 'write', 'to push to it').message;
   const safeBranch = await validateBranchName(options.branch);
   if (!existsSync(join(dir, '.git'))) return { status: 'no-remote', branch: safeBranch, message: 'Git repository is not initialized' };
   await flushSession(options.session);
   const env = await transportEnv(dir, config, options.repo, identity(options.authorName, options.authorEmail));
-  if (!(await gitFetch(dir, config, options.repo, safeBranch))) {
+  if (!(await fetchBranch(dir, config, options.repo, safeBranch))) {
     return { status: 'up-to-date', branch: safeBranch, message: `Remote branch ${safeBranch} does not exist yet` };
   }
   const tracking = `refs/remotes/origin/${safeBranch}`;
@@ -805,7 +848,7 @@ export async function gitPullSafe(
       return { status: 'fast-forward', branch: safeBranch, sha: remoteSha, message: 'Checked out remote branch' };
     }
     const committed = await commitLocal('Save local slides before syncing remote');
-    const saved = await saveConflict(dir, committed.sha!, env);
+    const saved = await saveConflict(dir, committed.sha!, env, pushRefusal);
     return {
       status: 'conflict-branch',
       branch: safeBranch,
@@ -837,7 +880,7 @@ export async function gitPullSafe(
         if (exitCode(e) !== 1) throw (await related(dir, headSha, remoteSha)) ? e : unrelatedHistory(safeBranch);
       }
       if (!mergedTree) {
-        const saved = await saveConflict(dir, headSha, env);
+        const saved = await saveConflict(dir, headSha, env, pushRefusal);
         return {
           status: 'conflict-branch',
           branch: safeBranch,
@@ -885,13 +928,15 @@ export async function gitCommitAndSync(
     primaryUserId?: string | null;
     members?: Member[];
     session?: ProjectSession;
+    actor: GitActor | null;
   },
 ): Promise<{ commit: { committed: boolean; sha: string | null; message: string; coAuthors: CoAuthor[] }; pull: GitPullResult; pushed: boolean; pushError?: string }> {
+  await authorizeRepoUse(config, options.repo, options.actor, 'write', 'to push to it');
   const commit = await gitCommit(dir, options);
   const pull = await gitPullSafe(dir, config, options);
   if (pull.status === 'conflict-branch' || pull.status === 'no-remote') return { commit, pull, pushed: false };
   try {
-    await gitPush(dir, config, options.repo, options.branch);
+    await gitPush(dir, config, options.repo, options.branch, options.actor);
     return { commit, pull, pushed: true };
   } catch (e) {
     return { commit, pull, pushed: false, pushError: (e as Error).message };
@@ -975,6 +1020,7 @@ export class GitAutoBackup {
     await flushSession(session);
     const status = await gitStatus(dir, schedule.branch);
     if (!status.remote || (!status.dirty && status.ahead === 0)) return false;
+    const actor = schedule.owner && { ...schedule.owner, self: false };
     if (!status.dirty) {
       const pull = await gitPullSafe(dir, this.config, {
         repo: schedule.repo,
@@ -984,13 +1030,14 @@ export class GitAutoBackup {
         primaryUserId: null,
         members: schedule.members,
         session,
+        actor,
       });
       if (pull.status === 'conflict-branch') {
         this.log(`auto-backup of ${projectId} hit a conflict and saved local commits on ${pull.conflictBranch}`);
         return true;
       }
       if (pull.status === 'no-remote') return false;
-      await gitPush(dir, this.config, schedule.repo, schedule.branch);
+      await gitPush(dir, this.config, schedule.repo, schedule.branch, actor);
       return true;
     }
     const result = await gitCommitAndSync(dir, this.config, {
@@ -1002,6 +1049,7 @@ export class GitAutoBackup {
       primaryUserId: null,
       members: schedule.members,
       session,
+      actor,
     });
     if (result.pushError) this.log(`auto-backup of ${projectId} was committed but not pushed: ${result.pushError}`);
     return true;

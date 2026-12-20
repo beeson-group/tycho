@@ -28,7 +28,8 @@ export function findChrome({ env = process.env, platform = process.platform } = 
 }
 
 export function deckUrl(deck, query = '', hash = '') {
-  return `${pathToFileURL(resolve(deck)).href}${query ? `?${query}` : ''}${hash ? `#${hash}` : ''}`;
+  const base = /^https?:\/\//.test(deck) ? deck : pathToFileURL(resolve(deck)).href;
+  return `${base}${query ? `?${query}` : ''}${hash ? `#${hash}` : ''}`;
 }
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -61,7 +62,9 @@ function leaveProfile(profile, error) {
   leftProfiles.add(profile);
 }
 
-export function chromeArgs({ profile, offline = true, wholeFrames = false, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
+export const sandboxRefused = (text) => /No usable sandbox|Running as root without --no-sandbox|SUID sandbox helper binary was found, but is not configured correctly/.test(text);
+
+export function chromeArgs({ profile, offline = true, wholeFrames = false, proxy = null, sandbox = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
   return [
     '--headless=new',
     '--remote-debugging-pipe',
@@ -73,10 +76,11 @@ export function chromeArgs({ profile, offline = true, wholeFrames = false, platf
     '--enable-unsafe-swiftshader',
     ...(ci && platform === 'darwin' ? ['--use-angle=swiftshader'] : []),
     ...(ci && platform === 'win32' ? ['--use-angle=d3d11-warp', '--disable-gpu-compositing'] : []),
-    ...(platform === 'linux' ? ['--no-sandbox'] : []),
+    ...(sandbox ? [] : ['--no-sandbox']),
     ...(platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone'] : []),
     ...(platform === 'win32' ? ['--disable-features=TcpPortRandomizationWin'] : []),
-    `--host-resolver-rules=MAP * ~NOTFOUND${offline ? '' : ', EXCLUDE 127.0.0.1'}`,
+    `--host-resolver-rules=MAP * ~NOTFOUND${offline && !proxy ? '' : ', EXCLUDE 127.0.0.1'}`,
+    ...(proxy ? [`--proxy-server=${proxy}`, '--proxy-bypass-list=<-loopback>'] : []),
     ...(wholeFrames ? ['--run-all-compositor-stages-before-draw'] : []),
     ...(wholeFrames ? ['--disable-lcd-text'] : []),
     'about:blank',
@@ -84,6 +88,32 @@ export function chromeArgs({ profile, offline = true, wholeFrames = false, platf
 }
 
 const CRASH_LINE_WAIT = 2000;
+
+const ERRORS = 100;
+const ERROR_LENGTH = 2000;
+
+export function messageReader(deliver, fail) {
+  const parts = [];
+  let failed = false;
+  return (chunk) => {
+    if (failed) return;
+    try {
+      let end;
+      while ((end = chunk.indexOf('\0')) >= 0) {
+        parts.push(chunk.slice(0, end));
+        chunk = chunk.slice(end + 1);
+        const message = JSON.parse(parts.join(''));
+        parts.length = 0;
+        deliver(message);
+      }
+      if (chunk) parts.push(chunk);
+    } catch (error) {
+      failed = true;
+      parts.length = 0;
+      fail(error);
+    }
+  };
+}
 
 const LOADING = `(() => {
   const loaded = new Set(performance.getEntriesByType('resource').map((e) => e.name));
@@ -95,16 +125,23 @@ const LAUNCHES = 3;
 
 const PRINT_PER_PAGE = 1000;
 
+let sandboxless = false;
+
 export async function launch({ probe = 10000, ...options } = {}) {
-  if (!probe) return start(options);
+  if (!probe) return start({ ...options, sandbox: !sandboxless });
   for (let n = 1; ; n++) {
-    const browser = await start(options);
+    const sandbox = !sandboxless;
+    const browser = await start({ ...options, sandbox });
     let page;
     try {
       page = await browser.newPage({ width: 16, height: 16 });
     } catch (error) {
       await browser.close();
-      throw error;
+      if (!sandbox || !sandboxRefused(error.message)) throw error;
+      sandboxless = true;
+      process.stderr.write('Chrome could not start its sandbox on this machine, hence it is run without it\n');
+      n--;
+      continue;
     }
     const shot = await page.send('Page.captureScreenshot', { format: 'png' }, probe).then(() => null, (error) => error);
     if (!shot) return browser;
@@ -113,10 +150,10 @@ export async function launch({ probe = 10000, ...options } = {}) {
   }
 }
 
-async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false } = {}) {
+async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false, proxy = null, sandbox = true } = {}) {
   const chrome = findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'beeson-chrome-'));
-  const args = chromeArgs({ profile, offline, wholeFrames });
+  const args = chromeArgs({ profile, offline, wholeFrames, proxy, sandbox });
   const child = spawn(chrome, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.setEncoding('utf8');
@@ -135,7 +172,16 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
     done(...a);
   }));
   const crashed = new Promise((_, fail) => {
-    child.once('exit', (code, signal) => fail(new Error(`Chrome exited with ${signal ?? `code ${code}`}\n${stderr}`)));
+    child.once('exit', (code, signal) => {
+      let timer;
+      const told = () => {
+        clearTimeout(timer);
+        fail(new Error(`Chrome exited with ${signal ?? `code ${code}`}\n${stderr}`));
+      };
+      if (child.stderr.readableEnded || child.stderr.destroyed) return told();
+      timer = setTimeout(told, CRASH_LINE_WAIT);
+      child.stderr.once('end', told).once('close', told);
+    });
   });
   crashed.catch(() => {});
   child.stdio[3].on('error', () => {});
@@ -151,28 +197,25 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
   let nextId = 1;
   const pending = new Map();
   const listeners = new Set();
-  const parts = [];
+  let broken = null;
   child.stdio[4].setEncoding('utf8');
-  child.stdio[4].on('data', (chunk) => {
-    let end;
-    while ((end = chunk.indexOf('\0')) >= 0) {
-      parts.push(chunk.slice(0, end));
-      chunk = chunk.slice(end + 1);
-      const message = JSON.parse(parts.join(''));
-      parts.length = 0;
-      if (message.id && pending.has(message.id)) {
-        const { done, fail } = pending.get(message.id);
-        pending.delete(message.id);
-        if (message.error) fail(new Error(`${message.error.message} (${message.error.code})`));
-        else done(message.result);
-      } else if (message.method) {
-        for (const listener of listeners) listener(message);
-      }
+  child.stdio[4].on('data', messageReader((message) => {
+    if (message.id && pending.has(message.id)) {
+      const { done, fail } = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) fail(new Error(`${message.error.message} (${message.error.code})`));
+      else done(message.result);
+    } else if (message.method) {
+      for (const listener of listeners) listener(message);
     }
-    if (chunk) parts.push(chunk);
-  });
+  }, (error) => {
+    close().catch(() => {});
+    broken = new Error(`a message of Chrome could not be read, hence Chrome was closed: ${error.message}`);
+    for (const call of pending.values()) call.fail(broken);
+  }));
 
   function send(method, params = {}, sessionId, limit = timeout) {
+    if (broken) return Promise.reject(broken);
     const id = nextId++;
     child.stdio[3].write(`${JSON.stringify({ id, method, params, sessionId })}\0`);
     const what = typeof params.expression === 'string' ? `${method} of ${params.expression.slice(0, 300)}` : method;
@@ -203,15 +246,19 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
         started = true;
         ({ sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }, undefined, setupLimit));
         call = (method, params, limit = timeout) => send(method, params, sessionId, limit);
+        const note = (text) => {
+          if (errors.length < ERRORS) errors.push(String(text).slice(0, ERROR_LENGTH));
+          else if (errors.length === ERRORS) errors.push(`more errors, of which only the first ${ERRORS} were kept`);
+        };
         onEvent = ({ method, params, sessionId: from }) => {
           if (from !== sessionId) return;
           if (method === 'Runtime.exceptionThrown') {
             const details = params.exceptionDetails;
-            errors.push(details.exception?.description ?? details.text);
+            note(details.exception?.description ?? details.text);
           } else if (method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(params.type)) {
-            errors.push(`console.${params.type}: ${params.args.map((a) => a.value ?? a.description).join(' ')}`);
+            note(`console.${params.type}: ${params.args.map((a) => a.value ?? a.description).join(' ')}`);
           } else if (method === 'Log.entryAdded' && (params.entry.level === 'error' || params.entry.text.includes('GL_INVALID'))) {
-            errors.push(`${params.entry.text} ${params.entry.url ?? ''}`.trim());
+            note(`${params.entry.text} ${params.entry.url ?? ''}`.trim());
           }
         };
         listeners.add(onEvent);
@@ -381,7 +428,13 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
     };
   }
 
-  async function close() {
+  let closing = null;
+
+  function close() {
+    return (closing ??= shut());
+  }
+
+  async function shut() {
     let timer;
     try {
       send('Browser.close').catch(() => {});

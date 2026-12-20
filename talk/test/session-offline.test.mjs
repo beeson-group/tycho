@@ -8,9 +8,10 @@ import { launch as launchDriver } from '../scripts/webdriver.mjs';
 import { startRelay } from '../scripts/relay.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
-import { click, type } from './helpers/editor.mjs';
-import { ACTION, CONFLICTS, copied, downloads, dropFiles, edit, el, goOffline, goOnline, press, released, ROWS, rows, SHOWN, tab } from './helpers/offline.mjs';
+import { click, press as key, type } from './helpers/editor.mjs';
+import { ACTION, CONFLICTS, copied, crash, downloads, dropFiles, edit, el, goOffline, goOnline, press, released, ROWS, rows, SHOWN, tab } from './helpers/offline.mjs';
 import { post, raw, until } from './helpers/session.mjs';
+import { PAGE_KEY, pageKey, sealed } from './helpers/page-key.mjs';
 
 const SECRET = 'the secret of the group for this test';
 const IMAGE = resolve('demo/figure-light.png');
@@ -221,7 +222,7 @@ async function conflicted(t, browser) {
     items: ['Slide 1: “Opening slide”'],
     buttons: ['Download my version', 'Keep theirs', 'Keep mine'],
   });
-  await ann.evaluate(`document.querySelector('dialog.beeson-session-conflicts[open]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await key(ann, 'Escape');
   assert.ok(await ann.evaluate(`!!document.querySelector('dialog.beeson-session-conflicts[open]') && ${TEXT}.includes('<p>Opening slide</p>')`));
   return { server, ann, ben };
 }
@@ -345,7 +346,7 @@ async function probeOf(browser, server) {
   return probe;
 }
 
-test('the save state says that an edit made offline is kept only once a copy contains it, and a crash of the page then keeps it', { timeout: 120_000 }, async (t) => {
+test('the save state says that an edit made offline is kept only once a copy contains it, and a crash of the page then keeps it', { timeout: 420_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -359,12 +360,75 @@ test('the save state says that an edit made offline is kept only once a copy con
   const kept = await rows(a);
   assert.equal(kept.length, 1, 'a copy is in IndexedDB once the save state says that the changes are kept');
   assert.ok(kept[0].mine.includes('<p>First slide before a crash</p>'));
-  a.send('Page.crash').catch(() => {});
-  await released(probe, kept[0].id);
+  crash(a);
   const again = await tab(browser, url);
-  assert.equal(await converge(server, [again]), TALK.replace('<p>First slide</p>', '<p>First slide before a crash</p>'));
+  assert.equal(await converge(server, [again], 'the next page to take over the copy of the crashed page', 300_000), TALK.replace('<p>First slide</p>', '<p>First slide before a crash</p>'));
   clean(again);
+  clean(probe);
 });
+
+const HOLD_LOCK = (id) => `(navigator.locks.request('beeson-session-copy:${id}', () => new Promise((free) => (window.__free = free))), true)`;
+
+test('a page that starts while the copy of a crashed page is still in use is usable at once, and takes the copy over once its lock is free', { timeout: 420_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const url = sessionUrl(server.edit);
+  const a = await tab(browser, url);
+  const probe = await probeOf(browser, server);
+  await converge(server, [a]);
+  const token = await a.evaluate(`${C}.token`);
+  await goOffline(a);
+  await edit(a, 0, 'p', ' before a crash');
+  const id = await copied(a, '<p>First slide before a crash</p>');
+  await probe.evaluate(HOLD_LOCK(id));
+  crash(a);
+  await probe.waitFor('!!window.__free', 300_000);
+  const b = await tab(browser, url);
+  await edit(b, 1, 'p', ' while the copy is in use');
+  const waited = TALK.replace('<p>Second slide</p>', '<p>Second slide while the copy is in use</p>');
+  assert.equal(await converge(server, [b]), waited);
+  assert.ok((await rows(b)).some((r) => r.id === id), 'the copy of the crashed page is taken over while its lock is held');
+  await probe.evaluate('(window.__free(), true)');
+  await until(() => server.read().includes('before a crash'), 'the page to take over the copy');
+  assert.equal(await converge(server, [b]), waited.replace('<p>First slide</p>', '<p>First slide before a crash</p>'));
+  await b.waitFor(`${STATE} === 'Sent your changes on slide 1 from before the page was closed'`);
+  await b.waitFor(`(${ROWS}).then((r) => r.length === 0)`);
+  const late = await (await post(server.edit.port, `${server.edit.base}.session/op`, { token, seq: 9, base: 'x', patches: [{ start: 0, end: 0, text: '<!-- late -->' }] })).json();
+  assert.equal(late.reason, 'unknown', 'the token of the crashed page is retired');
+  clean(b);
+  clean(probe);
+});
+
+for (const how of ['with a copy', 'after its changes were sent']) {
+  test(`a page that starts while another tab keeps a copy does what a new page would do when this tab is closed ${how}`, { timeout: 300_000 }, async (t) => {
+    const browser = await launch({ offline: false });
+    t.after(() => browser.close());
+    const server = await talk(t);
+    const url = sessionUrl(server.edit);
+    const a = await tab(browser, url);
+    await converge(server, [a]);
+    await goOffline(a);
+    await edit(a, 0, 'p', ' in tab A');
+    const id = await copied(a, '<p>First slide in tab A</p>');
+    const b = await tab(browser, url);
+    await converge(server, [b]);
+    assert.ok((await rows(b)).some((r) => r.id === id), 'the copy of a tab that is open is taken over');
+    if (how !== 'with a copy') {
+      await goOnline(a);
+      await converge(server, [a, b]);
+      await b.waitFor(`(${ROWS}).then((r) => !r.some((x) => x.id === ${JSON.stringify(id)}))`);
+    }
+    await a.close();
+    const text = TALK.replace('<p>First slide</p>', '<p>First slide in tab A</p>');
+    await until(() => server.read().includes('in tab A'), 'the page to take over the copy of the closed tab');
+    await b.waitFor(`(${ROWS}).then((r) => r.length === 0)`);
+    await new Promise((done) => setTimeout(done, 1000));
+    assert.equal(await converge(server, [b]), text);
+    assert.equal(await b.evaluate(`!!document.querySelector('dialog.beeson-session-conflicts[open]')`), false);
+    clean(b);
+  });
+}
 
 test('an edit typed after a load that takes over a copy, before hello is answered, is kept with the copy and reaches index.html', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
@@ -508,17 +572,17 @@ const ALL = `new Promise((done) => {
 })`;
 
 const plant = (page, row) =>
-  page.evaluate(`new Promise((done, fail) => {
+  page.evaluate(`(async () => ({ ...${row} }))().then((row) => new Promise((done, fail) => {
     const r = indexedDB.open('beeson-session', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('copies', { keyPath: 'id' }).createIndex('key', 'key');
     r.onerror = () => fail(r.error);
     r.onsuccess = () => {
       const t = r.result.transaction('copies', 'readwrite');
-      t.objectStore('copies').put({ key: location.origin + location.pathname, files: [], ...${row} });
+      t.objectStore('copies').put({ key: ${PAGE_KEY}, files: [], ...row });
       t.oncomplete = () => (r.result.close(), done(true));
       t.onerror = () => fail(t.error);
     };
-  })`);
+  }))`);
 
 test('the next page retires the tokens of the closed pages of the copies that it takes over at its join and merges after it, leaves a copy of a page closed after its join, and merges such a copy of an older client', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
@@ -528,20 +592,23 @@ test('the next page retires the tokens of the closed pages of the copies that it
   const [a, b, d] = [await call('hello', { name: 'Xa' }), await call('hello', { name: 'Xb' }), await call('hello', { name: 'Xd' })];
   const probe = await probeOf(browser, server);
   const now = Date.now();
-  const row = (id, from, to, beat, token) => JSON.stringify({ id, base: TALK, v: a.v, mine: TALK.replace(from, to), beat, made: beat, tokens: [token] });
+  const row = (id, from, to, beat, token) => `{ ...${JSON.stringify({ id, base: TALK, v: a.v, mine: TALK.replace(from, to), beat, made: beat })}, sealed: await ${sealed(JSON.stringify([token]))} }`;
   await plant(probe, row('a', 'First slide', 'TOKTA slide', now - 2, a.token));
   await plant(probe, row('b', 'First slide', 'TOKTB slide', now - 1, b.token));
   const c = await tab(browser, sessionUrl(server.edit), { script: 'window.__blockOps = true' });
   await plant(probe, row('d', '<li>Beta</li>', '<li>Beta by D</li>', now, d.token));
   await plant(probe, JSON.stringify({ id: 'e', base: TALK, v: a.v, mine: TALK.replace('<li>Alpha</li>', '<li>Alpha by E</li>'), beat: now, made: now }));
+  await plant(probe, JSON.stringify({ id: 'f', base: TALK, v: a.v, mine: TALK.replace('<h2>Two</h2>', '<h2>Two by F</h2>'), beat: now, made: now, sealed: '' }));
+  await plant(probe, JSON.stringify({ id: 'g', base: TALK, v: a.v, mine: TALK.replace('<p>Second slide</p>', '<p>Second slide by G</p>'), beat: now, made: now, sealed: btoa('x'.repeat(40)) }));
   await c.evaluate(`(window.__blockOps = false, ${C}.tryNow(), true)`);
   await front(c);
   await c.waitFor(`!!document.querySelector('dialog.beeson-session-conflicts[open]')`);
   await press(c, 'Keep mine');
   const text = await converge(server, [c]);
   assert.ok(text.includes('<p>TOKTB slide</p>') && !text.includes('by D'), 'the copy of the page closed after the join is left for the next join');
+  assert.ok(!text.includes('by F') && !text.includes('by G'), 'a copy whose tokens are not sealed yet, or whose seal cannot be opened, is left as well');
   assert.ok(text.includes('<li>Alpha by E</li>'), 'the copy of the older client is merged');
-  await probe.waitFor(`(${ROWS}).then((r) => r.map((x) => x.id).join() === 'd')`);
+  await probe.waitFor(`(${ROWS}).then((r) => r.map((x) => x.id).sort().join() === 'd,f,g')`);
   const late = async (page) => (await call('op', { token: page.token, seq: 1, base: page.v, patches: [{ start: 0, end: 0, text: '<!-- late -->' }] })).reason ?? 'ok';
   assert.deepEqual([await late(a), await late(b)], ['unknown', 'unknown']);
   clean(c);
@@ -604,12 +671,12 @@ test('a copy of an earlier session is added to a deck that changed since only wh
   await t.test('a copy older than 30 days is deleted at a join without a dialog, also one of another address of the origin', async () => {
     const before = server.read();
     await plant(probe, row('earlier-old', Date.now() - 31 * DAY, picture));
-    await plant(probe, `{ ...${row('elsewhere-old', Date.now() - 31 * DAY)}, key: location.origin + '/another/index.html' }`);
-    await plant(probe, `{ ...${row('elsewhere-new', Date.now() - 2 * DAY)}, key: location.origin + '/another/index.html' }`);
+    await plant(probe, `{ ...${row('elsewhere-old', Date.now() - 31 * DAY)}, key: ${pageKey("'/another/index.html'")} }`);
+    await plant(probe, `{ ...${row('elsewhere-new', Date.now() - 2 * DAY)}, key: ${pageKey("'/another/index.html'")} }`);
     const page = await tab(browser, url);
     assert.equal(await converge(server, [page]), before);
     assert.equal(await page.evaluate(`!!document.querySelector('dialog.beeson-session-earlier[open]')`), false);
-    assert.deepEqual(await page.evaluate(ALL), [{ id: 'elsewhere-new', key: await probe.evaluate(`location.origin + '/another/index.html'`) }]);
+    assert.deepEqual(await page.evaluate(ALL), [{ id: 'elsewhere-new', key: await probe.evaluate(pageKey("'/another/index.html'")) }]);
     assert.equal(await page.evaluate(`${C}.shell.media.get('media/earlier.png')`), null);
     clean(page);
     await page.close();
@@ -720,7 +787,7 @@ const FILES = `new Promise((done) => {
     const q = r.result.transaction('copies').objectStore('copies').getAll();
     q.onsuccess = () => {
       r.result.close();
-      done(q.result.filter((x) => x.key === location.origin + location.pathname).flatMap((x) => (x.files ?? []).map((f) => f.path)));
+      done(q.result.filter((x) => x.key === ${PAGE_KEY}).flatMap((x) => (x.files ?? []).map((f) => f.path)));
     };
   };
 })`;

@@ -163,3 +163,31 @@ test('the page of the speaker view finishes loading, so that Firefox does not de
   await page.waitFor(`!!window.__speaker?.document.querySelector('#current-slide iframe')`, 30000);
   await page.waitFor(`window.__speaker.document.readyState === 'complete'`);
 });
+
+test('a page of another origin neither moves a deck in a frame through the API of Reveal nor is sent its notes', { timeout: 60000 }, async (t) => {
+  const other = await serve('.');
+  t.after(() => other.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  t.after(() => page.close());
+  await page.goto(`${other.origin}/theme/beeson.css`);
+  await page.evaluate(`(() => {
+    window.__heard = [];
+    window.addEventListener('message', (ev) => { if (typeof ev.data === 'string') window.__heard.push(JSON.parse(ev.data)); });
+    const frame = document.createElement('iframe');
+    frame.width = 1280;
+    frame.height = 720;
+    frame.src = ${JSON.stringify(`${server.origin}/${DECK}?postMessageEvents=true&transition=none#/0`)};
+    document.body.append(frame);
+    return true;
+  })()`);
+  await page.waitFor(`window.__heard.some((m) => m.eventName === 'ready')`, 30000);
+  const before = await page.evaluate('window.__heard.length');
+  await page.evaluate(`(() => {
+    const w = document.querySelector('iframe').contentWindow;
+    for (const m of [{ method: 'slide', args: [2] }, { method: 'setState', args: [{ indexh: 1, indexv: 0, indexf: 2 }] }, { method: 'triggerKey', args: [39] }, { namespace: 'reveal-notes', type: 'heartbeat' }]) w.postMessage(JSON.stringify(m), '*');
+    return true;
+  })()`);
+  await new Promise((done) => setTimeout(done, 1500));
+  const heard = await page.evaluate(`window.__heard.slice(${before})`);
+  assert.deepEqual(heard.filter((m) => m.namespace === 'reveal-notes' || m.eventName !== 'callback'), [], 'the deck answers a page of another origin');
+});

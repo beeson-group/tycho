@@ -6,6 +6,7 @@ import { bdi, make, style } from './dom.ts';
 import { stopFollowing } from './follow.ts';
 import { toneOf, whenOf } from './labels.ts';
 import type { OpenMenu } from '../../editor/ui/menu.ts';
+import { pageKey } from './page-key.ts';
 import { initials, inkOf } from './people.ts';
 import { mountToasts, toast, type ToastButton, type ToastKind } from './toast.ts';
 import { Failure } from './transport.ts';
@@ -901,7 +902,7 @@ function message(e: unknown): string {
 const named = (name: string, after: string): Node[] => [bdi(name), document.createTextNode(after)];
 
 const SLIDES = '.reveal .slides section';
-const TEXTS = `beeson-session-comment-texts:${location.pathname}`;
+const TEXTS = `beeson-session-comment-texts:${pageKey()}`;
 
 type Saved = { draft: (Kept & { slide: Spot | null; el: Spot | null }) | null; replies: Record<string, Kept> };
 
@@ -909,7 +910,7 @@ const nameOf = (client: Client, person: string): string =>
   person === client.person ? client.name || 'You' : client.known.find((k) => k.person === person)?.name ?? 'Someone';
 
 const PANE_KEY = 'beeson-session-comments-pane';
-const TOASTED = `beeson-session-comment-toasted:${location.pathname}`;
+const TOASTED = `beeson-session-comment-toasted:${pageKey()}`;
 
 const BUTTON_CSS = `
 .beeson-edit-titlebar .right button.beeson-session-comments { position: relative; }

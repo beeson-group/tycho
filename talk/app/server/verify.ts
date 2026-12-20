@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepsSheet, stepWatch } from '../../scripts/slide-problems.mjs';
@@ -10,6 +9,7 @@ import type { ServerConfig } from './config.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
 import type { ProjectPool } from './pool.ts';
 import { offline, projectTex } from './exports.ts';
+import { stage, stageProxy, type Staged } from './stage.ts';
 import { resolveTheme } from './themes.ts';
 
 export type VerifyProblem = {
@@ -60,11 +60,19 @@ const LIST_SLIDES = `[...document.querySelectorAll('.reveal .slides > section')]
   return stack.length ? [...stack].map((_, v) => [h, v]) : [[h, 0]];
 })`;
 
-type DeckSlides = { leaves: string[]; coords: [number, number][]; frame: string };
+type DeckSlides = { leaves: string[]; coords: [number, number][]; frame: string; sections: number };
 
 export function deckSlides(html: string): DeckSlides {
   const tops: { start: number; open: number; end: number; children: { start: number; end: number }[] }[] = [];
   const stack: { name: string; start: number }[] = [];
+  const opened = new Map<string, number[]>();
+  let sections = 0;
+  const push = (name: string, start: number) => {
+    const at = opened.get(name);
+    if (at) at.push(stack.length);
+    else opened.set(name, [stack.length]);
+    stack.push({ name, start });
+  };
   const close = (at: number, end: number) => {
     const top = tops[tops.length - 1];
     if (at === 1 && stack[1].name === 'section') top.end = end;
@@ -72,16 +80,18 @@ export function deckSlides(html: string): DeckSlides {
   };
   for (const t of tokenize(html)) {
     if (!stack.length) {
-      if (t.type === 'start' && t.name === 'div' && classesOf(t).includes('slides')) stack.push({ name: 'div', start: t.start });
+      if (t.type === 'start' && t.name === 'div' && classesOf(t).includes('slides')) push('div', t.start);
       continue;
     }
     if (t.type === 'start' && !VOID.has(t.name)) {
+      if (t.name === 'section') sections++;
       if (stack.length === 1 && t.name === 'section') tops.push({ start: t.start, open: t.end, end: html.length, children: [] });
-      stack.push({ name: t.name, start: t.start });
+      push(t.name, t.start);
     } else if (t.type === 'end') {
-      const at = stack.map((open) => open.name).lastIndexOf(t.name);
+      const at = opened.get(t.name)?.at(-1) ?? -1;
       if (at < 0) continue;
       for (let i = stack.length - 1; i >= Math.max(at, 1); i--) close(i, i === at ? t.end : t.start);
+      for (let i = stack.length - 1; i >= at; i--) opened.get(stack[i].name)!.pop();
       stack.length = at;
       if (!at) break;
     }
@@ -103,7 +113,7 @@ export function deckSlides(html: string): DeckSlides {
     frame += html.slice(from, top.start);
     from = top.end;
   });
-  return { leaves, coords, frame: frame + html.slice(from) };
+  return { leaves, coords, frame: frame + html.slice(from), sections };
 }
 
 export function leafSlides(html: string): string[] {
@@ -145,30 +155,9 @@ export function inputsStamp(root: string, tex: string | null): string {
   return hash.digest('base64url').slice(0, 22);
 }
 
-function stageProject(root: string, html: string, tex: string | null, overlays: Record<string, string>): { deck: string; cleanup: () => void } {
-  const dir = mkdtempSync(join(tmpdir(), 'slides-verify-'));
-  try {
-    for (const entry of readdirSync(root)) {
-      if (entry.startsWith('.') || UNSTAGED.has(entry) || entry === 'tex.js') continue;
-      try {
-        symlinkSync(join(root, entry), join(dir, entry));
-      } catch {}
-    }
-    for (const [mount, target] of Object.entries(overlays)) {
-      if (!existsSync(join(dir, mount)) && existsSync(target)) symlinkSync(target, join(dir, mount));
-    }
-    const deck = join(dir, 'index.html');
-    writeFileSync(deck, html, 'utf8');
-    if (tex !== null) writeFileSync(join(dir, 'tex.js'), tex, 'utf8');
-    else if (existsSync(join(root, 'tex.js'))) symlinkSync(join(root, 'tex.js'), join(dir, 'tex.js'));
-    return { deck, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
-  } catch (e) {
-    rmSync(dir, { recursive: true, force: true });
-    throw e;
-  }
-}
-
 const CLOSE_WAIT_MS = 10_000;
+export const CHECK_MS = 30 * 60_000;
+const THUMBNAIL_MS = 2 * 60_000;
 const THUMB = { talk: { width: 640, height: 360 }, poster: { width: 432, height: 600 } };
 const CACHE_BYTES = 32 * 1024 * 1024;
 const STEP_GUARD = 500;
@@ -195,13 +184,25 @@ export class WarmVerifier {
   private cacheBytes = 0;
   private readonly closeWaitMs: number;
   private readonly stepGuard: number;
+  private readonly checkMs: number;
+  private readonly thumbnailMs: number;
 
-  constructor(config: ServerConfig, pool: ProjectPool, log: (message: string) => void = () => {}, closeWaitMs = CLOSE_WAIT_MS, stepGuard = STEP_GUARD) {
+  constructor(
+    config: ServerConfig,
+    pool: ProjectPool,
+    log: (message: string) => void = () => {},
+    closeWaitMs = CLOSE_WAIT_MS,
+    stepGuard = STEP_GUARD,
+    checkMs = CHECK_MS,
+    thumbnailMs = THUMBNAIL_MS,
+  ) {
     this.config = config;
     this.pool = pool;
     this.log = log;
     this.closeWaitMs = closeWaitMs;
     this.stepGuard = stepGuard;
+    this.checkMs = checkMs;
+    this.thumbnailMs = thumbnailMs;
   }
 
   evictProject(projectId: string): void {
@@ -273,7 +274,9 @@ export class WarmVerifier {
     if (this.closed) throw new Error('verifier closing');
     if (this.browser) return this.browser;
     if (!this.launching) {
-      this.launching = launch()
+      const launchBrowser = launch as (opts?: { proxy?: string }) => ReturnType<typeof launch>;
+      this.launching = stageProxy()
+        .then((proxy) => launchBrowser({ proxy }))
         .then(async (b) => {
           this.launching = null;
           if (this.closed) {
@@ -329,17 +332,22 @@ export class WarmVerifier {
     const tex = projectTex(root, html);
     const resolved = resolveTheme(this.config, themeVersion);
     await this.acquire();
-    let staged: { deck: string; cleanup: () => void } | null = null;
+    let staged: Staged | null = null;
     let page: PageHandle | null = null;
+    const watch = this.watch(() => page, this.thumbnailMs);
     try {
-      staged = stageProject(root, html, tex, resolved.overlays);
+      staged = stage(root, html, tex, resolved.overlays);
       page = await (await this.getBrowser()).newPage(poster ? THUMB.poster : THUMB.talk);
-      await page.goto(deckUrl(staged.deck, `theme=${mode}&still`));
+      await staged.open(page);
+      await page.goto(deckUrl(staged.url, `theme=${mode}&still`));
       await page.waitFor(deckSettled, 60_000);
       await page.evaluate(`document.querySelectorAll('.theme-switch, .slide-number, .progress, .scrub').forEach((e) => (e.style.visibility = 'hidden'))`);
       const { data } = (await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 80 })) as { data: string };
       return Buffer.from(data, 'base64');
+    } catch (e) {
+      throw watch.late() ? new Error(`the thumbnail was not drawn within ${Math.round(this.thumbnailMs / 1000)} s, hence it was stopped`) : e;
     } finally {
+      watch.stop();
       try {
         if (page) await page.close().catch(() => {});
         staged?.cleanup();
@@ -347,6 +355,22 @@ export class WarmVerifier {
         this.release();
       }
     }
+  }
+
+  private watch(page: () => PageHandle | null, ms: number): { late: () => boolean; stop: () => void } {
+    let late = false;
+    const timer = setTimeout(async () => {
+      late = true;
+      const open = page();
+      const closed = open
+        ? await open.close().then(
+            () => true,
+            () => false,
+          )
+        : false;
+      if (!closed) await this.shutdownBrowser();
+    }, ms);
+    return { late: () => late, stop: () => clearTimeout(timer) };
   }
 
   async check(options: {
@@ -397,15 +421,32 @@ export class WarmVerifier {
 
     const resolved = resolveTheme(this.config, options.themeVersion);
     await this.acquire();
-    let staged: { deck: string; cleanup: () => void } | null = null;
+    let staged: Staged | null = null;
     let page: PageHandle | null = null;
+    const watch = this.watch(() => page, this.checkMs);
     try {
-      staged = stageProject(session.root, html, tex, resolved.overlays);
+      staged = stage(session.root, html, tex, resolved.overlays);
       const browser = await this.getBrowser();
       page = await browser.newPage();
-      await page.goto(deckUrl(staged.deck, 'theme=dark&still'));
+      await staged.open(page);
+      await page.goto(deckUrl(staged.url, 'theme=dark&still'));
       await page.waitFor(deckSettled);
-      const coords = (await page.evaluate(LIST_SLIDES)) as [number, number][];
+      const listed: unknown = await page.evaluate(LIST_SLIDES);
+      const coords =
+        Array.isArray(listed) && listed.every((c) => Array.isArray(c) && c.length === 2 && c.every(Number.isSafeInteger)) ? (listed as [number, number][]) : [];
+      if (coords.length > source.sections || !Array.isArray(listed)) {
+        const shown = Array.isArray(listed) ? listed.length : 'no list of';
+        const text = `reveal.js shows ${shown} slides, and the source of the deck has ${source.sections} sections, hence the deck was not checked`;
+        return {
+          version,
+          slidesChecked: [],
+          totalSlides,
+          durationMs: Math.round(performance.now() - t0),
+          problems: [{ slide: 1, kind: 'slides', text }],
+          allowed: [],
+          images: [],
+        };
+      }
       const agrees = JSON.stringify(coords) === JSON.stringify(source.coords);
       if (!agrees) {
         this.log(`the slides of the source of ${options.projectId} do not match the slides of reveal.js, checking all of them`);
@@ -517,7 +558,10 @@ export class WarmVerifier {
       };
       this.remember(cacheKey, options.projectId, result);
       return result;
+    } catch (e) {
+      throw watch.late() ? new Error(`the check did not finish within ${Math.round(this.checkMs / 1000)} s, hence it was stopped`) : e;
     } finally {
+      watch.stop();
       try {
         if (page) await page.close().catch(() => {});
         staged?.cleanup();

@@ -6,6 +6,7 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import { readPreamble } from '../preamble.ts';
 import { Authority } from '../session/authority.ts';
 import { canEdit, FULL, isToken, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
+import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
 import { classesOf, tokenize } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
@@ -14,6 +15,7 @@ import { UNCONFINED } from '../../scripts/figures.mjs';
 import { FigureWatcher, type Box } from './figures.ts';
 import { History, type HistoryOptions } from './history.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
+import { hostPolicy, refusedScripts } from './policy.ts';
 import { MediaWatcher } from './media.ts';
 import { MAX_STATE, People, personIdOf, type AuthIdentity } from './people.ts';
 import { RELAY_BODY } from './relay.ts';
@@ -23,7 +25,7 @@ import { Changed, MOST_FILES, TooLarge, zipOf, type Zip } from './zip.ts';
 
 export const MEDIA_MAX = 64 * 1024 * 1024;
 export const GUEST_MEDIA_MAX = 16 * 1024 * 1024;
-const MEDIA_TYPES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'mp4', 'm4v', 'webm', 'mov', 'ogv', 'pdf', 'json']);
+const MEDIA_TYPES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'mp4', 'm4v', 'webm', 'mov', 'ogv', 'pdf', 'json', 'js']);
 const WINDOWS_DEVICES = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 const DEVICE_EXPORT = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?= *\.|$)/i;
 const FIGURE_NAME = /^[\w-]+$/;
@@ -124,9 +126,12 @@ export function cleanStem(raw: string, fallback: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/-{2,}/g, '-')
-    .replace(/^[-_]+|[-_]+$/g, '')
-    .slice(0, 80);
+    .replace(/-{2,}/g, '-');
+  let from = 0;
+  let to = stem.length;
+  while (from < to && (stem[from] === '-' || stem[from] === '_')) from++;
+  while (to > from && (stem[to - 1] === '-' || stem[to - 1] === '_')) to--;
+  stem = stem.slice(from, Math.min(to, from + 80));
   if (!stem) stem = fallback;
   if (WINDOWS_DEVICES.test(stem)) stem = `${stem}-file`;
   return stem;
@@ -487,7 +492,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const client = clientFor(new URLSearchParams(request.query).get('token'), caller);
     if (client === null || !people.present(client)) return error(404, 'say hello first');
     const clean = cleanName(name);
-    if (!clean) return error(415, 'the file must be an image, a video, a PDF, or json');
+    if (!clean) return error(415, 'the file must be an image, a video, a PDF, json, or a trajectory file');
     if (request.body.length > limits.mediaMax) return error(413, `the file is larger than ${Math.round(limits.mediaMax / MB)} MB`);
     if (!managed && !request.direct && request.body.length > limits.guestMediaMax) return error(413, 'the file is larger than 16 MB, the limit of an upload through the relay');
     const dir = join(root, 'media');
@@ -495,23 +500,28 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const real = await realpath(dir);
     if (!real.startsWith(root + sep)) return error(403, 'the path is outside the talk folder');
     const sent = request.headers['x-content-sha256'];
+    if (sent !== undefined && sent.toLowerCase() !== sha256(request.body)) return error(400, 'the file does not have the SHA-256 of x-content-sha256');
+    let body = request.body;
+    if (clean.endsWith('.js')) {
+      const text = trajectoryText(body.toString('utf8'));
+      if (text === null) return error(415, `${clean} is not taken, since ${NOT_TRAJECTORIES}`);
+      body = Buffer.from(text, 'utf8');
+    }
     if (sent !== undefined) {
-      const hash = sha256(request.body);
-      if (sent.toLowerCase() !== hash) return error(400, 'the file does not have the SHA-256 of x-content-sha256');
-      const same = await sameFile(real, clean, request.body.length, hash);
+      const same = await sameFile(real, clean, body.length, sha256(body));
       if (same) return json(200, { path: `media/${same}` });
     }
     if (uploads.files >= limits.uploadsMax) return error(413, `the session took ${limits.uploadsMax} new files already, the most that it takes until the host starts it again`);
-    if (uploads.bytes + request.body.length > limits.uploadsMaxBytes) return error(413, `the session took ${Math.round(uploads.bytes / MB)} MB of new files already, and it takes at most ${Math.round(limits.uploadsMaxBytes / MB)} MB until the host starts it again`);
+    if (uploads.bytes + body.length > limits.uploadsMaxBytes) return error(413, `the session took ${Math.round(uploads.bytes / MB)} MB of new files already, and it takes at most ${Math.round(limits.uploadsMaxBytes / MB)} MB until the host starts it again`);
     uploads.files++;
-    uploads.bytes += request.body.length;
+    uploads.bytes += body.length;
     const dot = clean.lastIndexOf('.');
     let kept = false;
     try {
       for (let i = 1; i < 1000; i++) {
         const candidate = i === 1 ? clean : `${clean.slice(0, dot)}-${i}${clean.slice(dot)}`;
         try {
-          await writeFile(join(real, candidate), request.body, { flag: 'wx' });
+          await writeFile(join(real, candidate), body, { flag: 'wx' });
           kept = true;
           return json(200, { path: `media/${candidate}` });
         } catch (e) {
@@ -521,7 +531,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     } finally {
       if (!kept) {
         uploads.files--;
-        uploads.bytes -= request.body.length;
+        uploads.bytes -= body.length;
       }
     }
     return error(409, 'too many files of this name');
@@ -858,6 +868,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     return error(404, 'not found');
   }
 
+  const refused = new Set<string>();
   function indexHtml(request: Request, caller?: Caller): Response {
     let version = authority.version;
     let html = authority.text;
@@ -867,12 +878,22 @@ export function openProject(options: ProjectOptions): ProjectSession {
     }
     if (managed && caller?.role === 'show') html = withoutNotes(html);
     const extra: Record<string, string> = managed && caller ? { 'x-slides-managed': '1', 'x-slides-role': caller.role } : {};
+    const guard = (text: string): Record<string, string> => {
+      if (managed || !request.direct) return {};
+      for (const script of refusedScripts(text)) {
+        const line = script.replace(/\s+/g, ' ').trim().slice(0, 60);
+        if (refused.has(line)) continue;
+        refused.add(line);
+        log(`an inline script of index.html does not run in the page of the host while the session runs: ${line}. Move it into a file of the talk folder, and load it with src`);
+      }
+      return { 'Content-Security-Policy': hostPolicy(text) };
+    };
     if (names.has('version') || names.has('aside')) {
       if (names.has('edit') || names.has('session')) return error(400, 'a version is shown without edit and session');
       const query = new URLSearchParams(request.query);
       const found = names.has('version') ? history.textOf(query.get('version')) : history.asideText(query.get('aside'));
       if (found === null) return error(404, 'there is no such version');
-      return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', ...extra }, body: Buffer.from(disk.bom ? `\ufeff${found}` : found, 'utf8') };
+      return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', ...extra, ...guard(found) }, body: Buffer.from(disk.bom ? `\ufeff${found}` : found, 'utf8') };
     }
     if (names.has('session')) {
       const mode = request.headers['sec-fetch-mode'];
@@ -894,7 +915,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
     }
     const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
-    return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra }, body };
+    return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra, ...guard(html) }, body };
   }
 
   async function handle(request: Request, rest: string, caller?: Caller): Promise<Response> {
@@ -910,7 +931,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const file = await fileInside(root, segments, overlays);
     if (!file) return error(404, 'not found');
     if (managed && caller?.role === 'show' && file.startsWith(root + sep) && !shownToShowLink(relative(root, file).split(sep))) return error(404, 'not found');
-    return serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY);
+    const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY);
+    if (managed || !request.direct || !/\.html?$/i.test(file)) return served;
+    return { ...served, headers: { ...served.headers, 'Content-Security-Policy': hostPolicy(await readFile(file, 'utf8'), true) } };
   }
 
   let closing: Promise<number> | null = null;

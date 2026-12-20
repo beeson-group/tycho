@@ -3,7 +3,7 @@ import { closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, openSyn
 import { lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
 import { dirname, extname, join, sep } from 'node:path';
 import { NO_FOLLOW } from '../../src/edit/disk.ts';
-import { servedSegment } from '../../src/edit/http.ts';
+import { sameName, servedSegment } from '../../src/edit/http.ts';
 import type { ProjectKind, ProjectSession } from '../../src/edit/project.ts';
 import { diff } from '../../src/session/patch.ts';
 import { writeProjectMeta } from './themes.ts';
@@ -18,7 +18,9 @@ export type ProjectFileEntry = {
 type Failure = { ok: false; status: number; error: string };
 
 const TEXT_EXTS = new Set(['.html', '.tex', '.bib', '.csv', '.txt', '.json', '.svg', '.sty', '.cls', '.md']);
-const RESERVED = new Set(['.session', '.git', '.slides-sync']);
+const RESERVED = new Set(['.session', '.git', '.slides-sync'].map(sameName));
+const META = sameName('project.json');
+const SHORT_NAME = /~\d/;
 const FILE_CLIENT = 'file-tree';
 let nextFileSeq = 1;
 
@@ -67,10 +69,10 @@ export function assertSafeProjectPath(
   if (!rel) throw new ProjectPathError(400, 'invalid file path');
   const parts = rel.split('/');
   for (const part of parts) {
-    if (RESERVED.has(part.toLowerCase())) throw new ProjectPathError(403, `${part} is reserved for the server`);
-    if (!options.allowHidden && !servedSegment(part)) throw new ProjectPathError(400, 'invalid file path');
+    if (RESERVED.has(sameName(part))) throw new ProjectPathError(403, `${part} is reserved for the server`);
+    if (SHORT_NAME.test(part) || (!options.allowHidden && !servedSegment(part))) throw new ProjectPathError(400, 'invalid file path');
   }
-  if (!options.allowMeta && parts.length === 1 && parts[0].toLowerCase() === 'project.json') throw new ProjectPathError(403, 'project.json is written by the server only');
+  if (!options.allowMeta && parts.length === 1 && sameName(parts[0]) === META) throw new ProjectPathError(403, 'project.json is written by the server only');
   const realRoot = realpathSync.native(root);
   let current = realRoot;
   let exists = true;
@@ -262,8 +264,8 @@ function readSourceDeck(sourceDir: string): Buffer {
 
 export function editablePath(relPath: string): string | null {
   const rel = normalizeRelPath(relPath);
-  if (!rel || rel === 'project.json') return null;
-  return rel.split('/').every(servedSegment) ? rel : null;
+  if (!rel || sameName(rel) === META) return null;
+  return rel.split('/').every((s) => servedSegment(s) && !SHORT_NAME.test(s)) ? rel : null;
 }
 
 function kindOf(relPath: string): ProjectFileEntry['kind'] {

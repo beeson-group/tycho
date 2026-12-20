@@ -8,6 +8,8 @@ export type User = {
   status: 'active' | 'disabled';
 };
 
+export type CliToken = { id: string; name: string; expired: boolean; createdAt: number; lastUsedAt?: number };
+
 export type ProjectRole = 'owner' | 'editor' | 'viewer';
 
 export type Project = {
@@ -65,8 +67,6 @@ export type AppConfig = {
   devAuth: boolean;
   currentThemeVersion: string;
   availableThemeVersions: string[];
-  deckOrigin: string | null;
-  showOrigin: string | null;
   limits: {
     idleEvictMs: number;
     exportConcurrency: number;
@@ -174,7 +174,7 @@ export const api = {
   devLogin: (body: { login: string; name?: string; inviteToken?: string; isOrgMember?: boolean }) =>
     request<{ user: User }>('/api/auth/dev-login', { method: 'POST', body: JSON.stringify(body) }),
   logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
-  listCliTokens: () => request<{ tokens: { id: string; name: string; revoked: boolean; createdAt: number; lastUsedAt?: number }[] }>('/api/auth/cli-tokens'),
+  listCliTokens: () => request<{ tokens: CliToken[]; defaultName: string }>('/api/auth/cli-tokens'),
   createCliToken: (name: string) => request<{ id: string; token: string }>('/api/auth/cli-tokens', { method: 'POST', body: JSON.stringify({ name }) }),
   revokeCliToken: (id: string) => request<{ ok: true }>(`/api/auth/cli-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
@@ -183,7 +183,15 @@ export const api = {
   createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' }) =>
     request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) =>
-    request<{ project: Project; currentThemeVersion: string; upgradeAvailable: boolean; sizeWarning: boolean; projectWarnBytes: number }>(
+    request<{
+      project: Project;
+      deckOrigin: string;
+      showLinkUrl: string | null;
+      currentThemeVersion: string;
+      upgradeAvailable: boolean;
+      sizeWarning: boolean;
+      projectWarnBytes: number;
+    }>(
       `/api/projects/${encodeURIComponent(id)}`,
     ),
   updateProject: (id: string, body: { title?: string }) =>

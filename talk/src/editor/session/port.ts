@@ -1,6 +1,6 @@
 import type { FigureState } from '../../session/protocol.ts';
 import type { App } from '../app.ts';
-import { setServed } from '../commands/origin.ts';
+import { setApp, setServed } from '../commands/origin.ts';
 import { refreshHeads } from '../history.ts';
 import { mathIn, mathLookup, setContentWithTex } from '../math.ts';
 import { media } from '../media/store.ts';
@@ -144,6 +144,7 @@ export function install(app: App): Port {
       app.report();
     },
     managed(on) {
+      setApp(on);
       live = on;
     },
     title(text) {

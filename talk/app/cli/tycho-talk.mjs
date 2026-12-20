@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const CLI_PATH = fileURLToPath(import.meta.url);
 const ROOT_FILES = new Set(['index.html', 'preamble.tex', 'references.bib']);
-const SYNC_DIRS = new Set(['figures', 'media']);
+const SYNC_DIRS = new Set(['figures', 'media', 'data', 'demo', 'demos', 'backdrops', 'videos']);
 const THEME_DIRS = new Set(['theme', 'brand']);
 const OWNED_DIRS = new Set([...THEME_DIRS, 'check']);
 const TEX_STYLE = 'styles/beeson-tikz.sty';
@@ -279,12 +279,38 @@ function plainSegments(rel) {
   return parts;
 }
 
-const hidden = (part) => part.startsWith('.') || part.endsWith('.') || part.endsWith(' ') || part.toLowerCase() === 'node_modules';
+export const sameName = (name) => name.normalize('NFD').toLowerCase().toUpperCase().normalize('NFD');
+const nameKey = (name) => sameName(name).replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+const keysOf = (names) => new Set([...names].map(nameKey));
+const OWNED_FILE_KEYS = keysOf(OWNED_FILES);
+const OWNED_DIR_KEYS = keysOf(OWNED_DIRS);
+const OBEYED_KEYS = keysOf([
+  'AGENTS.md',
+  'AGENTS.override.md',
+  'AGENT.md',
+  'CLAUDE.md',
+  'CLAUDE.local.md',
+  'GEMINI.md',
+  'QWEN.md',
+  'CRUSH.md',
+  'CONVENTIONS.md',
+  'opencode.json',
+  'opencode.jsonc',
+  'package.json',
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+]);
+const MODULES_KEY = nameKey('node_modules');
+const SHORT_NAME = /~\d/;
+
+const hidden = (part) => part.startsWith('.') || part.endsWith('.') || part.endsWith(' ') || nameKey(part) === MODULES_KEY;
 
 export function safeRel(rel) {
   const parts = plainSegments(rel);
   if (parts.some(hidden)) throw new Error(`refusing the hidden path ${JSON.stringify(rel)}`);
-  if (OWNED_FILES.has(rel) || (parts.length > 1 && OWNED_DIRS.has(parts[0]))) throw new Error(`refusing the path ${JSON.stringify(rel)} outside the synced files`);
+  if (parts.some((p) => SHORT_NAME.test(p) || p.includes(':'))) throw new Error(`refusing the path ${JSON.stringify(rel)}, an alias on Windows`);
+  if (OWNED_FILE_KEYS.has(nameKey(rel)) || (parts.length > 1 && OWNED_DIR_KEYS.has(nameKey(parts[0]))) || OBEYED_KEYS.has(nameKey(parts.at(-1))))
+    throw new Error(`refusing the path ${JSON.stringify(rel)} outside the synced files`);
   return rel;
 }
 
@@ -503,21 +529,51 @@ function collectLocal(root, files, remote) {
     const bytes = readContained(root, rel);
     if (bytes) found.set(rel, { sha: sha256(bytes), size: info.size, mtimeMs: info.mtimeMs });
   };
-  const visit = (rel) => {
+  const visit = (rel, walk) => {
     let info;
     try {
       info = lstatSync(join(root, ...rel.split('/')));
     } catch (e) {
-      if (e.code === 'ENOENT') return;
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return;
       throw e;
     }
     if (info.isSymbolicLink()) throw new Error(`refusing the symlink ${rel}`);
     if (info.isDirectory()) {
-      for (const name of readdirSync(join(root, ...rel.split('/')))) if (!hidden(name)) visit(`${rel}/${name}`);
+      if (walk) for (const name of readdirSync(join(root, ...rel.split('/')))) if (!hidden(name)) visit(`${rel}/${name}`, true);
     } else if (info.isFile() && synced(rel)) add(rel, info);
   };
-  for (const top of new Set([...ROOT_FILES, ...SYNC_DIRS, ...Object.keys(files), ...remote.keys()].map((rel) => rel.split('/')[0]))) visit(top);
+  const walked = new Set([...ROOT_FILES, ...SYNC_DIRS]);
+  for (const top of walked) visit(top, true);
+  for (const rel of new Set([...Object.keys(files), ...remote.keys()])) if (!walked.has(rel.split('/')[0]) && synced(rel)) visit(rel, false);
   return found;
+}
+
+function leftOutOf(root, known) {
+  const walk = (rel) => {
+    let count = 0;
+    const missed = [];
+    for (const name of readdirSync(rel ? join(root, ...rel.split('/')) : root).sort()) {
+      const path = rel ? `${rel}/${name}` : name;
+      if (hidden(name) || (!rel && OWNED_DIR_KEYS.has(nameKey(name))) || OWNED_FILE_KEYS.has(nameKey(path))) continue;
+      let info;
+      try {
+        info = lstatSync(join(root, ...path.split('/')));
+      } catch {
+        continue;
+      }
+      if (info.isDirectory()) {
+        const below = walk(path);
+        count += below.count;
+        missed.push(...below.missed);
+      } else {
+        count++;
+        if (!known.has(path)) missed.push({ path, files: 1 });
+      }
+    }
+    const all = rel && count > 0 && missed.reduce((sum, m) => sum + m.files, 0) === count;
+    return { count, missed: all ? [{ path: `${rel}/`, files: count }] : missed };
+  };
+  return walk('').missed;
 }
 
 function agentHeaders(agent) {
@@ -721,7 +777,10 @@ export async function syncProjectCommand(dir = process.cwd(), env = process.env,
   const { origin, token } = trusted(root, env);
   try {
     const choose = typeof options.branch === 'string' && options.branch ? async () => options.branch : (options.ask ?? null);
-    return await locked(root, () => syncLocked(root, origin, token, options.agent ?? null, choose));
+    return await locked(root, async () => {
+      const result = await syncLocked(root, origin, token, options.agent ?? null, choose);
+      return { ...result, leftOut: leftOutOf(root, new Set([...Object.keys(readSyncState(root).files), ...(result.deferred ?? [])])) };
+    });
   } catch (e) {
     if (e instanceof TypeError) return { offline: true, error: e.cause?.message ?? e.message, uploaded: [], downloaded: [], removed: [], conflicts: [], skipped: [] };
     throw e;
@@ -926,7 +985,7 @@ export async function openProjectCommand(projectRef, targetDir, env = process.en
     if (readdirSync(root).length && !options.force) throw new Error(`${root} is not empty, pass --force to sync into it`);
   }
   mkdirSync(root, { recursive: true });
-  for (const folder of SYNC_DIRS) if (!containedFolder(root, folder)) mkdirSync(join(root, folder));
+  for (const folder of ['figures', 'media']) if (!containedFolder(root, folder)) mkdirSync(join(root, folder));
   const previous = existsSync(stateFilePath(root)) ? readSyncState(root) : null;
   const same = previous && previous.serverUrl === origin && previous.projectId === project.id;
   writeSyncState(root, { serverUrl: origin, projectId: project.id, slug: project.slug, files: same ? previous.files : {}, turns: {} });
@@ -1125,6 +1184,17 @@ async function main() {
     const res = await syncProjectCommand(pos[0] || process.cwd(), process.env, { branch: typeof flags.branch === 'string' ? flags.branch : null, ask: process.stdin.isTTY ? askBranch : async () => DEFER });
     if (res.offline) console.error(`Offline (${res.error}). Local files kept untouched.`);
     else console.log(`Synced: ${res.uploaded.length} uploaded, ${res.downloaded.length} downloaded, ${res.removed.length} removed`);
+    if (res.leftOut?.length) {
+      const folders = [...SYNC_DIRS].map((d) => `${d}/`);
+      const counted = (f) => (f.path.endsWith('/') ? ` (${f.files} ${f.files === 1 ? 'file' : 'files'})` : '');
+      console.error(
+        [
+          'These new files were not uploaded:',
+          ...res.leftOut.map((f) => `  ${f.path}${counted(f)}`),
+          `A sync uploads the new files of ${folders.slice(0, -1).join(', ')}, and ${folders.at(-1)}.`,
+        ].join('\n'),
+      );
+    }
     for (const c of res.conflicts) console.error(`conflict: ${c.path} changed on the server too, your copy was kept in ${c.kept}`);
     const branch = res.offlineBranch;
     if (res.deferred && res.branchError) {

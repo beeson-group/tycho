@@ -6,6 +6,7 @@ import { injectStyle, make } from '../ui/dom.ts';
 import { isLabel } from './labels.ts';
 import { showTex } from './shown-tex.ts';
 import { placeCaret } from './typing.ts';
+import { own } from '../../session/client/trusted.ts';
 
 const CSS = `
 .beeson-math { position: fixed; z-index: 70; display: flex; flex-direction: column; gap: 10px; width: min(440px, calc(100vw - 32px)); box-sizing: border-box; padding: 16px 18px 14px; border: 1px solid var(--ed-menu-line, #555); border-radius: 14px; background: var(--ed-panel, #222); color: var(--ed-text, #eee); font: 13px/1.4 var(--ed-font, system-ui, sans-serif); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.14); }
@@ -212,7 +213,7 @@ export function openInsert(app: App, host: Element, range: Range): void {
     textEl: () => textElementOf(host),
     commit: async (tex) => {
       if (host.hasAttribute('data-generated')) {
-        host.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: `\\(${tex}\\)`, bubbles: true, cancelable: true }));
+        host.dispatchEvent(own(new InputEvent('beforeinput', { inputType: 'insertText', data: `\\(${tex}\\)`, bubbles: true, cancelable: true })));
         return;
       }
       if (host.classList.contains('beeson-pending')) {

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +39,7 @@ export type ServerConfig = {
   warmChromeIdleMs: number;
   uploadMaxBytes: number;
   exportMaxBytes: number;
+  exportTimeoutMs: number;
   projectWarnBytes: number;
   historyMaxBytes: number;
   commentThreadsMax: number;
@@ -55,6 +57,31 @@ function originOf(url: string, name: string): string {
   } catch {
     throw new Error(`${name} is not a URL: ${url}`);
   }
+}
+
+export const projectLabel = (projectId: string): string => createHash('sha256').update(projectId, 'utf8').digest('hex').slice(0, 32);
+
+export const isWildcardOrigin = (origin: string | null): origin is string => !!origin && /^[a-z][a-z0-9+.-]*:\/\/\*\./i.test(origin);
+
+export const projectOrigin = (origin: string, projectId: string): string => (isWildcardOrigin(origin) ? origin.replace('*', projectLabel(projectId)) : origin);
+
+function wildcardOf(raw: string | null, name: string): string | null {
+  if (!raw?.includes('*')) return raw;
+  originOf(raw, name);
+  const url = new URL(raw);
+  if (!/^\*\.[^*]+$/.test(url.hostname) || raw.split('*').length !== 2 || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error(`${name} may hold a * only as the first label of its host, as in https://*.decks.example.org`);
+  }
+  return url.origin;
+}
+
+function overlaps(a: string, b: string): boolean {
+  const [ha, hb] = [new URL(a).hostname, new URL(b).hostname];
+  const [wa, wb] = [isWildcardOrigin(a), isWildcardOrigin(b)];
+  if (!wa && !wb) return new URL(a).origin === new URL(b).origin;
+  if (wa && wb) return ha === hb;
+  const [domain, host] = wa ? [ha.slice(2), hb] : [hb.slice(2), ha];
+  return host === domain || host.endsWith(`.${domain}`);
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<ServerConfig> = {}): ServerConfig {
@@ -77,16 +104,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     .filter(Boolean)
     .map((s) => (s.includes(':') ? s : `github:${s}`));
   const deckPort = overrides.deckPort !== undefined ? overrides.deckPort : env.TYCHO_TALK_DECK_PORT?.trim() ? positiveInt(env.TYCHO_TALK_DECK_PORT, 0) : null;
-  const deckOrigin = (overrides.deckOrigin !== undefined ? overrides.deckOrigin : env.TYCHO_TALK_DECK_ORIGIN?.trim() || null)?.replace(/\/+$/, '') || null;
+  const deckOrigin = wildcardOf(
+    (overrides.deckOrigin !== undefined ? overrides.deckOrigin : env.TYCHO_TALK_DECK_ORIGIN?.trim() || null)?.replace(/\/+$/, '') || null,
+    'TYCHO_TALK_DECK_ORIGIN',
+  );
   if (deckOrigin && deckPort === null) throw new Error('TYCHO_TALK_DECK_ORIGIN needs TYCHO_TALK_DECK_PORT, the port that serves it');
-  if (deckOrigin && originOf(deckOrigin, 'TYCHO_TALK_DECK_ORIGIN') === originOf(publicUrl, 'TYCHO_TALK_PUBLIC_URL')) {
-    throw new Error('TYCHO_TALK_DECK_ORIGIN must differ from the origin of TYCHO_TALK_PUBLIC_URL, or decks could act as the signed-in user of the dashboard');
+  if (deckOrigin && overlaps(originOf(deckOrigin, 'TYCHO_TALK_DECK_ORIGIN'), originOf(publicUrl, 'TYCHO_TALK_PUBLIC_URL'))) {
+    throw new Error('TYCHO_TALK_DECK_ORIGIN must differ from the origin of TYCHO_TALK_PUBLIC_URL, and a wildcard must not cover its host, or decks could act as the signed-in user of the dashboard');
   }
   const showPort = overrides.showPort !== undefined ? overrides.showPort : env.TYCHO_TALK_SHOW_PORT?.trim() ? positiveInt(env.TYCHO_TALK_SHOW_PORT, 0) : null;
-  const showOrigin = (overrides.showOrigin !== undefined ? overrides.showOrigin : env.TYCHO_TALK_SHOW_ORIGIN?.trim() || null)?.replace(/\/+$/, '') || null;
+  const showOrigin = wildcardOf(
+    (overrides.showOrigin !== undefined ? overrides.showOrigin : env.TYCHO_TALK_SHOW_ORIGIN?.trim() || null)?.replace(/\/+$/, '') || null,
+    'TYCHO_TALK_SHOW_ORIGIN',
+  );
   if (showOrigin && showPort === null) throw new Error('TYCHO_TALK_SHOW_ORIGIN needs TYCHO_TALK_SHOW_PORT, the port that serves it');
-  if (showOrigin && [publicUrl, ...(deckOrigin ? [deckOrigin] : [])].some((url) => originOf(url, 'TYCHO_TALK_PUBLIC_URL') === originOf(showOrigin, 'TYCHO_TALK_SHOW_ORIGIN'))) {
-    throw new Error('TYCHO_TALK_SHOW_ORIGIN must differ from the origins of TYCHO_TALK_PUBLIC_URL and TYCHO_TALK_DECK_ORIGIN, or a public deck could act as a signed-in user');
+  const taken = [publicUrl, ...(deckOrigin ? [deckOrigin] : [])];
+  if (showOrigin && taken.some((url) => overlaps(originOf(url, 'TYCHO_TALK_PUBLIC_URL'), originOf(showOrigin, 'TYCHO_TALK_SHOW_ORIGIN')))) {
+    throw new Error('TYCHO_TALK_SHOW_ORIGIN must differ from the origins of TYCHO_TALK_PUBLIC_URL and TYCHO_TALK_DECK_ORIGIN, and a wildcard must not cover their hosts, or a public deck could act as a signed-in user');
   }
   const devAuth = overrides.devAuth ?? env.TYCHO_TALK_DEV_AUTH === '1';
   const allowSharedDeckOrigin = overrides.allowSharedDeckOrigin ?? env.TYCHO_TALK_ALLOW_SHARED_DECK_ORIGIN === '1';
@@ -138,6 +172,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     warmChromeIdleMs: overrides.warmChromeIdleMs ?? positiveInt(env.TYCHO_TALK_WARM_CHROME_IDLE_MS, 5 * 60 * 1000),
     uploadMaxBytes: overrides.uploadMaxBytes ?? positiveInt(env.TYCHO_TALK_UPLOAD_MAX_BYTES, 64 * 1024 * 1024),
     exportMaxBytes: overrides.exportMaxBytes ?? positiveInt(env.TYCHO_TALK_EXPORT_MAX_BYTES, 2 * 1024 * 1024 * 1024),
+    exportTimeoutMs: overrides.exportTimeoutMs ?? (positiveInt(env.TYCHO_TALK_EXPORT_TIMEOUT_MS, 0) || 90 * 60 * 1000),
     projectWarnBytes: overrides.projectWarnBytes ?? positiveInt(env.TYCHO_TALK_PROJECT_WARN_BYTES, 2 * 1024 * 1024 * 1024),
     historyMaxBytes: overrides.historyMaxBytes ?? positiveInt(env.TYCHO_TALK_HISTORY_MAX_BYTES, 32 * 1024 * 1024),
     commentThreadsMax: overrides.commentThreadsMax ?? positiveInt(env.TYCHO_TALK_COMMENT_THREADS_MAX, 2000),

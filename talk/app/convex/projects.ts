@@ -1,6 +1,19 @@
 import { v } from 'convex/values';
 import type { DocumentByName } from 'convex/server';
-import { assertInternal, canEditProject, canManageProject, effectiveRole, mutation, query, requireActiveUser, type DataModel, type DbReader } from './lib.ts';
+import {
+  assertInternal,
+  canEditProject,
+  canManageProject,
+  capped,
+  effectiveRole,
+  MAX_NAME,
+  MAX_TITLE,
+  mutation,
+  query,
+  requireActiveUser,
+  type DataModel,
+  type DbReader,
+} from './lib.ts';
 
 export const listDashboard = query({
   args: { tokenHash: v.string() },
@@ -92,11 +105,11 @@ export const createProject = mutation({
     const user = await requireActiveUser(ctx.db, args.tokenHash);
     const now = Date.now();
     const id = await ctx.db.insert('projects', {
-      slug: args.slug,
-      title: args.title.trim() || 'Your Title',
+      slug: capped(args.slug, MAX_TITLE, 'the slug'),
+      title: capped(args.title.trim() || 'Your Title', MAX_TITLE, 'the title'),
       kind: args.kind,
       ownerId: user._id,
-      themeVersion: args.themeVersion,
+      themeVersion: capped(args.themeVersion, MAX_NAME, 'the theme version'),
       showLinkEnabled: false,
       sizeBytes: 0,
       archived: false,
@@ -121,8 +134,8 @@ export const updateProject = mutation({
     const role = await effectiveRole(ctx.db, user, args.projectId);
     if (!canEditProject(role)) throw new Error('editor permission required');
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
-    if (args.title !== undefined) patch.title = args.title.trim() || 'Your Title';
-    if (args.themeVersion !== undefined) patch.themeVersion = args.themeVersion;
+    if (args.title !== undefined) patch.title = capped(args.title.trim() || 'Your Title', MAX_TITLE, 'the title');
+    if (args.themeVersion !== undefined) patch.themeVersion = capped(args.themeVersion, MAX_NAME, 'the theme version');
     if (args.sizeBytes !== undefined) patch.sizeBytes = args.sizeBytes;
     await ctx.db.patch(args.projectId, patch);
     const updated = await ctx.db.get(args.projectId);
@@ -176,11 +189,22 @@ async function scheduleOf(db: DbReader, p: DocumentByName<DataModel, 'projects'>
     .collect();
   const ids = [p.ownerId, ...memberships.filter((m) => m.status === 'accepted').map((m) => m.userId)];
   const members = [];
+  let owner: { login: string; role: string } | null = null;
   for (const id of ids) {
     const u = await db.get(id);
     if (u) members.push({ userId: String(u._id), login: u.login, name: u.name });
+    if (u && id === p.ownerId && u.status === 'active') owner = { login: u.login, role: u.role };
   }
-  return { projectId: String(p._id), slug: p.slug, themeVersion: p.themeVersion, repo: p.githubRepo, branch: p.githubBranch || 'main', minutes: p.autoBackupMinutes, members };
+  return {
+    projectId: String(p._id),
+    slug: p.slug,
+    themeVersion: p.themeVersion,
+    repo: p.githubRepo,
+    branch: p.githubBranch || 'main',
+    minutes: p.autoBackupMinutes,
+    members,
+    owner,
+  };
 }
 
 export const listScheduledBackups = query({

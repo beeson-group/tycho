@@ -1,9 +1,7 @@
-import { cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
-import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, relative } from 'node:path';
+import { basename, join } from 'node:path';
 import { finished } from 'node:stream/promises';
-import { fileURLToPath } from 'node:url';
 import { deckUrl, launch, printView } from '../../scripts/chrome.mjs';
 import { listAnimations, recordAnimation } from '../../scripts/animations.mjs';
 import { pptx } from '../../scripts/pptx.mjs';
@@ -14,6 +12,7 @@ import { deriveTex } from '../../src/edit/tex.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import type { ServerConfig } from './config.ts';
 import type { ProjectPool } from './pool.ts';
+import { stage, stageProxy, type Staged } from './stage.ts';
 import type { AppStore, ExportJobRecord } from './store.ts';
 import { resolveTheme } from './themes.ts';
 
@@ -74,21 +73,65 @@ const TRACED = `[...document.querySelectorAll('.pdf-page .backdrop')].some((el) 
 })`;
 
 const number = (value: unknown): number => (typeof value === 'number' ? value : NaN);
-const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
+
+export const STEPS_MAX = 2000;
+export const VIDEOS_MAX = 100;
+const TEXT_MAX = 100_000;
+const SOURCES_MAX = 10;
+
+function strings(value: unknown, most = Infinity): string[] {
+  const out: string[] = [];
+  let left = TEXT_MAX;
+  for (const item of Array.isArray(value) ? value : []) {
+    if (out.length >= most || left <= 0) break;
+    if (typeof item !== 'string') continue;
+    out.push(item.slice(0, left));
+    left -= item.length;
+  }
+  return out;
+}
 
 export function pageSteps(listed: unknown): Record<string, any>[] {
   if (!Array.isArray(listed)) return [];
+  if (listed.length > STEPS_MAX) throw new Error(`the deck has ${listed.length} steps, more than the ${STEPS_MAX} that a PowerPoint export takes`);
   return listed.map((item) => {
     const step = Object(item);
-    const videos = (Array.isArray(step.videos) ? step.videos : []).map((entry: unknown) => {
+    const found = Array.isArray(step.videos) ? step.videos : [];
+    if (found.length > VIDEOS_MAX)
+      throw new Error(`a step of the deck has ${found.length} videos and scenes, more than the ${VIDEOS_MAX} that a PowerPoint export takes`);
+    const videos = found.map((entry: unknown) => {
       const video = Object(entry);
       const box = { x: number(video.x), y: number(video.y), width: number(video.width), height: number(video.height) };
       if (video.scene !== undefined) return { scene: number(video.scene), ...box };
-      return { sources: strings(video.sources), ...box, duration: number(video.duration), loop: video.loop === true, muted: video.muted === true };
+      return { sources: strings(video.sources, SOURCES_MAX), ...box, duration: number(video.duration), loop: video.loop === true, muted: video.muted === true };
     });
-    const name = typeof step.name === 'string' ? step.name : '';
+    const name = typeof step.name === 'string' ? step.name.slice(0, TEXT_MAX) : '';
     return { top: number(step.top), continues: step.continues === true, name, notes: strings(step.notes), videos };
   });
+}
+
+export function capturedBytes(value: unknown, seen = new Set<unknown>()): number {
+  if (Buffer.isBuffer(value)) return value.length;
+  if (!value || typeof value !== 'object' || seen.has(value)) return 0;
+  seen.add(value);
+  return Object.values(value).reduce((sum: number, item) => sum + capturedBytes(item, seen), 0);
+}
+
+const LATE = Symbol('late');
+
+export async function deadline<T>(work: Promise<T>, ms: number, stop: () => Promise<unknown>, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<typeof LATE>((done) => (timer = setTimeout(() => done(LATE), ms)));
+  work.catch(() => {});
+  let first: T | typeof LATE;
+  try {
+    first = await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (first !== LATE) return first;
+  await stop().catch(() => {});
+  throw new Error(message);
 }
 
 function stackSteps(steps: Record<string, any>[], live: any[] | null): Record<string, any>[] {
@@ -114,38 +157,28 @@ function stackSteps(steps: Record<string, any>[], live: any[] | null): Record<st
 
 const PIECE = 2 * 1024 * 1024;
 const LISTED = 5;
-const BLOCKED = ['http://*', 'https://*', 'ws://*', 'wss://*', 'ftp://*'];
-
-const within = (root: string, path: string): boolean => {
-  const rel = relative(root, path);
-  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
-};
+const BLOCKED = ['https://*', 'ws://*', 'wss://*', 'ftp://*'];
 
 export function projectTex(root: string, html: string): string | null {
   const derived = deriveTex(root, html);
   return derived.sources && !derived.unread.length ? derived.text : null;
 }
 
-export function localVideoFile(video: { sources: string[]; duration: number }, roots: string[]): string {
-  const source = video.sources.find((url) => new URL(url).pathname.toLowerCase().endsWith('.mp4'));
+const mp4 = (url: string): boolean => {
+  try {
+    return new URL(url).pathname.toLowerCase().endsWith('.mp4');
+  } catch {
+    return false;
+  }
+};
+
+export async function localVideoFile(video: { sources: string[]; duration: number }, staged: Pick<Staged, 'fileOf'>): Promise<string> {
+  const source = video.sources.find(mp4);
   if (!source) throw new Error(`a video does not have an MP4 source: ${video.sources.join(', ') || 'no source'}`);
   if (!Number.isFinite(video.duration)) throw new Error(`a video did not load: ${source}`);
-  if (!source.startsWith('file:')) throw new Error(`a video is not a file of the project: ${source}`);
-  let real: string;
-  try {
-    real = realpathSync(fileURLToPath(source));
-  } catch {
-    throw new Error(`a video is missing: ${source}`);
-  }
-  const allowed = roots.flatMap((root) => {
-    try {
-      return [realpathSync(root)];
-    } catch {
-      return [];
-    }
-  });
-  if (!allowed.some((root) => within(root, real))) throw new Error(`a video lies outside the project: ${source}`);
-  return real;
+  const file = await staged.fileOf(source);
+  if (!file) throw new Error(`a video is not a file of the project: ${source}`);
+  return file;
 }
 
 function listed(label: string, items: string[]): string {
@@ -185,18 +218,21 @@ async function writePieces(path: string, size: number, piece: (at: number, lengt
 
 type Browser = Awaited<ReturnType<typeof launch>>;
 
+type Progress = (progress: number, message: string) => Promise<unknown>;
+
 async function blockNetwork(page: { send: (method: string, params?: Record<string, unknown>) => Promise<unknown> }): Promise<void> {
   await page.send('Network.enable');
   await page.send('Network.setBlockedURLs', { urls: BLOCKED });
 }
 
-export function offline(browser: Browser): Browser {
+export function offline(browser: Browser, staged?: Pick<Staged, 'open'>): Browser {
   return {
     ...browser,
     newPage: async (...args: Parameters<Browser['newPage']>) => {
       const page = await browser.newPage(...args);
       try {
         await blockNetwork(page);
+        await staged?.open(page);
       } catch (e) {
         await page.close().catch(() => {});
         throw e;
@@ -214,44 +250,6 @@ function sceneBoxes(slides: Record<string, any>[]): Map<number, { width: number;
     }
   }
   return boxes;
-}
-
-export function linkOrCopy(target: string, path: string, log: (message: string) => void): void {
-  try {
-    symlinkSync(target, path);
-    return;
-  } catch (e) {
-    log(`export staging: could not link ${target}, copying it instead: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  try {
-    cpSync(target, path, { recursive: true });
-  } catch (e) {
-    throw new Error(`could not stage ${basename(target)} for the export: ${e instanceof Error ? e.message : String(e)}`);
-  }
-}
-
-export type Staged = { dir: string; deck: string; cleanup: () => void };
-
-export function stageDeckForChrome(projectDir: string, html: string, tex: string | null, overlays: Record<string, string>, log: (message: string) => void, link = linkOrCopy): Staged {
-  const dir = mkdtempSync(join(tmpdir(), 'slides-export-stage-'));
-  const cleanup = () => rmSync(dir, { recursive: true, force: true });
-  try {
-    for (const entry of readdirSync(projectDir)) {
-      if (entry.startsWith('.') || entry === 'index.html' || entry === 'tex.js' || entry === 'project.json') continue;
-      link(join(projectDir, entry), join(dir, entry), log);
-    }
-    for (const [mount, target] of Object.entries(overlays)) {
-      if (!existsSync(join(dir, mount)) && existsSync(target)) link(target, join(dir, mount), log);
-    }
-    const deck = join(dir, 'index.html');
-    writeFileSync(deck, html, 'utf8');
-    if (tex !== null) writeFileSync(join(dir, 'tex.js'), tex, 'utf8');
-    else if (existsSync(join(projectDir, 'tex.js'))) link(join(projectDir, 'tex.js'), join(dir, 'tex.js'), log);
-    return { dir, deck, cleanup };
-  } catch (e) {
-    cleanup();
-    throw e;
-  }
 }
 
 export class ExportQueue {
@@ -388,98 +386,40 @@ export class ExportQueue {
         return;
       }
 
-      staged = stageDeckForChrome(root, html, tex, resolved.overlays, this.log);
-      const roots = [staged.dir, root];
-      if (job.format === 'pdf') {
-        await this.store.updateExportJob(job.id, { status: 'running', progress: 30, message: `Rendering ${job.mode} mode PDF in Chrome` });
-        const browser = offline(await launch());
-        try {
-          const page = await browser.newPage();
-          await printView(page, deckUrl(staged.deck, `print-pdf&still&theme=${job.mode}`));
-          await this.store.updateExportJob(job.id, { status: 'running', progress: 75, message: 'Writing PDF pages' });
-          const pdf = await page.pdf();
-          writeFileSync(outPath, pdf);
-        } finally {
+      const deck = stage(root, html, tex, resolved.overlays);
+      staged = deck;
+      const proxy = await stageProxy();
+      let stopped = false;
+      const browsers: Browser[] = [];
+      const open = async (options: { wholeFrames?: boolean } = {}): Promise<Browser> => {
+        const launchBrowser = launch as (opts?: { wholeFrames?: boolean; proxy?: string }) => ReturnType<typeof launch>;
+        const browser = offline(await launchBrowser({ ...options, proxy }), deck);
+        browsers.push(browser);
+        if (stopped) {
           await browser.close();
+          throw new Error('the export was stopped');
         }
-        await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message: readyMessage([], await externalOf(root, html, resolved.overlays)) });
-        return;
-      }
-
-      const still = task.still === true;
-      await this.store.updateExportJob(job.id, { status: 'running', progress: 25, message: `Opening ${job.mode} mode deck in Chrome` });
-      const launchBrowser = launch as (opts?: { probe?: number; offline?: boolean; timeout?: number; setup?: number; wholeFrames?: boolean }) => ReturnType<typeof launch>;
-      const browser = offline(await launchBrowser({ wholeFrames: true }));
-      try {
-        const page = await browser.newPage({ scale: 2, motion: true } as Parameters<Browser['newPage']>[0]);
-        await printView(page, deckUrl(staged.deck, `print-pdf&still&pdfPageHeightOffset=0&theme=${job.mode}`));
-        const steps = pageSteps(await page.evaluate(LIST_STEPS(still)));
-        const shown = still ? [] : await listAnimations(page);
-        let slideIndex = -1;
-        for (const [n, step] of steps.entries()) {
-          if (!step.continues) slideIndex++;
-          step.animations = [];
-          for (const { index, place, key, x, y, width, height } of shown[n] ?? []) {
-            const id = `${slideIndex}.${place} ${key}`;
-            const before = step.continues ? shown[n - 1]?.find((b: { place: string }) => b.place === place) : undefined;
-            const from = before && before.key !== key && key.startsWith('surface ') ? before : null;
-            step.videos.push({ animation: id, x, y, width, height });
-            step.animations.push({ id, index, from: from?.index ?? null, record: from ? `${id} from ${from.key}` : id });
-          }
-        }
-        const rec = !still && (await page.evaluate(TRACED)) ? await recorder(browser) : null;
-        const slides = stackSteps(steps, rec ? await rec.live(page) : null);
-        await this.store.updateExportJob(job.id, { status: 'running', progress: 45, message: 'Capturing slides and recordings' });
-        const scenes = still ? new Map() : await recordScenes(browser, staged.deck, sceneBoxes(slides));
-        await showFirstFrames(page, scenes);
-        const animations = new Map();
-        for (const slide of slides) {
-          for (const { record, index, from } of slide.animations) {
-            if (!animations.has(record)) animations.set(record, await recordAnimation(page, index, from));
-          }
-          slide.videos = slide.videos.flatMap((video: Record<string, any>) => {
-            if (video.animation === undefined) return [video];
-            const anim = animations.get(slide.animations.find((a: { id: string }) => a.id === video.animation).record);
-            const box = { x: video.x, y: video.y, width: video.width, height: video.height };
-            return [anim.clip && { ...box, ...anim.clip, muted: true }, anim.loop && { ...box, ...anim.loop, muted: true, after: !!anim.clip }].filter(Boolean);
-          });
-        }
-        await page.send('Page.bringToFront');
-        const scrollTo = async (top: number) => {
-          await page.evaluate(`window.scrollTo(0, ${top})`);
-          await page.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
-        };
-        for (const [idx, slide] of slides.entries()) {
-          const pct = 50 + Math.round(((idx + 1) / Math.max(1, slides.length)) * 40);
-          await this.store.updateExportJob(job.id, { status: 'running', progress: pct, message: `Capturing slide ${idx + 1} of ${slides.length}` });
-          if (slide.recorded && rec) {
-            const { recording: { data, poster, duration, loop }, still: image, tops } = await rec.record(page, slide.steps);
-            Object.assign(slide, { images: [image], recording: { data, poster, duration, loop }, tops });
-            await scrollTo(slide.offsets.at(-1));
-          } else {
-            slide.images = [];
-            for (const top of slide.offsets) {
-              await scrollTo(top);
-              slide.images.push(await page.screenshot());
-            }
-          }
-          for (const video of slide.videos) {
-            if (video.scene !== undefined) {
-              Object.assign(video, scenes.get(video.scene), { muted: true });
-              continue;
-            }
-            if (video.data) continue;
-            video.path = localVideoFile(video, roots);
-            const { x, y, width, height } = video;
-            video.poster = await page.screenshot({ x, y: slide.offsets.at(-1) + y, width, height, scale: 1 });
-          }
-        }
-        await this.store.updateExportJob(job.id, { status: 'running', progress: 95, message: 'Writing PowerPoint file' });
-        writeFileSync(outPath, pptx(slides));
-      } finally {
-        await browser.close();
-      }
-      await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message: readyMessage([], await externalOf(root, html, resolved.overlays)) });
+        return browser;
+      };
+      const progress = (progress: number, message: string) =>
+        stopped ? Promise.resolve() : this.store.updateExportJob(job.id, { status: 'running', progress, message });
+      const rendering = job.format === 'pdf' ? this.renderPdf(job, deck, open, progress, outPath) : this.renderPptx(task, deck, open, progress, outPath);
+      const seconds = Math.round(this.config.exportTimeoutMs / 1000);
+      await deadline(
+        rendering,
+        this.config.exportTimeoutMs,
+        async () => {
+          stopped = true;
+          await Promise.all(browsers.map((browser) => browser.close().catch(() => {})));
+        },
+        `the export did not finish within ${seconds} s, hence it was stopped`,
+      );
+      await this.store.updateExportJob(job.id, {
+        status: 'done',
+        progress: 100,
+        fileName,
+        message: readyMessage([], await externalOf(root, html, resolved.overlays)),
+      });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.log(`export ${job.id} failed: ${message}`);
@@ -490,6 +430,123 @@ export class ExportQueue {
       } catch (e) {
         this.log(`export staging cleanup failed for ${job.id}: ${e instanceof Error ? e.message : String(e)}`);
       }
+    }
+  }
+
+  private async renderPdf(job: ExportJobRecord, deck: Staged, open: () => Promise<Browser>, progress: Progress, outPath: string): Promise<void> {
+    await progress(30, `Rendering ${job.mode} mode PDF in Chrome`);
+    const browser = await open();
+    try {
+      const page = await browser.newPage();
+      await printView(page, deckUrl(deck.url, `print-pdf&still&theme=${job.mode}`));
+      await progress(75, 'Writing PDF pages');
+      const pdf = await page.pdf();
+      const limit = this.config.exportMaxBytes;
+      if (pdf.length > limit) throw new Error(`the PDF is ${pdf.length} bytes, over ${limit}, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
+      writeFileSync(outPath, pdf);
+    } finally {
+      await browser.close();
+    }
+  }
+
+  private async renderPptx(
+    task: QueuedTask,
+    deck: Staged,
+    open: (options?: { wholeFrames?: boolean }) => Promise<Browser>,
+    progress: Progress,
+    outPath: string,
+  ): Promise<void> {
+    const { job } = task;
+    const still = task.still === true;
+    const limit = this.config.exportMaxBytes;
+    let captured = 0;
+    const keep = (bytes: number) => {
+      captured += bytes;
+      if (captured > limit) throw new Error(`the PowerPoint file would be over ${limit} bytes, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
+    };
+    await progress(25, `Opening ${job.mode} mode deck in Chrome`);
+    const browser = await open({ wholeFrames: true });
+    try {
+      const page = await browser.newPage({ scale: 2, motion: true } as Parameters<Browser['newPage']>[0]);
+      await printView(page, deckUrl(deck.url, `print-pdf&still&pdfPageHeightOffset=0&theme=${job.mode}`));
+      const steps = pageSteps(await page.evaluate(LIST_STEPS(still)));
+      const shown = still ? [] : await listAnimations(page);
+      let slideIndex = -1;
+      for (const [n, step] of steps.entries()) {
+        if (!step.continues) slideIndex++;
+        step.animations = [];
+        for (const { index, place, key, x, y, width, height } of shown[n] ?? []) {
+          const id = `${slideIndex}.${place} ${key}`;
+          const before = step.continues ? shown[n - 1]?.find((b: { place: string }) => b.place === place) : undefined;
+          const from = before && before.key !== key && key.startsWith('surface ') ? before : null;
+          step.videos.push({ animation: id, x, y, width, height });
+          step.animations.push({ id, index, from: from?.index ?? null, record: from ? `${id} from ${from.key}` : id });
+        }
+      }
+      const rec = !still && (await page.evaluate(TRACED)) ? await recorder(browser) : null;
+      const slides = stackSteps(steps, rec ? await rec.live(page) : null);
+      await progress(45, 'Capturing slides and recordings');
+      const scenes = still ? new Map() : await recordScenes(browser, deck.url, sceneBoxes(slides), undefined, limit);
+      keep(capturedBytes(scenes));
+      await showFirstFrames(page, scenes);
+      const animations = new Map();
+      for (const slide of slides) {
+        for (const { record, index, from } of slide.animations) {
+          if (animations.has(record)) continue;
+          const animation = await recordAnimation(page, index, from);
+          keep(capturedBytes(animation));
+          animations.set(record, animation);
+        }
+        slide.videos = slide.videos.flatMap((video: Record<string, any>) => {
+          if (video.animation === undefined) return [video];
+          const anim = animations.get(slide.animations.find((a: { id: string }) => a.id === video.animation).record);
+          const box = { x: video.x, y: video.y, width: video.width, height: video.height };
+          return [anim.clip && { ...box, ...anim.clip, muted: true }, anim.loop && { ...box, ...anim.loop, muted: true, after: !!anim.clip }].filter(Boolean);
+        });
+      }
+      await page.send('Page.bringToFront');
+      const scrollTo = async (top: number) => {
+        await page.evaluate(`window.scrollTo(0, ${top})`);
+        await page.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+      };
+      for (const [idx, slide] of slides.entries()) {
+        const pct = 50 + Math.round(((idx + 1) / Math.max(1, slides.length)) * 40);
+        await progress(pct, `Capturing slide ${idx + 1} of ${slides.length}`);
+        if (slide.recorded && rec) {
+          const {
+            recording: { data, poster, duration, loop },
+            still: image,
+            tops,
+          } = await rec.record(page, slide.steps);
+          keep(capturedBytes([data, poster, image]));
+          Object.assign(slide, { images: [image], recording: { data, poster, duration, loop }, tops });
+          await scrollTo(slide.offsets.at(-1));
+        } else {
+          slide.images = [];
+          for (const top of slide.offsets) {
+            await scrollTo(top);
+            const image = await page.screenshot();
+            keep(image.length);
+            slide.images.push(image);
+          }
+        }
+        for (const video of slide.videos) {
+          if (video.scene !== undefined) {
+            Object.assign(video, scenes.get(video.scene), { muted: true });
+            continue;
+          }
+          if (video.data) continue;
+          video.path = await localVideoFile(video, deck);
+          keep(statSync(video.path).size);
+          const { x, y, width, height } = video;
+          video.poster = await page.screenshot({ x, y: slide.offsets.at(-1) + y, width, height, scale: 1 });
+          keep(video.poster.length);
+        }
+      }
+      await progress(95, 'Writing PowerPoint file');
+      writeFileSync(outPath, pptx(slides));
+    } finally {
+      await browser.close();
     }
   }
 }

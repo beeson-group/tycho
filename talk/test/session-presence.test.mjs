@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, frame, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, SIGTERM_TELLS_THE_PAGES, talk, TEXT } from './helpers/client.mjs';
-import { clickText, type, typeKeys } from './helpers/editor.mjs';
+import { clickText, press, type, typeKeys } from './helpers/editor.mjs';
 import { closeGate, openGate } from './helpers/gate.mjs';
 import { ANSWERS, NET } from './helpers/net.mjs';
 import { post, until } from './helpers/session.mjs';
@@ -1062,7 +1062,7 @@ test('a state whose POST failed is sent again while the page stays online', { ti
   await front(ana);
   await until(() => ana.evaluate(`${C}.resolved().some((r) => r.name === 'Ben' && r.mode === 'present')`), 'Ben to present on the page of Ana', 10_000);
   await front(ben);
-  await ben.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  await press(ben, 'Escape');
   clean(ana);
   clean(ben, [/status of 500 .*\/\.session\/presence/]);
 });

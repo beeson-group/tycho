@@ -109,6 +109,17 @@ test('a call to a closed page fails at once, and a call in flight at the close f
   await assert.rejects(page.send('Page.reload'), /the page is closed/);
 });
 
+test('a page keeps at most 100 of its errors, each cut to 2000 characters', { timeout: 60000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.evaluate(`for (let i = 0; i < 1000; i++) console.error('x'.repeat(100000))`);
+  await page.evaluate(`new Promise((done) => setTimeout(done, 200))`);
+  assert.equal(page.errors.length, 101);
+  assert.ok(page.errors.every((error) => error.length <= 2000));
+  assert.match(page.errors.at(-1), /only the first 100 were kept/);
+});
+
 test('a page does not keep the unsaved edits of the editor in the storage, unless it is opened with drafts', { timeout: 60000 }, async (t) => {
   const { serve } = await import('../scripts/webdriver.mjs');
   const root = mkdtempSync(join(tmpdir(), 'slides-drafts-'));
@@ -318,6 +329,11 @@ function pipeChrome(t, mode, { hold = 0 } = {}) {
 Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${hold});
 const fs = require('node:fs');
 const mode = ${JSON.stringify(mode)};
+if (mode === 'refuseSandbox' && !process.argv.includes('--no-sandbox')) {
+  fs.appendFileSync(__dirname + '/log', 'refused ');
+  process.stderr.write('[1:1:0101/000000.000000:FATAL:zygote_host_impl_linux.cc(132)] No usable sandbox! If you want to live dangerously, you can try using --no-sandbox.\\n');
+  process.exit(1);
+}
 const input = fs.createReadStream(null, { fd: 3 });
 const output = fs.createWriteStream(null, { fd: 4 });
 const send = (msg) => output.write(JSON.stringify(msg) + '\\0');
@@ -368,6 +384,8 @@ input.on('data', function read(chunk) {
       send({ id: msg.id, result: { result: { value: { creates, targets, closed } } } });
     } else if (msg.method === 'Page.printToPDF') {
       if (mode === 'slowPrint') setTimeout(() => send({ id: msg.id, result: { data: Buffer.from('%PDF-'.repeat(200000)).toString('base64') } }), 1000);
+    } else if (msg.method === 'Page.captureScreenshot' && mode === 'garbledShot') {
+      output.write('{"id": ' + msg.id + ', "result": \\0');
     } else if (msg.method === 'Page.captureScreenshot') {
       if (mode === 'hangShotOnce' && !fs.existsSync(__dirname + '/hung')) {
         fs.writeFileSync(__dirname + '/hung', '');
@@ -501,4 +519,68 @@ test('close() ends without an error when the profile cannot be removed, and name
 
   assert.ok(existsSync(join(parent, profile)));
   assert.equal(written.filter((text) => text.includes(join(parent, profile))).length, 1, written.join(''));
+});
+
+test('chromeArgs keeps the sandbox of Chrome on every platform unless it is turned off, and sends a staged deck through its proxy', async () => {
+  const { chromeArgs } = await import('../scripts/chrome.mjs');
+  for (const platform of ['linux', 'darwin', 'win32']) {
+    assert.ok(!chromeArgs({ profile: 'p', platform }).includes('--no-sandbox'), platform);
+    assert.ok(chromeArgs({ profile: 'p', platform, sandbox: false }).includes('--no-sandbox'), platform);
+  }
+  const proxied = chromeArgs({ profile: 'p', proxy: 'http://127.0.0.1:9' });
+  assert.ok(proxied.includes('--proxy-server=http://127.0.0.1:9'));
+  assert.ok(proxied.includes('--proxy-bypass-list=<-loopback>'));
+  assert.ok(!chromeArgs({ profile: 'p' }).some((arg) => arg.startsWith('--proxy')));
+});
+
+test('the messages of Chrome on which its sandbox does not start are told apart from other failures', async () => {
+  const { sandboxRefused } = await import('../scripts/chrome.mjs');
+  assert.ok(sandboxRefused('[1:1:0101/000000.000000:FATAL:zygote_host_impl_linux.cc(132)] No usable sandbox! Update your kernel'));
+  assert.ok(sandboxRefused('[1:1:0101/000000.000000:ERROR:zygote_host_impl_linux.cc(100)] Running as root without --no-sandbox is not supported. See https://crbug.com/638180.'));
+  assert.ok(sandboxRefused('The SUID sandbox helper binary was found, but is not configured correctly. Rather than run without sandboxing I\'m aborting now.'));
+  assert.ok(!sandboxRefused('Chrome exited with code 1\n[1:1:0101/000000.000000:ERROR:gpu_init.cc(523)] Passthrough is not supported'));
+});
+
+test('a message of Chrome that cannot be read fails the reader once, without a throw, and the reader then stops', async () => {
+  const { messageReader } = await import('../scripts/chrome.mjs');
+  const read = [];
+  const failures = [];
+  const reader = messageReader((message) => read.push(message), (error) => failures.push(error.message));
+  reader('{"id":1}\0{"id"');
+  reader(':2}\0');
+  assert.deepEqual(read, [{ id: 1 }, { id: 2 }]);
+  assert.doesNotThrow(() => reader('{"id": 3, \0{"id":4}\0'));
+  assert.equal(failures.length, 1);
+  reader('{"id":5}\0');
+  assert.deepEqual(read, [{ id: 1 }, { id: 2 }]);
+
+  const thrown = [];
+  const listening = messageReader(() => {
+    throw new Error('a listener failed');
+  }, (error) => thrown.push(error.message));
+  assert.doesNotThrow(() => listening('{"method":"Log.entryAdded"}\0'));
+  assert.deepEqual(thrown, ['a listener failed']);
+});
+
+test('a Chrome that sends a message that cannot be read fails the calls of its pages and is closed', { skip: process.platform === 'win32', timeout: 15000 }, async (t) => {
+  pipeChrome(t, 'garbledShot');
+  const browser = await launch({ timeout: 1000, probe: 0 });
+  const page = await browser.newPage();
+  await assert.rejects(page.screenshot(), /could not be read, hence Chrome was closed/);
+  await assert.rejects(page.evaluate('1'), /could not be read/);
+  await browser.close();
+});
+
+test('a Chrome that cannot start its sandbox is launched again without it, and later launches skip the sandbox at once', { skip: process.platform === 'win32', timeout: 15000 }, async (t) => {
+  const chrome = pipeChrome(t, 'refuseSandbox');
+  const written = [];
+  const write = process.stderr.write;
+  t.mock.method(process.stderr, 'write', function (chunk, ...rest) {
+    written.push(String(chunk));
+    return write.call(this, chunk, ...rest);
+  });
+  await (await launch({ timeout: 5000 })).close();
+  await (await launch({ timeout: 5000 })).close();
+  assert.equal(chrome.log(), 'refused launch close launch close ');
+  assert.equal(written.filter((text) => text.includes('run without it')).length, 1, written.join(''));
 });

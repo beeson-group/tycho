@@ -7,6 +7,7 @@ import type { CommentsOptions } from './comments.ts';
 import { renameRetriedSync } from './disk.ts';
 import type { HistoryOptions } from './history.ts';
 import { error, json, type Request, type Response } from './http.ts';
+import { hostPolicy } from './policy.ts';
 import { cleanName, GUEST_MEDIA_MAX, MEDIA_MAX, openProject, type ProjectSession } from './project.ts';
 import { ADDRESS_RULE, loadConfig, relayAddress, RelayLink, saveConfig, Taken } from './relay.ts';
 
@@ -190,7 +191,8 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     const prefix = `/${key}/`;
     if (!request.path.startsWith(prefix)) return error(404, 'not found');
     const response = await project.handle(request, request.path.slice(prefix.length));
-    return { ...response, headers: { ...response.headers, 'x-edit-command': '1' } };
+    const guard: Record<string, string> = request.direct ? { 'Content-Security-Policy': hostPolicy(), ...(response.status < 400 && { 'X-Content-Type-Options': 'nosniff' }) } : {};
+    return { ...response, headers: { ...guard, ...response.headers, 'x-edit-command': '1' } };
   }
 
   async function onRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {

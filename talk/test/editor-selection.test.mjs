@@ -52,7 +52,7 @@ test('during a drag of a figure, the solid frame is on the figure and not on the
   const page = await editorPage(browser);
   await figureSlide(page);
   await page.evaluate(`document.querySelector('.reveal section.present p').focus()`);
-  await page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
+  await press(page, 'Escape');
   const p = await boxOf(page, '.reveal section.present p');
   assert.ok((await shownFrames(page)).some((f) => around(f, p)), 'the paragraph is not selected');
   await drag(page, '.reveal section.present .figure-box > img', { dx: 40, dy: 30, modifiers: 'Alt', hold: true });

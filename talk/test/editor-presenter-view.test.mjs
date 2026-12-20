@@ -4,6 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, click, frames, press, render } from './helpers/editor.mjs';
+import { PAGE_KEY } from './helpers/page-key.mjs';
 
 describe('ends of Present from the speaker view', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -340,7 +341,7 @@ describe('the keys of PowerPoint in the show', () => {
   for (const platform of PLATFORMS) {
     test(`the presenter display keeps its customized layout with the show tab, and Esc ends the customizing before the show (${platform})`, async (t) => {
       const page = await load(t, platform, 1);
-      await page.evaluate(`localStorage.setItem('beeson-presenter-layout:' + location.pathname, ${js(JSON.stringify({ notes: { x: 0.05, y: 0.6, w: 0.4, h: 0.3 } }))}), true`);
+      await page.evaluate(`localStorage.setItem('beeson-presenter-layout:' + ${PAGE_KEY}, ${js(JSON.stringify({ notes: { x: 0.05, y: 0.6, w: 0.4, h: 0.3 } }))}), true`);
       await press(page, 'Alt+Enter');
       await page.waitFor(`!!document.querySelector(${js(DISPLAY)}) && !!${TAB}?.Reveal?.isReady()`, 20000);
       await sleep(300);
@@ -410,7 +411,7 @@ describe('the parts of the presenter display', () => {
     boxes: pop ? [...pop.querySelectorAll('input[type=checkbox]')].map((b) => b.closest('label').textContent.trim() + (b.checked ? ' on' : ' off')) : [],
   };
 })()`;
-  const KEY = `localStorage.getItem('beeson-presenter-parts:' + location.pathname)`;
+  const KEY = `localStorage.getItem('beeson-presenter-parts:' + ${PAGE_KEY})`;
   const box = (label) => `.beeson-edit-presenter .parts label:nth-child(${['Current Slide', 'Next Slide', 'Speaker Notes', 'Clock', 'Timer'].indexOf(label) + 1})`;
   const count = (page) => page.evaluate(`document.querySelector('.beeson-edit-presenter .count').textContent`);
 

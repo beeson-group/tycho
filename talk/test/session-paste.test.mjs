@@ -36,7 +36,7 @@ async function answer(page, label) {
   return text;
 }
 
-test('a slide pasted into a session comes without the file of trajectories of its backdrop, and the later edits of the page reach index.html', { timeout: 180_000 }, async (t) => {
+test('a slide pasted into a session brings the file of trajectories of its backdrop, written again from its data, and the later edits of the page reach index.html', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -50,9 +50,11 @@ test('a slide pasted into a session comes without the file of trajectories of it
   await edit(ann, 0, 'p', ' typed');
   const after = await converge(server, [ann]);
   assert.match(after, /<p>First slide typed<\/p>/);
-  assert.match(after, /data-trajectories="data\/path\.js"/);
-  assert.deepEqual(media(server), []);
-  assert.ok(message.includes('data/path.js was not copied: path.js cannot be sent to the others, since a session does not take .js files. Save an image as a PNG or a JPEG, and a video as an MP4 or a WebM.'), message);
+  assert.match(after, /data-trajectories="media\/path\.js"/);
+  assert.deepEqual(media(server), ['path.js']);
+  const data = JSON.parse(/^Beeson\.trajectories\(([\s\S]*)\);?\s*$/.exec(readFileSync(resolve(DIR, 'a/data/path.js'), 'utf8').trim())[1]);
+  assert.equal(readFileSync(join(server.talk, 'media/path.js'), 'utf8'), `Beeson.trajectories(${JSON.stringify(data)});`);
+  assert.ok(!message.includes('path.js'), message);
   assert.ok(!message.includes('..'), message);
   clean(ann, [PROBED]);
 });

@@ -130,7 +130,7 @@ test('the input of a keyboard of a phone, whose key is Unidentified, goes into a
   await b.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
   await b.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   assert.equal(await b.evaluate('Reveal.getCurrentSlide() === window.__shown'), true, 'a key that does not type leaves the person on the slide');
-  await b.evaluate(`document.activeElement.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: 'x' }))`);
+  await b.evaluate(`document.activeElement.dispatchEvent(Object.assign(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: 'x' }), { [Symbol.for('beeson-own-event')]: true }))`);
   assert.deepEqual(await b.evaluate(`({ shown: Reveal.getCurrentSlide().contains(${P1}), active: document.activeElement === ${P1} })`), { shown: true, active: true }, 'the slide of the paragraph is shown, with the caret in it');
   await type(b, 'x');
   await b.waitFor(`${P1}.textContent.endsWith('x')`);

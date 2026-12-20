@@ -1,10 +1,12 @@
 import { tokenize, type Token } from '../../editor/tokens.ts';
 import type { AsideInfo, Mark, Removal, VersionDetail, VersionInfo } from '../protocol.ts';
+import { PREVIEW_SCRIPT } from '../protocol.ts';
 import { slidesOf, VOID, type Slide } from '../slides.ts';
 import type { Client } from './client.ts';
 import { make, style } from './dom.ts';
 import type { MenuItem, OpenMenu } from '../../editor/ui/menu.ts';
 import { authorsOf, dayLabel, personOf, slidesText, timeOf } from './labels.ts';
+import { own } from './trusted.ts';
 
 const CSS = `
 .beeson-session-preview { position: fixed; z-index: 55; display: flex; flex-direction: column; box-sizing: border-box; background: var(--ed-canvas); color: var(--ed-text); font: 12px/1.35 var(--ed-font); }
@@ -48,7 +50,7 @@ const NAVIGATION = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', '
 function withBase(text: string, tokens: Token[], href: string): string {
   const head = tokens.find((t) => t.type === 'start' && t.name === 'head');
   const at = head ? head.end : (tokens.find((t) => t.type === 'start')?.start ?? 0);
-  const base = `<base href="${href.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"><script>history.pushState = history.replaceState = () => {};</script><style>${FRAME_CSS}</style>`;
+  const base = `<base href="${href.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"><script>${PREVIEW_SCRIPT}</script><style>${FRAME_CSS}</style>`;
   return text.slice(0, at) + base + text.slice(at);
 }
 
@@ -253,7 +255,7 @@ export class Preview {
       if (ev.key === 'Escape') {
         ev.preventDefault();
         ev.stopImmediatePropagation();
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+        window.dispatchEvent(own(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })));
       } else if (!NAVIGATION.has(ev.key) || ev.ctrlKey || ev.metaKey || ev.altKey) ev.stopImmediatePropagation();
     }, true);
     w.addEventListener('keypress', (ev) => ev.stopImmediatePropagation(), true);

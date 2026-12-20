@@ -1,11 +1,13 @@
 import type { App, Drafts } from '../app.ts';
 import { store, stored } from '../ui/dom.ts';
+import { pageKey } from '../../session/client/page-key.ts';
 import { Dialog } from '../ui/dialog.ts';
 import { canWrite, download, fileName, folder, pickTarget, write } from './files.ts';
 
 type Draft = { at: number; text: string };
 
-const DRAFT_KEY = `beeson-draft:${location.href.split(/[?#]/)[0]}`;
+const DRAFT_KEY = `beeson-draft:${pageKey()}`;
+const EARLIER_KEY = `beeson-draft:${location.href.split(/[?#]/)[0]}`;
 const DRAFT_DELAY = 1000;
 
 function readDraft(): Draft | null {
@@ -19,7 +21,15 @@ function readDraft(): Draft | null {
   }
 }
 
+function moveEarlier(): void {
+  const earlier = stored(EARLIER_KEY);
+  if (earlier === null) return;
+  if (stored(DRAFT_KEY) === null) store(DRAFT_KEY, earlier);
+  store(EARLIER_KEY, null);
+}
+
 export function install(app: App): void {
+  moveEarlier();
   const fail = (e: unknown) => app.fail(e);
   const actions: Record<string, () => unknown> = { restore: () => restore(), copy: () => copy(), discard: () => discard() };
 

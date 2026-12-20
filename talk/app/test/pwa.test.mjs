@@ -394,6 +394,41 @@ test('every view offers CLI tokens, New talk names its choices, the admin tables
   assert.match(await phone.evaluate(`getComputedStyle(document.querySelector('.admin .table td[data-label]'), '::before').content`), /Theme/);
 });
 
+test('the message of a taken token name moves no other part of the CLI tokens dialog, on a desktop and on a phone', { timeout: 180_000 }, async (t) => {
+  const running = await boot(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const BOXES = `(() => {
+    const box = (e) => { const r = e.getBoundingClientRect(); return [e.textContent.trim(), r.x, r.y, r.width, r.height].join(' '); };
+    const buttons = [...document.querySelectorAll('.dialog button')].filter((b) => ['Create', 'Done'].includes(b.textContent.trim()));
+    return [...document.querySelectorAll('.dialog .list > div')].concat(buttons).map(box);
+  })()`;
+  for (const [width, height] of [
+    [1280, 800],
+    [390, 844],
+  ]) {
+    const page = await browser.newPage({ width, height });
+    await page.goto(`${running.url}/`);
+    assert.equal(await pageSignIn(page, `places${width}`), 200);
+    for (const name of ['Laptop', 'Desk']) {
+      await page.evaluate(`fetch('/api/auth/cli-tokens', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ name: ${JSON.stringify(name)} }) }).then((r) => r.status)`);
+    }
+    await page.goto(`${running.url}/`);
+    await page.waitFor(SIGNED_IN);
+    await page.evaluate(`document.querySelector('.me').click()`);
+    await page.waitFor(`!!${ITEM('CLI tokens…')}`, 5000);
+    await page.evaluate(`${ITEM('CLI tokens…')}.click()`);
+    await page.waitFor(`document.querySelectorAll('.dialog .list > div').length === 2`, 10_000);
+    await page.evaluate(`document.querySelector('input[aria-label="Token name"]').focus()`);
+    await page.send('Input.insertText', { text: ' laptop ' });
+    const before = await page.evaluate(BOXES);
+    assert.equal(before.length, 4, `${width} px`);
+    await page.evaluate(`[...document.querySelectorAll('.dialog button')].find((b) => b.textContent.trim() === 'Create').click()`);
+    await page.waitFor(`document.querySelector('.dialog .result.error')?.textContent.includes('One of your CLI tokens already has this name. Choose another name.')`, 10_000);
+    assert.deepEqual(await page.evaluate(BOXES), before, `${width} px`);
+  }
+});
+
 test('the Git pane of the cloud menu and its diff say only what is true, each of its buttons says how it went, the Share dialog follows an accepted invite, and Remove asks first (#329)', { timeout: 180_000 }, async (t) => {
   const running = await boot(t);
   const browser = await launch({ offline: false });
@@ -429,7 +464,8 @@ test('the Git pane of the cloud menu and its diff say only what is true, each of
   assert.equal(await IN(`${PANE}.closest('body') === document.body && getComputedStyle(${PANE}).gridArea.startsWith('insp')`), true, 'the Git pane is not in the right column');
   await inPane('/No commits yet/');
   assert.doesNotMatch(await IN(PANE_TEXT), /nothing to commit/);
-  await IN(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await page.evaluate(`document.querySelector('iframe').focus()`);
+  for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   await page.waitFor(`!${FRAME}.eval(${JSON.stringify(PANE)})`, 5000);
 
   assert.equal((await call(running.url, `/api/projects/${encodeURIComponent(id)}/git/commit`, { method: 'POST', cookie: owner, body: { message: 'First' } })).status, 200);

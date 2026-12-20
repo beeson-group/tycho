@@ -8,8 +8,9 @@ import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, ops, sessionUrl, show, talk, TALK } from './helpers/client.mjs';
 import { type } from './helpers/editor.mjs';
-import { copied, el, released, ROWS, rows, tab } from './helpers/offline.mjs';
+import { copied, crash, el, released, ROWS, rows, tab } from './helpers/offline.mjs';
 import { post, raw, until } from './helpers/session.mjs';
+import { sealed } from './helpers/page-key.mjs';
 import { Transport } from '../src/session/client/transport.ts';
 
 async function proxy(t, edit) {
@@ -395,7 +396,7 @@ for (const how of ['is closed', 'crashes']) {
     const second = await tab(browser, net.url, { wait: false });
     await until(() => net.held.some((r) => r.url.includes('/.session/hello')), 'the hello of the second page to be held');
     const kept = await until(async () => (await rows(probe)).find((r) => r.id !== id && r.mine.includes(' both'))?.id, 'the second page to keep the copy under its own record');
-    if (how === 'crashes') void second.send('Page.crash').catch(() => {});
+    if (how === 'crashes') crash(second);
     else await second.close();
     await released(probe, kept);
     net.holding = null;
@@ -510,19 +511,23 @@ test('a page takes over the copies of closed pages only while it names at most 1
   const server = await talk(t);
   const net = await proxy(t, server.edit);
   const { probe, op, id } = await closedWithWord(browser, server, net);
-  await probe.evaluate(`new Promise((done, fail) => {
+  await probe.evaluate(`(async () => {
+    const seals = {};
+    for (let i = 10; i < 26; i++) seals[i] = await ${sealed("['fake' + i + 'x'.repeat(16)]")};
+    return seals;
+  })().then((seals) => new Promise((done, fail) => {
     const r = indexedDB.open('beeson-session', 1);
     r.onsuccess = () => {
       const t = r.result.transaction('copies', 'readwrite');
       const s = t.objectStore('copies');
       s.get(${JSON.stringify(id)}).onsuccess = (e) => {
         const a = e.target.result;
-        for (let i = 10; i < 26; i++) s.put({ ...a, id: '!' + i, mine: a.base, files: [], beat: a.beat - 1000 - i, tokens: ['fake' + i + 'x'.repeat(16)] });
+        for (let i = 10; i < 26; i++) s.put({ ...a, id: '!' + i, mine: a.base, files: [], beat: a.beat - 1000 - i, sealed: seals[i] });
       };
       t.oncomplete = () => (r.result.close(), done(true));
       t.onerror = () => fail(t.error);
     };
-  })`);
+  }))`);
   const next = await tab(browser, net.url);
   await converge(server, [next]);
   net.release();
@@ -553,7 +558,7 @@ test('a word in the copy of a closed page reaches index.html once when the page 
   })`);
   delete net.parked.canary;
   await canary(second, net);
-  void second.send('Page.crash').catch(() => {});
+  crash(second);
   await until(() => net.parked.canary.gone, 'Chrome to cancel the requests of the second page');
   await released(probe, (await rows(probe)).find((r) => r.mine.includes(' both')).id);
   net.holding = null;

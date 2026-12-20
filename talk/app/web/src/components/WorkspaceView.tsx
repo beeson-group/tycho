@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { api, copyText, HttpError, type AppConfig, type ExportJob, type FileEntry, type GitPullResult, type Member, type Project } from '../api.ts';
+import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type Project } from '../api.ts';
 import { Action, Dialog, failure, NOTE_MS, Segmented, Toast } from './ui.tsx';
 
 const listed = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`);
@@ -8,7 +8,6 @@ const SERVER_FILES = new Set(['project.json', 'tex.js']);
 
 type Props = {
   projectId: string;
-  config: AppConfig;
   onBack: () => void;
 };
 
@@ -43,11 +42,11 @@ function extractSlides(html: string): { index: number; heading: string; html: st
   }));
 }
 
-export function WorkspaceView({ projectId, config, onBack }: Props) {
+export function WorkspaceView({ projectId, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const fileRequest = useRef(0);
   const slidesRequest = useRef(0);
-  const deckOrigin = new URL(config.deckOrigin ?? window.location.origin).origin;
+  const [deckOrigin, setDeckOrigin] = useState<string | null>(null);
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   const [fileVersion, setFileVersion] = useState('');
   const [fileLoading, setFileLoading] = useState(false);
@@ -94,7 +93,8 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
       setUpgradeAvailable(res.upgradeAvailable);
       setCurrentThemeVersion(res.currentThemeVersion);
       setSizeWarning(res.sizeWarning);
-      setShowLinkUrl(res.project.showLinkEnabled && res.project.showLinkToken ? `${config.showOrigin ?? window.location.origin}/s/${res.project.showLinkToken}/` : null);
+      setDeckOrigin(new URL(res.deckOrigin).origin);
+      setShowLinkUrl(res.showLinkUrl);
     } catch (err) {
       if (err instanceof HttpError && (err.status === 403 || err.status === 404)) setMissing(true);
       else setError(err instanceof Error ? err.message : 'Could not open project');
@@ -103,17 +103,21 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
 
   useEffect(() => {
     void loadMeta();
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!deckOrigin) return;
     const onMessage = (ev: MessageEvent) => {
       if (ev.origin !== deckOrigin || !iframeRef.current || ev.source !== iframeRef.current.contentWindow) return;
       if (ev.data && typeof ev.data === 'object') fromDeck.current(ev.data);
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [projectId, deckOrigin]);
+  }, [deckOrigin]);
 
   const themeVersion = project?.themeVersion ?? null;
   useEffect(() => {
-    if (!themeVersion) return;
+    if (!themeVersion || !deckOrigin) return;
     let live = true;
     const tv = `&tv=${encodeURIComponent(themeVersion)}`;
     setFrameSrc(null);
@@ -373,8 +377,11 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     title: project?.title ?? '',
     shown: [canEdit && 'slides', 'files', 'git', upgradeAvailable && canEdit && 'theme', 'exports'].filter(Boolean),
   });
+  const toDeck = (message: object) => {
+    if (deckOrigin) iframeRef.current?.contentWindow?.postMessage(message, deckOrigin);
+  };
   const tellDeck = () => {
-    if (project) iframeRef.current?.contentWindow?.postMessage(appState(), deckOrigin);
+    if (project) toDeck(appState());
   };
   useEffect(() => {
     if (ready) tellDeck();
@@ -395,12 +402,12 @@ export function WorkspaceView({ projectId, config, onBack }: Props) {
     else if (data.type === 'slides:share') void openShare();
     else if (data.type === 'slides:renew')
       void api.createProjectTicket(projectId).then(
-        ({ ticket }) => iframeRef.current?.contentWindow?.postMessage({ type: 'slides:ticket', ticket }, deckOrigin),
-        () => iframeRef.current?.contentWindow?.postMessage({ type: 'slides:ticket', ticket: null }, deckOrigin),
+        ({ ticket }) => toDeck({ type: 'slides:ticket', ticket }),
+        () => toDeck({ type: 'slides:ticket', ticket: null }),
       );
     else if (data.type === 'slides:command' && typeof data.id === 'string' && Object.hasOwn(COMMANDS, data.id)) void COMMANDS[data.id]!();
     else if (data.type === 'slides:git' && typeof data.id === 'number' && typeof data.op === 'string' && Object.hasOwn(GIT, data.op)) {
-      const reply = (answer: object) => iframeRef.current?.contentWindow?.postMessage({ type: 'slides:git', id: data.id, ...answer }, deckOrigin);
+      const reply = (answer: object) => toDeck({ type: 'slides:git', id: data.id, ...answer });
       GIT[data.op]!(data.args && typeof data.args === 'object' ? (data.args as Record<string, unknown>) : {}).then(
         (value) => reply({ ok: true, value }),
         (err: unknown) => reply({ ok: false, error: failure(err, 'That did not work') }),

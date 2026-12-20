@@ -101,6 +101,19 @@ const ENDS = (PLAYED || TAB) && !/controls=false/.test(location.search);
 const toEditor = (eventName: string, state: unknown = window.Reveal.getState()) => (RECEIVER ? window.parent.opener : TAB ? window.opener : window.parent)?.postMessage(JSON.stringify({ namespace: 'beeson', eventName, state }), '*');
 let speaker: Window | null = null;
 
+function sameOrigin(ev: MessageEvent): boolean {
+  if (ev.origin !== 'null') return ev.origin === location.origin;
+  if (location.protocol !== 'file:') return false;
+  const from = ev.source as Window | null;
+  try {
+    return !!from && (from === window.parent || from === window.opener || from.opener === window || from.parent === window || from.parent?.opener === window);
+  } catch {
+    return false;
+  }
+}
+
+window.addEventListener('message', (ev) => { if (typeof ev.data === 'string' && !sameOrigin(ev)) ev.stopImmediatePropagation(); }, true);
+
 function fromSpeaker(ev: MessageEvent): void {
   let m: { namespace?: string; eventName?: string; state?: unknown } | null = null;
   try {

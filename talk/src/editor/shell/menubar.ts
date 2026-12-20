@@ -38,7 +38,7 @@ const CSS = `
 .beeson-edit-titlebar.narrow { overflow: hidden; }
 .beeson-edit-titlebar.narrow .beeson-edit-menubar [role=menuitem] { padding: 0 4px; }
 .beeson-edit-titlebar.narrow .right .name { display: none; }
-.beeson-edit-note { position: absolute; top: 100%; left: 8px; right: 8px; width: fit-content; max-width: 480px; margin: 6px auto 0; padding: 6px 10px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); overflow-wrap: anywhere; }
+.beeson-edit-note { grid-area: canvas; align-self: end; justify-self: center; position: relative; z-index: 56; max-width: min(480px, calc(100% - 16px)); margin: 0 8px 8px; padding: 6px 10px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); overflow-wrap: anywhere; }
 .beeson-edit-note[hidden] { display: none; }
 `;
 
@@ -210,5 +210,5 @@ export function install(app: App): void {
   const header = document.querySelector('.beeson-edit-header');
   if (header) header.prepend(row);
   else document.body.append(row);
-  row.after(note);
+  document.body.append(note);
 }

@@ -254,10 +254,7 @@ const COUNTS: readonly [number, number] = [4, 80];
 const DU: ManifoldUnits = { length: 1, lengthUnit: 'DU', velocity: 1, velocityUnit: 'DU/TU', time: 1, timeUnit: 'TU' };
 const timeUnits = (unit: string) => [...new Set(['TU', 'days', unit])];
 const TIPS = {
-  branches: 'The sign is the side along the eigenvector at which the arcs are started.',
-  count: 'Each branch has N arcs, and their base points are spaced evenly.',
-  offset: 'Each arc is started δ from its base point along the eigenvector.',
-  duration: 'T is the period of the member, or of the planar linear motion about the point.',
+  offset: 'Each arc starts this far along the eigenvector from the periodic orbit or point.',
   phase: 'The phase τ is the time from the initial state of the orbit to the base point.',
   stop: 'An arc is stopped at the duration, at 5 DU from the barycenter, or at a body.',
 };
@@ -277,6 +274,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--highlight)
 .head svg { width: 14px; height: 14px; flex: none; }
 @media (hover: hover) { .head:hover { border-color: var(--dim); } }
 .body { display: grid; gap: 8px; padding: 4px 0 6px; }
+.sliders { display: grid; grid-template-columns: auto auto; gap: 6px 12px; align-items: end; }
+.sliders [data-key='duration'] { grid-column: 1 / -1; }
 .body[hidden] { display: none; }
 .name { display: flex; align-items: center; gap: 2px; min-width: 0; height: 24px; color: var(--dim); white-space: nowrap; }
 .field { display: grid; gap: 2px; min-width: 0; }
@@ -322,8 +321,9 @@ function info(text: string, label: string): HTMLElement {
  * The class of the `<tycho-manifolds>` element, the section Manifolds of a side panel, closed at first. Its header row holds the button
  * that opens and closes the section, and only what is below the section is moved then. On the right of this row, the status is shown
  * while the section is open, with its info icon after it. The section contains a select Source, four toggles of the branches, the sliders
- * of the arc count, the perturbation offset, and the propagation time, and the readout of the selected manifold arc with an Object menu that saves
- * the arc or sends it to a tool, unless {@link pickable} is false. A control that does not apply to the {@link kind} is disabled in its place.
+ * of the arc count and the perturbation offset side by side, the slider of the propagation time below them, and the readout of the selected
+ * manifold arc with an Object menu that saves the arc or sends it to a tool, unless {@link pickable} is false. A control that does not apply
+ * to the {@link kind} is disabled in its place.
  * The readout is blank while no arc is picked and keeps its place. The values are written in the formats of {@link units}.
  *
  * An `input` event is fired at each change by the person at the page, and a `change` event when the change is committed, e.g. at the end
@@ -402,34 +402,34 @@ export class TychoManifoldsElement extends Base {
       this.chips[b] = chip;
       chips.append(chip);
     }
-    const branchName = stamp('div', 'name');
-    branchName.append(stamp('span', '', 'Branches'), info(TIPS.branches, 'About the branches'));
     const branches = stamp('div', 'field');
-    branches.append(branchName, chips);
+    branches.append(stamp('div', 'name', 'Branches'), chips);
 
-    const group = document.createElement('tycho-slider-group');
-    group.setAttribute('stacked', '');
-    const slider = (key: string, label: string, tip: string, about: string) => {
+    const sliders = stamp('div', 'sliders');
+    const slider = (key: string, label: string, tip?: string, about?: string) => {
       const s = document.createElement('tycho-slider');
       s.dataset.key = key;
       s.label = label;
-      const i = info(tip, about);
-      i.setAttribute('slot', 'info');
-      s.append(i);
-      group.append(s);
+      s.stacked = true;
+      if (tip !== undefined && about !== undefined) {
+        const i = info(tip, about);
+        i.setAttribute('slot', 'info');
+        s.append(i);
+      }
+      sliders.append(s);
       return s;
     };
-    this.count = slider('count', 'Arcs, N', TIPS.count, 'About the arc count');
+    this.count = slider('count', 'Number of arcs');
     this.count.min = COUNTS[0];
     this.count.max = COUNTS[1];
     this.count.step = 1;
     this.count.chars = 2;
     this.count.format = (v) => String(Math.round(v)).padStart(2, '0');
-    this.offset = slider('offset', 'Offset, δ', TIPS.offset, 'About the offset');
+    this.offset = slider('offset', 'Offset', TIPS.offset, 'About the offset');
     this.offset.scale = 'log';
     this.offset.chars = fixedChars({ digits: 2 });
     this.offset.format = (v) => formatFixed(v, { digits: 2 });
-    this.duration = slider('duration', 'Duration', TIPS.duration, 'About the duration');
+    this.duration = slider('duration', 'Duration');
 
     const status = stamp('div', 'status');
     status.setAttribute('role', 'status');
@@ -447,7 +447,7 @@ export class TychoManifoldsElement extends Base {
     this.menu.offers = ['save'];
     this.arcPart.append(stamp('span', 'name', 'Selected manifold arc'), this.menu, this.readouts);
 
-    this.body.append(source, branches, group, this.arcPart);
+    this.body.append(source, branches, sliders, this.arcPart);
     this.root.append(partStyle(CSS), top, this.body);
     this.listen();
     this.sync();

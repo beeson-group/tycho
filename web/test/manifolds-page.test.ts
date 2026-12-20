@@ -310,10 +310,36 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
         await chrome.evaluate(`[...m.shadowRoot.querySelector('tycho-readouts').shadowRoot.querySelectorAll('dt > span')].map((s) => s.textContent)`),
       ).toEqual(['Phase, τ [days]', 'Stop', 'x [km]', 'vx [km/s]', 'y [km]', 'vy [km/s]', 'z [km]', 'vz [km/s]']);
       expect(await chrome.evaluate(`[...m.shadowRoot.querySelectorAll('tycho-slider')].map((s) => s.shadowRoot.querySelector('.label').textContent)`)).toEqual([
-        'Arcs, N',
-        'Offset, δ [km]',
+        'Number of arcs',
+        'Offset [km]',
         'Duration [days]',
       ]);
+    }, 60000);
+
+    it(`places the sliders of the arc count and the offset side by side in one row with their tracks level, and the duration below them across the section, with each label on as many lines in DU as in km, and on one line in a section 351 px wide as on a phone 375 px wide, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      const rows = `(async () => { ${frames} const box = (e) => e.getBoundingClientRect(); const section = box(${part('.sliders')}); return ['count', 'offset', 'duration'].map((k) => { const s = ${part('.sliders')}.querySelector('[data-key=' + k + ']'); const r = box(s); const rail = box(s.shadowRoot.querySelector('.rail')); return { left: Math.round(r.left - section.left), right: Math.round(section.right - r.right), rail: Math.round(rail.top), lines: ((l) => Math.round(box(l).height / parseFloat(getComputedStyle(l).lineHeight)))(s.shadowRoot.querySelector('.label')) }; }); })()`;
+      const lines: number[][] = [];
+      for (const units of [`{ length: 1, lengthUnit: 'DU', velocity: 1, velocityUnit: 'DU/TU', time: 1, timeUnit: 'TU' }`, KM]) {
+        await chrome.evaluate(`m.units = ${units};`);
+        const [count, offset, duration] = await chrome.evaluate<{ left: number; right: number; rail: number; lines: number }[]>(rows);
+        expect(count!.rail, units).toBe(offset!.rail);
+        expect(count!.left, units).toBe(0);
+        expect(offset!.right, units).toBe(0);
+        expect(count!.right, units).toBeGreaterThan(0);
+        expect(duration!.rail, units).toBeGreaterThan(count!.rail);
+        expect([duration!.left, duration!.right], units).toEqual([0, 0]);
+
+        lines.push([count!.lines, offset!.lines, duration!.lines]);
+      }
+      expect(lines[1]).toEqual(lines[0]);
+      expect(lines[0]![0]).toBe(1);
+      expect(lines[0]![2]).toBe(1);
+      await chrome.evaluate(`m.style.width = '351px';`);
+      const wide = await chrome.evaluate<{ rail: number; lines: number }[]>(rows);
+      await chrome.evaluate(`m.style.width = '';`);
+      expect(wide.map((w) => w.lines)).toEqual([1, 1, 1]);
+      expect(wide[0]!.rail).toBe(wide[1]!.rail);
     }, 60000);
 
     it(`keeps the info icons of the readouts in place when the units change, on ${size.name}`, async () => {

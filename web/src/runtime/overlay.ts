@@ -17,7 +17,7 @@ export interface Colorbar {
   hi: number;
   marker: number | null;
   band: [number, number] | null;
-  seek: { set: string; trajectory: number; channel: string } | null;
+  seek?: { set: string; trajectory: number; channel: string } | null;
 }
 
 export function colorbarLabel(label: string, unit: string | undefined): string {
@@ -35,7 +35,7 @@ export function mergeColorbars(bars: readonly Colorbar[]): Colorbar[] {
         ...seen,
         marker: seen.marker ?? b.marker,
         band: seen.band ?? b.band,
-        seek: JSON.stringify(seen.seek) === JSON.stringify(b.seek) ? seen.seek : null,
+        seek: JSON.stringify(seen.seek ?? null) === JSON.stringify(b.seek ?? null) ? (seen.seek ?? null) : null,
       });
   }
   return [...out.values()];

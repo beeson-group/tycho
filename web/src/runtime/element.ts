@@ -558,7 +558,7 @@ interface BarDom {
   gradient: string;
   range: [number, number];
   link: ColorbarLink | null;
-  seek: Colorbar['seek'];
+  seek: NonNullable<Colorbar['seek']> | null;
 }
 
 interface PanelDom {
@@ -4573,7 +4573,7 @@ export class TychoViewerElement extends Base {
         d.band.style.height = `${(100 * (b.band[1] - b.band[0])).toFixed(2)}%`;
       }
       d.link = declared === undefined || isParameterPanel(declared) ? null : colorbarLink(scene, declared, b.label);
-      d.seek = d.link === null ? b.seek : null;
+      d.seek = d.link === null ? (b.seek ?? null) : null;
       const value = d.link === null ? null : (this.panelValue({ scene, state: this.store!.state, panel: panel! }, d.link.input) as number);
       const marker = value === null ? b.marker : b.hi === b.lo ? 0.5 : Math.min(1, Math.max(0, (value - b.lo) / (b.hi - b.lo)));
       d.mark.hidden = marker === null;

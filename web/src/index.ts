@@ -152,7 +152,7 @@ export type {
 export type { InputDetail } from './runtime/state.js';
 export { EXPORT_LIMITS, sizePreset } from './runtime/export.js';
 export type { ExportLimits, ExportOptions, ExportSize, ImageOptions, SizePreset } from './runtime/export.js';
-export { followValue, formatNumber } from './runtime/readouts.js';
+export { barStep, followValue, formatNumber, stepStop } from './runtime/readouts.js';
 export { fixedChars, formatFixed } from './runtime/fixed.js';
 export type { FixedFormat } from './runtime/fixed.js';
 export type { FollowOptions, FrameReport } from './runtime/readouts.js';

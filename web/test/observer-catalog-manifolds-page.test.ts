@@ -105,7 +105,7 @@ const READY = `(async () => {
   window.hyperbolic = async (least = 50) => {
     const { slot, catalog } = catalogPage;
     const mu = catalog.system(slot.record.system).mass_ratio;
-    for (let k = slot.members.length - 1; k >= 0; k -= 10) {
+    for (let k = slot.members.length - 1; k >= 0; k--) {
       const { state, period } = slot.branch.member(slot.members[k]);
       const found = tycho.manifoldStarts([state, period, mu], { count: 4 });
       if (found.status === 'hyperbolic' && found.multiplier >= least) return member(k);
@@ -533,7 +533,7 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   it('trims the picked arc on an undo of the duration, and clears it on an undo that hides its branch', async () => {
     await open(SIZES[0], 'dark');
     await run(`${opened}
-      for (const b of ['Wu+', 'Wu-', 'Wu-']) { part('.chip[data-branch="' + b + '"]').click(); await settle(); }`);
+      for (const b of ['Ws+', 'Ws-', 'Wu+', 'Wu-', 'Wu-']) { part('.chip[data-branch="' + b + '"]').click(); await settle(); }`);
     const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
     expect(at).not.toBeNull();
     await click(at!);
@@ -553,9 +553,11 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   for (const size of SIZES)
-    it(`fits every value of the picked arc and the duration in km and days on Sun-Mars and Sun-Earth, on ${size.name}`, async () => {
-      await open(size, 'dark');
-      const found = await run<string[]>(`
+    it.skipIf(!fullObserver)(
+      `fits every value of the picked arc and the duration in km and days on Sun-Mars and Sun-Earth, on ${size.name}`,
+      async () => {
+        await open(size, 'dark');
+        const found = await run<string[]>(`
         await units('km');
         part('.head').click();
         await settle();
@@ -582,9 +584,11 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
           look(system + ' with an arc of L1');
         }
         return out;`);
-      expect(found).toEqual([]);
-      expect(await errors()).toEqual([]);
-    }, 240_000);
+        expect(found).toEqual([]);
+        expect(await errors()).toEqual([]);
+      },
+      240_000,
+    );
 
   for (const size of SIZES)
     it(`fits a start at the escape radius moving at the escape speed of the surface of the primary, in every system and both units, on ${size.name}`, async () => {
@@ -609,9 +613,11 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
       expect(await errors()).toEqual([]);
     }, 240_000);
 
-  it('moves no part of the section when the system changes from Earth-Moon to Sun-Mars in km', async () => {
-    await open(SIZES[0], 'dark');
-    const moved = await run<string[]>(`
+  it.skipIf(!fullObserver)(
+    'moves no part of the section when the system changes from Earth-Moon to Sun-Mars in km',
+    async () => {
+      await open(SIZES[0], 'dark');
+      const moved = await run<string[]>(`
       await units('km');
       part('.head').click();
       await settle();
@@ -631,9 +637,11 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
         if (d.some((x) => Math.abs(x) > 0.5)) out.push(e.tagName + '.' + e.className + ' ' + d.map((x) => x.toFixed(1)).join(' '));
       }
       return [catalogPage.slot.record.system, ...out];`);
-    expect(moved).toEqual(['sun-mars']);
-    expect(await errors()).toEqual([]);
-  }, 120_000);
+      expect(moved).toEqual(['sun-mars']);
+      expect(await errors()).toEqual([]);
+    },
+    120_000,
+  );
 
   it('shows the status in the visible box of the sections right after the section is opened, on a desktop', async () => {
     await open(SIZES[0], 'dark');

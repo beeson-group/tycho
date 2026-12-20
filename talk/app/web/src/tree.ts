@@ -71,3 +71,22 @@ export function renamed(path: string, name: string, isFolder: boolean): Outcome 
   const parent = parentOf(path);
   return parent || isFolder ? made(parent, name, isFolder) : { error: `${path} is fixed` };
 }
+
+export type Kind = 'deck' | 'text' | 'image' | 'video' | 'pdf' | 'other';
+const KINDS: [Kind, string[]][] = [
+  ['text', ['tex', 'bib', 'sty', 'cls', 'csv', 'tsv', 'txt', 'json', 'md', 'py', 'js', 'mjs', 'ts', 'html']],
+  ['image', ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg']],
+  ['video', ['mp4', 'm4v', 'webm', 'mov']],
+  ['pdf', ['pdf']],
+];
+
+export function kindOf(path: string): Kind {
+  if (path === 'index.html') return 'deck';
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+  return KINDS.find(([, exts]) => path.includes('.') && exts.includes(ext))?.[0] ?? 'other';
+}
+
+export function sizeOf(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

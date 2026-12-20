@@ -20,7 +20,7 @@ export type ProjectFileEntry = {
 
 type Failure = { ok: false; status: number; error: string };
 
-const TEXT_EXTS = new Set(['.html', '.tex', '.bib', '.csv', '.txt', '.json', '.svg', '.sty', '.cls', '.md']);
+const TEXT_EXTS = new Set(['.html', '.tex', '.bib', '.csv', '.tsv', '.txt', '.json', '.svg', '.sty', '.cls', '.md', '.py', '.js', '.mjs', '.ts']);
 const RESERVED = new Set(['.session', '.git', '.slides-sync'].map(sameName));
 const META = sameName('project.json');
 const SHORT_NAME = /~\d/;

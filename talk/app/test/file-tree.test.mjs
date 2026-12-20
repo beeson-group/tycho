@@ -8,7 +8,7 @@ import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { entries } from '../../test/helpers/zip.mjs';
 import { outsideLayout } from '../../src/layout.mjs';
-import { dropped, made, moved, renamed, treeOf } from '../web/src/tree.ts';
+import { dropped, kindOf, made, moved, renamed, treeOf } from '../web/src/tree.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -93,7 +93,9 @@ test('the File Tree makes, moves, renames, deletes, and zips folders only below 
     entries(zip.bytes).map((e) => e.name),
     ['figures/logos/orbit.png'],
   );
-  assert.equal((await call(base, `${api}/zip/videos`, { cookie: viewer })).status, 404);
+  const empty = await call(base, `${api}/zip/videos`, { cookie: viewer });
+  assert.deepEqual([empty.status, entries(empty.bytes).length], [200, 0]);
+  assert.equal((await call(base, `${api}/zip/data/missing`, { cookie: viewer })).status, 404);
   assert.equal((await call(base, `${api}/zip/figures%2F..%2F..`, { cookie: viewer })).status, 400);
 
   for (const [from, to, status] of [
@@ -184,6 +186,52 @@ test('a drop, a move, and a rename in the tree name the path they make or why th
   assert.deepEqual(made('', 'notes.zip', false), { error: 'Choose a folder for notes.zip' });
 });
 
+test('a file opens by its kind, and index.html is the deck', () => {
+  const kinds = {
+    'index.html': 'deck',
+    'preamble.tex': 'text',
+    'references.bib': 'text',
+    'src/demos/orbit.html': 'text',
+    'src/run.py': 'text',
+    'src/a.mjs': 'text',
+    'src/a.ts': 'text',
+    'data/t.tsv': 'text',
+    'data/t.CSV': 'text',
+    'figures/a.svg': 'image',
+    'figures/a.PNG': 'image',
+    'videos/clip.mp4': 'video',
+    'videos/clip.mov': 'video',
+    'figures/plot.pdf': 'pdf',
+    'data/blob.bin': 'other',
+  };
+  for (const [path, kind] of Object.entries(kinds)) assert.equal(kindOf(path), kind, path);
+});
+
+test('a file is served in ranges for a video, and a script is read as text', async (t) => {
+  const running = await boot(t);
+  const base = running.url;
+  const owner = await signIn(base, 'owner');
+  const project = (await call(base, '/api/projects', { method: 'POST', cookie: owner, body: { title: 'Ranges' } })).data.project;
+  const api = `/api/projects/${project.id}`;
+  const clip = Buffer.from('0123456789');
+  assert.equal((await call(base, `${api}/files/videos/clip.mp4`, { method: 'PUT', cookie: owner, raw: clip })).status, 200);
+  const whole = await call(base, `${api}/files/videos/clip.mp4?raw=1`, { cookie: owner });
+  assert.deepEqual([whole.status, whole.headers.get('accept-ranges'), whole.bytes.toString()], [200, 'bytes', '0123456789']);
+  const part = await fetch(`${base}${api}/files/videos/clip.mp4?raw=1`, { headers: { cookie: owner, range: 'bytes=2-5' } });
+  assert.deepEqual(
+    [part.status, part.headers.get('content-range'), part.headers.get('content-type'), Buffer.from(await part.arrayBuffer()).toString()],
+    [206, 'bytes 2-5/10', 'video/mp4', '2345'],
+  );
+  const bad = await fetch(`${base}${api}/files/videos/clip.mp4?raw=1`, { headers: { cookie: owner, range: 'bytes=20-' } });
+  assert.deepEqual([bad.status, bad.headers.get('content-range')], [416, 'bytes */10']);
+  await bad.arrayBuffer();
+  for (const path of ['src/run.py', 'src/a.ts', 'src/a.mjs', 'src/a.js', 'data/t.tsv']) {
+    assert.equal((await call(base, `${api}/files/${path}`, { method: 'PUT', cookie: owner, raw: Buffer.from('x = 1\n') })).status, 200, path);
+    const read = await call(base, `${api}/files/${path}`, { cookie: owner });
+    assert.deepEqual([read.data.isText, read.data.text], [true, 'x = 1\n'], path);
+  }
+});
+
 async function deckFrame(page, origin) {
   return async (expression) => {
     const { frameTree } = await page.send('Page.getFrameTree', {});
@@ -222,6 +270,13 @@ async function openTalk(page, running, deck, title) {
   return { id, inDeck };
 }
 
+const MODE = process.env.TREE_MODE ?? 'light';
+const scheme = (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: MODE }] });
+const VIEW = (sel = '') => `document.querySelector('.file-view ${sel}')`;
+const LOADED = (name) => `performance.getEntriesByType('resource').some((e) => /\\/assets\\/${name}-[^/]*\\.js$/.test(e.name))`;
+const BOX = (sel) => `(() => { const r = ${sel}.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); })()`;
+const DOT = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 const pointer = (page, type, { x, y }) =>
   page.send('Input.dispatchMouseEvent', {
     type,
@@ -244,7 +299,6 @@ test(
     t.after(() => browser.close());
     const shots = process.env.TREE_SHOTS === '1';
     const page = await browser.newPage({ width: 1280, height: 800 });
-    const scheme = (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: process.env.TREE_MODE ?? 'light' }] });
     await scheme(page);
     await page.goto(`${running.url}/`);
     await page.evaluate(
@@ -328,8 +382,9 @@ test(
     await until(() => ['halo.png', 'run.py'].every((n) => existsSync(join(running.pool.projectDir(id), 'src', n))), 'two files dropped on src to go into src');
 
     await page.evaluate(`${ROW('index.html')}.click()`);
+    assert.equal(await page.evaluate(`!!document.querySelector('.file-tree')`), true);
+    await inDeck(`${SWITCH('Slides')}.click()`);
     await page.waitFor(`!document.querySelector('.file-tree')`, 10_000);
-    assert.equal(await inDeck(`${SWITCH('Slides')}.getAttribute('aria-pressed')`), 'true');
     assert.equal(await inDeck(SLIDE), before);
 
     const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
@@ -393,3 +448,129 @@ test(
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`), ['Download as zip']);
   },
 );
+
+test('a file opens in place of the deck, a .tex is edited and saved, a viewer only reads it, and the slide stays in place', { timeout: 240_000 }, async (t) => {
+  const running = await boot(t, { deckPort: 0 });
+  const deck = new URL(running.deckOrigin).origin;
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const shots = process.env.TREE_SHOTS === '1';
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await scheme(page);
+  await page.goto(`${running.url}/`);
+  const login = (p, name) =>
+    p.evaluate(
+      `fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: '${name}', name: '${name}', isOrgMember: true }) })`,
+    );
+  await login(page, 'owner');
+  const { id, inDeck } = await openTalk(page, running, deck, 'Open');
+  const dir = running.pool.projectDir(id);
+  const put = (path, base64, headers = '{}') =>
+    page.evaluate(
+      `fetch('/api/projects/${id}/files/${path}', { method: 'PUT', headers: { 'x-slides-app': '1', ...${headers} }, body: Uint8Array.from(atob('${base64}'), (c) => c.charCodeAt(0)) }).then((r) => r.status)`,
+    );
+  const b64 = (text) => Buffer.from(text).toString('base64');
+  for (const [path, body] of [
+    ['figures/dot.png', DOT],
+    ['figures/plot.pdf', readFileSync(join(REPO_ROOT, 'test', 'pages', 'figure.pdf')).toString('base64')],
+    ['videos/clip.mp4', b64('0123')],
+    ['data/blob.bin', b64('abc')],
+    ['preamble.tex', b64('% Sets\n\\newcommand{\\R}{\\mathbb{R}}\n\\newcommand{\\vb}[1]{\\boldsymbol{#1}}\n\\DeclareMathOperator{\\tr}{tr}\n')],
+  ])
+    assert.equal(await put(path, body), 200, path);
+  await until(async () => (await inDeck(SLIDE)) !== '0 0 0 0', 'the slide to be laid out');
+  const before = await inDeck(SLIDE);
+  assert.equal(await page.evaluate(LOADED('codemirror')), false);
+
+  await inDeck(`${SWITCH('Files')}.click()`);
+  await page.waitFor(`!!${ROW('preamble.tex')}`, 10_000);
+  assert.equal(await page.evaluate(LOADED('codemirror')), false);
+  await page.evaluate(`${ROW('preamble.tex')}.click()`);
+  await page.waitFor(`!!${VIEW('.cm-editor .cm-lineNumbers')}`, 20_000);
+  assert.equal(await page.evaluate(LOADED('codemirror')), true);
+  assert.equal(await page.evaluate(`!!document.querySelector('.file-tree')`), true);
+  assert.equal(await inDeck(`document.querySelector('.beeson-edit-bottom').inert`), true);
+  const tree = await page.evaluate(BOX(`document.querySelector('.file-tree')`));
+  const view = await page.evaluate(BOX(VIEW()));
+  assert.ok(view[0] >= tree[0] + tree[2] && view[0] <= tree[0] + tree[2] + 2, `${view} beside ${tree}`);
+  assert.ok(view[2] > 600 && view[3] >= tree[3], `${view}`);
+
+  await page.evaluate(`${VIEW('.cm-content')}.focus()`);
+  await page.send('Input.insertText', { text: '%% wp2\n' });
+  await page.waitFor(`!${VIEW('button.save')}.disabled`, 5000);
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 2 });
+  await until(() => readFileSync(join(dir, 'preamble.tex'), 'utf8').startsWith('%% wp2\n'), 'Ctrl+S to save preamble.tex');
+  await page.waitFor(`${VIEW('button.save')}.disabled`, 5000);
+  if (shots) await page.screenshot().then((png) => writeFileSync(join(SHOT, `wp2-desktop-text-${MODE}.png`), png));
+
+  assert.equal(await put('preamble.tex', b64('changed elsewhere\n')), 200);
+  await page.evaluate(`${VIEW('.cm-content')}.focus()`);
+  await page.send('Input.insertText', { text: 'x' });
+  await page.evaluate(`${VIEW('button.save')}.click()`);
+  await page.waitFor(`${VIEW('.note.error')}?.textContent.includes('was changed by someone else')`, 10_000);
+  assert.equal(readFileSync(join(dir, 'preamble.tex'), 'utf8'), 'changed elsewhere\n');
+
+  await page.evaluate(`${ROW('figures')}.click()`);
+  await page.waitFor(`!!${ROW('figures/dot.png')}`, 5000);
+  await page.evaluate(`${ROW('figures/dot.png')}.click()`);
+  await page.waitFor(`${VIEW('img')}?.naturalWidth === 1`, 10_000);
+  await page.evaluate(`${ROW('figures/plot.pdf')}.click()`);
+  await page.waitFor(`${VIEW('canvas')}?.width > 0`, 20_000);
+  if (shots) await page.screenshot().then((png) => writeFileSync(join(SHOT, `wp2-desktop-pdf-${MODE}.png`), png));
+  await page.evaluate(`${ROW('videos')}.click()`);
+  await page.waitFor(`!!${ROW('videos/clip.mp4')}`, 5000);
+  await page.evaluate(`${ROW('videos/clip.mp4')}.click()`);
+  await page.waitFor(`${VIEW('video')}?.controls === true && ${VIEW('video')}.src.endsWith('videos/clip.mp4?raw=1')`, 10_000);
+  await page.evaluate(`${ROW('data')}.click()`);
+  await page.waitFor(`!!${ROW('data/blob.bin')}`, 5000);
+  await page.evaluate(`${ROW('data/blob.bin')}.click()`);
+  await page.waitFor(`${VIEW('a[download]')}?.textContent === 'Download'`, 10_000);
+  assert.match(await page.evaluate(`${VIEW()}.textContent`), /blob\.bin.*3 B/);
+  if (shots) await page.screenshot().then((png) => writeFileSync(join(SHOT, `wp2-desktop-other-${MODE}.png`), png));
+
+  await page.evaluate(`${ROW('preamble.tex')}.click()`);
+  await page.waitFor(`${VIEW('.cm-content')}?.textContent.includes('%% wp2x')`, 10_000);
+  assert.equal(await page.evaluate(`${VIEW('button.save')}.disabled`), false);
+
+  await page.evaluate(`${ROW('index.html')}.click()`);
+  await page.waitFor(`!${VIEW()}`, 10_000);
+  assert.equal(await page.evaluate(`!!document.querySelector('.file-tree')`), true);
+  assert.equal(await inDeck(`document.querySelector('.beeson-edit-bottom').inert`), false);
+  assert.equal(await inDeck(SLIDE), before);
+  await inDeck(`${SWITCH('Slides')}.click()`);
+  await page.waitFor(`!document.querySelector('.file-tree')`, 10_000);
+  assert.equal(await inDeck(SLIDE), before);
+
+  const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
+  await scheme(phone);
+  await phone.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  const onPhone = await deckFrame(phone, deck);
+  await until(() => onPhone(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the editor on a phone');
+  await onPhone(`${SWITCH('Files')}.click()`);
+  await phone.waitFor(`!!${ROW('references.bib')}`, 10_000);
+  await phone.evaluate(`${ROW('references.bib')}.click()`);
+  await phone.waitFor(`!!${VIEW('.cm-editor')}`, 20_000);
+  assert.deepEqual(await phone.evaluate(BOX(VIEW())), [0, 0, 390, 844]);
+  if (shots) await phone.screenshot().then((png) => writeFileSync(join(SHOT, `wp2-phone-text-${MODE}.png`), png));
+  await phone.evaluate(`${VIEW('header button.back')}.click()`);
+  await phone.waitFor(`!${VIEW()} && !!document.querySelector('.file-tree.sheet')`, 5000);
+
+  await login(page, 'viewer');
+  await login(page, 'owner');
+  await page.evaluate(
+    `fetch('/api/projects/${id}/shares', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'viewer', role: 'viewer' }) })`,
+  );
+  await login(page, 'viewer');
+  await page.evaluate(
+    `fetch('/api/projects/${id}/invite/respond', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ action: 'accept' }) })`,
+  );
+  await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  const asViewer = await deckFrame(page, deck);
+  await until(() => asViewer(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch for a viewer');
+  await asViewer(`${SWITCH('Files')}.click()`);
+  await page.waitFor(`!!${ROW('preamble.tex')}`, 10_000);
+  await page.evaluate(`${ROW('preamble.tex')}.click()`);
+  await page.waitFor(`!!${VIEW('.cm-content')}`, 20_000);
+  assert.equal(await page.evaluate(`${VIEW('.cm-content')}.contentEditable`), 'false');
+  assert.equal(await page.evaluate(`!!${VIEW('button.save')}`), false);
+});

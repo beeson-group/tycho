@@ -21,6 +21,7 @@ const CSS = `
 .beeson-edit-nav .beeson-session-switch button[aria-pressed="true"] { background: var(--ed-segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.2); }
 .beeson-edit-nav .beeson-session-switch button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-edit-nav.beeson-session-files > :not(.beeson-session-switch) { visibility: hidden; }
+.beeson-session-file :is(.beeson-edit-top, .beeson-edit-bottom) { opacity: 0.4; }
 `;
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -73,8 +74,10 @@ export function install(client: Client): void {
   const tell = () => {
     const box = nav.pane.getBoundingClientRect();
     const top = switcher.getBoundingClientRect().bottom;
-    const rect: Rect | null = nav.pane.getClientRects().length && !switcher.hidden ? { x: box.left + nav.pane.clientLeft, y: top, width: nav.pane.clientWidth, height: Math.max(0, box.bottom - top) } : null;
-    const message = JSON.stringify({ type: 'slides:files', shown: state.files, rect });
+    const laid = nav.pane.getClientRects().length && !switcher.hidden;
+    const rect: Rect | null = laid ? { x: box.left + nav.pane.clientLeft, y: top, width: nav.pane.clientWidth, height: Math.max(0, box.bottom - top) } : null;
+    const main: Rect | null = laid ? { x: box.right, y: box.top, width: Math.max(0, document.documentElement.clientWidth - box.right), height: box.height } : null;
+    const message = JSON.stringify({ type: 'slides:files', shown: state.files, rect, main });
     if (message === told) return;
     told = message;
     post(JSON.parse(message));
@@ -174,6 +177,10 @@ export function install(client: Client): void {
       return ok === true ? w.done(value) : w.fail(new Error(typeof error === 'string' && error ? error : 'That did not work'));
     }
     if (ev.data?.type === 'slides:files') {
+      if (typeof ev.data.open === 'boolean') {
+        document.documentElement.classList.toggle('beeson-session-file', ev.data.open);
+        for (const part of document.querySelectorAll<HTMLElement>('.beeson-edit-top, .beeson-edit-bottom')) part.inert = ev.data.open;
+      }
       if (typeof ev.data.shown === 'boolean') showFiles(ev.data.shown);
       return;
     }

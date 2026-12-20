@@ -25,8 +25,9 @@ const HOLD_MS = 450;
 const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 const holder = (node: TreeNode) => (node.folder ? node.path : parentOf(node.path));
 
-const PATHS = {
+export const PATHS = {
   chevron: 'M6 4l4 4-4 4',
+  back: 'M10 4 6 8l4 4',
   folder: 'M1.75 3.5h4.5l1.5 1.5h6.5v7.5H1.75z',
   file: 'M3.5 1.75h6l3 3v9.5h-9z M9.5 1.75v3h3',
   newFile: 'M3.5 1.75h6l3 3v9.5h-9z M8 7.5v4 M6 9.5h4',
@@ -35,7 +36,7 @@ const PATHS = {
   close: 'M4 4l8 8 M12 4l-8 8',
 };
 
-const Icon = ({ d }: { d: string }) => (
+export const Icon = ({ d }: { d: string }) => (
   <svg
     viewBox="0 0 16 16"
     width="16"

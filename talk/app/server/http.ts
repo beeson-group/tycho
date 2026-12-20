@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createHash, randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
 import { STYLE } from '../../scripts/figures.mjs';
-import { error, MIME, type Request, type Response } from '../../src/edit/http.ts';
+import { error, MIME, rangeOf, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
@@ -890,14 +890,23 @@ export async function startAppServer(
             writeJson(res, 404, { error: 'file not found' });
             return;
           }
-          const stream = handle.createReadStream();
-          stream.on('error', () => res.destroy());
-          res.writeHead(200, {
+          const range = rangeOf(req.headers.range, file.size);
+          const headers = {
             'Content-Type': MIME[extname(file.rel).toLowerCase()] ?? 'application/octet-stream',
-            'Content-Length': String(file.size),
             'Cache-Control': 'no-store, no-transform',
             'Content-Security-Policy': RAW_CSP,
-          });
+            'Accept-Ranges': 'bytes',
+          };
+          if (range === 'bad') {
+            await handle.close();
+            res.writeHead(416, { ...headers, 'Content-Range': `bytes */${file.size}` });
+            res.end();
+            return;
+          }
+          const stream = handle.createReadStream(range ? { start: range.start, end: range.end } : {});
+          stream.on('error', () => res.destroy());
+          if (range) res.writeHead(206, { ...headers, 'Content-Length': String(range.end - range.start + 1), 'Content-Range': `bytes ${range.start}-${range.end}/${file.size}` });
+          else res.writeHead(200, { ...headers, 'Content-Length': String(file.size) });
           stream.pipe(res);
           res.on('close', () => stream.destroy());
           return;

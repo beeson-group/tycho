@@ -158,6 +158,40 @@ const READY = `(async () => {
       ...(sections.scrollWidth > sections.clientWidth ? ['#sections ' + sections.scrollWidth + ' > ' + sections.clientWidth] : []),
     ];
   };
+  window.legend = () => {
+    const lg = [...document.querySelector('tycho-viewer').shadowRoot.querySelectorAll('tycho-legend')].find((l) => l.shadowRoot.textContent.includes('Member'));
+    if (lg.collapsed) lg.collapsed = false;
+    return [...lg.shadowRoot.querySelectorAll('.row')].map((r) => {
+      const b = r.getBoundingClientRect();
+      return { row: r, label: r.querySelector('.lb').textContent, off: r.classList.contains('off'), box: [b.left, b.top, b.width, b.height] };
+    });
+  };
+  window.entries = () => legend().map((r) => r.label + (r.off ? ' (off)' : ''));
+  window.entry = async (label) => {
+    legend().find((r) => r.label === label).row.click();
+    await settle();
+  };
+  window.places = () => {
+    const boxes = new Map();
+    const walk = (root) => {
+      for (const e of root.querySelectorAll('*')) {
+        if (['TYCHO-LEGEND', 'STYLE', 'SCRIPT'].includes(e.tagName)) continue;
+        const r = e.getBoundingClientRect();
+        boxes.set(e, [r.left, r.top, r.width, r.height]);
+        if (e.shadowRoot) walk(e.shadowRoot);
+      }
+    };
+    walk(document.querySelector('tycho-viewer').shadowRoot);
+    return { boxes, rows: new Map(legend().map((r) => [r.label, r.box])) };
+  };
+  window.moved = (before) => {
+    const now = places();
+    const far = (a, b) => a.some((x, i) => Math.abs(x - b[i]) > 0.5);
+    const out = [];
+    for (const [e, b] of before.boxes) if (now.boxes.has(e) && far(b, now.boxes.get(e))) out.push(e.tagName.toLowerCase() + '.' + e.className);
+    for (const [label, b] of before.rows) if (now.rows.has(label) && far(b.slice(0, 2), now.rows.get(label))) out.push('the entry ' + label);
+    return out;
+  };
   window.audit = ${AUDIT};
   await settle();
 })()`;
@@ -308,6 +342,125 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
       }, 240_000);
     }
   }
+
+  for (const size of SIZES)
+    it(`shows the manifolds in the legend only while their arcs are drawn, and keeps the other entries and the parts of the viewer in place when they come and go, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      const seen = await run<Record<string, string[]>>(`
+        await hyperbolic();
+        const out = { closed: entries() };
+        let before = places();
+        part('.head').click();
+        await settle();
+        await computed();
+        out.drawn = entries();
+        out['moved when drawn'] = moved(before);
+        before = places();
+        await press('duration', 'Home');
+        out['duration 0'] = entries();
+        out['moved at duration 0'] = moved(before);
+        await press('duration', 'ArrowRight');
+        if (${!size.phone}) {
+          before = places();
+          part('.head').click();
+          await settle();
+          out.hidden = entries();
+          out['moved when hidden'] = moved(before);
+          part('.head').click();
+          await settle();
+          await computed();
+        }
+        return out;`);
+      expect(seen).toEqual({
+        closed: ['Member', 'Family', 'Libration points'],
+        drawn: ['stable manifold', 'unstable manifold', 'Member', 'Family', 'Libration points'],
+        'moved when drawn': [],
+        'duration 0': ['Member', 'Family', 'Libration points'],
+        'moved at duration 0': [],
+        ...(size.phone ? {} : { hidden: ['Member', 'Family', 'Libration points'], 'moved when hidden': [] }),
+      });
+      const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
+      expect(at).not.toBeNull();
+      await run('window.kept = places();');
+      await tap(size, at!);
+      const picked = await run<Record<string, string[]>>(`
+        const out = { picked: entries(), 'moved when picked': moved(kept) };
+        const before = places();
+        part('.chip[data-branch="' + man.arcs[man.picked].branch + '"]').click();
+        await settle();
+        out.cleared = entries();
+        out['moved when cleared'] = moved(before);
+        return out;`);
+      expect(picked.picked).toEqual(['selected manifold arc', 'stable manifold', 'unstable manifold', 'Member', 'Family', 'Libration points']);
+      expect(picked['moved when picked']).toEqual([]);
+      expect(picked.cleared).toEqual(['stable manifold', 'unstable manifold', 'Member', 'Family', 'Libration points']);
+      expect(picked['moved when cleared']).toEqual([]);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+  it('shows and hides both branches of a kind from its legend entry, in sync with the chips, through undo and redo, and on the sheets of a Möbius member', async () => {
+    await open(SIZES[0], 'light');
+    const seen = await run<Record<string, unknown>>(`
+      await hyperbolic();
+      part('.head').click();
+      await settle();
+      await computed();
+      const chips = () => ['Ws+', 'Ws-', 'Wu+', 'Wu-'].map((b) => b + ' ' + part('.chip[data-branch="' + b + '"]').getAttribute('aria-pressed'));
+      const sets = () => Object.keys(man.drawn?.packed.sets ?? {});
+      const colors = Object.fromEntries(
+        legend()
+          .filter((r) => r.label.includes('manifold'))
+          .map((r) => [r.label, [...r.row.querySelectorAll('canvas')].length]),
+      );
+      const out = { colors };
+      await entry('stable manifold');
+      out.off = [entries(), chips(), sets()];
+      part('.chip[data-branch="Ws-"]').click();
+      await settle();
+      out.minus = [entries(), chips(), sets()];
+      part('.chip[data-branch="Ws-"]').click();
+      await settle();
+      out.none = [entries(), chips()];
+      await entry('stable manifold');
+      out.on = [entries(), chips(), sets()];
+      catalogPage.undo.history.undo();
+      await settle();
+      out.undone = [entries(), chips()];
+      catalogPage.undo.history.redo();
+      await settle();
+      out.redone = [entries(), chips()];
+      await mobius();
+      await computed();
+      await entry('unstable manifold');
+      out.mobius = [m.kind, entries(), chips(), sets()];
+      await entry('unstable manifold');
+      out.back = [entries(), chips()];
+      return out;`);
+    const all = ['Ws+ true', 'Ws- true', 'Wu+ true', 'Wu- true'];
+    const rest = ['Member', 'Family', 'Libration points'];
+    expect(seen).toEqual({
+      colors: { 'stable manifold': 1, 'unstable manifold': 1 },
+      off: [['stable manifold (off)', 'unstable manifold', ...rest], ['Ws+ false', 'Ws- false', 'Wu+ true', 'Wu- true'], ['manifold-unstable']],
+      minus: [
+        ['stable manifold', 'unstable manifold', ...rest],
+        ['Ws+ false', 'Ws- true', 'Wu+ true', 'Wu- true'],
+        ['manifold-stable', 'manifold-unstable'],
+      ],
+      none: [
+        ['stable manifold (off)', 'unstable manifold', ...rest],
+        ['Ws+ false', 'Ws- false', 'Wu+ true', 'Wu- true'],
+      ],
+      on: [['stable manifold', 'unstable manifold', ...rest], all, ['manifold-stable', 'manifold-unstable']],
+      undone: [
+        ['stable manifold (off)', 'unstable manifold', ...rest],
+        ['Ws+ false', 'Ws- false', 'Wu+ true', 'Wu- true'],
+      ],
+      redone: [['stable manifold', 'unstable manifold', ...rest], all],
+      mobius: ['mobius', ['stable manifold', 'unstable manifold (off)', ...rest], ['Ws+ true', 'Ws- true', 'Wu+ false', 'Wu- false'], ['manifold-stable']],
+      back: [['stable manifold', 'unstable manifold', ...rest], all],
+    });
+    expect(await errors()).toEqual([]);
+  }, 120_000);
 
   it('trims the arcs when the duration changes, without integrating them again', async () => {
     await open(SIZES[0], 'dark');

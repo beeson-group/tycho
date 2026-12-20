@@ -427,7 +427,7 @@ function sceneOf(arrays) {
       width: 1,
       highlight: { input: 'near', width: 1, opacity: 0.75, kernel: { width: 0.07, opacity: 0.75 } },
     },
-    ...(inertial ? [] : tycho.manifoldLayers(view.theme, Object.keys(tubes)).map((layer) => ({ ...layer, visible: { input: 'show-manifolds' } }))),
+    ...(inertial ? [] : tycho.manifoldLayers(view.theme, Object.keys(tubes), { toggles: true })),
     ...(selected > 0
       ? [{ kind: 'trajectories', ...visible('member'), sets: { set: 'selected' }, members: 'all', color: familyColor, width: 2, head: { size: 6 } }]
       : []),
@@ -495,7 +495,7 @@ function sceneOf(arrays) {
     trajectory_sets: sets,
     inputs: {
       near: { kind: 'parameter', parameter: 'offset', default: 0 },
-      'show-manifolds': { kind: 'toggle', default: !man.stale },
+      ...Object.fromEntries(Object.entries(tycho.MANIFOLD_TOGGLES).map(([kind, id]) => [id, { kind: 'toggle', default: kindShown(kind) }])),
       member: { kind: 'parameter', parameter: 'value', default: coloring().value(slot.member) },
       ...Object.fromEntries(Object.keys(LEGEND).map((part) => [`show-${part}`, { kind: 'toggle', default: view.shown[part] && (part === 'points' || currentMember() !== null) }])),
     },
@@ -509,6 +509,7 @@ function sceneOf(arrays) {
             align: 'start',
             baseline: 'bottom',
             entries: [
+              ...tycho.manifoldLegend(view.theme, legendKinds()),
               local
                 ? { label: LEGEND.member, colormap: cropped(tycho.LOCAL_STABILITY.colormap, palette.local), toggle: 'show-member' }
                 : { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
@@ -571,7 +572,7 @@ async function flush() {
       await viewer.updateArrays(arcs.packed.arrays);
     }
     if (level >= ORBIT) viewer.setInput('member', coloring().value(slot.member));
-    if (arcs !== null) viewer.setInput('show-manifolds', !man.stale);
+    for (const [kind, id] of Object.entries(tycho.MANIFOLD_TOGGLES)) viewer.setInput(id, kindShown(kind));
     if (level !== ARCS) say(notice);
   } catch (error) {
     say(error?.rule === 'catalog-fetch' ? '' : error.message);
@@ -918,7 +919,6 @@ const man = {
   parent: null,
   arcs: [],
   picked: null,
-  stale: false,
   drawn: null,
   shown: '',
   down: null,
@@ -978,8 +978,7 @@ function syncManifolds() {
   if (key === man.key) return;
   man.key = key;
   man.job = null;
-  man.stale = key !== '' && man.arcs.length > 0;
-  if (!man.stale) man.arcs = [];
+  man.arcs = key === '' ? [] : man.arcs.map((arc) => ({ ...arc, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...arc.state, ...arc.state), stop: null }));
   man.picked = null;
   syncPick();
   m.status = null;
@@ -995,7 +994,6 @@ function syncManifolds() {
     m.kind = 'none';
     m.status = MANIFOLD.empty;
     man.arcs = [];
-    man.stale = false;
     return;
   } else {
     const { state, period } = slot.branch.member(member);
@@ -1016,7 +1014,6 @@ function adopt(job, found, kind) {
   man.period = m.period = found.period;
   m.kind = kind ?? { hyperbolic: 'orbit', mobius: 'mobius' }[found.status] ?? 'none';
   if (found.starts.length === 0) m.status = MANIFOLD[found.status] ?? null;
-  man.stale = false;
   man.arcs = found.starts.map((start) => ({ ...start, time: Float64Array.of(0, 1e-9), states: Float64Array.of(...start.state, ...start.state), stop: null }));
 }
 
@@ -1061,6 +1058,28 @@ function computeArcs(job) {
   else requestAnimationFrame(() => computeArcs(job));
 }
 
+function kindShown(kind) {
+  const { branches } = view.manifolds;
+  const joined = ui.manifolds?.kind === 'spiral' || ui.manifolds?.kind === 'mobius';
+  return branches[`W${kind[0]}+`] || (!joined && branches[`W${kind[0]}-`]);
+}
+
+function shownKind(kind, shown) {
+  for (const side of ['+', '-']) view.manifolds.branches[`W${kind[0]}${side}`] = shown;
+  ui.manifolds.value = view.manifolds;
+  syncPick();
+  refresh(ARCS);
+  remember();
+  committed();
+}
+
+function legendKinds() {
+  if (man.drawn === null || !(view.manifolds.duration > 0)) return [];
+  const kinds = new Set(man.arcs.map((arc) => (arc.branch[1] === 's' ? 'stable' : 'unstable')));
+  if (man.drawn.packed.sets['manifold-arc'] !== undefined) kinds.add('picked');
+  return [...kinds];
+}
+
 function chosenArcs() {
   const { branches } = view.manifolds;
   const joined = ui.manifolds.kind === 'spiral' || ui.manifolds.kind === 'mobius';
@@ -1082,7 +1101,7 @@ function pickedArc(event) {
   if (!event.composedPath()[0]?.classList?.contains('pbody')) return;
   const drawnArcs = man.drawn;
   const [x, y] = man.down ?? [NaN, NaN];
-  if (drawnArcs === null || man.stale || !(Math.hypot(event.clientX - x, event.clientY - y) <= MANIFOLD.moved)) return;
+  if (drawnArcs === null || !(Math.hypot(event.clientX - x, event.clientY - y) <= MANIFOLD.moved)) return;
   const hit = viewer.trajectoryAt(event.clientX, event.clientY, MANIFOLD.sets);
   if (hit === null) return;
   const index = drawnArcs.chosen[drawnArcs.packed.members[hit.set]?.[hit.member]];
@@ -1299,6 +1318,8 @@ function filtered(ranges) {
 }
 
 function pickedOnBar(event) {
+  const kind = Object.keys(tycho.MANIFOLD_TOGGLES).find((k) => tycho.MANIFOLD_TOGGLES[k] === event.detail.id);
+  if (kind !== undefined) return shownKind(kind, event.detail.value === true);
   const part = event.detail.id.startsWith('show-') ? event.detail.id.slice(5) : null;
   if (part !== null && part !== 'points' && currentMember() === null) {
     if (event.detail.value === true) viewer.setInput(event.detail.id, false);

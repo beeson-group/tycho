@@ -1,6 +1,6 @@
 import type { ManifoldArc, ManifoldBranch } from '../cr3bp.js';
 import type { TychoObject } from '../objects.js';
-import type { Layer, TrajectorySet } from '../scene.js';
+import type { Layer, Overlay, TrajectorySet } from '../scene.js';
 import { INTERACTION } from './colors.js';
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
 import { icon } from './icons.js';
@@ -80,15 +80,19 @@ export const MANIFOLD_SETS = ['manifold-stable', 'manifold-unstable', 'manifold-
 /** The name of a trajectory set of the manifolds. */
 export type ManifoldSet = (typeof MANIFOLD_SETS)[number];
 
+/** The names of the toggles of the stable and the unstable manifolds, which the entries of {@link manifoldLegend} press and the layers of {@link manifoldLayers} read. */
+export const MANIFOLD_TOGGLES = { stable: 'show-stable-manifold', unstable: 'show-unstable-manifold' } as const;
+
 /**
  * Returns the trajectory layers of the manifolds over the sets of {@link manifoldArrays} in the theme `theme`, with the stable and the
  * unstable tubes first and the picked arc on top. With `sets`, e.g. the keys of `sets` of {@link manifoldArrays}, only the layers of these
- * sets are returned. The layers are not fitted, hence the view is kept when the arcs change.
+ * sets are returned. The layers are not fitted, hence the view is kept when the arcs change. With `toggles`, the stable and the unstable tubes
+ * are omitted while their toggles of {@link MANIFOLD_TOGGLES} are false, and the scene declares these toggles.
  */
-export function manifoldLayers(theme: 'dark' | 'light', sets: Iterable<string> = MANIFOLD_SETS): Layer[] {
+export function manifoldLayers(theme: 'dark' | 'light', sets: Iterable<string> = MANIFOLD_SETS, options: { toggles?: boolean } = {}): Layer[] {
   const k = theme === 'dark' ? 0 : 1;
   const shown = new Set(sets);
-  const layer = (set: ManifoldSet, color: string, width: number, opacity: number): Layer => ({
+  const layer = (set: ManifoldSet, color: string, width: number, opacity: number, toggle?: string): Layer => ({
     kind: 'trajectories',
     sets: { set },
     members: 'all',
@@ -96,13 +100,33 @@ export function manifoldLayers(theme: 'dark' | 'light', sets: Iterable<string> =
     color,
     width,
     opacity,
+    ...(options.toggles === true && toggle !== undefined ? { visible: { input: toggle } } : {}),
   });
   const all: [ManifoldSet, Layer][] = [
-    ['manifold-stable', layer('manifold-stable', MANIFOLD_COLORS.stable[k], 1, 0.6)],
-    ['manifold-unstable', layer('manifold-unstable', MANIFOLD_COLORS.unstable[k], 1, 0.6)],
+    ['manifold-stable', layer('manifold-stable', MANIFOLD_COLORS.stable[k], 1, 0.6, MANIFOLD_TOGGLES.stable)],
+    ['manifold-unstable', layer('manifold-unstable', MANIFOLD_COLORS.unstable[k], 1, 0.6, MANIFOLD_TOGGLES.unstable)],
     ['manifold-arc', layer('manifold-arc', MANIFOLD_COLORS.picked[k], 2.5, 1)],
   ];
   return all.filter(([set]) => shown.has(set)).map(([, l]) => l);
+}
+
+/**
+ * Returns the entries of a legend overlay for the layers of {@link manifoldLayers} in the theme `theme`. The key "selected manifold arc" is
+ * first, so that the other entries keep their places in a legend placed by its bottom. The entries "stable manifold" and "unstable manifold"
+ * press their toggles of {@link MANIFOLD_TOGGLES}. With `kinds`, only the entries of these kinds are returned, e.g. of the arcs drawn.
+ */
+export function manifoldLegend(
+  theme: 'dark' | 'light',
+  kinds: Iterable<'stable' | 'unstable' | 'picked'> = ['stable', 'unstable', 'picked'],
+): Extract<Overlay, { kind: 'legend' }>['entries'] {
+  const k = theme === 'dark' ? 0 : 1;
+  const shown = new Set(kinds);
+  return [
+    ...(shown.has('picked') ? [{ label: 'selected manifold arc', line: { color: MANIFOLD_COLORS.picked[k], width: 2.5 } }] : []),
+    ...(['stable', 'unstable'] as const)
+      .filter((kind) => shown.has(kind))
+      .map((kind) => ({ label: `${kind} manifold`, line: { color: MANIFOLD_COLORS[kind][k], width: 2 }, toggle: MANIFOLD_TOGGLES[kind] })),
+  ];
 }
 
 /** The arrays, the trajectory sets without their frame, and the index in the arcs of each trajectory of each set, from {@link manifoldArrays}. */

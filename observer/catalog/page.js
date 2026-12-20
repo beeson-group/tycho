@@ -56,6 +56,7 @@ const MANIFOLD = {
   krein: { label: 'Krein quartet', info: 'The orbit has four complex multipliers off the unit circle.' },
   stable: { label: 'Linearly stable', info: 'Every multiplier of the orbit is on the unit circle.' },
   empty: { label: 'No member in range' },
+  computing: { label: 'Computing' },
   failed: { info: 'The step of the integrator became too small away from both bodies.' },
 };
 const hexOf = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
@@ -993,6 +994,7 @@ function syncManifolds() {
     man.planar = catalog.families.find((f) => f.id === slot.record.family).planar;
     job.orbit = [state, period, s.mass_ratio];
     man.period = m.period = period;
+    m.status = MANIFOLD.computing;
   }
   man.job = job;
   requestAnimationFrame(() => requestAnimationFrame(() => computeArcs(job)));
@@ -1019,13 +1021,19 @@ function computeArcs(job) {
     if (step.done) adopt(job, step.value);
     return void requestAnimationFrame(() => computeArcs(job));
   }
+  const options = { radii: job.radii, rtol: MANIFOLD.tolerance, atol: MANIFOLD.tolerance };
   while (job.next < job.starts.length && performance.now() < end) {
-    const options = { radii: job.radii, rtol: MANIFOLD.tolerance, atol: MANIFOLD.tolerance };
+    job.arc ??= tycho.manifoldArcStepwise(job.starts[job.next], job.mu, job.duration, options);
     try {
-      man.arcs[job.next] = tycho.manifoldArc(job.starts[job.next], job.mu, job.duration, options);
+      let step;
+      do step = job.arc.next();
+      while (!step.done && performance.now() < end);
+      if (!step.done) break;
+      man.arcs[job.next] = step.value;
     } catch {
       job.failed++;
     }
+    job.arc = null;
     man.integrations++;
     job.next++;
   }

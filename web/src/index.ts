@@ -22,6 +22,7 @@ export {
   librationLayer,
   localStability,
   manifoldArc,
+  manifoldArcStepwise,
   manifoldStarts,
   manifoldStartsStepwise,
   monodromy,

@@ -434,16 +434,21 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
   }, 120_000);
 
   it.skipIf(!fullObserver)(
-    'spreads the monodromy of the last long period member of Saturn-Enceladus at L4 over many frames, without a step above 50 ms',
+    'spreads the monodromy and the arcs of the last long period member of Saturn-Enceladus at L4 over many frames, without a step above 25 ms, and shows Computing meanwhile',
     async () => {
       await open(SIZES[0], 'dark');
-      const seen = await run<{ kind: string; frames: number; done: number; arcs: number; chunk: number; same: boolean }>(`
+      const seen = await run<{ kind: string; frames: number; done: number; arcs: number; chunk: number; same: boolean; waiting: string[] }>(`
       await record({ system: 'saturn-enceladus', family: 'longp', libr: '4' });
       await member(catalogPage.slot.members.length - 1);
       window.__measure = true;
       window.__chunk = 0;
       window.__frames = [];
       part('.head').click();
+      const waiting = new Set();
+      while (man.job?.starts === null) {
+        waiting.add(part('.status span').textContent);
+        await frame();
+      }
       await computed();
       window.__measure = false;
       const { slot, catalog } = catalogPage;
@@ -457,11 +462,12 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
         arcs: monodromies.reduce((n, f) => n + f.arcs, 0),
         chunk: __chunk,
         same: man.arcs.length === fresh.length && man.arcs.every((a, i) => a.state.every((x, c) => x === fresh[i].state[c])),
+        waiting: [...waiting],
       };`);
       console.info(`monodromy over ${seen.frames} frames, longest step ${seen.chunk.toFixed(0)} ms`);
-      expect(seen).toMatchObject({ kind: 'orbit', done: 1, arcs: 0, same: true });
+      expect(seen).toMatchObject({ kind: 'orbit', done: 1, arcs: 0, same: true, waiting: ['Computing'] });
       expect(seen.frames).toBeGreaterThan(10);
-      expect(seen.chunk).toBeLessThan(50);
+      expect(seen.chunk).toBeLessThan(25);
       expect(await errors()).toEqual([]);
     },
     180_000,

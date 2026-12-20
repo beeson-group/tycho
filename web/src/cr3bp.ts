@@ -956,12 +956,13 @@ function dominant(matrix: Float64Array): { status: ManifoldStarts['status']; mul
   return { status: re < 0 ? 'mobius' : 'hyperbolic', multiplier: re };
 }
 
-function phases(f: Factorization, count: number): number[] {
+function* phasing(f: Factorization, count: number, pauses: boolean): Generator<void, number[]> {
   const parts = 8;
   const time: number[] = [0];
   const length: number[] = [0];
   let previous = f.state;
   for (let j = 0; j < f.steps; j++) {
+    if (pauses) yield;
     const start = STRIDE * j;
     for (let p = 1; p <= parts; p++) {
       const theta = p / parts;
@@ -996,7 +997,7 @@ export function manifoldStarts(orbit: PeriodicOrbitLike, options: { count?: numb
 
 /**
  * The computation of {@link manifoldStarts} step by step, as a generator that returns the same starts. It yields after each step of the integrator and each
- * power iteration, so that a page can call `next()` until its time for the frame is spent, and go on in the next frame.
+ * power iteration, and along the orbit, so that a page can call `next()` until its time for the frame is spent, and go on in the next frame.
  */
 export function manifoldStartsStepwise(orbit: PeriodicOrbitLike, options: { count?: number; offset?: number } = {}): Generator<void, ManifoldStarts> {
   return starting(orbit, options, true);
@@ -1012,7 +1013,7 @@ function* starting(orbit: PeriodicOrbitLike, options: { count?: number; offset?:
   const sign = multiplier < 0 ? -1 : 1;
   const stableNodes = yield* directions(f, true, sign, pauses);
   const unstableNodes = yield* directions(f, false, sign, pauses);
-  const taus = phases(f, count);
+  const taus = yield* phasing(f, count, pauses);
   const points = taus.map((tau) => at(f, tau));
   const starts: ManifoldStart[] = [];
   for (const branch of BRANCHES) {
@@ -1129,12 +1130,18 @@ function reflected(values: ArrayLike<number>): Float64Array {
  * of the time within 0.01 DU of a body is reported as a stop at that body. Throws when the duration is not positive and finite, or when the step falls
  * elsewhere.
  */
-export function manifoldArc(
-  start: ManifoldStart,
-  massRatio: number,
-  duration: number,
-  options: { radii?: readonly [number, number]; escape?: number; rtol?: number; atol?: number } = {},
-): ManifoldArc {
+export function manifoldArc(start: ManifoldStart, massRatio: number, duration: number, options: ManifoldArcOptions = {}): ManifoldArc {
+  return arcing(start, massRatio, duration, options, false).next().value as ManifoldArc;
+}
+
+/** The computation of {@link manifoldArc} step by step, as a generator that returns the same arc. It yields after each step of the integrator. */
+export function manifoldArcStepwise(start: ManifoldStart, massRatio: number, duration: number, options: ManifoldArcOptions = {}): Generator<void, ManifoldArc> {
+  return arcing(start, massRatio, duration, options, true);
+}
+
+type ManifoldArcOptions = { radii?: readonly [number, number]; escape?: number; rtol?: number; atol?: number };
+
+function* arcing(start: ManifoldStart, massRatio: number, duration: number, options: ManifoldArcOptions, pauses: boolean): Generator<void, ManifoldArc> {
   const stable = start.branch[1] === 's';
   const [primary, secondary] = options.radii ?? [0, 0];
   const escape = options.escape ?? MANIFOLD_ESCAPE;
@@ -1157,7 +1164,7 @@ export function manifoldArc(
     return stop === 'time' ? 'go' : 'stop';
   };
   try {
-    integrate(y, derivative, mu, duration, options.rtol ?? INTEGRATOR_TOLERANCE, options.atol ?? INTEGRATOR_TOLERANCE, 0, after);
+    yield* integrating(y, derivative, mu, duration, options.rtol ?? INTEGRATOR_TOLERANCE, options.atol ?? INTEGRATOR_TOLERANCE, 0, after, pauses);
   } catch (error) {
     if (!(error instanceof Error && error.message.startsWith('the step of the integrator'))) throw error;
     const [rho1, rho2] = distances(states.slice(-6));

@@ -14,6 +14,7 @@ import {
   librationPoints,
   localStability,
   manifoldArc,
+  manifoldArcStepwise,
   manifoldStarts,
   manifoldStartsStepwise,
   monodromy,
@@ -103,13 +104,14 @@ describe('the shared cases of the local stability and the manifolds', () => {
       cases.constants.manifold_offset,
       cases.constants.manifold_escape,
     ]);
-    expect([index.localStability, index.manifoldStarts, index.manifoldStartsStepwise, index.equilibriumStarts, index.manifoldArc]).toEqual([
-      localStability,
-      manifoldStarts,
-      manifoldStartsStepwise,
-      equilibriumStarts,
-      manifoldArc,
-    ]);
+    expect([
+      index.localStability,
+      index.manifoldStarts,
+      index.manifoldStartsStepwise,
+      index.equilibriumStarts,
+      index.manifoldArc,
+      index.manifoldArcStepwise,
+    ]).toEqual([localStability, manifoldStarts, manifoldStartsStepwise, equilibriumStarts, manifoldArc, manifoldArcStepwise]);
   });
 
   it.each(Object.keys(cases.orbits))('give the answers of pytycho for the periodic orbit %s', (name) => {
@@ -496,5 +498,31 @@ describe('the manifold arcs', () => {
     expect(() => manifoldArc(falling, mu, -1)).toThrow(/duration/);
     const away = { branch: 'Wu+', phase: 0, state: Float64Array.of(1.2, 0, 0, 0, 2, 0) } as const;
     expect(() => manifoldArc(away, mu, 0.01, { rtol: 1e-50, atol: 1e-50 })).toThrow(/step of the integrator/);
+  });
+
+  it('are the same when computed step by step, with a yield after each step of the integrator, for each kind of stop', () => {
+    const { starts } = manifoldStarts(recipe, { count: 4 });
+    const falling = { branch: 'Wu-', phase: 0, state: Float64Array.of(1 - mu + 0.01, 0, 0, 0, -0.01, 0) } as const;
+    const away = { branch: 'Wu+', phase: 0, state: Float64Array.of(1.2, 0, 0, 0, 2, 0) } as const;
+    const cases: [ManifoldStart, number, Parameters<typeof manifoldArc>[3]][] = [
+      [starts[2]!, 6 * recipe.period, {}],
+      [starts[8]!, 6 * recipe.period, {}],
+      [away, 20, { escape: 2 }],
+      [falling, 1, { radii: [0, 0.005] }],
+      [falling, 1, {}],
+    ];
+    for (const [start, duration, options] of cases) {
+      const steps = manifoldArcStepwise(start, mu, duration, options);
+      let yields = 0;
+      let step = steps.next();
+      for (; !step.done; step = steps.next()) yields++;
+      const arc = manifoldArc(start, mu, duration, options);
+      expect(yields).toBeGreaterThanOrEqual(arc.time.length - 2);
+      expect(step.value).toEqual(arc);
+    }
+    const failing = manifoldArcStepwise(away, mu, 0.01, { rtol: 1e-50, atol: 1e-50 });
+    expect(() => {
+      while (!failing.next().done);
+    }).toThrow(/step of the integrator/);
   });
 });

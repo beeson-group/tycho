@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click } from './helpers/editor.mjs';
+import { click, press } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/layers.html';
 
@@ -58,7 +58,7 @@ const typeLead = (page, text) => page.evaluate(`(() => {
 
 const choose = (page, label) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.ask button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
 const endShow = async (page) => {
-  await page.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })), true)`);
+  await press(page, 'Escape');
   await page.waitFor(`!document.querySelector('.beeson-edit-show')`);
 };
 

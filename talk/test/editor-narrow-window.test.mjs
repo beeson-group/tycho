@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
+import { PAGE_KEY } from './helpers/page-key.mjs';
 import { byteExact, center, click, clickText, contrast, drag, editorPage, GROUND, INK, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 
@@ -90,8 +91,7 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
   });
 
   const toolbarIds = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-top [data-command]')].map((b) => b.dataset.command)`);
-  const KEY = `beeson-edit-toolbar:/${LAYOUTS}`;
-  const kept = (page) => page.evaluate(`JSON.parse(localStorage.getItem(${js(KEY)}) ?? 'null')`);
+  const kept = (page) => page.evaluate(`JSON.parse(localStorage.getItem('beeson-edit-toolbar:' + ${PAGE_KEY}) ?? 'null')`);
 
   for (const platform of PLATFORMS) {
     test(`Slide Only of the View menu hides the navigator and leaves the inspector open, and the View button shows the navigator again (${platform})`, async (t) => {
@@ -308,7 +308,7 @@ describe('a split button folded into More', () => {
   const MORE = '.beeson-edit-top .more-groups';
   const LAYER = '.beeson-edit-play';
   const BACKDROP = 1, STEPS = 2;
-  const TOOLBAR_KEY = `beeson-edit-toolbar:/${DECK}`;
+  const TOOLBAR_KEY = 'beeson-edit-toolbar:';
 
   let browser;
   let server;
@@ -333,7 +333,7 @@ describe('a split button folded into More', () => {
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit${motion ? '' : '&still'}&edit-platform=${platform}`;
     await page.goto(url);
-    await page.evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${js(stored)})) localStorage.setItem(k, v); true`);
+    await page.evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${js(stored)})) localStorage.setItem(k.endsWith(':') ? k + ${PAGE_KEY} : k, v); true`);
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

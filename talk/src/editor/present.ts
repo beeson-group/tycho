@@ -4,6 +4,7 @@ import type { App } from './app.ts';
 import { drawInto } from './navigator/thumbs.ts';
 import { injectStyle, make, store, stored } from './ui/dom.ts';
 import { icon } from './ui/icons.ts';
+import { pageKey } from '../session/client/page-key.ts';
 
 export type FragKind = 'in' | 'out' | 'current' | 'dim';
 export type Frag = { index: number | null; kind: FragKind; final: boolean };
@@ -150,7 +151,7 @@ const PARTS = [
   ['clock', 'Clock'],
   ['timer', 'Timer'],
 ] as const;
-const partsKey = () => `beeson-presenter-parts:${location.pathname}`;
+const partsKey = () => `beeson-presenter-parts:${pageKey()}`;
 function hiddenParts(): string[] {
   try {
     const v: unknown = JSON.parse(stored(partsKey()) ?? '[]');
@@ -161,7 +162,7 @@ function hiddenParts(): string[] {
 }
 type Spot = { x: number; y: number; w?: number; h?: number };
 type Layout = Record<string, Spot>;
-const layoutKey = () => `beeson-presenter-layout:${location.pathname}`;
+const layoutKey = () => `beeson-presenter-layout:${pageKey()}`;
 const TEXTS = ['clock', 'timer'];
 const SPOTS: Layout = { current: { x: 0.02, y: 0.08, w: 0.56 }, next: { x: 0.61, y: 0.08, w: 0.37 }, notes: { x: 0.61, y: 0.5, w: 0.37, h: 0.4 }, clock: { x: 0.86, y: 0.015, h: 0.02 }, timer: { x: 0.42, y: 0.012, h: 0.026 } };
 const fraction = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1;

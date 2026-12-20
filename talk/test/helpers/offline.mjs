@@ -1,6 +1,7 @@
 import { caretAtEnd } from './apply.mjs';
 import { C, ONLINE, show } from './client.mjs';
 import { type } from './editor.mjs';
+import { PAGE_KEY } from './page-key.mjs';
 
 export async function tab(browser, url, { name = 'Ann', script = '', wait = true } = {}) {
   const page = await browser.newPage({ width: 1280, height: 800 });
@@ -57,7 +58,7 @@ export const ROWS = `new Promise((done) => {
     const q = db.transaction('copies').objectStore('copies').getAll();
     q.onsuccess = () => {
       db.close();
-      done(q.result.filter((x) => x.key === location.origin + location.pathname).map((x) => ({ id: x.id, mine: x.mine })));
+      done(q.result.filter((x) => x.key === ${PAGE_KEY}).map((x) => ({ id: x.id, mine: x.mine })));
     };
   };
 })`;

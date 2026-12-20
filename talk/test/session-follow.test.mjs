@@ -199,7 +199,7 @@ test('following stops at the avatar, Stop, Escape, a selection, a slide, an edit
     await ben.waitFor(`!!document.querySelector('body > .beeson-edit-show')`);
     await stopped('a show');
     await ana.waitFor(`${C}.resolved().some((r) => r.name === 'Ben' && r.mode === 'present')`);
-    await ben.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    await key(ben, 'Escape');
     await ben.waitFor(`!document.querySelector('.beeson-edit-show')`);
     await front(ana);
     await ana.waitFor(`${C}.resolved().some((r) => r.name === 'Ben' && r.mode === 'edit')`);
@@ -214,7 +214,7 @@ test('following stops at the avatar, Stop, Escape, a selection, a slide, an edit
     await ana.waitFor(`!!document.querySelector('body > .beeson-edit-show')`);
     await untilPill(ben, { text: 'Ana is presenting', button: 'Stop', on: true });
     await front(ana);
-    await ana.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+    await key(ana, 'Escape');
     await ana.waitFor(`!document.querySelector('.beeson-edit-show')`);
     await untilPill(ben, { text: 'Following Ana', button: 'Stop', on: true });
     await front(ana);

@@ -5,6 +5,7 @@ import type { Side } from '../replica.ts';
 import type { Client } from './client.ts';
 import { arm, askSummary, decide, rebaseChoice } from './conflicts.ts';
 import { style } from './dom.ts';
+import { pageKey } from './page-key.ts';
 
 const DB = 'beeson-session';
 const STORE = 'copies';
@@ -16,7 +17,7 @@ const OLD = 30 * 86_400_000;
 const STASH = 'beeson-session-stash:';
 
 type Kept = { path: string; blob: Blob };
-type Row = { id: string; key: string; base: string; v: Version; mine: string; files: Kept[]; beat: number; made?: number; tokens?: Token[] };
+type Row = { id: string; key: string; base: string; v: Version; mine: string; files: Kept[]; beat: number; made?: number; sealed?: string };
 export type Copy = { base: string; v: Version; mine: string };
 
 type State = {
@@ -41,7 +42,10 @@ type State = {
   retire: Token[];
   dropping: Promise<unknown> | null;
   stashedAt: number;
+  sealed: Sealed | null;
 };
+
+type Sealed = { of: string; done: string | undefined };
 
 const states = new WeakMap<Client, State>();
 
@@ -50,7 +54,46 @@ function pageId(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const key = (): string => location.origin + location.pathname;
+const key = pageKey;
+
+let sealing: Promise<CryptoKey | null> | null = null;
+const sealKey = (): Promise<CryptoKey | null> =>
+  (sealing ??= (async () => {
+    try {
+      const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`beeson-session-tokens ${location.href.split(/[?#]/)[0]}`));
+      return await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+    } catch {
+      return null;
+    }
+  })());
+
+async function seal(tokens: Token[]): Promise<string | undefined> {
+  const k = tokens.length ? await sealKey() : null;
+  if (!k) return undefined;
+  try {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(JSON.stringify(tokens))));
+    return btoa(String.fromCharCode(...iv, ...data));
+  } catch {
+    return undefined;
+  }
+}
+
+async function unseal(sealed: unknown): Promise<Token[]> {
+  const k = typeof sealed === 'string' ? await sealKey() : null;
+  if (!k) return [];
+  try {
+    const bytes = Uint8Array.from(atob(sealed as string), (c) => c.charCodeAt(0));
+    const v: unknown = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, k, bytes.slice(12))));
+    return Array.isArray(v) ? v.filter((t): t is Token => typeof t === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+async function tokensOfRows(rows: Row[]): Promise<Map<string, Token[]>> {
+  return new Map(await Promise.all(rows.map(async (r) => [r.id, await unseal(r.sealed)] as const)));
+}
 const lockOf = (id: string): string => `beeson-session-copy:${id}`;
 
 type Locks = { request(name: string, fn: () => Promise<void>): Promise<void>; query(): Promise<{ held?: { name?: string }[] }> };
@@ -147,7 +190,7 @@ function combine(rows: Row[]): { copy: Copy; taken: Row[]; made: number } {
 function stateOf(client: Client): State {
   let st = states.get(client);
   if (!st) {
-    st = { id: pageId(), unavailable: false, stored: false, kept: null, last: null, wroteAt: 0, since: null, timer: 0, soon: false, slides: null, restored: null, note: null, early: null, taken: null, left: false, merging: false, made: 0, madeOf: null, retire: [], dropping: null, stashedAt: 0 };
+    st = { id: pageId(), unavailable: false, stored: false, kept: null, last: null, wroteAt: 0, since: null, timer: 0, soon: false, slides: null, restored: null, note: null, early: null, taken: null, left: false, merging: false, made: 0, madeOf: null, retire: [], dropping: null, stashedAt: 0, sealed: null };
     states.set(client, st);
   }
   return st;
@@ -155,15 +198,36 @@ function stateOf(client: Client): State {
 
 export const retiring = (client: Client): Token[] => stateOf(client).retire;
 
+function putSealed(id: string, sealed: string | undefined): Promise<unknown> {
+  return run('readwrite', (s) => {
+    const r = s.get(id);
+    r.onsuccess = () => r.result && s.put({ ...r.result, sealed });
+  });
+}
+
 export function joined(client: Client): void {
-  const st = stateOf(client);
-  void run('readwrite', (s) => {
-    const r = s.get(st.id);
-    r.onsuccess = () => r.result && s.put({ ...r.result, tokens: [client.token] });
-  }).catch(() => {});
+  void seal([client.token])
+    .then((sealed) => putSealed(stateOf(client).id, sealed))
+    .catch(() => {});
 }
 
 const tokensOf = (client: Client, st: State): Token[] => (client.snapshot() ? [client.token] : st.retire);
+
+function sealedOf(client: Client, st: State): string | undefined {
+  const tokens = tokensOf(client, st);
+  const of = JSON.stringify(tokens);
+  if (st.sealed?.of !== of) {
+    const sealed: Sealed = { of, done: undefined };
+    st.sealed = sealed;
+    void seal(tokens)
+      .then((v) => {
+        sealed.done = v;
+        if (st.sealed === sealed) return putSealed(st.id, v);
+      })
+      .catch(() => {});
+  }
+  return st.sealed.done;
+}
 
 export function beforeJoin(client: Client, fn: (() => Copy | null) | null): void {
   stateOf(client).early = fn;
@@ -207,6 +271,7 @@ export async function restore(client: Client): Promise<Copy | null> {
   let made = 0;
   try {
     const stashed = stashes().filter((r) => r.id !== st.id && r.beat < at && gone(r));
+    const tokens = await tokensOfRows([...(((await run('readonly', (s) => s.index('key').getAll(key()))) ?? []) as Row[]), ...stashed]);
     await run('readwrite', (s) => {
       const q = s.getAll();
       q.onsuccess = () => {
@@ -223,7 +288,7 @@ export async function restore(client: Client): Promise<Copy | null> {
         const old = dead.filter((r) => Date.now() - (r.made ?? r.beat) > OLD);
         let named = new Set<Token>();
         const here = dead.filter((r) => {
-          const more = new Set([...named, ...(r.tokens ?? [])]);
+          const more = new Set([...named, ...(tokens.get(r.id) ?? [])]);
           if (r.key !== key() || old.includes(r) || more.size > 16) return false;
           named = more;
           return true;
@@ -234,10 +299,14 @@ export async function restore(client: Client): Promise<Copy | null> {
         st.retire = [...named];
         files = taken.flatMap((r) => r.files ?? []);
         for (const r of [...old, ...taken]) s.delete(r.id);
-        if (copy) s.put({ id: st.id, key: key(), ...copy, files, beat: Date.now(), made, tokens: st.retire } satisfies Row);
+        if (copy) s.put({ id: st.id, key: key(), ...copy, files, beat: Date.now(), made } satisfies Row);
       };
     });
     st.kept = copy;
+    if (copy)
+      void seal(st.retire)
+        .then((sealed) => putSealed(st.id, sealed))
+        .catch(() => {});
     for (const r of stashed) unstash(r.id);
   } catch {
     st.unavailable = true;
@@ -274,7 +343,9 @@ async function rest(client: Client, st: State, update: () => void): Promise<void
   st.left = false;
   st.merging = true;
   try {
-    const dead = (await deadRows(st)).filter((r) => (r.tokens ?? []).every((t) => st.retire.includes(t)));
+    const rows = await deadRows(st);
+    const tokens = await tokensOfRows(rows);
+    const dead = rows.filter((r) => (tokens.get(r.id) ?? []).every((t) => st.retire.includes(t)));
     if (!dead.length) return;
     const { copy, taken, made } = combine(dead);
     st.left = dead.length > taken.length;
@@ -314,7 +385,7 @@ async function rest(client: Client, st: State, update: () => void): Promise<void
     st.stored = true;
     await run('readwrite', (store) => {
       for (const r of taken) store.delete(r.id);
-      store.put({ id: st.id, key: key(), base: now.base, v: now.v, mine, files: client.shell.media.unsaved(mine).map((f) => ({ path: f.path, blob: f.blob })), beat: Date.now(), made, tokens: tokensOf(client, st) } satisfies Row);
+      store.put({ id: st.id, key: key(), base: now.base, v: now.v, mine, files: client.shell.media.unsaved(mine).map((f) => ({ path: f.path, blob: f.blob })), beat: Date.now(), made, sealed: sealedOf(client, st) } satisfies Row);
     });
     update();
   } catch {} finally {
@@ -388,7 +459,7 @@ export function install(client: Client): void {
     st.wroteAt = t;
     st.stored = true;
     const files = client.shell.media.unsaved(s.mine).map((f) => ({ path: f.path, blob: f.blob }));
-    run('readwrite', (store) => store.put({ id: st.id, key: key(), ...s, files, beat: t, made: st.made, tokens: tokensOf(client, st) } satisfies Row)).then(
+    run('readwrite', (store) => store.put({ id: st.id, key: key(), ...s, files, beat: t, made: st.made, sealed: sealedOf(client, st) } satisfies Row)).then(
       () => {
         if (st.stashedAt && t > st.stashedAt) {
           st.stashedAt = 0;
@@ -482,7 +553,7 @@ export function install(client: Client): void {
     if (client.ended || client.acked() || !s || keeps(client)) return;
     const t = Date.now();
     try {
-      localStorage.setItem(STASH + st.id, JSON.stringify(stashOf({ id: st.id, key: key(), ...s, beat: t, made: s.mine === st.madeOf ? st.made : t, tokens: tokensOf(client, st) })));
+      localStorage.setItem(STASH + st.id, JSON.stringify(stashOf({ id: st.id, key: key(), ...s, beat: t, made: s.mine === st.madeOf ? st.made : t, sealed: sealedOf(client, st) })));
       st.stashedAt = t;
     } catch {}
   };

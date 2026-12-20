@@ -23,9 +23,12 @@ function refsIn(text: string): Ref[] {
   return out;
 }
 
-async function fetched(url: string, size = -1): Promise<Read> {
+const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|bmp|mp4|m4v|webm|mov|ogv|pdf)$/i;
+const carried = (r: Ref): boolean => r.name !== 'data-trajectories' && MEDIA.test(r.path.split(/[?#]/)[0]);
+
+async function fetched(url: string, size = -1, credentials: RequestCredentials = 'same-origin'): Promise<Read> {
   try {
-    const r = await fetch(url, { signal: stop.signal });
+    const r = await fetch(url, { signal: stop.signal, credentials });
     const page = /^text\/html\b/i.test(r.headers.get('content-type') ?? '') && !/\.html?$/i.test(new URL(url).pathname);
     const length = r.headers.get('content-length');
     if (r.ok && !page && size >= 0 && length && !r.headers.has('content-encoding') && +length !== size) {
@@ -152,9 +155,13 @@ async function folderOf(address: string, where: string): Promise<Folder | null> 
 export const listed = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`);
 
 export async function carryFiles(app: App, arrival: Arrival): Promise<void> {
-  const refs = arrival.texts.map(refsIn);
+  const all = arrival.texts.map(refsIn);
+  if (arrival.origin.session && new URL('.', arrival.origin.deck).href === new URL('.', deckAddress()).href) return;
+  const skipped = [...new Set(all.flat().filter((r) => !carried(r)).map((r) => r.path))];
+  if (skipped.length) arrival.notes.push(`${listed(skipped)} ${skipped.length > 1 ? 'were' : 'was'} not copied, since a paste copies only pictures, videos, and PDF files. Copy ${skipped.length > 1 ? 'them' : 'it'} into the folder of this talk by hand.`);
+  const refs = all.map((list) => list.filter(carried));
   const paths = [...new Set(refs.flat().map((r) => r.path))];
-  if (!paths.length || (arrival.origin.session && new URL('.', arrival.origin.deck).href === new URL('.', deckAddress()).href)) return;
+  if (!paths.length) return;
   stop = new AbortController();
   injectStyle('paste-busy', BUSY);
   busy ??= new Dialog({ title: 'Copying the files of the paste…', buttons: [{ label: 'Stop', value: 'stop' }], className: 'paste-busy', dismissable: false, stay: ['stop'], onButton: () => performance.now() - opened >= DELAY && stop.abort() });
@@ -169,7 +176,12 @@ export async function carryFiles(app: App, arrival: Arrival): Promise<void> {
 async function carry(app: App, arrival: Arrival, refs: Ref[][], paths: string[]): Promise<void> {
   const read = new Map<string, Read>();
   const session = !!arrival.origin.session;
-  for (const p of paths) read.set(p, session || [...read.values()].includes('refused') ? 'refused' : await fetched(new URL(p, arrival.origin.deck).href));
+  const base = new URL('.', arrival.origin.deck).href;
+  const reachable = (url: URL) => url.origin === location.origin && url.href.startsWith(base);
+  for (const p of paths) {
+    const url = new URL(p, arrival.origin.deck);
+    read.set(p, session || !reachable(url) || [...read.values()].includes('refused') ? 'refused' : await fetched(url.href));
+  }
   const name = session ? '' : decoded(new URL('.', arrival.origin.deck).pathname.split('/').filter(Boolean).pop() ?? '');
   const from = session ? 'the talk folder of the session that you copied from' : name ? `the folder ${name}` : arrival.origin.deck;
   const refused = paths.filter((p) => read.get(p) === 'refused');
@@ -207,6 +219,4 @@ async function carry(app: App, arrival: Arrival, refs: Ref[][], paths: string[])
   });
   const why = refused.length && !canPick() ? ', since your browser cannot open folders' : '';
   if (lost.length) arrival.notes.push(`${listed(lost)} ${lost.length > 1 ? 'were' : 'was'} not copied from ${from}${why}.`);
-  const drawn = [...new Set(refs.flat().filter((r) => r.name === 'data-trajectories' && to.has(r.path)).map((r) => to.get(r.path)!))];
-  if (drawn.length) arrival.notes.push(`The ${drawn.length > 1 ? 'backdrops' : 'backdrop'} of ${listed(drawn)} ${drawn.length > 1 ? 'are' : 'is'} drawn once the deck is saved and opened again.`);
 }

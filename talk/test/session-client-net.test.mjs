@@ -7,6 +7,7 @@ import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, loads, ONLINE, open, sessionUrl, show, SIGTERM_TELLS_THE_PAGES, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
 import { ANSWERS, NET } from './helpers/net.mjs';
 import { ROWS } from './helpers/offline.mjs';
+import { PAGE_KEY } from './helpers/page-key.mjs';
 import { click, press, type, typeKeys } from './helpers/editor.mjs';
 import { raw, until } from './helpers/session.mjs';
 
@@ -20,7 +21,7 @@ const COPIES = `new Promise((done) => {
   const r = indexedDB.open('beeson-session', 1);
   r.onupgradeneeded = () => r.result.createObjectStore('copies', { keyPath: 'id' }).createIndex('key', 'key');
   r.onsuccess = () => {
-    const get = r.result.transaction('copies').objectStore('copies').index('key').getAll(location.origin + location.pathname);
+    const get = r.result.transaction('copies').objectStore('copies').index('key').getAll(${PAGE_KEY});
     get.onsuccess = () => done(get.result.length);
   };
 })`;

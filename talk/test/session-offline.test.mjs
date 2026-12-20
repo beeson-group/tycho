@@ -8,9 +8,10 @@ import { launch as launchDriver } from '../scripts/webdriver.mjs';
 import { startRelay } from '../scripts/relay.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
-import { click, type } from './helpers/editor.mjs';
+import { click, press as key, type } from './helpers/editor.mjs';
 import { ACTION, CONFLICTS, copied, downloads, dropFiles, edit, el, goOffline, goOnline, press, released, ROWS, rows, SHOWN, tab } from './helpers/offline.mjs';
 import { post, raw, until } from './helpers/session.mjs';
+import { PAGE_KEY, pageKey, sealed } from './helpers/page-key.mjs';
 
 const SECRET = 'the secret of the group for this test';
 const IMAGE = resolve('demo/figure-light.png');
@@ -221,7 +222,7 @@ async function conflicted(t, browser) {
     items: ['Slide 1: “Opening slide”'],
     buttons: ['Download my version', 'Keep theirs', 'Keep mine'],
   });
-  await ann.evaluate(`document.querySelector('dialog.beeson-session-conflicts[open]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await key(ann, 'Escape');
   assert.ok(await ann.evaluate(`!!document.querySelector('dialog.beeson-session-conflicts[open]') && ${TEXT}.includes('<p>Opening slide</p>')`));
   return { server, ann, ben };
 }
@@ -508,17 +509,17 @@ const ALL = `new Promise((done) => {
 })`;
 
 const plant = (page, row) =>
-  page.evaluate(`new Promise((done, fail) => {
+  page.evaluate(`(async () => ({ ...${row} }))().then((row) => new Promise((done, fail) => {
     const r = indexedDB.open('beeson-session', 1);
     r.onupgradeneeded = () => r.result.createObjectStore('copies', { keyPath: 'id' }).createIndex('key', 'key');
     r.onerror = () => fail(r.error);
     r.onsuccess = () => {
       const t = r.result.transaction('copies', 'readwrite');
-      t.objectStore('copies').put({ key: location.origin + location.pathname, files: [], ...${row} });
+      t.objectStore('copies').put({ key: ${PAGE_KEY}, files: [], ...row });
       t.oncomplete = () => (r.result.close(), done(true));
       t.onerror = () => fail(t.error);
     };
-  })`);
+  }))`);
 
 test('the next page retires the tokens of the closed pages of the copies that it takes over at its join and merges after it, leaves a copy of a page closed after its join, and merges such a copy of an older client', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
@@ -528,7 +529,7 @@ test('the next page retires the tokens of the closed pages of the copies that it
   const [a, b, d] = [await call('hello', { name: 'Xa' }), await call('hello', { name: 'Xb' }), await call('hello', { name: 'Xd' })];
   const probe = await probeOf(browser, server);
   const now = Date.now();
-  const row = (id, from, to, beat, token) => JSON.stringify({ id, base: TALK, v: a.v, mine: TALK.replace(from, to), beat, made: beat, tokens: [token] });
+  const row = (id, from, to, beat, token) => `{ ...${JSON.stringify({ id, base: TALK, v: a.v, mine: TALK.replace(from, to), beat, made: beat })}, sealed: await ${sealed(JSON.stringify([token]))} }`;
   await plant(probe, row('a', 'First slide', 'TOKTA slide', now - 2, a.token));
   await plant(probe, row('b', 'First slide', 'TOKTB slide', now - 1, b.token));
   const c = await tab(browser, sessionUrl(server.edit), { script: 'window.__blockOps = true' });
@@ -604,12 +605,12 @@ test('a copy of an earlier session is added to a deck that changed since only wh
   await t.test('a copy older than 30 days is deleted at a join without a dialog, also one of another address of the origin', async () => {
     const before = server.read();
     await plant(probe, row('earlier-old', Date.now() - 31 * DAY, picture));
-    await plant(probe, `{ ...${row('elsewhere-old', Date.now() - 31 * DAY)}, key: location.origin + '/another/index.html' }`);
-    await plant(probe, `{ ...${row('elsewhere-new', Date.now() - 2 * DAY)}, key: location.origin + '/another/index.html' }`);
+    await plant(probe, `{ ...${row('elsewhere-old', Date.now() - 31 * DAY)}, key: ${pageKey("'/another/index.html'")} }`);
+    await plant(probe, `{ ...${row('elsewhere-new', Date.now() - 2 * DAY)}, key: ${pageKey("'/another/index.html'")} }`);
     const page = await tab(browser, url);
     assert.equal(await converge(server, [page]), before);
     assert.equal(await page.evaluate(`!!document.querySelector('dialog.beeson-session-earlier[open]')`), false);
-    assert.deepEqual(await page.evaluate(ALL), [{ id: 'elsewhere-new', key: await probe.evaluate(`location.origin + '/another/index.html'`) }]);
+    assert.deepEqual(await page.evaluate(ALL), [{ id: 'elsewhere-new', key: await probe.evaluate(pageKey("'/another/index.html'")) }]);
     assert.equal(await page.evaluate(`${C}.shell.media.get('media/earlier.png')`), null);
     clean(page);
     await page.close();
@@ -720,7 +721,7 @@ const FILES = `new Promise((done) => {
     const q = r.result.transaction('copies').objectStore('copies').getAll();
     q.onsuccess = () => {
       r.result.close();
-      done(q.result.filter((x) => x.key === location.origin + location.pathname).flatMap((x) => (x.files ?? []).map((f) => f.path)));
+      done(q.result.filter((x) => x.key === ${PAGE_KEY}).flatMap((x) => (x.files ?? []).map((f) => f.path)));
     };
   };
 })`;

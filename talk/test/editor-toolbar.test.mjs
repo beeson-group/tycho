@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, selectFigure, state, type } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
+import { PAGE_KEY, pageKey } from './helpers/page-key.mjs';
 
 describe('the toolbar overflow, menu bar, and dialog keys', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -30,7 +31,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
     const url = `${server.origin}/test-deck.html?edit&still&theme=${mode}&edit-platform=${platform}`;
     await page.goto(url);
-    await page.evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${js(stored)})) localStorage.setItem(k, v); true`);
+    await page.evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${js(stored)})) localStorage.setItem(k.endsWith(':') ? k + ${PAGE_KEY} : k, v); true`);
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -66,7 +67,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   return { over: t.scrollWidth - t.clientWidth, buttons: bs, off: bs.filter((b) => b.right > innerWidth).map((b) => b.id) };
 })()`;
 
-  const TOOLBAR_KEY = 'beeson-edit-toolbar:/test-deck.html';
+  const TOOLBAR_KEY = 'beeson-edit-toolbar:';
 
   const menuLabels = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
 
@@ -536,7 +537,7 @@ describe('the cuts and the View button', () => {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
     await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate(`(() => { localStorage.clear(); for (const [k, v] of Object.entries(${js(storage)})) localStorage.setItem(k, v); return true; })()`);
+    await page.evaluate(`(() => { localStorage.clear(); for (const [k, v] of Object.entries(${js(storage)})) localStorage.setItem(k.endsWith(':') ? k + ${pageKey(js('/' + LAYOUTS))} : k, v); return true; })()`);
     await page.goto(`${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -561,7 +562,7 @@ describe('the cuts and the View button', () => {
   for (const platform of PLATFORMS) {
 
     if (platform === 'other') test(`a toolbar customized with the Accessibility button is displayed without it (${platform})`, async (t) => {
-      const key = `beeson-edit-toolbar:/${LAYOUTS}`;
+      const key = 'beeson-edit-toolbar:';
       const page = await load(t, platform, { storage: { [key]: js({ items: ['toolbar.view', 'view.accessibility', 'separator', 'edit.undo', 'file.open'], show: 'both' }) } });
       const ids = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top .tb')].filter((b) => b.getClientRects().length).map((b) => b.dataset.command)`);
       assert.deepEqual(ids, ['toolbar.view', 'edit.undo', 'file.open']);

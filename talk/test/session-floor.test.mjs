@@ -287,7 +287,7 @@ test('an undo or a redo of a move of the slide of a locked text element, or of a
   clean(ben);
 });
 
-const browserStep = (page, expression, inputType) => page.evaluate(`${expression}.dispatchEvent(new InputEvent('beforeinput', { inputType: '${inputType}', bubbles: true, cancelable: true }))`);
+const browserStep = (page, expression, inputType) => page.evaluate(`${expression}.dispatchEvent(Object.assign(new InputEvent('beforeinput', { inputType: '${inputType}', bubbles: true, cancelable: true }), { [Symbol.for('beeson-own-event')]: true }))`);
 
 test('an undo or a redo of the browser that would move the element around a locked text element is refused, as one of the Edit menu is', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>Second slide</p>', '  <div class="group"><p>Second slide</p><p>Other</p></div>']] });

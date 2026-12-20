@@ -7,11 +7,12 @@ import { mathLookup } from '../math.ts';
 import { Dialog } from '../ui/dialog.ts';
 import { keepSlide, plural, write } from './files.ts';
 import { loadRecents, pageOf, recentsOfPage, remember } from './recent.ts';
+import { pageKey } from '../../session/client/page-key.ts';
 
 const WATCH_DELAY = 1000;
 const SETTLE_DELAY = 150;
 const SETTLE_TRIES = 20;
-const RELOAD_KEY = `beeson-reload:${pageOf()}`;
+const RELOAD_KEY = `beeson-reload:${pageKey()}`;
 
 const clock = (): string => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 

@@ -200,14 +200,12 @@ describe('a word pasted with the spaces of PowerPoint', () => {
   }
 
   async function paste(page, text) {
-    await page.evaluate(`(() => {
-    const data = new DataTransfer();
-    data.setData('text/plain', ${js(text)});
-    const n = getSelection().anchorNode;
-    const target = n instanceof Element ? n : n.parentElement;
-    const ev = new InputEvent('beforeinput', { inputType: 'insertFromPaste', dataTransfer: data, bubbles: true, cancelable: true, composed: true });
-    if (target.dispatchEvent(ev)) throw new Error('the editor left the paste to the browser');
-  })()`);
+    await page.send('Page.bringToFront');
+    await page.send('Browser.grantPermissions', { origin: server.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await page.evaluate(`navigator.clipboard.writeText(${js(text)}).then(() => { window.__left = null; window.addEventListener('beforeinput', (ev) => { if (ev.inputType === 'insertFromPaste') window.__left = !ev.defaultPrevented; }); return true; })`);
+    await press(page, 'F20', { command: 'paste' });
+    await page.waitFor('window.__left !== null');
+    assert.equal(await page.evaluate('window.__left'), false, 'the editor left the paste to the browser');
     await frames(page);
   }
 
@@ -596,14 +594,12 @@ describe('a word pasted by a break or formula', () => {
   }
 
   async function paste(page, text) {
-    await page.evaluate(`(() => {
-    const data = new DataTransfer();
-    data.setData('text/plain', ${js(text)});
-    const n = getSelection().anchorNode;
-    const target = n instanceof Element ? n : n.parentElement;
-    const ev = new InputEvent('beforeinput', { inputType: 'insertFromPaste', dataTransfer: data, bubbles: true, cancelable: true, composed: true });
-    if (target.dispatchEvent(ev)) throw new Error('the editor left the paste to the browser');
-  })()`);
+    await page.send('Page.bringToFront');
+    await page.send('Browser.grantPermissions', { origin: server.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await page.evaluate(`navigator.clipboard.writeText(${js(text)}).then(() => { window.__left = null; window.addEventListener('beforeinput', (ev) => { if (ev.inputType === 'insertFromPaste') window.__left = !ev.defaultPrevented; }); return true; })`);
+    await press(page, 'F20', { command: 'paste' });
+    await page.waitFor('window.__left !== null');
+    assert.equal(await page.evaluate('window.__left'), false, 'the editor left the paste to the browser');
     await frames(page);
   }
 

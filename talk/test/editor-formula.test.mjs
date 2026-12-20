@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, center, click, clickText, drag, frames, openFormula, press, render, saveAndReopen, state, type, typeKeys } from './helpers/editor.mjs';
+import { PAGE_KEY } from './helpers/page-key.mjs';
 
 describe('a formula as an object with its menu', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -596,8 +597,8 @@ describe('the TeX popover by the keyboard', () => {
 
   const PART = { current: '.col.now', next: '.col.upcoming', notes: '.notes', clock: '.clock', timer: '.group.timer' };
   const DISPLAY = 'dialog.beeson-edit-presenter[open]';
-  const LAYOUT_KEY = `localStorage.getItem('beeson-presenter-layout:' + location.pathname)`;
-  const PARTS_KEY = `localStorage.getItem('beeson-presenter-parts:' + location.pathname)`;
+  const LAYOUT_KEY = `localStorage.getItem('beeson-presenter-layout:' + ${PAGE_KEY})`;
+  const PARTS_KEY = `localStorage.getItem('beeson-presenter-parts:' + ${PAGE_KEY})`;
   const partRect = (page, part) => rectOf(page, `${DISPLAY} ${PART[part]}`);
   const frameRect = (page, part) => rectOf(page, `${DISPLAY} .layout .frame[data-part="${part}"]`);
   const centerOf = (r) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });

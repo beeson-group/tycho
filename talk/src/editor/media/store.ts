@@ -1,3 +1,5 @@
+import { pageKey } from '../../session/client/page-key.ts';
+
 export type Kind = 'image' | 'video';
 export type MediaFile = { path: string; blob: Blob; url: string; saved: boolean };
 
@@ -5,7 +7,7 @@ export const FOLDER = 'media';
 
 const DB = 'beeson-media';
 const STORE = 'files';
-const deck = () => location.href.split(/[?#]/)[0];
+const deck = pageKey;
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|avif|svg|bmp)$/i;
 const VIDEO_EXT = /\.(mp4|m4v|webm|mov|ogv)$/i;

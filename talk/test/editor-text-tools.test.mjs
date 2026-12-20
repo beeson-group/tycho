@@ -251,7 +251,7 @@ for (const platform of PLATFORMS) {
     await byteExact(page);
     assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="text.underline"]').getAttribute('aria-pressed')`), 'false');
     await select(page, P, 'A paragraph', 2, 11);
-    await page.evaluate(`(document.querySelector(${JSON.stringify(P)}).dispatchEvent(new InputEvent('beforeinput', { inputType: 'formatUnderline', bubbles: true, cancelable: true })), true)`);
+    await press(page, 'F20', { command: 'underline' });
     await byteExact(page, [word('<u>paragraph</u>')]);
     await undo(page);
     await byteExact(page);

@@ -3,6 +3,7 @@ import { OUTSIDE_DIALOGS, type Command, type Group } from '../commands.ts';
 import { onSlides } from '../commands/slide.ts';
 import { entering } from '../inspector/controls.ts';
 import { injectStyle, make, store, stored, wire } from '../ui/dom.ts';
+import { pageKey } from '../../session/client/page-key.ts';
 import { icon, itemIcon } from '../ui/icons.ts';
 import { playing } from '../commands/preview.ts';
 import { closeMenus, commandKeys, menuItems, openMenu, splitButton, type MenuItem } from '../ui/menu.ts';
@@ -15,7 +16,7 @@ const SEPARATOR = 'separator';
 const SPACE = 'space';
 type Show = 'both' | 'icon' | 'text';
 const SHOWS: [Show, string][] = [['both', 'Icon and Text'], ['icon', 'Icon Only'], ['text', 'Text Only']];
-const storeKey = () => `beeson-edit-toolbar:${location.pathname}`;
+const storeKey = () => `beeson-edit-toolbar:${pageKey()}`;
 
 const EXTRA: Record<string, { label: string; icon: string | string[] }> = {
   'file.open': { label: 'Open', icon: 'open' },

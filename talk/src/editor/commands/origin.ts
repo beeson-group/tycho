@@ -1,6 +1,7 @@
 import type { App } from '../app.ts';
 import { deckMacros } from '../math.ts';
 import { carryFiles, listed } from '../media/carry.ts';
+import { clean, LEFT_OUT } from './clean.ts';
 import { nameMacros } from './macros.ts';
 import { MARK } from './slide.ts';
 
@@ -168,12 +169,14 @@ function nameOwnFiles(_app: App, arrival: Arrival): void {
 export const AFTER: Step[] = [nameMacros, nameTheme, nameOwnFiles];
 
 export async function arrive<T>(app: App, text: string, texts: string[], insert: (texts: string[]) => Promise<T>): Promise<T> {
+  const safe = clean(texts);
+  if (!safe.texts.length) throw new Error(LEFT_OUT);
   const origin = originOf(text);
-  if (!origin || origin.deck === deckAddress()) return insert(texts);
-  const arrival: Arrival = { origin, texts, notes: [] };
-  for (const step of BEFORE) await step(app, arrival);
+  const away = !!origin && origin.deck !== deckAddress();
+  const arrival: Arrival = { origin: origin ?? { deck: '', version: '', macros: [] }, texts: safe.texts, notes: safe.changed ? [LEFT_OUT] : [] };
+  if (away) for (const step of BEFORE) await step(app, arrival);
   const out = await insert(arrival.texts);
-  for (const step of AFTER) await step(app, arrival);
+  if (away) for (const step of AFTER) await step(app, arrival);
   if (arrival.notes.length)
     void app.history.settle().then(() => {
       app.note = { text: arrival.notes.join(' '), warn: true };

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { E, caretAtEnd, showSlide } from './apply.mjs';
+import { press } from './editor.mjs';
+import { PAGE_KEY } from './page-key.mjs';
 
 const deckText = readFileSync('test-deck.html', 'utf8');
 
@@ -78,11 +80,11 @@ export const NO_TABS = `(() => {
 
 export async function keepOldDraft(page, text = deckText.replace('Thank you', 'Thanks from a draft')) {
   assert.notEqual(text, deckText);
-  await page.evaluate(`localStorage.setItem('beeson-draft:' + location.href.split(/[?#]/)[0], ${JSON.stringify(JSON.stringify({ at: Date.now(), text }))})`);
+  await page.evaluate(`localStorage.setItem('beeson-draft:' + ${PAGE_KEY}, ${JSON.stringify(JSON.stringify({ at: Date.now(), text }))})`);
   return text;
 }
 
-export const draftText = `JSON.parse(localStorage.getItem('beeson-draft:' + location.href.split(/[?#]/)[0]) ?? 'null')?.text ?? null`;
+export const draftText = `JSON.parse(localStorage.getItem('beeson-draft:' + ${PAGE_KEY}) ?? 'null')?.text ?? null`;
 
 export async function fileMenu(page) {
   const items = await page.evaluate(`(() => {
@@ -102,7 +104,7 @@ export async function fileMenu(page) {
     return out;
   })()`);
   assert.ok(items, 'the menu bar has a File menu');
-  await page.evaluate(`document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })), true`);
+  await press(page, 'Escape');
   await page.waitFor(`!document.querySelector('.beeson-edit-menu')`);
   return items;
 }

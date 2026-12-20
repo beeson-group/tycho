@@ -1,5 +1,6 @@
 import { App } from './app.ts';
 import { installKeys } from './commands.ts';
+import { install as installTrusted } from '../session/client/trusted.ts';
 import { mathReady, mathLookup } from './math.ts';
 import { Navigator } from './navigator/navigator.ts';
 import { Steps } from './steps.ts';
@@ -114,6 +115,7 @@ app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => {
   nav.refresh();
 });
 
+installTrusted();
 installCanvas(app);
 installToolbar(app);
 installNotes(app);

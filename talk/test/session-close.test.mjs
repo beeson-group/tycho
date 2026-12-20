@@ -10,6 +10,7 @@ import { C, clean, converge, ONLINE, open, ops, sessionUrl, show, talk, TALK } f
 import { type } from './helpers/editor.mjs';
 import { copied, el, released, ROWS, rows, tab } from './helpers/offline.mjs';
 import { post, raw, until } from './helpers/session.mjs';
+import { sealed } from './helpers/page-key.mjs';
 import { Transport } from '../src/session/client/transport.ts';
 
 async function proxy(t, edit) {
@@ -510,19 +511,23 @@ test('a page takes over the copies of closed pages only while it names at most 1
   const server = await talk(t);
   const net = await proxy(t, server.edit);
   const { probe, op, id } = await closedWithWord(browser, server, net);
-  await probe.evaluate(`new Promise((done, fail) => {
+  await probe.evaluate(`(async () => {
+    const seals = {};
+    for (let i = 10; i < 26; i++) seals[i] = await ${sealed("['fake' + i + 'x'.repeat(16)]")};
+    return seals;
+  })().then((seals) => new Promise((done, fail) => {
     const r = indexedDB.open('beeson-session', 1);
     r.onsuccess = () => {
       const t = r.result.transaction('copies', 'readwrite');
       const s = t.objectStore('copies');
       s.get(${JSON.stringify(id)}).onsuccess = (e) => {
         const a = e.target.result;
-        for (let i = 10; i < 26; i++) s.put({ ...a, id: '!' + i, mine: a.base, files: [], beat: a.beat - 1000 - i, tokens: ['fake' + i + 'x'.repeat(16)] });
+        for (let i = 10; i < 26; i++) s.put({ ...a, id: '!' + i, mine: a.base, files: [], beat: a.beat - 1000 - i, sealed: seals[i] });
       };
       t.oncomplete = () => (r.result.close(), done(true));
       t.onerror = () => fail(t.error);
     };
-  })`);
+  }))`);
   const next = await tab(browser, net.url);
   await converge(server, [next]);
   net.release();

@@ -222,12 +222,10 @@ test('10: Open, Open Recent, Revert to Saved, and Autosave are left out of the F
     assert.ok(!Object.values(items).some((i) => i.label.startsWith('Open Recent')), 'the File menu shows an item that cannot be used');
     await exec(page, 'file.open');
     assert.equal(await page.evaluate(askShown), false);
-    const held = await page.evaluate(`(() => {
-      const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-      const ev = new KeyboardEvent('keydown', { key: 'o', code: 'KeyO', keyCode: 79, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true });
-      document.querySelector('.reveal').dispatchEvent(ev);
-      return ev.defaultPrevented;
-    })()`);
+    await page.evaluate(`(window.__held = null, window.addEventListener('keydown', (ev) => { if (ev.key === 'o') setTimeout(() => (window.__held = ev.defaultPrevented)); }, true), true)`);
+    await press(page, 'Mod+o');
+    await page.waitFor('window.__held !== null');
+    const held = await page.evaluate('window.__held');
     assert.equal(held, true, 'the key of Open reaches the browser in a session');
     assert.ok((await page.evaluate(`${E}.render()`)).includes(' Go.'));
     assert.equal((await status(page)).undo, true);

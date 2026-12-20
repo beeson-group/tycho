@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { A, B, BACKDROP, FILES, FIRST_B, QUERY, copySlide, errors, openDeck, pasteSlides, pasted, render, status } from './helpers/cross-deck.mjs';
-import { center, click, type } from './helpers/editor.mjs';
+import { center, click, press, type } from './helpers/editor.mjs';
 
 let browser;
 let server;
@@ -48,7 +48,7 @@ test('a paste names the macros that this deck lacks or defines otherwise, and co
   await b.waitFor('window.__written !== undefined', 5000);
   assert.equal(await b.evaluate('window.__written'), LINES);
   assert.equal(await b.evaluate(SHOWN), true, 'Copy closed the dialog');
-  await b.evaluate(`document.querySelector('${DIALOG}').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await press(b, 'Escape');
   await b.waitFor(`!${SHOWN}`, 5000);
   const once = await render(b);
   await b.evaluate('window.BeesonEditor.undo()');
@@ -102,7 +102,7 @@ test('a theme of another version is named in the note of the paste with the sent
   await pasteSlides(b, FIRST_B, text.replace(/"version":"[^"]*"/, '"version":"0.0.1"'));
   await pasted(b);
   const { message } = await status(b);
-  assert.match(message, /media\/path\.js is drawn once the deck is saved and opened again\./);
+  assert.match(message, /data\/path\.js was not copied, since a paste copies only pictures, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
   assert.ok(message.includes(`theme version 0.0.1, and this deck version ${version}, hence what you pasted may be drawn differently.`), message);
 });
 
@@ -140,7 +140,7 @@ test('the lines of the dialog, put at the end of the Preamble sheet, define the 
 \renewcommand{\half}{\tfrac{1}{2}}
 \newcommand{\orb}[1]{\mathcal{O}_{\half #1}}`);
   await b.waitFor(RED, 10000);
-  await b.evaluate(`document.querySelector('${DIALOG}').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await press(b, 'Escape');
   await b.waitFor(`!${SHOWN}`, 5000);
 
   await b.evaluate(`Promise.resolve(window.BeesonEditor.exec('file.preamble')).then(() => true)`);

@@ -72,7 +72,7 @@ test('a figure pasted alone from another deck carries its file', async (t) => {
   assert.deepEqual(errors(b), []);
 });
 
-test('a backdrop pasted from another deck carries its trajectory file and says when it is displayed', async (t) => {
+test('a backdrop pasted from another deck does not carry its trajectory file, which the deck would run as a script, and says so', async (t) => {
   const a = await deck(A);
   t.after(() => a.close());
   const text = await copySlide(a, BACKDROP);
@@ -80,10 +80,11 @@ test('a backdrop pasted from another deck carries its trajectory file and says w
   t.after(() => b.close());
   await pasteSlides(b, FIRST_B, text);
   await pasted(b);
-  assert.equal(sectionOf(await render(b), BACKDROP), sectionOf(a.source, BACKDROP).replace('data-trajectories="data/path.js"', 'data-trajectories="media/path.js"'));
-  assert.match((await status(b)).message, /media\/path\.js is drawn once the deck is saved and opened again/);
+  assert.equal(sectionOf(await render(b), BACKDROP), sectionOf(a.source, BACKDROP));
+  assert.match((await status(b)).message, /data\/path\.js was not copied, since a paste copies only pictures, videos, and PDF files\. Copy it into the folder of this talk by hand\./);
+  assert.deepEqual(await b.evaluate(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.endsWith('/cross-deck/a/data/path.js'))`), []);
   const saved = await b.evaluate(SAVE_INTO('backdrop'));
-  assert.deepEqual(saved.files, { 'path.js': size('data/path.js') });
+  assert.deepEqual(saved.files, {});
 });
 
 test('a PDF figure pasted from another deck carries its PDF, and data-pdf names it', async (t) => {

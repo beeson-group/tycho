@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
+import { press as trusted } from './helpers/editor.mjs';
 
 const deckText = readFileSync('test-deck.html', 'utf8');
 const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
@@ -132,7 +133,7 @@ test('the keys of reveal.js do not fire while a block is typed into', async (t) 
   t.after(() => browser.close());
   const page = await editorPage(browser);
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
-  const press = (key, keyCode) => page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, keyCode: ${keyCode}, which: ${keyCode}, bubbles: true, cancelable: true }))`);
+  const press = (key) => trusted(page, key === ' ' ? 'Space' : key);
   const slide = () => page.evaluate('Reveal.getIndices().h');
   assert.equal(await slide(), 0);
   await page.evaluate(`document.querySelector('.reveal h1').focus()`);
@@ -306,27 +307,39 @@ test('a figure dragged on the slide gets its offset as a translate style in its 
   t.after(() => browser.close());
   const page = await editorPage(browser, 'edit&still&edit-platform=other');
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
-  const moved = await page.evaluate(`(async () => {
-    const img = document.querySelector('.reveal .slides section .figure-box > img');
+  const IMG = `document.querySelector('.reveal .slides section .figure-box > img')`;
+  const AT = `const r = img.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const at = (type, cx, cy) => document.elementFromPoint(cx, cy).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, pointerId: 1, altKey: true }));
+    const scale = Reveal.getScale();`;
+  await page.evaluate(`(async () => {
+    const img = ${IMG};
     const { h, v } = Reveal.getIndices(img.closest('section'));
     Reveal.slide(h, v);
     await new Promise((done) => setTimeout(done, 200));
-    const r = img.getBoundingClientRect();
-    const x = r.left + r.width / 2, y = r.top + r.height / 2;
-    const at = (type, cx, cy) => document.elementFromPoint(cx, cy).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, pointerId: 1, altKey: true }));
+    ${AT}
     at('pointermove', x, y);
-    const hovered = !document.querySelector('.beeson-frame').hidden && document.querySelector('.beeson-handle').hidden;
-    const scale = Reveal.getScale();
+    window.__moved = { h, hovered: !document.querySelector('.beeson-frame').hidden && document.querySelector('.beeson-handle').hidden };
     at('pointerdown', x, y);
     at('pointerup', x, y);
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+  await trusted(page, 'Escape');
+  await page.evaluate(`(() => {
+    const img = ${IMG};
+    ${AT}
     at('pointerdown', x, y);
     at('pointermove', x + 30 * scale, y + 20 * scale);
     at('pointermove', x + 60 * scale, y + 40 * scale);
     at('pointerup', x + 60 * scale, y + 40 * scale);
-    const translate = img.closest('.figure-box').style.translate;
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', shiftKey: true, bubbles: true, cancelable: true }));
+    window.__moved.translate = img.closest('.figure-box').style.translate;
+    return true;
+  })()`);
+  await trusted(page, 'ArrowLeft');
+  await trusted(page, 'Shift+ArrowUp');
+  const moved = await page.evaluate(`(() => {
+    const img = ${IMG};
+    const { h, hovered, translate } = window.__moved;
     return { src: img.getAttribute('src'), hovered, translate, nudged: img.closest('.figure-box').style.translate, slide: Reveal.getIndices().h === h, selected: !document.querySelector('.beeson-frame.selected').hidden };
   })()`);
   const { src, ...rest } = moved;
@@ -375,7 +388,7 @@ test('one history undoes and redoes the typing, a formula, a step, and a move, w
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
   const status = () => page.evaluate('window.BeesonEditor.status()');
   const render = () => page.evaluate('window.BeesonEditor.render()');
-  const key = (key, extra = '') => page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, metaKey: true, ${extra} bubbles: true, cancelable: true }))`);
+  const key = (key, extra = '') => trusted(page, `Meta+${extra ? 'Shift+' : ''}${key}`);
   assert.deepEqual([(await status()).undo, (await status()).redo], [false, false]);
   const h2 = 'Show your steps one at a time';
   await page.evaluate(`(() => {
@@ -439,12 +452,21 @@ test('one history undoes and redoes the typing, a formula, a step, and a move, w
     at('pointermove', x, y);
     at('pointerdown', x, y);
     at('pointerup', x, y);
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+  await trusted(page, 'Escape');
+  await page.evaluate(`(() => {
+    const img = document.querySelector('.reveal section.present .figure-box > img');
+    const r = img.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const at = (type, cx, cy) => document.elementFromPoint(cx, cy).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, pointerId: 1, altKey: true }));
+    const scale = Reveal.getScale();
     at('pointerdown', x, y);
     at('pointermove', x + 60 * scale, y + 40 * scale);
     at('pointerup', x + 60 * scale, y + 40 * scale);
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    return true;
   })()`);
+  await trusted(page, 'ArrowLeft');
   const translate = () => page.evaluate(`document.querySelector('.reveal section.present .figure-box').style.translate`);
   assert.equal(await translate(), '59px 40px');
   await page.evaluate('window.BeesonEditor.undo()');
@@ -481,7 +503,8 @@ test('the list of the slides at the left jumps to a slide, and G jumps to a slid
   assert.equal(await page.evaluate('Reveal.getIndices().h'), 4);
   assert.equal((await rows())[4][3], 'true');
   assert.equal((await rows())[0][3], 'false');
-  await page.evaluate(`(() => { const r = document.querySelectorAll('.beeson-edit-nav .row')[4]; r.focus(); r.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); })()`);
+  await page.evaluate(`document.querySelectorAll('.beeson-edit-nav .row')[4].focus()`);
+  await trusted(page, 'ArrowDown');
   assert.equal(await page.evaluate('Reveal.getIndices().h'), 5);
   assert.equal(await page.evaluate(`document.activeElement === document.querySelectorAll('.beeson-edit-nav .row')[5]`), true);
   await page.evaluate(`(() => { const h = document.querySelector('.reveal section.present h2'); h.firstChild.data = 'Renamed'; h.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -493,10 +516,11 @@ test('the list of the slides at the left jumps to a slide, and G jumps to a slid
   assert.equal(await page.evaluate(`localStorage.getItem('beeson-nav')`), '0');
   await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Navigator').click()`);
   assert.equal((await box()).display, 'flex');
-  await page.evaluate(`document.activeElement.blur(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', keyCode: 71, which: 71, bubbles: true, cancelable: true }))`);
+  await page.evaluate(`document.activeElement.blur()`);
+  await trusted(page, 'g');
   assert.equal(await page.evaluate(`document.activeElement.matches('.beeson-edit-goto input')`), true);
   await page.evaluate(`(() => { const i = document.querySelector('.beeson-edit-goto input'); i.value = '11'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  await page.evaluate(`document.querySelector('.beeson-edit-goto input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'Enter');
   await sleep(300);
   assert.equal(await page.evaluate('Reveal.getIndices().h'), 10);
   assert.equal((await rows())[10][3], 'true');
@@ -518,14 +542,14 @@ test('Save as writes a chosen file, autosave saves after a pause, and unsaved ed
     await page.waitFor(ready, LIMIT);
     await page.waitFor('window.BeesonEditor.status().texts > 0', LIMIT);
   };
-  const leave = () => page.evaluate(`window.addEventListener('beforeunload', (e) => e.stopImmediatePropagation(), true)`);
+  const leave = () => void page.next('Page.javascriptDialogOpening', LIMIT).then(() => page.send('Page.handleJavaScriptDialog', { accept: true })).catch(() => {});
   await load();
   const h2 = 'Show your steps one at a time';
   const type = (from, to) => page.evaluate(`(() => { const h = [...document.querySelectorAll('.reveal h2')].find((h) => h.textContent === ${JSON.stringify(from)}); h.firstChild.data = ${JSON.stringify(to)}; h.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const file = (name) => page.evaluate(`(async () => { const root = await navigator.storage.getDirectory(); const h = await root.getFileHandle(${JSON.stringify(name)}, { create: true }); return (await h.getFile()).text(); })()`);
   await page.evaluate(`window.showSaveFilePicker = async (o) => { window.__suggested = o.suggestedName; const root = await navigator.storage.getDirectory(); return root.getFileHandle('saved-as.html', { create: true }); }`);
   await type(h2, 'Saved as');
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'Meta+Shift+s');
   await page.waitFor('!window.BeesonEditor.status().dirty', LIMIT);
   assert.equal(await page.evaluate('window.__suggested'), 'test-deck.html');
   assert.equal(await file('saved-as.html'), replaced(`<h2>${h2}</h2>`, '<h2>Saved as</h2>'));
@@ -576,11 +600,11 @@ test('a formula is reached with Tab and opened with Enter, and the controls carr
   await page.evaluate(`(() => { const c = document.querySelector('.reveal .slides .math mjx-container'); Reveal.slide(Reveal.getIndices(c.closest('section')).h); })()`);
   const info = await page.evaluate(`(() => { const c = document.querySelector('.reveal section.present .math mjx-container'); c.focus(); return { tabindex: c.getAttribute('tabindex'), role: c.getAttribute('role'), label: c.getAttribute('aria-label'), focused: document.activeElement === c }; })()`);
   assert.deepEqual(info, { tabindex: '0', role: 'button', label: 'Formula. Press Enter to open its TeX', focused: true });
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'Enter');
   assert.equal(await page.evaluate(`document.querySelector('.beeson-math textarea')?.getAttribute('aria-label')`), 'TeX of the formula');
   assert.equal(await page.evaluate(`document.activeElement === document.querySelector('.beeson-math textarea')`), true);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-math').getAttribute('role')`), 'dialog');
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'Escape');
   assert.equal(await page.evaluate(`!!document.querySelector('.beeson-math')`), false);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].slice(0, 2).map((b) => b.getAttribute('aria-label'))`), ['Previous slide', 'Next slide']);
   await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Notes').click()`);
@@ -646,12 +670,12 @@ test('E opens the slide in the editor', async (t) => {
   await page.goto(deckUrl('test-deck.html', 'still', '/3'));
   await page.waitFor(deckSettled);
   assert.equal(await page.evaluate(`'BeesonEditor' in window`), false);
-  await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', keyCode: 69, which: 69, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'e');
   await untilAcrossNavigation(page, `location.search === '?still&edit' && !!window.BeesonEditor`);
   await page.waitFor(ready);
   assert.match(await page.evaluate('location.hash'), /^#\/3(\/0\/\d+)?$/);
   assert.equal(await page.evaluate('Reveal.getIndices().h'), 3);
-  await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', keyCode: 69, which: 69, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'e');
   await sleep(200);
   assert.equal(await page.evaluate('location.search'), '?still&edit');
   assert.deepEqual(page.errors, []);
@@ -686,7 +710,7 @@ test('Open with unsaved changes asks first: Cancel keeps them, Open without savi
   assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-dialog.ask').hidden`), true);
   await open();
   await sleep(100);
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'Escape');
   assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-dialog.ask').hidden`), true);
   assert.equal((await page.evaluate('window.BeesonEditor.status()')).dirty, true);
   await open();
@@ -747,17 +771,18 @@ test('Esc leaves a text and selects its block for the arrow keys, Tab reaches a 
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
   await page.evaluate(`(() => { const img = document.querySelector('.reveal .slides section .figure-box > img'); Reveal.slide(Reveal.getIndices(img.closest('section')).h); })()`);
   await sleep(200);
-  const key = (k, o = '{}') => page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true, ...${o} }))`);
+  const key = (k, shift = false) => trusted(page, `${shift ? 'Shift+' : ''}${k}`);
   const selected = () => page.evaluate(`!document.querySelector('.beeson-frame.selected').hidden`);
   await page.evaluate(`document.querySelector('.reveal section.present p').focus()`);
   await key('Escape');
   assert.deepEqual(await page.evaluate(`({ editing: document.activeElement === document.querySelector('.reveal section.present p'), selected: !document.querySelector('.beeson-frame.selected').hidden, handle: !document.querySelector('.beeson-handle').hidden })`), { editing: false, selected: true, handle: true });
   await key('ArrowRight');
-  await key('ArrowDown', '{ shiftKey: true }');
+  await key('ArrowDown', true);
   assert.equal(await page.evaluate(`document.querySelector('.reveal section.present p').style.translate`), '1px 10px');
   await page.evaluate(`document.querySelector('.beeson-handle').focus()`);
   assert.deepEqual(await page.evaluate(`(() => { const h = document.querySelector('.beeson-handle'); return { focused: document.activeElement === h, role: h.getAttribute('role'), label: h.getAttribute('aria-label') }; })()`), { focused: true, role: 'button', label: 'Move the text element. Nudge it with the arrow keys, and put it back with Enter' });
-  await page.evaluate(`document.querySelector('.beeson-handle').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  await page.evaluate(`document.querySelector('.beeson-handle').focus()`);
+  await trusted(page, 'Enter');
   assert.equal(await page.evaluate(`document.querySelector('.reveal section.present p').style.translate`), '');
   await key('Escape');
   assert.equal(await selected(), false);
@@ -770,15 +795,20 @@ test('Esc leaves a text and selects its block for the arrow keys, Tab reaches a 
   assert.deepEqual(await page.evaluate(`({ selected: !document.querySelector('.beeson-frame.selected').hidden, focused: document.activeElement === document.querySelector('.reveal section.present .figure-box') })`), { selected: false, focused: false });
   await page.evaluate('window.BeesonEditor.undo()');
   assert.equal(await page.evaluate('window.BeesonEditor.render()'), deckText);
-  const drag = (alt) => page.evaluate(`(() => {
+  const drag = async (alt) => {
+    await page.evaluate(`(() => {
+      const r = document.querySelector('.reveal section.present .figure-box > img').getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      for (const type of ['pointerdown', 'pointerup']) document.elementFromPoint(x, y).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 1, altKey: ${alt} }));
+      return true;
+    })()`);
+    await trusted(page, 'Escape');
+    return page.evaluate(`(() => {
     const img = document.querySelector('.reveal section.present .figure-box > img'); const zone = img.closest('.figure-box'); const p = document.querySelector('.reveal section.present p');
     const z = zone.getBoundingClientRect(), pr = p.getBoundingClientRect(), r = img.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     const at = (type, cx, cy) => document.elementFromPoint(cx, cy).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, pointerId: 1, altKey: ${alt} }));
     const dx = pr.left + 5 - z.left;
-    at('pointerdown', x, y);
-    at('pointerup', x, y);
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     at('pointerdown', x, y);
     at('pointermove', x + dx / 2, y + 100);
     at('pointermove', x + dx, y + 200);
@@ -788,6 +818,7 @@ test('Esc leaves a text and selects its block for the arrow keys, Tab reaches a 
     const after = zone.getBoundingClientRect();
     return { during, offLeft: after.left - pr.left, hidden: guide.hidden, translate: zone.style.translate };
   })()`);
+  };
   const snapped = await drag(false);
   assert.deepEqual(snapped.during, { shown: true, atEdge: true });
   assert.ok(Math.abs(snapped.offLeft) < 1, `the figure is ${snapped.offLeft} px off the edge`);
@@ -814,17 +845,18 @@ test('the toggles, the state, the notes, and the formula dialog carry their stat
   assert.equal(await page.evaluate(`document.querySelector('.reveal section.present > aside.notes').getAttribute('aria-label')`), 'Speaker notes');
   const strip = await page.evaluate(`(() => { const s = document.querySelector('.beeson-edit-resize'); s.focus(); return { role: s.getAttribute('role'), label: s.getAttribute('aria-label'), now: s.getAttribute('aria-valuenow'), focused: document.activeElement === s }; })()`);
   assert.deepEqual(strip, { role: 'separator', label: 'Height of the notes', now: '200', focused: true });
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))`);
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))`);
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))`);
+  await trusted(page, 'ArrowUp');
+  await trusted(page, 'ArrowUp');
+  await trusted(page, 'ArrowDown');
   assert.deepEqual(await page.evaluate(`({ pane: window.BeesonEditor.status().pane, now: document.querySelector('.beeson-edit-resize').getAttribute('aria-valuenow'), stored: localStorage.getItem('beeson-pane') })`), { pane: 220, now: '220', stored: '220' });
   await page.evaluate(`(() => { const c = document.querySelector('.reveal .slides .math mjx-container'); Reveal.slide(Reveal.getIndices(c.closest('section')).h); })()`);
   await sleep(200);
-  await page.evaluate(`(() => { const c = document.querySelector('.reveal section.present .math mjx-container'); c.focus(); c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true })); })()`);
+  await page.evaluate(`document.querySelector('.reveal section.present .math mjx-container').focus()`);
+  await trusted(page, 'Enter');
   assert.equal(await page.evaluate(`document.querySelector('.beeson-math').getAttribute('aria-modal')`), 'true');
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'Escape');
   assert.equal(await page.evaluate(`document.activeElement === document.querySelector('.reveal section.present .math mjx-container')`), true);
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'Enter');
   await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); f.value = f.value + ' + 1'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await sleep(400);
   await page.evaluate(`[...document.querySelectorAll('.beeson-math button')].find((b) => b.textContent === 'Apply').click()`);
@@ -841,7 +873,8 @@ test('with Notes on, a slide without notes gets an empty aside to type into, whi
   const status = () => page.evaluate('window.BeesonEditor.status()');
   await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Notes').click()`);
   assert.equal(await page.evaluate(`!!document.querySelector('.reveal .slides > section:nth-of-type(2) > aside.notes')`), false);
-  await page.evaluate(`document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', keyCode: 39, which: 39, bubbles: true, cancelable: true }))`);
+  await page.evaluate(`document.activeElement.blur()`);
+  await trusted(page, 'ArrowRight');
   assert.equal(await page.evaluate('Reveal.getIndices().h'), 1);
   const aside = await page.evaluate(`(() => { const a = document.querySelector('.reveal section.present > aside.notes'); return a && { editable: a.isContentEditable, label: a.getAttribute('aria-label'), text: a.textContent }; })()`);
   assert.deepEqual(aside, { editable: true, label: 'Speaker notes', text: '' });
@@ -872,9 +905,13 @@ test('a toolbar button pressed by keyboard keeps the focus, and Tab is kept insi
   assert.deepEqual(focus, { keyboard: true, pointer: false });
   await page.evaluate(`(() => { const c = document.querySelector('.reveal .slides .math mjx-container'); Reveal.slide(Reveal.getIndices(c.closest('section')).h); })()`);
   await sleep(200);
-  await page.evaluate(`(() => { const c = document.querySelector('.reveal section.present .math mjx-container'); c.focus(); c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true })); })()`);
+  await page.evaluate(`document.querySelector('.reveal section.present .math mjx-container').focus()`);
+  await trusted(page, 'Enter');
   await sleep(400);
-  const tab = (shift) => page.evaluate(`(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', keyCode: 9, shiftKey: ${shift}, bubbles: true, cancelable: true })); const a = document.activeElement; return a.tagName === 'TEXTAREA' ? 'field' : a.textContent; })()`);
+  const tab = async (shift) => {
+    await trusted(page, shift ? 'Shift+Tab' : 'Tab');
+    return page.evaluate(`(() => { const a = document.activeElement; return a.tagName === 'TEXTAREA' ? 'field' : a.textContent; })()`);
+  };
   assert.equal(await tab(false), 'Apply');
   assert.equal(await tab(false), 'Cancel');
   assert.equal(await tab(false), 'field');
@@ -887,7 +924,7 @@ test('with nothing selected, Esc and B do not open the overview or black out the
   t.after(() => browser.close());
   const page = await editorPage(browser);
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
-  const press = (key, keyCode) => page.evaluate(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, keyCode: ${keyCode}, which: ${keyCode}, bubbles: true, cancelable: true }))`);
+  const press = (key) => trusted(page, key);
   await page.evaluate('document.activeElement.blur()');
   await press('Escape', 27);
   assert.equal(await page.evaluate('Reveal.isOverview()'), false);
@@ -917,7 +954,10 @@ test('an undo back to the saved text leaves the deck clean, and Present with uns
   const choose = (text) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.ask button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`);
   const shown = `!!document.querySelector('.beeson-edit-show')`;
   const endShow = async () => {
-    await page.evaluate(`(window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })), true)`);
+    for (let i = 0; i < 50 && (await page.evaluate(shown).catch(() => false)); i++) {
+      await trusted(page, 'Escape');
+      await sleep(200);
+    }
     await untilAcrossNavigation(page, `!document.querySelector('.beeson-edit-show')`);
   };
   await type(' edited');
@@ -965,7 +1005,7 @@ test('the texts that cannot be edited are listed on a card from the toolbar', as
   await page.evaluate(`${which}.click()`);
   const card = await page.evaluate(`(() => { const c = document.querySelector('.beeson-edit-dialog.problems'); return { hidden: c.hidden, title: c.querySelector('h3').textContent, items: c.querySelectorAll('li').length, focused: document.activeElement.textContent }; })()`);
   assert.deepEqual(card, { hidden: false, title: 'Texts that cannot be edited', items: problems.length, focused: 'Close' });
-  await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'Escape');
   assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-dialog.problems').hidden`), true);
   assert.equal(await page.evaluate(`document.activeElement === ${which}`), true);
   assert.deepEqual(page.errors, []);
@@ -1003,11 +1043,8 @@ test('an undo puts the caret at the change, and ⌘B, ⌘I, and ⌘U write stron
     while (node.nodeType !== 3) node = node.firstChild;
     const r = document.createRange(); r.setStart(node, 0); r.setEnd(node, ${word.length});
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-    const ev = new InputEvent('beforeinput', { inputType: ${JSON.stringify(type)}, bubbles: true, cancelable: true });
-    li.dispatchEvent(ev);
-    if (!ev.defaultPrevented) document.execCommand(${JSON.stringify(type === 'formatBold' ? 'bold' : type === 'formatItalic' ? 'italic' : 'underline')});
-    return getSelection().toString();
-  })()`);
+    return true;
+  })()`).then(() => trusted(page, 'F20', { command: type === 'formatBold' ? 'bold' : type === 'formatItalic' ? 'italic' : 'underline' })).then(() => page.evaluate('getSelection().toString()'));
   assert.equal(await format('formatBold'), word);
   assert.equal(await render(), replaced(li[0], li[0].replace(`>${word}`, `><strong>${word}</strong>`)));
   assert.equal(await format('formatItalic'), word);
@@ -1102,14 +1139,16 @@ test('a step is inserted before the others as one entry of the history, and a fo
   const values = () => page.evaluate(`${STEP_VALUES}`);
   const pick = (i, label) => pickStep(page, i, label);
   assert.deepEqual(await values(), ['', '', '0', '1', '2', '']);
-  const before = await page.evaluate(`(() => { const chip = document.querySelector('.beeson-edit-side .row[data-doc="5"] .chip'); chip.click(); const labels = [...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent); chip.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.querySelector('.beeson-edit-menu')?.remove(); return labels; })()`);
+  const before = await page.evaluate(`(() => { const chip = document.querySelector('.beeson-edit-side .row[data-doc="5"] .chip'); chip.click(); return [...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent); })()`);
+  await trusted(page, 'Escape');
+  await page.evaluate(`(document.querySelector('.beeson-edit-menu')?.remove(), true)`);
   assert.deepEqual(before.slice(0, 6), ['With the Slide', 'Step 1', 'Step 2', 'Step 3', 'New Step at Start', 'New Step at End']);
   await pick(5, 'New Step at Start');
   assert.deepEqual(await values(), ['', '', '1', '2', '3', '0']);
   let expected = replaced('<figure class="figure-box">', '<figure class="figure-box fragment" data-fragment-index="1">');
   expected = FIGURE_ITEMS.reduce((text, item, i) => text.replace(stepped(i), `<li class="fragment" data-fragment-index="${i + 2}">${item}</li>`), expected);
   assert.equal(await page.evaluate('window.BeesonEditor.render()'), expected);
-  await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, cancelable: true }))`);
+  await trusted(page, 'Meta+z');
   assert.deepEqual(await values(), ['', '', '0', '1', '2', '']);
   assert.equal(await page.evaluate('window.BeesonEditor.render()'), deckText);
   await page.evaluate(`(() => { const c = document.querySelector('.reveal .slides .surface'); Reveal.slide(Reveal.getIndices(c.closest('section')).h); })()`);
@@ -1231,7 +1270,14 @@ test('Shift locks a drag to one axis, a run of nudges is one undo, and the offse
     const tap = (type) => document.elementFromPoint(x, y).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, pointerId: 1 }));
     tap('pointerdown');
     tap('pointerup');
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    return true;
+  })()`).then(() => trusted(page, 'Escape')).then(() => page.evaluate(`(() => {
+    const img = document.querySelector('.reveal section.present .figure-box > img');
+    const r = img.getBoundingClientRect();
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const at = (type, cx, cy) => document.elementFromPoint(cx, cy).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, pointerId: 1, shiftKey: true, altKey: ${alt} }));
+    const scale = Reveal.getScale();
+    const label = () => document.querySelector('.beeson-offset');
     at('pointermove', x, y);
     at('pointerdown', x, y);
     at('pointermove', x + 30 * scale, y + 10 * scale);
@@ -1242,7 +1288,7 @@ test('Shift locks a drag to one axis, a run of nudges is one undo, and the offse
     const during = { shown: !!label() && !label().hidden, corner: label()?.textContent === corner, atPointer: !!l && Math.abs(l.left - (x + 60 * scale) - 14) < 1 && Math.abs(l.top - (y + 20 * scale) - 18) < 1 };
     at('pointerup', x + 60 * scale, y + 20 * scale);
     return { during, after: label()?.hidden, translate: zone.style.translate };
-  })()`);
+  })()`));
   const locked = await drag(true);
   assert.deepEqual(locked, { during: { shown: true, corner: true, atPointer: true }, after: true, translate: '60px' });
   await page.evaluate(`document.querySelector('.beeson-handle').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
@@ -1250,7 +1296,7 @@ test('Shift locks a drag to one axis, a run of nudges is one undo, and the offse
   assert.match(snapped.translate, /^-?\d+px$/);
   await page.evaluate(`document.querySelector('.beeson-handle').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
   assert.equal(await translate(), '');
-  const key = (k) => page.evaluate(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true }))`);
+  const key = (k) => trusted(page, k);
   for (let i = 0; i < 5; i++) await key('ArrowRight');
   assert.equal(await translate(), '5px');
   assert.deepEqual(await page.evaluate(`(() => {
@@ -1335,5 +1381,29 @@ test('the file to open is chosen without a filter of its type', async (t) => {
   await page.evaluate(`document.querySelector('.beeson-edit-dialog button').click()`);
   await page.waitFor(`window.__accept !== 'not clicked'`);
   assert.equal(await page.evaluate('window.__accept'), null);
+  assert.deepEqual(page.errors, []);
+});
+
+test('an untrusted key or input event does not edit the deck, and a trusted one does', async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await editorPage(browser, 'edit&still&edit-platform=other');
+  assert.deepEqual((await page.evaluate(openDeck)).problems, []);
+  const h2 = 'Show your steps one at a time';
+  const editing = `document.activeElement?.textContent === ${JSON.stringify(h2)} && document.activeElement.isContentEditable`;
+  await page.evaluate(`(() => { const h = [...document.querySelectorAll('.reveal h2')].find((h) => h.textContent === ${JSON.stringify(h2)}); Reveal.slide(Reveal.getIndices(h.closest('section')).h); h.focus(); const r = document.createRange(); r.selectNodeContents(h); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()`);
+  await page.evaluate(`(() => {
+    const h = document.activeElement;
+    h.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: 'x', bubbles: true, cancelable: true }));
+    h.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true }));
+    h.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+  await sleep(300);
+  assert.equal(await page.evaluate('window.BeesonEditor.render()'), deckText);
+  assert.equal(await page.evaluate(editing), true);
+  await trusted(page, 'Escape');
+  assert.equal(await page.evaluate(editing), false);
   assert.deepEqual(page.errors, []);
 });

@@ -161,7 +161,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(rows.slice(0, 3).map((r) => r.label), ['Cut', 'Copy', 'Paste'], 'the text menu does not open with Cut, Copy, and Paste');
     assert.deepEqual(rows.slice(0, 3).map((r) => r.keys), CLIP[platform], 'Cut, Copy, and Paste are listed without their keys');
     if (platform === 'mac') assert.deepEqual(rows.slice(0, 2).map((r) => r.enabled), [true, true], 'Cut and Copy are disabled on a selected word');
-    await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await press(page, 'Escape');
     await sleep(50);
 
     await page.evaluate(`(() => {
@@ -224,7 +224,7 @@ for (const platform of PLATFORMS) {
     assert.equal(all?.enabled, true, 'Select All is dimmed while the caret is in a paragraph');
     assert.equal(all.keys, platform === 'mac' ? '⌘A' : 'Ctrl+A');
     assert.deepEqual(['Cut', 'Copy', 'Paste'].map((l) => rows.find((r) => r.label === l)?.keys), CLIP[platform], 'Cut, Copy, and Paste are listed without their keys');
-    await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await press(page, 'Escape');
     await sleep(50);
 
     const text = await page.evaluate(`[...document.querySelectorAll('.reveal section.present p')].find((e) => e.textContent.includes('matplotlib')).textContent`);

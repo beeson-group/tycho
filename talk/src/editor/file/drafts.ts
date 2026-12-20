@@ -1,11 +1,12 @@
 import type { App, Drafts } from '../app.ts';
 import { store, stored } from '../ui/dom.ts';
+import { pageKey } from '../../session/client/page-key.ts';
 import { Dialog } from '../ui/dialog.ts';
 import { canWrite, download, fileName, folder, pickTarget, write } from './files.ts';
 
 type Draft = { at: number; text: string };
 
-const DRAFT_KEY = `beeson-draft:${location.href.split(/[?#]/)[0]}`;
+const DRAFT_KEY = `beeson-draft:${pageKey()}`;
 const DRAFT_DELAY = 1000;
 
 function readDraft(): Draft | null {

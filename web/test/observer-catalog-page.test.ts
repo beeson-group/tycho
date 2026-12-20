@@ -907,33 +907,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       120_000,
     );
 
-    it('moves the clock to the next time at which the local stability of the orbit takes the value clicked on its colorbar, around the period', async () => {
-      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
-      await chrome.evaluate(READY);
-      const bar = await run<{ x: number; y: number; title: string; cursor: string }>(`
-        await set(control('color'), 'local');
+    const ALONG = `
         const v = document.querySelector('tycho-viewer');
-        v.seek(0);
-        await settle();
-        const g = v.shadowRoot.querySelector('.panel .cbar-g');
-        const r = g.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.bottom - 0.3 * r.height, title: g.title, cursor: getComputedStyle(g).cursor };`);
-      expect(bar.title).toBe('Drag or click to move the clock to the next time at this value');
-      const frames: number[] = [];
-      for (let k = 0; k < 3; k++) {
-        for (const type of ['mousePressed', 'mouseReleased'] as const)
-          await chrome.send('Input.dispatchMouseEvent', { type, x: bar.x, y: bar.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
-        const [frame, scrub] = await run<[number, number]>(
-          `await settle(); return [document.querySelector('tycho-viewer').store.frame, catalogPage.ui.scrub.value];`,
-        );
-        expect(scrub, 'the clock bar of the page follows the clock').toBe(frame);
-        frames.push(frame);
-      }
-      const seen = await run<{ offsets: number[]; frameCount: number }>(`
-        const v = document.querySelector('tycho-viewer');
-        const { drawn } = catalogPage;
-        const orbit = drawn.bold.orbit;
+        const orbit = catalogPage.drawn.bold.orbit;
         const { alongOrbit } = await import(new URL('parameter-panel.js', location.href).href);
         const values = alongOrbit(orbit, 'local');
         const { time } = orbit;
@@ -944,19 +920,117 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           const w = (t - time[k - 1]) / (time[k] - time[k - 1]);
           return (1 - w) * values[k - 1] + w * values[k];
         };
-        const color = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color;
+        const [lo, hi] = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color.range;
         const n = v.scene.clock.frame_count;
-        const clicked = color.range[0] + 0.3 * (color.range[1] - color.range[0]);
-        return { offsets: Array.from({ length: n }, (_, f) => at(f / n) - clicked), frameCount: n };`);
-      const n = seen.frameCount;
-      const crossing = (f: number) => Math.sign(seen.offsets[f]!) !== Math.sign(seen.offsets[(f + n - 1) % n]!) || seen.offsets[f] === 0;
-      let from = 0;
-      for (const frame of frames) {
-        expect(crossing(frame), `the local stability takes the clicked value at frame ${frame}`).toBe(true);
-        for (let f = (from + 1) % n; f !== frame; f = (f + 1) % n) expect(crossing(f), `no crossing before frame ${frame}`).toBe(false);
-        from = frame;
+        const along = Array.from({ length: n }, (_, f) => at(f / n));`;
+    const loopDistance = (n: number) => (a: number, b: number) => Math.min((a - b + n) % n, (b - a + n) % n);
+
+    it('moves the clock to the nearest time at which the local stability of the orbit takes the value clicked on its colorbar', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{ x: number; y: number; title: string; along: number[]; clicked: number; start: number }>(`
+        await set(control('color'), 'local');
+        ${ALONG}
+        const start = Math.round(n / 3);
+        v.seekFrame(start);
+        await settle();
+        const g = v.shadowRoot.querySelector('.panel .cbar-g');
+        const r = g.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.bottom - 0.3 * r.height, title: g.title, along, clicked: lo + 0.3 * (hi - lo), start };`);
+      expect(bar.title).toBe('Drag or click to move the clock to the nearest time at this value');
+      const frames: number[] = [];
+      for (let k = 0; k < 2; k++) {
+        for (const type of ['mousePressed', 'mouseReleased'] as const)
+          await chrome.send('Input.dispatchMouseEvent', { type, x: bar.x, y: bar.y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+        const [frame, scrub] = await run<[number, number]>(
+          `await settle(); return [document.querySelector('tycho-viewer').store.frame, catalogPage.ui.scrub.value];`,
+        );
+        expect(scrub, 'the clock bar of the page follows the clock').toBe(frame);
+        frames.push(frame);
       }
-      expect(new Set(frames).size).toBeGreaterThan(1);
+      const n = bar.along.length;
+      const distance = loopDistance(n);
+      const landings: number[] = [];
+      for (let f = 0; f < n; f++) {
+        const [a, b] = [bar.along[f]! - bar.clicked, bar.along[(f + 1) % n]! - bar.clicked];
+        if (b === 0 || Math.sign(a) !== Math.sign(b)) landings.push(Math.abs(a) <= Math.abs(b) ? f : (f + 1) % n);
+      }
+      expect(landings.length, 'the clicked value is taken at more than one time').toBeGreaterThan(1);
+      const nearest = Math.min(...landings.map((f) => distance(f, bar.start)));
+      expect(Math.min(...landings.map((f) => distance(f, frames[0]!))), 'the local stability takes the clicked value at the frame').toBeLessThanOrEqual(1);
+      expect(distance(frames[0]!, bar.start)).toBeLessThanOrEqual(nearest + 1);
+      expect(frames[1], 'a second click on the same value keeps the clock').toBe(frames[0]);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
+    it('follows a drag along the local stability colorbar without a jump past a turning point, stops at the turning points, and returns the way it came', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const bar = await run<{ x: number; top: number; height: number; along: number[]; lo: number; hi: number; start: number }>(`
+        await set(control('color'), 'local');
+        ${ALONG}
+        const rising = (f) => along[(f + 1) % n] > along[f];
+        let [start, longest] = [0, 0];
+        for (let f = 0; f < n; f++) {
+          if (!rising(f) || rising((f + n - 1) % n)) continue;
+          let length = 0;
+          while (length < n && rising((f + length) % n)) length++;
+          if (length > longest) [start, longest] = [(f + Math.floor(length / 2)) % n, length];
+        }
+        v.seekFrame(start);
+        await settle();
+        const r = v.shadowRoot.querySelector('.panel .cbar-g').getBoundingClientRect();
+        return { x: r.left + r.width / 2, top: r.top, height: r.height, along, lo, hi, start };`);
+      const { along, start } = bar;
+      const n = along.length;
+      const steps = 40;
+      const begin = (along[start]! - bar.lo) / (bar.hi - bar.lo);
+      const ends = [0.01, 0.99];
+      const t = (k: number) =>
+        k <= steps
+          ? begin + ((ends[0]! - begin) * k) / steps
+          : k <= 3 * steps
+            ? ends[0]! + ((ends[1]! - ends[0]!) * (k - steps)) / (2 * steps)
+            : ends[1]! + ((begin - ends[1]!) * (k - 3 * steps)) / steps;
+      const frame = () =>
+        run<number>(
+          `await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return document.querySelector('tycho-viewer').store.frame;`,
+        );
+      const mouse = (type: string, k: number) =>
+        chrome.send('Input.dispatchMouseEvent', {
+          type,
+          x: bar.x,
+          y: bar.top + bar.height * (1 - t(k)),
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          clickCount: 1,
+        });
+      const frames: number[] = [];
+      await mouse('mousePressed', 0);
+      frames.push(await frame());
+      for (let k = 1; k <= 4 * steps; k++) {
+        await mouse('mouseMoved', k);
+        frames.push(await frame());
+      }
+      await mouse('mouseReleased', 4 * steps);
+      const tolerance = 0.02 * (Math.max(...along) - Math.min(...along));
+      const jumps: string[] = [];
+      for (let k = 1; k < frames.length; k++) {
+        const [a, b] = [frames[k - 1]!, frames[k]!];
+        const forward = (b - a + n) % n;
+        const path =
+          forward <= n / 2 ? Array.from({ length: forward + 1 }, (_, i) => (a + i) % n) : Array.from({ length: n - forward + 1 }, (_, i) => (a - i + n) % n);
+        const [low, high] = [Math.min(along[a]!, along[b]!) - tolerance, Math.max(along[a]!, along[b]!) + tolerance];
+        if (path.some((f) => along[f]! < low || along[f]! > high)) jumps.push(`${a} to ${b}`);
+      }
+      const near = (f: number) => [along[(f + n - 1) % n]!, along[(f + 1) % n]!];
+      expect(jumps, 'a step of the drag passes no turning point').toEqual([]);
+      expect(loopDistance(n)(frames[0]!, start), 'the press keeps the clock where the value already is').toBeLessThanOrEqual(1);
+      expect(along[frames[steps]!]!, 'the drag down stops at a turning point').toBeLessThanOrEqual(Math.min(...near(frames[steps]!)) + tolerance);
+      expect(along[frames[3 * steps]!]!, 'the drag up stops at a turning point').toBeGreaterThanOrEqual(Math.max(...near(frames[3 * steps]!)) - tolerance);
+      expect(loopDistance(n)(frames[4 * steps]!, start), 'the drag back returns the way it came').toBeLessThanOrEqual(2);
       expect(await errors()).toEqual([]);
     }, 120_000);
 

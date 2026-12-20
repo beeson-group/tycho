@@ -80,6 +80,7 @@ import {
   sliderStops,
   barEnds,
   barValue,
+  followValue,
   captionPanel,
   type ColorbarLink,
   type FrameReport,
@@ -4593,7 +4594,7 @@ export class TychoViewerElement extends Base {
       if (d.link === null || value === null) {
         for (const a of ['role', 'tabindex', 'aria-orientation', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext', 'title'])
           g.removeAttribute(a);
-        if (d.seek !== null) g.title = 'Drag or click to move the clock to the next time at this value';
+        if (d.seek !== null) g.title = 'Drag or click to move the clock to the nearest time at this value';
         return;
       }
       g.setAttribute('role', 'slider');
@@ -4623,15 +4624,15 @@ export class TychoViewerElement extends Base {
     body.append(ticks, grad);
     root.append(title, body);
     const d: BarDom = { root, title, grad, band, mark, hi, lo, gradient: '', range: [0, 1], link: null, seek: null, placed: null };
-    let from = 0;
-    const set = oncePerFrame((t: number) => (d.link !== null ? this.setFromBar(d, t) : this.seekFromBar(d, t, from)));
+    const drag = { jump: false, came: 0 };
+    const set = oncePerFrame((t: number) => (d.link !== null ? this.setFromBar(d, t) : this.seekFromBar(d, t, drag)));
     grad.addEventListener('pointerdown', (ev) => {
       if ((d.link === null && d.seek === null) || ev.button !== 0) return;
       ev.preventDefault();
       ev.stopPropagation();
       grad.focus();
       grad.setPointerCapture(ev.pointerId);
-      from = this.store?.frame ?? 0;
+      [drag.jump, drag.came] = [true, 0];
       const at = (e: PointerEvent) => {
         const r = grad.getBoundingClientRect();
         set(r.height > 0 ? (r.bottom - e.clientY) / r.height : 0);
@@ -4676,29 +4677,22 @@ export class TychoViewerElement extends Base {
     placeMark(d, hi === lo ? 0.5 : Math.min(1, Math.max(0, (value - lo) / (hi - lo))));
   }
 
-  private seekFromBar(d: BarDom, t: number, from: number): void {
+  private seekFromBar(d: BarDom, t: number, drag: { jump: boolean; came: number }): void {
     const scene = this.scene;
     const seek = d.seek;
     if (seek === null || scene === null || this.store === null || this.geometry === null) return;
-    const value = barValue(d.range[0], d.range[1], t);
+    const [lo, hi] = d.range;
     const set = this.geometry.sets.get(seek.set);
     const tc = this.geometry.readings(seek.set, this.store.state.clock.channel).clocks[seek.trajectory];
     if (tc === undefined || !set.hasChannel(seek.channel)) return;
     const n = scene.clock.frame_count;
-    const off = (k: number) => channelAtReading(set, tc, seek.trajectory, seek.channel, scene.clock, ((from + k) % n) / n) - value;
-    let best = 1;
-    let nearest = Infinity;
-    let before = off(0);
-    for (let k = 1; k <= n; k++) {
-      const now = off(k);
-      if (now === 0 || Math.sign(now) !== Math.sign(before)) {
-        best = k;
-        break;
-      }
-      if (Math.abs(now) < nearest) [best, nearest] = [k, Math.abs(now)];
-      before = now;
-    }
-    this.seekFrame((from + best) % n);
+    const from = this.store.frame;
+    const valueAt = (k: number) => channelAtReading(set, tc, seek.trajectory, seek.channel, scene.clock, k / n);
+    const at = followValue(valueAt, n, from, barValue(lo, hi, t), { periodic: true, jump: drag.jump, came: drag.came });
+    const step = (at - from + n) % n;
+    if (step !== 0) drag.came = step > n / 2 ? -1 : 1;
+    drag.jump = false;
+    this.seekFrame(at);
   }
 
   private stepBar(pid: string, d: BarDom, by: number): void {

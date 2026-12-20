@@ -38,8 +38,16 @@ export function folderTex(read: (name: string) => string | null, html: string): 
     package: (name: string) => [`${name}.sty`],
     class: (name: string) => [`${name}.cls`],
   };
+  const normal = (name: string): string => {
+    const parts: string[] = [];
+    for (const part of name.split('/')) {
+      if (part === '..' && parts.length && parts[parts.length - 1] !== '..') parts.pop();
+      else if (part && part !== '.') parts.push(part);
+    }
+    return (name.startsWith('/') ? '/' : '') + parts.join('/');
+  };
   const find: Resolve = (name, kind) => {
-    for (const file of names[kind](name)) {
+    for (const file of names[kind](normal(name))) {
       const found = read(file);
       if (found !== null) return { file, text: found };
     }

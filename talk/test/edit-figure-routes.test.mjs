@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startRelay } from '../scripts/relay.mjs';
@@ -159,6 +160,33 @@ test('a source saved with a byte-order mark is written over the text that a page
   const stale = await s.send('figures/source', { name: 'orbit', source: DRAWING, base: read });
   assert.equal(stale.status, 409);
   assert.equal(stale.json().text, edited);
+});
+
+test('a figure of a session is compiled by a TeX that opens no file outside the talk folder, both on a change and in a preview', { skip: process.platform === 'win32' ? 'the fake latex is a shell script' : false, timeout: 60_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides texlive-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bin = join(root, 'bin');
+  const seen = join(root, 'env');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'latex'), `#!/bin/sh\n{ /usr/bin/env; echo "args $*"; echo ---; } >> '${seen}'\nexit 1\n`);
+  writeFileSync(join(bin, 'dvisvgm'), '#!/bin/sh\nexit 1\n');
+  for (const name of ['latex', 'dvisvgm']) chmodSync(join(bin, name), 0o755);
+  const s = await session(t, { texbin: bin, files: { 'figures/orbit.tex': DRAWING } });
+  const runs = () =>
+    readFileSync(seen, { encoding: 'utf8', flag: 'a+' })
+      .split('---\n')
+      .filter((run) => run.trim());
+  await until(() => runs().length > 0, 'the compile of the saved figure');
+  const preview = await s.send('figures/preview', { name: 'orbit', source: DRAWING.replace('2,1', '3,1'), box: { width: 600, height: 400 } });
+  assert.equal(preview.status, 200, preview.text);
+  assert.ok(runs().length >= 2);
+  for (const run of runs()) {
+    const env = Object.fromEntries(run.split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
+    assert.equal(env.openin_any, 'p');
+    assert.equal(env.openout_any, 'p');
+    assert.equal(env.shell_escape, 'f');
+    assert.match(run, new RegExp(`-output-directory=${env.TEXMFOUTPUT} `));
+  }
 });
 
 test('a stop of the edit command ends a compile that runs, and the command ends in its usual time', { skip: process.platform === 'win32' ? 'the fake latex is a shell script' : false, timeout: 60_000 }, async (t) => {

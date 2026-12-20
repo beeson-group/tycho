@@ -73,6 +73,24 @@ const TRACED = `[...document.querySelectorAll('.pdf-page .backdrop')].some((el) 
   return !!orbits && Beeson.animated(orbits);
 })`;
 
+const number = (value: unknown): number => (typeof value === 'number' ? value : NaN);
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
+
+export function pageSteps(listed: unknown): Record<string, any>[] {
+  if (!Array.isArray(listed)) return [];
+  return listed.map((item) => {
+    const step = Object(item);
+    const videos = (Array.isArray(step.videos) ? step.videos : []).map((entry: unknown) => {
+      const video = Object(entry);
+      const box = { x: number(video.x), y: number(video.y), width: number(video.width), height: number(video.height) };
+      if (video.scene !== undefined) return { scene: number(video.scene), ...box };
+      return { sources: strings(video.sources), ...box, duration: number(video.duration), loop: video.loop === true, muted: video.muted === true };
+    });
+    const name = typeof step.name === 'string' ? step.name : '';
+    return { top: number(step.top), continues: step.continues === true, name, notes: strings(step.notes), videos };
+  });
+}
+
 function stackSteps(steps: Record<string, any>[], live: any[] | null): Record<string, any>[] {
   const slides: Record<string, any>[] = [];
   let recorded: Record<string, any> | null = null;
@@ -104,7 +122,7 @@ const within = (root: string, path: string): boolean => {
 };
 
 export function projectTex(root: string, html: string): string | null {
-  const derived = deriveTex(root, html, true);
+  const derived = deriveTex(root, html);
   return derived.sources && !derived.unread.length ? derived.text : null;
 }
 
@@ -395,7 +413,7 @@ export class ExportQueue {
       try {
         const page = await browser.newPage({ scale: 2, motion: true } as Parameters<Browser['newPage']>[0]);
         await printView(page, deckUrl(staged.deck, `print-pdf&still&pdfPageHeightOffset=0&theme=${job.mode}`));
-        const steps = (await page.evaluate(LIST_STEPS(still))) as Record<string, any>[];
+        const steps = pageSteps(await page.evaluate(LIST_STEPS(still)));
         const shown = still ? [] : await listAnimations(page);
         let slideIndex = -1;
         for (const [n, step] of steps.entries()) {

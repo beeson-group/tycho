@@ -278,6 +278,37 @@ test('pending shares accept and decline, viewer commenting, immediate revocation
   assert.ok(claudioId);
 });
 
+test('the token of the show link of a project is sent to its owner and to no other role', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const member = async (login) => cookieOf(await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login, name: login, isOrgMember: true } }));
+  const owner = await member('claudio');
+  const editor = await member('jannik');
+  const viewer = await member('maria');
+  const projectId = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner, body: { title: 'Show Link' } })).data.project.id;
+  await shareAccepted(base, owner, projectId, 'jannik', editor, 'editor');
+  await shareAccepted(base, owner, projectId, 'maria', viewer, 'viewer');
+  const token = (await jsonReq(base, `/api/projects/${projectId}/show-link`, { method: 'POST', cookie: owner, body: { enabled: true } })).data.showLinkToken;
+  assert.ok(token);
+
+  const seen = async (cookie) => {
+    const listed = (await jsonReq(base, '/api/projects', { cookie })).data.projects.find((p) => p.id === projectId);
+    const one = (await jsonReq(base, `/api/projects/${projectId}`, { cookie })).data.project;
+    assert.equal(listed.showLinkEnabled, true);
+    assert.equal(one.showLinkEnabled, true);
+    return [listed.showLinkToken, one.showLinkToken];
+  };
+  assert.deepEqual(await seen(owner), [token, token]);
+  assert.deepEqual(await seen(editor), [undefined, undefined]);
+  assert.deepEqual(await seen(viewer), [undefined, undefined]);
+  const renamed = await jsonReq(base, `/api/projects/${projectId}`, { method: 'PATCH', cookie: editor, body: { title: 'Renamed' } });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.data.project.title, 'Renamed');
+  assert.equal('showLinkToken' in renamed.data.project, false);
+  const owned = await jsonReq(base, `/api/projects/${projectId}`, { method: 'PATCH', cookie: owner, body: { title: 'Owned' } });
+  assert.equal(owned.data.project.showLinkToken, token);
+});
+
 test('scoped file tree, duplicate, cross-project slide transfer, theme upgrade, and idle project eviction', async (t) => {
   const { running } = await bootServer(t, { idleEvictMs: 40 });
   const base = running.url;

@@ -171,6 +171,17 @@ export const setGitBinding = mutation({
   },
 });
 
+export const setThemeVersion = mutation({
+  args: { secret: v.string(), projectId: v.id('projects'), themeVersion: v.string() },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.archived || project.themeVersion === args.themeVersion) return null;
+    await ctx.db.patch(args.projectId, { themeVersion: capped(args.themeVersion, MAX_NAME, 'the theme version') });
+    return project.themeVersion;
+  },
+});
+
 export const touchProject = mutation({
   args: { secret: v.string(), projectId: v.id('projects') },
   handler: async (ctx, args) => {

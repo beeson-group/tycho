@@ -113,7 +113,7 @@ async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-bet
     bin,
     'launchctl',
     log,
-    `if [ "$1" = print ]; then grep -qx "$2" "${loadedFile}" || exit 113; fi\nif [ "$1" = bootout ] && [ ! -f "${release}" ]; then echo "release missing" >> "${log}"; fi\nif [ -f "${join(dataDir, 'projects', 'prj_1', 'figures', 'a.png')}" ]; then echo "prj_1 moved" >> "${log}"; fi`,
+    `if [ "$1" = print ]; then grep -qx "$2" "${loadedFile}" || exit 113; fi\nif [ "$1" = bootout ] && [ ! -f "${release}" ]; then echo "release missing" >> "${log}"; fi\nif [ -f "${join(dataDir, 'projects', 'prj_1', 'figures', 'a.png')}" ]; then echo "prj_1 moved" >> "${log}"; fi\nif grep -q '"themeVersion": "${version}"' "${join(dataDir, 'store.json')}"; then echo "store pinned" >> "${log}"; fi`,
   );
   let served = previousVersion;
   const healthUrl = await healthServer(t, answer ?? (() => ({ ok: true, themeVersion: served })));
@@ -434,4 +434,44 @@ test('a deploy commits a moved project that has a repository, as the server does
   assert.equal(git('status', '--porcelain'), '');
   assert.equal(git('log', '-1', '--format=%an|%s'), 'tycho.talk Auto-Backup|Move the files into the layout of a talk folder');
   assert.match(git('show', '--stat', '--format=', 'HEAD'), /\{media => figures\}\/a\.png/);
+});
+
+function stored(s, versions) {
+  const file = join(s.dataDir, 'store.json');
+  const record = { kind: 'talk', ownerId: 'usr_1', showLinkEnabled: false, sizeBytes: 0, archived: false, createdAt: 1, updatedAt: 1 };
+  const projects = Object.entries(versions).map(([id, themeVersion]) => ({ id, slug: id, title: id, themeVersion, ...record }));
+  writeFileSync(file, JSON.stringify({ users: [], projects }, null, 2) + '\n');
+  return () => Object.fromEntries(JSON.parse(readFileSync(file, 'utf8')).projects.map((p) => [p.id, `${p.themeVersion} ${p.updatedAt}`]));
+}
+
+test('a deploy sets the theme version in the store of each project whose project.json has the version of the checkout', async (t) => {
+  const s = await setup(t);
+  olderProject(project(s, 'prj_2'), '0.9.0-beta.2', { videos: 'a file where a folder goes', 'media/clip.mp4': 'mp4' });
+  mkdirSync(project(s, 'prj_3'));
+  writeFileSync(join(project(s, 'prj_3'), 'project.json'), JSON.stringify({ kind: 'talk', themeVersion: '0.9.0-beta.3' }) + '\n');
+  const versions = stored(s, { prj_1: '0.9.0-beta.2', prj_2: '0.9.0-beta.2', prj_3: '0.9.0-beta.1' });
+  assert.equal(await s.run(), 0, s.lines.join('\n'));
+  assert.deepEqual(versions(), { prj_1: '0.9.0-beta.3 1', prj_2: '0.9.0-beta.2 1', prj_3: '0.9.0-beta.3 1' });
+  assert.equal(statSync(join(s.dataDir, 'store.json')).mode & 0o777, 0o600);
+  const calls = s.calls();
+  const bootstrap = calls.findIndex((c) => c.endsWith(`${SERVER}.plist`) && c.includes('launchctl bootstrap'));
+  assert.equal(calls.indexOf('store pinned'), bootstrap + 2, calls.join('\n'));
+  for (const id of ['prj_1', 'prj_3']) assert.ok(s.lines.some((line) => line.includes(id) && line.includes('0.9.0-beta.3') && line.includes('store')), s.lines.join('\n'));
+});
+
+test('a dry run leaves the theme versions in the store as they were', async (t) => {
+  const s = await setup(t);
+  const versions = stored(s, { prj_1: '0.9.0-beta.2' });
+  const before = snapshot(s.dataDir);
+  assert.equal(await s.run({ dryRun: true }), 0, s.lines.join('\n'));
+  assert.deepEqual(snapshot(s.dataDir), before);
+  assert.deepEqual(versions(), { prj_1: '0.9.0-beta.2 1' });
+});
+
+test('a failed health check puts the theme versions in the store back, for the previous checkout to serve', async (t) => {
+  const s = await setup(t, { answer: () => ({ ok: true, themeVersion: '0.9.0-beta.2' }) });
+  const versions = stored(s, { prj_1: '0.9.0-beta.2' });
+  assert.notEqual(await s.run(), 0);
+  assert.deepEqual(versions(), { prj_1: '0.9.0-beta.2 1' });
+  assert.ok(s.calls().includes('store pinned'), s.calls().join('\n'));
 });

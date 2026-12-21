@@ -278,11 +278,11 @@ const needsMathIn = (root: Element): boolean => {
   return false;
 };
 
-let warmFn: (() => void) | null = null;
-function warm(): void {
+let warmFn: ((gate?: () => Promise<unknown>) => void) | null = null;
+function warm(gate?: () => Promise<unknown>): void {
   const run = warmFn;
   warmFn = null;
-  run?.();
+  run?.(gate);
 }
 
 const within = (slide: Element | null | undefined) => (slide ? backdrops.filter((o) => slide.contains(o.el)) : []);
@@ -473,18 +473,9 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (internal) initTimedSteps(deck, forDeck, internal);
   const current = deck.getCurrentSlide();
   if (lazy) {
-    warmFn = () => {
-      const mountRest = () => {
-        const overlay = document.querySelector('.beeson-edit-show');
-        if (overlay) {
-          const gone = new MutationObserver(() => {
-            if (overlay.isConnected) return;
-            gone.disconnect();
-            mountRest();
-          });
-          gone.observe(overlay.parentNode!, { childList: true });
-          return;
-        }
+    warmFn = (gate) => {
+      const mountRest = async () => {
+        await gate?.();
         hydrateMedia(document);
         void mountFigures(document, get());
         if (still()) completeAll();

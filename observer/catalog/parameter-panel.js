@@ -186,18 +186,13 @@ export function alongCached(orbit, id, horizon) {
 export function computeAlong(orbit, id, massRatio, horizon, done) {
   const period = periodOf(orbit);
   let entry = JOBS.get(orbit);
-  if (alongCached(orbit, id, horizon) !== undefined) {
-    if (entry !== undefined && entry.horizon !== horizon) {
-      entry.horizon = horizon;
-      entry.job.horizon = horizon * period;
-    }
-    return null;
-  }
+  if (entry?.horizon === horizon && entry.job.done && entry.job.values !== null) Object.assign(alongColumns(orbit), { [id]: entry.job.values, horizon });
+  if (alongCached(orbit, id, horizon) !== undefined) return null;
   if (entry === undefined) {
     const listeners = new Set();
     const time = alongOrbit(orbit, "time");
     const job = new tycho.LocalStabilityComputation([orbit.states.slice(0, 6), period, massRatio], time, { horizon: horizon * period }, (finished) => {
-      Object.assign(alongColumns(orbit), { [id]: finished.values, horizon: entry.horizon });
+      if (listeners.size > 0) Object.assign(alongColumns(orbit), { [id]: finished.values, horizon: entry.horizon });
       JOBS.delete(orbit);
       JOBS.set(orbit, entry);
       trimJobs(orbit);

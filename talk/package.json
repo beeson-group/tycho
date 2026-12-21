@@ -1,6 +1,6 @@
 {
   "name": "tycho-talk",
-  "version": "0.9.0-beta.5",
+  "version": "0.9.0-beta.6",
   "description": "tycho.talk, the tool of the Beeson Group for talks as HTML slides",
   "scripts": {
     "test": "node --test-force-exit --test-timeout=1200000 --import ./test/helpers/blocking-stdout.mjs scripts/test.mjs",

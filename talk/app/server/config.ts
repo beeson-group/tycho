@@ -87,7 +87,7 @@ function overlaps(a: string, b: string): boolean {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<ServerConfig> = {}): ServerConfig {
   const here = dirname(fileURLToPath(import.meta.url));
   const repoRoot = resolve(overrides.repoRoot ?? env.TYCHO_TALK_REPO_ROOT ?? join(here, '..', '..'));
-  let currentThemeVersion = '0.9.0-beta.4';
+  let currentThemeVersion = '0.9.0-beta.6';
   try {
     const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
     if (typeof pkg.version === 'string' && pkg.version) currentThemeVersion = pkg.version;

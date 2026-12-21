@@ -2,6 +2,12 @@ type Typesetter = { startup?: { promise?: Promise<unknown> }; tex2svgPromise?: (
 type Waiting = { tex: string; put: (node: Element | null) => void };
 
 const mathjax = () => (globalThis as { MathJax?: Typesetter }).MathJax;
+const later = new Map<Element, () => void>();
+globalThis.document?.addEventListener('beeson:math-ready', () => {
+  const due = [...later];
+  later.clear();
+  for (const [el, retry] of due) if (el.isConnected) retry();
+});
 
 const ESCAPED: Record<string, string> = { '{': '\\{', '}': '\\}', $: '\\$', '\\': '\\backslash ', '\u00a0': '~', '\u2212': '-' };
 
@@ -87,6 +93,7 @@ export function setPlotText(el: HTMLElement, source: string): void {
   if (!mathjax()) {
     waiting.delete(el);
     el.textContent = source;
+    later.set(el, () => setPlotText(el, source));
     return;
   }
   typeset(el, plotTex(source), (node) => {
@@ -108,6 +115,7 @@ const marked = (label: Element) => [...label.children].some((child) => !child.ha
 
 export function typesetLabel(label: Element): Promise<void> {
   const source = labelSource(label);
+  if (!mathjax()) later.set(label, () => void typesetLabel(label));
   if (!mathjax() || marked(label) || shownAs(label, source) || !source.trim()) return Promise.resolve();
   return new Promise((done) => typeset(label, labelTex(source), (node) => {
     if (node && labelSource(label) === source && !label.contains(document.activeElement)) {

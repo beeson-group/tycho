@@ -655,6 +655,29 @@ test('an editor of the app typesets the labels of a surface and of a backdrop, o
   assert.deepEqual(editor.errors, []);
 });
 
+test('an editor of the app typesets the labels of the slides mounted by a copy made before MathJax is loaded', async (t) => {
+  const { srv, alice } = lab;
+  const created = await write(srv.url, alice.cookie, '/api/projects', { title: 'Early Copy Talk', template: 'demo' });
+  assert.equal(created.status, 201);
+  const { project } = await created.json();
+  const editor = await browser.newPage();
+  t.after(() => editor.close());
+  const at = alice.cookie.indexOf('=');
+  await editor.send('Network.setCookie', { name: alice.cookie.slice(0, at), value: alice.cookie.slice(at + 1), url: srv.url, path: `/p/${project.id}/` });
+  await editor.send('Fetch.enable', { patterns: [{ urlPattern: '*tex-svg.js*' }] });
+  const paused = editor.next('Fetch.requestPaused', 60_000);
+  await editor.goto(`${srv.url}/p/${project.id}/index.html?edit&session`);
+  await paused;
+  await editor.waitFor(`window.BeesonSession?.client?.()?.connection === 'online'`);
+  assert.equal(await editor.evaluate(`(async () => { await window.BeesonEditor.ready; await window.BeesonEditor.exec('slide.duplicate'); return !!window.MathJax?.startup; })()`), false);
+  await editor.send('Fetch.disable');
+  const typeset = `label.querySelector(':scope > mjx-container:not([data-mjx-error]) > svg')`;
+  const labels = `[...document.querySelectorAll('.surface > .label, .backdrop > .label')].map((label) => (${typeset} ? 'typeset' : label.textContent))`;
+  await editor.waitFor(`${labels}.every((label) => label === 'typeset')`).catch(() => {});
+  assert.deepEqual(await editor.evaluate(labels), Array(7).fill('typeset'));
+  assert.deepEqual(editor.errors, []);
+});
+
 test('an editor of the app colors the code of a slide', async (t) => {
   const { srv, alice } = lab;
   const created = await write(srv.url, alice.cookie, '/api/projects', { title: 'Colored Code Talk', template: 'demo' });

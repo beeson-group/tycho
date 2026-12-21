@@ -46,7 +46,7 @@ test('a text as long as each version allows is encoded in that version, and deco
     assert.equal(read.version, version);
   }
   assert.deepEqual([1, 2, 3, 10, 40].map((version) => capacity(version)), [14, 26, 42, 213, 2331]);
-  assert.throws(() => encode(filler(2332)), /holds at most 2331/);
+  assert.throws(() => encode(filler(2332)), /takes at most 2331/);
 });
 
 test('a code with the logo is encoded at level H, and decoded back with every module under the logo inverted', () => {
@@ -148,7 +148,7 @@ test('each code of the test deck is read back from the slide in both modes, dark
     }))`);
     assert.deepEqual(logos, ADDRESSES.map(() => ['brand/logo.png', true, 30, 0, 0]), theme);
     assert.deepEqual(read, ADDRESSES, theme);
-    assert.match(await page.evaluate(`document.querySelector('#too-long .qr-error')?.textContent`), /2332 bytes long, and a QR code at level M holds at most 2331/);
+    assert.match(await page.evaluate(`document.querySelector('#too-long .qr-error')?.textContent`), /2332 bytes long, and a QR code at level M takes at most 2331/);
     assert.deepEqual(page.errors, []);
   }
 });

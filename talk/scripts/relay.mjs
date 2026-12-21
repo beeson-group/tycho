@@ -189,7 +189,7 @@ export async function startRelay({ port = 0, host, secret, ...options } = {}) {
     const session = sessions.get(key);
     if (action === undefined && req.method === 'POST') {
       if (!authorized(req, null)) return answer(res, 401, 'wrong secret');
-      if (!session && sessions.size >= limits.sessions) return answer(res, 503, 'the relay holds too many sessions');
+      if (!session && sessions.size >= limits.sessions) return answer(res, 503, 'the relay has too many sessions');
       if (session && !same(req.headers['x-relay-token'], session.token)) return answer(res, 409, 'this session is already shared by another edit command');
       const token = randomBytes(16).toString('base64url');
       ended.delete(key);

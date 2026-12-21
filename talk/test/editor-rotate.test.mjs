@@ -857,7 +857,7 @@ describe('the snap at multiples of 45 degrees', () => {
       const page = await load(t, platform, 0);
       await clickText(page, `.reveal ${QR}`);
       await frames(page);
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-rotor').title`), 'Drag to rotate, held at multiples of 45°, with Shift in steps of 15°');
+      assert.equal(await page.evaluate(`document.querySelector('.beeson-rotor').title`), 'Drag to rotate, snapping to multiples of 45°, with Shift in steps of 15°');
       const c = await center(page, `.reveal ${QR}`);
       const release = await turnBy(page, c, 43);
       const during = await shown(page);

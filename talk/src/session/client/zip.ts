@@ -155,7 +155,7 @@ function offer(client: Client, kind: Kind): void {
         const left = made.missing?.length ? ` These files are left out, since they are not in the talk folder or are over 384 MB, the most that Chrome reads in one file: ${made.missing.join(', ')}.` : '';
         end(
           single
-            ? `${made.name} holds the whole talk. Open it with a double click, without the talk folder and without a network.${left}`
+            ? `${made.name} contains the whole talk. Open it with a double click, without the talk folder and without a network.${left}`
             : touch
               ? `Move ${made.name} to a computer and unzip it there. ${open}`
               : `Unzip ${made.name} first, unless your browser has already unzipped it. ${open} On a phone or a tablet, a deck is opened from a web server instead.`,

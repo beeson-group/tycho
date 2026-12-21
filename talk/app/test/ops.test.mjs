@@ -453,7 +453,7 @@ test('a symbolic link of the talk fails the migration, which commits nothing', (
   const parsed = JSON.parse(run.stdout);
   assert.deepEqual(parsed.refused, ['figures/orbit.png (a link)']);
   assert.equal(parsed.commitSha, null);
-  assert.match(run.stderr, /error: nothing was committed, since a branch that holds figures\/orbit\.png \(a link\)/);
+  assert.match(run.stderr, /error: nothing was committed, since a branch that contains figures\/orbit\.png \(a link\)/);
   assert.equal(git(dst, 'rev-list', '--count', 'HEAD'), '1');
   assert.equal(existsSync(join(dst, '.claude')), false);
   assert.notEqual(git(dst, 'status', '--porcelain'), '');
@@ -514,7 +514,7 @@ test('a submodule of the talk fails the migration with the rule of the pull, and
   const parsed = JSON.parse(run.stdout);
   assert.deepEqual(parsed.refused, ['shared (a submodule)']);
   assert.equal(parsed.commitSha, null);
-  assert.match(run.stderr, /holds shared \(a submodule\)/);
+  assert.match(run.stderr, /contains shared \(a submodule\)/);
   assert.equal(git(dst, 'rev-list', '--count', 'HEAD'), '1');
 });
 

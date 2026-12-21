@@ -160,6 +160,7 @@ export interface AppStore {
     patch: { title?: string; themeVersion?: string; sizeBytes?: number },
   ): Promise<ProjectRecord>;
   setGitBinding(projectId: string, binding: GitBinding): Promise<void>;
+  setThemeVersion(projectId: string, themeVersion: string): Promise<string | null>;
   touchProject(projectId: string): Promise<void>;
   listScheduledBackups(): Promise<ScheduledBackup[]>;
   scheduledBackup(projectId: string): Promise<ScheduledBackup | null>;
@@ -501,6 +502,15 @@ export class FileStore implements AppStore {
     project.autoBackupMinutes = binding.repo ? Math.floor(binding.minutes) : 0;
     project.updatedAt = Date.now();
     this.save();
+  }
+
+  async setThemeVersion(projectId: string, themeVersion: string): Promise<string | null> {
+    const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
+    if (!project || project.themeVersion === themeVersion) return null;
+    const previous = project.themeVersion;
+    project.themeVersion = themeVersion;
+    this.save();
+    return previous;
   }
 
   async touchProject(projectId: string): Promise<void> {
@@ -870,6 +880,10 @@ export class ConvexStore implements AppStore {
 
   async setGitBinding(projectId: string, binding: GitBinding): Promise<void> {
     await this.m('projects:setGitBinding', { secret: this.secret, projectId, repo: binding.repo ?? '', branch: binding.branch, minutes: binding.minutes });
+  }
+
+  setThemeVersion(projectId: string, themeVersion: string): Promise<string | null> {
+    return this.m('projects:setThemeVersion', { secret: this.secret, projectId, themeVersion });
   }
 
   async touchProject(projectId: string): Promise<void> {

@@ -5,9 +5,11 @@ import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
+import { readProjectMeta } from '../../src/edit/project.ts';
 import { FOLDERS } from '../../src/layout.mjs';
 import { applyMove, describePlan, planMove } from '../cli/migrate.mjs';
 import { BOT_EMAIL, BOT_NAME, gitCommit } from '../server/git.ts';
+import { createStore } from '../server/store.ts';
 import { previewThemeMigration, writeProjectMeta } from '../server/themes.ts';
 import { renderLaunchAgents } from './install-launchagents.mjs';
 
@@ -168,6 +170,34 @@ async function moveProjects(plans, version, log) {
   }
 }
 
+async function pinProjects(projectsDir, version, store, log) {
+  const pinned = [];
+  for (const id of existsSync(projectsDir) ? readdirSync(projectsDir).sort() : []) {
+    const dir = join(projectsDir, id);
+    if (id.startsWith('.') || !statSync(dir).isDirectory() || readProjectMeta(dir)?.themeVersion !== version) continue;
+    try {
+      const previous = await store.setThemeVersion(id, version);
+      if (previous === null) continue;
+      pinned.push([id, previous]);
+      log(`The theme version of ${id} in the store went from ${previous} to ${version}, as in its project.json`);
+    } catch (e) {
+      log(`The theme version of ${id} in the store was left as it was, since ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return pinned;
+}
+
+async function unpinProjects(pinned, store, log) {
+  for (const [id, previous] of pinned) {
+    try {
+      await store.setThemeVersion(id, previous);
+      log(`The theme version of ${id} in the store was put back to ${previous}`);
+    } catch (e) {
+      log(`The theme version of ${id} in the store could not be put back to ${previous}, since ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+}
+
 async function healthy(url, version, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   let last = 'no answer';
@@ -281,13 +311,17 @@ async function steps(options, log) {
   };
   if (!dryRun) write(plists);
 
-  const plans = planProjects(join(dataDir, 'projects'), log);
-  let moved = false;
+  const projectsDir = join(dataDir, 'projects');
+  const plans = planProjects(projectsDir, log);
+  log(`Setting the theme version in the store of each project whose project.json has ${version}, while the server is stopped`);
+  const store = () => createStore(env.TYCHO_TALK_CONVEX_URL?.trim() || null, env.TYCHO_TALK_INTERNAL_SECRET ?? '', dataDir);
+  let pinned = null;
   const move = async () => {
-    if (moved) return;
-    moved = true;
+    if (pinned) return;
     await moveProjects(plans, version, log);
+    pinned = await pinProjects(projectsDir, version, store(), log);
   };
+  const unpin = () => unpinProjects(pinned ?? [], store(), log);
 
   log(`Reloading the loaded LaunchAgents in ${domain} with launchctl bootout and bootstrap`);
   const loaded = LABELS.filter((label) => run(launchctl, ['print', `${domain}/${label}`], { quiet: true }) === 0);
@@ -297,10 +331,10 @@ async function steps(options, log) {
     else if (loaded.includes(label)) log(`  ${label}: unchanged, left running`);
     else log(`  ${label}: not loaded, left alone`);
   }
-  const reload = async (contents) => {
+  const reload = async (contents, stopped) => {
     for (const label of reloaded) {
       run(launchctl, ['bootout', `${domain}/${label}`]);
-      if (label === SERVER) await move();
+      if (label === SERVER) await stopped();
       if (contents[label] === null) continue;
       let status = 1;
       for (let attempt = 0; attempt < 10 && status !== 0; attempt++) {
@@ -313,7 +347,7 @@ async function steps(options, log) {
   };
 
   if (!dryRun && !reloaded.includes(SERVER)) await move();
-  const failed = dryRun ? null : await reload(plists);
+  const failed = dryRun ? null : await reload(plists, move);
 
   if (!loaded.includes(SERVER)) log(`${SERVER} is not loaded, hence ${healthUrl} is not requested`);
   else log(`Requesting ${healthUrl} until it answers with theme version ${version}, for at most ${Math.round(healthTimeoutMs / 1000)} s`);
@@ -331,7 +365,8 @@ async function steps(options, log) {
     }
     if (!health.ok) {
       write(installed);
-      await reload(installed);
+      if (!reloaded.includes(SERVER)) await unpin();
+      await reload(installed, unpin);
       log(
         `The server did not answer with theme version ${version} (${health.last}), hence the LaunchAgents of the previous checkout ${previous} were written back and reloaded.`,
       );

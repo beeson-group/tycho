@@ -33,7 +33,7 @@ function writer(f, html = DECK, options = {}) {
 
 function reads(t, f, name) {
   const read = fs.readFileSync;
-  const files = [join(f.dir, name), realpathSync(join(f.dir, name))];
+  const files = [join(f.dir, name), realpathSync(join(f.dir, name)), realpathSync.native(join(f.dir, name))];
   const count = { n: 0 };
   fs.readFileSync = function (path, ...rest) {
     if (files.includes(path)) count.n++;

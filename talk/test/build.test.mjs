@@ -108,39 +108,39 @@ test('CodeMirror is in theme/vendor/codemirror/codemirror.js, which the editor l
   assert.ok(editor.includes('vendor/codemirror/codemirror.js'));
 });
 
-test('theme/editor.js is under 1536 kB', () => {
+test('theme/editor.js is under 1280 kB', () => {
   const size = statSync(resolve('theme/editor.js')).size;
-  assert.ok(size < 1536 * 1024, `theme/editor.js is ${Math.round(size / 1024)} kB`);
+  assert.ok(size < 1280 * 1024, `theme/editor.js is ${Math.round(size / 1024)} kB`);
 });
 
-test('theme/live-show.js is under 16 kB', () => {
+test('theme/live-show.js is under 12 kB', () => {
   const size = statSync(resolve('theme/live-show.js')).size;
-  assert.ok(size < 16 * 1024, `theme/live-show.js is ${Math.round(size / 1024)} kB`);
+  assert.ok(size < 12 * 1024, `theme/live-show.js is ${Math.round(size / 1024)} kB`);
 });
 
-test('theme/editor-session.js is under 44 kB', () => {
+test('theme/editor-session.js is under 38 kB', () => {
   const size = statSync(resolve('theme/editor-session.js')).size;
-  assert.ok(size < 44 * 1024, `theme/editor-session.js is ${Math.round(size / 1024)} kB`);
+  assert.ok(size < 38 * 1024, `theme/editor-session.js is ${Math.round(size / 1024)} kB`);
 });
 
-test('theme/edit.mjs is under 308 kB and starts nothing when it is imported', () => {
+test('theme/edit.mjs is under 272 kB and starts nothing when it is imported', () => {
   const size = statSync(resolve('theme/edit.mjs')).size;
-  assert.ok(size < 308 * 1024, `theme/edit.mjs is ${Math.round(size / 1024)} kB`);
+  assert.ok(size < 272 * 1024, `theme/edit.mjs is ${Math.round(size / 1024)} kB`);
   const out = execFileSync(process.execPath, ['--input-type=module', '-e', "const m = await import(process.argv[1]); console.log(typeof m.Authority, typeof m.Replica, typeof m.diff)", pathToFileURL(resolve('theme/edit.mjs')).href], { encoding: 'utf8', timeout: 30_000 });
   assert.equal(out.trim(), 'function function function');
 });
 
-test('theme/session.js is under 300 kB', () => {
+test('theme/session.js is under 276 kB', () => {
   const size = statSync(resolve('theme/session.js')).size;
-  assert.ok(size < 300 * 1024, `theme/session.js is ${Math.round(size / 1024)} kB`);
+  assert.ok(size < 276 * 1024, `theme/session.js is ${Math.round(size / 1024)} kB`);
 });
 
-test('theme/session-git.js is under 16 kB', () => {
+test('theme/session-git.js is under 14 kB', () => {
   const size = statSync(resolve('theme/session-git.js')).size;
-  assert.ok(size < 16 * 1024, `theme/session-git.js is ${Math.round(size / 1024)} kB`);
+  assert.ok(size < 14 * 1024, `theme/session-git.js is ${Math.round(size / 1024)} kB`);
 });
 
-test('theme/session-history.js is under 44 kB', () => {
+test('theme/session-history.js is under 40 kB', () => {
   const size = statSync(resolve('theme/session-history.js')).size;
-  assert.ok(size < 44 * 1024, `theme/session-history.js is ${Math.round(size / 1024)} kB`);
+  assert.ok(size < 40 * 1024, `theme/session-history.js is ${Math.round(size / 1024)} kB`);
 });

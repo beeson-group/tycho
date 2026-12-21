@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { request } from 'node:http';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -2332,4 +2333,67 @@ test('an imported slide styled by a stylesheet of its talk names the files of th
   assert.equal((await transferSlideAssets(from, into, '<section><h2>Plain</h2><p class="figure-box">A paragraph.</p></section>', undefined, themeCss)).ownFiles, null);
   writeFileSync(join(into, 'index.html'), head('<link rel="stylesheet" href="talk.css"><script src="talk.js"></script>'));
   assert.equal((await transferSlideAssets(from, into, own, undefined, themeCss)).ownFiles, null);
+});
+
+test('the server compresses text responses with Brotli or gzip and serves versioned theme and brand files as immutable', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Fast', template: 'demo' } })).data.project;
+
+  const rawGet = (path, headers = {}) =>
+    new Promise((done, fail) => {
+      const u = new URL(path, base);
+      const req = request({ host: u.hostname, port: u.port, path: u.pathname + u.search, method: 'GET', headers: { cookie: owner.cookie, ...headers } }, async (res) => {
+        const chunks = [];
+        for await (const c of res) chunks.push(c);
+        done({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) });
+      });
+      req.on('error', fail);
+      req.end();
+    });
+
+  const plainPage = await rawGet(`/p/${project.id}/index.html`, { 'accept-encoding': 'br, gzip' });
+  assert.equal(plainPage.status, 200);
+  assert.equal(plainPage.headers['content-encoding'], 'br');
+  assert.match(String(plainPage.headers.vary), /accept-encoding/i);
+  const plainText = brotliDecompressSync(plainPage.body).toString('utf8');
+  assert.match(plainText, /href="theme\/beeson\.css"/);
+
+  const editPage = await rawGet(`/p/${project.id}/index.html?edit&session`, { 'accept-encoding': 'gzip, br;q=0' });
+  assert.equal(editPage.status, 200);
+  assert.equal(editPage.headers['content-encoding'], 'gzip');
+  const editText = gunzipSync(editPage.body).toString('utf8');
+  const match = /href="@([0-9a-f]{12})\/theme\/beeson\.css"/.exec(editText);
+  assert.ok(match, 'versioned theme URL missing in ?edit&session HTML');
+  const fp = match[1];
+  assert.match(editText, new RegExp(`src="@${fp}/theme/beeson\\.js"`));
+  assert.match(editText, /data-trajectories="brand\/transfer\.js"/);
+  const stored = (await jsonReq(base, `/api/projects/${project.id}/files/index.html`, { cookie: owner.cookie })).data.text;
+  assert.match(stored, /href="theme\/beeson\.css"/);
+  assert.doesNotMatch(stored, new RegExp(`@${fp}/`));
+
+  const asset = await rawGet(`/p/${project.id}/@${fp}/theme/beeson.js`, { 'accept-encoding': 'br' });
+  assert.equal(asset.status, 200);
+  assert.equal(asset.headers['content-encoding'], 'br');
+  assert.match(String(asset.headers['cache-control']), /private, max-age=31536000, immutable, no-transform/);
+  assert.ok(asset.body.length < brotliDecompressSync(asset.body).length / 2);
+
+  const badFp = await rawGet(`/p/${project.id}/@000000000000/theme/beeson.js`);
+  assert.equal(badFp.status, 404);
+  const unauth = await new Promise((done, fail) => {
+    const u = new URL(`/p/${project.id}/@${fp}/theme/beeson.js`, base);
+    const req = request({ host: u.hostname, port: u.port, path: u.pathname, method: 'GET' }, (res) => {
+      res.resume();
+      done(res.statusCode);
+    });
+    req.on('error', fail);
+    req.end();
+  });
+  assert.equal(unauth, 401);
+
+  const ranged = await rawGet(`/p/${project.id}/@${fp}/theme/beeson.js`, { 'accept-encoding': 'br', range: 'bytes=0-19' });
+  assert.equal(ranged.status, 206);
+  assert.equal(ranged.headers['content-encoding'], undefined);
+  assert.equal(ranged.body.length, 20);
 });

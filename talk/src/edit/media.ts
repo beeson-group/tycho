@@ -19,7 +19,7 @@ export class MediaWatcher {
   constructor(root: string, onChange: () => void) {
     this.root = root;
     this.onChange = onChange;
-    this.scan(false);
+    this.scan(false, true);
     this.attach();
   }
 
@@ -74,7 +74,7 @@ export class MediaWatcher {
     }, 60);
   }
 
-  private scan(notify: boolean): void {
+  private scan(notify: boolean, lazy = false): void {
     const seen = new Set<string>();
     let changed = false;
     const walk = (dir: string, relBase: string) => {
@@ -104,7 +104,7 @@ export class MediaWatcher {
         if (this.stamps.get(rel) === stamp && this.hashes.has(rel)) continue;
         let hash = '';
         try {
-          if (st.size <= 16 * 1024 * 1024) {
+          if (!lazy && st.size <= 16 * 1024 * 1024) {
             hash = createHash('sha256').update(readFileSync(abs)).digest('hex').slice(0, 12);
           } else {
             hash = createHash('sha256').update(stamp).digest('hex').slice(0, 12);

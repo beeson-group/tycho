@@ -57,4 +57,17 @@ export function deckFile(path: string): string {
   }
 }
 
+const VERSIONED_THEME = /^(.*\/@[0-9a-f]{12}\/)theme\/[^/]*$/;
+
+export function assetFile(path: string): string {
+  if (exported()) return deckFile(path);
+  const m = VERSIONED_THEME.exec(HOME);
+  if (!m) return path;
+  const doc = new URL('.', document.baseURI).href;
+  const url = new URL(path, document.baseURI).href;
+  if (!url.startsWith(doc)) return path;
+  const rel = url.slice(doc.length);
+  return /^(theme|brand)\/(?!@)/.test(rel) ? `${m[1]}${rel}` : path;
+}
+
 export const themeFile = (path: string): string => (exported() ? deckFile(`theme/${path}`) : HOME ? new URL(path, HOME).href : `theme/${path}`);

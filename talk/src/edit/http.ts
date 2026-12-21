@@ -109,12 +109,12 @@ export function rangeOf(header: string | undefined, size: number): { start: numb
   return start > end || start >= size ? 'bad' : { start, end };
 }
 
-export async function serveFile(file: string, request: Request, maxBytes = Infinity): Promise<Response> {
+export async function serveFile(file: string, request: Request, maxBytes = Infinity, immutable = false): Promise<Response> {
   const info = await stat(file);
   const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
   const headers: Record<string, string> = {
     'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
-    'Cache-Control': 'no-cache, no-transform',
+    'Cache-Control': immutable ? 'private, max-age=31536000, immutable, no-transform' : 'no-cache, no-transform',
     ETag: etag,
     'Accept-Ranges': 'bytes',
     'X-Content-Type-Options': 'nosniff',

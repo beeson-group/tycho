@@ -27,7 +27,7 @@ const CSS = `
 type Rect = { x: number; y: number; width: number; height: number };
 
 const RENEW_WAIT = 15_000;
-const HERE = (document.currentScript as HTMLScriptElement | null)?.src || location.href;
+const SCRIPT = (document.currentScript as HTMLScriptElement | null)?.src ?? '';
 
 type Item = { id: string; label: string; order: number; group?: string; submenu?: string };
 
@@ -60,7 +60,7 @@ export function install(client: Client): void {
   const logo = make('img', 'logo');
   logo.alt = '';
   logo.addEventListener('error', () => logo.replaceWith(client.shell.icon('chevron-left', 16), make('span', 'name', 'Talks')), { once: true });
-  logo.src = new URL('brand/logo.png', document.baseURI).href;
+  logo.src = SCRIPT ? new URL('../brand/logo.png', SCRIPT).href : new URL('brand/logo.png', document.baseURI).href;
   const home = client.shell.icon('home', 18);
   home.classList.add('home');
   back.append(logo, home);
@@ -137,7 +137,7 @@ export function install(client: Client): void {
   const loadGit = () =>
     (git ??= new Promise<void>((done, fail) => {
       const s = make('script');
-      s.src = new URL('session-git.js', HERE).href;
+      s.src = SCRIPT ? new URL('session-git.js', SCRIPT).href : new URL('theme/session-git.js', document.baseURI).href;
       s.onload = () => done();
       s.onerror = () => fail(new Error('theme/session-git.js is not found next to theme/session.js'));
       document.head.append(s);

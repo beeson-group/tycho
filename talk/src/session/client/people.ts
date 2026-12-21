@@ -13,6 +13,7 @@ export type Badge = { initials: string; tone: string; ink: string };
 
 const HOLD = 500;
 const SLOP = 10;
+const HERE = typeof document === 'undefined' ? '' : ((document.currentScript as HTMLScriptElement | null)?.src ?? '');
 const OTHERS = 4;
 const OTHERS_NARROW = 2;
 const SAY_GAP = 1000;
@@ -366,7 +367,7 @@ export function install(client: Client): void {
       if (b.dataset.agentSig !== sig) {
         b.dataset.agentSig = sig;
         const img = make('img', 'agent-glyph') as HTMLImageElement;
-        img.src = `theme/vendor/agent-icons/${icon}.svg`;
+        img.src = HERE ? new URL(`vendor/agent-icons/${icon}.svg`, HERE).href : `theme/vendor/agent-icons/${icon}.svg`;
         img.alt = '';
         const dot = make('span', 'agent-owner-dot');
         b.replaceChildren(img, dot);

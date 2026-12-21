@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { Overlays } from '../../src/edit/http.ts';
 import type { ProjectMeta, ProjectSession } from '../../src/edit/project.ts';
@@ -117,6 +118,25 @@ export function resolveTheme(config: ServerConfig, pinnedVersion?: string): Reso
 }
 
 const themeListings = new Map<string, Promise<Map<string, string>>>();
+const themeFingerprints = new Map<string, Promise<string>>();
+
+export function themeFingerprint(overlays: Overlays): Promise<string> {
+  const key = `${overlays.theme}\0${overlays.brand}`;
+  const known = themeFingerprints.get(key);
+  if (known) return known;
+  const computed = (async () => {
+    const files = await themeFiles(overlays);
+    const hash = createHash('sha256');
+    for (const [rel, full] of files) {
+      const info = await stat(full);
+      hash.update(`${rel}\0${info.size}\0${Math.floor(info.mtimeMs)}\n`);
+    }
+    return hash.digest('hex').slice(0, 12);
+  })();
+  computed.catch(() => themeFingerprints.delete(key));
+  themeFingerprints.set(key, computed);
+  return computed;
+}
 
 export function themeFiles(overlays: Overlays): Promise<Map<string, string>> {
   const key = `${overlays.theme}\0${overlays.brand}`;

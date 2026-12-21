@@ -22,7 +22,10 @@ const SLICE = 16 * 1024;
 export const CONDITIONS = {
   laptop: { rtt: 450, mbit: 20, cpu: 1, width: 1440, height: 900, mobile: false, scale: 1, limit: 1000 },
   phone: { rtt: 150, mbit: 10, cpu: 4, width: 390, height: 844, mobile: true, scale: 3, limit: 2000 },
+  production: { cpu: 1, width: 1440, height: 900, mobile: false, scale: 1, limit: 1000 },
 };
+
+const EMULATED = ['laptop', 'phone'];
 
 export const VISITS = ['first', 'later'];
 
@@ -95,15 +98,40 @@ async function startFront({ key, cert, appPort, deckPort }) {
   const front = createSecureServer({ key, cert, allowHTTP1: true }, (req, res) => void forward(req, res));
   front.listen(0, '127.0.0.1');
   await once(front, 'listening');
+  const proxy = await startProxy(() => ['127.0.0.1', front.address().port]);
+  return {
+    proxy: proxy.url,
+    emulate({ rtt, mbit }) {
+      link.rtt = rtt;
+      link.bytesPerMs = (mbit * 1e6) / 8 / 1000;
+    },
+    count() {
+      const { requests, bytes } = link;
+      link.requests = link.bytes = 0;
+      return { requests, bytes };
+    },
+    async close() {
+      await proxy.close();
+      front.close();
+    },
+  };
+}
+
+const named = (authority) => [authority.slice(0, authority.lastIndexOf(':')), Number(authority.slice(authority.lastIndexOf(':') + 1))];
+
+async function startProxy(target) {
   const sockets = new Set();
+  let bytes = 0;
   const proxy = createServer((_, res) => res.writeHead(502).end());
-  proxy.on('connect', (_, socket, head) => {
-    const up = connect(front.address().port, '127.0.0.1', () => {
+  proxy.on('connect', (req, socket, head) => {
+    const [host, port] = target(req.url);
+    const up = connect(port, host, () => {
       socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
       if (head.length) up.write(head);
       up.pipe(socket);
       socket.pipe(up);
     });
+    up.on('data', (chunk) => (bytes += chunk.length));
     for (const [a, b] of [[up, socket], [socket, up]]) {
       sockets.add(a);
       a.on('error', () => b.destroy());
@@ -116,20 +144,15 @@ async function startFront({ key, cert, appPort, deckPort }) {
   proxy.listen(0, '127.0.0.1');
   await once(proxy, 'listening');
   return {
-    proxy: `http://127.0.0.1:${proxy.address().port}`,
-    emulate({ rtt, mbit }) {
-      link.rtt = rtt;
-      link.bytesPerMs = (mbit * 1e6) / 8 / 1000;
-    },
+    url: `http://127.0.0.1:${proxy.address().port}`,
     count() {
-      const { requests, bytes } = link;
-      link.requests = link.bytes = 0;
-      return { requests, bytes };
+      const passed = bytes;
+      bytes = 0;
+      return { requests: null, bytes: passed };
     },
     async close() {
       for (const socket of sockets) socket.destroy();
       proxy.close();
-      front.close();
     },
   };
 }
@@ -195,15 +218,17 @@ async function prepare(appPort) {
     ids.push(made.data.project.id);
   }
   const end = Date.now() + LIMIT;
+  const session = cookie.slice(cookie.indexOf('=') + 1);
   for (const address of ids.flatMap((id) => ['light', 'dark'].map((mode) => `/api/projects/${encodeURIComponent(id)}/thumb?mode=${mode}&at=0`))) {
     while ((await call(appPort, address, { cookie })).status !== 200) {
       if (Date.now() > end) throw new Error('the thumbnails of the talks were not made');
       await sleep(500);
     }
   }
+  return session;
 }
 
-const TILE = `[...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(`Open ${OPENED}`)})`;
+const tileOf = (talk) => `[...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(`Open ${talk}`)})`;
 
 const SLIDE_SHOWN = `async () => {
   const tick = () => new Promise((done) => setTimeout(done, 5));
@@ -276,17 +301,18 @@ async function settled(page, frames, probe, what) {
   }
 }
 
-async function visit(browser, front, condition) {
+async function visit(browser, { origin, talk, condition, count }) {
   const page = await browser.newPage({ width: condition.width, height: condition.height, mobile: condition.mobile, scale: condition.scale });
+  const tile = tileOf(talk);
   try {
     if (condition.cpu > 1) await page.send('Emulation.setCPUThrottlingRate', { rate: condition.cpu });
-    await page.goto(`${APP}/`);
-    await page.waitFor(`!!${TILE}`, LIMIT);
+    await page.goto(`${origin}/`);
+    await page.waitFor(`!!${tile}`, LIMIT);
     await sleep(DWELL);
-    front.count();
-    const clicked = await page.evaluate(`(() => { const tile = ${TILE}; const at = Date.now(); tile.click(); return at; })()`);
+    count();
+    const clicked = await page.evaluate(`(() => { const tile = ${tile}; const at = Date.now(); tile.click(); return at; })()`);
     const editor = await settled(page, ['iframe'], EDITOR_USABLE, 'a usable editor');
-    const { requests, bytes } = front.count();
+    const { requests, bytes } = count();
     await sleep(DWELL);
     const asked = await inDocument(page, editor.doc, PRESENT);
     const slide = await settled(page, ['iframe', '.beeson-edit-show iframe'], FIRST_SLIDE, 'the first slide of Present');
@@ -296,12 +322,40 @@ async function visit(browser, front, condition) {
   }
 }
 
-async function signIn(browser) {
+async function signIn(browser, origin, session) {
   const page = await browser.newPage({ width: 320, height: 240 });
-  await page.goto(`${APP}/api/config`);
-  const status = await page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: ${JSON.stringify(JSON.stringify(LOGIN))} }).then((r) => r.status)`);
-  if (status !== 200) throw new Error(`the sign-in in the browser was answered with ${status}`);
+  const { success } = await page.send('Network.setCookie', { name: '__Host-slides_session', value: session, url: `${origin}/`, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' });
+  if (!success) throw new Error('the cookie of the sign-in was not set in the browser');
   await page.close();
+}
+
+async function visits(browser, settings, runLabel, results, log) {
+  for (const which of VISITS) {
+    const result = await visit(browser, settings);
+    results[which].push(result);
+    log(`${runLabel}, ${which} visit: editor ${seconds(result.editor)} s, Present ${seconds(result.present)} s, ${result.requests ?? '-'} requests, ${megabytes(result.bytes)} MB`);
+    for (const error of result.errors) log(`  error of the page: ${error}`);
+  }
+}
+
+export async function measureLive({ url, session, talk, runs, log = () => {} }) {
+  const origin = new URL(url).origin;
+  const proxy = await startProxy(named);
+  const results = { production: { first: [], later: [] } };
+  try {
+    for (let run = 1; run <= runs; run++) {
+      const browser = await launch({ offline: false, proxy: proxy.url });
+      try {
+        await signIn(browser, origin, session);
+        await visits(browser, { origin, talk, condition: CONDITIONS.production, count: proxy.count }, `production, run ${run} of ${runs}`, results.production, log);
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    await proxy.close();
+  }
+  return results;
 }
 
 export async function measure({ repo, runs, conditions, log = () => {} }) {
@@ -313,7 +367,7 @@ export async function measure({ repo, runs, conditions, log = () => {} }) {
   let server = await startServer(settings);
   const results = {};
   try {
-    await prepare(appPort);
+    const session = await prepare(appPort);
     for (const name of conditions) {
       const condition = CONDITIONS[name];
       results[name] = { first: [], later: [] };
@@ -323,14 +377,9 @@ export async function measure({ repo, runs, conditions, log = () => {} }) {
         front.emulate({ rtt: 0, mbit: Infinity });
         const browser = await launch({ offline: false, proxy: front.proxy, trust });
         try {
-          await signIn(browser);
+          await signIn(browser, APP, session);
           front.emulate(condition);
-          for (const which of VISITS) {
-            const result = await visit(browser, front, condition);
-            results[name][which].push(result);
-            log(`${name}, run ${run} of ${runs}, ${which} visit: editor ${seconds(result.editor)} s, Present ${seconds(result.present)} s, ${result.requests} requests, ${megabytes(result.bytes)} MB`);
-            for (const error of result.errors) log(`  error of the page: ${error}`);
-          }
+          await visits(browser, { origin: APP, talk: OPENED, condition, count: front.count }, `${name}, run ${run} of ${runs}`, results[name], log);
         } finally {
           await browser.close();
         }
@@ -353,7 +402,7 @@ export function rows(results) {
     for (const which of VISITS) {
       const list = visits[which];
       const range = (key) => `${seconds(median(list.map((r) => r[key])))} (${seconds(Math.min(...list.map((r) => r[key])))} to ${seconds(Math.max(...list.map((r) => r[key])))})`;
-      out.push([name, which, range('editor'), seconds(CONDITIONS[name].limit), range('present'), String(median(list.map((r) => r.requests))), megabytes(median(list.map((r) => r.bytes)))]);
+      out.push([name, which, range('editor'), seconds(CONDITIONS[name].limit), range('present'), list[0].requests === null ? '-' : String(median(list.map((r) => r.requests))), megabytes(median(list.map((r) => r.bytes)))]);
     }
   }
   return out;
@@ -379,12 +428,19 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
       runs: { type: 'string', default: '3' },
       only: { type: 'string' },
       json: { type: 'string' },
+      url: { type: 'string' },
+      'token-file': { type: 'string' },
+      talk: { type: 'string' },
     },
   });
-  const conditions = values.only ? [values.only] : Object.keys(CONDITIONS);
-  for (const name of conditions) if (!CONDITIONS[name]) throw new Error(`--only is one of ${Object.keys(CONDITIONS).join(', ')}`);
+  const conditions = values.only ? [values.only] : EMULATED;
+  for (const name of conditions) if (!EMULATED.includes(name)) throw new Error(`--only is one of ${EMULATED.join(', ')}`);
   const runs = Math.max(1, Math.floor(Number(values.runs)) || 1);
-  const results = await measure({ repo: resolve(values.repo), runs, conditions, log: (text) => process.stderr.write(`${text}\n`) });
+  const log = (text) => process.stderr.write(`${text}\n`);
+  if (values.url && !(values['token-file'] && values.talk)) throw new Error('--url needs --token-file, a file with a CLI token of the app, and --talk, the title of the talk to open');
+  const results = values.url
+    ? await measureLive({ url: values.url, session: readFileSync(values['token-file'], 'utf8').trim(), talk: values.talk, runs, log })
+    : await measure({ repo: resolve(values.repo), runs, conditions, log });
   const title = `Load time of tycho.talk, the median of ${runs} ${runs === 1 ? 'run' : 'runs'} with the least and the greatest in parentheses`;
   process.stdout.write(`${title}\n${table(results)}\n`);
   if (values.json) writeFileSync(values.json, `${JSON.stringify(results, null, 2)}\n`);

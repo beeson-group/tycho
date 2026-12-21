@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
 import type { ServerConfig } from './config.ts';
 import { deleteProjectFolder, projectFolder } from './files.ts';
-import { resolveTheme } from './themes.ts';
+import { resolveTheme, themeFingerprint } from './themes.ts';
 
 type Entry = {
   projectId: string;
@@ -122,6 +122,7 @@ export class ProjectPool {
       const root = this.projectDir(projectId);
       if (!existsSync(join(root, 'index.html'))) throw new Error('project not found');
       const resolved = resolveTheme(this.config, themeVersion);
+      const fingerprint = await themeFingerprint(resolved.overlays);
       if (current) {
         await this.drained(projectId);
         await current.session.close();
@@ -131,6 +132,7 @@ export class ProjectPool {
         root,
         name,
         overlays: resolved.overlays,
+        themeFingerprint: fingerprint,
         managed: true,
         limits: { mediaMax: this.config.uploadMaxBytes },
         history: { maxBytes: this.config.historyMaxBytes },

@@ -4,6 +4,8 @@ import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { brotliCompress, brotliCompressSync, constants as zlibConstants, gzip, gzipSync } from 'node:zlib';
 import { STYLE } from '../../scripts/figures.mjs';
 import { error, MIME, rangeOf, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
@@ -85,9 +87,90 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SHARED_ORIGIN_CSP = "object-src 'none'; base-uri 'self'; form-action 'self'";
 const RAW_CSP = "default-src 'none'; sandbox";
 
+const brotliAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+const COMPRESS_MIN = 512;
+const COMPRESS_FILE_MAX = 4 * 1024 * 1024;
+const COMPRESSED_CACHE_MAX = 256;
+const COMPRESSIBLE_TYPE = /^(?:text\/|application\/(?:json|javascript|xml)|image\/svg\+xml)/i;
+const compressedCache = new Map<string, Promise<Buffer>>();
+
+function headerValue(headers: Record<string, string | string[]>, name: string): string | undefined {
+  const lower = name.toLowerCase();
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === lower);
+  if (!key) return undefined;
+  const val = headers[key];
+  return Array.isArray(val) ? val.join(', ') : val;
+}
+
+function addVary(headers: Record<string, string | string[]>, token: string): void {
+  const key = Object.keys(headers).find((k) => k.toLowerCase() === 'vary') ?? 'Vary';
+  const prev = headers[key];
+  const list = (Array.isArray(prev) ? prev.join(',') : (prev ?? ''))
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (!list.some((s) => s.toLowerCase() === token.toLowerCase())) list.push(token);
+  headers[key] = list.join(', ');
+}
+
+function pickEncoding(header: string | undefined): 'br' | 'gzip' | null {
+  if (!header) return null;
+  const weights: Record<string, number> = {};
+  for (const part of header.split(',')) {
+    const [rawName, ...params] = part.split(';').map((s) => s.trim().toLowerCase());
+    if (!rawName) continue;
+    let q = 1;
+    for (const p of params) {
+      const m = /^q=([0-9.]+)$/.exec(p);
+      if (m) q = Number(m[1]);
+    }
+    if (!Number.isFinite(q) || q < 0) q = 0;
+    weights[rawName] = Math.min(1, q);
+  }
+  const br = weights.br ?? 0;
+  const gz = weights.gzip ?? 0;
+  if (br > 0 && br >= gz) return 'br';
+  if (gz > 0) return 'gzip';
+  return null;
+}
+
+function compressBytes(bytes: Buffer, enc: 'br' | 'gzip', high: boolean): Promise<Buffer> {
+  if (enc === 'br') {
+    return brotliAsync(bytes, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: high ? 6 : 4 } });
+  }
+  return gzipAsync(bytes, { level: high ? 9 : 6 });
+}
+
+function cachedCompress(key: string, readRaw: () => Promise<Buffer>, enc: 'br' | 'gzip', high: boolean): Promise<Buffer> {
+  const hit = compressedCache.get(key);
+  if (hit) return hit;
+  const pending = readRaw().then((raw) => compressBytes(raw, enc, high));
+  pending.catch(() => compressedCache.delete(key));
+  if (compressedCache.size >= COMPRESSED_CACHE_MAX) {
+    const oldest = compressedCache.keys().next().value;
+    if (oldest !== undefined) compressedCache.delete(oldest);
+  }
+  compressedCache.set(key, pending);
+  return pending;
+}
+
 function writeJson(res: ServerResponse, status: number, data: unknown, extraHeaders: Record<string, string | string[]> = {}): void {
-  const body = Buffer.from(JSON.stringify(data), 'utf8');
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Length': String(body.length), ...extraHeaders });
+  let body: Buffer = Buffer.from(JSON.stringify(data), 'utf8');
+  const headers: Record<string, string | string[]> = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extraHeaders };
+  if (status === 200 && body.length >= COMPRESS_MIN && res.req?.method !== 'HEAD') {
+    addVary(headers, 'Accept-Encoding');
+    const enc = pickEncoding(res.req?.headers?.['accept-encoding']);
+    if (enc === 'br') {
+      body = brotliCompressSync(body, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } });
+      headers['Content-Encoding'] = 'br';
+    } else if (enc === 'gzip') {
+      body = gzipSync(body, { level: 6 });
+      headers['Content-Encoding'] = 'gzip';
+    }
+  }
+  headers['Content-Length'] = String(body.length);
+  res.writeHead(status, headers);
   res.end(body);
 }
 
@@ -106,9 +189,14 @@ const DEAD_SHOW = `<!doctype html>
 
 async function sendResponse(req: IncomingMessage, res: ServerResponse, response: Response): Promise<void> {
   if (res.headersSent) return;
-  const headers = { ...response.headers };
+  const headers: Record<string, string | string[]> = { ...response.headers };
   const b = response.body;
   const head = req.method === 'HEAD';
+  const contentType = headerValue(headers, 'content-type');
+  const alreadyEncoded = !!headerValue(headers, 'content-encoding');
+  const cacheControl = headerValue(headers, 'cache-control') ?? '';
+  const immutable = /\bimmutable\b/i.test(cacheControl);
+  const enc = !head && response.status === 200 && !alreadyEncoded && COMPRESSIBLE_TYPE.test(contentType ?? '') ? pickEncoding(req.headers['accept-encoding']) : null;
   if (b !== undefined && typeof b === 'object' && !Buffer.isBuffer(b)) {
     const length = b.end - b.start + 1;
     const handle = head || length <= 0 ? null : await open(b.file, readOnlyNoFollow).catch(() => null);
@@ -117,6 +205,44 @@ async function sendResponse(req: IncomingMessage, res: ServerResponse, response:
       await handle?.close();
       return;
     }
+    if (handle && enc && b.start === 0 && !req.headers.range && length >= COMPRESS_MIN && length <= COMPRESS_FILE_MAX) {
+      await handle.close();
+      const etag = headerValue(headers, 'etag') ?? `${length}`;
+      const key = `${b.file}\0${etag}\0${enc}\0${immutable ? 'hi' : 'lo'}`;
+      try {
+        const compressed = await cachedCompress(
+          key,
+          async () => {
+            const own = await open(b.file, readOnlyNoFollow);
+            try {
+              const raw = Buffer.alloc(length);
+              let at = 0;
+              while (at < length) {
+                const { bytesRead } = await own.read(raw, at, length - at, b.start + at);
+                if (bytesRead === 0) break;
+                at += bytesRead;
+              }
+              return at === length ? raw : raw.subarray(0, at);
+            } finally {
+              await own.close();
+            }
+          },
+          enc,
+          immutable,
+        );
+        if (res.destroyed || res.headersSent) return;
+        addVary(headers, 'Accept-Encoding');
+        headers['Content-Encoding'] = enc;
+        headers['Content-Length'] = String(compressed.length);
+        res.writeHead(response.status, headers);
+        res.end(compressed);
+        return;
+      } catch {
+        if (res.destroyed || res.headersSent) return;
+        return sendResponse(req, res, error(500, 'could not compress response'));
+      }
+    }
+    if (response.status === 200 && length >= COMPRESS_MIN && COMPRESSIBLE_TYPE.test(contentType ?? '') && !alreadyEncoded) addVary(headers, 'Accept-Encoding');
     headers['Content-Length'] = String(length);
     res.writeHead(response.status, headers);
     if (!handle) {
@@ -130,7 +256,14 @@ async function sendResponse(req: IncomingMessage, res: ServerResponse, response:
     stream.pipe(res, { end: false });
     return;
   }
-  const bytes = b === undefined ? Buffer.alloc(0) : Buffer.isBuffer(b) ? b : Buffer.from(b);
+  let bytes = b === undefined ? Buffer.alloc(0) : Buffer.isBuffer(b) ? b : Buffer.from(b);
+  if (response.status === 200 && bytes.length >= COMPRESS_MIN && COMPRESSIBLE_TYPE.test(contentType ?? '') && !alreadyEncoded) {
+    addVary(headers, 'Accept-Encoding');
+    if (enc) {
+      bytes = await compressBytes(bytes, enc, immutable);
+      headers['Content-Encoding'] = enc;
+    }
+  }
   headers['Content-Length'] = String(bytes.length);
   res.writeHead(response.status, headers);
   res.end(head ? undefined : bytes);
@@ -186,11 +319,30 @@ function serveStaticSpa(req: IncomingMessage, res: ServerResponse, webDistDir: s
   const ext = extname(target).toLowerCase();
   const info = statSync(target);
   const immutable = pathname.startsWith('/assets/');
-  res.writeHead(200, {
-    'Content-Type': MIME[ext] ?? 'application/octet-stream',
-    'Content-Length': String(info.size),
+  const contentType = MIME[ext] ?? 'application/octet-stream';
+  const headers: Record<string, string> = {
+    'Content-Type': contentType,
     'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
-  });
+  };
+  const enc = req.method !== 'HEAD' && info.size >= COMPRESS_MIN && info.size <= COMPRESS_FILE_MAX && COMPRESSIBLE_TYPE.test(contentType) ? pickEncoding(req.headers['accept-encoding']) : null;
+  if (COMPRESSIBLE_TYPE.test(contentType) && info.size >= COMPRESS_MIN) addVary(headers, 'Accept-Encoding');
+  if (enc) {
+    const key = `${target}\0${info.size}\0${Math.floor(info.mtimeMs)}\0${enc}\0${immutable ? 'hi' : 'lo'}`;
+    void cachedCompress(key, () => readFile(target), enc, immutable).then(
+      (compressed) => {
+        if (res.destroyed || res.headersSent) return;
+        headers['Content-Encoding'] = enc;
+        headers['Content-Length'] = String(compressed.length);
+        res.writeHead(200, headers);
+        res.end(compressed);
+      },
+      () => {
+        if (!res.destroyed && !res.headersSent) res.writeHead(500).end();
+      },
+    );
+    return true;
+  }
+  res.writeHead(200, { ...headers, 'Content-Length': String(info.size) });
   if (req.method === 'HEAD') {
     res.end();
     return true;

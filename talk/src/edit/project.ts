@@ -79,6 +79,7 @@ export type ProjectOptions = {
   root: string;
   name?: string;
   overlays?: Overlays;
+  themeFingerprint?: string;
   managed?: boolean;
   limits?: ProjectLimits;
   history?: Omit<HistoryOptions, 'now' | 'clock' | 'log'>;
@@ -268,6 +269,27 @@ function bodyOf(request: Request): Record<string, unknown> | Response {
 }
 
 const isResponse = (x: unknown): x is Response => !!x && typeof (x as Response).status === 'number' && typeof (x as Response).headers === 'object';
+
+const VERSIONED_ATTRS = new Set(['href', 'src', 'poster', 'data-trajectories']);
+
+export function rewriteThemeUrls(html: string, fp: string): string {
+  const edits: { start: number; end: number; text: string }[] = [];
+  for (const token of tokenize(html)) {
+    if (token.type !== 'start') continue;
+    for (const a of token.attrs) {
+      if (!VERSIONED_ATTRS.has(a.name) || a.value === null) continue;
+      const m = /^(\.\/)?(theme|brand)\/(?!@)/.exec(a.value);
+      if (!m) continue;
+      const quoted = html[a.end - 1] === '"' || html[a.end - 1] === "'";
+      const valueStart = a.end - (quoted ? 1 : 0) - a.value.length;
+      const next = `@${fp}/${m[2]}/${a.value.slice(m[0].length)}`;
+      edits.push({ start: valueStart, end: valueStart + a.value.length, text: next });
+    }
+  }
+  let out = html;
+  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return out;
+}
 
 export function openProject(options: ProjectOptions): ProjectSession {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
@@ -929,6 +951,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const closeBody = html.lastIndexOf('</body>');
       html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
     }
+    if (managed && options.themeFingerprint && (names.has('session') || names.has('from-editor'))) {
+      html = rewriteThemeUrls(html, options.themeFingerprint);
+    }
     const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
     return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra, ...guard(html) }, body };
   }
@@ -942,11 +967,15 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const segments = segmentsOf(rest);
     if (!segments) return error(404, 'not found');
     if (segments.length === 1 && segments[0].toLowerCase() === 'index.html') return indexHtml(request, caller);
-    if (managed && caller?.role === 'show' && !shownToShowLink(segments)) return error(404, 'not found');
-    const file = await fileInside(root, segments, overlays);
+    const versioned = !!options.themeFingerprint && segments.length >= 3 && segments[0] === `@${options.themeFingerprint}` && (segments[1] === 'theme' || segments[1] === 'brand');
+    const effective = versioned ? segments.slice(1) : segments;
+    if (managed && caller?.role === 'show' && !shownToShowLink(effective)) return error(404, 'not found');
+    const file = await fileInside(root, effective, overlays);
     if (!file) return error(404, 'not found');
     if (managed && caller?.role === 'show' && file.startsWith(root + sep) && !shownToShowLink(relative(root, file).split(sep))) return error(404, 'not found');
-    const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY);
+    const mountDir = overlays?.[effective[0]];
+    const immutable = Boolean(versioned && mountDir && file.startsWith(mountDir + sep));
+    const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY, immutable);
     if (managed || !request.direct || !/\.html?$/i.test(file)) return served;
     return { ...served, headers: { ...served.headers, 'Content-Security-Policy': hostPolicy(await readFile(file, 'utf8'), true) } };
   }

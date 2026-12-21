@@ -11,6 +11,7 @@ const common = {
   format: 'iife',
   target: 'es2020',
   minifyWhitespace: true,
+  minifyIdentifiers: true,
   sourcemap: false,
   legalComments: 'none',
   define: { __VERSION__: JSON.stringify(version) },

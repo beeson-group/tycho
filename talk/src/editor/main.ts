@@ -70,6 +70,7 @@ import { load as loadSession } from './session/load.ts';
 import { install as installObjects } from './navigator/objects.ts';
 import { Doc } from './model/doc.ts';
 import { locateEditor } from './ui/script.ts';
+import { showOver } from './show.ts';
 
 locateEditor((document.currentScript as HTMLScriptElement | null)?.src ?? '');
 
@@ -237,13 +238,13 @@ async function init(): Promise<void> {
     app.report();
   }
   await app.follow.start();
-  const beeson = (window as { Beeson?: { warm?(): void; backdrops?: { el: Element; ready: Promise<unknown> }[] } }).Beeson;
+  const beeson = (window as { Beeson?: { warm?(gate?: () => Promise<unknown>): void; backdrops?: { el: Element; ready: Promise<unknown> }[] } }).Beeson;
   const current = app.current();
   const waiting = (beeson?.backdrops ?? []).filter((b) => current?.contains(b.el)).map((b) => b.ready);
   void Promise.all([document.fonts.ready, ...waiting]).then(() =>
     requestAnimationFrame(() =>
       requestAnimationFrame(() =>
-        setTimeout(() => beeson?.warm?.(), 80),
+        setTimeout(() => beeson?.warm?.(showOver), 80),
       ),
     ),
   );

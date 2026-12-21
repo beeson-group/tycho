@@ -515,7 +515,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         zip = await zipOf(root, zipName, deck, limits.zipMax, (most) => !zipsFull(most) && ((building += reserved = most), true), overlays, managed ? MANAGED_EXCLUDED : []);
       } catch (e) {
         if (!(e instanceof TooLarge)) throw e;
-        if (e.files > MOST_FILES) return error(413, `The zip of the talk folder would hold more than ${MOST_FILES.toLocaleString('en-US')} files, the most that a zip holds.`);
+        if (e.files > MOST_FILES) return error(413, `The zip of the talk folder would contain more than ${MOST_FILES.toLocaleString('en-US')} files, the most that a zip allows.`);
         const size = (Math.ceil((e.bytes / MB) * 10) / 10).toFixed(1);
         return error(413, `The talk folder is ${size} MB, over the limit of ${Math.floor(limits.zipMax / MB)} MB for a download.`);
       } finally {

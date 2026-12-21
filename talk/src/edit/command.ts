@@ -74,7 +74,7 @@ async function holderOf(file: string, root: string, key: string, log: (message: 
     return answer.status === 302 ? { url, port: lock.port, key } : null;
   } catch (e) {
     if ((e as Error).name !== 'TimeoutError') return null;
-    log(`the edit command of process ${lock.pid} holds this folder and does not answer. Bring it back to the front, or end it`);
+    log(`the edit command of process ${lock.pid} has this folder open and does not answer. Bring it back to the front, or end it`);
     return { url, port: lock.port, key };
   }
 }

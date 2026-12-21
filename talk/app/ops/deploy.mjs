@@ -98,12 +98,12 @@ function installRelease({ source, version, themesDir, dryRun, log, refresh = fal
     return;
   }
   if (installed && sameRelease(source, current)) {
-    log(`Release ${version} in ${themesDir} holds theme/ and brand/ of ${source} already`);
+    log(`Release ${version} in ${themesDir} has theme/ and brand/ of ${source} already`);
     return;
   }
   log(`${installed ? 'Refreshing' : 'Installing'} theme/ and brand/ of ${source} as release ${version} in ${themesDir}`);
   if (!installed && existsSync(target))
-    throw new Stop(`${target} exists but does not hold theme/, hence it is not a release: move it away and run the deploy again.`);
+    throw new Stop(`${target} exists but does not contain theme/, hence it is not a release: move it away and run the deploy again.`);
   if (!existsSync(join(source, 'theme')) || !statSync(join(source, 'theme')).isDirectory())
     throw new Stop(`${source} does not have theme/, hence release ${version} cannot be installed.`);
   if (dryRun) return;

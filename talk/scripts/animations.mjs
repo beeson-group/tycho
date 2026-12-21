@@ -122,7 +122,7 @@ const HELPER = `window.__animate ??= (() => {
       el.closest('.pdf-page').classList.add('anim-page');
       document.documentElement.classList.add('anim-alone');
       const surface = el.matches('.surface') ? surfaceOf(el) : null, plot = surface ? null : plotOf(el);
-      if (!surface && !plot) throw new Error('the element is not drawn');
+      if (!surface && !plot) throw new Error('the element is not displayed');
       const canvas = new OffscreenCanvas(config.width, config.height);
       const ctx = canvas.getContext('2d', { alpha: false });
       const box = el.getBoundingClientRect(), k = config.width / box.width;

@@ -344,7 +344,7 @@ for (const platform of PLATFORMS) {
     sameText(await rendered(page), source, 'an undo does not give the file before the drop');
   });
 
-  if (platform === 'other') test(`${platform}: the hint of the QR pane says "drawn without the logo" when a text is displayed without the logo`, async (t) => {
+  if (platform === 'other') test(`${platform}: the hint of the QR pane says "displayed without the logo" when a text is displayed without the logo`, async (t) => {
     const page = await open(t, platform, { slide: 2, pane: 'format' });
     const source = page.source;
     await click(page, '.reveal section.present .qr');
@@ -359,7 +359,7 @@ for (const platform of PLATFORMS) {
     };
     const long = 'https://example.com/' + 'a'.repeat(1280);
     await retype(page, long);
-    assert.equal(await hintOf(page), '1300 of 2331 bytes, drawn without the logo');
+    assert.equal(await hintOf(page), '1300 of 2331 bytes, displayed without the logo');
     await retype(page, 'https://example.com/' + 'a'.repeat(1253));
     assert.equal(await hintOf(page), '1273 of 2331 bytes');
     await retype(page, long);

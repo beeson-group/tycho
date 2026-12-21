@@ -294,7 +294,7 @@ async function assertSafeTree(dir: string, ref: string): Promise<void> {
   const bad = await unsafeEntries(dir, ref);
   if (bad.length) {
     const shown = bad.slice(0, 5).join(', ');
-    throw new GitError(`the remote branch was not taken, since it holds ${shown}${bad.length > 5 ? `, and ${bad.length - 5} more` : ''}`, 422);
+    throw new GitError(`the remote branch was not taken, since it contains ${shown}${bad.length > 5 ? `, and ${bad.length - 5} more` : ''}`, 422);
   }
 }
 

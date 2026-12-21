@@ -1131,7 +1131,7 @@ describe('the keys and Bold in the speaker notes', () => {
       await press(page, 'Mod+B');
       await wait(page);
       assert.equal(await undoLabel(page), 'Undo Bold');
-      assert.match(await render(page), /<aside class="notes"><strong>The dis<\/strong>play is held/);
+      assert.match(await render(page), /<aside class="notes"><strong>The dis<\/strong>play stays/);
       assert.deepEqual(page.errors, []);
     });
   }

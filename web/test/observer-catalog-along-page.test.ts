@@ -360,17 +360,20 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
 
       it('cancels the envelope of a family when the family is changed, and selects the nearest member on a click of the envelope', async () => {
         await open(size);
-        const seen = await run<{ frozen: boolean; other: boolean; computing: boolean }>(`
+        const seen = await run<{ frozen: boolean; other: boolean; computing: boolean; started: string[] }>(`
           await axis('y', 'local');
           const { panel } = catalogPage.ui;
           const old = panel.envelope.job;
+          const started = [];
+          let members = panel.envelope.members;
+          Object.defineProperty(panel.envelope, 'members', { get: () => members, set: (m) => { members = m; if (m.length > 0) started.push(m.join()); } });
           await new Promise((r) => requestAnimationFrame(r));
           await set(control('family'), 'lyapunov');
           const at = old.computed;
           for (let k = 0; k < 20; k++) await new Promise((r) => requestAnimationFrame(r));
           const e = panel.envelope;
-          return { frozen: old.computed === at && at < old.lows.length, other: e.job !== old, computing: e.job.computed > 0 };`);
-        expect(seen).toEqual({ frozen: true, other: true, computing: true });
+          return { frozen: old.computed === at && at < old.lows.length, other: e.job !== old, computing: e.job.computed > 0, started: [...new Set(started)].map((m) => m === e.members.join() ? 'final' : m) };`);
+        expect(seen).toEqual({ frozen: true, other: true, computing: true, started: ['final'] });
         const at = await run<{ x: number; y: number; member: number; before: number }>(`
           const { panel } = catalogPage.ui;
           panel.canvas.scrollIntoView({ block: 'center' });

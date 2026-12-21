@@ -1449,9 +1449,9 @@ export class ParameterPanel {
     let floquets = null;
     let envelopeValues = [];
     if (envelope) {
-      const e = this.#envelopes(data, horizon);
       floquets = Float64Array.from(columnOf(data.members, "stability"), (index, i) => floquetOf(index, columnOf(data.members, "period")[i]));
       const shown = data.shown ?? Array.from({ length: floquets.length }, (_, i) => i);
+      const e = this.#envelopes(data, horizon, shown);
       const computed = (job) => (job === null ? [] : [...job.lows, ...job.highs].filter((v) => !Number.isNaN(v)));
       envelopeValues = [Array.from(shown, (i) => floquets[i]), computed(e.job), computed(e.currentJob)];
     } else this.#stopEnvelopes();
@@ -1763,9 +1763,9 @@ export class ParameterPanel {
     );
   }
 
-  #envelopes(data, horizon) {
+  #envelopes(data, horizon, shown) {
     const e = this.#envelope;
-    const members = sampled(data.shown ?? this.#everyMember, ENVELOPE_MEMBERS);
+    const members = sampled(shown, ENVELOPE_MEMBERS);
     const key = `${data.massRatio} ${members.join()}`;
     const orbitOf = (i) => ({
       state: INITIAL_STATE.map((id) => columnOf(data.members, id)[i]),

@@ -1234,7 +1234,7 @@ test('a wildcard origin covers neither the dashboard nor the other wildcard, and
   const misplaced = ['https://decks.*.example.org', 'https://*.*.example.org', 'https://*decks.example.org', 'https://*.decks.example.org/path'];
   const hyphens = ['https://*-.example.org', 'https://*--deck.example.org', 'https://a*-deck.example.org', 'https://*-deck.*.example.org', 'https://*_deck.example.org'];
   for (const deckOrigin of [...misplaced, ...hyphens, 'https://user@*.decks.example.org']) {
-    assert.throws(() => loadConfig({}, { ...base, deckOrigin }), /TYCHO_TALK_DECK_ORIGIN may hold a \* only at the start of its host/, deckOrigin);
+    assert.throws(() => loadConfig({}, { ...base, deckOrigin }), /TYCHO_TALK_DECK_ORIGIN may have a \* only at the start of its host/, deckOrigin);
   }
   for (const deckOrigin of ['https://*.example.org', 'https://*.talk.example.org', 'https://*.example.org:8443']) {
     assert.throws(() => loadConfig({}, { ...base, deckOrigin }), /must differ from the origin of TYCHO_TALK_PUBLIC_URL/, deckOrigin);

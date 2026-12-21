@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createHash, randomBytes } from 'node:crypto';
 import { extname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { brotliCompress, brotliCompressSync, constants as zlibConstants, gzip, gzipSync } from 'node:zlib';
+import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
 import { STYLE } from '../../scripts/figures.mjs';
 import { error, MIME, rangeOf, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
@@ -91,6 +91,7 @@ const brotliAsync = promisify(brotliCompress);
 const gzipAsync = promisify(gzip);
 const COMPRESS_MIN = 512;
 const COMPRESS_FILE_MAX = 4 * 1024 * 1024;
+const STREAM_MIN = 1024 * 1024;
 const COMPRESSED_CACHE_MAX = 256;
 const COMPRESSIBLE_TYPE = /^(?:text\/|application\/(?:json|javascript|xml)|image\/svg\+xml)/i;
 const compressedCache = new Map<string, Promise<Buffer>>();
@@ -274,6 +275,14 @@ async function sendResponse(req: IncomingMessage, res: ServerResponse, response:
   let bytes = b === undefined ? Buffer.alloc(0) : Buffer.isBuffer(b) ? b : Buffer.from(b);
   if (response.status === 200 && bytes.length >= COMPRESS_MIN && COMPRESSIBLE_TYPE.test(contentType ?? '') && !alreadyEncoded) {
     addVary(headers, 'Accept-Encoding');
+    if (enc === 'br' && bytes.length > STREAM_MIN && !head) {
+      headers['Content-Encoding'] = enc;
+      res.writeHead(response.status, headers);
+      const packed = createBrotliCompress({ params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 7, [zlibConstants.BROTLI_PARAM_SIZE_HINT]: bytes.length } });
+      packed.pipe(res);
+      packed.end(bytes);
+      return;
+    }
     if (enc) {
       bytes = await compressBytes(bytes, enc, immutable);
       headers['Content-Encoding'] = enc;

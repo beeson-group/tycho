@@ -70,8 +70,17 @@ function extractSlides(html: string): { index: number; heading: string; html: st
   }));
 }
 
+const FAR_MS = 250;
+
+function far(): string {
+  const trips = (performance.getEntriesByType('resource') as PerformanceResourceTiming[])
+    .filter((entry) => new URL(entry.name).pathname.startsWith('/api/') && entry.responseStart > 0)
+    .map((entry) => entry.responseStart - entry.requestStart);
+  return trips.length && Math.min(...trips) >= FAR_MS ? '&far' : '';
+}
+
 function directFrameUrl(projectId: string, deckOrigin: string, ticket: string, themeVersion: string): string {
-  return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session&tv=${encodeURIComponent(themeVersion)}`;
+  return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session&tv=${encodeURIComponent(themeVersion)}${far()}`;
 }
 
 export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
@@ -170,7 +179,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
       return;
     }
     let live = true;
-    const tv = `&tv=${encodeURIComponent(themeVersion)}`;
+    const tv = `&tv=${encodeURIComponent(themeVersion)}${far()}`;
     setFrameSrc(null);
     setReady(false);
     const pending = frameKey === 0 && fallbackTicket.current ? fallbackTicket.current : api.createProjectTicket(projectId);

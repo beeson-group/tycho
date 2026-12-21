@@ -451,6 +451,8 @@ function read(url: string, path: string): Promise<unknown> {
     });
   }
   if (given.has(src)) return Promise.resolve(given.get(src));
+  const cold = (window as { __slidesCold?: { late: string[]; done: Promise<void> } }).__slidesCold;
+  if (cold?.late.includes(src)) return cold.done.then(() => given.get(src));
   return new Promise((done, fail) => {
     const script = document.createElement('script');
     script.src = src;

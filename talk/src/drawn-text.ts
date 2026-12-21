@@ -1,7 +1,10 @@
 type Typesetter = { startup?: { promise?: Promise<unknown> }; tex2svgPromise?: (tex: string, options: { display: boolean }) => Promise<HTMLElement> };
 type Waiting = { tex: string; put: (node: Element | null) => void };
 
-const mathjax = () => (globalThis as { MathJax?: Typesetter }).MathJax;
+const mathjax = () => {
+  const mj = (globalThis as { MathJax?: Typesetter }).MathJax;
+  return mj?.startup?.promise ? mj : undefined;
+};
 const later = new Map<Element, () => void>();
 globalThis.document?.addEventListener('beeson:math-ready', () => {
   const due = [...later];

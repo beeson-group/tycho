@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { shownDeck } from '../src/editor/show.ts';
 import { classesOf, tokenize } from '../src/editor/tokens.ts';
 
 const joined = (html) => tokenize(html).map((t) => html.slice(t.start, t.end)).join('');
@@ -48,4 +49,12 @@ test('an attribute value is decoded as the parser reads it, without the DOM', as
   assert.equal(decodeAttr('a&amp b'), 'a& b');
   assert.equal(decodeAttr('?x=1&ampy=2'), '?x=1&ampy=2');
   assert.equal(decodeAttr('&unknown; &#0; &#x110000;'), '&unknown; � �');
+});
+
+test('the show of the app asks for the images and videos of the slide after the first only once they are shown', () => {
+  const html = '<html><head></head><body><div class="reveal"><div class="slides"><section><img src="a.png"></section><section><section><img src="b.png"><video src="c.mp4" poster="c.png"></video></section></section></div></div></body></html>';
+  const shown = shownDeck(html, 'abcdef012345', 'v1', null);
+  assert.match(shown, /<img src="a\.png">/);
+  assert.match(shown, /<img data-defer-src="b\.png">/);
+  assert.match(shown, /<video src="c\.mp4" data-defer-poster="c\.png" preload="none" data-defer-preload>/);
 });

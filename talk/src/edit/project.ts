@@ -7,8 +7,9 @@ import { readPreamble } from '../preamble.ts';
 import { Authority } from '../session/authority.ts';
 import { canEdit, FULL, isToken, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
-import { classesOf, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
+import { classesOf, deferMedia, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
+import { coldHtml, warmTheme } from './cold.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
 import { Disk, readOwnFile, readText, renameRetried } from './disk.ts';
 import { UNCONFINED } from '../../scripts/figures.mjs';
@@ -307,15 +308,8 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
   try {
     texInline = readFileSync(join(root, 'tex.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
   } catch {}
-  slideDepth = 0;
-  slideIndex = -1;
-  inSlides = false;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
-    if (t.type === 'start' && t.name === 'div' && classesOf(t).includes('slides')) {
-      inSlides = true;
-      continue;
-    }
     if (t.type === 'start' && t.name === 'script') {
       const src = t.attrs.find((a) => a.name === 'src')?.value ?? '';
       let endToken = t.end;
@@ -344,32 +338,10 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
       }
       continue;
     }
-    if (!inSlides) continue;
-    if (t.type === 'start' && t.name === 'section') {
-      if (slideDepth === 0) slideIndex++;
-      slideDepth++;
-      continue;
-    }
-    if (t.type === 'end' && t.name === 'section' && slideDepth > 0) {
-      slideDepth--;
-      continue;
-    }
-    if (slideIndex <= 0 || t.type !== 'start') continue;
-    if (t.name === 'img') {
-      const srcAttr = t.attrs.find((a) => a.name === 'src' && a.value !== null);
-      if (srcAttr) edits.push({ start: srcAttr.start, end: srcAttr.start + 3, text: 'data-defer-src' });
-    } else if (t.name === 'video') {
-      const posterAttr = t.attrs.find((a) => a.name === 'poster' && a.value !== null);
-      if (posterAttr) edits.push({ start: posterAttr.start, end: posterAttr.start + 6, text: 'data-defer-poster' });
-      const preloadAttr = t.attrs.find((a) => a.name === 'preload');
-      if (!preloadAttr) {
-        const at = html[t.end - 2] === '/' ? t.end - 2 : t.end - 1;
-        edits.push({ start: at, end: at, text: ' preload="none" data-defer-preload' });
-      }
-    }
   }
   let out = html;
   for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  out = deferMedia(out);
   const injectDefer = `<script>window.__slidesDefer=${JSON.stringify(defer).replace(/</g, '\\u003c')};</script>\n`;
   return { html: out, injectDefer };
 }
@@ -989,7 +961,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   }
 
   const refused = new Set<string>();
-  function indexHtml(request: Request, caller?: Caller): Response {
+  async function indexHtml(request: Request, caller?: Caller): Promise<Response> {
     let version = authority.version;
     let html = authority.text;
     const names = paramNames(request.query);
@@ -1017,6 +989,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
     }
     let bootJson: string | null = null;
     let injectHead = '';
+    let editorScripts = '';
+    const cold = names.has('far') && !!options.themeFingerprint && warmTheme(request.headers.cookie) !== options.themeFingerprint;
     if (names.has('session')) {
       const mode = request.headers['sec-fetch-mode'];
       const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
@@ -1034,10 +1008,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (managed && caller && names.has('edit') && navigation) {
         const vJson = JSON.stringify(version);
         const themePrefix = options.themeFingerprint ? `@${options.themeFingerprint}/theme` : 'theme';
-        injectHead = `<script>try{const u=new URL(location.href);if(u.searchParams.has('ticket')||u.searchParams.get('v')!==${vJson}){u.searchParams.delete('ticket');u.searchParams.set('v',${vJson});history.replaceState(null,'',u.pathname+u.search.replace(/=(?=&|$)/g,'')+u.hash);}}catch{}</script>\n`
-          + `<script defer src="${themePrefix}/editor-session.js"></script>\n`
+        injectHead = `<script>try{const u=new URL(location.href);if(u.searchParams.has('ticket')||u.searchParams.get('v')!==${vJson}){u.searchParams.delete('ticket');u.searchParams.set('v',${vJson});history.replaceState(null,'',u.pathname+u.search.replace(/=(?=&|$)/g,'')+u.hash);}}catch{}</script>\n`;
+        editorScripts = `<script defer src="${themePrefix}/editor-session.js"></script>\n`
           + `<script defer src="${themePrefix}/session.js" data-slides-session></script>\n`
           + `<script defer src="${themePrefix}/editor.js" data-slides-editor></script>\n`;
+        injectHead += cold ? '<script type="text/plain" data-slides-editor></script>\n' : editorScripts;
         const auth: AuthIdentity = { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role) };
         const joined = people.hello('', undefined, undefined, request.direct, false, auth);
         if (!('taken' in joined) && !('empty' in joined) && !('full' in joined)) {
@@ -1089,11 +1064,12 @@ export function openProject(options: ProjectOptions): ProjectSession {
         html = `${injectHead}${html}`;
       }
     }
-    if (bootJson) {
-      const tag = `<script type="application/json" id="beeson-session-boot">${bootJson}</script>`;
+    const tag = `${bootJson ? `<script type="application/json" id="beeson-session-boot">${bootJson}</script>\n` : ''}${cold ? editorScripts : ''}`;
+    if (tag) {
       const closeBody = html.lastIndexOf('</body>');
-      html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
+      html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}${html.slice(closeBody)}` : `${html}\n${tag}`;
     }
+    if (cold && editorScripts) html = await coldHtml(html, options.themeFingerprint!, root, overlays);
     const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
     return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra, ...guard(html) }, body };
   }

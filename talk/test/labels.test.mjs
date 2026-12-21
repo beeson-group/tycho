@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
-import { labelTex, plotTex, wordsTex } from '../src/drawn-text.ts';
+import { labelTex, plotTex, typesetLabel, wordsTex } from '../src/drawn-text.ts';
 import { byteExact, center, click, editorPage, press, type } from './helpers/editor.mjs';
 import { freshDeck } from './helpers/fresh.mjs';
 
@@ -25,6 +25,44 @@ test('a text of a plot is one formula of its words and its $ $ math', () => {
   assert.equal(plotTex('$\\delta x$ in km'), '\\delta x\\text{ in km}');
   assert.equal(plotTex('the $\\sat$ family'), '\\text{the }\\sat\\text{ family}');
   assert.equal(plotTex('\u22121'), '-\\text{1}');
+});
+
+test('a label met while only the MathJax config is loaded is typeset once MathJax is loaded', async () => {
+  class Node {
+    attrs = new Map();
+    constructor(text) {
+      this.textContent = text;
+      this.dataset = {};
+    }
+    setAttribute(name, value) {
+      this.attrs.set(name, value);
+    }
+    getAttribute(name) {
+      return this.attrs.get(name) ?? null;
+    }
+    hasAttribute(name) {
+      return this.attrs.has(name);
+    }
+    removeAttribute(name) {
+      this.attrs.delete(name);
+    }
+    cloneNode() {
+      const copy = new Node(this.textContent);
+      copy.attrs = new Map(this.attrs);
+      return copy;
+    }
+  }
+  const label = { childNodes: [{ textContent: '\\(m_1\\)' }], children: [], contains: () => false };
+  label.replaceChildren = (...nodes) => ((label.childNodes = nodes), (label.children = nodes));
+  Object.assign(globalThis, { Element: Node, document: { activeElement: null, createElement: () => new Node('') }, MathJax: { tex: {} } });
+  try {
+    await typesetLabel(label);
+    globalThis.MathJax = { startup: { promise: Promise.resolve() }, tex2svgPromise: async () => new Node('typeset') };
+    await typesetLabel(label);
+    assert.equal(label.childNodes[0].textContent, 'typeset');
+  } finally {
+    for (const name of ['Element', 'document', 'MathJax']) delete globalThis[name];
+  }
 });
 
 const LABELS = `[...document.querySelectorAll('section.present .backdrop > .label')].map((l) => ({

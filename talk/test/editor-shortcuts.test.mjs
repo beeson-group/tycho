@@ -212,7 +212,7 @@ describe('keys listed in context menus and the sheet', () => {
       await formulaThenType(page, platform, 'abc d');
       await page.waitFor(`!!document.querySelector('.beeson-math textarea')`);
       await sleep(300);
-      const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return { value: f.value, focused: f === document.activeElement }; })()`);
+      const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return { value: f.value, focused: f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement) }; })()`);
       assert.deepEqual(field, { value: 'abc d', focused: true });
       await byteExact(page);
       await page.evaluate(`[...document.querySelectorAll('.beeson-math button')].find((b) => b.textContent === 'Insert').click()`);
@@ -323,7 +323,7 @@ describe('keys listed in context menus and the sheet', () => {
   }
 
   const texFields = (page) => page.evaluate(`[...document.querySelectorAll('textarea')]
-  .filter((f) => f.getClientRects().length && (f.closest('.beeson-math') || f.name === 'tex'))
+  .filter((f) => (f.getClientRects().length || f.nextElementSibling?.getClientRects().length) && (f.closest('.beeson-math') || f.name === 'tex'))
   .map((f) => [f.closest('.beeson-math') ? 'popover' : 'pane', f.value])`);
 
   for (const platform of PLATFORMS) {

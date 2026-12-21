@@ -224,7 +224,7 @@ export const api = {
     ),
 
   listFiles: (projectId: string) =>
-    request<{ files: FileEntry[]; sizeBytes: number; sizeWarning: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/files`),
+    request<{ files: FileEntry[]; folders: string[]; sizeBytes: number; sizeWarning: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/files`),
   readFile: (projectId: string, path: string) =>
     request<{ path: string; isText: boolean; size: number; version: string; text?: string; base64?: string }>(
       `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
@@ -234,6 +234,19 @@ export const api = {
       `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
       { method: 'PUT', body: content, headers: expectedVersion ? { 'If-Match': expectedVersion } : {} },
     ),
+  createFile: (projectId: string, path: string) =>
+    request<{ ok: true; path: string; size: number }>(`/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`, {
+      method: 'PUT',
+      body: '',
+      headers: { 'x-slides-expected-sha256': 'absent' },
+    }),
+  makeFolder: (projectId: string, path: string) =>
+    request<{ ok: true; path: string }>(`/api/projects/${encodeURIComponent(projectId)}/folders`, { method: 'POST', body: JSON.stringify({ path }) }),
+  renameFolder: (projectId: string, from: string, to: string) =>
+    request<{ ok: true; from: string; to: string }>(`/api/projects/${encodeURIComponent(projectId)}/folders-rename`, { method: 'POST', body: JSON.stringify({ from, to }) }),
+  deleteFolder: (projectId: string, path: string) =>
+    request<{ ok: true }>(`/api/projects/${encodeURIComponent(projectId)}/folders/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'DELETE' }),
+  zipUrl: (projectId: string, path: string) => `/api/projects/${encodeURIComponent(projectId)}/zip/${path.split('/').map(encodeURIComponent).join('/')}`,
   rawFileUrl: (projectId: string, path: string) =>
     `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}?raw=1`,
   createProjectTicket: (projectId: string) =>

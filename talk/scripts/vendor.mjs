@@ -94,6 +94,32 @@ globalThis.pdfjsLib = lib;`,
 });
 copy('pdfjs-dist/LICENSE', 'pdfjs/LICENSE');
 
+rmSync(join(out, 'codemirror'), { recursive: true, force: true });
+const codemirror = JSON.parse(readFileSync(join(modules, '@codemirror/view/package.json'), 'utf8')).version;
+buildSync({
+  stdin: {
+    contents: `import * as commands from '@codemirror/commands';
+import * as language from '@codemirror/language';
+import * as state from '@codemirror/state';
+import * as view from '@codemirror/view';
+import * as highlight from '@lezer/highlight';
+import { stex } from '@codemirror/legacy-modes/mode/stex';
+globalThis.CodeMirror6 = { commands, language, state, view, highlight, stex };`,
+    resolveDir: root,
+    loader: 'js',
+  },
+  outfile: join(out, 'codemirror/codemirror.js'),
+  bundle: true,
+  format: 'iife',
+  target: 'es2020',
+  minify: true,
+  legalComments: 'none',
+  banner: { js: `/*! CodeMirror ${codemirror}, https://codemirror.net, MIT license, bundled by scripts/vendor.mjs. */` },
+  logLevel: 'warning',
+});
+copy('@codemirror/view/LICENSE', 'codemirror/LICENSE');
+copy('@lezer/highlight/LICENSE', 'codemirror/LICENSE-lezer');
+
 function size(path) {
   const stat = statSync(path);
   if (!stat.isDirectory()) return stat.size;

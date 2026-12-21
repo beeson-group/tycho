@@ -484,7 +484,16 @@ export function install(app: App): void {
   });
 
   const onClip = (ev: ClipboardEvent) => {
-    if (ev.defaultPrevented || !ready(app)) return;
+    if (!ready(app)) return;
+    if (ev.type === 'copy' && app.region() === 'dialog') {
+      const whole = app.math.wholeTex();
+      const display = app.selection.only();
+      if (!whole || !display?.matches('div.math') || !display.contains(whole.formula)) return;
+      ev.preventDefault();
+      copy(app, [display], ev.clipboardData, whole.tex);
+      return;
+    }
+    if (ev.defaultPrevented) return;
     if (ev.type === 'paste' && (onSlide(app) || app.region() === 'text')) {
       const data = ev.clipboardData;
       const text = data?.getData('text/plain') ?? '';
@@ -494,14 +503,6 @@ export function install(app: App): void {
         void c.run('edit.paste', files).catch(fail);
         return;
       }
-    }
-    if (ev.type === 'copy' && app.region() === 'dialog') {
-      const formula = app.math.wholeTex();
-      const display = app.selection.only();
-      if (!formula || !display?.matches('div.math') || !display.contains(formula)) return;
-      ev.preventDefault();
-      copy(app, [display], ev.clipboardData, (document.activeElement as HTMLTextAreaElement).value);
-      return;
     }
     if (!onSlide(app)) return;
     if (ev.type === 'paste') {

@@ -499,7 +499,7 @@ describe('a formula as an object with its menu', () => {
           await press(page, 'Escape');
           continue;
         }
-        await click(page, '.beeson-edit-inspector textarea');
+        await click(page, '.beeson-edit-inspector .ed-tex :is(textarea, .cm-content)');
         await frames(page);
         assert.equal(await formatTab(page), 'Formula');
         assert.equal(await framed(page), 1, `a display ${how} is not framed while its TeX is in the pane`);
@@ -727,7 +727,7 @@ describe('the TeX popover by the keyboard', () => {
 
   const SHEET = '.beeson-math';
   const focusIn = (page, selector) => page.evaluate(`!!document.activeElement?.closest(${js(selector)})`);
-  const focused = (page) => page.evaluate(`(() => { const a = document.activeElement; return a?.localName === 'textarea' ? 'field' : a?.localName === 'button' ? a.textContent : a?.localName ?? null; })()`);
+  const focused = (page) => page.evaluate(`(() => { const a = document.activeElement; return a?.matches('textarea, .cm-content') ? 'field' : a?.localName === 'button' ? a.textContent : a?.localName ?? null; })()`);
   const sheetOpen = (page) => page.evaluate(`!!document.querySelector(${js(SHEET)})`);
   const typeset = (page) => page.waitFor(`(() => { const b = document.querySelector('${SHEET} button.primary'); return !!b && !b.disabled; })()`);
 
@@ -825,7 +825,7 @@ describe('the TeX popover by the keyboard', () => {
     if (platform === 'other') test(`after Insert of a new formula from its TeX popover, the formula is selected for the keys of the editor (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: 4 });
       await exec(page, 'insert.formula');
-      await page.waitFor(`!!document.querySelector('${SHEET} textarea') && document.activeElement === document.querySelector('${SHEET} textarea')`);
+      await page.waitFor(`!!document.querySelector('${SHEET} textarea') && !!document.activeElement?.matches('${SHEET} :is(textarea, .cm-content)')`);
       await type(page, 'E = mc^2');
       await sleep(300);
       await typeset(page);

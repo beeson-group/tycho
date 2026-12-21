@@ -3,7 +3,7 @@ import { ask, host } from '../ui/dialog.ts';
 import { make } from '../ui/dom.ts';
 import { firstFrame } from './poster.ts';
 import { REVEAL_CLASSES } from '../model/scope.ts';
-import { placeNew } from '../commands/place.ts';
+import { centerAt, placeNew, type Point } from '../commands/place.ts';
 import { checkOverlaps } from '../overflow.ts';
 import { overShapes } from '../commands/order.ts';
 import { twinOf } from '../canvas/hit.ts';
@@ -84,7 +84,7 @@ export function taken(app: App): (path: string) => boolean {
 }
 
 type Pdf = { path: string; page: number; renders: { mode: Mode; file: MediaFile }[] };
-type Ready = { kind: Kind; file: MediaFile; poster: MediaFile | null; problem: string | null; pdf?: Pdf };
+export type Ready = { kind: Kind; file: { path: string }; poster: { path: string } | null; problem: string | null; pdf?: Pdf; twins?: [string, string] };
 
 export async function preparePdf(app: App, bytes: Uint8Array, page: number, modes: Mode[], at: { path: string } | { name: string }): Promise<Pdf> {
   const path = 'path' in at ? at.path : media.add(new Blob([bytes as BlobPart], { type: 'application/pdf' }), at.name, taken(app), 'figure').path;
@@ -92,7 +92,7 @@ export async function preparePdf(app: App, bytes: Uint8Array, page: number, mode
   return { path, page, renders: files };
 }
 
-const BOTH: Mode[] = ['dark', 'light'];
+export const BOTH: Mode[] = ['dark', 'light'];
 
 async function prepare(app: App, files: File[]): Promise<Ready[]> {
   const usable = files.filter((f) => kindOf(f));
@@ -134,6 +134,15 @@ export const pdfText = (pdf: Pdf, attrs: Record<string, string> = {}, classes: s
     return `<img${cls.length ? ` class="${cls.join(' ')}"` : ''} src="${attr(file.path)}"${more}>`;
   });
 
+const twinsText = (twins: [string, string], attrs: Record<string, string> = {}, classes: string[] = []): string[] =>
+  twins.map((path, i) => {
+    const more = Object.entries(attrs).map(([k, v]) => ` ${k}="${attr(v)}"`).join('');
+    return `<img class="${[i ? 'for-light' : 'for-dark', ...classes].join(' ')}" src="${attr(path)}"${more}>`;
+  });
+
+const pictures = (r: Ready, attrs: Record<string, string> = {}, classes: string[] = []): string[] | null =>
+  r.pdf ? pdfText(r.pdf, attrs, classes) : r.twins ? twinsText(r.twins, attrs, classes) : null;
+
 const OWN_CLASSES = ['for-dark', 'for-light', 'white-figure', 'invert'];
 
 function twinText(app: App, el: Element, mode: 'dark' | 'light', files: Record<string, string | null>): string {
@@ -166,7 +175,7 @@ export async function pictureText(app: App, file: File): Promise<string | null> 
 }
 
 async function fill(app: App, slot: Element, r: Ready, label: string): Promise<Element> {
-  const pending = app.doc.insert(r.pdf ? pdfText(r.pdf) : mediaText(r), slot, null, label);
+  const pending = app.doc.insert(pictures(r) ?? mediaText(r), slot, null, label);
   media.resolve(slot);
   for (const node of await pending) {
     media.resolve(node);
@@ -177,12 +186,13 @@ async function fill(app: App, slot: Element, r: Ready, label: string): Promise<E
 
 async function addFigureBox(app: App, slide: Element, r: Ready): Promise<Element> {
   const before = slide.querySelector(':scope > .foot, :scope > aside.notes');
-  const options = r.pdf ? { pictures: pdfText(r.pdf) } : r.kind === 'image' ? { src: r.file.path, alt: '' } : { src: r.file.path, poster: r.poster?.path ?? '' };
+  const shown = pictures(r);
+  const options = shown ? { pictures: shown } : r.kind === 'image' ? { src: r.file.path, alt: '' } : { src: r.file.path, poster: r.poster?.path ?? '' };
   const pending = app.doc.insertElement(r.kind, slide, before, options);
   media.resolve(slide);
   const [figureBox] = await pending;
   const el = figureBox.querySelector('img, video');
-  if (el?.localName === 'img' && !r.pdf) app.doc.setTag(el, { attrs: { alt: null } }, 'alt');
+  if (el?.localName === 'img' && !shown) app.doc.setTag(el, { attrs: { alt: null } }, 'alt');
   else if (el && !r.poster) app.doc.setTag(el, { attrs: { poster: null } }, 'poster');
   media.resolve(figureBox);
   watch(app, figureBox);
@@ -205,15 +215,24 @@ const report = (app: App, ready: Ready[]) => {
 };
 
 export async function insertFiles(app: App, files: File[], into: Element | null = null): Promise<Element[]> {
+  if (!app.current() || !app.pairing?.root || !files.length) return [];
+  return insertReady(app, await prepare(app, files), into);
+}
+
+export async function insertReady(app: App, ready: Ready[], into: Element | null = null, at: Point | null = null): Promise<Element[]> {
   const slide = app.current();
-  if (!slide || !app.pairing?.root || !files.length) return [];
-  const ready = await prepare(app, files);
+  if (!slide || !app.pairing?.root || !ready.length) return [];
   const label = ready.length > 1 ? 'Media' : kindName(ready[0].kind);
   const nodes: Element[] = [];
   await app.history.selecting(`Insert ${label}`, async () => {
     for (const [i, r] of ready.entries()) {
       const slot = i === 0 && into && slide.contains(into) && isEmptySlot(app, into) ? into : emptySlot(app, slide);
-      nodes.push(slot ? await fill(app, slot, r, label) : await addFigureBox(app, slide, r));
+      if (slot) nodes.push(await fill(app, slot, r, label));
+      else {
+        const box = await addFigureBox(app, slide, r);
+        if (at) centerAt(app, box, at);
+        nodes.push(box);
+      }
     }
     for (const node of nodes) await overShapes(app, node);
     for (const node of nodes) checkOverlaps(app, slide, node);
@@ -269,13 +288,20 @@ export async function replaceFile(app: App, el: HTMLImageElement | HTMLVideoElem
   if (isPdf(file) && el instanceof HTMLImageElement) {
     const refused = media.refuse?.(file);
     if (refused) throw new Error(refused);
-    const pdf = await preparePdf(app, new Uint8Array(await file.arrayBuffer()), 1, ownColors(el) ? [null] : BOTH, { name: file.name });
-    await app.history.selecting('Replace Image', () => setPdf(app, el, pdf, 'Replace Image'));
-    app.invalidate('content');
-    return;
+    return replacePdf(app, el, new Uint8Array(await file.arrayBuffer()), { name: file.name });
   }
   const [r] = await prepare(app, [file]);
-  const pair = r.kind === kindOfElement(el) ? pairMode(app, el) : null;
+  await replaceReady(app, el, r);
+}
+
+export async function replacePdf(app: App, el: HTMLImageElement, bytes: Uint8Array, at: { path: string } | { name: string }): Promise<void> {
+  const pdf = await preparePdf(app, bytes, 1, ownColors(el) ? [null] : BOTH, at);
+  await app.history.selecting('Replace Image', () => setPdf(app, el, pdf, 'Replace Image'));
+  app.invalidate('content');
+}
+
+export async function replaceReady(app: App, el: HTMLImageElement | HTMLVideoElement, r: Ready): Promise<void> {
+  const pair = r.kind === kindOfElement(el) && !r.twins ? pairMode(app, el) : null;
   const label = pair ? `Add ${kindName(r.kind)} for ${pair === 'dark' ? 'Dark' : 'Light'} Mode` : `Replace ${kindName(kindOfElement(el))}`;
   const held = app.selection.kind === 'elements' && app.selection.elements().some((s) => s !== el && s.contains(el));
   const select = (node: Element) => {
@@ -292,7 +318,7 @@ export async function replaceFile(app: App, el: HTMLImageElement | HTMLVideoElem
       select(node);
       return;
     }
-    if (r.kind === kindOfElement(el)) {
+    if (r.kind === kindOfElement(el) && !r.twins) {
       setFiles(app, el, r.kind === 'image' ? { src: r.file.path, ...(el.hasAttribute('data-pdf') ? { 'data-pdf': null, 'data-page': null } : {}) } : { src: r.file.path, poster: r.poster?.path ?? null }, label);
       select(el);
       return;
@@ -304,8 +330,8 @@ export async function replaceFile(app: App, el: HTMLImageElement | HTMLVideoElem
     const kept = Object.fromEntries(Object.entries(own.attrs).filter(([k]) => KEPT.includes(k)));
     const place = Object.entries(own.style).filter(([k]) => PLACE.includes(k)).map(([k, v]) => `${k}: ${v}`).join('; ');
     if (place) kept.style = place;
-    const twin = r.pdf ? twinOf(app, el) : null;
-    const pending = app.doc.insert(r.pdf ? pdfText(r.pdf, kept, classes.filter((c) => !OWN_CLASSES.includes(c))) : mediaText(r, classes, kept), parent, el, label);
+    const twin = r.pdf || r.twins ? twinOf(app, el) : null;
+    const pending = app.doc.insert(pictures(r, kept, classes.filter((c) => !OWN_CLASSES.includes(c))) ?? mediaText(r, classes, kept), parent, el, label);
     media.resolve(parent);
     const nodes = await pending;
     for (const node of nodes) {

@@ -255,7 +255,7 @@ test('a formula is inserted with Mod+Alt+E, its TeX is applied, and a formula le
   await show(page, '.reveal .slides figure.figure-box');
   await press(page, 'Mod+Alt+E');
   await sleep(200);
-  assert.equal(await page.evaluate(`!!document.querySelector('.beeson-math') && document.activeElement.localName`), 'textarea');
+  assert.equal(await page.evaluate(`!!document.querySelector('.beeson-math') && document.activeElement.matches('textarea, .cm-content')`), true);
   await press(page, 'Escape');
   await sleep(300);
   await byteExact(page);

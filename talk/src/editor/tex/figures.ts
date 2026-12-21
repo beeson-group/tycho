@@ -2,6 +2,7 @@ import { ROLE_FOLDERS } from '../../layout.mjs';
 import type { FigureError } from '../../session/protocol.ts';
 import type { FigureOutput } from '../../tikz.ts';
 import type { FigureLink } from '../session/port.ts';
+import { code as asCode, markLines } from '../ui/code.ts';
 import { trapTab } from '../ui/dialog.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { csvOf, fromHeader, writeFigure } from './from-data.ts';
@@ -13,10 +14,10 @@ dialog.beeson-edit-dialog.beeson-edit-tikz::backdrop { background: transparent; 
 .beeson-edit-tikz .note:empty, .beeson-edit-tikz .errors:empty { display: none; }
 .beeson-edit-tikz .note { color: var(--ed-text); }
 .beeson-edit-tikz .code { display: flex; height: min(50vh, 420px); margin: 0 0 10px; border: 1px solid var(--ed-control-line, var(--ed-line)); border-radius: 6px; background: var(--ed-control); overflow: hidden; }
-.beeson-edit-tikz .gutter, .beeson-edit-tikz textarea { font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
-.beeson-edit-tikz .gutter { flex: none; min-width: 2.5ch; padding: 8px 6px 8px 8px; overflow: hidden; color: var(--ed-muted); text-align: right; user-select: none; }
-.beeson-edit-tikz .gutter .error { color: var(--ed-guide); font-weight: 700; }
-.beeson-edit-tikz textarea { flex: 1; min-width: 0; margin: 0; padding: 8px; border: 0; resize: none; background: none; color: var(--ed-text); white-space: pre; overflow: auto; }
+.beeson-edit-tikz textarea { flex: 1; min-width: 0; margin: 0; padding: 8px; border: 0; resize: none; background: none; color: var(--ed-text); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre; overflow: auto; }
+.beeson-edit-tikz .cm-editor { flex: 1; min-width: 0; height: 100%; font-size: 12px; }
+.beeson-edit-tikz .cm-lineNumbers .error { color: var(--ed-guide); font-weight: 700; }
+.beeson-edit-tikz .cm-error { background: color-mix(in srgb, var(--ed-guide) 14%, transparent); }
 .beeson-edit-tikz .errors { margin: 0 0 10px; padding: 0; list-style: none; max-height: 7.5em; color: var(--ed-text); }
 .beeson-edit-tikz .errors li { cursor: pointer; }
 .beeson-edit-tikz .hint { margin-right: auto; align-self: center; color: var(--ed-muted); font-size: 11px; }
@@ -79,13 +80,11 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
   const said = make('p', 'note');
   said.setAttribute('aria-live', 'polite');
   const code = make('div', 'code');
-  const gutter = make('div', 'gutter');
-  gutter.setAttribute('aria-hidden', 'true');
   const field = make('textarea');
   field.spellcheck = false;
   field.setAttribute('autocapitalize', 'off');
   field.setAttribute('autocomplete', 'off');
-  code.append(gutter, field);
+  code.append(field);
   const errors = make('ul', 'errors');
   errors.setAttribute('aria-live', 'polite');
   const row = make('div', 'row');
@@ -107,13 +106,6 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
   let drawn: string | null = null;
   let marked = new Set<number>();
 
-  const lines = (): void => {
-    const n = field.value.split('\n').length;
-    if (gutter.childElementCount !== n || marked.size) {
-      gutter.replaceChildren(...Array.from({ length: n }, (_, i) => make('div', marked.has(i + 1) ? 'error' : '', String(i + 1))));
-    }
-    gutter.scrollTop = field.scrollTop;
-  };
   const showErrors = (list: FigureError[]): void => {
     const name = at?.name ?? '';
     marked = new Set(list.filter((e) => e.line !== null && (!e.file || e.file === `${ROLE_FOLDERS.tikz}/${name}.tex`)).map((e) => e.line!));
@@ -122,8 +114,7 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
       if (e.line !== null && marked.has(e.line)) li.addEventListener('click', () => selectLine(e.line!));
       return li;
     }));
-    gutter.replaceChildren();
-    lines();
+    markLines(field, [...marked]);
   };
   const selectLine = (n: number): void => {
     const all = field.value.split('\n');
@@ -131,7 +122,6 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
     field.focus();
     field.setSelectionRange(start, start + (all[n - 1]?.length ?? 0));
     field.scrollTop = Math.max(0, (n - 3) * 18);
-    lines();
   };
   const px = (v: string): number | null => Number(/^([\d.]+)px$/.exec(v.trim())?.[1] ?? NaN) || null;
   const boxOf = (el: HTMLElement) => ({ width: px(el.style.width), height: px(el.style.height) });
@@ -216,11 +206,9 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
   }
 
   field.addEventListener('input', () => {
-    lines();
     clearTimeout(timer);
     timer = window.setTimeout(() => void preview(), PAUSE);
   });
-  field.addEventListener('scroll', () => (gutter.scrollTop = field.scrollTop));
   theirsButton.addEventListener('click', () => {
     field.value = theirs ?? '';
     theirsButton.hidden = true;
@@ -238,7 +226,7 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
     const mod = app.platform === 'mac' ? ev.metaKey : ev.ctrlKey;
     if (ev.key === 'Escape') cancel();
     else if (ev.key === 'Enter' && mod) void apply();
-    else if (ev.key === 'Tab' && ev.target !== field) trapTab(dialog, ev);
+    else if (ev.key === 'Tab' && !(ev.target instanceof Node && code.contains(ev.target))) trapTab(dialog, ev);
     else {
       if ((ev.key === 'Enter' || ev.key === ' ') && ev.target instanceof HTMLButtonElement) ev.stopPropagation();
       return;
@@ -270,7 +258,7 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
     }
     field.focus({ preventScroll: true });
     field.setSelectionRange(0, 0);
-    lines();
+    asCode(field, { lines: true });
   }
 
   return {

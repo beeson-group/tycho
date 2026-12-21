@@ -58,7 +58,7 @@ async function walk(root: string, dir: string[], above: string[], out: Source[],
   const real = dir.length ? await realpath(join(realRoot, ...dir)).catch(() => null) : realRoot;
   if (real === null || above.includes(real) || (dir.length > 0 && !real.startsWith(realRoot + sep))) return;
   const shown = !relative(realRoot, real).split(sep).some(hiddenSegment);
-  const names = (await readdir(real).catch(() => [] as string[])).sort().filter((name) => servedSegment(name) && !(prefix.length === 0 && dir.length === 0 && (OUTPUTS.has(name.toLowerCase()) || name.toLowerCase() === 'index.html' || skip(name))));
+  const names = (await readdir(real).catch(() => [] as string[])).sort().filter((name) => servedSegment(name) && !(prefix.length === 0 && dir.length === 0 && skip(name)));
   const links = await Promise.all(names.map((name) => lstat(join(real, name)).catch(() => null)));
   for (const [i, name] of names.entries()) {
     const path = [...dir, name];
@@ -298,11 +298,12 @@ export class Zip {
   }
 }
 
-export async function zipOf(root: string, top: string, { html, bom, tex }: Deck, limit: number, admit: (most: number) => boolean, overlays?: Overlays, exclude: string[] = []): Promise<Zip | null> {
+export async function zipOf(root: string, top: string, deck: Deck | null, limit: number, admit: (most: number) => boolean, overlays?: Overlays, exclude: string[] = []): Promise<Zip | null> {
   const found: Source[] = [];
   const excluded = new Set(exclude.map(loose));
   const skipped = (name: string) => excluded.has(loose(name));
-  await walk(root, [], [], found, [], (name) => skipped(name) || !!mountOf(overlays, name));
+  const outside = (name: string) => !!deck && (OUTPUTS.has(name.toLowerCase()) || name.toLowerCase() === 'index.html');
+  await walk(root, [], [], found, [], (name) => outside(name) || skipped(name) || !!mountOf(overlays, name));
   if (overlays) {
     const seen = new Set(found.map((f) => f.name));
     for (const [mount, dir] of Object.entries(overlays).sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -326,13 +327,13 @@ export async function zipOf(root: string, top: string, { html, bom, tex }: Deck,
     const [a, b] = other ? await Promise.all([join(root, 'tex.js'), other.file].map((file) => stat(file, { bigint: true }).catch(() => null))) : [];
     if (other && a && b && a.dev === b.dev && a.ino === b.ino) texFile = Object.assign(other, { name: 'tex.js' });
   }
-  if (tex !== null) {
-    const content = Buffer.from(tex, 'utf8');
+  if (deck && deck.tex !== null) {
+    const content = Buffer.from(deck.tex, 'utf8');
     if (texFile) Object.assign(texFile, { content, size: content.length });
     else if (!found.some((f) => same(f.name).startsWith(same('tex.js/')))) found.push({ name: 'tex.js', file: '', size: content.length, mtime: now, run: false, content });
   }
-  const made = await wrapped(root, html, found, overlays, skipped);
-  const index = Buffer.from(bom ? `﻿${made.html}` : made.html, 'utf8');
+  const made = deck ? await wrapped(root, deck.html, found, overlays, skipped) : { html: '', files: new Map<string, string>() };
+  const index = Buffer.from(deck?.bom ? `﻿${made.html}` : made.html, 'utf8');
   const wraps: Source[] = [];
   for (const [name, file] of made.files) {
     const info = await stat(file).catch(() => null);
@@ -390,7 +391,7 @@ export async function zipOf(root: string, top: string, { html, bom, tex }: Deck,
     return { data: lazy ? null : keep(content), crc, method: STORED, length: content.length };
   };
 
-  add('index.html', now, false, index.length, squeezed(index, await gz(index, 6), false), null);
+  if (deck) add('index.html', now, false, index.length, squeezed(index, await gz(index, 6), false), null);
   const ready: Promise<{ content: Buffer; z: Buffer } | null>[] = [];
   const prepare = async (s: Source) => {
     const read = s.content ?? (await readFile(s.file).catch(() => null));

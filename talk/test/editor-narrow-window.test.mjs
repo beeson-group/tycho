@@ -1269,7 +1269,7 @@ describe('the width of the navigator when narrow', () => {
       return { selected: sel.length === 1 && sel[0] === math, framed: frames.length === 1 };
     })()`);
       assert.deepEqual(await framed(), { selected: true, framed: true }, 'the display is not selected by a click and Escape');
-      await click(page, await center(page, `${FORMAT} textarea[name="tex"]`));
+      await click(page, await center(page, `${FORMAT} .ed-tex :is(textarea, .cm-content)`));
       await press(page, 'End');
       await type(page, ' a');
       await press(page, 'Enter');

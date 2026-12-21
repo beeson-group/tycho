@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type Project } from '../api.ts';
-import { folderOf } from '../../../../src/layout.mjs';
-import { Action, Dialog, failure, NOTE_MS, Segmented, Toast } from './ui.tsx';
+import { kindOf, uncovered } from '../tree.ts';
+import { FileTree } from './FileTree.tsx';
+import { FileView, type Draft } from './FileView.tsx';
+import { Action, Dialog, failure, Segmented, Toast } from './ui.tsx';
 
 const listed = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`);
 
@@ -14,7 +16,31 @@ type Props = {
 
 const COPY_ATTEMPTS = 3;
 
-type DrawerKind = null | 'files' | 'exports';
+type DrawerKind = null | 'exports';
+
+type Rect = { x: number; y: number; width: number; height: number };
+type Point = { x: number; y: number };
+type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown };
+
+const PHONE = '(max-width: 599.98px)';
+
+const rectOf = (value: unknown): Rect | null => {
+  if (!value || typeof value !== 'object') return null;
+  const r = value as Record<string, unknown>;
+  const fields = [r.x, r.y, r.width, r.height];
+  return fields.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0) ? { x: r.x as number, y: r.y as number, width: r.width as number, height: r.height as number } : null;
+};
+
+function usePhone(): boolean {
+  const [phone, setPhone] = useState(() => matchMedia(PHONE).matches);
+  useEffect(() => {
+    const query = matchMedia(PHONE);
+    const change = () => setPhone(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  return phone;
+}
 
 function slidesEnd(deck: string): number {
   const doc = new DOMParser().parseFromString(deck, 'text/html');
@@ -45,12 +71,9 @@ function extractSlides(html: string): { index: number; heading: string; html: st
 
 export function WorkspaceView({ projectId, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const fileRequest = useRef(0);
   const slidesRequest = useRef(0);
   const [deckOrigin, setDeckOrigin] = useState<string | null>(null);
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
-  const [fileVersion, setFileVersion] = useState('');
-  const [fileLoading, setFileLoading] = useState(false);
   const [slidesLoading, setSlidesLoading] = useState(false);
   const [copying, setCopying] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
@@ -59,10 +82,12 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   const [sizeWarning, setSizeWarning] = useState(false);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [files, setFiles] = useState<FileEntry[]>([]);
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  const [fileText, setFileText] = useState('');
-  const [fileIsText, setFileIsText] = useState(false);
-  const [fileDirty, setFileDirty] = useState(false);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [tree, setTree] = useState<{ shown: boolean; rect: Rect | null; main: Rect | null; covers: Rect[] }>({ shown: false, rect: null, main: null, covers: [] });
+  const phone = usePhone();
+  const [opened, setOpened] = useState<string | null>(null);
+  const drafts = useRef(new Map<string, Draft>());
+  const [openFolders, setOpenFolders] = useState<Set<string>>(() => new Set());
   const [showShare, setShowShare] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [inviteLogin, setInviteLogin] = useState('');
@@ -77,12 +102,12 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   const [exportMode, setExportMode] = useState<'dark' | 'light'>('dark');
   const [exportJobs, setExportJobs] = useState<ExportJob[]>([]);
   const [statusNote, setStatusNote] = useState('');
-  const [uploadNote, setUploadNote] = useState<{ text: string; error?: boolean; busy?: boolean } | null>(null);
   const [error, setError] = useState('');
   const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
-  const fromDeck = useRef<(data: { type?: unknown; id?: unknown; op?: unknown; args?: unknown }) => void>(() => {});
+  const fromDeck = useRef<(data: FromDeck) => void>(() => {});
+  const inserts = useRef({ asked: 0, waiting: new Map<number, { done(): void; fail(e: Error): void }>() });
 
   const canEdit = project ? project.role === 'owner' || project.role === 'editor' : false;
   const canManage = project ? project.role === 'owner' : false;
@@ -142,82 +167,11 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     try {
       const res = await api.listFiles(projectId);
       setFiles(res.files);
+      setFolders(res.folders);
       setSizeWarning(res.sizeWarning);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load files');
     }
-  };
-
-  const openFile = async (path: string) => {
-    const id = ++fileRequest.current;
-    setSelectedFile(path);
-    setFileIsText(false);
-    setFileDirty(false);
-    setFileText('');
-    setFileVersion('');
-    setFileLoading(true);
-    try {
-      const res = await api.readFile(projectId, path);
-      if (id !== fileRequest.current) return;
-      setFileIsText(res.isText);
-      setFileText(res.text ?? '');
-      setFileVersion(res.version);
-    } catch (err) {
-      if (id === fileRequest.current) setError(err instanceof Error ? err.message : 'Could not read file');
-    } finally {
-      if (id === fileRequest.current) setFileLoading(false);
-    }
-  };
-
-  const saveFile = async () => {
-    if (!selectedFile || !canEdit || fileLoading || !fileIsText || !fileVersion) return null;
-    const id = fileRequest.current;
-    const path = selectedFile;
-    try {
-      await api.writeFile(projectId, path, fileText, fileVersion || undefined);
-    } catch (err) {
-      if (err instanceof HttpError && err.status === 412) throw new Error(`${path} was changed by someone else since you opened it. Copy your text, open the file again, and redo your change.`);
-      throw err;
-    }
-    if (id !== fileRequest.current) return null;
-    setFileDirty(false);
-    await loadFiles();
-    if (id === fileRequest.current) void openFile(path);
-    return `Saved ${path}`;
-  };
-
-  useEffect(() => {
-    if (!uploadNote || uploadNote.busy || uploadNote.error) return;
-    const timer = window.setTimeout(() => setUploadNote(null), NOTE_MS);
-    return () => window.clearTimeout(timer);
-  }, [uploadNote]);
-
-  const uploadFile = async (ev: ChangeEvent<HTMLInputElement>) => {
-    const file = ev.target.files?.[0];
-    ev.target.value = '';
-    if (!file || !canEdit) return;
-    const folder = folderOf(file.name);
-    if (folder === null) {
-      setUploadNote({ text: `${file.name} is not of a type that is uploaded`, error: true });
-      return;
-    }
-    const target = folder ? `${folder}/${file.name}` : file.name;
-    setUploadNote({ text: `Uploading ${target}…`, busy: true });
-    try {
-      await api.writeFile(projectId, target, file);
-      await loadFiles();
-      setUploadNote({ text: `Uploaded ${target}` });
-    } catch (err) {
-      setUploadNote({ text: failure(err, 'The upload failed'), error: true });
-    }
-  };
-
-  const deleteFile = async (path: string) => {
-    if (!canEdit || !window.confirm(`Delete ${path}?`)) return null;
-    await api.deleteFile(projectId, path);
-    if (selectedFile === path) setSelectedFile(null);
-    await loadFiles();
-    return `Deleted ${path}`;
   };
 
   const openShare = async () => {
@@ -372,15 +326,56 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     return 'Started, see Recent';
   };
 
-  const openFiles = async () => {
-    setDrawer('files');
-    await loadFiles();
+  const treeShown = tree.shown && (phone || !!tree.rect);
+  useEffect(() => {
+    if (treeShown) void loadFiles();
+    else setOpened(null);
+  }, [treeShown]);
+  const openedFile = treeShown && opened ? (files.find((f) => f.path === opened) ?? null) : null;
+  useEffect(() => {
+    if (ready) toDeck({ type: 'slides:files', open: !!openedFile });
+  }, [ready, !!openedFile]);
+
+  const showTree = (shown: boolean) => {
+    setTree((t) => ({ ...t, shown }));
+    toDeck({ type: 'slides:files', shown });
   };
+
+  const openFromTree = (path: string) => {
+    const deck = kindOf(path) === 'deck';
+    setOpened(deck ? null : path);
+    if (deck && phone) showTree(false);
+  };
+
+  const inFrame = (at: Point) => {
+    const r = iframeRef.current?.getBoundingClientRect();
+    if (!r || at.x < r.left || at.y < r.top || at.x >= r.right || at.y >= r.bottom) return null;
+    return { x: at.x - r.left, y: at.y - r.top };
+  };
+  const hintOnSlide = (path: string, at: Point | null) => toDeck({ type: 'slides:insert-hint', path, at: at && !openedFile ? inFrame(at) : null });
+  const insertOnSlide = (path: string, at: Point | null) =>
+    new Promise<void>((done, fail) => {
+      const point = at && !openedFile ? inFrame(at) : null;
+      if (at && !point) return done();
+      if (!at) {
+        setOpened(null);
+        if (phone) showTree(false);
+      }
+      const id = ++inserts.current.asked;
+      inserts.current.waiting.set(id, { done, fail });
+      const folder = path.slice(0, path.lastIndexOf('/') + 1);
+      const near = files.map((f) => f.path).filter((p) => p.startsWith(folder) && !p.slice(folder.length).includes('/'));
+      toDeck({ type: 'slides:insert', id, path, near, at: point });
+    }).catch((err: unknown) => {
+      if (phone) setError(failure(err, 'That did not work'));
+      throw err;
+    });
 
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
     shown: [canEdit && 'slides', 'files', 'git', upgradeAvailable && canEdit && 'theme', 'exports'].filter(Boolean),
+    sheet: phone,
   });
   const toDeck = (message: object) => {
     if (deckOrigin) iframeRef.current?.contentWindow?.postMessage(message, deckOrigin);
@@ -390,11 +385,10 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   };
   useEffect(() => {
     if (ready) tellDeck();
-  }, [ready, project, upgradeAvailable]);
+  }, [ready, project, upgradeAvailable, phone]);
 
   const COMMANDS: Record<string, () => unknown> = {
     slides: openTransfer,
-    files: openFiles,
     git: openUpgrade,
     theme: openUpgrade,
     exports: openExports,
@@ -404,13 +398,21 @@ export function WorkspaceView({ projectId, onBack }: Props) {
       setReady(true);
       tellDeck();
     } else if (data.type === 'slides:back') onBack();
-    else if (data.type === 'slides:share') void openShare();
+    else if (data.type === 'slides:files' && typeof data.shown === 'boolean') {
+      const covers = Array.isArray(data.covers) ? data.covers.map(rectOf).filter((r): r is Rect => !!r) : [];
+      setTree({ shown: data.shown, rect: rectOf(data.rect), main: rectOf(data.main), covers });
+    } else if (data.type === 'slides:share') void openShare();
     else if (data.type === 'slides:renew')
       void api.createProjectTicket(projectId).then(
         ({ ticket }) => toDeck({ type: 'slides:ticket', ticket }),
         () => toDeck({ type: 'slides:ticket', ticket: null }),
       );
-    else if (data.type === 'slides:command' && typeof data.id === 'string' && Object.hasOwn(COMMANDS, data.id)) void COMMANDS[data.id]!();
+    else if (data.type === 'slides:insert' && typeof data.id === 'number') {
+      const w = inserts.current.waiting.get(data.id);
+      inserts.current.waiting.delete(data.id);
+      if (data.ok === true) w?.done();
+      else w?.fail(new Error(typeof data.error === 'string' && data.error ? data.error : 'That did not work'));
+    } else if (data.type === 'slides:command' && typeof data.id === 'string' && Object.hasOwn(COMMANDS, data.id)) void COMMANDS[data.id]!();
     else if (data.type === 'slides:git' && typeof data.id === 'number' && typeof data.op === 'string' && Object.hasOwn(GIT, data.op)) {
       const reply = (answer: object) => toDeck({ type: 'slides:git', id: data.id, ...answer });
       GIT[data.op]!(data.args && typeof data.args === 'object' ? (data.args as Record<string, unknown>) : {}).then(
@@ -467,6 +469,9 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     <header className="titlebar">
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
         <img src="/brand/favicon-192x192.png" alt="" />
+        <svg className="home" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3.5 9.25 10 3.75l6.5 5.5 M5.25 8v8.25h9.5V8 M8.5 16.25v-4.5h3v4.5" />
+        </svg>
       </button>
       {project && <strong>{project.title}</strong>}
       {upgradeAvailable && canEdit && (
@@ -486,6 +491,10 @@ export function WorkspaceView({ projectId, onBack }: Props) {
     );
 
   const closeDrawer = () => setDrawer(null);
+  const frameRect = (r: Rect) => {
+    const at = iframeRef.current?.getBoundingClientRect();
+    return { left: (at?.left ?? 0) + r.x, top: (at?.top ?? 0) + r.y, width: r.width, height: r.height };
+  };
 
   return (
     <div className="workspace">
@@ -496,65 +505,38 @@ export function WorkspaceView({ projectId, onBack }: Props) {
         <div className="frame" />
       )}
 
-      {drawer === 'files' && (
-        <Dialog title="Files" wide onClose={closeDrawer}>
-          <div className="files">
-            <div className="tree" role="list">
-              {files.map((f) => (
-                <button type="button" role="listitem" key={f.path} aria-current={selectedFile === f.path} title={`${f.path}, ${Math.max(1, Math.round(f.size / 1024))} KB`} onClick={() => void openFile(f.path)}>
-                  {f.path}
-                </button>
-              ))}
-            </div>
-            <div className="stack">
-              {!selectedFile && <p className="muted">{sizeWarning ? 'The project is large. Remove media that the deck does not use.' : 'Choose a file to read or change it.'}</p>}
-              {selectedFile && fileIsText && (
-                <textarea
-                  className="code"
-                  aria-label={selectedFile}
-                  readOnly={!canEdit || fileLoading}
-                  value={fileText}
-                  onChange={(e) => {
-                    setFileText(e.target.value);
-                    setFileDirty(true);
-                  }}
-                />
-              )}
-              {selectedFile && !fileIsText && /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(selectedFile) && <img src={api.rawFileUrl(projectId, selectedFile)} alt={selectedFile} />}
-              {selectedFile && canEdit && (
-                <div className="row">
-                  {selectedFile.includes('/') && (
-                    <Action key={`delete ${selectedFile}`} className="btn plain danger" run={() => deleteFile(selectedFile)} failed="The file could not be deleted">
-                      Delete
-                    </Action>
-                  )}
-                  <span style={{ flex: 1 }} />
-                  {fileIsText && (
-                    <Action key={`save ${selectedFile}`} className="btn primary" disabled={!fileDirty || fileLoading || !fileVersion} run={saveFile} failed="The file could not be saved">
-                      Save
-                    </Action>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="end">
-            {uploadNote && (
-              <span className={`result${uploadNote.error ? ' error' : ''}${uploadNote.busy ? ' busy' : ''}`} role={uploadNote.error ? 'alert' : 'status'}>
-                {uploadNote.text}
-              </span>
-            )}
-            {canEdit && (
-              <label className="btn" aria-busy={uploadNote?.busy || undefined}>
-                Upload…
-                <input type="file" hidden disabled={uploadNote?.busy} onChange={uploadFile} />
-              </label>
-            )}
-            <button type="button" className="btn" onClick={closeDrawer}>
-              Done
-            </button>
-          </div>
-        </Dialog>
+      {treeShown && (
+        <FileTree
+          projectId={projectId}
+          files={files}
+          folders={folders}
+          canEdit={canEdit}
+          sheet={phone}
+          warning={sizeWarning ? 'The project is large. Remove media that the deck does not use.' : undefined}
+          style={phone || !tree.rect ? undefined : { ...frameRect(tree.rect), clipPath: uncovered(tree.rect, tree.covers) }}
+          onOpen={openFromTree}
+          onChanged={loadFiles}
+          onClose={() => showTree(false)}
+          onInsert={canEdit ? insertOnSlide : undefined}
+          onHint={hintOnSlide}
+          open={openFolders}
+          setOpen={setOpenFolders}
+        />
+      )}
+
+      {openedFile && (
+        <FileView
+          key={openedFile.path}
+          projectId={projectId}
+          path={openedFile.path}
+          size={openedFile.size}
+          canEdit={canEdit}
+          sheet={phone}
+          style={phone || !tree.main ? undefined : { ...frameRect(tree.main), clipPath: uncovered(tree.main, tree.covers) }}
+          drafts={drafts.current}
+          onClose={() => setOpened(null)}
+          onSaved={loadFiles}
+        />
       )}
 
       {drawer === 'exports' && (

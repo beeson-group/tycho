@@ -41,7 +41,7 @@ const editor = await build({
   outfile: fileURLToPath(new URL('theme/editor.js', root)),
   metafile: true,
   minifySyntax: true,
-  banner: { js: `/*! editor.js ${version}, the in-place editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. */` },
+  banner: { js: `/*! editor.js ${version}, the in-place editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The table icon is taken from Lucide, https://lucide.dev (ISC). */` },
 });
 
 await build({

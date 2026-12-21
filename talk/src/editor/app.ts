@@ -89,7 +89,7 @@ export interface MathPop {
   close(back?: boolean): void;
   setMath(container: Element, tex: string): Promise<void>;
   hold(): () => void;
-  wholeTex(): Element | null;
+  wholeTex(): { formula: Element; tex: string } | null;
 }
 
 export interface Typing {
@@ -320,7 +320,7 @@ export class App {
     const active = document.activeElement;
     if (!(active instanceof Element) || active === document.body) return 'canvas';
     if (active.closest('.beeson-math, .beeson-edit-dialog:not([hidden]), dialog[open]:not([data-popover])')) return 'dialog';
-    if (active.matches('textarea, input:not([type=range], [type=checkbox], [type=radio], [type=button], [type=color])')) return 'field';
+    if (active.matches('textarea, .cm-content, input:not([type=range], [type=checkbox], [type=radio], [type=button], [type=color])')) return 'field';
     if (active.closest('aside.notes')) return 'notes';
     if (this.caretHost() || (this.hostOf(active) && !(this.selection.kind === 'elements' && this.selection.items.some((el) => el.contains(active))))) return 'text';
     if (active.closest('.beeson-edit-nav')) return 'navigator';

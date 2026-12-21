@@ -154,7 +154,7 @@ for (const platform of ['mac', 'other']) {
     await inlineKey(page, platform);
     await sleep(200);
     await click(page, '.beeson-math .title');
-    assert.equal(await page.evaluate(`document.activeElement.matches('.beeson-math textarea')`), true, 'the click on the title took the focus off the field');
+    assert.equal(await page.evaluate(`document.activeElement.matches('.beeson-math :is(textarea, .cm-content)')`), true, 'the click on the title took the focus off the field');
     await press(page, 'Escape');
     await sleep(200);
     assert.equal(await page.evaluate(`!!document.querySelector('.beeson-math')`), false);
@@ -241,3 +241,40 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 }
+
+test('the TeX fields of a formula are CodeMirror editors that take typing, keep their own undo, and apply at Mod+Enter', async (t) => {
+  const platform = process.platform === 'darwin' ? 'mac' : 'other';
+  const page = await open(platform);
+  t.after(() => page.close?.());
+  const field = (root) => `document.querySelector('${root} textarea')`;
+  const editing = (root) => `!!document.querySelector('${root} .cm-editor .cm-content')?.contains(document.activeElement) && ${field(root)}.hidden`;
+  await caretInStep2(page);
+  await inlineKey(page, platform);
+  await page.waitFor(editing('.beeson-math'));
+  await type(page, 'x+y');
+  await page.waitFor(`${field('.beeson-math')}.value === 'x+y'`);
+  await press(page, 'Mod+Z');
+  await page.waitFor(`${field('.beeson-math')}.value === ''`);
+  assert.equal((await settle(page)).undo, false, 'the undo in the field is a step of the deck');
+  await type(page, 'z');
+  await press(page, 'Mod+Enter');
+  await page.waitFor(`!document.querySelector('.beeson-math')`);
+  const inserted = STEP2.replace('potential.</p>', String.raw`potential.\(z\)</p>`);
+  await byteExact(page, [[STEP2, inserted]]);
+
+  await selectDisplay(page);
+  await selectInField(page, String.raw`\qquad`);
+  await page.waitFor(editing(`${FORMAT} .ed-tex`));
+  await type(page, 'q');
+  await page.waitFor(`${field(`${FORMAT} .ed-tex`)}.value.includes(',q \\\\ddot y')`);
+  await press(page, 'Mod+Z');
+  await page.waitFor(`${field(`${FORMAT} .ed-tex`)}.value.includes(',\\\\qquad \\\\ddot y')`);
+  await byteExact(page, [[STEP2, inserted]]);
+  await selectInField(page, String.raw`\qquad`);
+  await type(page, String.raw`\quad`);
+  await page.waitFor(`${field(`${FORMAT} .ed-tex`)}.value.includes(',\\\\quad \\\\ddot y')`);
+  await press(page, 'Enter');
+  await sleep(500);
+  await byteExact(page, [[STEP2, inserted], [DISPLAY, DISPLAY.replace(String.raw`\qquad`, String.raw`\quad`)]]);
+  assert.deepEqual(page.errors, []);
+});

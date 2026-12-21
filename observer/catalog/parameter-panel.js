@@ -153,57 +153,90 @@ export const PARAMETER = {
 };
 
 const ALONG = new WeakMap();
-const PENDING = new WeakMap();
+const JOBS = new Map();
+const KEPT_BYTES = 64e6;
 
-export function alongCached(orbit, id) {
-  return ALONG.get(orbit)?.[id];
+function alongColumns(orbit) {
+  let columns = ALONG.get(orbit);
+  if (columns === undefined) ALONG.set(orbit, (columns = {}));
+  return columns;
 }
 
-export function computeAlong(orbit, id, massRatio, done) {
-  if (ALONG.get(orbit)?.[id] !== undefined) return null;
-  let entry = PENDING.get(orbit);
+function periodOf(orbit) {
+  return orbit.time[orbit.time.length - 1] - orbit.time[0];
+}
+
+function trimJobs(latest) {
+  let bytes = 0;
+  for (const { job } of JOBS.values()) bytes += job.bytes;
+  for (const [orbit, { job }] of JOBS) {
+    if (bytes <= KEPT_BYTES) break;
+    if (orbit === latest || !job.done) continue;
+    bytes -= job.bytes;
+    job.cancel();
+    JOBS.delete(orbit);
+  }
+}
+
+export function alongCached(orbit, id, horizon) {
+  const columns = ALONG.get(orbit);
+  return PARAMETER[id]?.costly && horizon !== undefined && columns?.horizon !== horizon ? undefined : columns?.[id];
+}
+
+export function computeAlong(orbit, id, massRatio, horizon, done) {
+  const period = periodOf(orbit);
+  let entry = JOBS.get(orbit);
+  if (entry?.horizon === horizon && entry.job.done && entry.job.values !== null) Object.assign(alongColumns(orbit), { [id]: entry.job.values, horizon });
+  if (alongCached(orbit, id, horizon) !== undefined) return null;
   if (entry === undefined) {
-    const time = alongOrbit(orbit, 'time');
-    const period = orbit.time[orbit.time.length - 1] - orbit.time[0];
     const listeners = new Set();
-    const job = new tycho.LocalStabilityComputation([orbit.states.slice(0, 6), period, massRatio], time, {}, (finished) => {
-      let columns = ALONG.get(orbit);
-      if (columns === undefined) ALONG.set(orbit, (columns = {}));
-      columns[id] = finished.values;
-      PENDING.delete(orbit);
-      for (const listener of [...listeners]) listener(finished.values);
+    const time = alongOrbit(orbit, "time");
+    const job = new tycho.LocalStabilityComputation([orbit.states.slice(0, 6), period, massRatio], time, { horizon: horizon * period }, (finished) => {
+      if (listeners.size > 0) Object.assign(alongColumns(orbit), { [id]: finished.values, horizon: entry.horizon });
+      JOBS.delete(orbit);
+      JOBS.set(orbit, entry);
+      trimJobs(orbit);
+      for (const listener of [...listeners]) {
+        listeners.delete(listener);
+        listener(finished.values);
+      }
     });
-    entry = { job, listeners };
-    PENDING.set(orbit, entry);
+    entry = { job, listeners, horizon };
+    JOBS.set(orbit, entry);
+  } else if (entry.horizon !== horizon) {
+    entry.horizon = horizon;
+    entry.job.horizon = horizon * period;
   }
   entry.listeners.add(done);
   return {
     cancel() {
       entry.listeners.delete(done);
-      if (entry.listeners.size === 0) {
-        entry.job.cancel();
-        if (PENDING.get(orbit) === entry) PENDING.delete(orbit);
-      }
+      if (entry.listeners.size > 0 || entry.job.bytes > 0) return;
+      entry.job.cancel();
+      if (JOBS.get(orbit) === entry) JOBS.delete(orbit);
     },
   };
 }
 
-export function alongOrbit(orbit, id, massRatio) {
-  let columns = ALONG.get(orbit);
-  if (columns === undefined) ALONG.set(orbit, (columns = {}));
-  if (columns[id] === undefined) {
+export function alongOrbit(orbit, id, massRatio, horizon) {
+  const columns = alongColumns(orbit);
+  if (alongCached(orbit, id, horizon) === undefined) {
     const { time, states } = orbit;
     const n = time.length;
-    const period = time[n - 1] - time[0];
+    const period = periodOf(orbit);
     const column = PARAMETER[id].column;
     if (id === "time") columns[id] = time.map((t) => t - time[0]);
     else if (id === "phase")
       columns[id] = time.map((t) => (360 * (t - time[0])) / period);
     else if (id === "local")
-      columns[id] = tycho.localStability(
-        [states.slice(0, 6), period, massRatio],
-        alongOrbit(orbit, "time"),
-      );
+      Object.assign(columns, {
+        [id]: tycho.localStability(
+          [states.slice(0, 6), period, massRatio],
+          alongOrbit(orbit, "time"),
+          { horizon: (horizon ?? 1) * period },
+        ),
+        horizon: horizon ?? 1,
+      });
     else
       columns[id] = Float64Array.from(
         { length: n },
@@ -1340,10 +1373,12 @@ export class ParameterPanel {
           ...(current >= 0 ? [current] : []),
         ]
       : [];
+    const horizon = data.horizon ?? 1;
     const unready = (i) =>
       [this.axes.x, this.axes.y].some(
         (id) =>
-          PARAMETER[id]?.costly && ALONG.get(data.orbit(i))?.[id] === undefined,
+          PARAMETER[id]?.costly &&
+          alongCached(data.orbit(i), id, horizon) === undefined,
       );
     const pending = drawn.filter(unready);
     if (pending.length > 0) {
@@ -1355,22 +1390,21 @@ export class ParameterPanel {
         this.#settling = setTimeout(() => this.draw(), SETTLE);
         return;
       }
-      if (this.#computing.orbit !== target) {
-        this.#computing.job?.cancel();
-        this.#computing = { orbit: null, job: null };
+      if (
+        this.#computing.orbit !== target ||
+        this.#computing.horizon !== horizon
+      ) {
+        const before = this.#computing.job;
         const id = [this.axes.x, this.axes.y].find((axis) => PARAMETER[axis]?.costly);
-        const job = computeAlong(target, id, data.massRatio, () => {
+        const job = computeAlong(target, id, data.massRatio, horizon, () => {
           if (this.#computing.job !== job) return;
           this.#computing = { orbit: null, job: null };
           this.draw();
         });
-        if (job !== null) {
-          this.#computing = { orbit: target, job };
-          return;
-        }
-      } else {
-        return;
+        this.#computing = { orbit: target, job, horizon };
+        before?.cancel();
       }
+      return;
     } else if (this.#computing.job !== null) {
       this.#computing.job.cancel();
       this.#computing = { orbit: null, job: null };
@@ -1380,8 +1414,8 @@ export class ParameterPanel {
       return {
         i,
         time: alongOrbit(orbit, "time"),
-        x: alongOrbit(orbit, this.axes.x, data.massRatio),
-        y: alongOrbit(orbit, this.axes.y, data.massRatio),
+        x: alongOrbit(orbit, this.axes.x, data.massRatio, horizon),
+        y: alongOrbit(orbit, this.axes.y, data.massRatio, horizon),
       };
     });
     const ratio = devicePixelRatio || 1;

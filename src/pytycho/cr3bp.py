@@ -502,7 +502,7 @@ LOCAL_STABILITY = MappingProxyType(
         "colormap": "magma",
         "truncate": {"dark": [0.2, 1], "light": [0.2, 0.85]},
         "span": 0.05,
-        "info": "The local stability is the finite-time Lyapunov exponent over the next period.",
+        "info": "The local stability is the finite-time Lyapunov exponent over the horizon Δt.",
     }
 )
 """The label, the unit, the colormap, the part of the colormap used in each theme, the least span of a range as a fraction of the mean, and
@@ -745,33 +745,58 @@ def _wrap(t: float, period: float) -> float:
     return tau if tau < period else 0.0
 
 
+def _log_stretch(f: _Factorization, cycles: dict[int, np.ndarray], start: np.ndarray, k: int, end: np.ndarray, j: int, turns: int) -> float:
+    m = len(f.factors)
+    count = j - k + m * turns
+    if count >= m and k not in cycles:
+        cycles[k] = _cyclic(f, k)
+    parts = [cycles[k]] * (count // m) if count >= m else []
+    parts += [f.factors[(k + i) % m] for i in range(count % m)]
+    if not parts:
+        return log_largest_singular_value(_product(end, inverse(start)))
+    middle, exponent = parts[0], 0
+    for part in parts[1:]:
+        middle = _product(part, middle)
+        shift = math.floor(math.log2(float(np.max(np.abs(middle)))))
+        middle = middle / 2.0**shift
+        exponent += shift
+    return log_largest_singular_value(_product(_product(end, middle), inverse(start))) + exponent * math.log(2)
+
+
 def local_stability(orbit: Any, times: Any, horizon: float | None = None) -> np.ndarray:
     r"""The local stability of a periodic orbit at the times ``times`` in TU.
 
     The local stability is the natural logarithm of the largest singular value of the state transition matrix from :math:`t` to :math:`t +
     \Delta t`, divided by the horizon :math:`\Delta t`. The singular value is taken in the nondimensional Euclidean norm of the full state.
-    The horizon is the period :math:`T` by default, and the times are taken modulo the period. Over one period, the matrix is computed as
-    :math:`\Phi(t, t_k) M_k \Phi(t, t_k)^{-1}`, where :math:`t_k` is the last node of :func:`node_factors` before :math:`t` and :math:`M_k`
-    is the monodromy matrix from :math:`t_k`. The accuracy of this form is not lost at large multipliers. Below one period, the matrix is
-    integrated from the state at :math:`t` over the horizon, and the local stability tends to the largest eigenvalue of the symmetric part
-    of the Jacobian as the horizon shrinks. The local stability is never negative. Raises ``ValueError`` when the horizon
-    is not above 0 and at most the period. The runtime computes the same numbers.
+    The horizon is the period :math:`T` by default, and the times are taken modulo the period. The orbit is integrated once, over one
+    period, and the matrix of every horizon is the product :math:`\Phi(t + \Delta t, t_m) F_{m-1} \cdots F_k \Phi(t, t_k)^{-1}` of the
+    factors :math:`F` of :func:`node_factors`, taken cyclically, where :math:`t_k` is the last node before :math:`t` and :math:`t_m` is
+    the last node before :math:`t + \Delta t`. The accuracy of this form is not lost at large multipliers. The local stability tends to
+    the largest eigenvalue of the symmetric part of the Jacobian as the horizon shrinks, and to the Floquet exponent
+    :math:`\ln|\lambda_{\max}|/T` as the horizon grows. The local stability is never negative. Raises ``ValueError`` when the horizon is
+    not above 0 and finite. The runtime computes the same numbers.
     """
     f = _factorize(orbit)
     h = f.period if horizon is None else float(horizon)
-    if not 0 < h <= f.period:
-        raise ValueError(f"the horizon of the local stability is above 0 and at most the period {f.period}, not {h}")
+    if not 0 < h < math.inf:
+        raise ValueError(f"the horizon of the local stability is above 0 and finite, not {h}")
+    whole = math.floor(h / f.period)
+    rest = max(0.0, h - whole * f.period)
     cycles: dict[int, np.ndarray] = {}
     out = []
     for t in np.atleast_1d(np.asarray(times, dtype=np.float64)).tolist():
-        values, segment = _at(f, _wrap(t, f.period))
-        if h < f.period:
-            out.append(log_largest_singular_value(monodromy((values[:6], h, f.mass_ratio))[1]) / h)
-            continue
-        phi = values[6:].reshape(6, 6)
-        if segment not in cycles:
-            cycles[segment] = _cyclic(f, segment)
-        out.append(log_largest_singular_value(_product(_product(phi, cycles[segment]), inverse(phi))) / f.period)
+        tau = _wrap(t, f.period)
+        values, k = _at(f, tau)
+        start = end = values[6:].reshape(6, 6)
+        j, turns = k, whole
+        if rest > 0:
+            tau += rest
+            while tau >= f.period:
+                tau -= f.period
+                turns += 1
+            values, j = _at(f, tau)
+            end = values[6:].reshape(6, 6)
+        out.append(_log_stretch(f, cycles, start, k, end, j, turns) / h)
     return np.array(out)
 
 

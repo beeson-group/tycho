@@ -10,6 +10,8 @@ import {
   closure,
   derivative,
   equilibriumStarts,
+  factorization,
+  factorizationStepwise,
   inverse,
   logLargestSingularValue,
   librationPoints,
@@ -45,8 +47,8 @@ interface Cases {
       multipliers: [number, number][];
       phases: number[];
       local_stability: number[];
-      horizon?: number;
-      local_stability_at_horizon?: number[];
+      horizons?: number[];
+      local_stability_at_horizons?: number[][];
     }
   >;
   equilibria: Record<string, Expected & { mass_ratio: number; point: 1 | 2 | 3 | 4 | 5; period: number }>;
@@ -99,6 +101,7 @@ function product(a: ArrayLike<number>, b: ArrayLike<number>): Float64Array {
 const norm = (v: ArrayLike<number>) => Math.sqrt(Array.from(v).reduce((sum, x) => sum + x * x, 0));
 const reflect = (v: ArrayLike<number>) => Array.from(v, (x, i) => (i % 2 === 1 ? -x : x));
 const orbit = (name: string) => cases.orbits[name]!.recipe;
+const SITNIKOV: PeriodicOrbit = { model: 'cr3bp/1', state: [0, 0, 0.1, 0, 0, 0], period: 6.813382665320251, mass_ratio: 0.5 };
 
 describe('the shared cases of the local stability and the manifolds', () => {
   it('give the constants of pytycho, exported from the runtime', () => {
@@ -137,9 +140,9 @@ describe('the shared cases of the local stability and the manifolds', () => {
       close(values[i]![1], im, `${name} multiplier ${i}`);
     });
     closeAll(localStability(expected.recipe, expected.phases), expected.local_stability, name);
-    if (expected.horizon !== undefined) {
-      closeAll(localStability(expected.recipe, expected.phases, { horizon: expected.horizon }), expected.local_stability_at_horizon!, name, ARC_TOLERANCE);
-    }
+    (expected.horizons ?? []).forEach((horizon, row) => {
+      closeAll(localStability(expected.recipe, expected.phases, { horizon }), expected.local_stability_at_horizons![row]!, name, ARC_TOLERANCE);
+    });
     const starts = manifoldStarts(expected.recipe, { count });
     expect(starts.status).toBe(expected.status);
     close(starts.multiplier, expected.multiplier, name);
@@ -232,12 +235,72 @@ describe('the local stability', () => {
     expect(Array.from(localStability(recipe, phases, { horizon: recipe.period }))).toEqual(Array.from(localStability(recipe, phases)));
   });
 
-  it('is continuous at a horizon of one period', () => {
+  it('has a shared case with a horizon below and a horizon above one period', () => {
+    const expected = cases.orbits['earth-moon-halo-l1']!;
+    const [below, above] = expected.horizons!;
+    expect(below).toBeLessThan(expected.recipe.period);
+    expect(above).toBeGreaterThan(expected.recipe.period);
+  });
+
+  it.each([-1, 1])('is continuous at a horizon of one period, from the side %d', (side) => {
     const recipe = orbit('earth-moon-halo-l1');
     const phases = Array.from({ length: 8 }, (_, i) => (i * recipe.period) / 8);
-    const below = localStability(recipe, phases, { horizon: (1 - 1e-6) * recipe.period });
+    const beside = localStability(recipe, phases, { horizon: (1 + side * 1e-6) * recipe.period });
     const at = localStability(recipe, phases);
-    phases.forEach((_, i) => expect(Math.abs(below[i]! / at[i]! - 1)).toBeLessThan(1e-5));
+    phases.forEach((_, i) => expect(Math.abs(beside[i]! / at[i]! - 1)).toBeLessThan(1e-5));
+  });
+
+  it.each([1 / 16, 1 / 4, 3 / 2, 4])('is that of the matrix integrated over a horizon of %d periods at a multiplier of 1e10', (fraction) => {
+    expect(Math.abs(multipliers(monodromy(SITNIKOV).matrix)[0]![0])).toBeGreaterThan(1e10);
+    const horizon = fraction * SITNIKOV.period;
+    const phases = Array.from({ length: 6 }, (_, i) => ((i + 0.3) * SITNIKOV.period) / 6);
+    const values = localStability(SITNIKOV, phases, { horizon });
+    phases.forEach((t, i) => {
+      const direct = logLargestSingularValue(monodromy([state(SITNIKOV, t), horizon, SITNIKOV.mass_ratio]).matrix) / horizon;
+      expect(Math.abs(values[i]! - direct), `at ${t}`).toBeLessThan(1e-9);
+    });
+  });
+
+  it.each(['earth-moon-halo-l1', 'earth-moon-dro', 'earth-moon-lyapunov-l1'])(
+    'is that of the matrix integrated over a sixteenth of the period of %s',
+    (name) => {
+      const recipe = orbit(name);
+      const horizon = recipe.period / 16;
+      const phases = Array.from({ length: 6 }, (_, i) => ((i + 0.3) * recipe.period) / 6);
+      const values = localStability(recipe, phases, { horizon });
+      phases.forEach((t, i) => {
+        const direct = logLargestSingularValue(monodromy([state(recipe, t), horizon, recipe.mass_ratio]).matrix) / horizon;
+        expect(Math.abs(values[i]! - direct), `${name} at ${t}`).toBeLessThan(1e-8);
+      });
+    },
+  );
+
+  it('tends to the Floquet exponent as the horizon grows', () => {
+    const floquet = Math.log(Math.abs(multipliers(monodromy(SITNIKOV).matrix)[0]![0])) / SITNIKOV.period;
+    const f = factorization(SITNIKOV);
+    const excess = [1, 4, 32, 100].map((turns) => localStability(f, [0.3], { horizon: turns * SITNIKOV.period })[0]! - floquet);
+    for (let i = 1; i < excess.length; i++) expect(excess[i]).toBeLessThan(excess[i - 1]!);
+    expect(excess.at(-1)).toBeGreaterThan(0);
+    expect(excess.at(-1)).toBeLessThan(2e-3);
+  });
+
+  it('is computed from a factorization without integrating the orbit again', () => {
+    const recipe = orbit('earth-moon-halo-l1');
+    const phases = Array.from({ length: 16 }, (_, i) => (i * recipe.period) / 16);
+    const steps = factorizationStepwise(recipe);
+    let integrated = 0;
+    let step = steps.next();
+    for (; !step.done; step = steps.next()) integrated++;
+    expect(integrated).toBeGreaterThan(nodeFactors(recipe).nodes.length);
+    for (const fraction of [1 / 16, 1, 4]) {
+      const horizon = fraction * recipe.period;
+      const again = localStabilityStepwise(step.value, phases, { horizon });
+      let yields = 0;
+      let last = again.next();
+      for (; !last.done; last = again.next()) yields++;
+      expect(yields).toBe(phases.length);
+      expect(Array.from(last.value)).toEqual(Array.from(localStability(recipe, phases, { horizon })));
+    }
   });
 
   it('tends to the largest eigenvalue of the symmetric part of the Jacobian as the horizon shrinks', () => {
@@ -273,11 +336,12 @@ describe('the local stability', () => {
     expect(errors[1]! / errors[0]!).toBeLessThan(0.2);
   });
 
-  it('refuses a horizon that is not above 0 and at most one period', () => {
+  it('refuses a horizon that is not above 0 and finite', () => {
     const recipe = orbit('earth-moon-halo-l1');
-    for (const horizon of [0, -1, 1.01 * recipe.period, NaN, Infinity]) {
+    for (const horizon of [0, -1, NaN, Infinity]) {
       expect(() => localStability(recipe, [0], { horizon })).toThrow(RangeError);
       expect(() => localStabilityStepwise(recipe, [0], { horizon })).toThrow(RangeError);
+      expect(() => localStability(factorization(recipe), [0], { horizon })).toThrow(RangeError);
     }
   });
 

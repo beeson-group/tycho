@@ -533,6 +533,12 @@ test('chromeArgs keeps the sandbox of Chrome on every platform unless it is turn
   assert.ok(!chromeArgs({ profile: 'p' }).some((arg) => arg.startsWith('--proxy')));
 });
 
+test('chromeArgs trusts a certificate only by the hash of its public key that is given', async () => {
+  const { chromeArgs } = await import('../scripts/chrome.mjs');
+  assert.ok(chromeArgs({ profile: 'p', trust: 'abc=' }).includes('--ignore-certificate-errors-spki-list=abc='));
+  assert.ok(!chromeArgs({ profile: 'p' }).some((arg) => arg.startsWith('--ignore-certificate-errors')));
+});
+
 test('the messages of Chrome on which its sandbox does not start are told apart from other failures', async () => {
   const { sandboxRefused } = await import('../scripts/chrome.mjs');
   assert.ok(sandboxRefused('[1:1:0101/000000.000000:FATAL:zygote_host_impl_linux.cc(132)] No usable sandbox! Update your kernel'));

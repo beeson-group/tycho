@@ -471,7 +471,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   void document.fonts.ready.then(() => syncCitations());
   const { internal } = hooks;
   if (internal) initTimedSteps(deck, forDeck, internal);
-  const current = deck.getCurrentSlide();
+  let current = deck.getCurrentSlide();
   if (lazy) {
     warmFn = (gate) => {
       const mountRest = async () => {
@@ -492,6 +492,11 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     void mountFigures(current, get());
     if (current.querySelector('tycho-viewer, .surface')) await ensureTycho();
     if (needsMathIn(current)) await ensureMathJax();
+    if (deck.getCurrentSlide() !== current) {
+      current = deck.getCurrentSlide();
+      hydrateMedia(current);
+      void mountFigures(current, get());
+    }
   }
   remount(lazy ? current : document);
   initCursor(() => backdrops, () => deck.getCurrentSlide(), !EDITING);

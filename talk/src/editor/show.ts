@@ -71,7 +71,8 @@ export function shownDeck(source: string, fingerprint: string, version: string, 
   const live = `<script async src=".session/live-show.js" data-slides-version="${version.replace(/[^A-Za-z0-9._-]/g, '')}"></script>\n`;
   const body = out.lastIndexOf('</body>');
   out = body < 0 ? `${out}\n${live}` : out.slice(0, body) + live + out.slice(body);
-  return out.replace(/<head(\s[^>]*)?>/i, (head) => head + inline(`window.__slidesDefer=${JSON.stringify({ ...later, rest: [] }).replace(/</g, '\\u003c')};`));
+  const defer = inline(`window.__slidesDefer=${JSON.stringify({ ...later, rest: [] }).replace(/</g, '\\u003c')};`);
+  return out.replace(/^(\ufeff?\s*<!doctype[^>]*>)?/i, (start) => start + defer);
 }
 
 let over: Promise<void> = Promise.resolve();

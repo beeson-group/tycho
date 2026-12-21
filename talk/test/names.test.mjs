@@ -217,6 +217,20 @@ export function findBannedVerbs(file, source) {
     }
     return hits;
   }
+  if (file.endsWith('.webmanifest')) {
+    const strings = [];
+    const walk = (v) => {
+      if (typeof v === 'string') strings.push(v);
+      else if (Array.isArray(v)) v.forEach(walk);
+      else if (v && typeof v === 'object') Object.values(v).forEach(walk);
+    };
+    walk(JSON.parse(source));
+    for (const s of strings) {
+      const t = s.trim();
+      if (BANNED_VERB.test(t) && !BANNED_EXACT.has(`${file}:${t}`)) hits.push(`${file}: ${t.slice(0, 120)}`);
+    }
+    return hits;
+  }
   const loader = file.endsWith('.tsx') ? 'tsx' : file.endsWith('.ts') ? 'ts' : 'js';
   const code = esbuild.transformSync(source, { loader, jsx: 'transform', legalComments: 'none' }).code;
   const list = [];
@@ -233,7 +247,7 @@ export function findBannedVerbs(file, source) {
 }
 
 test('human-readable text in talk/ has neither the verb draw nor the verb hold', () => {
-  const files = [...codeFiles('src'), ...codeFiles('app/cli'), ...codeFiles('app/server'), ...codeFiles('app/web/src'), ...codeFiles('app/ops'), ...codeFiles('scripts'), 'index.html', 'test-deck.html'];
+  const files = [...codeFiles('src'), ...codeFiles('app/cli'), ...codeFiles('app/server'), ...codeFiles('app/web/src'), ...codeFiles('app/ops'), ...codeFiles('scripts'), 'index.html', 'test-deck.html', 'app/web/index.html', 'app/web/public/manifest.webmanifest'];
   const hits = files.flatMap((file) => findBannedVerbs(file, read(file)));
   assert.deepEqual(hits, []);
 });

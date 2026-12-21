@@ -71,7 +71,7 @@ async function startFront({ key, cert, appPort, deckPort }) {
     if (link.rtt) await sleep(link.rtt);
     const headers = { host };
     for (const [k, v] of Object.entries(req.headers)) if (!k.startsWith(':') && !HOP.has(k)) headers[k] = v;
-    const up = request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers });
+    const up = request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers, agent: false });
     up.on('error', () => res.destroy());
     res.on('close', () => up.destroy());
     req.pipe(up);
@@ -167,7 +167,7 @@ async function startServer({ repo, dataDir, appPort, deckPort }) {
 function call(port, path, { method = 'GET', cookie, body } = {}) {
   return new Promise((done, fail) => {
     const headers = { host: APP_HOST, origin: APP, 'x-slides-app': '1', ...(cookie ? { cookie } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) };
-    const req = request({ host: '127.0.0.1', port, path, method, headers }, async (res) => {
+    const req = request({ host: '127.0.0.1', port, path, method, headers, agent: false }, async (res) => {
       const chunks = [];
       for await (const chunk of res) chunks.push(chunk);
       const text = Buffer.concat(chunks).toString('utf8');

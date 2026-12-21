@@ -106,7 +106,7 @@ const set = async (control, value) => {
   await frames();
 };
 Object.assign(globalThis, { COLORMAP, UNITS, axisParameters, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf });
-Object.assign(globalThis, { clocks, MU, orbitOf, along, alongOrbit, atClock, PARAMETER });
+Object.assign(globalThis, { clocks, MU, orbitOf, along, alongOrbit, alongCached, atClock, PARAMETER });
 </script>
 </body>
 </html>
@@ -885,7 +885,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           await set(panel.menus.x, 'phase');
           await set(panel.menus.y, 'local');
           panel.clock = 0;
-          await new Promise((r) => setTimeout(r, 150));
+          while ([2, 7, 12].some((i) => alongCached(orbitOf(i), 'local', 1) === undefined)) await new Promise((r) => setTimeout(r, 50));
           await frames();
           const curve = panel.hits.curve;
           const markers = [];

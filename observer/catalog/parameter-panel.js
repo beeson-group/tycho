@@ -1540,7 +1540,7 @@ export class ParameterPanel {
     const mine = curves.find((curve) => curve.i === current);
     const local = mine !== undefined && data.local?.values.length === mine.x.length ? data.local : null;
     const sample = local === null ? { line: {} } : { colormap: { name: local.colormap, range: local.truncate } };
-    this.#legend(data, mine === undefined ? undefined : sample);
+    this.#legend(data, sample);
     Object.assign(plot, {
       left: INSET.left,
       top: INSET.top,
@@ -1998,7 +1998,7 @@ export class ParameterPanel {
           ]
         : [
             this.#along
-              ? { id: "family", label: "Member", alternate: "Family", ...(curve ?? family) }
+              ? { id: "family", label: "Member", alternate: "Family", ...curve }
               : { id: "family", label: "Family", alternate: "Member", ...family },
           ]),
       ...Object.entries(BIFURCATION).map(([id, { label, marker }]) => ({

@@ -544,6 +544,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           ends: number[][];
           wanted: number[][];
           moves: string[];
+          shown: number;
         }>(`
           const { panel } = catalogPage.ui;
           panel.legend.collapsed = false;
@@ -573,14 +574,28 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           const ends = [3, sample.width - 4].map((x) => [...g.getImageData(x, sample.height >> 1, 1, 1).data.slice(0, 3)]);
           const truncate = tycho.LOCAL_STABILITY.truncate[catalogPage.view.theme];
           const wanted = truncate.map((t) => tycho.colormapCss(tycho.LOCAL_STABILITY.colormap, t).match(/\\d+/g).map(Number));
+          const sorted = Array.from(catalogPage.slot.branch.period).sort((a, b) => a - b);
+          const gap = sorted.reduce((widest, p, i) => (i > 0 && p - sorted[i - 1] > sorted[widest] - sorted[widest - 1] ? i : widest), 1);
+          await step('empty', async () => {
+            await bound('period', 0, (sorted[gap - 1] + sorted[gap]) / 2);
+            await bound('period', 1, (sorted[gap - 1] + sorted[gap]) / 2);
+          });
+          const shown = catalogPage.slot.members.length;
+          await step('clear', async () => {
+            control('clear').click();
+            await settle();
+          });
           await step('back', () => axis('x', 'jacobi'));
-          return { entries, truncate, ends, wanted, moves };`);
+          return { entries, truncate, ends, wanted, moves, shown };`);
         expect(await errors()).toEqual([]);
         expect(seen.moves).toEqual([]);
-        expect(seen.entries.map((entry) => entry.label)).toEqual(['Family', 'Member', 'Member', 'Family']);
+        expect(seen.shown).toBe(0);
+        expect(seen.entries.map((entry) => entry.label)).toEqual(['Family', 'Member', 'Member', 'Member', 'Member', 'Family']);
         expect(seen.entries[1]).toEqual({ label: 'Member', line: {} });
         expect(seen.entries[2]).toEqual({ label: 'Member', colormap: { name: 'magma', range: seen.truncate } });
-        expect(seen.entries[3]).toEqual(seen.entries[0]);
+        expect(seen.entries[3]).toEqual(seen.entries[1]);
+        expect(seen.entries[4]).toEqual(seen.entries[2]);
+        expect(seen.entries[5]).toEqual(seen.entries[0]);
         for (const [k, rgb] of seen.ends.entries()) for (const [c, v] of rgb.entries()) expect(Math.abs(v - seen.wanted[k]![c]!)).toBeLessThan(24);
       }, 120_000);
 

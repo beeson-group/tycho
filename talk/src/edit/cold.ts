@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { tokenize } from '../editor/tokens.ts';
-import { fileInside, type Overlays } from './http.ts';
+import { fileInside, segmentsOf, type Overlays } from './http.ts';
 
 const INLINE_FONT = /latin-modern-roman-(?:400-normal|400-italic|500-normal)\.woff2$/;
 const FACE = /@font-face\s*\{[^}]*\}/gi;
@@ -46,7 +46,8 @@ export const warmTheme = (cookie: string | undefined): string | null => /(?:^|;\
 export async function coldHtml(html: string, fp: string, root: string, overlays: Overlays | undefined): Promise<string> {
   const versioned = new RegExp(`^@${fp}/(?:theme|brand)/.+\\.(?:css|js)$`);
   const bytes = async (url: string): Promise<Buffer | null> => {
-    const file = await fileInside(root, (url.startsWith(`@${fp}/`) ? url.slice(fp.length + 2) : url).split('/'), overlays);
+    const segments = segmentsOf(url.startsWith(`@${fp}/`) ? url.slice(fp.length + 2) : url);
+    const file = segments && (await fileInside(root, segments, overlays));
     return file ? readFile(file).catch(() => null) : null;
   };
   const read = async (url: string): Promise<Piece | null> => {
@@ -74,7 +75,7 @@ export async function coldHtml(html: string, fp: string, root: string, overlays:
   const tokens = tokenize(html);
   const edits: { start: number; end: number; text: string }[] = [];
   const warm: string[] = [];
-  const backdrops: string[] = [];
+  const backdrops = new Set<string>();
   let sections = 0;
   let depth = 0;
   let beeson = false;
@@ -86,7 +87,7 @@ export async function coldHtml(html: string, fp: string, root: string, overlays:
     if (t.name === 'section' && !depth++) sections++;
     const value = (name: string) => t.attrs.find((a) => a.name === name)?.value ?? '';
     const data = value('data-trajectories');
-    if (sections === 1 && depth && /\.js$/.test(data)) backdrops.push(/^(theme|brand)\//.test(data) ? `@${fp}/${data}` : data);
+    if (sections === 1 && depth && /\.js$/.test(data)) backdrops.add(/^(theme|brand)\//.test(data) ? `@${fp}/${data}` : data);
     if (t.name === 'link' && /\bstylesheet\b/i.test(value('rel')) && versioned.test(value('href'))) {
       const got = await piece(value('href'));
       if (!got) continue;
@@ -105,7 +106,7 @@ export async function coldHtml(html: string, fp: string, root: string, overlays:
   if (!edits.length) return html;
   const late: string[] = [];
   let data = `<style>${faces}</style>`;
-  for (const url of beeson ? backdrops : []) {
+  for (const url of beeson ? backdrops : new Set<string>()) {
     const file = await piece(url);
     if (!file) continue;
     data += script(url, file.text);

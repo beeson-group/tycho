@@ -124,8 +124,16 @@ export async function askTaken(client: Client, name: string): Promise<boolean> {
   }
 }
 
-export async function join(client: Client, text: string, v: string, copy: Copy | null = null): Promise<void> {
+export async function join(client: Client, text: string, v: string, copy: Copy | null = null, bootHello: HelloAnswer | null = null): Promise<void> {
   if (copy) copy = await accept(client, copy, text, v);
+  if (bootHello && !copy) {
+    store(NAME, bootHello.name);
+    store(PERSON, bootHello.person);
+    client.begin(bootHello, text, v);
+    joined(client);
+    beforeJoin(client, null);
+    return;
+  }
   const onto = (deck: string): string => {
     if (!copy || deck === copy.base) return copy?.mine ?? deck;
     const own = changes(text, deck);

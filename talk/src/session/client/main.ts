@@ -1,5 +1,5 @@
 import type { Entry, Handover } from './handover.ts';
-import { canEdit, type Role } from '../protocol.ts';
+import { canEdit, type HelloAnswer, type Role } from '../protocol.ts';
 import type { Dialog } from '../../editor/ui/dialog.ts';
 import { install as activity } from './activity.ts';
 import { Client, RETRY } from './client.ts';
@@ -63,33 +63,62 @@ function loadAgain(handover: Handover, title: string, text: string): Promise<nev
   return new Promise(() => {});
 }
 
+type SessionBoot = { v: string; role: Role | null; managed: boolean; text: string; hello?: HelloAnswer };
+
+function takeBoot(): SessionBoot | null {
+  const el = document.getElementById('beeson-session-boot');
+  if (!el) return null;
+  el.remove();
+  try {
+    const parsed = JSON.parse(el.textContent ?? '') as SessionBoot;
+    return parsed && typeof parsed.v === 'string' && typeof parsed.text === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 async function start(given: Handover): Promise<boolean> {
   const handover = { ...given, dialog: withClass(given.dialog) };
   const { app, port } = handover;
-  const response = await fetchPage(handover);
-  if (response.status === 409) {
-    location.replace(pageLink() + location.hash);
-    return new Promise(() => {});
+  const boot = takeBoot();
+  let v: string | null;
+  let text: string;
+  let managed: boolean;
+  let role: Role | null;
+  let bootHello: HelloAnswer | null = null;
+  if (boot) {
+    port.served(true);
+    v = boot.v;
+    text = boot.text;
+    managed = boot.managed;
+    role = boot.role === 'owner' || boot.role === 'editor' || boot.role === 'viewer' || boot.role === 'show' ? boot.role : null;
+    bootHello = boot.hello ?? null;
+  } else {
+    const response = await fetchPage(handover);
+    if (response.status === 409) {
+      location.replace(pageLink() + location.hash);
+      return new Promise(() => {});
+    }
+    v = response.headers.get('x-session-version');
+    if (!response.ok) return loadAgain(handover, 'This page cannot join the session', `The edit command answered ${response.status}. Load the page again, or open the address that the host shared.`);
+    const served = response.headers.has('x-edit-command');
+    port.served(served);
+    if (!v) {
+      const dialog = handover.dialog({
+        title: served ? 'This page is not the deck of the session' : 'This page is not served by an edit command',
+        text: served
+          ? 'In a session, index.html of the talk folder is edited. This deck is edited without a session.'
+          : 'The deck is edited without a session. Double-click run-macos.command (macOS), run-windows.cmd (Windows), or run-linux.sh (Linux) in the talk folder, or run node theme/edit.mjs there, and open the address that it prints.',
+        buttons: [{ label: 'OK', value: 'ok', primary: true }],
+      });
+      void dialog.open().then(() => dialog.el.remove());
+      return false;
+    }
+    text = await response.text();
+    managed = response.headers.get('x-slides-managed') === '1';
+    const header = response.headers.get('x-slides-role') as Role | null;
+    role = header === 'owner' || header === 'editor' || header === 'viewer' || header === 'show' ? header : null;
   }
-  const v = response.headers.get('x-session-version');
-  if (!response.ok) return loadAgain(handover, 'This page cannot join the session', `The edit command answered ${response.status}. Load the page again, or open the address that the host shared.`);
-  const served = response.headers.has('x-edit-command');
-  port.served(served);
-  if (!v) {
-    const dialog = handover.dialog({
-      title: served ? 'This page is not the deck of the session' : 'This page is not served by an edit command',
-      text: served
-        ? 'In a session, index.html of the talk folder is edited. This deck is edited without a session.'
-        : 'The deck is edited without a session. Double-click run-macos.command (macOS), run-windows.cmd (Windows), or run-linux.sh (Linux) in the talk folder, or run node theme/edit.mjs there, and open the address that it prints.',
-      buttons: [{ label: 'OK', value: 'ok', primary: true }],
-    });
-    void dialog.open().then(() => dialog.el.remove());
-    return false;
-  }
-  const text = await response.text();
-  const managed = response.headers.get('x-slides-managed') === '1';
-  const header = response.headers.get('x-slides-role') as Role | null;
-  const role = header === 'owner' || header === 'editor' || header === 'viewer' || header === 'show' ? header : null;
   const readOnly = managed && role !== null && !canEdit(role);
   if (readOnly) port.viewOnly();
   port.begin();
@@ -112,7 +141,7 @@ async function start(given: Handover): Promise<boolean> {
   for (const install of PARTS) install(client);
   port.figures({ state: () => client.figures, token: () => client.token, on: (fn) => void client.on('figures', fn), host: () => client.host });
   void restore(client)
-    .then((kept) => join(client, text, v, kept))
+    .then((kept) => join(client, text, v, kept, bootHello))
     .catch((e) => app.fail(e));
   return true;
 }

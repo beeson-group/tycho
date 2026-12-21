@@ -25,7 +25,23 @@ export function load(app: App, port: Port): () => Promise<boolean> {
     port.served(false);
     return async () => false;
   }
-  const loaded = given ? Promise.resolve(given) : script('session.js').then(() => (window as { BeesonSession?: Entry }).BeesonSession ?? null, () => null);
+  const existing = document.querySelector<HTMLScriptElement>('script[data-slides-session]');
+  const passed =
+    !!existing &&
+    existing.defer &&
+    !!document.currentScript &&
+    !!(existing.compareDocumentPosition(document.currentScript) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const loaded = given
+    ? Promise.resolve(given)
+    : existing
+      ? passed
+        ? Promise.resolve(null)
+        : new Promise<Entry | null>((done) => {
+            const check = () => done((window as { BeesonSession?: Entry }).BeesonSession ?? null);
+            existing.addEventListener('load', check, { once: true });
+            existing.addEventListener('error', () => done(null), { once: true });
+          })
+      : script('session.js').then(() => (window as { BeesonSession?: Entry }).BeesonSession ?? null, () => null);
   const engine = loadEngine();
   return async () => {
     const [entry, installed] = await Promise.all([loaded, engine]);

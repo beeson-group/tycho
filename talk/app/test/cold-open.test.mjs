@@ -20,7 +20,7 @@ async function call(base, path, { cookie, body } = {}) {
   return { data: await res.json(), setCookie: res.headers.getSetCookie() };
 }
 
-test('the first visit of a talk needs one response for a usable editor, and a save keeps the bytes of index.html', { timeout: 240_000 }, async (t) => {
+test('the first visit of a talk over a far link needs one response for a usable editor, and a save keeps the bytes of index.html', { timeout: 240_000 }, async (t) => {
   const undo = [];
   t.after(async () => {
     for (const step of undo.reverse()) await step();
@@ -56,7 +56,7 @@ test('the first visit of a talk needs one response for a usable editor, and a sa
   undo.push(() => new Promise((done) => (proxy.closeAllConnections(), proxy.close(done))));
   const browser = await launch({ offline: false, proxy: `http://127.0.0.1:${proxy.address().port}` });
   undo.push(() => browser.close());
-  const visit = async (before) => open(browser, `${(await call(running.url, `/api/projects/${project.id}/ticket`, { cookie })).data.launchUrl}&edit&session`, { before });
+  const visit = async (before) => open(browser, `${(await call(running.url, `/api/projects/${project.id}/ticket`, { cookie })).data.launchUrl}&edit&session&far`, { before });
 
   let first;
   const opened = visit((page) => void (first = page));

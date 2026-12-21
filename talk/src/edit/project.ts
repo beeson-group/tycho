@@ -1044,7 +1044,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     let bootJson: string | null = null;
     let injectHead = '';
     let editorScripts = '';
-    const cold = !!options.themeFingerprint && warmTheme(request.headers.cookie) !== options.themeFingerprint;
+    const cold = names.has('far') && !!options.themeFingerprint && warmTheme(request.headers.cookie) !== options.themeFingerprint;
     if (names.has('session')) {
       const mode = request.headers['sec-fetch-mode'];
       const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');

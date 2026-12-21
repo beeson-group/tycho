@@ -2437,9 +2437,9 @@ test('dashboard returns launch tickets and index.html redeems a ticket in one ro
   assert.match(String(res.headers['set-cookie'] ?? ''), new RegExp(`slides_proj_${project.id.replace(/[^A-Za-z0-9_-]/g, '_')}=`));
   const html = res.text;
   assert.match(html, /history\.replaceState/);
-  assert.match(html, /<script type="text\/plain" data-cold="@[0-9a-f]{12}\/theme\/editor-session\.js">/);
-  assert.match(html, /<script type="text\/plain" data-cold="@[0-9a-f]{12}\/theme\/session\.js" data-slides-session>/);
-  assert.match(html, /<script type="text\/plain" data-cold="@[0-9a-f]{12}\/theme\/editor\.js" data-slides-editor>/);
+  assert.match(html, /<script defer src="@[0-9a-f]{12}\/theme\/editor-session\.js"><\/script>/);
+  assert.match(html, /<script defer src="@[0-9a-f]{12}\/theme\/session\.js" data-slides-session><\/script>/);
+  assert.match(html, /<script defer src="@[0-9a-f]{12}\/theme\/editor\.js" data-slides-editor><\/script>/);
   const bootMatch = /<script type="application\/json" id="beeson-session-boot">([\s\S]*?)<\/script>/.exec(html);
   assert.ok(bootMatch, 'missing session boot JSON');
   const boot = JSON.parse(bootMatch[1]);

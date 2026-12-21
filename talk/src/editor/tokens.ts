@@ -160,3 +160,29 @@ export function withTheme(html: string, mode: 'dark' | 'light'): string {
   const at = tag.selfClosing ? tag.end - 2 : tag.end - 1;
   return `${html.slice(0, at)} data-theme="${mode}"${html.slice(at)}`;
 }
+
+const VERSIONED_TAGS = new Map([
+  ['link', 'href'],
+  ['script', 'src'],
+]);
+
+export function rewriteThemeUrls(html: string, fp: string): string {
+  const edits: { start: number; end: number; text: string }[] = [];
+  for (const token of tokenize(html)) {
+    if (token.type !== 'start') continue;
+    const attr = VERSIONED_TAGS.get(token.name);
+    if (!attr) continue;
+    for (const a of token.attrs) {
+      if (a.name !== attr || a.value === null) continue;
+      const m = /^(\.\/)?(theme|brand)\/(?!@)/.exec(a.value);
+      if (!m) continue;
+      const quoted = html[a.end - 1] === '"' || html[a.end - 1] === "'";
+      const valueStart = a.end - (quoted ? 1 : 0) - a.value.length;
+      const next = `@${fp}/${m[2]}/${a.value.slice(m[0].length)}`;
+      edits.push({ start: valueStart, end: valueStart + a.value.length, text: next });
+    }
+  }
+  let out = html;
+  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return out;
+}

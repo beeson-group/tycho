@@ -299,7 +299,7 @@ test('a managed client stays in its session after the end, so nothing asks to sa
   const { Client } = await import('../src/session/client/client.ts');
   const run = (managed, ended) => {
     const calls = [];
-    const port = { onChange() {}, onSave() {}, onReload() {}, setStatus: (s) => calls.push(`status ${s}`), end: () => calls.push('end') };
+    const port = { onChange() {}, onSave() {}, onShow() {}, onReload() {}, setStatus: (s) => calls.push(`status ${s}`), end: () => calls.push('end') };
     const client = new Client({ app: {}, port });
     client.managed = managed;
     client.end(ended);

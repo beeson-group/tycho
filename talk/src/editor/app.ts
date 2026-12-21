@@ -146,7 +146,7 @@ export class App {
   state: State = 'starting';
   dirty = false;
   note: { text: string; warn: boolean } | null = null;
-  session: { status: string | null; save(): Promise<void> | void; sent(): Promise<void> } | null = null;
+  session: { status: string | null; shown: string | null; save(): Promise<void> | void; sent(): Promise<void> } | null = null;
   autosave = false;
   readOnly = false;
   overflow = 0;

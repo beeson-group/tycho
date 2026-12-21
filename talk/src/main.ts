@@ -260,6 +260,8 @@ function ensureMathJax(): Promise<void> {
     if (d.mathjaxConfig) await loadScript(d.mathjaxConfig);
     await loadScript(d.mathjax!);
     await window.MathJax?.startup?.promise;
+    const slide = window.Reveal.getCurrentSlide();
+    if (slide) applySteps(slide);
     document.dispatchEvent(new Event('beeson:math-ready'));
   })().catch((e) => {
     mathjaxLoad = null;
@@ -469,14 +471,18 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   void document.fonts.ready.then(() => syncCitations());
   const { internal } = hooks;
   if (internal) initTimedSteps(deck, forDeck, internal);
-  const current = deck.getCurrentSlide();
+  let current = deck.getCurrentSlide();
   if (lazy) {
     warmFn = (gate) => {
       const mountRest = async () => {
         await gate?.();
         hydrateMedia(document);
         void mountFigures(document, get());
-        completeAll();
+        if (still()) completeAll();
+        else {
+          remount();
+          if (deck.getCurrentSlide() !== current) show(deck.getCurrentSlide());
+        }
         syncViewers(get());
         document.dispatchEvent(new Event('beeson:ready'));
       };
@@ -486,6 +492,11 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     void mountFigures(current, get());
     if (current.querySelector('tycho-viewer, .surface')) await ensureTycho();
     if (needsMathIn(current)) await ensureMathJax();
+    if (deck.getCurrentSlide() !== current) {
+      current = deck.getCurrentSlide();
+      hydrateMedia(current);
+      void mountFigures(current, get());
+    }
   }
   remount(lazy ? current : document);
   initCursor(() => backdrops, () => deck.getCurrentSlide(), !EDITING);
@@ -532,6 +543,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
 
   if (still()) completeAll(lazy ? current : document);
   else show(current);
+  if (lazy && !EDITING) void Promise.all([document.fonts.ready, ...within(current).map((o) => o.ready)]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(warm, 80))));
   deck.on('slidechanged', (event) => {
     const ev = event as SlideEvent;
     if (!still()) for (const o of within(ev.previousSlide)) if (!ev.currentSlide.contains(o.el)) o.reset();

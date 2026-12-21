@@ -491,7 +491,10 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
             return [read(x - 3, top), read(x, (top + bottom) / 2), read(x - 3, bottom)];
           };
           const other = () => {
-            const j = panel.hits.members.findIndex((i, k) => e.members.includes(i) && Math.abs(panel.hits.px[k] - at()[0]) > 12);
+            const { members, px } = panel.hits;
+            const middle = (Math.min(...px) + Math.max(...px)) / 2;
+            const away = [...members.keys()].filter((k) => e.members.includes(members[k]) && Math.abs(px[k] - at()[0]) > 12);
+            const j = away.reduce((a, b) => (Math.abs(px[b] - middle) < Math.abs(px[a] - middle) ? b : a));
             return [read(panel.hits.px[j], panel.hits.top[j]), read(panel.hits.px[j], panel.hits.bottom[j])];
           };
           const probe = document.createElement('span');

@@ -43,7 +43,12 @@ export function writeDeck(win: Window, url: string, text: string): void {
   doc.close();
 }
 
+let over: Promise<void> = Promise.resolve();
+export const showOver = (): Promise<void> => over;
+
 export function startShow(app: App, ended?: () => void): Stage {
+  let done = () => {};
+  over = new Promise((r) => (done = r));
   injectStyle('show', CSS);
   const el = make('div', 'beeson-edit-show') as Requestable;
   const frame = make('iframe');
@@ -79,6 +84,7 @@ export function startShow(app: App, ended?: () => void): Stage {
     const slide = at && slideAt(app, at);
     if (slide) app.showSlide(slide);
     window.focus();
+    done();
     ended?.();
   };
   const onMessage = (ev: MessageEvent) => {

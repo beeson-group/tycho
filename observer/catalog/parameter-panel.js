@@ -153,6 +153,40 @@ export const PARAMETER = {
 };
 
 const ALONG = new WeakMap();
+const PENDING = new WeakMap();
+
+export function alongCached(orbit, id) {
+  return ALONG.get(orbit)?.[id];
+}
+
+export function computeAlong(orbit, id, massRatio, done) {
+  if (ALONG.get(orbit)?.[id] !== undefined) return null;
+  let entry = PENDING.get(orbit);
+  if (entry === undefined) {
+    const time = alongOrbit(orbit, 'time');
+    const period = orbit.time[orbit.time.length - 1] - orbit.time[0];
+    const listeners = new Set();
+    const job = new tycho.LocalStabilityComputation([orbit.states.slice(0, 6), period, massRatio], time, {}, (finished) => {
+      let columns = ALONG.get(orbit);
+      if (columns === undefined) ALONG.set(orbit, (columns = {}));
+      columns[id] = finished.values;
+      PENDING.delete(orbit);
+      for (const listener of [...listeners]) listener(finished.values);
+    });
+    entry = { job, listeners };
+    PENDING.set(orbit, entry);
+  }
+  entry.listeners.add(done);
+  return {
+    cancel() {
+      entry.listeners.delete(done);
+      if (entry.listeners.size === 0) {
+        entry.job.cancel();
+        if (PENDING.get(orbit) === entry) PENDING.delete(orbit);
+      }
+    },
+  };
+}
 
 export function alongOrbit(orbit, id, massRatio) {
   let columns = ALONG.get(orbit);
@@ -1010,6 +1044,7 @@ export class ParameterPanel {
   #current = -1;
   #changedAt = -Infinity;
   #settling = 0;
+  #computing = { orbit: null, job: null };
 
   constructor(container, { x, y, onpick, onaxes, onclock } = {}) {
     if (!styled) document.head.prepend(tag("style", { text: STYLE }));
@@ -1311,14 +1346,34 @@ export class ParameterPanel {
           PARAMETER[id]?.costly && ALONG.get(data.orbit(i))?.[id] === undefined,
       );
     const pending = drawn.filter(unready);
-    if (pending.length > (hurried ? 0 : 1)) {
-      if (!hurried)
-        for (const id of [this.axes.x, this.axes.y])
-          if (PARAMETER[id]?.costly)
-            alongOrbit(data.orbit(pending.at(-1)), id, data.massRatio);
-      clearTimeout(this.#settling);
-      this.#settling = setTimeout(() => this.draw(), hurried ? SETTLE : 0);
-      return;
+    if (pending.length > 0) {
+      const target = data.orbit(pending.at(-1));
+      if (hurried) {
+        this.#computing.job?.cancel();
+        this.#computing = { orbit: null, job: null };
+        clearTimeout(this.#settling);
+        this.#settling = setTimeout(() => this.draw(), SETTLE);
+        return;
+      }
+      if (this.#computing.orbit !== target) {
+        this.#computing.job?.cancel();
+        this.#computing = { orbit: null, job: null };
+        const id = [this.axes.x, this.axes.y].find((axis) => PARAMETER[axis]?.costly);
+        const job = computeAlong(target, id, data.massRatio, () => {
+          if (this.#computing.job !== job) return;
+          this.#computing = { orbit: null, job: null };
+          this.draw();
+        });
+        if (job !== null) {
+          this.#computing = { orbit: target, job };
+          return;
+        }
+      } else {
+        return;
+      }
+    } else if (this.#computing.job !== null) {
+      this.#computing.job.cancel();
+      this.#computing = { orbit: null, job: null };
     }
     const curves = drawn.map((i) => {
       const orbit = data.orbit(i);

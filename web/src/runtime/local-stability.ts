@@ -1,8 +1,62 @@
-import { LOCAL_STABILITY } from '../cr3bp.js';
+import { LOCAL_STABILITY, localStabilityStepwise, type PeriodicOrbitLike } from '../cr3bp.js';
 import type { Color, ColorSpec, Overlay } from '../scene.js';
 import { colormap } from './colormaps.js';
 
 const LEGEND_COLORS = 8;
+
+/**
+ * The options of a {@link LocalStabilityComputation}: the `horizon` in TU, which defaults to one period, and the time per animation frame in `chunk` ms.
+ */
+export interface LocalStabilityComputationOptions {
+  horizon?: number;
+  chunk?: number;
+}
+
+/**
+ * The local stability of a periodic orbit at `times` in TU, computed in steps of `chunk` ms per animation frame, so that the page stays responsive on slow
+ * machines. `update` is called once the values are computed.
+ */
+export class LocalStabilityComputation {
+  /** The values of the local stability in TU⁻¹, or null until they are computed. */
+  values: Float64Array | null = null;
+  /** Whether the values are computed, or the computation was canceled. */
+  done = false;
+  private readonly steps: Generator<void, Float64Array>;
+  private readonly chunk: number;
+  private frame = 0;
+
+  constructor(
+    orbit: PeriodicOrbitLike,
+    times: ArrayLike<number>,
+    options: LocalStabilityComputationOptions,
+    private readonly update: (computation: LocalStabilityComputation) => void,
+  ) {
+    this.steps = localStabilityStepwise(orbit, times, options);
+    this.chunk = options.chunk ?? 8;
+    this.frame = requestAnimationFrame(() => this.step());
+  }
+
+  /** Stops the computation. `update` is not called again. */
+  cancel(): void {
+    cancelAnimationFrame(this.frame);
+    this.done = true;
+  }
+
+  private step(): void {
+    if (this.done) return;
+    const end = performance.now() + this.chunk;
+    let s;
+    do s = this.steps.next();
+    while (!s.done && performance.now() < end);
+    if (!s.done) {
+      this.frame = requestAnimationFrame(() => this.step());
+      return;
+    }
+    this.values = s.value;
+    this.done = true;
+    this.update(this);
+  }
+}
 
 /**
  * The range of the colormap of the local stability over the values `values`, in TU⁻¹. The range is centered on the middle of the values, and its span is at

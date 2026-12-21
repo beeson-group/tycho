@@ -14,6 +14,7 @@ import {
   logLargestSingularValue,
   librationPoints,
   localStability,
+  localStabilityStepwise,
   manifoldArc,
   manifoldArcStepwise,
   manifoldStarts,
@@ -109,13 +110,23 @@ describe('the shared cases of the local stability and the manifolds', () => {
     ]);
     expect([
       index.localStability,
+      index.localStabilityStepwise,
       index.manifoldStarts,
       index.manifoldStartsStepwise,
       index.equilibriumStarts,
       index.manifoldArc,
       index.manifoldArcStepwise,
       index.symplecticDefect,
-    ]).toEqual([localStability, manifoldStarts, manifoldStartsStepwise, equilibriumStarts, manifoldArc, manifoldArcStepwise, symplecticDefect]);
+    ]).toEqual([
+      localStability,
+      localStabilityStepwise,
+      manifoldStarts,
+      manifoldStartsStepwise,
+      equilibriumStarts,
+      manifoldArc,
+      manifoldArcStepwise,
+      symplecticDefect,
+    ]);
   });
 
   it.each(Object.keys(cases.orbits))('give the answers of pytycho for the periodic orbit %s', (name) => {
@@ -264,7 +275,54 @@ describe('the local stability', () => {
 
   it('refuses a horizon that is not above 0 and at most one period', () => {
     const recipe = orbit('earth-moon-halo-l1');
-    for (const horizon of [0, -1, 1.01 * recipe.period, NaN, Infinity]) expect(() => localStability(recipe, [0], { horizon })).toThrow(RangeError);
+    for (const horizon of [0, -1, 1.01 * recipe.period, NaN, Infinity]) {
+      expect(() => localStability(recipe, [0], { horizon })).toThrow(RangeError);
+      expect(() => localStabilityStepwise(recipe, [0], { horizon })).toThrow(RangeError);
+    }
+  });
+
+  it('is the same when computed step by step, yielding after each step of the integrator and at each time', () => {
+    for (const name of ['earth-moon-halo-l1', 'sun-earth-halo-l2']) {
+      const recipe = orbit(name);
+      const phases = Array.from({ length: 16 }, (_, i) => (i * recipe.period) / 16);
+      const steps = localStabilityStepwise(recipe, phases);
+      let yields = 0;
+      let step = steps.next();
+      for (; !step.done; step = steps.next()) yields++;
+      expect(yields).toBeGreaterThan(nodeFactors(recipe).nodes.length + phases.length);
+      expect(Array.from(step.value)).toEqual(Array.from(localStability(recipe, phases)));
+
+      const horizon = 0.25 * recipe.period;
+      const shortSteps = localStabilityStepwise(recipe, phases.slice(0, 4), { horizon });
+      let shortYields = 0;
+      let shortStep = shortSteps.next();
+      for (; !shortStep.done; shortStep = shortSteps.next()) shortYields++;
+      expect(shortYields).toBeGreaterThan(nodeFactors(recipe).nodes.length + 4);
+      expect(Array.from(shortStep.value)).toEqual(Array.from(localStability(recipe, phases.slice(0, 4), { horizon })));
+    }
+  });
+
+  it('yields in small steps on a Saturn-Enceladus long period L4 orbit', () => {
+    const recipe: PeriodicOrbit = {
+      model: 'cr3bp/1',
+      mass_ratio: 1.901109735892602e-7,
+      state: [0.499999809889026, 0.8660254070428111, 0, 3.6656248320294763e-9, -2.1164528053456255e-9, 0],
+      period: 5546.620800718956,
+    };
+    const phases = Array.from({ length: 200 }, (_, i) => (i * recipe.period) / 200);
+    const steps = localStabilityStepwise(recipe, phases);
+    let yields = 0;
+    let longest = 0;
+    let step = steps.next();
+    while (!step.done) {
+      yields++;
+      const t0 = performance.now();
+      step = steps.next();
+      longest = Math.max(longest, performance.now() - t0);
+    }
+    expect(yields).toBeGreaterThan(1000);
+    expect(longest).toBeLessThan(8);
+    expect(Array.from(step.value)).toEqual(Array.from(localStability(recipe, phases)));
   });
 
   it('is never negative, and positive on a stable DRO', () => {

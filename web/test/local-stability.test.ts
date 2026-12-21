@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { LOCAL_STABILITY } from '../src/cr3bp';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LOCAL_STABILITY, localStability, type PeriodicOrbit } from '../src/cr3bp';
 import * as index from '../src/index';
-import { localStabilityColor, localStabilityLegend, localStabilityRange } from '../src/runtime/local-stability';
+import { LocalStabilityComputation, localStabilityColor, localStabilityLegend, localStabilityRange } from '../src/runtime/local-stability';
 import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { MemoryArrays } from '../src/container';
@@ -16,7 +17,8 @@ const closeTo = (actual: number[], expected: number[]) => expected.forEach((e, i
 describe('the coloring by the local stability', () => {
   it('is exported from the runtime, with the part of the colormap of each theme', () => {
     expect(LOCAL_STABILITY.truncate).toEqual({ dark: [0.2, 1], light: [0.2, 0.85] });
-    expect([index.localStabilityRange, index.localStabilityColor, index.localStabilityLegend]).toEqual([
+    expect([index.LocalStabilityComputation, index.localStabilityRange, index.localStabilityColor, index.localStabilityLegend]).toEqual([
+      LocalStabilityComputation,
       localStabilityRange,
       localStabilityColor,
       localStabilityLegend,
@@ -80,5 +82,66 @@ describe('the coloring by the local stability', () => {
       local: Float32Array.of(0.2, 0.25, 0.3),
     });
     expect(validate(scene, arrays)).toEqual([]);
+  });
+});
+
+describe('a local stability computation', () => {
+  const cases = JSON.parse(readFileSync(new URL('../../spec/objects/manifolds.json', import.meta.url), 'utf-8')) as {
+    orbits: Record<string, { recipe: PeriodicOrbit }>;
+  };
+  const orbit = cases.orbits['earth-moon-halo-l1']!.recipe;
+  const phases = Array.from({ length: 32 }, (_, i) => (i * orbit.period) / 32);
+
+  let frames: Map<number, () => void>;
+  let last = 0;
+  const flush = (most = 100000) => {
+    let n = 0;
+    for (; frames.size > 0 && n < most; n++) {
+      const [id, f] = frames.entries().next().value as [number, () => void];
+      frames.delete(id);
+      f();
+    }
+    return n;
+  };
+
+  beforeEach(() => {
+    frames = new Map();
+    globalThis.requestAnimationFrame = (f: FrameRequestCallback) => (frames.set(++last, () => f(0)), last);
+    globalThis.cancelAnimationFrame = (id: number) => void frames.delete(id);
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+    Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
+  });
+
+  it('computes localStability across frames and calls update once done', () => {
+    let t = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (t += 1));
+    let updates = 0;
+    const c = new LocalStabilityComputation(orbit, phases, { chunk: 3 }, () => updates++);
+    expect([c.done, c.values]).toEqual([false, null]);
+    const ran = flush();
+    now.mockRestore();
+    expect([c.done, updates]).toEqual([true, 1]);
+    expect(ran).toBeGreaterThan(10);
+    expect(Array.from(c.values!)).toEqual(Array.from(localStability(orbit, phases)));
+  });
+
+  it('stops at cancel, without calling update', () => {
+    let t = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (t += 1));
+    let updates = 0;
+    const c = new LocalStabilityComputation(orbit, phases, { chunk: 3 }, () => updates++);
+    flush(2);
+    c.cancel();
+    flush();
+    now.mockRestore();
+    expect([c.done, c.values, updates]).toEqual([true, null, 0]);
+  });
+
+  it('throws a RangeError on an invalid horizon before scheduling a frame', () => {
+    expect(() => new LocalStabilityComputation(orbit, phases, { horizon: 0 }, () => {})).toThrow(RangeError);
+    expect(frames.size).toBe(0);
   });
 });

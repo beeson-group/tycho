@@ -172,10 +172,12 @@ type RightHandSide = (y: Float64Array, mu: number, out: Float64Array) => void;
 
 type AfterStep = (y: Float64Array, t: number) => 'go' | 'stop' | 'changed';
 
+const DENSE_PAGE = 256;
+
 interface Steps {
   steps: number;
   rejected: number;
-  dense: Float64Array;
+  dense: Float64Array[];
   time: number;
 }
 
@@ -209,7 +211,7 @@ function* integrating(
   const k = Array.from({ length: 7 }, () => new Float64Array(n));
   const stage = new Float64Array(n);
   const next = new Float64Array(n);
-  let dense = new Float64Array(keep ? stride * 256 : 0);
+  const dense: Float64Array[] = [];
   let steps = 0;
   let rejected = 0;
 
@@ -250,24 +252,20 @@ function* integrating(
       continue;
     }
     if (keep) {
-      if (stride * (steps + 1) > dense.length) {
-        const grown = new Float64Array(2 * dense.length);
-        grown.set(dense);
-        dense = grown;
-      }
-      const at = stride * steps;
-      dense[at] = t;
-      dense[at + 1] = h;
+      const page = (dense[steps >> 8] ??= new Float64Array(stride * DENSE_PAGE));
+      const at = stride * (steps & 255);
+      page[at] = t;
+      page[at + 1] = h;
       for (let i = 0; i < keep; i++) {
         const difference = next[i]! - y[i]!;
         const bspl = h * k[0]![i]! - difference;
         let d = 0;
         for (let j = 0; j < 7; j++) d += D[j]! * k[j]![i]!;
-        dense[at + 2 + i] = y[i]!;
-        dense[at + 2 + keep + i] = difference;
-        dense[at + 2 + 2 * keep + i] = bspl;
-        dense[at + 2 + 3 * keep + i] = difference - h * k[6]![i]! - bspl;
-        dense[at + 2 + 4 * keep + i] = h * d;
+        page[at + 2 + i] = y[i]!;
+        page[at + 2 + keep + i] = difference;
+        page[at + 2 + 2 * keep + i] = bspl;
+        page[at + 2 + 3 * keep + i] = difference - h * k[6]![i]! - bspl;
+        page[at + 2 + 4 * keep + i] = h * d;
       }
     }
     steps++;
@@ -288,10 +286,11 @@ function* integrating(
   return { steps, rejected, dense, time: t };
 }
 
-function denseValue(dense: Float64Array, n: number, at: number, theta: number, i: number): number {
-  const c = at + 2 + i;
+function denseValue(dense: Float64Array[], n: number, step: number, theta: number, i: number): number {
+  const page = dense[step >> 8]!;
+  const c = (2 + 5 * n) * (step & 255) + 2 + i;
   const theta1 = 1 - theta;
-  return dense[c]! + theta * (dense[c + n]! + theta1 * (dense[c + 2 * n]! + theta * (dense[c + 3 * n]! + theta1 * dense[c + 4 * n]!)));
+  return page[c]! + theta * (page[c + n]! + theta1 * (page[c + 2 * n]! + theta * (page[c + 3 * n]! + theta1 * page[c + 4 * n]!)));
 }
 
 function roots(x: number): [number, number, number, number, number] {
@@ -359,10 +358,12 @@ export function propagate(state: ArrayLike<number>, massRatio: number, duration:
   const states = new Float64Array(6 * n);
   for (let j = 0; j < n - 1; j++) {
     const position = (j * steps) / (n - 1);
-    const at = 32 * Math.floor(position);
-    const theta = position - Math.floor(position);
-    time[j] = dense[at]! + theta * dense[at + 1]!;
-    for (let i = 0; i < 6; i++) states[6 * j + i] = denseValue(dense, 6, at, theta, i);
+    const step = Math.floor(position);
+    const page = dense[step >> 8]!;
+    const at = 32 * (step & 255);
+    const theta = position - step;
+    time[j] = page[at]! + theta * page[at + 1]!;
+    for (let i = 0; i < 6; i++) states[6 * j + i] = denseValue(dense, 6, step, theta, i);
   }
   time[n - 1] = duration;
   states.set(y, 6 * (n - 1));
@@ -442,7 +443,7 @@ export function isCandidate(orbit: PeriodicOrbitLike): boolean {
   try {
     const { y, steps, dense } = withVariations(state, period, mass_ratio, true);
     let extent = fromPosition(y, 0, state);
-    for (let j = 0; j < steps; j++) extent = Math.max(extent, fromPosition(dense, 32 * j + 2, state));
+    for (let j = 0; j < steps; j++) extent = Math.max(extent, fromPosition(dense[j >> 8]!, 32 * (j & 255) + 2, state));
     const closure = apart(y, state);
     return !(closure <= CLOSURE_TOLERANCE * norm(y.subarray(6)) && closure <= EXTENT_TOLERANCE * extent);
   } catch {
@@ -814,7 +815,7 @@ interface Factorization {
   state: Float64Array;
   period: number;
   massRatio: number;
-  dense: Float64Array;
+  dense: Float64Array[];
   steps: number;
   nodes: number[];
   firstSteps: number[];
@@ -867,13 +868,14 @@ function at(f: Factorization, tau: number): { values: Float64Array; segment: num
   let high = f.steps - 1;
   while (low < high) {
     const middle = (low + high + 1) >> 1;
-    if (f.dense[STRIDE * middle]! <= tau) low = middle;
+    if (f.dense[middle >> 8]![STRIDE * (middle & 255)]! <= tau) low = middle;
     else high = middle - 1;
   }
-  const start = STRIDE * low;
-  const theta = Math.min(1, Math.max(0, (tau - f.dense[start]!) / f.dense[start + 1]!));
+  const page = f.dense[low >> 8]!;
+  const start = STRIDE * (low & 255);
+  const theta = Math.min(1, Math.max(0, (tau - page[start]!) / page[start + 1]!));
   const values = new Float64Array(42);
-  for (let i = 0; i < 42; i++) values[i] = denseValue(f.dense, 42, start, theta, i);
+  for (let i = 0; i < 42; i++) values[i] = denseValue(f.dense, 42, low, theta, i);
   let segment = 0;
   while (segment + 1 < f.firstSteps.length && f.firstSteps[segment + 1]! <= low) segment++;
   return { values, segment };
@@ -882,6 +884,14 @@ function at(f: Factorization, tau: number): { values: Float64Array; segment: num
 function wrap(t: number, period: number): number {
   const tau = t - Math.floor(t / period) * period;
   return tau < period ? tau : 0;
+}
+
+function horizonOf(orbit: PeriodicOrbitLike, options: { horizon?: number }): number {
+  const { period } = periodicOrbit(orbit);
+  const horizon = options.horizon ?? period;
+  if (!(horizon > 0 && horizon <= period))
+    throw new RangeError(`the horizon of the local stability is above 0 and at most the period ${period}, not ${horizon}`);
+  return horizon;
 }
 
 /**
@@ -893,16 +903,32 @@ function wrap(t: number, period: number): number {
  * horizon shrinks. The local stability is never negative. Throws a `RangeError` when the horizon is not above 0 and at most the period.
  */
 export function localStability(orbit: PeriodicOrbitLike, times: ArrayLike<number>, options: { horizon?: number } = {}): Float64Array {
-  const f = factorize(orbit);
-  const horizon = options.horizon ?? f.period;
-  if (!(horizon > 0 && horizon <= f.period))
-    throw new RangeError(`the horizon of the local stability is above 0 and at most the period ${f.period}, not ${horizon}`);
+  return localStabilityComputing(orbit, times, horizonOf(orbit, options), false).next().value as Float64Array;
+}
+
+/**
+ * The computation of {@link localStability} step by step, as a generator that returns the same values. It yields after each step of the integrator and at
+ * each time, so that a page can call `next()` until its time for the frame is spent, and go on in the next frame.
+ */
+export function localStabilityStepwise(orbit: PeriodicOrbitLike, times: ArrayLike<number>, options: { horizon?: number } = {}): Generator<void, Float64Array> {
+  return localStabilityComputing(orbit, times, horizonOf(orbit, options), true);
+}
+
+function* localStabilityComputing(orbit: PeriodicOrbitLike, times: ArrayLike<number>, horizon: number, pauses: boolean): Generator<void, Float64Array> {
+  const f = yield* factorizing(orbit, pauses);
   const cycles: Float64Array[] = [];
   const out = new Float64Array(times.length);
   for (let i = 0; i < times.length; i++) {
+    if (pauses) yield;
     const { values, segment } = at(f, wrap(times[i]!, f.period));
     if (horizon < f.period) {
-      out[i] = logLargestSingularValue(monodromy([values.subarray(0, 6), horizon, f.massRatio]).matrix) / horizon;
+      const y = new Float64Array(42);
+      for (let c = 0; c < 6; c++) {
+        y[c] = values[c]!;
+        y[6 + 7 * c] = 1;
+      }
+      yield* integrating(y, variational, f.massRatio, horizon, CHECK_TOLERANCE, CHECK_TOLERANCE, 0, undefined, pauses);
+      out[i] = logLargestSingularValue(y.subarray(6)) / horizon;
       continue;
     }
     const phi = values.subarray(6);
@@ -1014,12 +1040,13 @@ function* phasing(f: Factorization, count: number, pauses: boolean): Generator<v
   let previous = f.state;
   for (let j = 0; j < f.steps; j++) {
     if (pauses) yield;
-    const start = STRIDE * j;
+    const page = f.dense[j >> 8]!;
+    const start = STRIDE * (j & 255);
     for (let p = 1; p <= parts; p++) {
       const theta = p / parts;
-      const point = [0, 1, 2].map((i) => denseValue(f.dense, 42, start, theta, i));
+      const point = [0, 1, 2].map((i) => denseValue(f.dense, 42, j, theta, i));
       length.push(length.at(-1)! + Math.hypot(point[0]! - previous[0]!, point[1]! - previous[1]!, point[2]! - previous[2]!));
-      time.push(f.dense[start]! + theta * f.dense[start + 1]!);
+      time.push(page[start]! + theta * page[start + 1]!);
       previous = Float64Array.from(point);
     }
   }

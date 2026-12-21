@@ -1,5 +1,5 @@
 import { Catalog, Slot, PARAMETERS, STATE, units, branchName, spread } from './catalog.js';
-import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, BIFURCATION, PHONE, alongOrbit } from './parameter-panel.js';
+import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, BIFURCATION, PHONE, alongOrbit, alongCached, computeAlong } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -214,12 +214,39 @@ function extentOf(parameter) {
 
 const memberVariable = () => (view.colormapVariable === LOCAL ? 'stability' : view.colormapVariable);
 
+const loc = { orbit: null, job: null, range: [-1, 1] };
+
 function localValues() {
-  return alongOrbit(boldOrbit(), 'local', system().mass_ratio);
+  return alongCached(boldOrbit(), LOCAL);
 }
 
 function localRange() {
-  return tycho.localStabilityRange(localValues(), unit().time);
+  const values = localValues();
+  if (values !== undefined) loc.range = tycho.localStabilityRange(values, unit().time);
+  return loc.range;
+}
+
+function syncLocal() {
+  const need = view.colormapVariable === LOCAL && currentMember() !== null;
+  const orbit = need ? boldOrbit() : null;
+  if (!need || alongCached(orbit, LOCAL) !== undefined) {
+    loc.job?.cancel();
+    loc.job = null;
+    loc.orbit = null;
+    return;
+  }
+  if (loc.orbit === orbit && loc.job !== null) return;
+  loc.job?.cancel();
+  loc.orbit = orbit;
+  const job = computeAlong(orbit, LOCAL, system().mass_ratio, () => {
+    if (loc.job !== job) return;
+    loc.job = null;
+    loc.orbit = null;
+    const sameRange = JSON.stringify(localRange()) === drawn.range;
+    refresh(sameRange ? ORBIT : SCENE);
+  });
+  loc.job = job;
+  if (job === null) loc.orbit = null;
 }
 
 function coloring() {
@@ -303,8 +330,18 @@ function familyArrays(length) {
 }
 
 function orbitArrays(length) {
-  const arrays = { ...packSet('orbit', [boldOrbit()], length), 'orbit/value': Float64Array.of(coloring().value(slot.member)) };
-  if (view.colormapVariable === LOCAL) arrays['orbit/local'] = localValues().map((v) => v / unit().time);
+  const orbit = boldOrbit();
+  const arrays = { ...packSet('orbit', [orbit], length), 'orbit/value': Float64Array.of(coloring().value(slot.member)) };
+  if (view.colormapVariable === LOCAL) {
+    const values = alongCached(orbit, LOCAL);
+    if (values !== undefined) {
+      const time = unit().time;
+      arrays['orbit/local'] = values.map((v) => v / time);
+    } else {
+      const [lo, hi] = localRange();
+      arrays['orbit/local'] = new Float64Array(orbit.time.length).fill((lo + hi) / 2);
+    }
+  }
   return arrays;
 }
 
@@ -521,6 +558,7 @@ function mark(level) {
   remember();
   committed();
   syncManifolds();
+  syncLocal();
   refresh(level);
 }
 
@@ -567,7 +605,7 @@ async function flush() {
 }
 
 function rest() {
-  if (stale.level > 0 || stale.busy || stale.frame !== 0) return;
+  if (stale.level > 0 || stale.busy || stale.frame !== 0 || loc.job !== null) return;
   for (const done of stale.waiting.splice(0)) done();
 }
 
@@ -790,6 +828,7 @@ function buildMenu() {
   });
   menu.addEventListener('tycho-object-copy-image', async () => {
     try {
+      await idle();
       await viewer.copyImage({ trim: true });
       say('The image is copied.');
     } catch (error) {
@@ -799,6 +838,7 @@ function buildMenu() {
   menu.addEventListener('tycho-object-contribute', async (event) => {
     const tab = window.open('about:blank', '_blank');
     try {
+      await idle();
       const made = await tycho.contribute([event.detail.object], viewer);
       for (const file of made.files) download(file, file.name);
       if (tab) tab.location.href = made.link;
@@ -1404,7 +1444,7 @@ function drawChart() {
 
 function localColors() {
   const values = localValues();
-  return { values, ...tycho.localStabilityColor(tycho.localStabilityRange(values), view.theme) };
+  return values === undefined ? undefined : { values, ...tycho.localStabilityColor(tycho.localStabilityRange(values), view.theme) };
 }
 
 function integersOf(id, u) {
@@ -1795,6 +1835,7 @@ globalThis.catalogPage = {
     return sent;
   },
   manifolds: man,
+  local: loc,
 };
 
 if (tiled) {

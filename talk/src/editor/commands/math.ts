@@ -328,7 +328,7 @@ export function install(app: App): void {
   });
   c.define({
     id: 'math.hold',
-    label: 'Hold Through the Next Step',
+    label: 'Keep Through the Next Step',
     enabled: (a) => {
       const d = displayOf(formulaOf(a));
       return !!d && !!a.pairing?.elements.get(d)?.open;

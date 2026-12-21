@@ -217,7 +217,7 @@ export class Frames {
     this.rotor = div('beeson-rotor', this.layer);
     touchAdjustmentTarget(this.rotor);
     this.rotor.textContent = '↻';
-    this.rotor.title = 'Drag to rotate, held at multiples of 45°, with Shift in steps of 15°';
+    this.rotor.title = 'Drag to rotate, snapping to multiples of 45°, with Shift in steps of 15°';
     this.spoke = div('beeson-guide spoke', this.layer);
     this.handle = div('beeson-handle', this.layer);
     this.handle.textContent = '⠿';

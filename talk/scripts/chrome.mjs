@@ -352,7 +352,7 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
             if (errorText) throw new Error(`${url}: ${errorText}`);
             await answered(heard, `the load of ${url}`).catch(async (error) => {
               const state = await answered(evaluate(LOADING), 'the state of the page', 5000).catch((e) => e.message.split('\n')[0]);
-              error.message = error.message.replace('\n', `, and the page holds ${JSON.stringify(state)}\n`);
+              error.message = error.message.replace('\n', `, and the page contains ${JSON.stringify(state)}\n`);
               throw error;
             });
           } finally {

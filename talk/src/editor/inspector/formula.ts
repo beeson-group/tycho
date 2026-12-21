@@ -234,7 +234,7 @@ export function formulaPane(app: App, run: Run): Control[] {
   texSection.sync();
   return [
     texSection,
-    ...(display ? [section(null, [checkbox(app, run, 'math.hold', 'Hold through the next step'), note(() => 'The display is held at full opacity while the sentence after it is shown, and while a symbol of it is colored.')])] : []),
+    ...(display ? [section(null, [checkbox(app, run, 'math.hold', 'Keep through the next step'), note(() => 'The display stays at full opacity while the sentence after it is shown, and while a symbol of it is colored.')])] : []),
     colorPart(app, run, shared),
     section(null, [row([note(() => (app.platform === 'mac' ? 'Press ⌥⌘E to put an inline formula at the caret of a text.' : 'Press Alt+= to put an inline formula at the caret of a text.'))])]),
   ];

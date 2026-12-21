@@ -422,7 +422,7 @@ export async function gitDiff(dir: string): Promise<{ diff: string; truncated: b
   const tracked = await runGit(dir, ['diff', 'HEAD', ...shown]).then(
     (r) => r.stdout,
     () =>
-      runGit(dir, ['diff', ...shown]).then(
+      runGit(dir, ['diff', '4b825dc642cb6eb9a060e54bf8d69288fbee4904', ...shown]).then(
         (r) => r.stdout,
         () => '',
       ),

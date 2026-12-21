@@ -105,8 +105,42 @@ def stability_index(matrix: np.ndarray) -> float:
     return (largest + 1 / largest) / 2
 
 
+def orbit_stability_index(state: Any, period: float, mass_ratio: float) -> float:
+    points = cr3bp.propagate(state, mass_ratio, period, rtol=1e-13, atol=1e-13).states
+    r1 = np.sqrt((points[:, 0] + mass_ratio) ** 2 + points[:, 1] ** 2 + points[:, 2] ** 2)
+    r2 = np.sqrt((points[:, 0] - 1.0 + mass_ratio) ** 2 + points[:, 1] ** 2 + points[:, 2] ** 2)
+    point = points[int(np.argmax(np.minimum(r1, r2)))]
+    _, matrix = cr3bp.monodromy((point, period, mass_ratio))
+    flow = cr3bp.derivative(point, mass_ratio)
+    gradient = np.array([flow[3] - 2 * point[4], flow[4] + 2 * point[3], flow[5], -point[3], -point[4], -point[5]])
+    e = flow / np.linalg.norm(flow)
+    h = gradient - float(gradient @ e) * e
+    h /= np.linalg.norm(h)
+    projected = matrix - np.outer(matrix @ e, e) - np.outer(matrix @ h, h)
+    total = float(np.trace(projected))
+    product = (total * total - float(np.trace(projected @ projected))) / 2.0 - 2.0
+    root = np.sqrt(complex(total * total - 4.0 * product))
+    large = (total + (1.0 if total >= 0 else -1.0) * root) / 2.0
+    small = product / large if large != 0 else 0.0
+    largest = 1.0
+    for nu in (large / 2.0, small / 2.0):
+        size = abs(nu + np.sqrt(complex(nu * nu - 1.0)))
+        largest = max(largest, size, 1.0 / size)
+    index = float((largest + 1.0 / largest) / 2.0)
+    return 1.0 if index - 1.0 < 1e-4 else index
+
+
 def corrected_member(task: tuple[str, int, float, list[float], float, float, float, list[list[int]]]) -> dict[str, Any]:
     path, row, mass_ratio, state, period, stability, spacing, negations = task
+    if not is_candidate(state, period, mass_ratio, negations):
+        return {
+            "path": path,
+            "row": row,
+            "state": list(state),
+            "period": period,
+            "jacobi": float(cr3bp.jacobi(state, mass_ratio)),
+            "stability": orbit_stability_index(state, period, mass_ratio),
+        }
     try:
         x, t, matrix, _ = nearest_periodic_orbit(state, period, mass_ratio)
     except ValueError:

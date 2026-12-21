@@ -365,6 +365,19 @@ def test_the_corrector_gives_the_periodic_orbit_nearest_to_a_member_that_does_no
     assert other == {"path": "earth-moon/halo/L1/N", "row": 20, "reason": corrector.OTHER_ORBIT}
 
 
+def test_the_corrector_updates_the_stability_index_of_a_closed_member_without_moving_it(catalog):
+    orbit = ty.query("earth-moon", "halo", 1, "N", catalog=catalog)[20]
+    mass_ratio = orbit["recipe"]["mass_ratio"]
+    state = orbit["recipe"]["state"]
+    period = orbit["recipe"]["period"]
+    assert not cr3bp.is_candidate((state, period, mass_ratio))
+    task = ("earth-moon/halo/L1/N", 20, mass_ratio, state, period, 10 * orbit["parameters"]["stability"], 1e-3, [])
+    member = corrector.corrected_member(task)
+    assert member["state"] == state
+    assert member["period"] == period
+    assert member["stability"] == pytest.approx(orbit["parameters"]["stability"], rel=1e-4)
+
+
 def test_the_corrector_leaves_out_a_member_whose_nearest_periodic_orbit_is_far_from_it_in_the_spacing_of_the_input(catalog):
     orbit = ty.query("earth-moon", "halo", 1, "N", catalog=catalog)[20]
     mass_ratio = orbit["recipe"]["mass_ratio"]
@@ -704,7 +717,7 @@ def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
     assert stored == 685922 - excluded
     corrected = json.loads(builder.CORRECTED.read_text(encoding="utf-8"))["2026.12"]
     assert [(e["path"], e["row"]) for e in manifest["corrected"]] == [(e["path"], e["row"]) for e in corrected]
-    assert (excluded, len(corrected)) == (470, 337)
+    assert (excluded, len(corrected)) == (470, 2880)
     mass_ratio = {s["name"]: s["mass_ratio"] for s in manifest["systems"]}
     one_member_of_each_branch = {e["path"]: e for e in corrected}.values()
     for member in one_member_of_each_branch:
@@ -756,3 +769,24 @@ def test_the_mirrored_member_of_every_corrected_member_is_not_a_candidate():
         orbit = (member["state"], member["period"], mass_ratio[branches[member["path"]]["system"]])
         for negate in negations[member["path"]]:
             assert not cr3bp.is_candidate((_mirrored(np.array([member["state"]]), negate)[0], *orbit[1:])), member
+
+
+@pytest.mark.skipif(
+    not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python observer/build.py --fetch`"
+)
+def test_the_built_release_has_corrected_stability_indices_for_mars_phobos_and_close_approach_branches(tmp_path):
+    root = tmp_path / "catalog"
+    builder.build(root)
+    lpo_e = ty.query("mars-phobos", "lpo", branch="E", catalog=root)
+    for row in (726, 747, 761):
+        assert lpo_e[row]["parameters"]["stability"] == 1.0
+    for system, family, branch, row in (
+        ("mars-phobos", "lpo", "W", 0),
+        ("sun-earth", "lpo", "W", 0),
+        ("jupiter-europa", "lpo", "W", 0),
+        ("earth-moon", "resonant", "31", 1),
+    ):
+        member = ty.query(system, family, branch=branch, catalog=root)[row]
+        expected = corrector.orbit_stability_index(member["recipe"]["state"], member["recipe"]["period"], member["recipe"]["mass_ratio"])
+        stored = member["parameters"]["stability"]
+        assert abs(stored - expected) <= corrector.STABILITY_TOLERANCE * max(abs(stored), abs(expected))

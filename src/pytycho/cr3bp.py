@@ -526,6 +526,7 @@ MANIFOLD_ESCAPE = 5.0
 _NODE_NORM = 1e3
 _NEARLY_STABLE = 1e-3
 _CONVERGED = 1e-13
+_ACCEPTED = 1e-5
 _MOST_ITERATIONS = 50000
 _COLLISION = 1e-2
 _BRANCHES = ("Ws+", "Ws-", "Wu+", "Wu-")
@@ -778,8 +779,9 @@ def _unit(v: np.ndarray) -> np.ndarray:
     return v / _norm(v)
 
 
-def _iterate(start: np.ndarray, cycle: Any) -> np.ndarray:
+def _iterate(start: np.ndarray, cycle: Any) -> np.ndarray | None:
     v = _unit(start)
+    change = math.inf
     for _ in range(_MOST_ITERATIONS):
         w = cycle(v)
         if float(w @ v) < 0:
@@ -788,7 +790,7 @@ def _iterate(start: np.ndarray, cycle: Any) -> np.ndarray:
         v = w
         if change < _CONVERGED:
             return v
-    return v
+    return v if change < _ACCEPTED else None
 
 
 def _largest_column(matrix: np.ndarray) -> np.ndarray:
@@ -810,7 +812,7 @@ def _normalized(v: np.ndarray) -> np.ndarray:
     return v / (whole if position < 1e-3 * whole else position)
 
 
-def _directions(f: _Factorization, stable: bool, sign: float) -> list[np.ndarray]:
+def _directions(f: _Factorization, stable: bool, sign: float) -> list[np.ndarray] | None:
     m = len(f.factors)
     inverses = [inverse(a) for a in f.factors] if stable else []
 
@@ -821,6 +823,8 @@ def _directions(f: _Factorization, stable: bool, sign: float) -> list[np.ndarray
 
     monodromy_matrix = _cyclic(f, 0)
     first = _iterate(_largest_column(inverse(monodromy_matrix) if stable else monodromy_matrix), cycle)
+    if first is None:
+        return None
     nodes = [first]
     if stable:
         v = sign * first
@@ -883,7 +887,11 @@ def manifold_starts(orbit: Any, *, count: int = 24, offset: float = MANIFOLD_OFF
         return ManifoldStarts(status, multiplier, f.period, [])
     sign = -1.0 if multiplier < 0 else 1.0
     stable_nodes = _directions(f, True, sign)
+    if stable_nodes is None:
+        return ManifoldStarts("stable", abs(multiplier), f.period, [])
     unstable_nodes = _directions(f, False, sign)
+    if unstable_nodes is None:
+        return ManifoldStarts("stable", abs(multiplier), f.period, [])
     taus = _phases(f, count)
     points = [_at(f, tau) for tau in taus]
     starts = []

@@ -30,6 +30,8 @@ shutil.copytree(root / "observer/catalog/sample", jpl)
 for name in ("earth-moon_lyapunov_L1.json", "earth-moon_halo_L1_N.json", "earth-moon_halo_L1_S.json"):
     answer = json.loads((jpl / name).read_text())
     answer["data"][20][7] = repr(float(answer["data"][20][7]) * (1 + 1e-6))
+    if name == "earth-moon_lyapunov_L1.json":
+        answer["data"][10][8] = repr(float(answer["data"][10][8]) * 2.0)
     (jpl / name).write_text(json.dumps(answer))
 pack.pack(jpl, None, out / "input.tyd")
 listed = out / "listed.json"
@@ -54,13 +56,17 @@ describe.skipIf(!buildable)('the scan of a built release for candidates', () => 
     const named = [...run.stdout.matchAll(/^(\S+) row (\d+) is a candidate$/gm)].map(([, path, row]) => [path, Number(row)] as const);
     expect(named.map(([path]) => path)).toEqual(['earth-moon/lyapunov/L1', 'earth-moon/halo/L1/N', 'earth-moon/halo/L1/S']);
     expect(named[1]![1]).toBe(named[2]![1]);
-    expect(run.stdout).toMatch(/^scanned 205 members of 5 branches of release 2026\.12, 2 of them mirrored, with \d+ threads in \d+ s: 3 candidates$/m);
+    expect(run.stdout).toMatch(
+      /^scanned 205 members of 5 branches of release 2026\.12, 2 of them mirrored, with \d+ threads in \d+ s: 3 candidates, 1 stability mismatches$/m,
+    );
+    const mismatches = [...run.stdout.matchAll(/^(\S+) row (\d+) has stability .+ instead of .+$/gm)].map(([, path, row]) => [path, Number(row)] as const);
+    expect(mismatches).toEqual([['earth-moon/lyapunov/L1', 10]]);
   }, 60_000);
 
   it('passes on the fixture of the catalog, in which no member is a candidate', () => {
     const run = spawnSync(process.execPath, [join(root, 'observer/catalog/scan.mjs'), join(root, 'spec/catalog/fixture')], { encoding: 'utf8' });
     expect(run.stderr).toBe('');
     expect(run.status).toBe(0);
-    expect(run.stdout).toMatch(/: 0 candidates\n$/);
+    expect(run.stdout).toMatch(/: 0 candidates, 0 stability mismatches\n$/);
   }, 60_000);
 });

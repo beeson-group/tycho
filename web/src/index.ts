@@ -23,6 +23,7 @@ export {
   LIBRATION_POINTS,
   librationLayer,
   localStability,
+  localStabilityStepwise,
   manifoldArc,
   manifoldArcStepwise,
   manifoldStarts,
@@ -109,7 +110,8 @@ export {
   manifoldLegend,
   TychoManifoldsElement,
 } from './runtime/manifolds.js';
-export { localStabilityColor, localStabilityLegend, localStabilityRange } from './runtime/local-stability.js';
+export { LocalStabilityComputation, localStabilityColor, localStabilityLegend, localStabilityRange } from './runtime/local-stability.js';
+export type { LocalStabilityComputationOptions } from './runtime/local-stability.js';
 export {
   chosenManifoldArcs,
   MANIFOLD_POINTS,

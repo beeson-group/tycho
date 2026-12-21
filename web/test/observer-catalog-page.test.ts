@@ -1226,6 +1226,64 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 120_000);
 
+    it('computes the local stability stepwise, cancels on rapid member changes, and keeps every part in place from computing to ready', async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const seen = await run<{
+        started: boolean;
+        canceled: boolean;
+        settled: boolean;
+        matches: boolean;
+        pageMoved: string[];
+        panelMoved: string[];
+      }>(`
+        const v = document.querySelector('tycho-viewer');
+        const { alongCached } = await import(new URL('parameter-panel.js', location.href).href);
+        await set(control('color'), 'local');
+        const panel = () =>
+          [...v.shadowRoot.querySelectorAll('.panel *')]
+            .filter((e) => !e.closest('.cbar-g'))
+            .map((e) => {
+              const r = e.getBoundingClientRect();
+              return e.tagName + ' ' + e.className + ': ' + [r.left, r.top, r.width, r.height].map((x) => Math.round(x * 10) / 10).join(' ');
+            });
+        const member = control('member').shadowRoot.querySelector('tycho-slider');
+        const pickNow = (pos) => {
+          member.value = String(pos);
+          member.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        const a = Math.min(3, control('member').count - 1);
+        const b = Math.min(8, control('member').count - 1);
+        pickNow(a);
+        const firstJob = catalogPage.local.job;
+        const started = firstJob !== null && alongCached(catalogPage.drawn.bold.orbit, 'local') === undefined;
+        await new Promise((r) => requestAnimationFrame(r));
+        const beforePage = places();
+        const beforePanel = panel();
+        pickNow(b);
+        const canceled = firstJob !== null && catalogPage.local.job !== firstJob;
+        await settle();
+        const values = alongCached(catalogPage.drawn.bold.orbit, 'local');
+        const color = v.scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color;
+        const expected = tycho.localStabilityRange(values, catalogPage.view.dimensional ? catalogPage.catalog.system(catalogPage.slot.record.system).tunit / 86400 : 1);
+        return {
+          started,
+          canceled,
+          settled: catalogPage.local.job === null && values !== undefined,
+          matches: Math.abs(color.range[0] - expected[0]) < 1e-12 && Math.abs(color.range[1] - expected[1]) < 1e-12,
+          pageMoved: moved(beforePage),
+          panelMoved: panel().filter((p, k) => p !== beforePanel[k]),
+        };`);
+      expect(seen.started).toBe(true);
+      expect(seen.canceled).toBe(true);
+      expect(seen.settled).toBe(true);
+      expect(seen.matches).toBe(true);
+      expect(seen.pageMoved).toEqual([]);
+      expect(seen.panelMoved).toEqual([]);
+      expect(await errors()).toEqual([]);
+    }, 120_000);
+
     it('names the local stability colorbar as a slider of the clock, steps the clock with its keys, and keeps the clock bar of the page with the clock from the press on', async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });

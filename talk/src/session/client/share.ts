@@ -256,7 +256,7 @@ function openShare(client: Client): void {
       } else {
         input.focus();
         input.setSelectionRange(0, input.value.length);
-        note.textContent = `This browser does not copy for the page. The link is selected: press ${client.app.platform === 'mac' ? '⌘C' : 'Ctrl+C'}, or hold it to copy.`;
+        note.textContent = `This browser does not copy for the page. The link is selected: press ${client.app.platform === 'mac' ? '⌘C' : 'Ctrl+C'}, or long-press it to copy.`;
       }
     });
     row.append(input, button);

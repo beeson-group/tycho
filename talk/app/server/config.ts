@@ -70,7 +70,7 @@ function wildcardOf(raw: string | null, name: string): string | null {
   originOf(raw, name);
   const url = new URL(raw);
   if (!/^\*[.-][a-z0-9][^*]*$/.test(url.hostname) || raw.split('*').length !== 2 || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new Error(`${name} may hold a * only at the start of its host, before a dot or a hyphen, as in https://*.decks.example.org or https://*-deck.example.org`);
+    throw new Error(`${name} may have a * only at the start of its host, before a dot or a hyphen, as in https://*.decks.example.org or https://*-deck.example.org`);
   }
   return url.origin;
 }

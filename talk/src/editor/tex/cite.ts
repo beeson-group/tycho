@@ -297,7 +297,7 @@ export function citations(store: Store): { cite(target: CiteTarget): void; key(e
     }
     const bib = readBibtex(text);
     if (!bib.entries.length) {
-      note(`This BibTeX is not added, since ${bib.skipped[0]?.reason ?? 'it does not hold an entry'}.`);
+      note(`This BibTeX is not added, since ${bib.skipped[0]?.reason ?? 'it does not contain an entry'}.`);
       return true;
     }
     const known = new Set(store.entries().map((e) => e.key));

@@ -220,5 +220,5 @@ test('a code is read back to its text by the rules of ISO/IEC 18004, for texts o
 
 test('a text too long for version 10 is refused', () => {
   assert.equal(read(qr(filler(capacity(10)))), filler(capacity(10)));
-  assert.throws(() => qr(filler(capacity(10) + 1)), /holds at most 213/);
+  assert.throws(() => qr(filler(capacity(10) + 1)), /takes at most 213/);
 });

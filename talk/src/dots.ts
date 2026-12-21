@@ -32,7 +32,7 @@ function load(name: string): Promise<unknown> {
       const script = document.createElement('script');
       script.src = builtInFile(name);
       const missing = (reason: string) => {
-        console.warn(`beeson: the backdrop of ${script.src} is not drawn, since the file ${reason}`);
+        console.warn(`beeson: the backdrop of ${script.src} is not displayed, since the file ${reason}`);
         done(null);
       };
       script.onload = () => (given.has(name) ? done(given.get(name)) : missing('does not call Beeson.drawing'));

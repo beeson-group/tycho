@@ -303,7 +303,7 @@ export function install(app: App): void {
     if (!info) throw new Error('MathJax does not know this formula');
     const { error } = await previewTex(tex, info.display);
     if (error) throw new Error(error);
-    if ((info.close && tex.includes(info.close)) || (info.open && tex.includes(info.open))) throw new Error(`The TeX cannot hold ${info.open} or ${info.close}, which end the formula`);
+    if ((info.close && tex.includes(info.close)) || (info.open && tex.includes(info.open))) throw new Error(`The TeX cannot contain ${info.open} or ${info.close}, which end the formula`);
     const before = contentWithTex(host);
     const after = contentWithTex(host, new Map([[container, tex]]));
     if (after === before) return;

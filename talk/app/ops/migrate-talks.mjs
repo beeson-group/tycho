@@ -323,7 +323,7 @@ if (invokedDirectly()) {
       console.error(`warning: ${rel} is outside the layout, so it is not served. Move it into ${folders}, and fix its path in index.html.`);
     }
     if (result.refused.length) {
-      console.error(`error: nothing was committed, since a branch that holds ${result.refused.join(', ')} cannot be pulled into the web app. Replace each link with the file it points to, and each submodule with its files, then commit.`);
+      console.error(`error: nothing was committed, since a branch that contains ${result.refused.join(', ')} cannot be pulled into the web app. Replace each link with the file it points to, and each submodule with its files, then commit.`);
       process.exitCode = 1;
     }
     console.log(JSON.stringify(result, null, 2));

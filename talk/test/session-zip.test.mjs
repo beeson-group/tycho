@@ -307,7 +307,7 @@ async function backdropsDrawn(name, deckFile) {
       assert.ok(seen && seen.trajectories > 0 && seen.painted, `in ${name}, the backdrop of ${path} reads ${JSON.stringify(seen)}`);
     }
     if (chrome) {
-      assert.deepEqual((await page.evaluate('window.__warnings')).filter((w) => /is not drawn/.test(w)), []);
+      assert.deepEqual((await page.evaluate('window.__warnings')).filter((w) => /is not displayed/.test(w)), []);
       assert.deepEqual(page.errors, []);
     }
     assert.deepEqual(await page.evaluate(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => !n.startsWith(${JSON.stringify(from)}))`), []);

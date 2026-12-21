@@ -289,7 +289,7 @@ export function WorkspaceView({ projectId, onBack }: Props) {
         const files = [...own.styles, ...own.scripts];
         const n = own.classes.length > 1;
         const shown = own.classes.length > 5 ? [...own.classes.slice(0, 5), `${own.classes.length - 5} more`] : own.classes;
-        setError(`The class${n ? 'es' : ''} ${listed(shown)} of the imported slide ${n ? 'are' : 'is'} styled or drawn by ${listed(files)} of the other talk, which this talk does not load. Copy ${files.length > 1 ? 'these files' : 'this file'} into this talk and link ${files.length > 1 ? 'them' : 'it'} in its head, or the slide is not drawn as there.`);
+        setError(`The class${n ? 'es' : ''} ${listed(shown)} of the imported slide ${n ? 'are' : 'is'} styled or displayed by ${listed(files)} of the other talk, which this talk does not load. Copy ${files.length > 1 ? 'these files' : 'this file'} into this talk and link ${files.length > 1 ? 'them' : 'it'} in its head, or the slide is not displayed as there.`);
       }
       return 'Imported at the end of the talk';
     } catch (err) {

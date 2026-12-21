@@ -144,7 +144,7 @@ export async function launch(browser, { env = process.env, timeout = 120000 } = 
       evaluate,
       async goto(url) {
         await request('POST', `/session/${id}/url`, { url });
-        if ((await evaluate('document.visibilityState')) === 'hidden') throw new Error(`${browser}: the page is hidden, e.g. minimized or behind a locked screen, and it draws no frames`);
+        if ((await evaluate('document.visibilityState')) === 'hidden') throw new Error(`${browser}: the page is hidden, e.g. minimized or behind a locked screen, and it displays no frames`);
       },
       async waitFor(expression, wait = 15000) {
         const start = Date.now();

@@ -468,7 +468,7 @@ export function load(path: string): Promise<TrajectoryFile | null> {
     out = read(url, path)
       .then(parse)
       .catch((error: Error) => {
-        console.warn(`beeson: the backdrop file ${path} is not drawn, since ${error.message}`);
+        console.warn(`beeson: the backdrop file ${path} is not displayed, since ${error.message}`);
         return null;
       });
     files.set(url, out);
@@ -511,7 +511,7 @@ export async function trajectoriesFor(el: HTMLElement): Promise<{ trajectories: 
       dots: bodiesOf(file, chosen),
     };
   } catch (error) {
-    console.warn(`beeson: the backdrop of ${path} is not drawn, since ${(error as Error).message}`);
+    console.warn(`beeson: the backdrop of ${path} is not displayed, since ${(error as Error).message}`);
     return { trajectories: [], dots: [] };
   }
 }

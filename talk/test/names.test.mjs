@@ -110,3 +110,114 @@ test('the old name of tycho.talk is not written in a tracked file of talk/', () 
   const found = spawnSync('git', ['grep', '-n', '-i', '-I', '-e', 'tycho[ ]talk', '--', '.'], { cwd: root, encoding: 'utf8' });
   assert.deepEqual([found.status, found.stdout], [1, '']);
 });
+
+const DRAW_VERB = /\b(?:draw|draws|drew|drawn|drawing)\b/i;
+const DRAW_ALLOWED = /\\draw\[|Beeson\.drawing|beeson-drawing-|beeson:plot-drawn|beeson:redrawn|--run-all-compositor-stages-before-draw|\.drawn\b/;
+const REGEX_BEFORE = /[\s=(,[!&|?:;{}\n]$/;
+const REGEX_KEYWORD = /\b(?:return|throw|case|typeof|void|in|of|new|delete)$/;
+
+function proseOf(content) {
+  const out = [];
+  let line = 1;
+  let last = '';
+  let word = '';
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i];
+    if (ch === '\n') {
+      line++;
+      if (word) (last = word), (word = '');
+      continue;
+    }
+    if (ch === '/' && content[i + 1] === '/') {
+      while (i < content.length && content[i] !== '\n') i++;
+      line++;
+      continue;
+    }
+    if (ch === '/' && content[i + 1] === '*') {
+      for (i += 2; i < content.length && !(content[i] === '*' && content[i + 1] === '/'); i++) if (content[i] === '\n') line++;
+      i++;
+      continue;
+    }
+    if (ch === '/' && (REGEX_BEFORE.test(last || ' ') || REGEX_KEYWORD.test(last))) {
+      let inClass = false;
+      for (i++; i < content.length && content[i] !== '\n'; i++) {
+        if (content[i] === '\\') i++;
+        else if (content[i] === '[') inClass = true;
+        else if (content[i] === ']') inClass = false;
+        else if (content[i] === '/' && !inClass) break;
+      }
+      last = ')';
+      word = '';
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      const startLine = line;
+      let text = '';
+      for (i++; i < content.length; i++) {
+        const c = content[i];
+        if (c === '\n') line++;
+        if (c === '\\') {
+          text += c + (content[i + 1] ?? '');
+          if (content[i + 1] === '\n') line++;
+          i++;
+          continue;
+        }
+        if (quote === '`' && c === '$' && content[i + 1] === '{') {
+          if (text.trim()) out.push({ line: startLine, text });
+          text = '';
+          let depth = 1;
+          for (i += 2; i < content.length && depth > 0; i++) {
+            if (content[i] === '\n') line++;
+            else if (content[i] === '{') depth++;
+            else if (content[i] === '}') depth--;
+          }
+          i--;
+          continue;
+        }
+        if (c === quote) break;
+        text += c;
+      }
+      if (text.trim()) out.push({ line: startLine, text });
+      last = ')';
+      word = '';
+      continue;
+    }
+    if (/[A-Za-z0-9_$]/.test(ch)) word += ch;
+    else {
+      if (word) (last = word), (word = '');
+      if (!/\s/.test(ch)) last = ch;
+    }
+  }
+  return out;
+}
+
+const EMBEDDED_JS = new Set(['scripts/animations.mjs', 'scripts/record.mjs', 'scripts/slide-problems.mjs', 'scripts/check-editor.mjs']);
+
+const codeFiles = (dir) =>
+  readdirSync(join(root, dir), { recursive: true })
+    .map((f) => `${dir}/${f.replaceAll('\\', '/')}`)
+    .filter((f) => /\.(ts|tsx|js|mjs)$/.test(f) && !f.startsWith('src/backdrops/') && !f.includes('/test/') && !f.endsWith('.test.mjs'));
+
+test('human-readable text in talk/ uses display in place of the verb draw', () => {
+  const hits = [];
+  for (const file of [...codeFiles('src'), ...codeFiles('app/cli'), ...codeFiles('app/server'), ...codeFiles('app/web/src'), ...codeFiles('scripts')]) {
+    const items = proseOf(read(file));
+    const expanded = EMBEDDED_JS.has(file) ? items.flatMap((it) => (it.text.length > 200 ? proseOf(it.text.replace(/\\([`$\\])/g, '$1')).map((inner) => ({ line: it.line, text: inner.text })) : [it])) : items;
+    for (const { line, text } of expanded) {
+      const trimmed = text.trim();
+      if (!trimmed.includes(' ') || !DRAW_VERB.test(trimmed) || DRAW_ALLOWED.test(trimmed)) continue;
+      hits.push(`${file}:${line}: ${trimmed.slice(0, 120)}`);
+    }
+  }
+  for (const file of ['index.html', 'test-deck.html']) {
+    const stripped = read(file)
+      .replace(/<script\b[\s\S]*?<\/script>/gi, (m) => m.replace(/[^\n]/g, ' '))
+      .replace(/<style\b[\s\S]*?<\/style>/gi, (m) => m.replace(/[^\n]/g, ' '))
+      .replace(/<[^>]+>/g, (m) => m.replace(/[^\n]/g, ' '));
+    stripped.split('\n').forEach((line, i) => {
+      if (DRAW_VERB.test(line)) hits.push(`${file}:${i + 1}: ${line.trim().slice(0, 120)}`);
+    });
+  }
+  assert.deepEqual(hits, []);
+});

@@ -63,6 +63,6 @@ test('a page of Safari in a hidden window, e.g. minimized or behind a locked scr
   await browser.session('POST', '/window/minimize', {});
   const page = browser.newPage();
   const start = Date.now();
-  await assert.rejects(page.goto(`${origin}/shapes.html`), /safari: the page is hidden, e.g. minimized or behind a locked screen, and it draws no frames/);
+  await assert.rejects(page.goto(`${origin}/shapes.html`), /safari: the page is hidden, e.g. minimized or behind a locked screen, and it displays no frames/);
   assert.ok(Date.now() - start < 10_000, `the load failed after ${Date.now() - start} ms`);
 });

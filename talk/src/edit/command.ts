@@ -202,7 +202,8 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     onShare: share,
   });
 
-  let pptx: { running: boolean; error: string | null } | null = null;
+  type PptxJob = { running: boolean; error: string | null };
+  let pptx: PptxJob | null = null;
   async function exportApi(request: Request): Promise<Response> {
     if (!request.direct) return error(403, 'only the host can export to PowerPoint');
     if (request.method === 'GET') {
@@ -216,7 +217,8 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     const mode = new URLSearchParams(request.query).get('mode');
     if (mode !== 'dark' && mode !== 'light') return error(400, 'mode must be dark or light');
     if (pptx?.running) return error(409, 'a PowerPoint file is already being written, wait until it is done');
-    const job = (pptx = { running: true, error: null });
+    const job: PptxJob = { running: true, error: null };
+    pptx = job;
     (options.exportPptx ?? exportPptx)(root, mode).then(
       () => (job.running = false),
       (e) => ((job.running = false), (job.error = (e as Error).message)),

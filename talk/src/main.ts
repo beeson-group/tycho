@@ -243,11 +243,7 @@ let tychoLoad: Promise<void> | null = null;
 function ensureTycho(): Promise<void> {
   const src = deferred()?.tycho;
   if (!src || window.customElements?.get('tycho-viewer')) return Promise.resolve();
-  return (tychoLoad ??= loadScript(src).then(() => {
-    remount(document);
-    syncViewers(get());
-    if (still()) for (const s of surfaces) { s.fit(); s.sync(false); s.draw(); }
-  }).catch((e) => {
+  return (tychoLoad ??= loadScript(src).catch((e) => {
     tychoLoad = null;
     console.warn(e);
   }));
@@ -268,8 +264,8 @@ function ensureMathJax(): Promise<void> {
   }));
 }
 
-const needsThreeIn = (root: Element | Document): boolean => !!(root instanceof Element && root.matches('tycho-viewer, .surface')) || !!root.querySelector('tycho-viewer, .surface');
-const needsMathIn = (root: Element | Document): boolean => {
+const needsMathIn = (root: Element): boolean => {
+  if (root.querySelector('.label, .plot')) return true;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (/\\\(|\\\[/.test(n.nodeValue ?? '') && !n.parentElement?.closest('code, pre, aside.notes, .mathjax_ignore')) return true;
@@ -277,12 +273,11 @@ const needsMathIn = (root: Element | Document): boolean => {
   return false;
 };
 
-let warmed = false;
 let warmFn: (() => void) | null = null;
 function warm(): void {
-  if (warmed || !warmFn) return;
-  warmed = true;
-  warmFn();
+  const run = warmFn;
+  warmFn = null;
+  run?.();
 }
 
 const within = (slide: Element | null | undefined) => (slide ? backdrops.filter((o) => slide.contains(o.el)) : []);
@@ -422,8 +417,8 @@ async function fitWindow(el: HTMLElement, box?: { left: number; top: number; wid
   return b.width && b.height ? fitView(trajectories, b, { width: 1920, height: 1080 }) : null;
 }
 
-function completeAll(): void {
-  remount();
+function completeAll(scope: ParentNode = document): void {
+  remount(scope);
   for (const o of backdrops) { o.fit(); restOrComplete(o); }
   for (const s of surfaces) { s.fit(); s.sync(false); s.draw(); }
   for (const p of plots) { p.fit(); p.syncSteps(); p.still(); }
@@ -437,16 +432,13 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (window.RevealHighlight && !EDITING && !plugins.includes(window.RevealHighlight)) plugins.push(window.RevealHighlight);
   initSwitcher();
   if (!EDITING) markUncounted(document);
-  const print = /print-pdf/.test(location.search);
-  if (print) {
-    hydrateMedia(document);
-    mountQr(document);
-    mountShapes(document);
-    void mountFigures(document, get());
-    markViewers();
-  }
+  mountQr(document);
+  mountShapes(document);
   numberTheorems();
   mountCitations();
+  const lazy = !!deferred() && !/print-pdf/.test(location.search);
+  if (!lazy) void mountFigures(document, get());
+  markViewers();
   const slides = new Set(document.querySelectorAll('.reveal .slides section'));
   deck.on('pdf-ready', () => {
     hydrateMedia(document);
@@ -473,20 +465,23 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   void document.fonts.ready.then(() => syncCitations());
   const { internal } = hooks;
   if (internal) initTimedSteps(deck, forDeck, internal);
-  const isPrint = print || deck.isPrintView();
   const current = deck.getCurrentSlide();
-  if (isPrint) {
-    remount(document);
-  } else {
+  if (lazy) {
+    warmFn = () => {
+      hydrateMedia(document);
+      void mountFigures(document, get());
+      void Promise.all([ensureTycho(), ensureMathJax()]).then(() => {
+        completeAll();
+        syncViewers(get());
+        document.dispatchEvent(new Event('beeson:ready'));
+      });
+    };
     hydrateMedia(current);
-    mountQr(current);
-    mountShapes(current);
     void mountFigures(current, get());
-    if (needsThreeIn(current)) await ensureTycho();
+    if (current.querySelector('tycho-viewer, .surface')) await ensureTycho();
     if (needsMathIn(current)) await ensureMathJax();
-    remount(current);
-    if (current.matches('tycho-viewer') || current.querySelector('tycho-viewer')) markViewers();
   }
+  remount(lazy ? current : document);
   initCursor(() => backdrops, () => deck.getCurrentSlide(), !EDITING);
   deck.addKeyBinding({ keyCode: 68, key: 'D', description: 'Switch dark and light' }, (ev) => { if (forDeck(ev)) toggle(); });
   deck.addKeyBinding({ keyCode: 80, key: 'P', description: 'Pointer' }, (ev) => { if (forDeck(ev)) togglePointer(); });
@@ -529,47 +524,10 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (!EDITING && !RECEIVER) window.addEventListener('message', fromSpeaker);
   if (PLAYED || TAB) window.addEventListener('pagehide', () => speaker?.close());
 
-  if (isPrint) completeAll();
-  else if (still()) {
-    for (const o of within(current)) { o.fit(); restOrComplete(o); }
-    for (const s of surfacesOf(current)) { s.fit(); s.sync(false); s.draw(); }
-    for (const p of plotsIn(current)) { p.fit(); p.syncSteps(); p.still(); }
-    applySteps(current);
-  } else show(current);
-  if (!isPrint) {
-    warmFn = () => {
-      hydrateMedia(document);
-      mountQr(document);
-      mountShapes(document);
-      void mountFigures(document, get());
-      markViewers();
-      remount(document);
-      if (still()) {
-        for (const o of backdrops) if (!current.contains(o.el)) { o.fit(); restOrComplete(o); }
-        for (const s of surfaces) if (!current.contains(s.el)) { s.fit(); s.sync(false); s.draw(); }
-        for (const p of plots) if (!current.contains(p.el)) { p.fit(); p.syncSteps(); p.still(); }
-        applyAll(document);
-      }
-      syncViewers(get());
-      if (needsThreeIn(document)) void ensureTycho();
-      if (needsMathIn(document)) void ensureMathJax();
-    };
-    if (!EDITING) {
-      void Promise.all([
-        document.fonts.ready,
-        ...within(current).map((b) => b.ready),
-      ]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(warm, 80))));
-    }
-  }
+  if (still()) completeAll(lazy ? current : document);
+  else show(current);
   deck.on('slidechanged', (event) => {
     const ev = event as SlideEvent;
-    hydrateMedia(ev.currentSlide);
-    mountQr(ev.currentSlide);
-    mountShapes(ev.currentSlide);
-    void mountFigures(ev.currentSlide, get());
-    if (needsThreeIn(ev.currentSlide)) void ensureTycho();
-    if (needsMathIn(ev.currentSlide)) void ensureMathJax();
-    remount(ev.currentSlide);
     if (!still()) for (const o of within(ev.previousSlide)) if (!ev.currentSlide.contains(o.el)) o.reset();
     const before = surfacesOf(ev.previousSlide);
     for (const s of before) s.stop();
@@ -663,9 +621,7 @@ const Beeson = {
   preview,
   fitWindow,
   typesetLabel,
-  ensureTycho,
   ensureMathJax,
-  hydrateMedia,
   warm,
   refreshChrome: (): void => {
     refreshChrome();

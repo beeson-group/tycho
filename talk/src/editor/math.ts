@@ -123,7 +123,7 @@ export function contentWithInline(host: Element, range: Range, tex: string): { c
 const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\u00a0/g, '&nbsp;');
 
 export async function setContentWithTex(host: Element, content: string): Promise<void> {
-  const mj = /\\\(|\\\[/.test(content) ? await ensureMath() : mathjax();
+  const mj = mathjax();
   if (mj) mj.typesetClear([host]);
   if (!keepCode(host, content)) host.innerHTML = content;
   notePlaced(host);

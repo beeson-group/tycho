@@ -343,17 +343,14 @@ export class Thumbs {
   private readonly seenBy: IntersectionObserver;
   private idle = 0;
   private width = 0;
-  private ready = false;
+  private ready = !('__slidesDefer' in window);
 
   constructor(app: App, scroller: HTMLElement) {
     this.app = app;
-    const ready = () => {
-      if (this.ready) return;
+    document.addEventListener('beeson:ready', () => {
       this.ready = true;
       this.drawDue();
-    };
-    document.addEventListener('beeson:ready', ready, { once: true });
-    window.setTimeout(ready, 2000);
+    }, { once: true });
     this.seenBy = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
@@ -498,6 +495,5 @@ export function install(app: App): void {
 
 export function followTheme(thumbs: Thumbs): void {
   document.addEventListener('beeson:redrawn', () => thumbs.redrawn());
-  document.addEventListener('beeson:math-ready', () => thumbs.all());
   new MutationObserver(() => thumbs.all()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }

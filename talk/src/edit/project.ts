@@ -374,7 +374,7 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
   }
   let out = html;
   for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
-  const injectDefer = Object.keys(defer).length ? `<script>window.__slidesDefer=${JSON.stringify(defer).replace(/</g, '\\u003c')};</script>\n` : '';
+  const injectDefer = `<script>window.__slidesDefer=${JSON.stringify(defer).replace(/</g, '\\u003c')};</script>\n`;
   return { html: out, injectDefer };
 }
 

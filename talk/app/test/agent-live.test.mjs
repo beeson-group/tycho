@@ -637,6 +637,24 @@ test('a live show and an editor reload an image supplied after the page loaded',
   await editor.waitFor(loaded);
 });
 
+test('an editor of the app typesets the labels of a surface and of a backdrop, on the first slide and on the others', async (t) => {
+  const { srv, alice } = lab;
+  const created = await write(srv.url, alice.cookie, '/api/projects', { title: 'Typeset Labels Talk', template: 'demo' });
+  assert.equal(created.status, 201);
+  const { project } = await created.json();
+  retext(await srv.pool.get(project.id, project.slug, project.themeVersion), 'data-half="1.128">', 'data-half="1.128"><span class="label">Start</span>');
+  const editor = await browser.newPage();
+  t.after(() => editor.close());
+  const at = alice.cookie.indexOf('=');
+  await editor.send('Network.setCookie', { name: alice.cookie.slice(0, at), value: alice.cookie.slice(at + 1), url: srv.url, path: `/p/${project.id}/` });
+  await editor.goto(`${srv.url}/p/${project.id}/index.html?edit&session`);
+  const typeset = `label.querySelector(':scope > mjx-container:not([data-mjx-error]) > svg')`;
+  const labels = `[...document.querySelectorAll('.surface > .label, .backdrop > .label')].map((label) => (${typeset} ? 'typeset' : label.textContent))`;
+  await editor.waitFor(`${labels}.filter((label) => label === 'typeset').length === 8`).catch(() => {});
+  assert.deepEqual(await editor.evaluate(labels), Array(8).fill('typeset'));
+  assert.deepEqual(editor.errors, []);
+});
+
 test('an edit in an editor opened before a sync that changed a stylesheet of the head keeps the synced slides', async (t) => {
   const { srv, alice } = lab;
   const { project, session } = await liveProject('Stale Editor Talk');

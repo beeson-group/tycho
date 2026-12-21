@@ -486,7 +486,7 @@ export class ExportQueue {
       const rec = !still && (await page.evaluate(TRACED)) ? await recorder(browser) : null;
       const slides = stackSteps(steps, rec ? await rec.live(page) : null);
       await progress(45, 'Capturing slides and recordings');
-      const scenes = still ? new Map() : await recordScenes(browser, deck.url, sceneBoxes(slides), undefined, limit);
+      const scenes = still ? new Map() : await recordScenes(browser, deck.url, sceneBoxes(slides), job.mode, limit);
       keep(capturedBytes(scenes));
       await showFirstFrames(page, scenes);
       const animations = new Map();

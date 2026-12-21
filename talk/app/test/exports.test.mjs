@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
 import { deckUrl, launch } from '../../scripts/chrome.mjs';
 import { findTools } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
@@ -200,6 +201,85 @@ test('server export queue builds single, zip, dark/light PDF, and PPTX with view
   assert.equal(pdfLightBytes.subarray(0, 5).toString('utf8'), '%PDF-');
   assert.notEqual(pdfDarkBytes.compare(pdfLightBytes), 0);
   assert.equal(pptxBytes.subarray(0, 2).toString('utf8'), 'PK');
+});
+
+function posters(file) {
+  const end = file.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const found = [];
+  let at = file.readUInt32LE(end + 16);
+  for (let n = 0; n < file.readUInt16LE(end + 10); n += 1) {
+    const method = file.readUInt16LE(at + 10);
+    const size = file.readUInt32LE(at + 20);
+    const nameLength = file.readUInt16LE(at + 28);
+    const local = file.readUInt32LE(at + 42);
+    const name = file.toString('utf8', at + 46, at + 46 + nameLength);
+    const start = local + 30 + file.readUInt16LE(local + 26) + file.readUInt16LE(local + 28);
+    const data = file.subarray(start, start + size);
+    if (name.startsWith('ppt/media/') && name.endsWith('.png')) found.push(method === 8 ? inflateRawSync(data) : data);
+    at += 46 + nameLength + file.readUInt16LE(at + 30) + file.readUInt16LE(at + 32);
+  }
+  return found;
+}
+
+test('a light PowerPoint export of the app records its scenes in the light mode', { timeout: 600_000 }, async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'slides-exports-scene-'));
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'] });
+  const srv = await startAppServer(config, { log: () => {} });
+  t.after(async () => {
+    await srv.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  const alice = await login(srv.url, 'alice', 'Alice');
+  const { project } = await (
+    await send(`${srv.url}/api/projects`, {
+      method: 'POST',
+      headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Scene', template: 'blank' }),
+    })
+  ).json();
+  const files = `${srv.url}/api/projects/${project.id}/files`;
+  const blank = (await (await send(`${files}/index.html`, { headers: { Cookie: alice.cookie } })).json()).text;
+  const viewer = readFileSync(join(REPO_ROOT, 'test', 'pages', 'scene-long.html'), 'utf8').match(/<tycho-viewer[^]*<\/tycho-viewer>/)[0];
+  const put = await send(`${files}/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: blank.replace('<p>Start editing here.</p>', viewer) });
+  assert.ok(put.ok, await put.text());
+
+  const exported = await send(`${srv.url}/api/projects/${project.id}/exports`, {
+    method: 'POST',
+    headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ format: 'pptx', mode: 'light', still: false }),
+  });
+  const { job } = await exported.json();
+  const done = await waitForExport(srv.url, alice.cookie, project.id, job.id, 540_000);
+  assert.equal(done.status, 'done', done.error);
+  const pptx = Buffer.from(
+    await (await send(`${srv.url}/api/projects/${project.id}/exports/${job.id}/download`, { headers: { Cookie: alice.cookie } })).arrayBuffer(),
+  );
+  const pngs = posters(pptx);
+  assert.ok(pngs.length > 0);
+
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const corners = [];
+  for (const png of pngs) {
+    corners.push(
+      await page.evaluate(`(async () => {
+        const image = new Image();
+        image.src = 'data:image/png;base64,${png.toString('base64')}';
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const [r, g, b] = context.getImageData(4, 4, 1, 1).data;
+        return { width: image.naturalWidth, light: r + g + b > 600 };
+      })()`),
+    );
+  }
+  const scene = corners.find((c) => c.width !== 3840);
+  assert.ok(scene, JSON.stringify(corners));
+  assert.equal(scene.light, true);
 });
 
 test('draining the export queue marks every queued job that has not started as failed', async (t) => {

@@ -182,6 +182,105 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
         expect(seen.range[1]! - seen.range[0]!).toBeGreaterThanOrEqual(2 * half - 1e-9);
       }, 120_000);
 
+      it('sets the horizon of the local stability in periods of the current member, for the color of the member, the colorbar, and the panel, and moves no other part', async () => {
+        await open(size);
+        const seen = await run<
+          { horizon: number; view: number; off: number; box: string; range: number[]; wanted: number[]; curve: number; moves: string[] }[]
+        >(`
+          await set(control('color'), 'local');
+          await axis('x', 'phase');
+          document.querySelector('button[name=settings]').click();
+          await settle();
+          const slider = control('horizon');
+          const { panel } = catalogPage.ui;
+          const inside = () =>
+            [...document.querySelectorAll('#settings, #settings *'), ...slider.shadowRoot.querySelectorAll('.name, .label, .box, .rail, .track, .below, .below span, .dk')].map((e, k) => {
+              const r = e.getBoundingClientRect();
+              return 'settings ' + k + ' ' + e.tagName + ': ' + [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+            });
+          const all = () => [...places(), ...inside()];
+          const before = all();
+          const orbit = catalogPage.drawn.bold.orbit;
+          const m = catalogPage.slot.branch.member(catalogPage.slot.member);
+          const mu = catalogPage.catalog.system(catalogPage.slot.record.system).mass_ratio;
+          const out = [];
+          for (const horizon of [1, 0.25, 4, 0.0625, 1]) {
+            await set(slider, horizon);
+            await new Promise((r) => setTimeout(r, 150));
+            await settle();
+            const local = panelModule.alongOrbit(orbit, 'local');
+            const wanted = tycho.localStability([m.state, m.period, mu], orbit.time, horizon === 1 ? {} : { horizon: horizon * m.period });
+            let off = 0;
+            for (let k = 0; k < wanted.length; k++) off = Math.max(off, Math.abs(local[k] - wanted[k]) / wanted[k]);
+            const range = document.querySelector('tycho-viewer').scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color.range;
+            const py = panel.hits.curve.py;
+            out.push({
+              horizon,
+              view: catalogPage.view.horizon,
+              off,
+              box: slider.shadowRoot.querySelector('.box').value,
+              range,
+              wanted: tycho.localStabilityRange(wanted),
+              curve: Math.round(py.reduce((a, b) => a + b, 0)),
+              moves: all().filter((place, k) => place !== before[k]),
+            });
+          }
+          return out;`);
+        expect(await errors()).toEqual([]);
+        expect(seen.map((s) => s.view)).toEqual(seen.map((s) => s.horizon));
+        expect(seen.map((s) => s.box)).toEqual(['1.0000', '0.2500', '4.0000', '0.0625', '1.0000']);
+        expect(seen.flatMap((s) => s.moves.map((place) => `${s.horizon}: ${place}`))).toEqual([]);
+        expect(seen[0]!.off).toBe(0);
+        expect(seen.at(-1)!.off).toBe(0);
+        for (const s of seen) {
+          expect(s.off, `the values at ${s.horizon}`).toBeLessThan(1e-12);
+          expect(s.range[0]!, `the colorbar at ${s.horizon}`).toBeCloseTo(s.wanted[0]!, 9);
+          expect(s.range[1]!, `the colorbar at ${s.horizon}`).toBeCloseTo(s.wanted[1]!, 9);
+        }
+        expect(new Set(seen.slice(0, 4).map((s) => s.range.join())).size).toBe(4);
+        expect(seen.at(-1)!.range).toEqual(seen[0]!.range);
+      }, 120_000);
+
+      for (const color of ['local', 'jacobi']) {
+        it(`keeps the local stability of the horizon that is set when the horizon returns to it before another horizon is computed, colored by ${color}`, async () => {
+          await open(size);
+          const seen = await run<{ off: number; lost: number; range: number[]; wanted: number[] }>(`
+          await set(control('color'), '${color}');
+          await set(control('member'), 0);
+          await axis('x', 'phase');
+          await axis('y', 'local');
+          await settle();
+          const slider = control('horizon');
+          const orbit = catalogPage.drawn.bold.orbit;
+          const m = catalogPage.slot.branch.member(catalogPage.slot.member);
+          const mu = catalogPage.catalog.system(catalogPage.slot.record.system).mass_ratio;
+          for (const horizon of [4, 1]) {
+            slider.value = String(horizon);
+            for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type, { bubbles: true }));
+            await new Promise((r) => requestAnimationFrame(r));
+          }
+          let lost = 0;
+          for (const end = performance.now() + 1500; performance.now() < end; ) {
+            await new Promise((r) => requestAnimationFrame(r));
+            if (panelModule.alongCached(orbit, 'local', 1) === undefined) lost++;
+          }
+          await settle();
+          const wanted = tycho.localStability([m.state, m.period, mu], orbit.time);
+          const local = panelModule.alongCached(orbit, 'local');
+          let off = 0;
+          for (let k = 0; k < wanted.length; k++) off = Math.max(off, Math.abs(local[k] - wanted[k]));
+          const range = document.querySelector('tycho-viewer').scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color?.range;
+          return { off, lost, range, wanted: tycho.localStabilityRange(wanted) };`);
+          expect(await errors()).toEqual([]);
+          expect(seen.lost).toBe(0);
+          expect(seen.off).toBe(0);
+          if (color === 'local') {
+            expect(seen.range[0]!).toBeCloseTo(seen.wanted[0]!, 9);
+            expect(seen.range[1]!).toBeCloseTo(seen.wanted[1]!, 9);
+          }
+        }, 120_000);
+      }
+
       it('moves the clock of the viewer to the nearest point of the current member on a click of the panel, and moves its marker with the clock while it plays', async () => {
         await open(size);
         const at = await run<{ x: number; y: number; q: number }>(`
@@ -292,5 +391,40 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
       return [panel.axes.x, panel.axes.y, panel.menus.x.value, panel.menus.y.value, panel.mode.dataset.mode];`);
     expect(await errors()).toEqual([]);
     expect(seen).toEqual(['local', 'orbit-z', 'local', 'orbit-z', 'sheet']);
+  }, 60_000);
+
+  it('takes a typed horizon within 1/16 and 4 periods, undoes it, and keeps it after a reload', async () => {
+    await open(SIZES[0]!);
+    const typed = await run<number[]>(`
+      document.querySelector('button[name=settings]').click();
+      await settle();
+      const slider = control('horizon');
+      const type = async (text) => {
+        const box = slider.shadowRoot.querySelector('.box');
+        box.focus();
+        box.value = text;
+        box.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+        box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        await settle();
+        return catalogPage.view.horizon;
+      };
+      const out = [slider.value, await type('9'), await type('0.01'), await type('2.5')];
+      catalogPage.undo.history.undo();
+      await settle();
+      out.push(catalogPage.view.horizon, slider.value);
+      catalogPage.undo.history.redo();
+      await settle();
+      out.push(catalogPage.view.horizon, slider.value);
+      window.name = 'kept';
+      await new Promise((r) => setTimeout(r, 300));
+      return out;`);
+    expect(typed).toEqual([1, 4, 0.0625, 2.5, 0.0625, 0.0625, 2.5, 2.5]);
+    await chrome.send('Page.reload', {});
+    await chrome.evaluate(READY);
+    const seen = await run<number[]>(`
+      window.name = '';
+      return [catalogPage.view.horizon, control('horizon').value];`);
+    expect(await errors()).toEqual([]);
+    expect(seen).toEqual([2.5, 2.5]);
   }, 60_000);
 });

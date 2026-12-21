@@ -1,4 +1,4 @@
-import { LOCAL_STABILITY, localStabilityStepwise, type PeriodicOrbitLike } from '../cr3bp.js';
+import { LOCAL_STABILITY, factorizationStepwise, localStabilityStepwise, type OrbitFactorization, type PeriodicOrbitLike } from '../cr3bp.js';
 import type { Color, ColorSpec, Overlay } from '../scene.js';
 import { colormap } from './colormaps.js';
 
@@ -14,45 +14,90 @@ export interface LocalStabilityComputationOptions {
 
 /**
  * The local stability of a periodic orbit at `times` in TU, computed in steps of `chunk` ms per animation frame, so that the page stays responsive on slow
- * machines. `update` is called once the values are computed.
+ * machines. `update` is called once the values are computed. The orbit is integrated once. When the horizon is set again, the values are computed again from
+ * the kept factorization, and `update` is called again.
  */
 export class LocalStabilityComputation {
-  /** The values of the local stability in TU⁻¹, or null until they are computed. */
+  /** The values of the local stability in TU⁻¹ at the horizon of the last `update`, or null until they are computed. */
   values: Float64Array | null = null;
-  /** Whether the values are computed, or the computation was canceled. */
+  /** Whether the values are computed at the horizon, or the computation was canceled. */
   done = false;
-  private readonly steps: Generator<void, Float64Array>;
+  private readonly factoring: Generator<void, OrbitFactorization>;
+  private factorization: OrbitFactorization | null = null;
+  private steps: Generator<void, Float64Array> | null = null;
+  private options: { horizon?: number };
   private readonly chunk: number;
+  private canceled = false;
   private frame = 0;
 
   constructor(
-    orbit: PeriodicOrbitLike,
-    times: ArrayLike<number>,
+    private readonly orbit: PeriodicOrbitLike,
+    private readonly times: ArrayLike<number>,
     options: LocalStabilityComputationOptions,
     private readonly update: (computation: LocalStabilityComputation) => void,
   ) {
-    this.steps = localStabilityStepwise(orbit, times, options);
+    this.options = this.checked(options.horizon);
+    this.factoring = factorizationStepwise(orbit);
     this.chunk = options.chunk ?? 8;
     this.frame = requestAnimationFrame(() => this.step());
   }
 
-  /** Stops the computation. `update` is not called again. */
+  /** The horizon in TU, or undefined for one period. Setting it computes the values again without integrating the orbit again. */
+  get horizon(): number | undefined {
+    return this.options.horizon;
+  }
+
+  set horizon(horizon: number | undefined) {
+    const options = this.checked(horizon);
+    if (this.canceled || horizon === this.options.horizon) return;
+    this.options = options;
+    this.steps = null;
+    if (!this.done) return;
+    this.done = false;
+    this.frame = requestAnimationFrame(() => this.step());
+  }
+
+  private checked(horizon: number | undefined): { horizon?: number } {
+    const options = horizon === undefined ? {} : { horizon };
+    localStabilityStepwise(this.orbit, [], options);
+    return options;
+  }
+
+  /** The size of the kept factorization in bytes, which is 0 until the orbit is integrated. */
+  get bytes(): number {
+    return this.factorization?.dense.reduce((sum, page) => sum + page.byteLength, 0) ?? 0;
+  }
+
+  /** Stops the computation, and drops the factorization. `update` is not called again. */
   cancel(): void {
     cancelAnimationFrame(this.frame);
+    this.canceled = true;
     this.done = true;
+    this.factorization = null;
+    this.steps = null;
   }
 
   private step(): void {
-    if (this.done) return;
+    if (this.canceled) return;
     const end = performance.now() + this.chunk;
-    let s;
-    do s = this.steps.next();
-    while (!s.done && performance.now() < end);
-    if (!s.done) {
+    let finished = false;
+    do {
+      if (this.factorization === null) {
+        const s = this.factoring.next();
+        if (s.done) this.factorization = s.value;
+        continue;
+      }
+      this.steps ??= localStabilityStepwise(this.factorization, this.times, this.options);
+      const s = this.steps.next();
+      if (s.done) {
+        this.values = s.value;
+        finished = true;
+      }
+    } while (!finished && performance.now() < end);
+    if (!finished) {
       this.frame = requestAnimationFrame(() => this.step());
       return;
     }
-    this.values = s.value;
     this.done = true;
     this.update(this);
   }

@@ -422,7 +422,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           sentences: [],
           untold: [],
           elsewhere: 0,
-          first: ['About local stability', 'About C', 'About source'],
+          first: ['About local stability', 'About the horizon', 'About C', 'About source'],
           icons: 0,
           lu: [],
         });

@@ -618,7 +618,7 @@ export const LOCAL_STABILITY = Object.freeze({
   colormap: 'magma',
   truncate: { dark: [0.2, 1], light: [0.2, 0.85] },
   span: 0.05,
-  info: 'The local stability is the finite-time Lyapunov exponent over the next period.',
+  info: 'The local stability is the finite-time Lyapunov exponent over the horizon Δt.',
 } as const);
 
 /** The Routh critical mass ratio, `(1 - sqrt(23 / 27)) / 2` or about 0.0385. Above it, L4 and L5 are unstable and their manifolds are spirals. */
@@ -811,16 +811,30 @@ export function logLargestSingularValue(matrix: ArrayLike<number>): number {
   return Math.log(diagonal) / 2 + Math.log(scale);
 }
 
-interface Factorization {
-  state: Float64Array;
-  period: number;
-  massRatio: number;
-  dense: Float64Array[];
-  steps: number;
-  nodes: number[];
-  firstSteps: number[];
-  factors: Float64Array[];
+/**
+ * The factorization of a periodic orbit, i.e. its integration over one period with the state transition matrices between its nodes, as computed by
+ * {@link factorization}. From it, {@link localStability} is computed at any horizon without integrating the orbit again.
+ */
+export interface OrbitFactorization {
+  /** The initial state of the orbit, in DU and DU/TU. */
+  readonly state: Float64Array;
+  /** The period of the orbit, in TU. */
+  readonly period: number;
+  /** The mass ratio of the system. */
+  readonly massRatio: number;
+  /** The pages of the dense output of the state and its state transition matrix over one period. */
+  readonly dense: Float64Array[];
+  /** The number of integration steps over one period. */
+  readonly steps: number;
+  /** The times of the nodes, in TU. */
+  readonly nodes: number[];
+  /** The index of the first step of each segment between two nodes. */
+  readonly firstSteps: number[];
+  /** The state transition matrix from each node to the next, row-major. */
+  readonly factors: Float64Array[];
 }
+
+type Factorization = OrbitFactorization;
 
 function factorize(orbit: PeriodicOrbitLike): Factorization {
   return factorizing(orbit, false).next().value as Factorization;
@@ -849,6 +863,18 @@ function* factorizing(orbit: PeriodicOrbitLike, pauses: boolean): Generator<void
   const { steps, dense } = yield* integrating(y, variational, mass_ratio, period, CHECK_TOLERANCE, CHECK_TOLERANCE, 42, after, pauses);
   factors.push(y.slice(6));
   return { state: Float64Array.from(state), period, massRatio: mass_ratio, dense, steps, nodes, firstSteps, factors };
+}
+
+/** The {@link OrbitFactorization} of a periodic orbit. */
+export function factorization(orbit: PeriodicOrbitLike): OrbitFactorization {
+  return factorize(orbit);
+}
+
+/**
+ * The computation of {@link factorization} step by step, as a generator that returns the same factorization. It yields after each step of the integrator.
+ */
+export function factorizationStepwise(orbit: PeriodicOrbitLike): Generator<void, OrbitFactorization> {
+  return factorizing(orbit, true);
 }
 
 export function nodeFactors(orbit: PeriodicOrbitLike): { nodes: number[]; factors: Float64Array[] } {
@@ -886,23 +912,43 @@ function wrap(t: number, period: number): number {
   return tau < period ? tau : 0;
 }
 
-function horizonOf(orbit: PeriodicOrbitLike, options: { horizon?: number }): number {
-  const { period } = periodicOrbit(orbit);
-  const horizon = options.horizon ?? period;
-  if (!(horizon > 0 && horizon <= period))
-    throw new RangeError(`the horizon of the local stability is above 0 and at most the period ${period}, not ${horizon}`);
+function horizonOf(orbit: PeriodicOrbitLike | Factorization, options: { horizon?: number }): number {
+  const horizon = options.horizon ?? ('factors' in orbit ? orbit : periodicOrbit(orbit)).period;
+  if (!(horizon > 0 && horizon < Infinity)) throw new RangeError(`the horizon of the local stability is above 0 and finite, not ${horizon}`);
   return horizon;
+}
+
+function logStretch(f: Factorization, cycles: Float64Array[], start: Float64Array, k: number, end: Float64Array, j: number, turns: number): number {
+  const m = f.factors.length;
+  const count = j - k + m * turns;
+  if (count >= m) cycles[k] ??= cyclic(f, k);
+  const whole = Math.floor(count / m);
+  const parts = Array.from({ length: whole + (count % m) }, (_, i) => (i < whole ? cycles[k]! : f.factors[(k + i - whole) % m]!));
+  let middle = parts[0] ?? null;
+  let exponent = 0;
+  for (const part of parts.slice(1)) {
+    middle = product(part, middle!);
+    let largest = 0;
+    for (let c = 0; c < 36; c++) largest = Math.max(largest, Math.abs(middle[c]!));
+    const shift = Math.floor(Math.log2(largest));
+    middle = scaled(middle, 2 ** shift);
+    exponent += shift;
+  }
+  const matrix = product(middle === null ? end : product(end, middle), inverse(start));
+  return logLargestSingularValue(matrix) + exponent * Math.LN2;
 }
 
 /**
  * The local stability of a periodic orbit at the times `times` in TU, i.e. the natural logarithm of the largest singular value of the state transition matrix
  * from t to t + `horizon`, divided by `horizon`. The singular value is taken in the nondimensional Euclidean norm of the full state. The horizon is the period
- * T by default, and the times are taken modulo the period. Over one period, the matrix is computed as `Phi(t, t_k) M_k Phi(t, t_k)^-1`, where t_k is the last
- * node before t and M_k is the monodromy matrix from t_k. The accuracy of this form is not lost at large multipliers. Below one period, the matrix is
- * integrated from the state at t over the horizon, and the local stability tends to the largest eigenvalue of the symmetric part of the Jacobian as the
- * horizon shrinks. The local stability is never negative. Throws a `RangeError` when the horizon is not above 0 and at most the period.
+ * T by default, and the times are taken modulo the period. The orbit is integrated once, over one period, and the matrix of every horizon is the product
+ * `Phi(t + horizon, t_m) F_(m-1) ... F_k Phi(t, t_k)^-1` of the node factors `F`, taken cyclically, where t_k is the last node before t and
+ * t_m is the last node before t + `horizon`. The accuracy of this form is not lost at large multipliers. The local stability tends to the largest eigenvalue
+ * of the symmetric part of the Jacobian as the horizon shrinks, and to the Floquet exponent `ln|lambda_max| / T` as the horizon grows. The local stability is
+ * never negative. In place of the orbit, its {@link OrbitFactorization} may be given, and the orbit is then not integrated again. Throws a `RangeError` when
+ * the horizon is not above 0 and finite.
  */
-export function localStability(orbit: PeriodicOrbitLike, times: ArrayLike<number>, options: { horizon?: number } = {}): Float64Array {
+export function localStability(orbit: PeriodicOrbitLike | OrbitFactorization, times: ArrayLike<number>, options: { horizon?: number } = {}): Float64Array {
   return localStabilityComputing(orbit, times, horizonOf(orbit, options), false).next().value as Float64Array;
 }
 
@@ -910,30 +956,40 @@ export function localStability(orbit: PeriodicOrbitLike, times: ArrayLike<number
  * The computation of {@link localStability} step by step, as a generator that returns the same values. It yields after each step of the integrator and at
  * each time, so that a page can call `next()` until its time for the frame is spent, and go on in the next frame.
  */
-export function localStabilityStepwise(orbit: PeriodicOrbitLike, times: ArrayLike<number>, options: { horizon?: number } = {}): Generator<void, Float64Array> {
+export function localStabilityStepwise(
+  orbit: PeriodicOrbitLike | OrbitFactorization,
+  times: ArrayLike<number>,
+  options: { horizon?: number } = {},
+): Generator<void, Float64Array> {
   return localStabilityComputing(orbit, times, horizonOf(orbit, options), true);
 }
 
-function* localStabilityComputing(orbit: PeriodicOrbitLike, times: ArrayLike<number>, horizon: number, pauses: boolean): Generator<void, Float64Array> {
-  const f = yield* factorizing(orbit, pauses);
+function* localStabilityComputing(
+  orbit: PeriodicOrbitLike | Factorization,
+  times: ArrayLike<number>,
+  horizon: number,
+  pauses: boolean,
+): Generator<void, Float64Array> {
+  const f = 'factors' in orbit ? orbit : yield* factorizing(orbit, pauses);
+  const whole = Math.floor(horizon / f.period);
+  const rest = Math.max(0, horizon - whole * f.period);
   const cycles: Float64Array[] = [];
   const out = new Float64Array(times.length);
   for (let i = 0; i < times.length; i++) {
     if (pauses) yield;
-    const { values, segment } = at(f, wrap(times[i]!, f.period));
-    if (horizon < f.period) {
-      const y = new Float64Array(42);
-      for (let c = 0; c < 6; c++) {
-        y[c] = values[c]!;
-        y[6 + 7 * c] = 1;
+    let tau = wrap(times[i]!, f.period);
+    const from = at(f, tau);
+    let to = from;
+    let turns = whole;
+    if (rest > 0) {
+      tau += rest;
+      while (tau >= f.period) {
+        tau -= f.period;
+        turns++;
       }
-      yield* integrating(y, variational, f.massRatio, horizon, CHECK_TOLERANCE, CHECK_TOLERANCE, 0, undefined, pauses);
-      out[i] = logLargestSingularValue(y.subarray(6)) / horizon;
-      continue;
+      to = at(f, tau);
     }
-    const phi = values.subarray(6);
-    cycles[segment] ??= cyclic(f, segment);
-    out[i] = logLargestSingularValue(product(product(phi, cycles[segment]!), inverse(phi))) / f.period;
+    out[i] = logStretch(f, cycles, from.values.subarray(6), from.segment, to.values.subarray(6), to.segment, turns) / horizon;
   }
   return out;
 }

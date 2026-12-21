@@ -2,6 +2,7 @@ import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { decodeAttr, tokenize, withTheme, type Attr } from '../editor/tokens.ts';
 import { dataFileOf } from '../backdrop-files.ts';
+import { ROLE_FOLDERS } from '../layout.mjs';
 import { dirInside, fileInside, MIME, segmentsOf, type Overlays } from './http.ts';
 import { Changed } from './zip.ts';
 
@@ -354,7 +355,7 @@ async function build(root: string, html: string, tex: string | null, limit: numb
         else if (at === null) missing.push(`backdrop ${value}`);
       }
       if (a.name === 'data-figure' && /^[\w-]+$/.test(value) && /(^|\s)tikz(\s|$)/.test(attr(t.attrs, 'class') ?? '')) {
-        const at = await locate(`figures/${value}.js`);
+        const at = await locate(`${ROLE_FOLDERS.tikz}/${value}.js`);
         if (at) await keep(at.name, at.file);
         else missing.push(`TikZ figure ${value}`);
       }

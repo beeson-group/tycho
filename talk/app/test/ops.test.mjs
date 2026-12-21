@@ -288,6 +288,9 @@ function legacyTalk(src) {
   writeFileSync(join(src, 'theme', 'backdrops', 'custom.js'), 'authored for this talk');
   writeFileSync(join(src, 'figures', 'diagram.tex'), '\\begin{tikzpicture}\\end{tikzpicture}\n');
   writeFileSync(join(src, 'media', 'plot.png'), 'pngbytes');
+  mkdirSync(join(src, 'src', 'demos'), { recursive: true });
+  writeFileSync(join(src, 'src', 'layout.mjs'), readFileSync(join(REPO_ROOT, 'src', 'layout.mjs')));
+  writeFileSync(join(src, 'src', 'demos', 'custom.js'), 'window.custom = 1;\n');
 }
 
 test('migrateTalkFolder removes only template files, keeps custom ones, pins the theme, and commits in a fresh clone', async (t) => {
@@ -303,13 +306,20 @@ test('migrateTalkFolder removes only template files, keeps custom ones, pins the
   const result = await migrateTalkFolder({ sourceDir: src, destDir: dst, themeVersion: '0.9.0-beta.2', commit: true, env: gitEnv });
   assert.equal(result.title, 'Normal Forms Talk');
   assert.ok(result.commitSha);
-  for (const rel of ['theme/beeson.js', 'theme/backdrops/tori.js', 'scripts/check.mjs']) assert.ok(result.removed.includes(rel), rel);
+  for (const rel of ['theme/beeson.js', 'theme/backdrops/tori.js', 'scripts/check.mjs', 'src/layout.mjs']) assert.ok(result.removed.includes(rel), rel);
   assert.deepEqual(result.kept, ['theme/backdrops/custom.js']);
+  assert.equal(readFileSync(join(dst, 'src', 'demos', 'custom.js'), 'utf8'), 'window.custom = 1;\n');
+  assert.deepEqual(result.moves, [
+    { from: 'figures/diagram.tex', to: 'tikz/diagram.tex' },
+    { from: 'media/plot.png', to: 'figures/plot.png' },
+  ]);
   assert.equal(readFileSync(join(dst, 'theme', 'backdrops', 'custom.js'), 'utf8'), 'authored for this talk');
   assert.equal(existsSync(join(dst, 'theme', 'beeson.js')), false);
   assert.equal(existsSync(join(dst, 'scripts')), false);
-  assert.equal(existsSync(join(dst, 'figures', 'diagram.tex')), true);
-  assert.equal(existsSync(join(dst, 'media', 'plot.png')), true);
+  assert.equal(existsSync(join(dst, 'tikz', 'diagram.tex')), true);
+  assert.equal(existsSync(join(dst, 'figures', 'plot.png')), true);
+  assert.equal(existsSync(join(dst, 'media')), false);
+  assert.equal(git(dst, 'status', '--porcelain'), '');
   assert.deepEqual(JSON.parse(readFileSync(join(dst, 'project.json'), 'utf8')), { kind: 'talk', themeVersion: '0.9.0-beta.2', title: 'Normal Forms Talk' });
   assert.equal(git(dst, 'rev-list', '--count', 'HEAD'), '2');
   assert.equal(git(dst, 'log', '-1', '--format=%an <%ae>'), 'Test Author <author@example.com>');
@@ -355,7 +365,7 @@ test('migrating a linked worktree makes an independent repository and leaves the
   const result = await migrateTalkFolder({ sourceDir: linked, destDir: dst, commit: true, env: gitEnv });
   assert.ok(result.commitSha);
   assert.equal(git(dst, 'branch', '--show-current'), 'talk-v2');
-  assert.equal(existsSync(join(dst, 'figures', 'extra.tex')), true);
+  assert.equal(existsSync(join(dst, 'tikz', 'extra.tex')), true);
   assert.equal(readFileSync(join(dst, '.git', 'HEAD'), 'utf8').trim(), 'ref: refs/heads/talk-v2');
   assert.throws(() => git(dst, 'remote', 'get-url', 'origin'));
   assert.equal(git(main, 'rev-parse', 'HEAD'), before.main);
@@ -380,8 +390,8 @@ test('migrateTalkFolder keeps customized template files by hash and warns about 
   assert.deepEqual(parsed.shadowed.sort(), ['theme/backdrops/custom.js', 'theme/beeson.css']);
   assert.equal(readFileSync(join(dst, 'theme', 'beeson.css'), 'utf8'), 'body { color: navy; }\n');
   assert.equal(readFileSync(join(dst, 'package.json'), 'utf8'), '{"name":"custom-talk"}\n');
-  assert.match(run.stderr, /warning: theme\/beeson\.css is shadowed/);
-  assert.match(run.stderr, /warning: theme\/backdrops\/custom\.js is shadowed/);
+  for (const rel of ['theme/beeson.css', 'theme/backdrops/custom.js'])
+    assert.ok(run.stderr.includes(`warning: ${rel} is outside the layout, so it is not served. Move it into figures/, videos/, tikz/, data/, or src/, and fix its path in index.html.\n`), run.stderr);
 });
 
 function skillLink(dir) {

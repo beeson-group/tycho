@@ -2,8 +2,11 @@ import { createHash } from 'node:crypto';
 import { closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
 import { dirname, extname, join, sep } from 'node:path';
+import { deckFigures, parseFigure } from '../../scripts/figures.mjs';
 import { NO_FOLLOW } from '../../src/edit/disk.ts';
-import { sameName, servedSegment } from '../../src/edit/http.ts';
+import { sameName, segmentsOf, servedSegment } from '../../src/edit/http.ts';
+import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
+import { FOLDERS, inLayout, outsideLayout, ROLE_FOLDERS } from '../../src/layout.mjs';
 import type { ProjectKind, ProjectSession } from '../../src/edit/project.ts';
 import { diff } from '../../src/session/patch.ts';
 import { writeProjectMeta } from './themes.ts';
@@ -12,7 +15,7 @@ export type ProjectFileEntry = {
   path: string;
   size: number;
   mtimeMs: number;
-  kind: 'deck' | 'tex' | 'bib' | 'figure' | 'media' | 'other';
+  kind: 'deck' | 'tex' | 'bib' | (typeof FOLDERS)[number] | 'other';
 };
 
 type Failure = { ok: false; status: number; error: string };
@@ -176,19 +179,16 @@ export function initProjectFolder(
   options: { title: string; kind: ProjectKind; themeVersion: string; template?: 'blank' | 'demo'; repoRoot: string },
 ): void {
   mkdirSync(targetDir);
-  mkdirSync(join(targetDir, 'media'), { recursive: true });
-  mkdirSync(join(targetDir, 'figures'), { recursive: true });
+  makeFolders(targetDir);
   if (options.template === 'demo' && existsSync(join(options.repoRoot, 'index.html'))) {
     const raw = readFileSync(join(options.repoRoot, 'index.html'), 'utf8');
     const titled = raw.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(options.title.trim() || 'Your Title')}</title>`);
     writeFileSync(join(targetDir, 'index.html'), titled, 'utf8');
-    for (const file of ['preamble.tex', 'references.bib', 'tex.js']) {
+    for (const file of ['preamble.tex', 'references.bib', 'tex.js', ...deckFiles(options.repoRoot, raw)]) {
       const src = join(options.repoRoot, file);
-      if (existsSync(src)) cpSync(src, join(targetDir, file));
-    }
-    for (const dir of ['figures', 'demo']) {
-      const src = join(options.repoRoot, dir);
-      if (existsSync(src)) cpSync(src, join(targetDir, dir), { recursive: true, filter: (from) => !lstatSync(from).isSymbolicLink() });
+      if (!lstatSync(src, { throwIfNoEntry: false })?.isFile()) continue;
+      mkdirSync(dirname(join(targetDir, file)), { recursive: true });
+      cpSync(src, join(targetDir, file));
     }
   } else {
     writeFileSync(join(targetDir, 'index.html'), blankDeckHtml(options.title), 'utf8');
@@ -199,6 +199,34 @@ export function initProjectFolder(
   writeProjectMeta(targetDir, { kind: options.kind, themeVersion: options.themeVersion, title: options.title });
   mkdirSync(join(targetDir, '.session'), { recursive: true });
   writeFileSync(createdTreeFile(targetDir), `${JSON.stringify(treeDigests(targetDir))}\n`, 'utf8');
+}
+
+const makeFolders = (dir: string): void => {
+  for (const folder of FOLDERS) mkdirSync(join(dir, folder), { recursive: true });
+};
+
+const LOADED = new Set(['src', 'poster', 'data-pdf', 'data-trajectories']);
+
+function deckFiles(root: string, html: string): string[] {
+  const out = new Set<string>();
+  const add = (path: string) => {
+    const rel = segmentsOf(path.replace(/[?#].*$/, '').replace(/^\.\//, ''))?.join('/');
+    if (rel?.includes('/') && inLayout(rel)) out.add(rel);
+  };
+  for (const t of tokenize(html)) {
+    if (t.type !== 'start') continue;
+    for (const a of t.attrs) if (LOADED.has(a.name) && a.value !== null) add(decodeAttr(a.value).trim());
+  }
+  for (const { name } of deckFigures(html) as { name: string | null }[]) {
+    if (!name || !/^[\w-]+$/.test(name)) continue;
+    add(`${ROLE_FOLDERS.tikz}/${name}.tex`);
+    add(`${ROLE_FOLDERS.tikz}/${name}.js`);
+    const script = join(root, ROLE_FOLDERS.tikz, `${name}.js`);
+    const text = lstatSync(script, { throwIfNoEntry: false })?.isFile() ? readFileSync(script, 'utf8') : null;
+    const figure = text === null ? null : (parseFigure(text, name) as { inputs?: unknown } | null);
+    for (const input of Array.isArray(figure?.inputs) ? figure.inputs : []) if (typeof input === 'string') add(input);
+  }
+  return [...out];
 }
 
 const OUTSIDE_TREE = new Set(['.git', '.session', '.slides-sync', '.gitignore', '.DS_Store']);
@@ -248,8 +276,7 @@ export function duplicateProjectFolder(
     cpSync(from, join(targetDir, name), { recursive: true, filter: (path) => !lstatSync(path).isSymbolicLink() });
   }
   writeFileSync(join(targetDir, 'index.html'), deck);
-  mkdirSync(join(targetDir, 'media'), { recursive: true });
-  mkdirSync(join(targetDir, 'figures'), { recursive: true });
+  makeFolders(targetDir);
   writeProjectMeta(targetDir, { kind: options.kind, themeVersion: options.themeVersion, title: options.title });
 }
 
@@ -272,9 +299,24 @@ function kindOf(relPath: string): ProjectFileEntry['kind'] {
   if (relPath === 'index.html') return 'deck';
   if (relPath === 'preamble.tex') return 'tex';
   if (relPath === 'references.bib') return 'bib';
-  if (relPath.startsWith('figures/')) return 'figure';
-  if (relPath.startsWith('media/')) return 'media';
-  return 'other';
+  const folder = relPath.split('/')[0] as (typeof FOLDERS)[number];
+  return relPath.includes('/') && inLayout(relPath) ? folder : 'other';
+}
+
+const under = (rel: string, folders: string[]): boolean => folders.some((folder) => rel.startsWith(`${folder}/`));
+
+export const figureFile = (rel: string): boolean => under(rel, [ROLE_FOLDERS.tikz, ROLE_FOLDERS.table]);
+
+export const mediaFile = (rel: string): boolean => under(rel, [ROLE_FOLDERS.image, ROLE_FOLDERS.video, 'media']);
+
+function refusedNew(root: string, rel: string): Failure | null {
+  if (inLayout(rel)) return null;
+  try {
+    if (assertSafeProjectPath(root, rel, { allowCreate: true }).exists) return null;
+  } catch {
+    return null;
+  }
+  return { ok: false, status: 400, error: outsideLayout(rel) };
 }
 
 export async function listProjectFiles(root: string): Promise<ProjectFileEntry[]> {
@@ -366,6 +408,8 @@ export async function writeProjectFile(
   const rel = editablePath(relPath);
   if (!rel) return { ok: false, status: 400, error: 'file path is outside the editable project tree' };
   if (bytes.length > maxBytes) return { ok: false, status: 413, error: `file exceeds limit of ${Math.round(maxBytes / (1024 * 1024))} MB` };
+  const refused = refusedNew(root, rel);
+  if (refused) return refused;
   if (rel === 'index.html' && session) {
     const next = bytes.toString('utf8').replace(/^\ufeff/, '');
     const before = session.authority.text;
@@ -382,7 +426,7 @@ export async function writeProjectFile(
   }
   if (session) {
     if (rel === 'preamble.tex' || rel === 'references.bib') session.tex.sourceWritten();
-    if (rel.startsWith('figures/')) session.figures.changed();
+    if (figureFile(rel)) session.figures.changed();
   }
   return { ok: true, path: rel, size: bytes.length };
 }
@@ -397,6 +441,7 @@ export async function renameProjectFile(
   const to = editablePath(toPath);
   if (!from || !to) return { ok: false, status: 400, error: 'invalid file path' };
   if (!from.includes('/') || !to.includes('/')) return { ok: false, status: 400, error: 'root deck files cannot be renamed' };
+  if (!inLayout(to)) return { ok: false, status: 400, error: outsideLayout(to) };
   try {
     const source = assertSafeProjectPath(root, from);
     if (!lstatSync(source.full).isFile()) return { ok: false, status: 404, error: 'source file not found' };
@@ -408,7 +453,7 @@ export async function renameProjectFile(
   } catch (e) {
     return failure(e);
   }
-  if (session && (from.startsWith('figures/') || to.startsWith('figures/'))) session.figures.changed();
+  if (session && (figureFile(from) || figureFile(to))) session.figures.changed();
   return { ok: true, from, to };
 }
 
@@ -423,7 +468,7 @@ export async function deleteProjectFile(root: string, relPath: string, session?:
   } catch (e) {
     return failure(e);
   }
-  if (session && rel.startsWith('figures/')) session.figures.changed();
+  if (session && figureFile(rel)) session.figures.changed();
   return { ok: true };
 }
 

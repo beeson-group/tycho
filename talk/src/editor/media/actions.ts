@@ -114,7 +114,7 @@ async function prepare(app: App, files: File[]): Promise<Ready[]> {
     let problem: string | null = null;
     if (kind === 'video') {
       try {
-        poster = media.add(await firstFrame(file.url), `${stemOf(file.path)}.png`, taken(app), 'poster');
+        poster = media.add(await firstFrame(file.url), `${stemOf(file.path)}.png`, taken(app), 'poster', 'poster');
       } catch (e) {
         problem = `the poster of ${blob.name} could not be captured: ${e instanceof Error ? e.message : String(e)}`;
       }
@@ -365,7 +365,7 @@ export async function capturePoster(app: App, el: HTMLVideoElement): Promise<voi
   if (!source) return;
   const blob = await firstFrame(source, posterTime(el));
   const name = stemOf(media.pathOf(el.getAttribute('src')) ?? 'video');
-  const poster = media.add(blob, `${name}.png`, taken(app), 'poster');
+  const poster = media.add(blob, `${name}.png`, taken(app), 'poster', 'poster');
   await app.history.transact('Poster Frame', () => setFiles(app, el, { poster: poster.path }, 'poster'));
   app.invalidate('content');
 }

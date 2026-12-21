@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-OUTPUT = Path(__file__).resolve().parents[1] / "theme" / "backdrops" / "tori.js"
+OUTPUT = Path(__file__).resolve().parents[2] / "theme" / "backdrops" / "tori.js"
 SUN_FREQUENCY = 0.925195985520347
 MASS_RATIO = 0.01215058560962404
 L5 = np.array([0.5 - MASS_RATIO, -math.sqrt(3) / 2, 0.0])
@@ -21,7 +21,7 @@ def readme(alphas):
         f"alpha from {alphas[0]:g} to {alphas[-1]:g}, as in Figs. 8 and 9 of Simo, Gomez, Jorba, and Masdemont, The "
         "bicircular model near the triangular libration points of the RTBP, in From Newton to Chaos (1995). The tori "
         "are the family along the vertical direction of the small periodic orbit near L5. The file is drawn by the "
-        "backdrop 'tori' of the theme. It was written by demo/tori.py from one orbit on each torus computed by DyLAN.",
+        "backdrop 'tori' of the theme. It was written by src/backdrops/tori.py from one orbit on each torus computed by DyLAN.",
         "On a torus, the position is a function of two angles: theta1 = 2 pi t / T, the phase of the Sun with its "
         "period T in the synodic frame, and theta2 = (2 pi + rotation) t / T, the phase of the vertical oscillation. "
         "This function was fitted to the orbit by least squares as a Fourier series in the two angles, with the "
@@ -91,7 +91,7 @@ def written(document):
 
 def main():
     if len(sys.argv) != 2:
-        sys.exit("usage: python demo/tori.py tori.npz")
+        sys.exit("usage: python src/backdrops/tori.py tori.npz")
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(written(tori(sys.argv[1])))
     print(f"wrote {OUTPUT} ({OUTPUT.stat().st_size / 1e3:.0f} kB)")

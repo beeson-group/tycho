@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-OUTPUT = Path(__file__).resolve().parents[1] / "theme" / "backdrops"
+OUTPUT = Path(__file__).resolve().parents[2] / "theme" / "backdrops"
 JORBA_MASDEMONT = (
     "Jorba and Masdemont, Dynamics in the center manifold of the collinear points of the restricted three body "
     "problem, Physica D 132 (1999)"
@@ -72,7 +72,7 @@ def readme(system, energies, born, crossings, degree):
         f"A Poincare section of the center manifold of {about['of']}, at {len(energies)} energies h from "
         f"{energies[0]:g} to {energies[-1]:g}, as in Fig. {about['figure']} of {about['source']}. The section is "
         f"{about['plane']} on the level h of the Hamiltonian of the center manifold, in the axes ({x}, {y}). The file "
-        "is drawn by the backdrop 'poincare' of the theme. It was written by demo/poincare.py from sections computed "
+        "is drawn by the backdrop 'poincare' of the theme. It was written by src/backdrops/poincare.py from sections computed "
         f"by DyLAN with the Hamiltonian reduced to the center manifold at degree {degree}.",
         f"At each energy, the section is the boundary, the {center} as the fixed point at the center, the two halo "
         f"orbits as fixed points from h = {energies[born]:g} on, and closed curves around these fixed points. Each "
@@ -223,7 +223,7 @@ def written(name, document):
 
 def main():
     if len(sys.argv) != 3 or sys.argv[1] not in SYSTEMS:
-        sys.exit(f"usage: python demo/poincare.py {'|'.join(SYSTEMS)} sections.npz")
+        sys.exit(f"usage: python src/backdrops/poincare.py {'|'.join(SYSTEMS)} sections.npz")
     system = sys.argv[1]
     output = OUTPUT / f"poincare-{system}.js"
     output.parent.mkdir(parents=True, exist_ok=True)

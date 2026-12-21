@@ -15,8 +15,8 @@ const text = (file) => readFileSync(file, 'utf8');
 test('the edit command serves a session and writes every edit into index.html', { timeout: 300_000 }, async (t) => {
   const { root, talk, config } = talkFolder(t);
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(talk, 'media'));
-  writeFileSync(join(talk, 'media', 'plot.png'), 'png');
+  mkdirSync(join(talk, 'figures'));
+  writeFileSync(join(talk, 'figures', 'plot.png'), 'png');
   writeFileSync(join(talk, '.env'), 'SECRET=1');
   mkdirSync(join(talk, 'node_modules', 'x'), { recursive: true });
   writeFileSync(join(talk, 'node_modules', 'x', 'index.js'), 'x');
@@ -170,7 +170,7 @@ test('the edit command serves a session and writes every edit into index.html', 
   });
 
   await t.test('a proxy is told to keep every byte of the page and of the files of the talk, e.g. the email obfuscation of Cloudflare', async () => {
-    for (const path of ['index.html', 'index.html?edit', 'media/plot.png']) {
+    for (const path of ['index.html', 'index.html?edit', 'figures/plot.png']) {
       const served = await raw(port, 'GET', `${base}${path}`);
       assert.equal(served.status, 200, path);
       assert.match(served.headers['cache-control'], /(^|, )no-transform(,|$)/, path);
@@ -181,12 +181,18 @@ test('the edit command serves a session and writes every edit into index.html', 
     const { token, v } = (await post(port, api('hello'), ann)).json();
     await raw(port, 'GET', `${api('events')}?token=${token}&since=${v}`);
     const put = (name, body, headers) => raw(port, 'PUT', api(`media/${name}?token=${token}`), { body, headers });
-    assert.deepEqual((await put('My%20Plot%20(1).PNG', 'a')).json(), { path: 'media/my-plot-1.png' });
-    assert.deepEqual((await put('My%20Plot%20(1).PNG', 'b')).json(), { path: 'media/my-plot-1-2.png' });
-    assert.deepEqual((await put('plot.png', 'c')).json(), { path: 'media/plot-2.png' });
-    assert.deepEqual((await put('..%2F..%2Fescape.png', 'd')).json(), { path: 'media/escape.png' });
-    assert.equal(text(join(talk, 'media', 'my-plot-1-2.png')), 'b');
-    assert.deepEqual((await put('Plot.PDF', '%PDF-1.4')).json(), { path: 'media/plot.pdf' });
+    assert.deepEqual((await put('My%20Plot%20(1).PNG', 'a')).json(), { path: 'figures/my-plot-1.png' });
+    assert.deepEqual((await put('My%20Plot%20(1).PNG', 'b')).json(), { path: 'figures/my-plot-1-2.png' });
+    assert.deepEqual((await put('plot.png', 'c')).json(), { path: 'figures/plot-2.png' });
+    assert.deepEqual((await put('..%2F..%2Fescape.png', 'd')).json(), { path: 'figures/escape.png' });
+    assert.equal(text(join(talk, 'figures', 'my-plot-1-2.png')), 'b');
+    assert.deepEqual((await put('Plot.PDF', '%PDF-1.4')).json(), { path: 'figures/plot.pdf' });
+    assert.deepEqual((await put('Clip.MP4', 'v')).json(), { path: 'videos/clip.mp4' });
+    assert.deepEqual((await put('videos%2Fclip.png', 'p')).json(), { path: 'videos/clip.png' });
+    assert.deepEqual((await put('figures%2Fother.mp4', 'v')).json(), { path: 'videos/other.mp4' });
+    assert.deepEqual((await put('src%2Fbackdrops%2Fescape.png', 'e')).json(), { path: 'figures/escape-2.png' });
+    assert.deepEqual((await put('Decay.csv', 't,x\n0,1\n')).json(), { path: 'data/decay.csv' });
+    assert.deepEqual((await put('arcs.js', 'Beeson.trajectories([[[0, 0], [1, 1]]]);')).json(), { path: 'src/backdrops/arcs.js' });
     assert.equal((await put('notes.txt', 'g')).status, 415);
     assert.equal((await put('run.exe', 'e')).status, 415);
     assert.equal((await put('index.html', 'f')).status, 415);
@@ -200,7 +206,7 @@ test('the edit command serves a session and writes every edit into index.html', 
       req.flushHeaders();
     });
     assert.equal(status, 413);
-    assert.equal(readdirSync(join(talk, 'media')).includes('big.mp4'), false);
+    assert.equal(readdirSync(join(talk, 'videos')).includes('big.mp4'), false);
   });
 
   await t.test('a request without the key, from another host, or out of the folder is refused', async () => {
@@ -208,8 +214,8 @@ test('the edit command serves a session and writes every edit into index.html', 
     assert.equal((await raw(port, 'GET', '/AAAAAAAAAAAAAAAAAAAAAA/index.html')).status, 404);
     assert.equal((await raw(port, 'GET', `${base}index.html`, { host: `evil.example:${port}` })).status, 403);
     assert.equal((await raw(port, 'GET', `${base}index.html`, { host: `localhost:${port}` })).status, 200);
-    assert.equal((await raw(port, 'GET', `${base}media/plot.png`)).text, 'png');
-    for (const path of ['../index.html', 'media/../../outside/secret.txt', '%2e%2e/%2e%2e/outside/secret.txt', '%2E%2E%2Foutside%2Fsecret.txt', 'media%2F..%2F..%2Foutside', '%E0%A4%A', '.env', '.session/key', 'node_modules/x/index.js', 'media/plot.png%00.txt']) {
+    assert.equal((await raw(port, 'GET', `${base}figures/plot.png`)).text, 'png');
+    for (const path of ['../index.html', 'media/../../outside/secret.txt', '%2e%2e/%2e%2e/outside/secret.txt', '%2E%2E%2Foutside%2Fsecret.txt', 'media%2F..%2F..%2Foutside', '%E0%A4%A', '.env', '.session/key', 'node_modules/x/index.js', 'figures/plot.png%00.txt']) {
       assert.equal((await raw(port, 'GET', `${base}${path}`)).status, 404, path);
     }
     if (process.platform !== 'win32') assert.equal((await raw(port, 'GET', `${base}outside/secret.txt`)).status, 404, 'a symlink that leaves the folder');
@@ -219,15 +225,15 @@ test('the edit command serves a session and writes every edit into index.html', 
   });
 
   await t.test('a range of a file is answered, and an unchanged file gets 304', async () => {
-    writeFileSync(join(talk, 'media', 'clip.mp4'), Buffer.from('0123456789'));
-    const part = await raw(port, 'GET', `${base}media/clip.mp4`, { headers: { range: 'bytes=2-5' } });
+    writeFileSync(join(talk, 'videos', 'clip.mp4'), Buffer.from('0123456789'));
+    const part = await raw(port, 'GET', `${base}videos/clip.mp4`, { headers: { range: 'bytes=2-5' } });
     assert.equal(part.status, 206);
     assert.equal(part.text, '2345');
     assert.equal(part.headers['content-range'], 'bytes 2-5/10');
     assert.equal(part.headers['content-type'], 'video/mp4');
     const etag = part.headers.etag;
-    assert.equal((await raw(port, 'GET', `${base}media/clip.mp4`, { headers: { 'if-none-match': etag } })).status, 304);
-    assert.equal((await raw(port, 'GET', `${base}media/clip.mp4`, { headers: { range: 'bytes=20-' } })).status, 416);
+    assert.equal((await raw(port, 'GET', `${base}videos/clip.mp4`, { headers: { 'if-none-match': etag } })).status, 304);
+    assert.equal((await raw(port, 'GET', `${base}videos/clip.mp4`, { headers: { range: 'bytes=20-' } })).status, 416);
   });
 
   await t.test('share is refused for a request through the relay', async () => {
@@ -1003,8 +1009,8 @@ test('a media upload needs the token of a page that is present', { timeout: 60_0
     assert.equal(answer.status, 404, what);
     assert.deepEqual(answer.json(), { error: 'say hello first' }, what);
   }
-  assert.equal(existsSync(join(talk, 'media')) && readdirSync(join(talk, 'media')).length, false, 'a refused upload is written');
-  assert.deepEqual((await put(`?token=${ana.token}`)).json(), { path: 'media/plot.png' });
+  assert.equal(existsSync(join(talk, 'figures')) && readdirSync(join(talk, 'figures')).length, false, 'a refused upload is written');
+  assert.deepEqual((await put(`?token=${ana.token}`)).json(), { path: 'figures/plot.png' });
 });
 
 test('the uploads of a run are limited in count and in bytes, and a file sent again is not counted', { timeout: 60_000 }, async (t) => {
@@ -1023,11 +1029,11 @@ test('the uploads of a run are limited in count and in bytes, and a file sent ag
   assert.match(over.json().error, /^the session took 1 MB of new files already, and it takes at most 2 MB/);
   assert.equal((await put('a.png', 'a', hashed('a'))).status, 200);
   assert.equal((await put('b.png', 'b')).status, 200);
-  assert.deepEqual((await put('a.png', 'a', hashed('a'))).json(), { path: 'media/a.png' }, 'a file sent again is refused');
+  assert.deepEqual((await put('a.png', 'a', hashed('a'))).json(), { path: 'figures/a.png' }, 'a file sent again is refused');
   const many = await put('c.png', 'c');
   assert.equal(many.status, 413);
   assert.match(many.json().error, /^the session took 3 new files already/);
-  assert.deepEqual(['big.png', 'bigger.png', 'a.png', 'b.png', 'c.png'].map((n) => existsSync(join(talk, 'media', n))), [true, false, true, true, false]);
+  assert.deepEqual(['big.png', 'bigger.png', 'a.png', 'b.png', 'c.png'].map((n) => existsSync(join(talk, 'figures', n))), [true, false, true, true, false]);
 });
 
 test('a media upload takes every type of picture and video that the editor takes, and serves it with its type', { timeout: 60_000 }, async (t) => {
@@ -1040,8 +1046,9 @@ test('a media upload takes every type of picture and video that the editor takes
   for (const [ext, type] of [['bmp', 'image/bmp'], ['m4v', 'video/mp4'], ['mov', 'video/quicktime'], ['ogv', 'video/ogg']]) {
     const answer = await raw(edit.port, 'PUT', api(`media/clip.${ext}?token=${token}`), { body: 'bytes' });
     assert.equal(answer.status, 200, `${ext}: ${answer.text}`);
-    assert.deepEqual(answer.json(), { path: `media/clip.${ext}` });
-    const served = await raw(edit.port, 'GET', `${edit.base}media/clip.${ext}`);
+    const path = `${ext === 'bmp' ? 'figures' : 'videos'}/clip.${ext}`;
+    assert.deepEqual(answer.json(), { path });
+    const served = await raw(edit.port, 'GET', `${edit.base}${path}`);
     assert.equal(served.status, 200, ext);
     assert.equal(served.headers['content-type'], type, ext);
   }
@@ -1063,8 +1070,8 @@ test('a media upload through the relay is limited to 16 MB, and one of the host 
   assert.equal(relayed.status, 413);
   assert.match((await relayed.json()).error, /16 MB/);
   const direct = await raw(edit.port, 'PUT', api(`media/big.mp4?token=${host.token}`), { body });
-  assert.deepEqual(direct.json(), { path: 'media/big.mp4' });
-  assert.deepEqual(readdirSync(join(talk, 'media')), ['big.mp4']);
+  assert.deepEqual(direct.json(), { path: 'videos/big.mp4' });
+  assert.deepEqual(readdirSync(join(talk, 'videos')), ['big.mp4']);
 });
 
 test('a page whose last poll was delayed is dropped 40 s after this poll arrived, not 40 s after its answer', { timeout: 180_000 }, async (t) => {

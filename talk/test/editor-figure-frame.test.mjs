@@ -395,7 +395,7 @@ describe('the figure frame in fields, Align, and snap', () => {
         await exec(other, 'steps.add');
         await frames(other);
         const edited = await render(other);
-        assert.equal(edited, SOURCE.replace('<figure class="figure-box">\n        <img src="../../demo/figure-light.png" alt="A figure in both modes">', '<figure class="figure-box fragment" data-fragment-index="1">\n        <img src="../../demo/figure-light.png" alt="A figure in both modes">'));
+        assert.equal(edited, SOURCE.replace('<figure class="figure-box">\n        <img src="../../figures/figure-light.png" alt="A figure in both modes">', '<figure class="figure-box fragment" data-fragment-index="1">\n        <img src="../../figures/figure-light.png" alt="A figure in both modes">'));
         assert.equal((await state(other, 'steps.add')).enabled, false, `${ADD} is enabled on a figure that it made a step`);
         await roundTrip(other, edited);
         assert.deepEqual(other.errors, []);
@@ -444,7 +444,7 @@ describe('the figure frame in fields, Align, and snap', () => {
           await page.send('Browser.grantPermissions', { origin: server.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
           await pick(page);
           const caption = n === FIGURE_BOX_PAIR ? 'A caption under the pair.' : 'A caption of the one image in a plate.';
-          const img = n === FIGURE_BOX_PAIR ? '<img class="for-dark"' : '<img src="../../demo/figure-light.png" alt="A plate in both modes">';
+          const img = n === FIGURE_BOX_PAIR ? '<img class="for-dark"' : '<img src="../../figures/figure-light.png" alt="A plate in both modes">';
 
           await pressEdit(page, platform, 'x', 'cut');
           const cut = await render(page);
@@ -494,8 +494,8 @@ describe('the figure frame in fields, Align, and snap', () => {
   const SLOTTED = [
     ['Insert > Table', (page) => exec(page, 'insert.table', { rows: 3, columns: 3 }), 'table', '<table'],
     ['Insert > QR Code', (page) => exec(page, 'insert.qr'), '.qr', '<div class="qr"'],
-    ['Insert > Image', (page) => choose(page, 'insert.image', 'demo/figure-light.png'), 'img', '<img'],
-    ['Insert > Video', (page) => choose(page, 'insert.video', 'demo/clip-dark.mp4'), 'video', '<video'],
+    ['Insert > Image', (page) => choose(page, 'insert.image', 'figures/figure-light.png'), 'img', '<img'],
+    ['Insert > Video', (page) => choose(page, 'insert.video', 'videos/clip-dark.mp4'), 'video', '<video'],
   ];
   const SLOT_OF = { figure: '.plate', split: '.figure-box' };
   const TAG_OF = { figure: '<div class="plate">', split: '<div class="figure-box">' };

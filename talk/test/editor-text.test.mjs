@@ -602,8 +602,8 @@ describe('Magic Move glide, formula key, and list marks', () => {
       assert.deepEqual(now.box, now.picture.slice(2), 'the box of the oval picture is not the picture');
       assert.deepEqual(now.picture, before.picture, 'the picture is moved');
       const expected = edited([
-        ['<figure class="figure-box">\n    <img class="for-dark" src="../../demo/figure-dark.png" alt="A pair">\n    <img class="for-light" src="../../demo/figure-light.png" alt="A pair">',
-          '<figure class="figure-box" style="translate: 0px 40px">\n    <img class="for-dark oval" src="../../demo/figure-dark.png" alt="A pair" style="width: 600px">\n    <img class="for-light oval" src="../../demo/figure-light.png" alt="A pair" style="width: 600px">'],
+        ['<figure class="figure-box">\n    <img class="for-dark" src="../../figures/figure-dark.png" alt="A pair">\n    <img class="for-light" src="../../figures/figure-light.png" alt="A pair">',
+          '<figure class="figure-box" style="translate: 0px 40px">\n    <img class="for-dark oval" src="../../figures/figure-dark.png" alt="A pair" style="width: 600px">\n    <img class="for-light oval" src="../../figures/figure-light.png" alt="A pair" style="width: 600px">'],
       ]);
       await roundTrip(page, expected, 'Undo Oval');
       assert.deepEqual(page.errors, []);
@@ -847,8 +847,8 @@ describe('list levels, Change Case, and notes dash lists', () => {
       await press(page, paste);
       await frames(page);
       assert.equal(await undoLabel(page), 'Undo Paste Style');
-      const img = '<img class="white-figure" src="../../demo/figure-light.png" alt="A white raster figure">';
-      const styled = page.source.replace(img, `<img class="${mode}" src="../../demo/figure-light.png" alt="A white raster figure">`);
+      const img = '<img class="white-figure" src="../../figures/figure-light.png" alt="A white raster figure">';
+      const styled = page.source.replace(img, `<img class="${mode}" src="../../figures/figure-light.png" alt="A white raster figure">`);
       await roundTrip(page, styled);
       await page.evaluate(`Reveal.slide(${SPLIT})`);
       await frames(page);
@@ -856,8 +856,8 @@ describe('list levels, Change Case, and notes dash lists', () => {
       await frames(page);
       await press(page, paste);
       await frames(page);
-      const video = '<video src="../../demo/clip-dark.mp4" poster="../../demo/clip-dark.png" muted loop></video>';
-      await roundTrip(page, page.source.replace(video, `<video src="../../demo/clip-dark.mp4" poster="../../demo/clip-dark.png" muted loop class="${mode}"></video>`));
+      const video = '<video src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop></video>';
+      await roundTrip(page, page.source.replace(video, `<video src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop class="${mode}"></video>`));
       await caretIn(page, '.reveal section.present .text-column > p', 'Words');
       assert.equal((await state(page, 'text.pasteStyle')).enabled, false, 'the style of a figure is pasted on a text');
       await press(page, copy);
@@ -880,8 +880,8 @@ describe('list levels, Change Case, and notes dash lists', () => {
       assert.equal((await state(page, 'text.formatPainter')).checked, false, 'the painter is still armed');
       const shown = await page.evaluate(`[...document.querySelectorAll('.reveal section.present .figure-box > img')].find((e) => e.getBoundingClientRect().width).getAttribute('src')`);
       const name = shown.includes('dark') ? 'dark' : 'light';
-      const before = `<img class="for-${name}" src="../../demo/figure-${name}.png"`;
-      await roundTrip(page, page.source.replace(before, `<img class="white-figure" src="../../demo/figure-${name}.png"`));
+      const before = `<img class="for-${name}" src="../../figures/figure-${name}.png"`;
+      await roundTrip(page, page.source.replace(before, `<img class="white-figure" src="../../figures/figure-${name}.png"`));
       assert.deepEqual(page.errors, []);
     });
 

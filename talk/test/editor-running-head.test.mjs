@@ -7,7 +7,7 @@ import { click, frames, press, render, saveAndReopen, type } from './helpers/edi
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
-const DARK = '<img class="for-dark" src="../../demo/figure-dark.png" alt="A figure, dark version">';
+const DARK = '<img class="for-dark" src="../../figures/figure-dark.png" alt="A figure, dark version">';
 const IMG = 'section.present figure.figure-box img.for-dark';
 
 let browser;

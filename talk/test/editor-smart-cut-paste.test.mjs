@@ -290,7 +290,7 @@ describe('Paste of the menus sets the spaces', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const BACKDROP = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].findIndex((m) => m[0].includes('A figure slide with a backdrop'));
   const PANEL = '#beeson-edit-panel-format';
-  const FILES = /brand\/transfer\.js|demo\/broucke-sample\.js/;
+  const FILES = /brand\/transfer\.js|src\/backdrops\/broucke-sample\.js/;
 
   let browser;
   let server;

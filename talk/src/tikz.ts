@@ -1,4 +1,5 @@
 import { deckFile } from './files.ts';
+import { ROLE_FOLDERS } from './layout.mjs';
 export type FigureOutput = { hash: string; width: number; height: number; scale: number; parts: string[]; inputs: string[]; dark: string; light: string };
 
 declare global {
@@ -17,7 +18,7 @@ function load(name: string): Promise<void> {
   if (!loading) {
     loading = new Promise((done) => {
       const script = document.createElement('script');
-      script.src = deckFile(`figures/${name}.js`);
+      script.src = deckFile(`${ROLE_FOLDERS.tikz}/${name}.js`);
       script.onload = script.onerror = () => done();
       document.head.append(script);
     });
@@ -104,7 +105,7 @@ export async function reloadFigure(name: string, hash: string): Promise<boolean>
   const was = window.beesonFigures?.[name];
   const loading = new Promise<void>((done) => {
     const script = document.createElement('script');
-    script.src = `figures/${name}.js?v=${encodeURIComponent(hash)}`;
+    script.src = `${ROLE_FOLDERS.tikz}/${name}.js?v=${encodeURIComponent(hash)}`;
     script.onload = script.onerror = () => {
       script.remove();
       done();

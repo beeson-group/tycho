@@ -219,8 +219,8 @@ test('a traced backdrop is painted while still under the old view of a flip, in 
   await page.goto(deckUrl('test-deck.html', 'theme=dark'));
   await page.waitFor(deckSettled);
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const index = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.backdrop[data-trajectories="demo/broucke-sample.js"]'))`);
-  assert.ok(index > 0, 'test-deck.html does not have a slide with the backdrop of demo/broucke-sample.js after its first slide');
+  const index = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.backdrop[data-trajectories="src/backdrops/broucke-sample.js"]'))`);
+  assert.ok(index > 0, 'test-deck.html does not have a slide with the backdrop of src/backdrops/broucke-sample.js after its first slide');
   for (const to of ['light', 'dark']) {
     await page.evaluate(`Reveal.slide(${index - 1})`);
     await sleep(300);

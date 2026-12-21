@@ -87,7 +87,7 @@ test('a picture of a figure of one picture, selected by a second click, still mo
   await frames(page);
   const text = await render(page);
   assert.match(tagOf(text, 'one'), /style="translate: \d+px \d+px"/, `the figure is not moved with its picture: ${tagOf(text, 'one')}`);
-  assert.doesNotMatch(text.match(/<img src="..\/..\/demo\/figure-light.png" alt="The one figure"[^>]*>/)?.[0] ?? '', /style=/, 'the picture is moved out of its figure');
+  assert.doesNotMatch(text.match(/<img src="..\/..\/figures\/figure-light.png" alt="The one figure"[^>]*>/)?.[0] ?? '', /style=/, 'the picture is moved out of its figure');
   assert.deepEqual(page.errors, []);
 });
 

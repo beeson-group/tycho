@@ -5,6 +5,10 @@ import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
+import { FOLDERS } from '../../src/layout.mjs';
+import { applyMove, describePlan, planMove } from '../cli/migrate.mjs';
+import { BOT_EMAIL, BOT_NAME, gitCommit } from '../server/git.ts';
+import { previewThemeMigration, writeProjectMeta } from '../server/themes.ts';
 import { renderLaunchAgents } from './install-launchagents.mjs';
 
 const CONVEX = 'org.beeson.tycho-talk-convex';
@@ -110,6 +114,58 @@ function installRelease({ source, version, themesDir, dryRun, log, refresh = fal
   if (installed) renameSync(target, replaced);
   renameSync(partial, target);
   rmSync(replaced, { recursive: true, force: true });
+}
+
+function planProjects(projectsDir, log) {
+  const named = FOLDERS.map((folder) => `${folder}/`);
+  log(`Planning the move of each project in ${projectsDir} into ${named.slice(0, -1).join(', ')}, and ${named.at(-1)}`);
+  const plans = [];
+  for (const id of existsSync(projectsDir) ? readdirSync(projectsDir).sort() : []) {
+    const dir = join(projectsDir, id);
+    if (id.startsWith('.') || !statSync(dir).isDirectory()) continue;
+    try {
+      const plan = planMove(dir);
+      if (!plan.moves.length) continue;
+      log(`${id}:`);
+      for (const line of describePlan(plan)) log(`  ${line}`);
+      plans.push({ id, dir, plan });
+    } catch (e) {
+      log(`${id} cannot be planned, since ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  if (!plans.length) log('Every project is in the layout');
+  return plans;
+}
+
+async function moveProjects(plans, version, log) {
+  for (const { id, dir, plan } of plans) {
+    try {
+      applyMove(dir, plan);
+    } catch (e) {
+      log(`${id} was left as it was, since ${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
+    let note = '';
+    try {
+      const meta = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
+      if (meta.themeVersion !== version) {
+        const html = readFileSync(join(dir, 'index.html'), 'utf8');
+        const { nextHtml } = previewThemeMigration(html);
+        if (nextHtml !== html) writeFileSync(join(dir, 'index.html'), nextHtml, 'utf8');
+        writeProjectMeta(dir, { ...meta, themeVersion: version });
+        note = `, and its theme went from ${meta.themeVersion} to ${version}`;
+      }
+    } catch (e) {
+      note = `, but its theme was left as it was, since ${e instanceof Error ? e.message : String(e)}`;
+    }
+    log(`Moved ${plan.moves.length} files of ${id}${note}`);
+    if (!existsSync(join(dir, '.git'))) continue;
+    try {
+      await gitCommit(dir, { message: 'Move the files into the layout of a talk folder', authorName: BOT_NAME, authorEmail: BOT_EMAIL });
+    } catch (e) {
+      log(`${id} was not committed, since ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 }
 
 async function healthy(url, version, timeoutMs) {
@@ -225,6 +281,14 @@ async function steps(options, log) {
   };
   if (!dryRun) write(plists);
 
+  const plans = planProjects(join(dataDir, 'projects'), log);
+  let moved = false;
+  const move = async () => {
+    if (moved) return;
+    moved = true;
+    await moveProjects(plans, version, log);
+  };
+
   log(`Reloading the loaded LaunchAgents in ${domain} with launchctl bootout and bootstrap`);
   const loaded = LABELS.filter((label) => run(launchctl, ['print', `${domain}/${label}`], { quiet: true }) === 0);
   const reloaded = loaded.filter((label) => label === SERVER || changed.includes(label));
@@ -236,6 +300,7 @@ async function steps(options, log) {
   const reload = async (contents) => {
     for (const label of reloaded) {
       run(launchctl, ['bootout', `${domain}/${label}`]);
+      if (label === SERVER) await move();
       if (contents[label] === null) continue;
       let status = 1;
       for (let attempt = 0; attempt < 10 && status !== 0; attempt++) {
@@ -247,6 +312,7 @@ async function steps(options, log) {
     return null;
   };
 
+  if (!dryRun && !reloaded.includes(SERVER)) await move();
   const failed = dryRun ? null : await reload(plists);
 
   if (!loaded.includes(SERVER)) log(`${SERVER} is not loaded, hence ${healthUrl} is not requested`);

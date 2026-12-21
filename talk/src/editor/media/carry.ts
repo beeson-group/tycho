@@ -5,7 +5,8 @@ import { tokenize } from '../tokens.ts';
 import { Dialog, host } from '../ui/dialog.ts';
 import { injectStyle, make, touchOnly } from '../ui/dom.ts';
 import { taken } from './actions.ts';
-import { FOLDER, media, safeName } from './store.ts';
+import { ROLE_FOLDERS } from '../../layout.mjs';
+import { media, roleOf, safeName, type Role } from './store.ts';
 
 type Ref = { start: number; end: number; name: string; path: string };
 type Read = Blob | 'refused' | 'missing' | 'other';
@@ -57,13 +58,20 @@ async function same(a: Blob, b: Blob | 'other' | null): Promise<boolean> {
   return x.every((v, i) => v === y[i]);
 }
 
-async function pathFor(blob: Blob, name: string, isTaken: (path: string) => boolean): Promise<{ path: string; fresh: boolean }> {
+const roleIn = (refs: Ref[], blob: Blob, name: string): Role => {
+  if (refs.some(isTrajectory)) return 'backdrop';
+  if (refs.some((r) => r.name === 'data-pdf')) return 'pdf';
+  if (refs.some((r) => r.name === 'poster')) return 'poster';
+  return roleOf({ type: blob.type, name });
+};
+
+async function pathFor(blob: Blob, name: string, folder: string, isTaken: (path: string) => boolean): Promise<{ path: string; fresh: boolean }> {
   const clean = safeName(name, 'file');
   const dot = clean.lastIndexOf('.');
   const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
   for (let i = 1; ; i++) {
-    if (i > 100) return { path: `${FOLDER}/${stem}-${Date.now().toString(36)}${ext}`, fresh: true };
-    const path = `${FOLDER}/${i === 1 ? clean : `${stem}-${i}${ext}`}`;
+    if (i > 100) return { path: `${folder}/${stem}-${Date.now().toString(36)}${ext}`, fresh: true };
+    const path = `${folder}/${i === 1 ? clean : `${stem}-${i}${ext}`}`;
     const there = await here(path, blob.size);
     if (await same(blob, there)) return { path, fresh: false };
     if (!there && !isTaken(path)) return { path, fresh: true };
@@ -220,17 +228,24 @@ async function carry(app: App, arrival: Arrival, refs: Ref[][], paths: string[])
     }
     if (await same(blob, await here(p, blob.size))) continue;
     const name = decoded(p.split(/[?#]/)[0].split('/').pop() ?? '');
-    const { path, fresh } = await pathFor(blob, tracks.has(p) ? name.replace(/(\.js)?$/i, '.js') : name, isTaken);
+    const kept = tracks.has(p) ? name.replace(/(\.js)?$/i, '.js') : name;
+    const role = roleIn(
+      refs.flat().filter((r) => r.path === p),
+      blob,
+      kept,
+    );
+    const { path, fresh } = await pathFor(blob, kept, ROLE_FOLDERS[role], isTaken);
     if (stop.signal.aborted) {
       lost.push(p);
       continue;
     }
-    const why = fresh ? media.refuse?.(new File([blob], path.slice(FOLDER.length + 1), { type: blob.type })) : null;
+    const file = path.slice(path.lastIndexOf('/') + 1);
+    const why = fresh ? media.refuse?.(new File([blob], file, { type: blob.type })) : null;
     if (why) {
       arrival.notes.push(`${p} was not copied: ${why}${why.endsWith('.') ? '' : '.'}`);
       continue;
     }
-    to.set(p, fresh ? media.add(blob, path.slice(FOLDER.length + 1), isTaken).path : path);
+    to.set(p, fresh ? media.add(blob, file, isTaken, 'file', role).path : path);
   }
   arrival.texts = arrival.texts.map((text, i) => {
     let out = text;

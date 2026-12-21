@@ -1,3 +1,4 @@
+import { ROLE_FOLDERS } from '../../layout.mjs';
 import type { FigureError } from '../../session/protocol.ts';
 import type { FigureOutput } from '../../tikz.ts';
 import type { FigureLink } from '../session/port.ts';
@@ -50,12 +51,12 @@ export const failure = (a: Answer): Error => {
 };
 
 export async function sourceOf(name: string): Promise<string | null> {
-  const r = await fetch(new URL(`figures/${name}.tex`, location.href), { cache: 'no-store' });
+  const r = await fetch(new URL(`${ROLE_FOLDERS.tikz}/${name}.tex`, location.href), { cache: 'no-store' });
   return r.ok ? r.text() : null;
 }
 
 export function errorLine(name: string, e: FigureError): string {
-  const own = !e.file || e.file === `figures/${name}.tex`;
+  const own = !e.file || e.file === `${ROLE_FOLDERS.tikz}/${name}.tex`;
   const at = e.line === null ? (own ? '' : e.file) : own ? `Line ${e.line}` : `${e.file}, line ${e.line}`;
   return `${at ? `${at}: ` : ''}${e.message}`;
 }
@@ -115,7 +116,7 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
   };
   const showErrors = (list: FigureError[]): void => {
     const name = at?.name ?? '';
-    marked = new Set(list.filter((e) => e.line !== null && (!e.file || e.file === `figures/${name}.tex`)).map((e) => e.line!));
+    marked = new Set(list.filter((e) => e.line !== null && (!e.file || e.file === `${ROLE_FOLDERS.tikz}/${name}.tex`)).map((e) => e.line!));
     errors.replaceChildren(...list.map((e) => {
       const li = make('li', '', errorLine(name, e));
       if (e.line !== null && marked.has(e.line)) li.addEventListener('click', () => selectLine(e.line!));
@@ -195,7 +196,7 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
       if (at !== opened) return;
       if (answer.status === 409) {
         theirs = typeof answer.value?.text === 'string' ? answer.value.text : null;
-        said.textContent = `Someone else changed figures/${opened.name}.tex since this sheet opened. Use their text, or apply yours over it.`;
+        said.textContent = `Someone else changed ${ROLE_FOLDERS.tikz}/${opened.name}.tex since this sheet opened. Use their text, or apply yours over it.`;
         theirsButton.hidden = false;
         return;
       }
@@ -256,7 +257,7 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
     theirs = undefined;
     drawn = null;
     heading.textContent = el ? `${name}.tex` : 'New TikZ Figure';
-    field.setAttribute('aria-label', `figures/${name}.tex`);
+    field.setAttribute('aria-label', `${ROLE_FOLDERS.tikz}/${name}.tex`);
     field.value = text ?? '';
     said.textContent = '';
     theirsButton.hidden = true;
@@ -287,7 +288,7 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
           const data = await post(link, 'data', { stem: file.name, text });
           const path = data.value?.path;
           if (data.status !== 200 || typeof path !== 'string') throw failure(data);
-          stem = path.slice('figures/'.length, -'.csv'.length);
+          stem = path.slice(path.lastIndexOf('/') + 1, -'.csv'.length);
           source = writeFigure(fromHeader(path, columns));
         }
         const made = await post(link, 'source', { stem, source, base: null });

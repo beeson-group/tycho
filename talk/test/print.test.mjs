@@ -152,7 +152,7 @@ test('the check fails on a video without a poster', () => {
   try {
     const run = spawnSync(process.execPath, ['scripts/check.mjs', '--deck', 'test/pages/video-steps.html', '--out', out], { encoding: 'utf8' });
     assert.equal(run.status, 1);
-    assert.match(run.stderr, /video without a poster: \.\.\/\.\.\/demo\/clip-dark\.mp4/);
+    assert.match(run.stderr, /video without a poster: \.\.\/\.\.\/videos\/clip-dark\.mp4/);
   } finally {
     rmSync(out, { recursive: true, force: true });
   }

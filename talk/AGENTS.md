@@ -47,7 +47,7 @@ Name things after the Term column, and do not use a word of the Avoid column. A 
 | PDF figure | A page of a PDF on a slide, shown as its render for each mode. | `PDF image`, `embedded PDF` |
 | Plot | An animated 2D figure displayed as SVG from a JSON script in the deck. | `chart` |
 | Part | A named scope or curve of a TikZ figure shown as a step. | `Figure Part` |
-| TikZ figure | A figure in TikZ or pgfplots, compiled by `npm run tex` into `figures/name.js`. | |
+| TikZ figure | A figure in TikZ or pgfplots, compiled by `npm run tex` into `tikz/name.js`. | |
 | Surface state | What a surface shows at a step, set by the attribute `data-surface-state`. | `data-surface-stage` |
 | Surface point | A named point on a surface, shown, dimmed, or filled at a step. | `data-surface-marks`, `surface mark` |
 | Trajectory | One polyline of a file of trajectories, traced over its times. | `data-strands` |

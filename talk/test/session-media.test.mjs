@@ -14,10 +14,10 @@ import { NET } from './helpers/net.mjs';
 import { ACTION, dropFiles, edit, goOffline, goOnline, SHOWN, tab } from './helpers/offline.mjs';
 import { post, raw, until } from './helpers/session.mjs';
 
-const LIGHT = readFileSync(resolve('demo/figure-light.png'));
-const DARK = readFileSync(resolve('demo/figure-dark.png'));
+const LIGHT = readFileSync(resolve('figures/figure-light.png'));
+const DARK = readFileSync(resolve('figures/figure-dark.png'));
 const FAILED = (path) => `Could not send ${path}. Try again`;
-const IMG = /<img [^>]*src="(media\/[^"]+)"[^>]*>/g;
+const IMG = /<img [^>]*src="(figures\/[^"]+)"[^>]*>/g;
 const sources = (text) => text.split('<section').slice(1).map((s) => [...s.matchAll(IMG)].map((m) => m[1]));
 const SHOWN_ALT = (alt, path) => `(() => { const i = document.querySelector('.reveal .slides img[alt=${JSON.stringify(alt)}]'); return !!i && i.getAttribute('src') === ${JSON.stringify(path)} && i.complete && i.naturalWidth > 0; })()`;
 const IMAGES = `(${TEXT}.match(/<img /g) ?? []).length`;
@@ -49,12 +49,12 @@ function file(server, dir, name, bytes) {
 }
 
 function leftover(server, name, bytes) {
-  mkdirSync(join(server.talk, 'media'), { recursive: true });
-  writeFileSync(join(server.talk, 'media', name), bytes);
+  mkdirSync(join(server.talk, 'figures'), { recursive: true });
+  writeFileSync(join(server.talk, 'figures', name), bytes);
 }
 
 const disk = (server, path) => readFileSync(join(server.talk, path));
-const media = (server) => readdirSync(join(server.talk, 'media')).sort();
+const media = (server) => readdirSync(join(server.talk, 'figures')).sort();
 
 function writeOutside(server, html) {
   const text = server.read();
@@ -141,8 +141,8 @@ test('a name that the edit command gives is written only into the edits of the p
     const [one, two] = sources(await converge(server, [ann, ben]));
     assert.equal(one.length, 1);
     assert.equal(two.length, 1);
-    assert.match(one[0], /^media\/plot-[0-9a-z]{4}\.png$/);
-    assert.match(two[0], /^media\/plot-[0-9a-z]{4}\.png$/);
+    assert.match(one[0], /^figures\/plot-[0-9a-z]{4}\.png$/);
+    assert.match(two[0], /^figures\/plot-[0-9a-z]{4}\.png$/);
     assert.ok(disk(server, one[0]).equals(LIGHT), `${one[0]} is the picture of Ann`);
     assert.ok(disk(server, two[0]).equals(DARK), `${two[0]} is the picture of Ben`);
     await show(ann, 'Two');
@@ -153,7 +153,7 @@ test('a name that the edit command gives is written only into the edits of the p
     await ben.close();
   });
 
-  await t.test('an image whose upload the authority delays keeps the name of the file in media/', async (t) => {
+  await t.test('an image whose upload the authority delays keeps the name of the file in figures/', async (t) => {
     const server = await talk(t);
     leftover(server, 'plot.png', DARK);
     const p = await proxy(t, server.edit);
@@ -162,16 +162,16 @@ test('a name that the edit command gives is written only into the edits of the p
     await show(ann, 'One');
     await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
     await until(() => p.held.length, 'the upload of Ann to be held');
-    writeOutside(server, '<img src="media/plot.png" alt="folder">');
+    writeOutside(server, '<img src="figures/plot.png" alt="folder">');
     await ann.waitFor(`${TEXT}.includes('alt="folder"')`);
     p.release();
     const text = await converge(server, [ann]);
-    assert.match(text, /<img src="media\/plot\.png" alt="folder">/);
-    assert.deepEqual(sources(text)[0], ['media/plot-2.png']);
-    assert.ok(disk(server, 'media/plot-2.png').equals(LIGHT));
-    assert.ok(disk(server, 'media/plot.png').equals(DARK));
+    assert.match(text, /<img src="figures\/plot\.png" alt="folder">/);
+    assert.deepEqual(sources(text)[0], ['figures/plot-2.png']);
+    assert.ok(disk(server, 'figures/plot-2.png').equals(LIGHT));
+    assert.ok(disk(server, 'figures/plot.png').equals(DARK));
     await show(ann, 'Two');
-    await ann.waitFor(SHOWN_ALT('folder', 'media/plot.png'));
+    await ann.waitFor(SHOWN_ALT('folder', 'figures/plot.png'));
     clean(ann);
     await ann.close();
   });
@@ -185,14 +185,14 @@ test('the names that the edit command gives to the files of one drop are written
   const ann = await tab(browser, sessionUrl(server.edit));
   const which = (path) => (disk(server, path).equals(LIGHT) ? 'light' : disk(server, path).equals(DARK) ? 'dark' : 'other');
 
-  await t.test('plot.png and plot-2.png beside a file plot.png in media/', async () => {
+  await t.test('plot.png and plot-2.png beside a file plot.png in figures/', async () => {
     await show(ann, 'One');
     await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT), file(server, 'b', 'plot-2.png', DARK)]);
     await ann.waitFor(`${IMAGES} === 2`);
     const [one] = sources(await converge(server, [ann]));
     assert.equal(new Set(one).size, 2, `each image names a file of its own: ${one}`);
     assert.deepEqual(one.map(which).sort(), ['dark', 'light']);
-    assert.equal(readFileSync(join(server.talk, 'media/plot.png'), 'utf8'), 'another file');
+    assert.equal(readFileSync(join(server.talk, 'figures/plot.png'), 'utf8'), 'another file');
   });
 
   await t.test('fig.1.png and fig-1.png, whose names the edit command cleans to one', async () => {
@@ -200,11 +200,11 @@ test('the names that the edit command gives to the files of one drop are written
     await dropFiles(ann, [file(server, 'c', 'fig.1.png', LIGHT), file(server, 'c', 'fig-1.png', DARK)]);
     await ann.waitFor(`${IMAGES} === 4`);
     const [, two] = sources(await converge(server, [ann]));
-    assert.deepEqual(two, ['media/fig-1.png', 'media/fig-1-2.png']);
+    assert.deepEqual(two, ['figures/fig-1.png', 'figures/fig-1-2.png']);
     assert.deepEqual(two.map(which), ['light', 'dark']);
   });
 
-  await t.test('plot.png and plot-2.png beside a file plot.png in media/, when the second upload fails', async (t) => {
+  await t.test('plot.png and plot-2.png beside a file plot.png in figures/, when the second upload fails', async (t) => {
     const server = await talk(t);
     leftover(server, 'plot.png', 'another file');
     const p = await proxy(t, server.edit);
@@ -213,7 +213,7 @@ test('the names that the edit command gives to the files of one drop are written
     p.next('pass', 'refuse');
     await show(bea, 'One');
     await dropFiles(bea, [file(server, 'a', 'plot.png', LIGHT), file(server, 'b', 'plot-2.png', DARK)]);
-    await bea.waitFor(`/^Could not send media\\/plot\\S*\\.png\\. Try again$/.test(${STATE})`);
+    await bea.waitFor(`/^Could not send figures\\/plot\\S*\\.png\\. Try again$/.test(${STATE})`);
     await click(bea, '.beeson-session-action');
     const [one] = sources(await converge(server, [bea]));
     assert.equal(new Set(one).size, 2, `each image names a file of its own: ${one}`);
@@ -225,7 +225,7 @@ test('the names that the edit command gives to the files of one drop are written
   clean(ann);
 });
 
-test('after a rename, the page shows the file in media/ for an image of another page that names the first name', { timeout: 120_000 }, async (t) => {
+test('after a rename, the page shows the file in figures/ for an image of another page that names the first name', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -234,11 +234,11 @@ test('after a rename, the page shows the file in media/ for an image of another 
   await show(ann, 'One');
   await dropFiles(ann, [file(server, 'a', 'photo.png', LIGHT)]);
   await ann.waitFor(`${IMAGES} === 1`);
-  assert.deepEqual(sources(await converge(server, [ann]))[0], ['media/photo-2.png']);
-  writeOutside(server, '<img src="media/photo.png" alt="folder">');
+  assert.deepEqual(sources(await converge(server, [ann]))[0], ['figures/photo-2.png']);
+  writeOutside(server, '<img src="figures/photo.png" alt="folder">');
   await ann.waitFor(`${TEXT}.includes('alt="folder"')`);
   await show(ann, 'Two');
-  await ann.waitFor(SHOWN_ALT('folder', 'media/photo.png'), 15_000);
+  await ann.waitFor(SHOWN_ALT('folder', 'figures/photo.png'), 15_000);
   clean(ann);
 });
 
@@ -251,13 +251,13 @@ test('undo and redo of a picture that the edit command renamed', { timeout: 120_
   await show(ann, 'One');
   await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
   await ann.waitFor(`${IMAGES} === 1`);
-  assert.deepEqual(sources(await converge(server, [ann]))[0], ['media/plot-2.png']);
+  assert.deepEqual(sources(await converge(server, [ann]))[0], ['figures/plot-2.png']);
   await keys(ann, 'Mod+Z');
   await until(() => !server.read().includes('<img'), 'the undo of the drop in index.html', 15_000);
   await converge(server, [ann]);
   await keys(ann, 'Mod+Shift+Z');
   await until(() => server.read().includes('<img'), 'the redo of the drop in index.html', 15_000);
-  assert.deepEqual(sources(await converge(server, [ann]))[0], ['media/plot-2.png']);
+  assert.deepEqual(sources(await converge(server, [ann]))[0], ['figures/plot-2.png']);
   assert.deepEqual(media(server), ['plot-2.png', 'plot.png']);
   clean(ann);
 });
@@ -293,7 +293,7 @@ const run = (page, id, arg) => page.evaluate(`${C}.app.commands.run(${JSON.strin
 const pdfsOf = (text) => text.split('<section').slice(1).map((s) => [...s.matchAll(/<img [^>]*data-pdf="([^"]+)"/g)].map((m) => m[1]));
 const states = (server) => pdfFigureStatus(server.file).map((f) => f.state);
 
-test('a PDF that is dropped, or chosen with Replace…, is written into media/ with its renders, and npm run tex finds them current', { timeout: 300_000 }, async (t) => {
+test('a PDF that is dropped, or chosen with Replace…, is written into figures/ with its renders, and npm run tex finds them current', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -302,9 +302,9 @@ test('a PDF that is dropped, or chosen with Replace…, is written into media/ w
   await dropFiles(ann, [PDF]);
   await ann.waitFor(`${IMAGES} === 2`).catch(async () => assert.fail(`the PDF is not added: ${await ann.evaluate(`${C}.app.note?.text ?? null`)}`));
   let text = await converge(server, [ann]);
-  assert.deepEqual(sources(text)[1], ['media/figure-dark.png', 'media/figure-light.png']);
-  assert.deepEqual(pdfsOf(text)[1], ['media/figure.pdf', 'media/figure.pdf']);
-  assert.ok(disk(server, 'media/figure.pdf').equals(readFileSync(PDF)));
+  assert.deepEqual(sources(text)[1], ['figures/figure-dark.png', 'figures/figure-light.png']);
+  assert.deepEqual(pdfsOf(text)[1], ['figures/figure.pdf', 'figures/figure.pdf']);
+  assert.ok(disk(server, 'figures/figure.pdf').equals(readFileSync(PDF)));
   assert.deepEqual(media(server), ['figure-dark.png', 'figure-light.png', 'figure.pdf']);
   assert.deepEqual(states(server), ['current', 'current']);
 
@@ -316,9 +316,9 @@ test('a PDF that is dropped, or chosen with Replace…, is written into media/ w
   assert.equal(await run(ann, 'media.replace', `{ files: [${PDF_FILE}] }`), 'taken');
   await until(() => pdfsOf(server.read())[0].length === 2, 'the PDF figure on slide One in index.html', 30_000);
   text = await converge(server, [ann]);
-  assert.deepEqual(pdfsOf(text), [['media/figure-2.pdf', 'media/figure-2.pdf'], ['media/figure.pdf', 'media/figure.pdf']]);
-  assert.deepEqual(sources(text)[0], ['media/figure-2-dark.png', 'media/figure-2-light.png']);
-  assert.ok(disk(server, 'media/figure-2.pdf').equals(readFileSync(PDF)));
+  assert.deepEqual(pdfsOf(text), [['figures/figure-2.pdf', 'figures/figure-2.pdf'], ['figures/figure.pdf', 'figures/figure.pdf']]);
+  assert.deepEqual(sources(text)[0], ['figures/figure-2-dark.png', 'figures/figure-2-light.png']);
+  assert.ok(disk(server, 'figures/figure-2.pdf').equals(readFileSync(PDF)));
   assert.deepEqual(states(server), Array(4).fill('current'));
   clean(ann);
 });
@@ -335,26 +335,26 @@ test('a PDF that the edit command renames is named by data-pdf on every page, al
   await ann.waitFor(`${IMAGES} === 2`);
   const check = async (pages) => {
     const text = await converge(server, pages);
-    assert.deepEqual(pdfsOf(text)[1], ['media/figure-2.pdf', 'media/figure-2.pdf']);
-    assert.deepEqual(sources(text)[1], ['media/figure-dark-2.png', 'media/figure-light.png']);
-    for (const page of pages) assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.reveal .slides img[data-pdf]')].map((i) => i.getAttribute('data-pdf'))`), ['media/figure-2.pdf', 'media/figure-2.pdf']);
+    assert.deepEqual(pdfsOf(text)[1], ['figures/figure-2.pdf', 'figures/figure-2.pdf']);
+    assert.deepEqual(sources(text)[1], ['figures/figure-dark-2.png', 'figures/figure-light.png']);
+    for (const page of pages) assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.reveal .slides img[data-pdf]')].map((i) => i.getAttribute('data-pdf'))`), ['figures/figure-2.pdf', 'figures/figure-2.pdf']);
   };
   await until(() => server.read().includes('figure-2.pdf'), 'the new name of the PDF in index.html', 30_000);
   await check([ann]);
-  assert.ok(disk(server, 'media/figure-2.pdf').equals(readFileSync(PDF)));
-  assert.equal(readFileSync(join(server.talk, 'media/figure.pdf'), 'utf8'), 'another file');
+  assert.ok(disk(server, 'figures/figure-2.pdf').equals(readFileSync(PDF)));
+  assert.equal(readFileSync(join(server.talk, 'figures/figure.pdf'), 'utf8'), 'another file');
   assert.deepEqual(states(server), ['current', 'current']);
   await keys(ann, 'Mod+Z');
   await until(() => !server.read().includes('<img'), 'the undo of the drop in index.html', 15_000);
   await converge(server, [ann]);
   await keys(ann, 'Mod+Shift+Z');
   await until(() => server.read().includes('<img'), 'the redo of the drop in index.html', 15_000);
-  await until(() => !server.read().includes('"media/figure.pdf"'), 'the new name of the PDF after the redo', 15_000);
+  await until(() => !server.read().includes('"figures/figure.pdf"'), 'the new name of the PDF after the redo', 15_000);
   await check([ann]);
   const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
   await show(ben, 'Two');
   await check([ann, ben]);
-  await ben.waitFor(SHOWN('media/figure-dark-2.png'), 15_000);
+  await ben.waitFor(SHOWN('figures/figure-dark-2.png'), 15_000);
   assert.deepEqual(media(server), ['figure-2.pdf', 'figure-dark-2.png', 'figure-dark.png', 'figure-light.png', 'figure.pdf']);
   clean(ann);
   clean(ben);
@@ -382,8 +382,8 @@ test('two pages that add PDFs of the same name at once each keep their own PDF a
   const [one, two] = pdfsOf(text);
   assert.equal(new Set(one).size, 1);
   assert.equal(new Set(two).size, 1);
-  assert.match(one[0], /^media\/figure-[0-9a-z]{4}\.pdf$/);
-  assert.match(two[0], /^media\/figure-[0-9a-z]{4}\.pdf$/);
+  assert.match(one[0], /^figures\/figure-[0-9a-z]{4}\.pdf$/);
+  assert.match(two[0], /^figures\/figure-[0-9a-z]{4}\.pdf$/);
   assert.ok(disk(server, one[0]).equals(readFileSync(PDF)), `${one[0]} is the PDF of Ann`);
   assert.ok(disk(server, two[0]).equals(blue), `${two[0]} is the PDF of Ben`);
   const renders = sources(text);
@@ -394,7 +394,7 @@ test('two pages that add PDFs of the same name at once each keep their own PDF a
   clean(ben);
 });
 
-test('a PDF dropped by a guest reaches media/ through the relay, the host sees the figure only once its renders are in media/, and changes its page and Match the Mode', { timeout: 600_000 }, async (t) => {
+test('a PDF dropped by a guest reaches figures/ through the relay, the host sees the figure only once its renders are in figures/, and changes its page and Match the Mode', { timeout: 600_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -415,7 +415,7 @@ test('a PDF dropped by a guest reaches media/ through the relay, the host sees t
   await until(() => pdfsOf(server.read())[1].length === 2, 'the PDF figure of Gus in index.html', 30_000);
   let text = await converge(server, [ann, gus]);
   const [pdf] = pdfsOf(text)[1];
-  assert.match(pdf, /^media\/figure-[0-9a-z]{4}\.pdf$/);
+  assert.match(pdf, /^figures\/figure-[0-9a-z]{4}\.pdf$/);
   assert.ok(disk(server, pdf).equals(readFileSync(PDF)));
   assert.deepEqual(states(server), ['current', 'current']);
   await ann.waitFor(SHOWN(sources(text)[1][0]), 15_000);
@@ -438,7 +438,7 @@ test('a PDF dropped by a guest reaches media/ through the relay, the host sees t
   clean(gus);
 });
 
-test('a guest who drops a PDF over 16 MB is told of the limit, and the deck and media/ are kept', { timeout: 300_000 }, async (t) => {
+test('a guest who drops a PDF over 16 MB is told of the limit, and the deck and figures/ are kept', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -450,18 +450,18 @@ test('a guest who drops a PDF over 16 MB is told of the limit, and the deck and 
   await gus.waitFor(`/^noise\\.pdf is larger than 16 MB/.test(${C}.app.note?.text ?? '')`).catch(async () => assert.fail(`the reason of the drop reads ${await gus.evaluate(`${C}.app.note?.text ?? null`)}`));
   assert.equal(await gus.evaluate(IMAGES), 0);
   assert.equal(await converge(server, [gus]), before);
-  assert.ok(!existsSync(join(server.talk, 'media')) || !media(server).length, 'media/ is kept');
+  assert.ok(!existsSync(join(server.talk, 'figures')) || !media(server).length, 'figures/ is kept');
   clean(gus);
 });
 
-test('the page and Match the Mode of a PDF figure of the deck are changed in a session, and the other page shows the new renders from media/', { timeout: 780_000 }, async (t) => {
+test('the page and Match the Mode of a PDF figure of the deck are changed in a session, and the other page shows the new renders from figures/', { timeout: 780_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
   leftover(server, 'figure.pdf', readFileSync(PDF));
   leftover(server, 'figure-dark.png', DARK);
   leftover(server, 'figure-light.png', LIGHT);
-  writeOutside(server, '<img class="for-dark" src="media/figure-dark.png" data-pdf="media/figure.pdf" alt="A plot">\n  <img class="for-light" src="media/figure-light.png" data-pdf="media/figure.pdf" alt="A plot">');
+  writeOutside(server, '<img class="for-dark" src="figures/figure-dark.png" data-pdf="figures/figure.pdf" alt="A plot">\n  <img class="for-light" src="figures/figure-light.png" data-pdf="figures/figure.pdf" alt="A plot">');
   const ann = await tab(browser, sessionUrl(server.edit));
   const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
   await converge(server, [ann, ben]);
@@ -476,10 +476,10 @@ test('the page and Match the Mode of a PDF figure of the deck are changed in a s
   const renders = sources(text)[1];
   assert.equal(renders.length, 2, text);
   for (const [i, mode] of ['dark', 'light'].entries()) {
-    assert.match(renders[i], new RegExp(`^media/figure-page-2-${mode}(-[0-9a-z]{4})?\\.png$`));
+    assert.match(renders[i], new RegExp(`^figures/figure-page-2-${mode}(-[0-9a-z]{4})?\\.png$`));
     assert.ok(disk(server, renders[i]).subarray(0, 8).equals(PNG), `${renders[i]} is a PNG`);
   }
-  for (const written of ['data-pdf="media/figure.pdf"', 'data-page="2"']) assert.equal(text.split(written).length - 1, 2, text);
+  for (const written of ['data-pdf="figures/figure.pdf"', 'data-page="2"']) assert.equal(text.split(written).length - 1, 2, text);
   await ben.waitFor(SHOWN(renders[0]), 15_000);
   assert.doesNotMatch(await ben.evaluate(`document.querySelector('.reveal .slides img.for-dark').src`), /^blob:/);
 
@@ -487,15 +487,15 @@ test('the page and Match the Mode of a PDF figure of the deck are changed in a s
   assert.equal(await run(ann, 'media.matchMode', 'undefined'), 'taken');
   await until(() => sources(server.read())[1].length === 1, 'one render in index.html', 30_000);
   const [own] = sources(await converge(server, [ann, ben]))[1];
-  assert.match(own, /^media\/figure-page-2(-[0-9a-z]{4})?\.png$/);
+  assert.match(own, /^figures\/figure-page-2(-[0-9a-z]{4})?\.png$/);
   assert.ok(disk(server, own).subarray(0, 4).equals(PNG.subarray(0, 4)), `${own} is a PNG`);
   await ben.waitFor(SHOWN(own), 15_000);
   await front(ann);
   assert.equal(await run(ann, 'media.matchMode', 'undefined'), 'taken');
   await until(() => sources(server.read())[1].length === 2, 'a pair of renders in index.html', 30_000);
   const pair = sources(await converge(server, [ann, ben]))[1];
-  assert.match(pair.join(' '), /^media\/figure-page-2-(dark|light)[^ ]*\.png media\/figure-page-2-(dark|light)[^ ]*\.png$/);
-  await ben.waitFor(`document.querySelectorAll('.reveal .slides img[data-pdf="media/figure.pdf"][data-page="2"]').length === 2`);
+  assert.match(pair.join(' '), /^figures\/figure-page-2-(dark|light)[^ ]*\.png figures\/figure-page-2-(dark|light)[^ ]*\.png$/);
+  await ben.waitFor(`document.querySelectorAll('.reveal .slides img[data-pdf="figures/figure.pdf"][data-page="2"]').length === 2`);
   clean(ann);
   clean(ben);
 });
@@ -545,11 +545,11 @@ async function figureTalk(t, pdf) {
   leftover(server, 'figure.pdf', pdf);
   leftover(server, 'figure-dark.png', DARK);
   leftover(server, 'figure-light.png', LIGHT);
-  writeOutside(server, '<img class="for-dark" src="media/figure-dark.png" data-pdf="media/figure.pdf" alt="A plot">\n  <img class="for-light" src="media/figure-light.png" data-pdf="media/figure.pdf" alt="A plot">');
+  writeOutside(server, '<img class="for-dark" src="figures/figure-dark.png" data-pdf="figures/figure.pdf" alt="A plot">\n  <img class="for-light" src="figures/figure-light.png" data-pdf="figures/figure.pdf" alt="A plot">');
   return server;
 }
 
-test('a render of a PDF figure over 16 MB is refused in a session with its reason, and the deck and media/ are kept', { timeout: 300_000 }, async (t) => {
+test('a render of a PDF figure over 16 MB is refused in a session with its reason, and the deck and figures/ are kept', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await figureTalk(t, noisePdf());
@@ -597,10 +597,10 @@ test('a guest who changes Match the Mode of a PDF figure whose PDF is over 16 MB
   const before = await converge(server, [ann, gus]);
   await show(gus, 'Two');
   await click(gus, await middle(gus, '.reveal .slides img[data-pdf]'));
-  assert.equal(await run(gus, 'media.matchMode', 'undefined'), 'media/figure.pdf is over the 16 MB limit of the relay');
+  assert.equal(await run(gus, 'media.matchMode', 'undefined'), 'figures/figure.pdf is over the 16 MB limit of the relay');
   assert.equal(await converge(server, [ann, gus]), before);
   clean(ann);
-  clean(gus, [/status of 413 .*media\/figure\.pdf$/]);
+  clean(gus, [/status of 413 .*figures\/figure\.pdf$/]);
 });
 
 for (const how of ['left the session', 'edits another deck of the talk folder']) {
@@ -623,7 +623,7 @@ for (const how of ['left the session', 'edits another deck of the talk folder'])
     await gus.waitFor(`[...document.querySelectorAll('.reveal .slides img[data-pdf]')].some((e) => e.getBoundingClientRect().width > 0)`);
     await click(gus, await middle(gus, '.reveal .slides img[data-pdf]'));
     const answer = await gus.evaluate(`window.BeesonEditor.exec('media.matchMode').then(() => 'taken', (e) => e.message)`);
-    assert.equal(answer, 'media/figure.pdf is over the 16 MB limit of the relay');
+    assert.equal(answer, 'figures/figure.pdf is over the 16 MB limit of the relay');
   });
 }
 
@@ -768,14 +768,14 @@ test('an upload that stalls fails at its deadline, and Try again sends the pictu
   await show(ann, 'One');
   await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
   await edit(ann, 1, 'p', ' typed');
-  await ann.waitFor(`${STATE} === ${JSON.stringify(FAILED('media/plot.png'))}`, 15_000);
+  await ann.waitFor(`${STATE} === ${JSON.stringify(FAILED('figures/plot.png'))}`, 15_000);
   assert.equal(await ann.evaluate(ACTION), 'Try again');
   assert.match(server.read(), /<p>Second slide typed<\/p>/);
-  assert.doesNotMatch(server.read(), /media\/plot\.png/);
+  assert.doesNotMatch(server.read(), /figures\/plot\.png/);
   await click(ann, '.beeson-session-action');
   const text = await converge(server, [ann]);
   assert.match(text, /<p>Second slide typed<\/p>/);
-  assert.deepEqual(sources(text)[0], ['media/plot.png']);
+  assert.deepEqual(sources(text)[0], ['figures/plot.png']);
   assert.equal(p.puts, 2);
   assert.equal(await ann.evaluate(STATE), 'Saved to index.html');
   clean(ann, PROXIED);
@@ -794,11 +794,11 @@ test('an edit made during an upload reaches the deck before the upload ends, and
   await edit(ann, 1, 'p', ' typed');
   await until(() => server.read().includes('<p>Second slide typed</p>'), 'the edit in index.html');
   assert.equal(p.held.length, 1);
-  assert.doesNotMatch(server.read(), /media\/plot\.png/);
+  assert.doesNotMatch(server.read(), /figures\/plot\.png/);
   p.release();
   const text = await converge(server, [ann]);
   assert.match(text, /<p>Second slide typed<\/p>/);
-  assert.deepEqual(sources(text)[0], ['media/plot.png']);
+  assert.deepEqual(sources(text)[0], ['figures/plot.png']);
   clean(ann, PROXIED);
 });
 
@@ -811,7 +811,7 @@ test('the save state of a failed upload is cleared once the deck no longer names
   p.next('refuse');
   await show(ann, 'One');
   await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
-  await ann.waitFor(`${STATE} === ${JSON.stringify(FAILED('media/plot.png'))}`);
+  await ann.waitFor(`${STATE} === ${JSON.stringify(FAILED('figures/plot.png'))}`);
   await keys(ann, 'Mod+Z');
   await ann.waitFor(`${IMAGES} === 0`);
   await edit(ann, 0, 'p', ' typed');
@@ -822,8 +822,8 @@ test('the save state of a failed upload is cleared once the deck no longer names
 });
 
 const LOST = {
-  host: 'media/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or add the file to media/ by hand and load the page again.',
-  guest: 'media/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or ask the host to add the file to media/, then load the page again.',
+  host: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or add the file to figures/ by hand and load the page again.',
+  guest: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or ask the host to add the file to figures/, then load the page again.',
 };
 const SECRET = 'a secret of the relay of the tests';
 
@@ -851,7 +851,7 @@ for (const who of ['host', 'guest']) {
     await edit(ann, 1, 'p', ' typed');
     const text = await converge(server, [ann]);
     assert.match(text, /<p>Second slide typed<\/p>/);
-    assert.deepEqual(sources(text)[0], ['media/plot.png']);
+    assert.deepEqual(sources(text)[0], ['figures/plot.png']);
     assert.equal(p.puts, 1);
     assert.equal(await ann.evaluate(STATE), LOST[who]);
     await keys(ann, 'Mod+Z');
@@ -901,7 +901,7 @@ test('the save state of an upload given up is cleared once another page deletes 
   p.next('large');
   await show(ann, 'One');
   await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
-  await ann.waitFor(`${STATE}?.startsWith('media/plot.png ')`, 10_000);
+  await ann.waitFor(`${STATE}?.startsWith('figures/plot.png ')`, 10_000);
   const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
   await converge(server, [ann, ben]);
   await show(ben, 'One');
@@ -915,10 +915,10 @@ test('the save state of an upload given up is cleared once another page deletes 
   await front(ann);
   await ann.waitFor(`${STATE} === 'Saved to index.html'`, 10_000);
   clean(ann, [/status of 413/]);
-  clean(ben, [/status of 404 .*media\/plot\.png$/]);
+  clean(ben, [/status of 404 .*figures\/plot\.png$/]);
 });
 
-test('an upload whose answer was lost after the write is sent again without a second copy in media/', { timeout: 120_000 }, async (t) => {
+test('an upload whose answer was lost after the write is sent again without a second copy in figures/', { timeout: 120_000 }, async (t) => {
   await t.test('the page', async (t) => {
     const browser = await launch({ offline: false });
     t.after(() => browser.close());
@@ -928,11 +928,11 @@ test('an upload whose answer was lost after the write is sent again without a se
     p.next('lose');
     await show(ann, 'One');
     await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
-    await ann.waitFor(`${STATE} === ${JSON.stringify(FAILED('media/plot.png'))}`);
+    await ann.waitFor(`${STATE} === ${JSON.stringify(FAILED('figures/plot.png'))}`);
     assert.deepEqual(media(server), ['plot.png']);
     await click(ann, '.beeson-session-action');
     const text = await converge(server, [ann]);
-    assert.deepEqual(sources(text)[0], ['media/plot.png']);
+    assert.deepEqual(sources(text)[0], ['figures/plot.png']);
     assert.deepEqual(media(server), ['plot.png']);
     assert.equal(p.puts, 2);
     clean(ann, PROXIED);
@@ -944,12 +944,12 @@ test('an upload whose answer was lost after the write is sent again without a se
     const { token } = (await post(port, `${base}.session/hello`, { name: 'Ann' })).json();
     const sha = (body) => createHash('sha256').update(body).digest('hex');
     const put = (name, body, hash) => raw(port, 'PUT', `${base}.session/media/${name}?token=${token}`, { body, headers: hash ? { 'x-content-sha256': hash } : {} });
-    assert.deepEqual((await put('x.png', 'one', sha('one'))).json(), { path: 'media/x.png' });
-    assert.deepEqual((await put('x.png', 'one', sha('one'))).json(), { path: 'media/x.png' });
-    assert.deepEqual((await put('x.png', 'two', sha('two'))).json(), { path: 'media/x-2.png' });
-    assert.deepEqual((await put('x.png', 'two', sha('two'))).json(), { path: 'media/x-2.png' });
-    assert.deepEqual((await put('X.PNG', 'two', sha('two').toUpperCase())).json(), { path: 'media/x-2.png' });
-    assert.deepEqual((await put('x.png', 'one')).json(), { path: 'media/x-3.png' });
+    assert.deepEqual((await put('x.png', 'one', sha('one'))).json(), { path: 'figures/x.png' });
+    assert.deepEqual((await put('x.png', 'one', sha('one'))).json(), { path: 'figures/x.png' });
+    assert.deepEqual((await put('x.png', 'two', sha('two'))).json(), { path: 'figures/x-2.png' });
+    assert.deepEqual((await put('x.png', 'two', sha('two'))).json(), { path: 'figures/x-2.png' });
+    assert.deepEqual((await put('X.PNG', 'two', sha('two').toUpperCase())).json(), { path: 'figures/x-2.png' });
+    assert.deepEqual((await put('x.png', 'one')).json(), { path: 'figures/x-3.png' });
     assert.equal((await put('x.png', 'three', sha('one'))).status, 400);
     assert.deepEqual(media(server), ['x-2.png', 'x-3.png', 'x.png']);
   });
@@ -964,15 +964,15 @@ test('an upload cut on the network is sent again once the page is online again, 
   p.down = true;
   await show(ann, 'One');
   await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
-  await ann.waitFor(`${STATE} === ${JSON.stringify(FAILED('media/plot.png'))}`);
+  await ann.waitFor(`${STATE} === ${JSON.stringify(FAILED('figures/plot.png'))}`);
   p.down = false;
   await goOffline(ann);
   await ann.waitFor(`${C}.connection === 'offline'`);
   await goOnline(ann);
   await post(server.edit.port, `${server.edit.base}.session/hello`, { name: 'Ben' });
   const text = await converge(server, [ann]);
-  assert.deepEqual(sources(text)[0], ['media/plot.png']);
-  assert.ok(disk(server, 'media/plot.png').equals(LIGHT));
+  assert.deepEqual(sources(text)[0], ['figures/plot.png']);
+  assert.ok(disk(server, 'figures/plot.png').equals(LIGHT));
   assert.equal(await ann.evaluate(STATE), 'Saved to index.html');
   clean(ann, PROXIED);
 });
@@ -997,7 +997,7 @@ test('an upload refused by an edit command that started again, before the hello 
   await ann.waitFor(`__net.count('/.session/media/', 'PUT', 404) === 1`);
   await ann.evaluate(`(__net.clear(), __net.release('/.session/hello'), ${C}.tryNow(), true)`);
   const text = await converge(server, [ann]);
-  assert.deepEqual(sources(text)[0], ['media/plot.png']);
+  assert.deepEqual(sources(text)[0], ['figures/plot.png']);
   assert.equal(await ann.evaluate(`__net.count('/.session/media/', 'PUT')`), 2);
   clean(ann, [/status of 404/, /status of 400 .*\/\.session\/hello$/, /ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/]);
 });

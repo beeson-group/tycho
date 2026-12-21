@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto';
 import { constants, lstatSync } from 'node:fs';
 import { mkdir, open, readFile, unlink } from 'node:fs/promises';
-import { dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { deckFigures, figureHash, figureScript, insideReader, parseFigure } from '../../scripts/figures.mjs';
 import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
 import { NO_FOLLOW } from '../../src/edit/disk.ts';
 import { segmentsOf } from '../../src/edit/http.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
-import { assertSafeProjectPath, ProjectPathError } from './files.ts';
+import { folderOf, ROLE_FOLDERS } from '../../src/layout.mjs';
+import { assertSafeProjectPath, figureFile, ProjectPathError } from './files.ts';
 
 export type TransferResult = {
   slideHtml: string;
@@ -18,13 +19,23 @@ export type TransferResult = {
   ownFiles: { classes: string[]; styles: string[]; scripts: string[] } | null;
 };
 
-const ASSET_ATTRS: Record<string, string[]> = {
-  img: ['src'],
-  video: ['src', 'poster'],
-  audio: ['src'],
-  source: ['src'],
-  track: ['src'],
+type Role = keyof typeof ROLE_FOLDERS;
+
+const ASSET_ATTRS: Record<string, Record<string, Role | null>> = {
+  img: { src: 'image', 'data-pdf': 'pdf' },
+  video: { src: 'video', poster: 'poster' },
+  audio: { src: null },
+  source: { src: 'video' },
+  track: { src: null },
 };
+
+const placed = (rel: string, role: Role | null): string => {
+  const folder = role ? ROLE_FOLDERS[role] : folderOf(basename(rel));
+  if (!folder || rel.startsWith(`${folder}/`)) return rel;
+  return `${folder}/${basename(rel)}`;
+};
+
+const TIKZ_FOLDERS = [ROLE_FOLDERS.tikz, 'figures'];
 
 const SLIDE_MAX = 4 * 1024 * 1024;
 
@@ -295,7 +306,7 @@ export async function transferSlideAssets(
     return { ...result, ownFiles: await ownFilesNeeded(sourceRoot, targetHtml, slideHtml, themeCss).catch(() => null) };
   } catch (e) {
     await revert(targetRoot, undo);
-    if (targetSession && undo.created.some((rel) => rel.startsWith('figures/'))) targetSession.figures.changed();
+    if (targetSession && undo.created.some(figureFile)) targetSession.figures.changed();
     throw e;
   }
 }
@@ -309,15 +320,17 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
   const copiedFigures: { from: string; to: string }[] = [];
   const citeKeys = new Set<string>();
   const figureNames = new Set<string>();
-  const media: { attr: { name: string; start: number; end: number }; decoded: string }[] = [];
+  const media: { attr: { name: string; start: number; end: number }; decoded: string; role: Role | null }[] = [];
 
   for (const t of tokens) {
     if (t.type !== 'start') continue;
-    const attrs = ASSET_ATTRS[t.name] ?? [];
+    const attrs = ASSET_ATTRS[t.name] ?? {};
     for (const a of t.attrs) {
       if (a.value === null) continue;
       const decoded = decodeAttr(a.value).trim();
-      if ((attrs.includes(a.name) || a.name === 'data-trajectories') && decoded && !/^(?:https?:|data:|blob:|theme\/|brand\/)/i.test(decoded)) media.push({ attr: a, decoded });
+      const carried = Object.hasOwn(attrs, a.name) || a.name === 'data-trajectories';
+      const role = a.name === 'data-trajectories' ? 'backdrop' : (attrs[a.name] ?? null);
+      if (carried && decoded && !/^(?:https?:|data:|blob:|theme\/|brand\/)/i.test(decoded)) media.push({ attr: a, decoded, role });
       if (t.name === 'cite' && a.name === 'data-key' && decoded) {
         for (const k of decoded.split(',').map((s) => s.trim()).filter(Boolean)) citeKeys.add(k);
       }
@@ -328,28 +341,37 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
     }
   }
 
-  const sources = new Map<string, { tex: string | null; figure: Figure | null }>();
+  const sources = new Map<string, { folder: string; tex: string | null; figure: Figure | null }>();
   for (const figName of figureNames) {
-    const texBytes = await readInside(sourceRoot, `figures/${figName}.tex`);
-    const jsBytes = await readInside(sourceRoot, `figures/${figName}.js`);
-    if (!texBytes && !jsBytes) {
-      if ([`figures/${figName}.tex`, `figures/${figName}.js`].some((rel) => assertSafeProjectPath(targetRoot, rel, { allowCreate: true }).exists)) {
+    let found: { folder: string; texBytes: Buffer | null; jsBytes: Buffer | null } | null = null;
+    for (const folder of TIKZ_FOLDERS) {
+      const texBytes = await readInside(sourceRoot, `${folder}/${figName}.tex`);
+      const jsBytes = await readInside(sourceRoot, `${folder}/${figName}.js`);
+      if (texBytes || jsBytes) {
+        found = { folder, texBytes, jsBytes };
+        break;
+      }
+    }
+    if (!found) {
+      const taken = [`${ROLE_FOLDERS.tikz}/${figName}.tex`, `${ROLE_FOLDERS.tikz}/${figName}.js`];
+      if (taken.some((rel) => assertSafeProjectPath(targetRoot, rel, { allowCreate: true }).exists)) {
         throw new Error(`the source project has no figure ${figName}, while the target project has another one under that name`);
       }
       continue;
     }
+    const { folder, texBytes, jsBytes } = found;
     const figure = jsBytes ? (parseFigure(jsBytes.toString('utf8'), figName) as Figure | null) : null;
-    if (jsBytes && !figure) throw new Error(`figures/${figName}.js of the source project is not a figure written by npm run tex, compile it again before the transfer`);
-    sources.set(figName, { tex: texBytes?.toString('utf8') ?? null, figure });
+    if (jsBytes && !figure) throw new Error(`${folder}/${figName}.js of the source project is not a figure written by npm run tex, compile it again before the transfer`);
+    sources.set(figName, { folder, tex: texBytes?.toString('utf8') ?? null, figure });
   }
 
-  for (const { attr, decoded } of media) {
+  for (const { attr, decoded, role } of media) {
     const cleanRel = decoded.replace(/[?#].*$/, '');
     const segments = segmentsOf(cleanRel);
     const bytes = segments ? await readInside(sourceRoot, segments.join('/')) : null;
     if (!segments || !bytes) continue;
     const relNorm = segments.join('/');
-    const copied = await copyUnique(bytes, targetRoot, relNorm, undo);
+    const copied = await copyUnique(bytes, targetRoot, placed(relNorm, role), undo);
     copiedMedia.push({ from: relNorm, to: copied });
     if (copied !== relNorm) edits.push({ start: attr.start, end: attr.end, text: `${attr.name}="${copied}${decoded.slice(cleanRel.length)}"` });
   }
@@ -371,7 +393,7 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
         tabled.add(csvSegs.join('/'));
         const csvBytes = await readInside(sourceRoot, csvSegs.join('/'));
         if (!csvBytes) continue;
-        const copiedCsv = await copyUnique(csvBytes, targetRoot, csvSegs.join('/'), undo);
+        const copiedCsv = await copyUnique(csvBytes, targetRoot, placed(csvSegs.join('/'), 'table'), undo);
         copiedMedia.push({ from: csvSegs.join('/'), to: copiedCsv });
         if (copiedCsv !== csvRel) csvRenames.set(csvRel, copiedCsv);
         if (copiedCsv !== csvSegs.join('/')) inputRenames.set(csvSegs.join('/'), copiedCsv);
@@ -391,7 +413,7 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
       if (segmentsOf(input)?.join('/') !== input || tabled.has(input)) continue;
       const bytes = await readInside(sourceRoot, input);
       if (!bytes) continue;
-      if (!(await copyExact(bytes, targetRoot, input, undo))) throw new Error(`figures/${figName}.tex reads ${input}, which the target project has with other contents, rename one of them before the transfer`);
+      if (!(await copyExact(bytes, targetRoot, input, undo))) throw new Error(`${source.folder}/${figName}.tex reads ${input}, which the target project has with other contents, rename one of them before the transfer`);
       copiedMedia.push({ from: input, to: input });
     }
     if (figure && source.tex !== null && tex !== source.tex) {
@@ -410,8 +432,8 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
     for (let i = 0; i < 1000 && targetName === null; i++) {
       const candidate = candidateOf(figName, i);
       const wanted: [string, string | null][] = [
-        [`figures/${candidate}.tex`, tex],
-        [`figures/${candidate}.js`, figure ? figureScript(candidate, figure) : null],
+        [`${ROLE_FOLDERS.tikz}/${candidate}.tex`, tex],
+        [`${ROLE_FOLDERS.tikz}/${candidate}.js`, figure ? figureScript(candidate, figure) : null],
       ];
       let free = true;
       for (const [rel, text] of wanted) {
@@ -433,7 +455,7 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
       }
       undo.created.push(...mine.created);
       for (const [rel, hash] of mine.wrote) undo.wrote.set(rel, hash);
-      for (const rel of mine.created) copiedFigures.push({ from: `figures/${figName}${extname(rel)}`, to: rel });
+      for (const rel of mine.created) copiedFigures.push({ from: `${source.folder}/${figName}${extname(rel)}`, to: rel });
       targetName = candidate;
     }
     if (targetName === null) throw new Error(`too many colliding figures for ${figName}`);
@@ -501,7 +523,7 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
 
   if (targetSession) {
     if (addedCitations.length || addedMacros.length) targetSession.tex.sourceWritten();
-    if (copiedFigures.length || copiedMedia.some((c) => c.to.startsWith('figures/'))) targetSession.figures.changed();
+    if (copiedFigures.length || copiedMedia.some((c) => figureFile(c.to))) targetSession.figures.changed();
   }
 
   return { slideHtml: outHtml, copiedMedia, copiedFigures, addedCitations, addedMacros };

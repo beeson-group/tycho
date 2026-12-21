@@ -5,10 +5,10 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { FOLDERS, ROOT_FILES, inLayout, isWritten } from '../../src/layout.mjs';
+import { applyMove, describePlan, planMove } from './migrate.mjs';
 
 const CLI_PATH = fileURLToPath(import.meta.url);
-const ROOT_FILES = new Set(['index.html', 'preamble.tex', 'references.bib']);
-const SYNC_DIRS = new Set(['figures', 'media', 'data', 'demo', 'demos', 'backdrops', 'videos']);
 const THEME_DIRS = new Set(['theme', 'brand']);
 const OWNED_DIRS = new Set([...THEME_DIRS, 'check']);
 const TEX_STYLE = 'styles/beeson-tikz.sty';
@@ -540,9 +540,9 @@ function collectLocal(root, files, remote) {
     if (info.isSymbolicLink()) throw new Error(`refusing the symlink ${rel}`);
     if (info.isDirectory()) {
       if (walk) for (const name of readdirSync(join(root, ...rel.split('/')))) if (!hidden(name)) visit(`${rel}/${name}`, true);
-    } else if (info.isFile() && synced(rel)) add(rel, info);
+    } else if (info.isFile() && synced(rel) && (rel in files || remote.has(rel) || (inLayout(rel) && !isWritten(rel)))) add(rel, info);
   };
-  const walked = new Set([...ROOT_FILES, ...SYNC_DIRS]);
+  const walked = new Set([...ROOT_FILES, ...FOLDERS]);
   for (const top of walked) visit(top, true);
   for (const rel of new Set([...Object.keys(files), ...remote.keys()])) if (!walked.has(rel.split('/')[0]) && synced(rel)) visit(rel, false);
   return found;
@@ -554,7 +554,7 @@ function leftOutOf(root, known) {
     const missed = [];
     for (const name of readdirSync(rel ? join(root, ...rel.split('/')) : root).sort()) {
       const path = rel ? `${rel}/${name}` : name;
-      if (hidden(name) || (!rel && OWNED_DIR_KEYS.has(nameKey(name))) || OWNED_FILE_KEYS.has(nameKey(path))) continue;
+      if (hidden(name) || (!rel && OWNED_DIR_KEYS.has(nameKey(name))) || OWNED_FILE_KEYS.has(nameKey(path)) || isWritten(path)) continue;
       let info;
       try {
         info = lstatSync(join(root, ...path.split('/')));
@@ -934,6 +934,40 @@ async function askBranch({ repo, branch, files }) {
   }
 }
 
+async function askYes(question) {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return /^y(es)?$/i.test((await rl.question(question)).trim());
+  } catch {
+    return false;
+  } finally {
+    rl.close();
+  }
+}
+
+export async function migrateCommand(dir = process.cwd(), { yes = false, ask = null, log = console.log } = {}) {
+  const root = resolve(dir);
+  if (!existsSync(join(root, 'index.html'))) throw new Error(`index.html is not in ${root}`);
+  const move = async () => {
+    const plan = planMove(root);
+    for (const line of describePlan(plan)) log(line);
+    const none = { plan, moved: [], rewritten: [] };
+    if (!plan.moves.length) {
+      log('Nothing to move.');
+      return none;
+    }
+    if (!yes && !ask) {
+      log('Run tycho-talk migrate --yes to move them.');
+      return none;
+    }
+    if (!yes && !(await ask(`Move ${plan.moves.length} files? [y/N] `))) return none;
+    const result = applyMove(root, plan);
+    log(`Moved ${result.moved.length} files.`);
+    return { plan, ...result };
+  };
+  return existsSync(join(root, '.slides-sync')) ? locked(root, move) : move();
+}
+
 async function tokenFrom(flags, env) {
   if (flags['token-stdin']) return (await readAll(process.stdin)).trim();
   if (env.TYCHO_TALK_CLI_TOKEN) return env.TYCHO_TALK_CLI_TOKEN.trim();
@@ -985,7 +1019,7 @@ export async function openProjectCommand(projectRef, targetDir, env = process.en
     if (readdirSync(root).length && !options.force) throw new Error(`${root} is not empty, pass --force to sync into it`);
   }
   mkdirSync(root, { recursive: true });
-  for (const folder of ['figures', 'media']) if (!containedFolder(root, folder)) mkdirSync(join(root, folder));
+  for (const folder of FOLDERS) if (!containedFolder(root, folder)) mkdirSync(join(root, folder));
   const previous = existsSync(stateFilePath(root)) ? readSyncState(root) : null;
   const same = previous && previous.serverUrl === origin && previous.projectId === project.id;
   writeSyncState(root, { serverUrl: origin, projectId: project.id, slug: project.slug, files: same ? previous.files : {}, turns: {} });
@@ -1123,7 +1157,7 @@ export async function hookCommand(harness, event, rawStdin, dir = process.cwd(),
 function parseFlags(argv) {
   const flags = {};
   const pos = [];
-  const bare = new Set(['token-stdin', 'force', 'all', 'changed', 'allow-insecure-http', 'help']);
+  const bare = new Set(['token-stdin', 'force', 'all', 'changed', 'allow-insecure-http', 'help', 'yes']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
@@ -1149,6 +1183,8 @@ const USAGE = `Usage: tycho-talk <command>
                                          edits that conflict with the app on this branch of the repository
   watch [dir]                            sync on every change
   check [dir] [--slides 2,3] [--all]     sync, then check the changed slides in Chrome on the server
+  migrate [dir] [--yes]                  move the files of an older talk into figures/, videos/, tikz/,
+                                         data/, and src/, after one question
   hook <harness> <event> [dir]           run by the hooks of claude, codex, cursor, and antigravity
 
   --allow-insecure-http                  accept an http server that is not on localhost`;
@@ -1185,7 +1221,7 @@ async function main() {
     if (res.offline) console.error(`Offline (${res.error}). Local files kept untouched.`);
     else console.log(`Synced: ${res.uploaded.length} uploaded, ${res.downloaded.length} downloaded, ${res.removed.length} removed`);
     if (res.leftOut?.length) {
-      const folders = [...SYNC_DIRS].map((d) => `${d}/`);
+      const folders = FOLDERS.map((d) => `${d}/`);
       const counted = (f) => (f.path.endsWith('/') ? ` (${f.files} ${f.files === 1 ? 'file' : 'files'})` : '');
       console.error(
         [
@@ -1244,6 +1280,10 @@ async function main() {
     for (const p of res.problems) console.error(`slide ${p.slide} (${p.kind}): ${p.text}`);
     if (res.problems.length) process.exit(1);
     console.log('no problems');
+    return;
+  }
+  if (cmd === 'migrate') {
+    await migrateCommand(pos[0] || process.cwd(), { yes: flags.yes === true, ask: process.stdin.isTTY ? askYes : null });
     return;
   }
   if (cmd === 'hook') {

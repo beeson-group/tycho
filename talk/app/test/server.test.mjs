@@ -5,11 +5,11 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { open } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs';
 import { loadConfig, projectOrigin } from '../server/config.ts';
-import { blankDeckHtml, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
+import { blankDeckHtml, duplicateProjectFolder, initProjectFolder, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
 import { transferSlideAssets } from '../server/transfer.ts';
 import { getFunctionName } from 'convex/server';
@@ -317,12 +317,12 @@ test('scoped file tree, duplicate, cross-project slide transfer, theme upgrade, 
   const src = (await jsonReq(base, '/api/projects', { method: 'POST', cookie, body: { title: 'Source Talk' } })).data.project;
   const dst = (await jsonReq(base, '/api/projects', { method: 'POST', cookie, body: { title: 'Target Talk' } })).data.project;
 
-  const putImg = await put(base, `/api/projects/${src.id}/files/media/orbit.png`, cookie, Buffer.from([137, 80, 78, 71, 1, 2, 3]));
+  const putImg = await put(base, `/api/projects/${src.id}/files/figures/orbit.png`, cookie, Buffer.from([137, 80, 78, 71, 1, 2, 3]));
   assert.equal(putImg.status, 200);
 
-  await put(base, `/api/projects/${src.id}/files/figures/phase.tex`, cookie, '\\begin{tikzpicture}\\addplot table {figures/data.csv};\\end{tikzpicture}\n');
-  await put(base, `/api/projects/${src.id}/files/figures/data.csv`, cookie, 'x,y\n0,1\n');
-  await put(base, `/api/projects/${src.id}/files/figures/phase.js`, cookie, figureScript('phase', { hash: 'old', dark: '<svg/>', light: '<svg/>' }));
+  await put(base, `/api/projects/${src.id}/files/tikz/phase.tex`, cookie, '\\begin{tikzpicture}\\addplot table {data/data.csv};\\end{tikzpicture}\n');
+  await put(base, `/api/projects/${src.id}/files/data/data.csv`, cookie, 'x,y\n0,1\n');
+  await put(base, `/api/projects/${src.id}/files/tikz/phase.js`, cookie, figureScript('phase', { hash: 'old', dark: '<svg/>', light: '<svg/>' }));
   await put(base, `/api/projects/${src.id}/files/preamble.tex`, cookie, '\\newcommand{\\R}{\\mathbb{R}}\n');
   await put(base, `/api/projects/${src.id}/files/references.bib`, cookie, '@article{koon2000,\n  author = {Koon, W. S.},\n  title = {Heteroclinic connections},\n  year = {2000}\n}\n');
 
@@ -330,31 +330,31 @@ test('scoped file tree, duplicate, cross-project slide transfer, theme upgrade, 
   assert.equal(tree.status, 200);
   const paths = tree.data.files.map((f) => f.path);
   assert.ok(paths.includes('index.html'));
-  assert.ok(paths.includes('media/orbit.png'));
-  assert.ok(paths.includes('figures/phase.tex'));
+  assert.ok(paths.includes('figures/orbit.png'));
+  assert.ok(paths.includes('tikz/phase.tex'));
 
   const badDelete = await jsonReq(base, `/api/projects/${src.id}/files/index.html`, { method: 'DELETE', cookie });
   assert.equal(badDelete.status, 400);
 
-  await put(base, `/api/projects/${dst.id}/files/media/orbit.png`, cookie, Buffer.from([9, 9, 9, 9]));
+  await put(base, `/api/projects/${dst.id}/files/figures/orbit.png`, cookie, Buffer.from([9, 9, 9, 9]));
 
-  const slideHtml = '<section><h2>Copied</h2><p>In $\\R^3$ <cite data-key="koon2000"></cite></p><img src="media/orbit.png"><div class="tikz" data-figure="phase"></div></section>';
+  const slideHtml = '<section><h2>Copied</h2><p>In $\\R^3$ <cite data-key="koon2000"></cite></p><img src="figures/orbit.png"><div class="tikz" data-figure="phase"></div></section>';
   const transfer = await jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, {
     method: 'POST',
     cookie,
     body: { sourceProjectId: src.id, slideHtml },
   });
   assert.equal(transfer.status, 200);
-  assert.match(transfer.data.slideHtml, /src="media\/orbit-2\.png"/);
+  assert.match(transfer.data.slideHtml, /src="figures\/orbit-2\.png"/);
   assert.deepEqual(transfer.data.addedCitations, ['koon2000']);
   assert.deepEqual(transfer.data.addedMacros, ['\\R']);
-  assert.ok(existsSync(join(running.pool.projectDir(dst.id), 'media', 'orbit-2.png')));
-  assert.ok(existsSync(join(running.pool.projectDir(dst.id), 'figures', 'phase.tex')));
-  assert.ok(existsSync(join(running.pool.projectDir(dst.id), 'figures', 'data.csv')));
+  assert.ok(existsSync(join(running.pool.projectDir(dst.id), 'figures', 'orbit-2.png')));
+  assert.ok(existsSync(join(running.pool.projectDir(dst.id), 'tikz', 'phase.tex')));
+  assert.ok(existsSync(join(running.pool.projectDir(dst.id), 'data', 'data.csv')));
 
   const dup = await jsonReq(base, `/api/projects/${dst.id}/duplicate`, { method: 'POST', cookie, body: { title: 'Target Copy' } });
   assert.equal(dup.status, 201);
-  assert.ok(existsSync(join(running.pool.projectDir(dup.data.project.id), 'media', 'orbit-2.png')));
+  assert.ok(existsSync(join(running.pool.projectDir(dup.data.project.id), 'figures', 'orbit-2.png')));
 
   const legacyHtml = readFileSync(join(running.pool.projectDir(src.id), 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP) + '\n';
   await put(base, `/api/projects/${src.id}/files/index.html`, cookie, legacyHtml);
@@ -528,8 +528,8 @@ test('raw previews are sandboxed, and decks on the shared origin get a protectiv
   const owner = await signIn(base, 'claudio');
   const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Raw' } })).data.project;
   const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
-  assert.equal((await put(base, `/api/projects/${project.id}/files/media/evil.svg`, owner.cookie, svg)).status, 200);
-  const raw = await fetch(`${base}/api/projects/${project.id}/files/media/evil.svg?raw=1`, { headers: { cookie: owner.cookie } });
+  assert.equal((await put(base, `/api/projects/${project.id}/files/figures/evil.svg`, owner.cookie, svg)).status, 200);
+  const raw = await fetch(`${base}/api/projects/${project.id}/files/figures/evil.svg?raw=1`, { headers: { cookie: owner.cookie } });
   assert.equal(raw.status, 200);
   assert.equal(raw.headers.get('content-security-policy'), "default-src 'none'; sandbox");
   assert.equal(raw.headers.get('x-content-type-options'), 'nosniff');
@@ -545,8 +545,8 @@ test('a proxy is told to keep every byte of the deck and of the files that the e
   const base = running.url;
   const owner = await signIn(base, 'claudio');
   const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Proxied' } })).data.project;
-  assert.equal((await put(base, `/api/projects/${project.id}/files/media/plot.png`, owner.cookie, 'png')).status, 200);
-  for (const path of [`/api/projects/${project.id}/files/index.html?raw=1`, `/api/projects/${project.id}/files/media/plot.png?raw=1`, `/p/${project.id}/index.html`, `/p/${project.id}/index.html?edit&session`, `/p/${project.id}/media/plot.png`]) {
+  assert.equal((await put(base, `/api/projects/${project.id}/files/figures/plot.png`, owner.cookie, 'png')).status, 200);
+  for (const path of [`/api/projects/${project.id}/files/index.html?raw=1`, `/api/projects/${project.id}/files/figures/plot.png?raw=1`, `/p/${project.id}/index.html`, `/p/${project.id}/index.html?edit&session`, `/p/${project.id}/figures/plot.png`]) {
     const res = await fetch(`${base}${path}`, { headers: { cookie: owner.cookie, 'sec-fetch-mode': 'cors' } });
     assert.equal(res.status, 200, path);
     assert.match(res.headers.get('cache-control') ?? '', /(^|, )no-transform(,|$)/, path);
@@ -697,29 +697,29 @@ test('links are neither listed, read, written, nor followed by a transfer, and a
   const outside = mkdtempSync(join(tmpdir(), 'slides-outside-'));
   t.after(() => rmSync(outside, { recursive: true, force: true }));
   writeFileSync(join(outside, 'secret.png'), 'secret');
-  symlinkSync(join(outside, 'secret.png'), join(srcDir, 'media', 'leak.png'));
-  symlinkSync(outside, join(srcDir, 'media', 'out'));
+  symlinkSync(join(outside, 'secret.png'), join(srcDir, 'figures', 'leak.png'));
+  symlinkSync(outside, join(srcDir, 'figures', 'out'));
 
   const tree = (await jsonReq(base, `/api/projects/${src.id}/files`, { cookie: owner.cookie })).data.files.map((f) => f.path);
   assert.ok(!tree.some((p) => p.includes('leak') || p.includes('out/')));
-  assert.equal((await jsonReq(base, `/api/projects/${src.id}/files/media/leak.png`, { cookie: owner.cookie })).status, 404);
-  assert.equal((await fetch(`${base}/api/projects/${src.id}/files/media/leak.png?raw=1`, { headers: { cookie: owner.cookie } })).status, 404);
-  assert.equal((await put(base, `/api/projects/${src.id}/files/media/leak.png`, owner.cookie, 'overwrite')).status, 403);
-  assert.equal((await put(base, `/api/projects/${src.id}/files/media/out/new.png`, owner.cookie, 'escape')).status, 403);
+  assert.equal((await jsonReq(base, `/api/projects/${src.id}/files/figures/leak.png`, { cookie: owner.cookie })).status, 404);
+  assert.equal((await fetch(`${base}/api/projects/${src.id}/files/figures/leak.png?raw=1`, { headers: { cookie: owner.cookie } })).status, 404);
+  assert.equal((await put(base, `/api/projects/${src.id}/files/figures/leak.png`, owner.cookie, 'overwrite')).status, 403);
+  assert.equal((await put(base, `/api/projects/${src.id}/files/figures/out/new.png`, owner.cookie, 'escape')).status, 403);
   assert.equal(readFileSync(join(outside, 'secret.png'), 'utf8'), 'secret');
   assert.deepEqual(readdirSync(outside), ['secret.png']);
 
-  const leak = await jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml: '<section><img src="media/leak.png"></section>' } });
+  const leak = await jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml: '<section><img src="figures/leak.png"></section>' } });
   assert.equal(leak.status, 200);
   assert.deepEqual(leak.data.copiedMedia, []);
-  assert.equal(existsSync(join(dstDir, 'media', 'leak.png')), false);
+  assert.equal(existsSync(join(dstDir, 'figures', 'leak.png')), false);
 
   const figure = { hash: 'abc', dark: '<svg/>', light: '<svg/>' };
-  await put(base, `/api/projects/${src.id}/files/figures/phase.tex`, owner.cookie, '\\begin{tikzpicture}\\addplot table {figures/data.csv};\\end{tikzpicture}\n');
-  await put(base, `/api/projects/${src.id}/files/figures/data.csv`, owner.cookie, 'x,y\n0,1\n');
-  await put(base, `/api/projects/${src.id}/files/figures/phase.js`, owner.cookie, figureScript('phase', figure));
-  await put(base, `/api/projects/${dst.id}/files/figures/phase.tex`, owner.cookie, '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
-  await put(base, `/api/projects/${dst.id}/files/figures/data.csv`, owner.cookie, 'x,y\n9,9\n');
+  await put(base, `/api/projects/${src.id}/files/tikz/phase.tex`, owner.cookie, '\\begin{tikzpicture}\\addplot table {data/data.csv};\\end{tikzpicture}\n');
+  await put(base, `/api/projects/${src.id}/files/data/data.csv`, owner.cookie, 'x,y\n0,1\n');
+  await put(base, `/api/projects/${src.id}/files/tikz/phase.js`, owner.cookie, figureScript('phase', figure));
+  await put(base, `/api/projects/${dst.id}/files/tikz/phase.tex`, owner.cookie, '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
+  await put(base, `/api/projects/${dst.id}/files/data/data.csv`, owner.cookie, 'x,y\n9,9\n');
   const moved = await jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, {
     method: 'POST',
     cookie: owner.cookie,
@@ -727,15 +727,15 @@ test('links are neither listed, read, written, nor followed by a transfer, and a
   });
   assert.equal(moved.status, 200);
   assert.match(moved.data.slideHtml, /data-figure="phase-2"/);
-  assert.match(readFileSync(join(dstDir, 'figures', 'phase-2.tex'), 'utf8'), /table \{figures\/data-2\.csv\}/);
-  assert.equal(readFileSync(join(dstDir, 'figures', 'data-2.csv'), 'utf8'), 'x,y\n0,1\n');
-  assert.deepEqual(parseFigure(readFileSync(join(dstDir, 'figures', 'phase-2.js'), 'utf8'), 'phase-2'), figure);
-  assert.match(readFileSync(join(dstDir, 'figures', 'phase.tex'), 'utf8'), /\\draw/);
+  assert.match(readFileSync(join(dstDir, 'tikz', 'phase-2.tex'), 'utf8'), /table \{data\/data-2\.csv\}/);
+  assert.equal(readFileSync(join(dstDir, 'data', 'data-2.csv'), 'utf8'), 'x,y\n0,1\n');
+  assert.deepEqual(parseFigure(readFileSync(join(dstDir, 'tikz', 'phase-2.js'), 'utf8'), 'phase-2'), figure);
+  assert.match(readFileSync(join(dstDir, 'tikz', 'phase.tex'), 'utf8'), /\\draw/);
 
-  rmSync(join(dstDir, 'media'), { recursive: true });
-  symlinkSync(outside, join(dstDir, 'media'));
-  await put(base, `/api/projects/${src.id}/files/media/orbit.png`, owner.cookie, 'orbit');
-  const escaped = await jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml: '<section><img src="media/orbit.png"></section>' } });
+  rmSync(join(dstDir, 'figures'), { recursive: true });
+  symlinkSync(outside, join(dstDir, 'figures'));
+  await put(base, `/api/projects/${src.id}/files/figures/orbit.png`, owner.cookie, 'orbit');
+  const escaped = await jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml: '<section><img src="figures/orbit.png"></section>' } });
   assert.equal(escaped.status, 403);
   assert.deepEqual(readdirSync(outside), ['secret.png']);
 });
@@ -910,7 +910,153 @@ test('a file is not written over project.json under another spelling, nor throug
   }
   assert.equal(readFileSync(join(dir, 'project.json'), 'utf8'), '{}\n');
   assert.deepEqual(readdirSync(dir).sort(), ['.git', 'project.json']);
-  assert.equal((await writeProjectFile(dir, 'media/notes~draft.txt', Buffer.from('kept'), 1024)).ok, true);
+  assert.equal((await writeProjectFile(dir, 'data/notes~draft.txt', Buffer.from('kept'), 1024)).ok, true);
+});
+
+test('a new file outside the layout is refused, while a file of a project not moved yet is read, written, deleted, and renamed into the layout', async (t) => {
+  const { running } = await bootServer(t);
+  const base = running.url;
+  const owner = await signIn(base, 'claudio');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Old Talk' } })).data.project;
+  const dir = running.pool.projectDir(project.id);
+  const files = `/api/projects/${project.id}/files`;
+  mkdirSync(join(dir, 'media'), { recursive: true });
+  writeFileSync(join(dir, 'media', 'old.png'), 'old');
+  writeFileSync(join(dir, 'media', 'gone.png'), 'gone');
+
+  const refused = await put(base, `${files}/media/new.png`, owner.cookie, 'new');
+  assert.equal(refused.status, 400);
+  assert.deepEqual(await refused.json(), { error: 'media/new.png is not in figures/, videos/, tikz/, data/, or src/' });
+  assert.equal(existsSync(join(dir, 'media', 'new.png')), false);
+  assert.equal((await put(base, `${files}/talk.css`, owner.cookie, 'p {}')).status, 400);
+
+  assert.equal(await (await fetch(`${base}${files}/media/old.png?raw=1`, { headers: { cookie: owner.cookie } })).text(), 'old');
+  assert.equal((await put(base, `${files}/media/old.png`, owner.cookie, 'older')).status, 200);
+  assert.equal(readFileSync(join(dir, 'media', 'old.png'), 'utf8'), 'older');
+  assert.equal((await jsonReq(base, `${files}/media/gone.png`, { method: 'DELETE', cookie: owner.cookie })).status, 200);
+  assert.equal(existsSync(join(dir, 'media', 'gone.png')), false);
+
+  const rename = (from, to) => jsonReq(base, `/api/projects/${project.id}/files-rename`, { method: 'POST', cookie: owner.cookie, body: { from, to } });
+  const outside = await rename('media/old.png', 'tools/old.png');
+  assert.equal(outside.status, 400);
+  assert.equal(outside.data.error, 'tools/old.png is not in figures/, videos/, tikz/, data/, or src/');
+  assert.equal(existsSync(join(dir, 'tools')), false);
+  assert.equal((await rename('media/old.png', 'figures/old.png')).status, 200);
+  assert.equal(readFileSync(join(dir, 'figures', 'old.png'), 'utf8'), 'older');
+
+  for (const rel of ['videos/a.mp4', 'tikz/a.tex', 'data/a.csv', 'src/demos/a.js', 'media/kept.txt']) {
+    mkdirSync(dirname(join(dir, rel)), { recursive: true });
+    writeFileSync(join(dir, rel), rel);
+  }
+  const listed = (await jsonReq(base, files, { cookie: owner.cookie })).data.files;
+  assert.deepEqual(Object.fromEntries(listed.map((f) => [f.path, f.kind])), {
+    'data/a.csv': 'data',
+    'figures/old.png': 'figures',
+    'index.html': 'deck',
+    'media/kept.txt': 'other',
+    'preamble.tex': 'tex',
+    'references.bib': 'bib',
+    'src/demos/a.js': 'src',
+    'tex.js': 'other',
+    'tikz/a.tex': 'tikz',
+    'videos/a.mp4': 'videos',
+  });
+});
+
+test('a project made from the demo template of talk/ has every file its deck loads, and none of the TypeScript of talk/src/', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'slides-demo-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'demo');
+  initProjectFolder(dir, { title: 'Orbits', kind: 'talk', themeVersion: '0.0.0', template: 'demo', repoRoot: REPO_ROOT });
+  const deck = readFileSync(join(dir, 'index.html'), 'utf8');
+  const loaded = [...deck.matchAll(/\s(?:src|poster|data-pdf|data-trajectories)="([^"]+)"/g)].map((m) => m[1]);
+  for (const [, name] of deck.matchAll(/\sdata-figure="([\w-]+)"/g)) loaded.push(`tikz/${name}.js`);
+  const own = loaded.filter((rel) => !/^(theme|brand)\//.test(rel));
+  assert.ok(own.includes('src/backdrops/broucke-sample.js') && own.includes('videos/clip-dark.png'), own.join(', '));
+  for (const rel of own) assert.ok(existsSync(join(dir, rel)), `${rel} is missing from the project`);
+  const files = (rel) =>
+    readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${rel}/${e.name}`) : [`${rel}/${e.name}`]));
+  assert.deepEqual(files('src').filter((rel) => rel.endsWith('.ts')), []);
+});
+
+test('a new project and a copy of one have the five folders, and the demo copies the files its deck loads from the layout', (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'slides-layout-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repoRoot = join(root, 'talk');
+  const figure = { hash: 'abc', inputs: ['data/table.csv'], dark: '<svg/>', light: '<svg/>' };
+  const deck = [
+    '<!doctype html><html><head><title>Demo</title><script src="theme/beeson.js"></script><script src="tex.js"></script></head><body>',
+    '<img src="figures/halo-dark.png"><img src="./figures/map.png?v=2" data-pdf="figures/map.pdf">',
+    '<video src="videos/clip.mp4" poster="videos/clip.png"></video>',
+    '<div class="backdrop" data-trajectories="src/backdrops/broucke.js"></div>',
+    '<div class="tikz" data-figure="cr3bp"></div>',
+    '<img src="https://example.org/x.png"><img src="demo/old.png">',
+    '</body></html>',
+  ].join('\n');
+  const sources = {
+    'index.html': deck,
+    'preamble.tex': '\\newcommand{\\R}{\\mathbb{R}}\n',
+    'references.bib': '',
+    'tex.js': 'window.beesonTex = {};\n',
+    'figures/halo-dark.png': 'halo',
+    'figures/map.png': 'map',
+    'figures/map.pdf': 'pdf',
+    'figures/unused.png': 'unused',
+    'videos/clip.mp4': 'clip',
+    'videos/clip.png': 'poster',
+    'tikz/cr3bp.tex': '\\addplot table {data/table.csv};\n',
+    'tikz/cr3bp.js': figureScript('cr3bp', figure),
+    'data/table.csv': 'x,y\n0,1\n',
+    'src/backdrops/broucke.js': 'broucke',
+    'src/tycho/tycho-scene.py': 'scene',
+    'src/main.ts': 'theme',
+    'demo/old.png': 'old',
+  };
+  for (const [rel, text] of Object.entries(sources)) {
+    mkdirSync(dirname(join(repoRoot, rel)), { recursive: true });
+    writeFileSync(join(repoRoot, rel), text);
+  }
+  const five = ['data', 'figures', 'src', 'tikz', 'videos'];
+  const folders = (dir) =>
+    readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+      .map((e) => e.name)
+      .sort();
+  const filesOf = (dir, rel = '') =>
+    readdirSync(join(dir, rel), { withFileTypes: true })
+      .filter((e) => !e.name.startsWith('.'))
+      .flatMap((e) => (e.isDirectory() ? filesOf(dir, rel ? `${rel}/${e.name}` : e.name) : [rel ? `${rel}/${e.name}` : e.name]))
+      .sort();
+  const options = { title: 'Orbits', kind: 'talk', themeVersion: '0.0.0', repoRoot };
+
+  initProjectFolder(join(root, 'blank'), options);
+  assert.deepEqual(folders(join(root, 'blank')), five);
+
+  initProjectFolder(join(root, 'demo'), { ...options, template: 'demo' });
+  assert.deepEqual(folders(join(root, 'demo')), five);
+  assert.deepEqual(filesOf(join(root, 'demo')), [
+    'data/table.csv',
+    'figures/halo-dark.png',
+    'figures/map.pdf',
+    'figures/map.png',
+    'index.html',
+    'preamble.tex',
+    'project.json',
+    'references.bib',
+    'src/backdrops/broucke.js',
+    'tex.js',
+    'tikz/cr3bp.js',
+    'tikz/cr3bp.tex',
+    'videos/clip.mp4',
+    'videos/clip.png',
+  ]);
+  for (const rel of ['figures/map.pdf', 'tikz/cr3bp.js', 'src/backdrops/broucke.js']) {
+    assert.equal(readFileSync(join(root, 'demo', rel), 'utf8'), sources[rel], rel);
+  }
+
+  rmSync(join(root, 'demo', 'videos'), { recursive: true });
+  duplicateProjectFolder(join(root, 'demo'), join(root, 'copy'), { title: 'Copy', kind: 'talk', themeVersion: '0.0.0' });
+  assert.deepEqual(folders(join(root, 'copy')), five);
 });
 
 const labelOf = (projectId) => createHash('sha256').update(projectId).digest('hex').slice(0, 32);
@@ -1148,14 +1294,14 @@ test('project folders stay canonical children of the projects root, and large fi
 
   const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Large' } })).data.project;
   const big = Buffer.alloc(17 * 1024 * 1024, 7);
-  assert.equal((await put(base, `/api/projects/${project.id}/files/media/big.png`, owner.cookie, big)).status, 200);
-  assert.equal((await jsonReq(base, `/api/projects/${project.id}/files/media/big.png`, { cookie: owner.cookie })).status, 413);
-  const raw = await fetch(`${base}/api/projects/${project.id}/files/media/big.png?raw=1`, { headers: { cookie: owner.cookie } });
+  assert.equal((await put(base, `/api/projects/${project.id}/files/figures/big.png`, owner.cookie, big)).status, 200);
+  assert.equal((await jsonReq(base, `/api/projects/${project.id}/files/figures/big.png`, { cookie: owner.cookie })).status, 413);
+  const raw = await fetch(`${base}/api/projects/${project.id}/files/figures/big.png?raw=1`, { headers: { cookie: owner.cookie } });
   assert.equal((await raw.arrayBuffer()).byteLength, big.length);
 
   for (let i = 0; i < 3; i++) {
     const controller = new AbortController();
-    const dropped = await fetch(`${base}/p/${project.id}/media/big.png`, { headers: { cookie: owner.cookie }, signal: controller.signal });
+    const dropped = await fetch(`${base}/p/${project.id}/figures/big.png`, { headers: { cookie: owner.cookie }, signal: controller.signal });
     assert.equal(dropped.status, 200);
     const reader = dropped.body.getReader();
     await reader.read();
@@ -1730,39 +1876,39 @@ test('a transfer refuses a figure it cannot parse before it copies anything, reh
   const dstDir = running.pool.projectDir(dst.id);
   const transfer = (slideHtml) => jsonReq(base, `/api/projects/${dst.id}/transfer-slide`, { method: 'POST', cookie: owner.cookie, body: { sourceProjectId: src.id, slideHtml } });
 
-  await put(base, `/api/projects/${src.id}/files/media/orbit.png`, owner.cookie, 'orbit');
-  await put(base, `/api/projects/${src.id}/files/figures/broken.js`, owner.cookie, 'window.broken = 1;\n');
-  const broken = await transfer('<section><img src="media/orbit.png"><div class="tikz" data-figure="broken"></div></section>');
+  await put(base, `/api/projects/${src.id}/files/figures/orbit.png`, owner.cookie, 'orbit');
+  await put(base, `/api/projects/${src.id}/files/tikz/broken.js`, owner.cookie, 'window.broken = 1;\n');
+  const broken = await transfer('<section><img src="figures/orbit.png"><div class="tikz" data-figure="broken"></div></section>');
   assert.equal(broken.status, 400);
-  assert.match(broken.data.error, /figures\/broken\.js/);
-  assert.equal(existsSync(join(dstDir, 'media', 'orbit.png')), false);
+  assert.match(broken.data.error, /tikz\/broken\.js/);
+  assert.equal(existsSync(join(dstDir, 'figures', 'orbit.png')), false);
 
-  const tex = '\\begin{tikzpicture}\\addplot table {figures/data.csv};\\end{tikzpicture}\n';
-  await put(base, `/api/projects/${src.id}/files/figures/phase.tex`, owner.cookie, tex);
-  await put(base, `/api/projects/${src.id}/files/figures/data.csv`, owner.cookie, 'x,y\n0,1\n');
+  const tex = '\\begin{tikzpicture}\\addplot table {data/data.csv};\\end{tikzpicture}\n';
+  await put(base, `/api/projects/${src.id}/files/tikz/phase.tex`, owner.cookie, tex);
+  await put(base, `/api/projects/${src.id}/files/data/data.csv`, owner.cookie, 'x,y\n0,1\n');
   const box = { width: null, height: null };
-  const hash = figureHash({ dir: srcDir, source: tex, box, inputs: ['figures/data.csv'] });
-  await put(base, `/api/projects/${src.id}/files/figures/phase.js`, owner.cookie, figureScript('phase', { hash, inputs: ['figures/data.csv'], dark: '<svg/>', light: '<svg/>' }));
-  await put(base, `/api/projects/${dst.id}/files/figures/data.csv`, owner.cookie, 'x,y\n9,9\n');
+  const hash = figureHash({ dir: srcDir, source: tex, box, inputs: ['data/data.csv'] });
+  await put(base, `/api/projects/${src.id}/files/tikz/phase.js`, owner.cookie, figureScript('phase', { hash, inputs: ['data/data.csv'], dark: '<svg/>', light: '<svg/>' }));
+  await put(base, `/api/projects/${dst.id}/files/data/data.csv`, owner.cookie, 'x,y\n9,9\n');
   const moved = await transfer('<section><div class="tikz" data-figure="phase"></div></section>');
   assert.equal(moved.status, 200);
-  const copiedTex = readFileSync(join(dstDir, 'figures', 'phase.tex'), 'utf8');
-  assert.match(copiedTex, /figures\/data-2\.csv/);
-  const copied = parseFigure(readFileSync(join(dstDir, 'figures', 'phase.js'), 'utf8'), 'phase');
-  assert.deepEqual(copied.inputs, ['figures/data-2.csv']);
+  const copiedTex = readFileSync(join(dstDir, 'tikz', 'phase.tex'), 'utf8');
+  assert.match(copiedTex, /data\/data-2\.csv/);
+  const copied = parseFigure(readFileSync(join(dstDir, 'tikz', 'phase.js'), 'utf8'), 'phase');
+  assert.deepEqual(copied.inputs, ['data/data-2.csv']);
   assert.notEqual(copied.hash, hash);
-  assert.equal(copied.hash, figureHash({ dir: dstDir, source: copiedTex, box, inputs: ['figures/data-2.csv'] }));
+  assert.equal(copied.hash, figureHash({ dir: dstDir, source: copiedTex, box, inputs: ['data/data-2.csv'] }));
 
   await put(base, `/api/projects/${src.id}/files/references.bib`, owner.cookie, '@article{koon2000,\n  title = {T}\n}\n');
-  await put(base, `/api/projects/${src.id}/files/media/new.png`, owner.cookie, 'new');
+  await put(base, `/api/projects/${src.id}/files/figures/new.png`, owner.cookie, 'new');
   const outside = mkdtempSync(join(tmpdir(), 'slides-outside-'));
   t.after(() => rmSync(outside, { recursive: true, force: true }));
   writeFileSync(join(outside, 'refs.bib'), '');
   rmSync(join(dstDir, 'references.bib'));
   symlinkSync(join(outside, 'refs.bib'), join(dstDir, 'references.bib'));
-  const failed = await transfer('<section><img src="media/new.png"><cite data-key="koon2000"></cite></section>');
+  const failed = await transfer('<section><img src="figures/new.png"><cite data-key="koon2000"></cite></section>');
   assert.equal(failed.status, 403);
-  assert.equal(existsSync(join(dstDir, 'media', 'new.png')), false);
+  assert.equal(existsSync(join(dstDir, 'figures', 'new.png')), false);
   assert.equal(readFileSync(join(outside, 'refs.bib'), 'utf8'), '');
 });
 
@@ -1784,13 +1930,13 @@ test('a transfer carries every recorded input of a figure, refuses a figure only
   const clash = await transfer('<section><div class="tikz" data-figure="inc"></div></section>');
   assert.equal(clash.status, 400);
   assert.match(clash.data.error, /figures\/style\.tex/);
-  assert.equal(existsSync(join(dstDir, 'figures', 'inc.tex')), false);
+  assert.equal(existsSync(join(dstDir, 'tikz', 'inc.tex')), false);
   rmSync(join(dstDir, 'figures', 'style.tex'));
   const carried = await transfer('<section><div class="tikz" data-figure="inc"></div></section>');
   assert.equal(carried.status, 200);
   assert.equal(readFileSync(join(dstDir, 'figures', 'style.tex'), 'utf8'), '\\tikzset{a/.style={}}\n');
 
-  await put(base, `/api/projects/${dst.id}/files/figures/ghost.tex`, owner.cookie, tex);
+  await put(base, `/api/projects/${dst.id}/files/tikz/ghost.tex`, owner.cookie, tex);
   const ghost = await transfer('<section><div class="tikz" data-figure="ghost"></div></section>');
   assert.equal(ghost.status, 400);
   assert.match(ghost.data.error, /ghost/);

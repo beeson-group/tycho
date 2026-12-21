@@ -17,7 +17,7 @@ const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
 
 const FIGURE = '<figure class="figure-box fragment" data-fragment-index="2">';
 const LEAD = '<p>The lead-in of a display</p>';
-const WHITE_FIGURE = '<img class="white-figure" src="../../demo/figure-light.png" alt="A white raster figure">';
+const WHITE_FIGURE = '<img class="white-figure" src="../../figures/figure-light.png" alt="A white raster figure">';
 
 const P = '.reveal section.present > p';
 const FIGURE_BOX = '.reveal section.present .figure-box';
@@ -252,10 +252,10 @@ for (const platform of PLATFORMS) {
     assert.equal(await pane(page), 'image');
     await typeInto(page, 'textarea[name="alt"]', 'Zero-velocity curves, with "quotes" & an ampersand');
     assert.deepEqual(await framed(page, ['.reveal section.present .plate']), ['.reveal section.present .plate'], 'a description typed clears the selection');
-    const alt = [WHITE_FIGURE, '<img class="white-figure" src="../../demo/figure-light.png" alt="Zero-velocity curves, with &quot;quotes&quot; &amp; an ampersand">'];
+    const alt = [WHITE_FIGURE, '<img class="white-figure" src="../../figures/figure-light.png" alt="Zero-velocity curves, with &quot;quotes&quot; &amp; an ampersand">'];
     await roundTrip(page, [alt]);
     await tap(page, 'Decorative');
-    await byteExact(page, [[WHITE_FIGURE, '<img class="white-figure" src="../../demo/figure-light.png" alt>']]);
+    await byteExact(page, [[WHITE_FIGURE, '<img class="white-figure" src="../../figures/figure-light.png" alt>']]);
     assert.equal(await page.evaluate(`document.querySelector('${PANEL} textarea[name="alt"]').disabled`), true);
     await undo(page);
     await byteExact(page, [alt]);
@@ -501,12 +501,12 @@ describe('panes kept across a change they depend on', () => {
       await click(page, at);
       await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
       const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
-      await page.send('DOM.setFileInputFiles', { files: [fileURLToPath(new URL('../demo/clip-light.mp4', import.meta.url))], objectId: result.objectId });
-      await page.waitFor(`document.querySelector('section.present video.for-dark').getAttribute('src') !== 'demo/clip-dark.mp4'`);
+      await page.send('DOM.setFileInputFiles', { files: [fileURLToPath(new URL('../videos/clip-light.mp4', import.meta.url))], objectId: result.objectId });
+      await page.waitFor(`document.querySelector('section.present video.for-dark').getAttribute('src') !== 'videos/clip-dark.mp4'`);
       await page.waitFor(loaded);
       await sleep(300);
-      assert.deepEqual(await slider(), { ...on, file: 'clip-light.mp4' }, 'after Replace…');
-      for (const [step, file] of [['edit.undo', 'clip-dark.mp4'], ['edit.redo', 'clip-light.mp4']]) {
+      assert.deepEqual(await slider(), { ...on, file: 'clip-light-2.mp4' }, 'after Replace…');
+      for (const [step, file] of [['edit.undo', 'clip-dark.mp4'], ['edit.redo', 'clip-light-2.mp4']]) {
         await exec(page, step);
         await frames(page);
         await page.waitFor(loaded);
@@ -1097,7 +1097,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
     const mode = await page.evaluate(`[...document.querySelectorAll('.reveal section.present video')].find((v) => v.getClientRects().length && v.getBoundingClientRect().width).classList.contains('for-dark') ? 'dark' : 'light'`);
     return { mode, video: `.reveal section.present video.for-${mode}`, clip: `clip-${mode}` };
   }
-  const clipOf = (mode) => `<video class="for-${mode}" src="demo/clip-${mode}.mp4" poster="demo/clip-${mode}.png" muted loop data-autoplay></video>`;
+  const clipOf = (mode) => `<video class="for-${mode}" src="videos/clip-${mode}.mp4" poster="videos/clip-${mode}.png" muted loop data-autoplay></video>`;
   const SLIDER = `${PANEL} input[name="poster-frame"]`;
   const posterBytes = (page, video) => page.evaluate(`fetch(document.querySelector(${js(video)}).poster).then((r) => r.arrayBuffer()).then((b) => [...new Uint8Array(b)].reduce((h, x) => (h * 31 + x) >>> 0, b.byteLength))`);
   async function slideTo(page, fraction) {
@@ -1118,18 +1118,18 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       await page.waitFor(`!document.querySelector(${js(SLIDER)}).disabled`);
       const length = await page.evaluate(`document.querySelector(${js(video)}).duration`);
       await slideTo(page, 0.5);
-      await captured(page, `window.BeesonEditor.render().includes('poster="media/${clip}.png"')`);
+      await captured(page, `window.BeesonEditor.render().includes('poster="videos/${clip}-2.png"')`);
       await settle(page);
       const time = await page.evaluate(`Number(document.querySelector(${js(SLIDER)}).value)`);
       assert.ok(Math.abs(time - length / 2) < length * 0.1, `the slider is at ${time} of ${length} s`);
       assert.match(await page.evaluate(`document.querySelector('${PANEL} .ed-frame output').textContent`), /^0:\d\d\.\d$/);
       const half = await posterBytes(page, video);
       assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Poster Frame');
-      const edited = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="demo/${clip}.png"`, `poster="media/${clip}.png"`));
+      const edited = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="videos/${clip}.png"`, `poster="videos/${clip}-2.png"`));
       assert.equal(await render(page), edited);
       await page.evaluate(`document.querySelector(${js(SLIDER)}).focus()`);
       await press(page, 'Home');
-      await captured(page, `window.BeesonEditor.render().includes('poster="media/${clip}-2.png"')`);
+      await captured(page, `window.BeesonEditor.render().includes('poster="videos/${clip}-3.png"')`);
       assert.notEqual(await posterBytes(page, video), half);
       await page.evaluate('window.BeesonEditor.undo()');
       await settle(page);
@@ -1160,16 +1160,16 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       await clickText(page, `${ASK} button.primary`);
       await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
       const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
-      await page.send('DOM.setFileInputFiles', { files: [resolve(`demo/${clip}.mp4`)], objectId: result.objectId });
-      await captured(page, `window.BeesonEditor.render().includes('poster="media/${clip}.png"')`);
+      await page.send('DOM.setFileInputFiles', { files: [resolve(`videos/${clip}.mp4`)], objectId: result.objectId });
+      await captured(page, `window.BeesonEditor.render().includes('poster="videos/${clip}-2.png"')`);
       if (!(await page.evaluate(`!!document.querySelector(${js(SLIDER)})`))) return;
       const half = await posterBytes(page, video);
       await page.evaluate(`document.querySelector(${js(SLIDER)}).focus()`);
       await press(page, 'Home');
-      await captured(page, `window.BeesonEditor.render().includes('poster="media/${clip}-2.png"')`);
+      await captured(page, `window.BeesonEditor.render().includes('poster="videos/${clip}-3.png"')`);
       assert.equal(await page.evaluate(`!!document.querySelector(${js(ASK)})`), false);
       assert.notEqual(await posterBytes(page, video), half);
-      const edited = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="demo/${clip}.png"`, `poster="media/${clip}-2.png"`));
+      const edited = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="videos/${clip}.png"`, `poster="videos/${clip}-3.png"`));
       assert.equal(await render(page), edited);
       assert.deepEqual(page.errors, []);
     });

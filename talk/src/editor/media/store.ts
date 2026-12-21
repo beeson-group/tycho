@@ -1,9 +1,9 @@
+import { ROLE_FOLDERS } from '../../layout.mjs';
 import { pageKey } from '../../session/client/page-key.ts';
 
 export type Kind = 'image' | 'video';
+export type Role = keyof typeof ROLE_FOLDERS;
 export type MediaFile = { path: string; blob: Blob; url: string; saved: boolean };
-
-export const FOLDER = 'media';
 
 const DB = 'beeson-media';
 const STORE = 'files';
@@ -19,6 +19,13 @@ export function kindOf(file: { type: string; name: string }): Kind | null {
   if (file.type.startsWith('image/') || (!file.type && IMAGE_EXT.test(file.name))) return 'image';
   if (file.type.startsWith('video/') || (!file.type && VIDEO_EXT.test(file.name))) return 'video';
   return null;
+}
+
+export function roleOf(file: { type: string; name: string }): Role {
+  if (isPdf(file)) return 'pdf';
+  const kind = kindOf(file) ?? kindOf({ type: '', name: file.name });
+  if (kind) return kind;
+  return /\.csv$/i.test(file.name) ? 'table' : 'backdrop';
 }
 
 const STEM = 80;
@@ -99,7 +106,8 @@ export class MediaStore {
   private readonly byUrl = new Map<string, MediaFile>();
   private kept: Promise<unknown> = Promise.resolve();
 
-  add(blob: Blob, name: string, taken: (path: string) => boolean, fallback = 'file'): MediaFile {
+  add(blob: Blob, name: string, taken: (path: string) => boolean, fallback = 'file', role = roleOf({ type: blob.type, name })): MediaFile {
+    const folder = ROLE_FOLDERS[role];
     const clean = safeName(name, fallback);
     const dot = clean.lastIndexOf('.');
     const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
@@ -108,17 +116,18 @@ export class MediaStore {
       let named: string;
       do {
         named = fit(stem, STEM - 5) + suffix();
-        path = `${FOLDER}/${named}${ext}`;
+        path = `${folder}/${named}${ext}`;
       } while (this.byPath.has(path) || taken(path));
       this.suffixed.add(named);
-    } else path = this.free(`${FOLDER}/${clean}`, taken);
+    } else path = this.free(`${folder}/${clean}`, taken);
     return this.put({ path, blob, url: URL.createObjectURL(blob), saved: false }, true);
   }
 
   private free(path: string, taken: (path: string) => boolean): string {
+    const slash = path.lastIndexOf('/');
     const dot = path.lastIndexOf('.');
-    const [stem, ext] = dot > path.lastIndexOf('/') ? [path.slice(FOLDER.length + 1, dot), path.slice(dot)] : [path.slice(FOLDER.length + 1), ''];
-    for (let i = 2; this.byPath.has(path) || taken(path); i++) path = `${FOLDER}/${fit(stem, STEM - 1 - String(i).length)}-${i}${ext}`;
+    const [stem, ext] = dot > slash ? [path.slice(slash + 1, dot), path.slice(dot)] : [path.slice(slash + 1), ''];
+    for (let i = 2; this.byPath.has(path) || taken(path); i++) path = `${path.slice(0, slash + 1)}${fit(stem, STEM - 1 - String(i).length)}-${i}${ext}`;
     return path;
   }
 

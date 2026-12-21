@@ -14,7 +14,7 @@ import { post, raw, until } from './helpers/session.mjs';
 import { PAGE_KEY, pageKey, sealed } from './helpers/page-key.mjs';
 
 const SECRET = 'the secret of the group for this test';
-const IMAGE = resolve('demo/figure-light.png');
+const IMAGE = resolve('figures/figure-light.png');
 const REFUSED = [/ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/, /status of 502/, /status of 410/, /status of 404 .*\/\.session\/events\?/];
 
 async function select(page, expression, from, to) {
@@ -271,7 +271,7 @@ test('the dialog of the conflicts at a reconnect keeps either version, and every
   });
 });
 
-test('a picture dropped by one page is uploaded into media/ before the operation that names it, and the other page shows it', { timeout: 300_000 }, async (t) => {
+test('a picture dropped by one page is uploaded into figures/ before the operation that names it, and the other page shows it', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -281,10 +281,10 @@ test('a picture dropped by one page is uploaded into media/ before the operation
   await converge(server, [ann, ben]);
   const bytes = readFileSync(IMAGE);
 
-  const UNIQUE = /src="(media\/figure-light-[0-9a-z]{4}\.png)"/g;
+  const UNIQUE = /src="(figures\/figure-light-[0-9a-z]{4}\.png)"/g;
   let first;
 
-  await t.test('the picture is in media/ and on the page of Ben', async () => {
+  await t.test('the picture is in figures/ and on the page of Ben', async () => {
     await show(ann, 'One');
     await dropFiles(ann, [IMAGE]);
     const text = await converge(server, [ann, ben]);
@@ -314,7 +314,7 @@ test('a picture dropped by one page is uploaded into media/ before the operation
     await ann.evaluate('window.__failMedia = true');
     await show(ann, 'One');
     await dropFiles(ann, [IMAGE]);
-    await ann.waitFor(`/^Could not send media\\/figure-light-[0-9a-z]{4}\\.png\\. Try again$/.test(${STATE})`);
+    await ann.waitFor(`/^Could not send figures\\/figure-light-[0-9a-z]{4}\\.png\\. Try again$/.test(${STATE})`);
     assert.equal(await ann.evaluate(ACTION), 'Try again');
     assert.equal(server.read(), before);
     await ann.evaluate('window.__failMedia = false');
@@ -792,7 +792,7 @@ const FILES = `new Promise((done) => {
   };
 })`;
 
-test('a picture dropped offline is kept with the copy, and the next join uploads it into media/', { timeout: 120_000 }, async (t) => {
+test('a picture dropped offline is kept with the copy, and the next join uploads it into figures/', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -803,14 +803,14 @@ test('a picture dropped offline is kept with the copy, and the next join uploads
   await goOffline(a);
   await show(a, 'One');
   await dropFiles(a, [IMAGE]);
-  await a.waitFor(`(${FILES}).then((paths) => paths.includes('media/figure-light.png'))`);
+  await a.waitFor(`(${FILES}).then((paths) => paths.includes('figures/figure-light.png'))`);
   const [{ id }] = await rows(a);
   await a.close();
   await released(probe, id);
   const again = await tab(browser, url);
   const text = await converge(server, [again]);
-  assert.match(text, /src="media\/figure-light\.png"/);
-  assert.ok(readFileSync(join(server.talk, 'media/figure-light.png')).equals(readFileSync(IMAGE)));
+  assert.match(text, /src="figures\/figure-light\.png"/);
+  assert.ok(readFileSync(join(server.talk, 'figures/figure-light.png')).equals(readFileSync(IMAGE)));
   clean(again);
 });
 

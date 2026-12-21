@@ -40,8 +40,8 @@ function testTalk(t) {
   const deck = readFileSync('test-deck.html', 'utf8').replace('<div class="slides">', `<div class="slides">\n${EXTRA}`);
   const folder = talkFolder(t, deck);
   t.after(() => rmSync(folder.root, { recursive: true, force: true }));
-  for (const name of ['theme', 'brand', 'demo', 'figures', 'tex.js']) cpSync(resolve(name), join(folder.talk, name), { recursive: true });
-  for (const clip of ['clip-dark.mp4', 'clip-light.mp4']) appendFileSync(join(folder.talk, 'demo', clip), FREE_BOX_OF_7_MIB);
+  for (const name of ['theme', 'brand', 'figures', 'videos', 'src/backdrops', 'tikz', 'tex.js']) cpSync(resolve(name), join(folder.talk, name), { recursive: true });
+  for (const clip of ['clip-dark.mp4', 'clip-light.mp4']) appendFileSync(join(folder.talk, 'videos', clip), FREE_BOX_OF_7_MIB);
   return folder;
 }
 

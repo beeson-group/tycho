@@ -59,7 +59,7 @@ export type FileEntry = {
   path: string;
   size: number;
   mtimeMs: number;
-  kind: 'deck' | 'tex' | 'bib' | 'figure' | 'media' | 'other';
+  kind: 'deck' | 'tex' | 'bib' | (typeof import('../../../src/layout.mjs').FOLDERS)[number] | 'other';
 };
 
 export type AppConfig = {

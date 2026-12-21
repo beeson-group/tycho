@@ -206,10 +206,10 @@ describe('the first click selects the figure', () => {
     window.BeesonEditor.attach(deck);
     await window.BeesonEditor.save();
     const names = [];
-    for await (const [name] of (await dir.getDirectoryHandle('media')).entries()) names.push(name);
+    for await (const [name] of (await dir.getDirectoryHandle('videos')).entries()) names.push(name);
     return { text: await (await deck.getFile()).text(), names: names.sort() };
   })()`);
-    assert.deepEqual(names, media, 'the new media files are not written into media/');
+    assert.deepEqual(names, media, 'the new media files are not written into videos/');
     const status = await page.evaluate(`window.BeesonEditor.open(${js(text)})`);
     assert.deepEqual(status.problems, []);
     assert.equal(await render(page), text);
@@ -473,7 +473,7 @@ describe('the first click selects the figure', () => {
         const tags = slideOf(text, n).match(/<img [^>]*>/g);
         const shown = tags.find((tag) => n === 1 || tag.includes(`for-${mode}`));
         const cls = n === 0 ? ` class="for-${mode}"` : '';
-        return text.replace(shown, `<video${cls} src="media/clip-dark.mp4" poster="media/clip-dark.png" muted loop data-autoplay${attrs}></video>`);
+        return text.replace(shown, `<video${cls} src="videos/clip-dark.mp4" poster="videos/clip-dark.png" muted loop data-autoplay${attrs}></video>`);
       };
       const opened = async (text) => {
         const page = await load(t, platform, mode, n);
@@ -487,7 +487,7 @@ describe('the first click selects the figure', () => {
       let page = await opened(marked(' data-group="g1"', ' data-group="g1"'));
       await pick(page, 'figure');
       await page.evaluate(`(async () => {
-      const bytes = await (await fetch('/demo/clip-dark.mp4')).arrayBuffer();
+      const bytes = await (await fetch('/videos/clip-dark.mp4')).arrayBuffer();
       await window.BeesonEditor.exec('media.replace', { files: [new File([bytes], 'clip-dark.mp4', { type: 'video/mp4' })] });
     })()`);
       await frames(page);
@@ -496,8 +496,8 @@ describe('the first click selects the figure', () => {
       await roundTrip(page, edited);
       await saved(page, edited, ['clip-dark.mp4', 'clip-dark.png']);
       page = await opened(marked(' data-group="g1" data-locked', ' data-group="g1"'));
-      await dropFile(page, await pictureOf(page), resolve('demo/clip-dark.mp4'));
-      await page.waitFor(`window.BeesonEditor.render().includes('media/clip-dark.mp4')`);
+      await dropFile(page, await pictureOf(page), resolve('videos/clip-dark.mp4'));
+      await page.waitFor(`window.BeesonEditor.render().includes('videos/clip-dark.mp4')`);
       await frames(page);
       edited = await render(page);
       assert.equal(edited, replacedIn(page.source, ' data-group="g1" data-locked'), 'the video of a drop does not keep the group and the lock of the image');
@@ -541,10 +541,10 @@ describe('the first click selects the figure', () => {
         assert.match(c[imgs[0]], re);
       };
       await check(page, 'Replace Image', () => page.evaluate(`(async () => {
-      const bytes = await (await fetch('/demo/figure-dark.png')).arrayBuffer();
+      const bytes = await (await fetch('/figures/figure-dark.png')).arrayBuffer();
       await window.BeesonEditor.exec('media.replace', { files: [new File([bytes], 'replaced.png', { type: 'image/png' })] });
-    })()`), shownOnly(/ src="media\/replaced[^"]*\.png"/), {
-        same: (text) => text.replace(/media\/replaced(-\d+)?\.png/g, 'media/replaced.png'),
+    })()`), shownOnly(/ src="figures\/replaced[^"]*\.png"/), {
+        same: (text) => text.replace(/figures\/replaced(-\d+)?\.png/g, 'figures/replaced.png'),
       });
       await check(page, 'White Figure', async () => {
         assert.ok((await tabs(page)).includes('Image'), 'the Image pane is not shown');

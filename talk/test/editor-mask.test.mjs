@@ -11,9 +11,9 @@ const PLATFORMS = ['mac', 'other'];
 const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
 const PANEL = '#beeson-edit-panel-format';
 
-const DARK = '<img class="for-dark" src="../../demo/figure-dark.png" alt="A figure, dark version">';
-const LIGHT = '<img class="for-light" src="../../demo/figure-light.png" alt="A figure, light version">';
-const WHITE_FIGURE = '<img class="white-figure" src="../../demo/figure-light.png" alt="A white raster figure">';
+const DARK = '<img class="for-dark" src="../../figures/figure-dark.png" alt="A figure, dark version">';
+const LIGHT = '<img class="for-light" src="../../figures/figure-light.png" alt="A figure, light version">';
+const WHITE_FIGURE = '<img class="white-figure" src="../../figures/figure-light.png" alt="A white raster figure">';
 const TUBES = '<div class="backdrop" data-backdrop="tubes" data-cx="0.97" data-cy="0" data-half="0.5">';
 const IMG = 'section.present figure.figure-box img.for-dark';
 const BAR = 'dialog.beeson-mask-bar';

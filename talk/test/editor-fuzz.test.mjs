@@ -25,7 +25,7 @@ const run = (seed, edits) => `(async () => {
   const elements = () => slides().flatMap(children);
   const layouts = ['title', 'section', 'content', 'narrow', 'wide', 'figure', 'split', 'closing'];
   const kinds = ['text', 'image', 'video', 'table', 'formula', 'code', 'qr', 'backdrop', 'shape'];
-  const options = { image: { src: 'demo/figure-dark.png', alt: 'A figure' }, video: { src: 'demo/clip-dark.mp4', poster: 'demo/clip-dark.png' } };
+  const options = { image: { src: 'figures/figure-dark.png', alt: 'A figure' }, video: { src: 'videos/clip-dark.mp4', poster: 'videos/clip-dark.png' } };
   const log = [];
   const saves = [];
   const ops = [

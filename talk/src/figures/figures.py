@@ -57,6 +57,6 @@ def zvc(style, out):
 
 
 for mode in ("dark", "light"):
-    zvc(f"{root}/styles/beeson-{mode}.mplstyle", f"{root}/demo/figure-{mode}.png")
+    zvc(f"{root}/styles/beeson-{mode}.mplstyle", f"{root}/figures/figure-{mode}.png")
 
 print("L1 L2 L3", L1, L2, L3, "C", jacobi)

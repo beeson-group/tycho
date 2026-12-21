@@ -25,6 +25,10 @@ const fileName = (src: string | null) => {
   const path = pathOf(src);
   return path ? decodeURIComponent(path.split(/[?#]/)[0].split('/').pop() ?? path) : '';
 };
+const folderOf = (src: string | null) => {
+  const path = pathOf(src) ?? '';
+  return path.slice(0, path.lastIndexOf('/') + 1);
+};
 const unsaved = (value: string | null) => {
   const f = media.get(pathOf(value));
   return !!f && !f.saved;
@@ -61,7 +65,7 @@ const replaceLabel = (app: App): Label => () => {
 };
 
 const keptNote = (value: () => string | null) =>
-  note(() => (unsaved(value()) ? `${fileName(value())} is kept in this browser until a save writes it into media/ next to the deck.` : ''));
+  note(() => (unsaved(value()) ? `${fileName(value())} is kept in this browser until a save writes it into ${folderOf(value())} next to the deck.` : ''));
 
 const modes = (app: App, run: Run, what: string): Control =>
   section(`Shown in`, [

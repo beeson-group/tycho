@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { figureScript, parseFigure } from '../../scripts/figures.mjs';
 import { transferSlideAssets } from '../server/transfer.ts';
 
 const talks = (t, files) => {
@@ -38,12 +39,67 @@ test('the tables of a figure, the entries of a bibliography, and the classes of 
     'figures/data.csv': 'a,b\n0,1\n',
     'references.bib': `@article{kept, title = {Kept}}\n${'@a{k,{\n'.repeat(60_000)}`,
   });
-  mkdirSync(join(into, 'figures'));
-  writeFileSync(join(into, 'figures', 'data.csv'), 'other\n');
+  mkdirSync(join(into, 'data'));
+  writeFileSync(join(into, 'data', 'data.csv'), 'other\n');
   const slide = '<section><p class="kept">A<cite data-key="kept"></cite></p><div class="tikz" data-figure="plot"></div></section>';
   const done = await timed('the transfer', () => transferSlideAssets(from, into, slide));
   assert.deepEqual(done.addedCitations, ['kept']);
   assert.equal(readFileSync(join(into, 'references.bib'), 'utf8'), '@article{kept, title = {Kept}}\n');
-  assert.match(readFileSync(join(into, 'figures', 'plot.tex'), 'utf8'), /^\\addplot table\[x=a\] \{figures\/data-2\.csv\};\n/);
+  assert.match(readFileSync(join(into, 'tikz', 'plot.tex'), 'utf8'), /^\\addplot table\[x=a\] \{data\/data-2\.csv\};\n/);
   assert.deepEqual(done.ownFiles, { classes: ['kept'], styles: ['talk.css'], scripts: [] });
+});
+
+test('a paste writes each carried file into the folder of its role, and rewrites its path in the slide', async (t) => {
+  const figure = { hash: 'abc', dark: '<svg/>', light: '<svg/>' };
+  const { from, into } = talks(t, {
+    'index.html': '<!doctype html><html><body></body></html>',
+    'media/orbit.png': 'orbit',
+    'figures/logos/beeson.png': 'logo',
+    'pdfs/map.pdf': 'pdf',
+    'media/clip.mp4': 'clip',
+    'media/clip.png': 'poster',
+    'backdrops/broucke.js': 'broucke',
+    'tikz/cr3bp.tex': '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n',
+    'tikz/cr3bp.js': figureScript('cr3bp', figure),
+  });
+  const slide = [
+    '<section>',
+    '<img src="media/orbit.png">',
+    '<img src="figures/logos/beeson.png">',
+    '<img src="media/orbit.png" data-pdf="pdfs/map.pdf" data-page="1">',
+    '<video src="media/clip.mp4" poster="media/clip.png"></video>',
+    '<div class="backdrop" data-trajectories="backdrops/broucke.js"></div>',
+    '<div class="tikz" data-figure="cr3bp"></div>',
+    '</section>',
+  ].join('');
+  const done = await transferSlideAssets(from, into, slide);
+  assert.equal(
+    done.slideHtml,
+    [
+      '<section>',
+      '<img src="figures/orbit.png">',
+      '<img src="figures/logos/beeson.png">',
+      '<img src="figures/orbit.png" data-pdf="figures/map.pdf" data-page="1">',
+      '<video src="videos/clip.mp4" poster="videos/clip.png"></video>',
+      '<div class="backdrop" data-trajectories="src/backdrops/broucke.js"></div>',
+      '<div class="tikz" data-figure="cr3bp"></div>',
+      '</section>',
+    ].join(''),
+  );
+  for (const [rel, text] of Object.entries({
+    'figures/orbit.png': 'orbit',
+    'figures/logos/beeson.png': 'logo',
+    'figures/map.pdf': 'pdf',
+    'videos/clip.mp4': 'clip',
+    'videos/clip.png': 'poster',
+    'src/backdrops/broucke.js': 'broucke',
+  })) {
+    assert.equal(readFileSync(join(into, rel), 'utf8'), text, rel);
+  }
+  assert.match(readFileSync(join(into, 'tikz', 'cr3bp.tex'), 'utf8'), /\\draw/);
+  assert.deepEqual(parseFigure(readFileSync(join(into, 'tikz', 'cr3bp.js'), 'utf8'), 'cr3bp'), figure);
+  assert.deepEqual(done.copiedFigures, [
+    { from: 'tikz/cr3bp.tex', to: 'tikz/cr3bp.tex' },
+    { from: 'tikz/cr3bp.js', to: 'tikz/cr3bp.js' },
+  ]);
 });

@@ -38,8 +38,8 @@ test('a server that answers every path does not make every name taken or every f
   await pasteSlides(b, FIRST_B, text);
   await pasted(b, 30000);
   const section = sectionOf(await render(b), FILES);
-  assert.match(section, /src="media\/orbit-2\.png"/);
-  assert.match(section, /src="media\/clip\.mp4" poster="media\/clip-2\.png"/);
-  assert.ok(section.includes(MISSING), 'the missing file was given a path under media');
+  assert.match(section, /src="figures\/orbit-2\.png"/);
+  assert.match(section, /src="videos\/clip\.mp4" poster="videos\/clip-2\.png"/);
+  assert.ok(section.includes(MISSING), 'the missing file was given a path under figures');
   assert.match((await status(b)).message, /figs\/none\.png was not copied/);
 });

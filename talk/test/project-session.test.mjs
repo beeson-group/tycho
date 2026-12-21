@@ -206,7 +206,7 @@ test('managed project enforces auth, show link, viewer commenting without editin
     editor,
   );
   assert.equal(okMedia.status, 200);
-  assert.equal(JSON.parse(okMedia.body).path, 'media/small.png');
+  assert.equal(JSON.parse(okMedia.body).path, 'figures/small.png');
 
   const badPreamble = await project.handle(
     req('PUT', '/p/1/.session/source/preamble.tex', { body: { token: eHello.token, base: '', text: '\\input{../secret}' } }),
@@ -422,13 +422,27 @@ test('live serving, the single web page, and the zip take mount names and their 
 
 test('a show link reads the deck and its published files only', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
-  mkdirSync(join(projectDir, 'figures'));
-  mkdirSync(join(projectDir, 'media'));
   writeFileSync(join(projectDir, 'preamble.tex'), '\\newcommand{\\unpublished}{1}\n');
   writeFileSync(join(projectDir, 'references.bib'), '@misc{a, title={b}}\n');
-  writeFileSync(join(projectDir, 'figures', 'fig.tex'), '\\draw (0,0) -- (1,1);\n');
-  writeFileSync(join(projectDir, 'figures', 'fig.js'), '(window.beesonFigures ??= {})["fig"] = {\n};\n');
-  writeFileSync(join(projectDir, 'media', 'a.png'), Buffer.from([1, 2, 3]));
+  const files = {
+    'tikz/fig.tex': '\\draw (0,0) -- (1,1);\n',
+    'tikz/fig.js': '(window.beesonFigures ??= {})["fig"] = {\n};\n',
+    'figures/a.png': 'png',
+    'figures/logos/b.svg': '<svg/>',
+    'videos/clip.mp4': 'mp4',
+    'src/backdrops/arcs.js': 'Beeson.trajectories([]);',
+    'src/demos/map.js': 'demo',
+    'src/tycho/scene.html': 'scene',
+    'src/vendor/font.woff2': 'font',
+    'src/figures/halo.py': 'print(1)',
+    'data/decay.csv': 't,x',
+    'media/old.png': 'png',
+    'demo/clip.mp4': 'mp4',
+  };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(projectDir, path, '..'), { recursive: true });
+    writeFileSync(join(projectDir, path), text);
+  }
   writeFileSync(join(projectDir, 'notes.md'), 'draft\n');
   const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
   t.after(async () => {
@@ -437,8 +451,10 @@ test('a show link reads the deck and its published files only', async (t) => {
   });
   const show = { userId: 'show-anon', name: 'Show', role: 'show' };
   const status = async (path, caller = show) => (await project.handle(req('GET', `/p/1/${path}`), path, caller)).status;
-  for (const path of ['index.html', 'theme/beeson.css', 'brand/mark.svg', 'media/a.png', 'figures/fig.js']) assert.equal(await status(path), 200, path);
-  for (const path of ['project.json', 'preamble.tex', 'references.bib', 'figures/fig.tex', 'notes.md']) assert.equal(await status(path), 404, path);
+  const shown = ['index.html', 'theme/beeson.css', 'brand/mark.svg', 'tikz/fig.js', 'figures/a.png', 'figures/logos/b.svg', 'videos/clip.mp4', 'src/backdrops/arcs.js', 'src/demos/map.js', 'src/tycho/scene.html', 'src/vendor/font.woff2'];
+  for (const path of shown) assert.equal(await status(path), 200, path);
+  const hidden = ['project.json', 'preamble.tex', 'references.bib', 'tikz/fig.tex', 'notes.md', 'src/figures/halo.py', 'data/decay.csv', 'media/old.png', 'demo/clip.mp4'];
+  for (const path of hidden) assert.equal(await status(path), 404, path);
   const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
   assert.equal(await status('preamble.tex', owner), 200);
 });
@@ -524,8 +540,8 @@ test('a managed project reads no source through a link out of its folder and ref
   const { base, projectDir, themeDir, brandDir } = makeFixture();
   writeFileSync(join(base, 'secret.tex'), '\\newcommand{\\leaked}{TOPSECRET}\n');
   symlinkSync(join(base, 'secret.tex'), join(projectDir, 'preamble.tex'));
-  mkdirSync(join(projectDir, 'figures'));
-  symlinkSync(join(base, 'secret.tex'), join(projectDir, 'figures', 'fig.tex'));
+  mkdirSync(join(projectDir, 'tikz'));
+  symlinkSync(join(base, 'secret.tex'), join(projectDir, 'tikz', 'fig.tex'));
   const project = openProject({ root: projectDir, name: 'orbital-talk', managed: true, overlays: { theme: themeDir, brand: brandDir } });
   t.after(async () => {
     await project.close();
@@ -554,13 +570,15 @@ function inflateAll(bytes) {
 test('a TikZ figure of a project is compiled in a staged folder, with an environment of TeX alone and no secret of the server', { skip: !canConfine() }, async (t) => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-env-')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
+  mkdirSync(join(base, 'talk', 'data'), { recursive: true });
   mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
   mkdirSync(join(base, 'bin'));
-  writeFileSync(join(base, 'talk', 'figures', 'data.csv'), 'x,y\n1,2\n');
+  writeFileSync(join(base, 'talk', 'data', 'data.csv'), 'x,y\n1,2\n');
+  writeFileSync(join(base, 'talk', 'figures', 'logo.png'), 'png\n');
   writeFileSync(join(base, 'outside.csv'), 'secret\n');
-  symlinkSync(join(base, 'outside.csv'), join(base, 'talk', 'figures', 'linked.csv'));
+  symlinkSync(join(base, 'outside.csv'), join(base, 'talk', 'data', 'linked.csv'));
   const latex = join(base, 'bin', 'latex');
-  writeFileSync(latex, '#!/bin/sh\n{ env; echo "PWD=$(pwd -P)"; ls figures; cat ../outside.csv 2>&1; } | sed "s/^/beeson-figure-source.tex:1: /" > beeson-figure.log\nexit 1\n');
+  writeFileSync(latex, '#!/bin/sh\n{ env; echo "PWD=$(pwd -P)"; ls data figures; cat ../outside.csv 2>&1; } | sed "s/^/beeson-figure-source.tex:1: /" > beeson-figure.log\nexit 1\n');
   chmodSync(latex, 0o755);
   process.env.TYCHO_TALK_INTERNAL_SECRET = 'server-only-value';
   process.env.CONVEX_DEPLOY_KEY = 'convex-only-value';
@@ -578,6 +596,7 @@ test('a TikZ figure of a project is compiled in a staged folder, with an environ
   assert.ok(pwd && !pwd.includes(join(base, 'talk')), pwd);
   assert.ok(lines.includes('data.csv'));
   assert.ok(!lines.includes('linked.csv'));
+  assert.ok(!lines.includes('logo.png'));
   assert.ok(!lines.includes('secret'));
 });
 
@@ -585,24 +604,24 @@ const tools = findTools();
 test('TeX of a project figure reads the files of its folder and no file outside it', { skip: !(canConfine() && tools.latex && tools.dvisvgm) }, async (t) => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-confined-')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
-  mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
-  writeFileSync(join(base, 'talk', 'figures', 'part.tex'), '\\draw (0,0) -- (1,1);\n');
+  mkdirSync(join(base, 'talk', 'tikz'), { recursive: true });
+  writeFileSync(join(base, 'talk', 'tikz', 'part.tex'), '\\draw (0,0) -- (1,1);\n');
   writeFileSync(join(base, 'secret.tex'), 'TOPSECRETWORD\n');
-  const good = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: '\\begin{tikzpicture}\\input{figures/part}\\end{tikzpicture}\n', tools, isolated: true });
+  const good = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: '\\begin{tikzpicture}\\input{tikz/part}\\end{tikzpicture}\n', tools, isolated: true });
   assert.ok(good.figure, JSON.stringify(good.errors));
-  assert.deepEqual(good.figure.inputs, ['figures/part.tex']);
+  assert.deepEqual(good.figure.inputs, ['tikz/part.tex']);
   const bad = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: `\\begin{tikzpicture}\\node {\\input{${join(base, 'secret.tex')}}};\\end{tikzpicture}\n`, tools, isolated: true });
   assert.ok(bad.errors?.length);
   assert.ok(!JSON.stringify(bad).includes('TOPSECRETWORD'));
 });
 
-test('a show link reads the demo folder and no unpublished file through a link in a published folder', async (t) => {
+test('a show link reads the videos folder and no unpublished file through a link in a published folder', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
-  mkdirSync(join(projectDir, 'demo'));
-  mkdirSync(join(projectDir, 'media'));
-  writeFileSync(join(projectDir, 'demo', 'clip.mp4'), Buffer.from([0, 0, 0, 24]));
+  mkdirSync(join(projectDir, 'videos'));
+  mkdirSync(join(projectDir, 'figures'));
+  writeFileSync(join(projectDir, 'videos', 'clip.mp4'), Buffer.from([0, 0, 0, 24]));
   writeFileSync(join(projectDir, 'preamble.tex'), '\\newcommand{\\unpublished}{TOPSECRET}\n');
-  symlinkSync('../preamble.tex', join(projectDir, 'media', 'leak.png'));
+  symlinkSync('../preamble.tex', join(projectDir, 'figures', 'leak.png'));
   const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
   t.after(async () => {
     await project.close();
@@ -611,9 +630,9 @@ test('a show link reads the demo folder and no unpublished file through a link i
   const show = { userId: 'show-anon', name: 'Show', role: 'show' };
   const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
   const status = async (path, caller = show) => (await project.handle(req('GET', `/p/1/${path}`), path, caller)).status;
-  assert.equal(await status('demo/clip.mp4'), 200);
-  assert.equal(await status('media/leak.png'), 404);
-  assert.equal(await status('media/leak.png', owner), 200);
+  assert.equal(await status('videos/clip.mp4'), 200);
+  assert.equal(await status('figures/leak.png'), 404);
+  assert.equal(await status('figures/leak.png', owner), 200);
 });
 
 test('a managed project writes no linked source and reads no linked metadata or session state', async (t) => {
@@ -801,7 +820,7 @@ test('a managed figure stages no oversized input or output and leaves no staging
     else process.env.TMPDIR = before;
     rmSync(base, { recursive: true, force: true });
   });
-  mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
+  mkdirSync(join(base, 'talk', 'data'), { recursive: true });
   mkdirSync(join(base, 'bin'));
   const latex = join(base, 'bin', 'latex');
   const dvisvgm = join(base, 'bin', 'dvisvgm');
@@ -810,18 +829,18 @@ test('a managed figure stages no oversized input or output and leaves no staging
   chmodSync(latex, 0o755);
   chmodSync(dvisvgm, 0o755);
   const output = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm }, isolated: true });
-  assert.match(output.errors?.[0]?.message ?? '', /figures\/fig\.js would be larger than 16 MB/);
-  writeFileSync(join(base, 'talk', 'figures', 'big.csv'), '');
-  truncateSync(join(base, 'talk', 'figures', 'big.csv'), 17 * 1024 * 1024);
+  assert.match(output.errors?.[0]?.message ?? '', /tikz\/fig\.js would be larger than 16 MB/);
+  writeFileSync(join(base, 'talk', 'data', 'big.csv'), '');
+  truncateSync(join(base, 'talk', 'data', 'big.csv'), 17 * 1024 * 1024);
   const input = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm }, isolated: true });
-  assert.match(input.errors?.[0]?.message ?? '', /figures\/big\.csv is larger than 16 MB/);
+  assert.match(input.errors?.[0]?.message ?? '', /data\/big\.csv is larger than 16 MB/);
   assert.deepEqual(readdirSync(temp), []);
 });
 
 test('a managed figure bounds the files that TeX writes and does not read an oversized log', { skip: !canConfine() }, async (t) => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-written-')));
   t.after(() => rmSync(base, { recursive: true, force: true }));
-  mkdirSync(join(base, 'talk', 'figures'), { recursive: true });
+  mkdirSync(join(base, 'talk', 'tikz'), { recursive: true });
   mkdirSync(join(base, 'bin'));
   const latex = join(base, 'bin', 'latex');
   writeFileSync(latex, '#!/bin/sh\n/usr/bin/yes a | /usr/bin/head -c 100000000 > beeson-figure.dvi\nprintf "! wrote %s\\n" "$(/usr/bin/wc -c < beeson-figure.dvi | /usr/bin/tr -d \' \')"\nexit 1\n');

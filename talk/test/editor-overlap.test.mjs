@@ -12,8 +12,8 @@ describe('a text over a figure after Change Layout', () => {
   const STEPS = 2;
   const FIGURES = 4;
   const PLATFORMS = ['mac', 'other'];
-  const DARK_FILE = resolve('demo/figure-dark.png');
-  const LIGHT_FILE = resolve('demo/figure-light.png');
+  const DARK_FILE = resolve('figures/figure-dark.png');
+  const LIGHT_FILE = resolve('figures/figure-light.png');
 
   let browser;
   let server;
@@ -98,7 +98,7 @@ describe('a text over a figure after Change Layout', () => {
     await window.BeesonEditor.save();
     const files = [];
     try {
-      for await (const [name] of (await dir.getDirectoryHandle('media')).entries()) files.push(name);
+      for await (const [name] of (await dir.getDirectoryHandle('figures')).entries()) files.push(name);
     } catch {}
     return { text: await (await deck.getFile()).text(), files: files.sort() };
   })()`);
@@ -146,12 +146,12 @@ describe('a text over a figure after Change Layout', () => {
         const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
         await choose(page, [DARK_FILE]);
         await insert;
-        await waitText(page, 'media/figure-dark.png');
+        await waitText(page, 'figures/figure-dark-2.png');
         await frames(page);
         await exec(page, 'figure.mode.dark');
         await frames(page);
         const before = await render(page);
-        assert.match(before, /<img src="media\/figure-dark.png" class="for-dark"/);
+        assert.match(before, /<img src="figures\/figure-dark-2.png" class="for-dark"/);
         assert.ok((await tabs(page)).includes('Image'), `the inspector shows only ${await tabs(page)}`);
         const replace = await page.evaluate(`window.BeesonEditor.state('media.replace')`);
         assert.equal(replace.enabled, true);
@@ -166,10 +166,10 @@ describe('a text over a figure after Change Layout', () => {
           await choose(page, [LIGHT_FILE]);
           await run;
         }
-        await waitText(page, 'media/figure-light.png');
+        await waitText(page, 'figures/figure-light-2.png');
         await frames(page);
         const edited = await render(page);
-        assert.match(edited, /<img src="media\/figure-dark.png" class="for-dark">\s*<img src="media\/figure-light.png" class="for-light">/);
+        assert.match(edited, /<img src="figures\/figure-dark-2.png" class="for-dark">\s*<img src="figures\/figure-light-2.png" class="for-light">/);
         assert.equal(edited.split('<figure').length, before.split('<figure').length, 'the file was added as a new figure');
         assert.equal(await page.evaluate(`[...document.querySelectorAll('.reveal section.present img.for-light')].filter((e) => e.getBoundingClientRect().width > 0).length`), 1);
         await undo(page);
@@ -178,7 +178,7 @@ describe('a text over a figure after Change Layout', () => {
         assert.equal(await render(page), edited);
         const saved = await saveInto(page, `r12-4-pair-${how}-${platform}`);
         assert.equal(saved.text, edited);
-        assert.deepEqual(saved.files, ['figure-dark.png', 'figure-light.png']);
+        assert.deepEqual(saved.files, ['figure-dark-2.png', 'figure-light-2.png']);
         assert.deepEqual(page.errors, []);
       }
     });
@@ -188,7 +188,7 @@ describe('a text over a figure after Change Layout', () => {
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
       await insert;
-      await waitText(page, 'media/figure-dark.png');
+      await waitText(page, 'figures/figure-dark-2.png');
       await frames(page);
       const before = await render(page);
       const box = await page.evaluate(`(() => [...document.querySelectorAll('.beeson-edit-inspector label')].some((l) => l.textContent.trim() === 'Caption'))()`);
@@ -200,7 +200,7 @@ describe('a text over a figure after Change Layout', () => {
       await page.send('Input.insertText', { text: 'A new caption' });
       await frames(page);
       const edited = await render(page);
-      assert.match(edited, /<img src="media\/figure-dark.png"[^>]*>\s*<figcaption class="caption">A new caption<\/figcaption>\s*<\/figure>/);
+      assert.match(edited, /<img src="figures\/figure-dark-2.png"[^>]*>\s*<figcaption class="caption">A new caption<\/figcaption>\s*<\/figure>/);
       assert.equal((await page.evaluate(`window.BeesonEditor.state('figure.caption')`)).checked, true);
       await undo(page);
       assert.equal(await render(page), before);
@@ -289,11 +289,11 @@ describe('a text over a figure after Change Layout', () => {
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
       await insert;
-      await waitText(page, 'media/figure-dark.png');
+      await waitText(page, 'figures/figure-dark-2.png');
       if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await exec(page, 'view.steps');
       await frames(page);
       const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side [aria-label]')].map((r) => r.getAttribute('aria-label')).filter((l) => /Figure/.test(l))`);
-      assert.ok(rows.some((l) => l.includes('figure-dark.png')), `the rows read ${js(rows)}`);
+      assert.ok(rows.some((l) => l.includes('figure-dark-2.png')), `the rows read ${js(rows)}`);
       assert.ok(!rows.some((l) => /[0-9a-f]{8}-[0-9a-f]{4}-/.test(l)), `a row names the object URL: ${js(rows)}`);
       assert.deepEqual(page.errors, []);
     });
@@ -303,12 +303,12 @@ describe('a text over a figure after Change Layout', () => {
         const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
         await choose(page, [DARK_FILE]);
         await insert;
-        await waitText(page, 'media/figure-dark.png');
+        await waitText(page, 'figures/figure-dark-2.png');
         await frames(page);
         if (how === 'slide.layout.split') await exec(page, 'slide.duplicate');
         await exec(page, how);
         await page.evaluate('new Promise((d) => setTimeout(d, 500))');
-        const asked = await page.evaluate(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.includes('media/figure-dark'))`);
+        const asked = await page.evaluate(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.includes('figures/figure-dark-2'))`);
         assert.deepEqual(asked, [], `after ${how}`);
         assert.deepEqual(page.errors, [], `after ${how}`);
         await page.close();
@@ -339,7 +339,7 @@ describe('empty captions and the report of a table', () => {
   const FIGURES = 4;
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
-  const DARK_FILE = resolve('demo/figure-dark.png');
+  const DARK_FILE = resolve('figures/figure-dark.png');
 
   let browser;
   let server;
@@ -393,7 +393,7 @@ describe('empty captions and the report of a table', () => {
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
       await insert;
-      await page.waitFor(`window.BeesonEditor.render().includes('media/figure-dark.png')`, 30000);
+      await page.waitFor(`window.BeesonEditor.render().includes('figures/figure-dark-2.png')`, 30000);
       await frames(page);
       await exec(page, 'figure.caption');
       await frames(page);
@@ -435,7 +435,7 @@ describe('empty captions and the report of a table', () => {
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
       await insert;
-      await page.waitFor(`window.BeesonEditor.render().includes('media/figure-dark.png')`, 30000);
+      await page.waitFor(`window.BeesonEditor.render().includes('figures/figure-dark-2.png')`, 30000);
       await frames(page);
       const label = () => page.evaluate(`(() => { const b = document.querySelector('.beeson-edit-inspector .ed-well .ed-btn'); return b ? { text: b.textContent.trim(), title: b.title } : null; })()`);
       assert.equal((await label())?.text, 'Replace…');
@@ -473,7 +473,7 @@ describe('empty captions and the report of a table', () => {
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
       await insert;
-      await page.waitFor(`window.BeesonEditor.render().includes('media/figure-dark.png')`, 30000);
+      await page.waitFor(`window.BeesonEditor.render().includes('figures/figure-dark-2.png')`, 30000);
       await frames(page);
       await exec(page, 'figure.caption');
       await frames(page);

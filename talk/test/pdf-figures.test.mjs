@@ -34,7 +34,7 @@ test('black is mapped to the text and white to the background of each mode, and 
 });
 
 test('the hash of a render is read back from its PNG, and it changes with the PDF, the page, the mode, and the tones', () => {
-  const png = new Uint8Array(readFileSync('demo/figure-light.png'));
+  const png = new Uint8Array(readFileSync('figures/figure-light.png'));
   assert.equal(hashOf(png), null);
   const bytes = new Uint8Array(readFileSync(PDF));
   const hash = renderHash(bytes, 1, 'dark', TONES.dark);

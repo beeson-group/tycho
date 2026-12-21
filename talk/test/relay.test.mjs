@@ -281,7 +281,7 @@ test('a slow upload through the relay is not cut by the timeout of the answer', 
   }
   await until(() => got.includes('\r\n\r\n') && got, 'the answer to the upload');
   assert.match(got, /^HTTP\/1\.1 200/, got);
-  assert.match(got, /"path":"media\/slow\.png"/);
+  assert.match(got, /"path":"figures\/slow\.png"/);
 });
 
 test('an answer that the relay refuses is pushed again after a registration, or logged', { timeout: 60_000 }, async (t) => {

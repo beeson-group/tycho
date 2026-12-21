@@ -14,7 +14,7 @@ const tools = findTools();
 const WITHOUT_TEX = !tools.latex || !tools.dvisvgm ? 'latex and dvisvgm are not installed, as on the test runners of CI' : false;
 const E = 'window.BeesonEditor';
 const CSV = 't,x,y pos\n0,1,0\n1,0.5,0.2\n2,0.25,0.3\n3,0.12,0.35\n';
-const DECAY = writeFigure(fromHeader('figures/decay.csv', ['t', 'x', 'y pos']));
+const DECAY = writeFigure(fromHeader('data/decay.csv', ['t', 'x', 'y pos']));
 const ORBIT = '\\begin{tikzpicture}\n\\draw[accent] (0,0) circle (1);\n\\end{tikzpicture}\n';
 const LOST = DECAY.replace('\\end{axis}', '\\draw (0,0) -- (1,1);\n\\end{axis}');
 const tag = (name, i) => `<div class="tikz" data-figure="${name}" style="width: 500px; height: 300px; translate: ${600 * i}px ${-300 * i}px"></div>`;
@@ -58,8 +58,8 @@ async function press(page, text) {
 test('the TikZ Figure pane shows the file and the state of a figure, and writes the source of From Data again from its fields', { skip: WITHOUT_TEX, timeout: 300000 }, async (t) => {
   const folder = talkFolder(t, DECK);
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
-  mkdirSync(join(folder.talk, 'figures'));
-  for (const [name, text] of [['decay.csv', CSV], ['decay.tex', DECAY], ['orbit.tex', ORBIT], ['lost.tex', LOST]]) writeFileSync(join(folder.talk, 'figures', name), text);
+  for (const name of ['tikz', 'data']) mkdirSync(join(folder.talk, name));
+  for (const [name, text] of [['data/decay.csv', CSV], ['tikz/decay.tex', DECAY], ['tikz/orbit.tex', ORBIT], ['tikz/lost.tex', LOST]]) writeFileSync(join(folder.talk, name), text);
   const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config } });
   t.after(async () => {
     await stopEdit(edit);
@@ -83,11 +83,11 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
   assert.deepEqual(shown.headings, ['File', 'Data', 'Curves', 'X Axis', 'Y Axis', 'Labels']);
   assert.ok(shown.text.includes('decay.tex') && shown.text.includes('Edit Source…'), shown.text);
   assert.match(shown.text, /Compiled/);
-  assert.equal(shown.data, 'figures/decay.csv');
+  assert.equal(shown.data, 'data/decay.csv');
   assert.equal(shown.off, false);
 
-  const figure = fromHeader('figures/decay.csv', ['t', 'x', 'y pos']);
-  const written = (what) => until(() => read('figures/decay.tex') === writeFigure(figure), what);
+  const figure = fromHeader('data/decay.csv', ['t', 'x', 'y pos']);
+  const written = (what) => until(() => read('tikz/decay.tex') === writeFigure(figure), what);
   await set(page, 'Label of curve 1', 'decay of x');
   figure.curves[0].label = 'decay of x';
   await written('the label of curve 1 to be written');
@@ -128,10 +128,10 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
     input.files = dt.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
-  const replaced = { ...fromHeader('figures/other.csv', ['time', 'a', 'b']), axes: figure.axes, labels: figure.labels };
-  await until(() => read('figures/decay.tex') === writeFigure(replaced), 'the new data to be written');
-  assert.equal(read('figures/other.csv'), 'time,a,b\n0,1,2\n1,2,3\n');
-  await page.waitFor(`document.querySelector('${PANEL} .ed-tikz .path')?.textContent === 'figures/other.csv'`);
+  const replaced = { ...fromHeader('data/other.csv', ['time', 'a', 'b']), axes: figure.axes, labels: figure.labels };
+  await until(() => read('tikz/decay.tex') === writeFigure(replaced), 'the new data to be written');
+  assert.equal(read('data/other.csv'), 'time,a,b\n0,1,2\n1,2,3\n');
+  await page.waitFor(`document.querySelector('${PANEL} .ed-tikz .path')?.textContent === 'data/other.csv'`);
 
   await select('orbit');
   await page.waitFor(`[...document.querySelectorAll('${PANEL} h5')].map((h) => h.textContent).join() === 'File'`);
@@ -143,5 +143,5 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
   await page.waitFor(`document.querySelector('${PANEL} fieldset')?.disabled === true`);
   shown = await pane(page);
   assert.ok(shown.text.includes('The source is no longer in the shape written with From Data, hence these fields are off. Edit it with Edit Source…'), shown.text);
-  assert.deepEqual(page.errors.filter((e) => !/figures\/[\w-]+\.js/.test(e)), []);
+  assert.deepEqual(page.errors.filter((e) => !/tikz\/[\w-]+\.js/.test(e)), []);
 });

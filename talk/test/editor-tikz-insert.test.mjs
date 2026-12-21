@@ -101,7 +101,7 @@ test('Insert > TikZ Figure tells that TeX is not found on the host machine', { t
     await wait(page);
     assert.equal(await message(page), 'TeX with latex and dvisvgm is not found on the host machine');
   }
-  assert.equal(read('figures/figure.tex'), null);
+  assert.equal(read('tikz/figure.tex'), null);
 });
 
 const file = (text, name) => `{ files: [new File([${JSON.stringify(text)}], ${JSON.stringify(name)})] }`;
@@ -114,15 +114,15 @@ test('From File…, From Data…, and Blank write a source under a free name and
   const orbit = '\\begin{tikzpicture}\n\\draw[accent] (0,0) circle (1);\n\\end{tikzpicture}\n';
   await page.evaluate(`${E}.exec('insert.tikzFile', ${file(orbit, 'Orbit.tex')})`);
   await until(() => TAG('orbit').test(read('index.html')), 'index.html to hold the figure orbit');
-  assert.equal(read('figures/orbit.tex'), orbit);
+  assert.equal(read('tikz/orbit.tex'), orbit);
   assert.deepEqual(await page.evaluate(`${E}.selection().map((e) => e.dataset.figure)`), ['orbit']);
   await drawn('orbit');
 
   const csv = 't,x,y pos\n0,1,0\n1,0.5,0.2\n2,0.25,0.3\n';
   await page.evaluate(`${E}.exec('insert.tikzData', ${file(csv, 'decay.csv')})`);
   await until(() => TAG('decay').test(read('index.html')), 'index.html to hold the figure decay');
-  assert.equal(read('figures/decay.csv'), csv);
-  assert.equal(read('figures/decay.tex'), writeFigure(fromHeader('figures/decay.csv', ['t', 'x', 'y pos'])));
+  assert.equal(read('data/decay.csv'), csv);
+  assert.equal(read('tikz/decay.tex'), writeFigure(fromHeader('data/decay.csv', ['t', 'x', 'y pos'])));
   await drawn('decay');
   assert.deepEqual(await page.evaluate('window.beesonFigures.decay.parts'), ['x', 'y-pos']);
   assert.ok(!read('index.html').includes('data-part'));
@@ -133,7 +133,7 @@ test('From File…, From Data…, and Blank write a source under a free name and
   await page.waitFor(`document.querySelector('dialog.beeson-edit-tikz')?.open && document.querySelector('dialog.beeson-edit-tikz textarea').value !== ''`);
   await press(page, 'Mod+Enter');
   await until(() => TAG('figure').test(read('index.html')), 'index.html to hold the figure figure');
-  assert.match(read('figures/figure.tex'), /^\\begin\{tikzpicture\}[\s\S]*\\end\{tikzpicture\}\n$/);
+  assert.match(read('tikz/figure.tex'), /^\\begin\{tikzpicture\}[\s\S]*\\end\{tikzpicture\}\n$/);
   await drawn('figure');
-  assert.deepEqual(page.errors.filter((e) => !/figures\/[\w-]+\.js/.test(e)), []);
+  assert.deepEqual(page.errors.filter((e) => !/tikz\/[\w-]+\.js/.test(e)), []);
 });

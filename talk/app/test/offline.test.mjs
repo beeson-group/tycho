@@ -105,7 +105,7 @@ test('tycho-talk open writes every file that a commit of the project contains bu
   const { project, dir, remote, opened } = await makeProject(true, 'demo');
   const served = srv.pool.projectDir(project.id);
   const committed = git(remote, 'ls-tree', '-r', '--name-only', 'main').split('\n').filter((rel) => !['.gitignore', 'project.json'].includes(rel));
-  assert.ok(committed.includes('demo/figure-dark.png') && committed.includes('demo/broucke-sample.js'));
+  assert.ok(committed.includes('index.html') && committed.includes('tex.js'));
   assert.deepEqual((await get(srv.url, cookie, `/api/projects/${project.id}/files`)).files.map((f) => f.path), committed);
   const large = opened.skipped.map((s) => s.path);
   assert.deepEqual(large, committed.filter((rel) => rel.endsWith('.mp4') && statSync(join(REPO_ROOT, rel)).size > 10 * 2 ** 20));
@@ -113,24 +113,24 @@ test('tycho-talk open writes every file that a commit of the project contains bu
 
   const quiet = await syncProjectCommand(dir, env);
   assert.deepEqual([quiet.uploaded, quiet.downloaded, quiet.conflicts], [[], [], []]);
-  writeFileSync(join(dir, 'demo', 'figures.py'), 'print("offline")\n');
-  writeFileSync(join(served, 'demo', 'tori.py'), 'print("app")\n');
+  writeFileSync(join(dir, 'src', 'figures.py'), 'print("offline")\n');
+  writeFileSync(join(served, 'src', 'tori.py'), 'print("app")\n');
   const synced = await syncProjectCommand(dir, env);
-  assert.deepEqual([synced.uploaded, synced.downloaded, synced.conflicts], [['demo/figures.py'], ['demo/tori.py'], []]);
-  assert.equal(readFileSync(join(served, 'demo', 'figures.py'), 'utf8'), 'print("offline")\n');
-  assert.equal(readFileSync(join(dir, 'demo', 'tori.py'), 'utf8'), 'print("app")\n');
+  assert.deepEqual([synced.uploaded, synced.downloaded, synced.conflicts], [['src/figures.py'], ['src/tori.py'], []]);
+  assert.equal(readFileSync(join(served, 'src', 'figures.py'), 'utf8'), 'print("offline")\n');
+  assert.equal(readFileSync(join(dir, 'src', 'tori.py'), 'utf8'), 'print("app")\n');
   const again = await syncProjectCommand(dir, env);
   assert.deepEqual([again.uploaded, again.downloaded, again.conflicts], [[], [], []]);
 
-  writeFileSync(join(served, 'demo', 'long.mp4'), Buffer.alloc(10 * 2 ** 20 + 1, 7));
+  writeFileSync(join(served, 'videos', 'long.mp4'), Buffer.alloc(10 * 2 ** 20 + 1, 7));
   assert.equal((await send(srv.url, cookie, `/api/projects/${project.id}/git/commit`, { message: 'Long video', sync: true })).status, 200);
   const second = await openProjectCommand(project.slug, join(root, `second-${count}`), env);
   assert.deepEqual(
     second.skipped.map((s) => s.path),
-    ['demo/long.mp4'],
+    ['videos/long.mp4'],
   );
-  assert.equal(existsSync(join(second.dir, 'demo', 'long.mp4')), false);
-  assert.equal(existsSync(join(second.dir, 'demo', 'figure-dark.png')), true);
+  assert.equal(existsSync(join(second.dir, 'videos', 'long.mp4')), false);
+  assert.equal(existsSync(join(second.dir, 'src', 'tori.py')), true);
 });
 
 test('tycho-talk open finds a project by its slug, its title, or its slug without the suffix, and lists the candidates otherwise', async () => {
@@ -200,29 +200,55 @@ test('sync writes no owned or obeyed file that an editor plants, and uploads no 
   assert.equal(existsSync(join(served, 'notes', 'private.txt')), false);
 });
 
-test('sync uploads the new files of every content folder, and names each new file that it leaves out, with a whole folder once and its count', async () => {
+test('sync uploads the new files of the layout, keeps syncing the files the server has, and names each new file that it leaves out, with a whole folder once and its count', async () => {
   const { project, dir } = await makeProject(false);
   const served = srv.pool.projectDir(project.id);
-  const plant = (root, rel) => {
+  const plant = (root, rel, text = `${rel}\n`) => {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
-    writeFileSync(join(root, rel), `${rel}\n`);
+    writeFileSync(join(root, rel), text);
   };
   plant(served, 'extras/known.txt');
   await syncProjectCommand(dir, env);
-  const content = ['backdrops/g.json', 'data/c.csv', 'demo/d.html', 'demos/e/f.js', 'figures/a.svg', 'media/b.png', 'videos/h.txt'];
-  const outside = ['CLAUDE.md', 'extras/mine.txt', 'figures/x~1.png', 'notes.txt', 'scripts/one.py', 'scripts/two/three.py'];
-  const ignored = ['.hidden/x.txt', 'node_modules/p/index.js', 'theme/extra.js', 'brand/extra.png', 'check/steps-dark-01.png', '.slides-sync/x.txt', 'styles/beeson-tikz.sty'];
-  for (const rel of [...content, ...outside, ...ignored]) plant(dir, rel);
+  const folders = readdirSync(dir).filter((name) => !name.includes('.') && !['brand', 'styles', 'theme'].includes(name));
+  assert.deepEqual(folders.sort(), ['data', 'extras', 'figures', 'src', 'tikz', 'videos']);
+  plant(dir, 'extras/known.txt', 'changed\n');
+  plant(dir, 'index.html', `${readFileSync(join(dir, 'index.html'), 'utf8')}\n`);
+  const content = [
+    'data/c.csv',
+    'extras/known.txt',
+    'figures/a.png',
+    'figures/logos/b.svg',
+    'index.html',
+    'src/demos/x.js',
+    'src/figures/halo.py',
+    'tikz/c.tex',
+    'videos/h.mp4',
+  ];
+  const outside = ['CLAUDE.md', 'figures/x~1.png', 'media/b.png', 'src/demos/a/b.js', 'talk.css', 'tools/one.py', 'tools/two/three.py'];
+  const ignored = [
+    '.hidden/x.txt',
+    'node_modules/p/index.js',
+    'theme/extra.js',
+    'brand/extra.png',
+    'check/steps-dark-01.png',
+    '.slides-sync/x.txt',
+    'styles/beeson-tikz.sty',
+    'tikz/c.js',
+  ];
+  for (const rel of [...content.filter((rel) => !['extras/known.txt', 'index.html'].includes(rel)), ...outside, ...ignored]) plant(dir, rel);
   const synced = await syncProjectCommand(dir, env);
   assert.deepEqual(synced.uploaded.toSorted(), content);
-  for (const rel of content) assert.equal(readFileSync(join(served, rel), 'utf8'), `${rel}\n`, rel);
-  for (const rel of outside) assert.equal(existsSync(join(served, rel)), false, rel);
+  for (const rel of content.filter((rel) => rel !== 'index.html')) {
+    assert.equal(readFileSync(join(served, rel), 'utf8'), readFileSync(join(dir, rel), 'utf8'), rel);
+  }
+  for (const rel of [...outside, 'tikz/c.js']) assert.equal(existsSync(join(served, rel)), false, rel);
   const leftOut = [
     { path: 'CLAUDE.md', files: 1 },
-    { path: 'extras/mine.txt', files: 1 },
     { path: 'figures/x~1.png', files: 1 },
-    { path: 'notes.txt', files: 1 },
-    { path: 'scripts/', files: 2 },
+    { path: 'media/', files: 1 },
+    { path: 'src/demos/a/', files: 1 },
+    { path: 'talk.css', files: 1 },
+    { path: 'tools/', files: 2 },
   ];
   assert.deepEqual(synced.leftOut, leftOut);
   const printed = await new Promise((done) => {
@@ -235,11 +261,12 @@ test('sync uploads the new files of every content folder, and names each new fil
     [
       'These new files were not uploaded:',
       '  CLAUDE.md',
-      '  extras/mine.txt',
       '  figures/x~1.png',
-      '  notes.txt',
-      '  scripts/ (2 files)',
-      'A sync uploads the new files of figures/, media/, data/, demo/, demos/, backdrops/, and videos/.',
+      '  media/ (1 file)',
+      '  src/demos/a/ (1 file)',
+      '  talk.css',
+      '  tools/ (2 files)',
+      'A sync uploads the new files of figures/, videos/, tikz/, data/, and src/.',
       '',
     ].join('\n'),
   );

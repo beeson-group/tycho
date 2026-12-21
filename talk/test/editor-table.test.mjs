@@ -1303,7 +1303,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
   });
 
   const VIDEOS = 10;
-  const clipOf = (mode) => `<video class="for-${mode}" src="demo/clip-${mode}.mp4" poster="demo/clip-${mode}.png" muted loop data-autoplay></video>`;
+  const clipOf = (mode) => `<video class="for-${mode}" src="videos/clip-${mode}.mp4" poster="videos/clip-${mode}.png" muted loop data-autoplay></video>`;
 
   async function tap(page, name) {
     const at = await page.evaluate(`(() => {
@@ -1347,9 +1347,9 @@ describe('the Table pane, merged cells, and locked controls', () => {
       assert.match(button[1], /asked once for the file/);
       await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
       await clickText(page, `${ASK} button.primary`);
-      await choose(page, resolve(`demo/${clip}.mp4`));
-      await page.waitFor(`window.BeesonEditor.render().includes('poster="media/${clip}.png"')`);
-      const captured = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="demo/${clip}.png"`, `poster="media/${clip}.png"`));
+      await choose(page, resolve(`videos/${clip}.mp4`));
+      await page.waitFor(`window.BeesonEditor.render().includes('poster="videos/${clip}-2.png"')`);
+      const captured = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="videos/${clip}.png"`, `poster="videos/${clip}-2.png"`));
       assert.equal(await render(page), captured);
       assert.doesNotMatch((await page.evaluate('window.BeesonEditor.status()')).message ?? '', /cannot/);
       assert.deepEqual(textProblems(captured, THEME).filter((p) => !textProblems(page.source, THEME).includes(p)), []);
@@ -1361,7 +1361,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
       await clickText(page, video);
       await settle(page);
       await tap(page, 'Capture Poster');
-      await page.waitFor(`window.BeesonEditor.render().includes('poster="media/${clip}')`);
+      await page.waitFor(`window.BeesonEditor.render().includes('poster="videos/${clip}')`);
       assert.equal(await page.evaluate(`!!document.querySelector(${js(ASK)})`), false);
       assert.deepEqual(page.errors, []);
     });

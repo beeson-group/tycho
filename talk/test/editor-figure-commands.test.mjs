@@ -297,14 +297,14 @@ describe('commands on a figure or its picture', () => {
           const locked = figureOf(page.source, n);
           assert.match(locked, /^<(figure|div) class="(figure-box|plate)" data-locked>/);
           const pic = await pictureOf(page);
-          const outline = await dropFile(page, pic, 'demo/clip-dark.png');
+          const outline = await dropFile(page, pic, 'videos/clip-dark.png');
           assert.equal(outline, 'Add Image', `the outline over the picture of a locked figure of ${NAMES[n]}`);
-          await waitText(page, 'media/clip-dark.png');
+          await waitText(page, 'figures/clip-dark.png');
           await page.waitFor(`/Insert/.test(window.BeesonEditor.state('edit.undo').label)`, 30000);
           await frames(page);
           const edited = await render(page);
           assert.equal(figureOf(edited, n), locked, `a file dropped onto the locked picture of ${NAMES[n]} changes its figure`);
-          assert.match(slideOf(edited, n), /<figure class="figure-box"(?: style="[^"]*")?>\s*<img src="media\/clip-dark\.png"(?: style="[^"]*")?>/, 'the file is not added in a zone of its own');
+          assert.match(slideOf(edited, n), /<figure class="figure-box"(?: style="[^"]*")?>\s*<img src="figures\/clip-dark\.png"(?: style="[^"]*")?>/, 'the file is not added in a zone of its own');
           await roundTrip(page, edited);
           assert.deepEqual(page.errors, []);
         }
@@ -315,13 +315,13 @@ describe('commands on a figure or its picture', () => {
           const page = await load(t, platform, mode, STEPPED);
           await pick(page, from);
           const pic = await pictureOf(page);
-          assert.equal(await dropFile(page, pic, 'demo/clip-dark.mp4'), 'Replace Image');
-          await waitText(page, 'media/clip-dark.mp4');
+          assert.equal(await dropFile(page, pic, 'videos/clip-dark.mp4'), 'Replace Image');
+          await waitText(page, 'videos/clip-dark.mp4');
           await frames(page);
           const edited = await render(page);
           const videos = tagsOf(edited, STEPPED, ['video']);
           assert.equal(videos.length, 1, 'the image of the mode is not replaced with one video');
-          for (const part of [`class="for-${mode} fragment"`, 'data-fragment-index="1"', 'data-id="curves"', 'style="translate: 12px 8px; width: 500px"', 'src="media/clip-dark.mp4"', 'poster="media/clip-dark.png"']) {
+          for (const part of [`class="for-${mode} fragment"`, 'data-fragment-index="1"', 'data-id="curves"', 'style="translate: 12px 8px; width: 500px"', 'src="videos/clip-dark.mp4"', 'poster="videos/clip-dark.png"']) {
             assert.ok(videos[0].includes(part), `the video ${videos[0]} of a Replace from the ${from} is written without ${part}`);
           }
           assert.ok(!videos[0].includes('alt='), `the video ${videos[0]} keeps the alt text of the image`);

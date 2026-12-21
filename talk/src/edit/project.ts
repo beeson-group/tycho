@@ -13,6 +13,7 @@ import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } 
 import { Disk, readOwnFile, readText, renameRetried } from './disk.ts';
 import { UNCONFINED } from '../../scripts/figures.mjs';
 import { FigureWatcher, type Box } from './figures.ts';
+import { ROLE_FOLDERS } from '../layout.mjs';
 import { History, type HistoryOptions } from './history.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { hostPolicy, refusedScripts } from './policy.ts';
@@ -25,13 +26,20 @@ import { Changed, MOST_FILES, TooLarge, zipOf, type Zip } from './zip.ts';
 
 export const MEDIA_MAX = 64 * 1024 * 1024;
 export const GUEST_MEDIA_MAX = 16 * 1024 * 1024;
-const MEDIA_TYPES = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'mp4', 'm4v', 'webm', 'mov', 'ogv', 'pdf', 'json', 'js']);
+const MEDIA_ROLES: Record<string, keyof typeof ROLE_FOLDERS> = {
+  ...Object.fromEntries(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp'].map((ext) => [ext, 'image'])),
+  ...Object.fromEntries(['mp4', 'm4v', 'webm', 'mov', 'ogv'].map((ext) => [ext, 'video'])),
+  pdf: 'pdf',
+  csv: 'table',
+  json: 'table',
+  js: 'backdrop',
+};
 const WINDOWS_DEVICES = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
 const DEVICE_EXPORT = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?= *\.|$)/i;
 const FIGURE_NAME = /^[\w-]+$/;
 const SOURCES = ['preamble.tex', 'references.bib'];
-const SHOWN_FOLDERS = new Set(['theme', 'brand', 'styles', 'media', 'demo']);
-const SHOWN_FIGURES = /\.(js|svg|png|jpe?g|webp|avif|gif|pdf|json|csv)$/i;
+const SHOWN_FOLDERS = new Set(['theme', 'brand', 'styles', ROLE_FOLDERS.image, ROLE_FOLDERS.video]);
+const SHOWN_SRC = new Set<string>([ROLE_FOLDERS.backdrop, ROLE_FOLDERS.scene, ROLE_FOLDERS.demo, ROLE_FOLDERS.vendor]);
 const MANAGED_EXCLUDED = ['project.json'];
 const MB = 1024 * 1024;
 const DEFAULT_MEDIA_MAX = Number(process.env.TYCHO_TALK_MEDIA_MAX_BYTES) || MEDIA_MAX;
@@ -112,12 +120,15 @@ export function cleanName(raw: string): string | null {
   } catch {
     return null;
   }
-  name = (name.split(/[\\/]/).pop() ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const parts = name.split(/[\\/]/);
+  name = (parts.pop() ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
   const dot = name.lastIndexOf('.');
   if (dot < 0) return null;
   const ext = name.slice(dot + 1).toLowerCase();
-  if (!MEDIA_TYPES.has(ext)) return null;
-  return `${cleanStem(name.slice(0, dot), 'media')}.${ext}`;
+  const role = MEDIA_ROLES[ext];
+  if (!role) return null;
+  const folder = role === 'image' && parts.join('/') === ROLE_FOLDERS.poster ? ROLE_FOLDERS.poster : ROLE_FOLDERS[role];
+  return `${folder}/${cleanStem(name.slice(0, dot), 'media')}.${ext}`;
 }
 
 export function cleanStem(raw: string, fallback: string): string {
@@ -211,7 +222,8 @@ export function shownToShowLink(segments: string[]): boolean {
   const first = segments[0].toLowerCase();
   if (segments.length === 1) return first === 'tex.js';
   if (SHOWN_FOLDERS.has(first)) return true;
-  return first === 'figures' && segments.length === 2 && SHOWN_FIGURES.test(segments[1]);
+  if (first === ROLE_FOLDERS.tikz) return segments.length === 2 && /\.js$/i.test(segments[1]);
+  return segments.length > 2 && SHOWN_SRC.has(`${first}/${segments[1].toLowerCase()}`);
 }
 
 function boxOf(value: unknown): Box | null {
@@ -491,11 +503,13 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (denied) return denied;
     const client = clientFor(new URLSearchParams(request.query).get('token'), caller);
     if (client === null || !people.present(client)) return error(404, 'say hello first');
-    const clean = cleanName(name);
-    if (!clean) return error(415, 'the file must be an image, a video, a PDF, json, or a trajectory file');
+    const path = cleanName(name);
+    if (!path) return error(415, 'the file must be an image, a video, a PDF, a CSV or JSON file, or a trajectory file');
+    const folder = path.slice(0, path.lastIndexOf('/'));
+    const clean = path.slice(folder.length + 1);
     if (request.body.length > limits.mediaMax) return error(413, `the file is larger than ${Math.round(limits.mediaMax / MB)} MB`);
     if (!managed && !request.direct && request.body.length > limits.guestMediaMax) return error(413, 'the file is larger than 16 MB, the limit of an upload through the relay');
-    const dir = join(root, 'media');
+    const dir = join(root, folder);
     await mkdir(dir, { recursive: true });
     const real = await realpath(dir);
     if (!real.startsWith(root + sep)) return error(403, 'the path is outside the talk folder');
@@ -509,7 +523,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     }
     if (sent !== undefined) {
       const same = await sameFile(real, clean, body.length, sha256(body));
-      if (same) return json(200, { path: `media/${same}` });
+      if (same) return json(200, { path: `${folder}/${same}` });
     }
     if (uploads.files >= limits.uploadsMax) return error(413, `the session took ${limits.uploadsMax} new files already, the most that it takes until the host starts it again`);
     if (uploads.bytes + body.length > limits.uploadsMaxBytes) return error(413, `the session took ${Math.round(uploads.bytes / MB)} MB of new files already, and it takes at most ${Math.round(limits.uploadsMaxBytes / MB)} MB until the host starts it again`);
@@ -523,7 +537,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         try {
           await writeFile(join(real, candidate), body, { flag: 'wx' });
           kept = true;
-          return json(200, { path: `media/${candidate}` });
+          return json(200, { path: `${folder}/${candidate}` });
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
         }
@@ -566,7 +580,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const textBody = route === 'data' ? body.text : body.source;
     if (typeof textBody !== 'string') return error(400, `${route === 'data' ? 'text' : 'source'} is missing`);
     if (Buffer.byteLength(textBody) > limits.sourceMax) return error(413, 'the file is larger than 16 MB');
-    const dir = join(root, 'figures');
+    const folder = route === 'data' ? ROLE_FOLDERS.table : ROLE_FOLDERS.tikz;
+    const dir = join(root, folder);
     await mkdir(dir, { recursive: true });
     const real = await realpath(dir);
     if (!real.startsWith(root + sep)) return error(403, 'the path is outside the talk folder');
@@ -576,13 +591,13 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const bytes = Buffer.from(textBody, 'utf8');
       return oneAtATime(async () => {
         const same = await sameFile(real, clean, bytes.length, sha256(bytes));
-        if (same) return json(200, { path: `figures/${same}` });
+        if (same) return json(200, { path: `${folder}/${same}` });
         for (let i = 1; i < 1000; i++) {
           const candidate = i === 1 ? clean : `${clean.slice(0, -4)}-${i}.csv`;
           try {
             await writeFile(join(real, candidate), bytes, { flag: 'wx' });
             figures.changed();
-            return json(200, { path: `figures/${candidate}` });
+            return json(200, { path: `${folder}/${candidate}` });
           } catch (e) {
             if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
           }
@@ -613,21 +628,21 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (typeof name !== 'string' || !FIGURE_NAME.test(name) || WINDOWS_DEVICES.test(name)) return error(400, 'the name of a figure is letters, digits, - and _');
     return oneAtATime(async () => {
       const file = join(real, `${name}.tex`);
-      if (managed && (await lstat(file).then((info) => !info.isFile(), () => false))) return error(403, `figures/${name}.tex is not a file of the talk folder`);
+      if (managed && (await lstat(file).then((info) => !info.isFile(), () => false))) return error(403, `${folder}/${name}.tex is not a file of the talk folder`);
       const current = await readFile(file, 'utf8').catch((e) => {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw e;
       });
       const bomMark = current?.startsWith('\ufeff') ? '\ufeff' : '';
       const unmarked = bomMark ? current!.slice(1) : current;
-      if (unmarked !== body.base) return json(409, { error: `figures/${name}.tex changed since it was read`, text: unmarked });
+      if (unmarked !== body.base) return json(409, { error: `${folder}/${name}.tex changed since it was read`, text: unmarked });
       const tmp = join(real, `.${name}.tex.${randomBytes(6).toString('hex')}.tmp`);
       try {
         await writeFile(tmp, bomMark + textBody.replace(/^\ufeff/, ''));
         await renameRetried(tmp, file);
       } catch (e) {
         await unlink(tmp).catch(() => {});
-        return error(500, `could not write figures/${name}.tex: ${(e as Error).message}`);
+        return error(500, `could not write ${folder}/${name}.tex: ${(e as Error).message}`);
       }
       figures.changed();
       return json(200, { name });

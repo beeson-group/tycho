@@ -21,9 +21,12 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FOLDERS } from '../../src/layout.mjs';
+import { applyMove, planMove } from '../cli/migrate.mjs';
 import { unsafeEntries } from '../server/git.ts';
 
-export const TEMPLATE_DIRS = ['theme', 'brand', 'scripts', 'src', 'test', 'styles', '.github', '.agents', '.claude'];
+export const TEMPLATE_DIRS = ['theme', 'brand', 'scripts', 'test', 'styles', '.github', '.agents', '.claude'];
+const TEMPLATE_COPIES = ['src'];
 export const TEMPLATE_ROOT_FILES = ['Edit.command', 'Edit.cmd', 'Edit.sh', 'package.json', 'package-lock.json', 'tsconfig.json', 'build.mjs', 'AGENTS.md'];
 const TEMPLATE_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..');
 const IGNORE_ENTRIES = ['.session/', '.slides-sync/', '.DS_Store'];
@@ -80,11 +83,11 @@ export function templateBlobHashes(templateRoot = TEMPLATE_ROOT) {
     }
   };
   for (const file of TEMPLATE_ROOT_FILES) walkHash(file);
-  for (const dir of TEMPLATE_DIRS) walkHash(dir);
+  for (const dir of [...TEMPLATE_DIRS, ...TEMPLATE_COPIES]) walkHash(dir);
   try {
     const log = execFileSync(
       'git',
-      ['-C', templateRoot, 'log', '--all', '--relative', '--raw', '--no-abbrev', '--format=', '--', ...TEMPLATE_ROOT_FILES, ...TEMPLATE_DIRS],
+      ['-C', templateRoot, 'log', '--all', '--relative', '--raw', '--no-abbrev', '--format=', '--', ...TEMPLATE_ROOT_FILES, ...TEMPLATE_DIRS, ...TEMPLATE_COPIES],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 },
     );
     for (const line of log.split('\n')) {
@@ -234,7 +237,7 @@ export async function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.
       kept.push(file);
     }
   }
-  for (const dir of TEMPLATE_DIRS) {
+  for (const dir of [...TEMPLATE_DIRS, ...TEMPLATE_COPIES]) {
     const files = new Set();
     walkFiles(dst, dir, files);
     for (const rel of [...files].sort()) {
@@ -243,16 +246,18 @@ export async function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.
       if (sha && hashes.get(rel)?.has(sha)) {
         rmSync(abs, { force: true });
         removed.push(rel);
-      } else {
+      } else if (!TEMPLATE_COPIES.includes(dir)) {
         kept.push(rel);
       }
     }
     pruneEmpty(dst, dir);
   }
   const shadowed = kept.filter((rel) => rel.startsWith('theme/') || rel.startsWith('brand/'));
+  const plan = planMove(dst);
+  const { moved: moves } = applyMove(dst, plan);
+  const unplaced = plan.unplaced.map((u) => u.path);
 
-  mkdirSync(join(dst, 'media'), { recursive: true });
-  mkdirSync(join(dst, 'figures'), { recursive: true });
+  for (const folder of FOLDERS) mkdirSync(join(dst, folder), { recursive: true });
   const html = readOwn(join(dst, 'index.html')) ?? '';
   const finalTitle = title?.trim() || titleFromDeck(html, basename(dst));
   writeOwn(join(dst, 'project.json'), `${JSON.stringify({ kind, themeVersion, title: finalTitle }, null, 2)}\n`);
@@ -273,7 +278,7 @@ export async function migrateTalkFolder({ sourceDir, destDir, themeVersion = '0.
   } else {
     refused = await unsafeEntriesWithoutGit(dst, gitEnv);
   }
-  return { destDir: dst, title: finalTitle, themeVersion, removed, kept, shadowed, refused, commitSha };
+  return { destDir: dst, title: finalTitle, themeVersion, removed, kept, shadowed, moves, unplaced, refused, commitSha };
 }
 
 function parseFlags(argv) {
@@ -312,8 +317,10 @@ if (invokedDirectly()) {
       commit: flags.commit === true,
     });
     for (const rel of result.kept) console.error(`kept custom file ${rel}`);
+    const named = FOLDERS.map((folder) => `${folder}/`);
+    const folders = `${named.slice(0, -1).join(', ')}, or ${named.at(-1)}`;
     for (const rel of result.shadowed) {
-      console.error(`warning: ${rel} is shadowed by the pinned theme overlay of the server; move it to styles/, figures/, or media/ and update index.html`);
+      console.error(`warning: ${rel} is outside the layout, so it is not served. Move it into ${folders}, and fix its path in index.html.`);
     }
     if (result.refused.length) {
       console.error(`error: nothing was committed, since a branch that holds ${result.refused.join(', ')} cannot be pulled into the web app. Replace each link with the file it points to, and each submodule with its files, then commit.`);

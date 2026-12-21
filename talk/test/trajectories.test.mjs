@@ -21,7 +21,7 @@ import {
   trajectoriesOf,
 } from '../src/trajectories.ts';
 
-const text = readFileSync(new URL('../demo/broucke-sample.js', import.meta.url), 'utf8');
+const text = readFileSync(new URL('../src/backdrops/broucke-sample.js', import.meta.url), 'utf8');
 const sample = parse(JSON.parse(text.slice(text.indexOf('(') + 1, text.lastIndexOf(')'))));
 const keys = (fileTrajectories) => {
   const all = sample.families;

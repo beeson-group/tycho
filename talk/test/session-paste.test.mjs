@@ -18,8 +18,11 @@ const DIALOG = 'dialog.beeson-edit-dialog.deck-folder';
 const SECRET = 'a secret of the relay of the tests';
 const ORIGIN = (text) => JSON.parse(text.match(/<!--beeson-origin (.*?)-->/s)[1]);
 const DIALOG_SHOWN = `(() => { const d = document.querySelector('dialog[open]'); return { text: d.querySelector('p').textContent, buttons: [...d.querySelectorAll('button')].map((b) => b.textContent) }; })()`;
-const PROBED = /status of 404 .*\/(data|figs|media)\//;
-const media = (server) => (existsSync(join(server.talk, 'media')) ? readdirSync(join(server.talk, 'media')).sort() : []);
+const PROBED = /status of 404 .*\/(data|figs|figures|videos|src\/backdrops)\//;
+const media = (server) =>
+  ['figures', 'videos', 'src/backdrops']
+    .flatMap((d) => (existsSync(join(server.talk, d)) ? readdirSync(join(server.talk, d)).map((n) => `${d}/${n}`) : []))
+    .sort();
 
 async function deckA(browser, server, change = () => {}) {
   const dir = join(server.talk, DIR, 'a');
@@ -50,10 +53,10 @@ test('a slide pasted into a session brings the file of trajectories of its backd
   await edit(ann, 0, 'p', ' typed');
   const after = await converge(server, [ann]);
   assert.match(after, /<p>First slide typed<\/p>/);
-  assert.match(after, /data-trajectories="media\/path\.js"/);
-  assert.deepEqual(media(server), ['path.js']);
+  assert.match(after, /data-trajectories="src\/backdrops\/path\.js"/);
+  assert.deepEqual(media(server), ['src/backdrops/path.js']);
   const data = JSON.parse(/^Beeson\.trajectories\(([\s\S]*)\);?\s*$/.exec(readFileSync(resolve(DIR, 'a/data/path.js'), 'utf8').trim())[1]);
-  assert.equal(readFileSync(join(server.talk, 'media/path.js'), 'utf8'), `Beeson.trajectories(${JSON.stringify(data)});`);
+  assert.equal(readFileSync(join(server.talk, 'src/backdrops/path.js'), 'utf8'), `Beeson.trajectories(${JSON.stringify(data)});`);
   assert.ok(!message.includes('path.js'), message);
   assert.ok(!message.includes('..'), message);
   clean(ann, [PROBED]);
@@ -74,17 +77,17 @@ test('a picture over the limit of a session is not added by a paste, and the lat
   const after = await converge(server, [ann]);
   assert.match(after, /<p>First slide typed<\/p>/);
   assert.match(after, /<img src="figs\/orbit\.png"/);
-  assert.deepEqual(media(server), ['clip.mp4', 'clip.png', 'shared.png']);
+  assert.deepEqual(media(server), ['figures/shared.png', 'videos/clip.mp4', 'videos/clip.png']);
   assert.ok(message.includes('figs/orbit.png was not copied: orbit.png is larger than 16 MB, the largest file that can be sent to the others.'), message);
   clean(ann, [PROBED]);
 });
 
-test('a PDF figure pasted into a session carries its PDF into media/, and data-pdf names it beside a PDF of the same name', { timeout: 180_000 }, async (t) => {
+test('a PDF figure pasted into a session carries its PDF into figures/, and data-pdf names it beside a PDF of the same name', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
-  mkdirSync(join(server.talk, 'media'), { recursive: true });
-  writeFileSync(join(server.talk, 'media/plot.pdf'), '%PDF-1.4 another PDF of the talk');
+  mkdirSync(join(server.talk, 'figures'), { recursive: true });
+  writeFileSync(join(server.talk, 'figures/plot.pdf'), '%PDF-1.4 another PDF of the talk');
   const a = await deckA(browser, server);
   const text = await copySlide(a, PDF);
   await a.close();
@@ -92,9 +95,9 @@ test('a PDF figure pasted into a session carries its PDF into media/, and data-p
   await pasteSlides(ann, 'One', text);
   await pasted(ann);
   const after = await converge(server, [ann]);
-  assert.equal((after.match(/data-pdf="media\/plot-2\.pdf"/g) ?? []).length, 2, after);
-  assert.deepEqual(media(server), ['plot-2.pdf', 'plot-dark.png', 'plot-light.png', 'plot.pdf']);
-  assert.deepEqual(readFileSync(join(server.talk, 'media/plot-2.pdf')), readFileSync(resolve(DIR, 'a/figs/plot.pdf')));
+  assert.equal((after.match(/data-pdf="figures\/plot-2\.pdf"/g) ?? []).length, 2, after);
+  assert.deepEqual(media(server), ['figures/plot-2.pdf', 'figures/plot-dark.png', 'figures/plot-light.png', 'figures/plot.pdf']);
+  assert.deepEqual(readFileSync(join(server.talk, 'figures/plot-2.pdf')), readFileSync(resolve(DIR, 'a/figs/plot.pdf')));
   clean(ann, [PROBED]);
 });
 
@@ -105,7 +108,7 @@ test('a copy in a session', { timeout: 180_000 }, async (t) => {
   t.after(() => stat.close());
   const server = await talk(t);
   mkdirSync(join(server.talk, 'media'));
-  writeFileSync(join(server.talk, 'media/fig.png'), readFileSync(resolve('demo/figure-light.png')));
+  writeFileSync(join(server.talk, 'media/fig.png'), readFileSync(resolve('figures/figure-light.png')));
   writeFileSync(server.file, server.read().replace('<p>First slide</p>', '<p>First slide</p>\n  <img src="media/fig.png" alt="A figure">'));
   const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
   await ann.waitFor(`${TEXT}.includes('media/fig.png')`);
@@ -213,7 +216,7 @@ test('a copy from another page of the talk folder of a session', { timeout: 330_
   t.after(() => browser.close());
   const server = await talk(t);
   mkdirSync(join(server.talk, 'media'));
-  writeFileSync(join(server.talk, 'media/fig.png'), readFileSync(resolve('demo/figure-light.png')));
+  writeFileSync(join(server.talk, 'media/fig.png'), readFileSync(resolve('figures/figure-light.png')));
   const figure = (text) => text.replace('<p>First slide</p>', '<p>First slide</p>\n  <img src="media/fig.png" alt="A figure">');
   writeFileSync(server.file, figure(server.read()));
   writeFileSync(join(server.talk, 'other.html'), figure(TALK));
@@ -308,7 +311,7 @@ test('a guest of a relay under a path names its deck by a hash of the key, and a
   mkdirSync(join(server.talk, 'old'));
   writeFileSync(join(server.talk, 'old/deck.html'), up(TALK));
   mkdirSync(join(server.talk, folder, 'media'), { recursive: true });
-  writeFileSync(join(server.talk, folder, 'media/fig.png'), readFileSync(resolve('demo/figure-light.png')));
+  writeFileSync(join(server.talk, folder, 'media/fig.png'), readFileSync(resolve('figures/figure-light.png')));
   writeFileSync(join(server.talk, folder, 'a.html'), up(figure(TALK)));
   writeFileSync(join(server.talk, folder, 'b.html'), up(TALK));
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });

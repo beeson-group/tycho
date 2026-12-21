@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -45,8 +45,8 @@ async function deck(browser, running, cookie, project) {
   return open(browser, `${launchUrl}&edit&session`);
 }
 
-const mediaOf = (dataDir, project) => {
-  const dir = join(dataDir, 'projects', project.id, 'media');
+const figuresOf = (dataDir, project) => {
+  const dir = join(dataDir, 'projects', project.id, 'figures');
   return existsSync(dir) ? readdirSync(dir).filter((f) => readFileSync(join(dir, f)).equals(IMAGE)) : [];
 };
 
@@ -81,10 +81,9 @@ test(
     const a = (await call(running.url, '/api/projects', { method: 'POST', cookie, body: { title: 'Alpha' } })).data.project;
     const b = (await call(running.url, '/api/projects', { method: 'POST', cookie, body: { title: 'Beta' } })).data.project;
     const folderA = join(dataDir, 'projects', a.id);
-    mkdirSync(join(folderA, 'media'), { recursive: true });
-    writeFileSync(join(folderA, 'media', 'orbit.png'), IMAGE);
+    writeFileSync(join(folderA, 'figures', 'orbit.png'), IMAGE);
     const deckA = readFileSync(join(folderA, 'index.html'), 'utf8');
-    writeFileSync(join(folderA, 'index.html'), deckA.replace('<h2>First slide</h2>', `<h2>${TITLE}</h2>\n  <img src="media/orbit.png" alt="An orbit">`));
+    writeFileSync(join(folderA, 'index.html'), deckA.replace('<h2>First slide</h2>', `<h2>${TITLE}</h2>\n  <img src="figures/orbit.png" alt="An orbit">`));
 
     const browser = await launch({ offline: false, proxy: await proxyTo(undo, running.deckPort) });
     undo.push(() => browser.close());
@@ -98,9 +97,9 @@ test(
     await pasteSlides(pageB, 'First slide', text);
     await pasted(pageB, 60_000);
     assert.equal(await pageB.evaluate(`!!document.querySelector('${FOLDER}')`), false);
-    assert.match(await render(pageB), /<img src="media\/orbit\.png" alt="An orbit">/);
-    await until(() => mediaOf(dataDir, b).length > 0, 'the image to reach the folder of project B', 60_000);
-    assert.deepEqual(mediaOf(dataDir, b), ['orbit.png']);
+    assert.match(await render(pageB), /<img src="figures\/orbit\.png" alt="An orbit">/);
+    await until(() => figuresOf(dataDir, b).length > 0, 'the image to reach the folder of project B', 60_000);
+    assert.deepEqual(figuresOf(dataDir, b), ['orbit.png']);
 
     await pasteSlides(
       pageB,
@@ -110,6 +109,6 @@ test(
     await pageB.waitFor(`!!document.querySelector('${FOLDER}[open]')`, 30_000);
     await pageB.evaluate(`[...document.querySelectorAll('${FOLDER} button')].find((x) => x.textContent === 'Paste Without Files').click()`);
     await pasted(pageB);
-    assert.deepEqual(mediaOf(dataDir, b), ['orbit.png']);
+    assert.deepEqual(figuresOf(dataDir, b), ['orbit.png']);
   },
 );

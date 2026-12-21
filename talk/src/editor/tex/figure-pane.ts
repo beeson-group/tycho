@@ -1,3 +1,4 @@
+import { ROLE_FOLDERS } from '../../layout.mjs';
 import { make, injectStyle } from '../ui/dom.ts';
 import { errorLine, failure, post, sourceOf } from './figures.ts';
 import { COLORS, csvOf, curveFor, fromHeader, headerOf, MARK, readFigure, texText, writeFigure, type DataFigure, type Kind, type Labels } from './from-data.ts';
@@ -92,7 +93,7 @@ export function figurePane(host: TexHost, el: HTMLElement, figure: HTMLElement):
       if (source === base) return;
       const answer = await post(link, 'source', { name, source, base: base ?? null });
       if (answer.status === 409) {
-        say(`Someone else changed figures/${name}.tex, hence the fields show their text`);
+        say(`Someone else changed ${ROLE_FOLDERS.tikz}/${name}.tex, hence the fields show their text`);
         base = undefined;
         return void (await refresh());
       }

@@ -253,7 +253,7 @@ describe('fast layer commands and new elements in front', () => {
 
   function manyChildren(n, m, source = SOURCE, title = 'Many children') {
     const ps = Array.from({ length: n }, (_, i) => `  <p style="font-size: 22px; margin: 0">Paragraph number ${i} of a long slide.</p>`).join('\n');
-    const figs = Array.from({ length: m }, (_, i) => `  <div class="figure-box" style="translate: ${-900 + i * 40}px ${-300 + i * 30}px"><img src="demo/figure-dark.png" alt="f${i}"></div>`).join('\n');
+    const figs = Array.from({ length: m }, (_, i) => `  <div class="figure-box" style="translate: ${-900 + i * 40}px ${-300 + i * 30}px"><img src="figures/figure-dark.png" alt="f${i}"></div>`).join('\n');
     const slide = `<section>\n  <h2>${title}</h2>\n${ps}\n${figs}\n  <div class="foot">A foot.</div>\n</section>\n\n`;
     const text = source.replace('<section class="closing">', `${slide}<section class="closing">`);
     return { text, n: slideOf(text, (s) => s.includes(title)) };
@@ -401,7 +401,7 @@ describe('fast layer commands and new elements in front', () => {
       await page.evaluate(`window.__done = window.BeesonEditor.exec('insert.image').then(() => true); 0`);
       await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
       const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
-      await page.send('DOM.setFileInputFiles', { files: [resolve('demo/figure-light.png')], objectId: result.objectId });
+      await page.send('DOM.setFileInputFiles', { files: [resolve('figures/figure-light.png')], objectId: result.objectId });
       await page.waitFor('window.__done', 20000);
       await sleep(300);
       const img = `${S} > .figure-box img`;

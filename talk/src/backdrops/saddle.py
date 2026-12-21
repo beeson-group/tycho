@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-OUT = Path(__file__).resolve().parents[1] / "theme" / "backdrops" / "saddle.js"
+OUT = Path(__file__).resolve().parents[2] / "theme" / "backdrops" / "saddle.js"
 LAMBDA, OMEGA = 2.9321, 2.3344
 RADIUS = 1.0
 FAR, NEAR = 3.6, 0.03
@@ -17,7 +17,7 @@ PASSES_BY_RADIUS_PHASE_SIDE_KIND = [(0.35, 0.2, 1, "transit"), (0.62, 2.3, 1, "t
 BANDS_BY_UPPER_END_AND_OPACITY = [(0.55, 1.0), (0.65, 0.79), (0.75, 0.44), (0.85, 0.2), (0.93, 0.06), (1.01, 0.01)]
 README = [
     "The flow near a collinear libration point in the normal form, i.e. the tubes of the backdrop tubes made straight, "
-    "written by demo/saddle.py with NumPy alone.",
+    "written by src/backdrops/saddle.py with NumPy alone.",
     "The quadratic part of the normal form at a collinear point is H2 = lambda q1 p1 + omega (q2^2 + p2^2) / 2, with "
     "lambda = 2.9321 and omega = 2.3344 at the Earth-Moon L1. Its flow is q1 = q1(0) exp(lambda t), "
     "p1 = p1(0) exp(-lambda t), and q2 + i p2 = (q2(0) + i p2(0)) exp(-i omega t).",

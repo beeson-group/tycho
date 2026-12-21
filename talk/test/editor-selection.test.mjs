@@ -642,13 +642,13 @@ describe('a Ctrl press on a Mac, undo mid-drop', () => {
     assert.match(locked, /data-locked/);
     await page.evaluate(`(() => {
     window.__undone = new Promise((done) => {
-      const look = () => (window.BeesonEditor.render().includes('media/clip-dark.png') ? done(Promise.resolve(window.BeesonEditor.undo()).then(() => true)) : setTimeout(look, 0));
+      const look = () => (window.BeesonEditor.render().includes('figures/clip-dark.png') ? done(Promise.resolve(window.BeesonEditor.undo()).then(() => true)) : setTimeout(look, 0));
       look();
     });
     return true;
   })()`);
     const at = await page.evaluate(`(() => { const r = document.querySelector(${js(IMG)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    const data = { items: [], files: [resolve('demo/clip-dark.png')], dragOperationsMask: 1 };
+    const data = { items: [], files: [resolve('videos/clip-dark.png')], dragOperationsMask: 1 };
     for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, x: at.x, y: at.y, data });
     await page.evaluate('window.__undone');
     await frames(page);
@@ -656,7 +656,7 @@ describe('a Ctrl press on a Mac, undo mid-drop', () => {
     await page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
     await frames(page);
     const again = await render(page);
-    assert.ok(again.includes('media/clip-dark.png') && again.includes('data-locked'), 'a redo does not add the picture again');
+    assert.ok(again.includes('figures/clip-dark.png') && again.includes('data-locked'), 'a redo does not add the picture again');
     assert.deepEqual(page.errors, []);
   });
 });
@@ -1336,7 +1336,7 @@ describe('nested groups, Regroup, and the group tree', () => {
       await clickText(page, 'section.present img[alt="A straight figure"]');
       await exec(page, 'arrange.rotateLeft');
       await frames(page);
-      assert.match(await render(page), /<img style="width: 200px; rotate: 270deg" src="..\/..\/demo\/figure-dark.png" alt="A straight figure">/);
+      assert.match(await render(page), /<img style="width: 200px; rotate: 270deg" src="..\/..\/figures\/figure-dark.png" alt="A straight figure">/);
       await checkEdit(page, 'Rotate Left 90°', SOURCE, `r20-7-left-${platform}.html`);
       assert.deepEqual(page.errors, []);
     });

@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +27,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    fs: { allow: [searchForWorkspaceRoot(here), resolve(here, '..', '..', 'src', 'layout.mjs')] },
     proxy: {
       '/api': 'http://127.0.0.1:8787',
       '/p': 'http://127.0.0.1:8787',

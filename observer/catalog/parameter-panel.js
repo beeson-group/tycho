@@ -1537,7 +1537,10 @@ export class ParameterPanel {
       "reset",
       [...shownPart.x, ...shownPart.y].join() === "0,1,0,1",
     );
-    this.#legend(data);
+    const mine = curves.find((curve) => curve.i === current);
+    const local = mine !== undefined && data.local?.values.length === mine.x.length ? data.local : null;
+    const sample = local === null ? { line: {} } : { colormap: { name: local.colormap, range: local.truncate } };
+    this.#legend(data, mine === undefined ? undefined : sample);
     Object.assign(plot, {
       left: INSET.left,
       top: INSET.top,
@@ -1630,7 +1633,7 @@ export class ParameterPanel {
         ink,
         colorOf,
         current,
-        local: data.local ?? null,
+        local,
       });
       Object.assign(this.hits, {
         members: data.shown ?? this.#everyMember,
@@ -1886,19 +1889,21 @@ export class ParameterPanel {
     const current = data.current ?? -1;
     if (current < 0 || current >= floquets.length) return;
     const x = xOf(current);
-    if (band.has(current)) {
-      const [top, bottom] = range.get(current).map(yOf);
-      g.lineWidth = 2;
+    if (floquet) this.#target(g, x, yOf(floquets[current]), ink);
+    if (!band.has(current)) return;
+    const [lo, hi] = range.get(current);
+    const colorOf = data.local ? this.#shadeOf(data.local) : () => ink;
+    const pieces = Math.max(1, Math.ceil(Math.abs(yOf(hi) - yOf(lo))));
+    const values = Float64Array.from({ length: pieces + 1 }, (_, r) => lo + ((hi - lo) * r) / pieces);
+    g.lineWidth = 2;
+    this.#shaded(g, values.map(() => x), values.map(yOf), values, colorOf);
+    for (const v of [lo, hi]) {
+      g.strokeStyle = colorOf(v);
       g.beginPath();
-      g.moveTo(x, top);
-      g.lineTo(x, bottom);
-      for (const y of [top, bottom]) {
-        g.moveTo(x - 5, y);
-        g.lineTo(x + 5, y);
-      }
+      g.moveTo(x - 5, yOf(v));
+      g.lineTo(x + 5, yOf(v));
       g.stroke();
     }
-    if (floquet) this.#target(g, x, yOf(floquets[current]), ink);
   }
 
   #target(g, x, y, ink) {
@@ -1935,7 +1940,7 @@ export class ParameterPanel {
         cy[r] = py(curve.y[r] * ay.factor);
       }
       g.lineWidth = mine ? 2 : 1.5;
-      if (mine && local?.values.length === n) this.#shaded(g, cx, cy, local);
+      if (mine && local !== null) this.#shaded(g, cx, cy, local.values, this.#shadeOf(local));
       else {
         g.strokeStyle = mine ? ink : colorOf(curve.i);
         g.beginPath();
@@ -1960,16 +1965,18 @@ export class ParameterPanel {
     this.hits.curve = hit;
   }
 
-  #shaded(g, cx, cy, { values, range: [lo, hi], colormap, truncate }) {
+  #shadeOf({ range: [lo, hi], colormap, truncate }) {
     const shades = new Array(SHADES + 1);
+    return (v) => {
+      const shade = Math.round(Math.min(1, Math.max(0, (v - lo) / (hi - lo))) * SHADES);
+      return (shades[shade] ??= tycho.colormapCss(colormap, truncate[0] + (shade / SHADES) * (truncate[1] - truncate[0])));
+    };
+  }
+
+  #shaded(g, cx, cy, values, colorOf) {
     let color = "";
     for (let r = 1; r < cx.length; r++) {
-      const at = ((values[r - 1] + values[r]) / 2 - lo) / (hi - lo);
-      const shade = Math.round(Math.min(1, Math.max(0, at)) * SHADES);
-      const next = (shades[shade] ??= tycho.colormapCss(
-        colormap,
-        truncate[0] + (shade / SHADES) * (truncate[1] - truncate[0]),
-      ));
+      const next = colorOf((values[r - 1] + values[r]) / 2);
       if (next !== color) {
         if (color !== "") g.stroke();
         g.strokeStyle = color = next;
@@ -1981,10 +1988,8 @@ export class ParameterPanel {
     if (color !== "") g.stroke();
   }
 
-  #legend(data) {
-    const colormap = data.color
-      ? { name: data.color.colormap, range: data.color.truncate ?? [0, 1] }
-      : undefined;
+  #legend(data, curve) {
+    const family = data.color ? { colormap: { name: data.color.colormap, range: data.color.truncate ?? [0, 1] } } : { line: {} };
     const entries = [
       ...(this.#envelopeShown
         ? [
@@ -1992,11 +1997,9 @@ export class ParameterPanel {
             { id: "floquet", label: "Floquet", line: { dash: FLOQUET_DASH } },
           ]
         : [
-            {
-              id: "family",
-              label: "Family",
-              ...(colormap ? { colormap } : { line: {} }),
-            },
+            this.#along
+              ? { id: "family", label: "Member", alternate: "Family", ...(curve ?? family) }
+              : { id: "family", label: "Family", alternate: "Member", ...family },
           ]),
       ...Object.entries(BIFURCATION).map(([id, { label, marker }]) => ({
         id,

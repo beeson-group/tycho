@@ -538,6 +538,38 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     expect(measured.narrow).toEqual({ width: 120, cut: true, lines: 1 });
   });
 
+  it('keeps every entry in place when the label of an entry changes to its alternate, at the width of the wider of the two', async () => {
+    await open(SIZES[0]!);
+    const seen = await chrome.evaluate<{ places: string[][]; texts: (string | null)[]; names: string[]; plain: number[]; heights: number[] }>(`(async () => {
+      const rest = [{ id: 'b', label: 'Fold' }, { id: 'c', label: 'Krein' }];
+      const l = document.createElement('tycho-legend');
+      l.columns = 3;
+      document.body.append(l);
+      const boxes = () => [l, ...l.shadowRoot.querySelectorAll('.row')].map((r) => { const b = r.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' '); });
+      const out = { places: [], texts: [], names: [], plain: [], heights: [] };
+      for (const [label, alternate] of [['Family', 'Member'], ['Member', 'Family']]) {
+        l.entries = [{ id: 'a', label }, ...rest];
+        await frame();
+        out.plain.push(l.getBoundingClientRect().width);
+        l.entries = [{ id: 'a', label, alternate }, ...rest];
+        await frame();
+        const row = l.shadowRoot.querySelector('.row');
+        out.places.push(boxes());
+        out.texts.push(row.textContent);
+        out.names.push(row.title);
+        out.heights.push(row.querySelector('.lb').getBoundingClientRect().height);
+      }
+      l.remove();
+      return out;
+    })()`);
+    expect(seen.plain[0]).not.toBe(seen.plain[1]);
+    expect(seen.places[1]).toEqual(seen.places[0]);
+    expect(parseFloat(seen.places[0]![0]!.split(' ')[2]!)).toBeCloseTo(Math.max(...seen.plain), 1);
+    expect(seen.texts).toEqual(['Family', 'Member']);
+    expect(seen.names).toEqual(['Hide Family', 'Hide Member']);
+    expect(seen.heights[0]).toBe(seen.heights[1]);
+  });
+
   it('keeps the heading of a group and leaves the remove buttons out of the legend of an exported picture', async () => {
     await open(SIZES[0]!);
     const rows = await chrome.evaluate<{ texts: string[]; remove: number }>(`(() => {

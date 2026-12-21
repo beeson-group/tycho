@@ -454,6 +454,136 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
         expect(await errors()).toEqual([]);
       }, 120_000);
 
+      it('paints the marked range of the current member in the colors of the orbit in the viewer while the colormap variable is the local stability, and in the color of the text otherwise, and moves no part', async () => {
+        await open(size);
+        const seen = await run<{
+          ink: number[];
+          plain: number[][];
+          shaded: number[][];
+          wanted: number[][];
+          back: number[][];
+          family: number[][][];
+          tall: number;
+          spots: string[];
+          moves: string[];
+        }>(`
+          catalogPage.ui.panel.constructor.envelopeMembers = 8;
+          await set(control('member'), 2);
+          await axis('y', 'local');
+          const { panel } = catalogPage.ui;
+          const e = panel.envelope;
+          const done = async () => {
+            while (e.job.computed < e.members.length || (e.currentJob && e.currentJob.computed < 1)) await new Promise((r) => requestAnimationFrame(r));
+            await settle();
+          };
+          await done();
+          panel.legend.shadowRoot.querySelector('.row[data-id=floquet]').click();
+          await settle();
+          const g = panel.canvas.getContext('2d');
+          const ratio = devicePixelRatio || 1;
+          const at = () => {
+            const j = panel.hits.members.indexOf(catalogPage.slot.member);
+            return [panel.hits.px[j], panel.hits.top[j], panel.hits.bottom[j]];
+          };
+          const read = (x, y) => [...g.getImageData(Math.floor(x * ratio), Math.floor(y * ratio), 1, 1).data.slice(0, 3)];
+          const mark = () => {
+            const [x, top, bottom] = at();
+            return [read(x - 3, top), read(x, (top + bottom) / 2), read(x - 3, bottom)];
+          };
+          const other = () => {
+            const j = panel.hits.members.findIndex((i, k) => e.members.includes(i) && Math.abs(panel.hits.px[k] - at()[0]) > 12);
+            return [read(panel.hits.px[j], panel.hits.top[j]), read(panel.hits.px[j], panel.hits.bottom[j])];
+          };
+          const probe = document.createElement('span');
+          probe.style.cssText = 'display: none; color: var(--fg)';
+          panel.box.append(probe);
+          const ink = getComputedStyle(probe).color.match(/\\d+/g).slice(0, 3).map(Number);
+          probe.remove();
+          const before = places();
+          const spots = [at().join()];
+          const plain = mark();
+          const family = [other()];
+          await set(control('color'), 'local');
+          await done();
+          const moves = moved(before).map((p) => 'local: ' + p);
+          spots.push(at().join());
+          const shaded = mark();
+          family.push(other());
+          const color = document.querySelector('tycho-viewer').scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color;
+          const time = catalogPage.view.dimensional ? catalogPage.catalog.system(catalogPage.slot.record.system).tunit / 86400 : 1;
+          const k = e.members.indexOf(catalogPage.slot.member);
+          const [lo, hi] = e.currentJob ? [e.currentJob.lows[0], e.currentJob.highs[0]] : [e.job.lows[k], e.job.highs[k]];
+          const shade = (v) => {
+            const part = Math.min(1, Math.max(0, (v / time - color.range[0]) / (color.range[1] - color.range[0])));
+            return color.truncate[0] + part * (color.truncate[1] - color.truncate[0]);
+          };
+          const wanted = [hi, (lo + hi) / 2, lo].map((v) => tycho.colormapCss(color.colormap, shade(v)).match(/\\d+/g).map(Number));
+          const tall = at()[2] - at()[1];
+          await set(control('color'), 'jacobi');
+          await done();
+          moves.push(...moved(before).map((p) => 'jacobi: ' + p));
+          spots.push(at().join());
+          return { ink, plain, shaded, wanted, back: mark(), family, tall, spots, moves };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.moves).toEqual([]);
+        expect(new Set(seen.spots).size).toBe(1);
+        expect(seen.tall).toBeGreaterThan(4);
+        expect(seen.plain).toEqual([seen.ink, seen.ink, seen.ink]);
+        expect(seen.back).toEqual(seen.plain);
+        for (const [k, rgb] of seen.family[1]!.entries()) for (const [c, v] of rgb.entries()) expect(Math.abs(v - seen.family[0]![k]![c]!)).toBeLessThan(4);
+        expect(seen.wanted[0]).not.toEqual(seen.wanted[2]);
+        for (const [k, rgb] of seen.shaded.entries())
+          for (const [c, v] of rgb.entries()) expect(Math.abs(v - seen.wanted[k]![c]!)).toBeLessThan(k === 1 ? 24 : 3);
+      }, 120_000);
+
+      it('names the legend entry of the curve along the orbit Member, with a sample in the color of the curve, and moves no entry of the legend and no other part', async () => {
+        await open(size);
+        const seen = await run<{
+          entries: { label: string; line?: object; colormap?: { name: string; range: number[] } }[];
+          truncate: number[];
+          ends: number[][];
+          wanted: number[][];
+          moves: string[];
+        }>(`
+          const { panel } = catalogPage.ui;
+          panel.legend.collapsed = false;
+          await settle();
+          const rows = () =>
+            [panel.legend, ...panel.legend.shadowRoot.querySelectorAll('.row')].map((r) => {
+              const b = r.getBoundingClientRect();
+              return (r.dataset.id ?? 'legend') + ': ' + [b.left, b.top + scrollY, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' ');
+            });
+          const entry = () => {
+            const { label, line, colormap } = panel.legend.entries[0];
+            return { label, line, colormap };
+          };
+          const before = [places(), rows()];
+          const entries = [entry()];
+          const moves = [];
+          const step = async (name, change) => {
+            await change();
+            entries.push(entry());
+            moves.push(...moved(before[0]).map((p) => name + ': ' + p));
+            moves.push(...rows().filter((r, k) => r !== before[1][k]).map((r) => name + ', legend: ' + r));
+          };
+          await step('phase', () => axis('x', 'phase'));
+          await step('local', () => set(control('color'), 'local'));
+          const sample = panel.legend.shadowRoot.querySelector('.row[data-id=family] canvas');
+          const g = sample.getContext('2d');
+          const ends = [3, sample.width - 4].map((x) => [...g.getImageData(x, sample.height >> 1, 1, 1).data.slice(0, 3)]);
+          const truncate = tycho.LOCAL_STABILITY.truncate[catalogPage.view.theme];
+          const wanted = truncate.map((t) => tycho.colormapCss(tycho.LOCAL_STABILITY.colormap, t).match(/\\d+/g).map(Number));
+          await step('back', () => axis('x', 'jacobi'));
+          return { entries, truncate, ends, wanted, moves };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.moves).toEqual([]);
+        expect(seen.entries.map((entry) => entry.label)).toEqual(['Family', 'Member', 'Member', 'Family']);
+        expect(seen.entries[1]).toEqual({ label: 'Member', line: {} });
+        expect(seen.entries[2]).toEqual({ label: 'Member', colormap: { name: 'magma', range: seen.truncate } });
+        expect(seen.entries[3]).toEqual(seen.entries[0]);
+        for (const [k, rgb] of seen.ends.entries()) for (const [c, v] of rgb.entries()) expect(Math.abs(v - seen.wanted[k]![c]!)).toBeLessThan(24);
+      }, 120_000);
+
       it('moves the clock of the viewer to the nearest point of the current member on a click of the panel, and moves its marker with the clock while it plays', async () => {
         await open(size);
         const at = await run<{ x: number; y: number; q: number }>(`

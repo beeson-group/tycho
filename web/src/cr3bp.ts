@@ -681,6 +681,7 @@ export type ManifoldArc = ManifoldStart & {
 const NODE_NORM = 1e3;
 const NEARLY_STABLE = 1e-3;
 const CONVERGED = 1e-13;
+const ACCEPTED = 1e-5;
 const MOST_ITERATIONS = 50000;
 const STRIDE = 2 + 5 * 42;
 const COLLISION = 1e-2;
@@ -915,21 +916,27 @@ function unit(v: Float64Array): Float64Array {
   return scaled(v, norm(v));
 }
 
-function* iterating(start: Float64Array, cycle: (v: Float64Array) => Float64Array, pauses: boolean): Generator<void, Float64Array> {
+function* iterating(
+  start: Float64Array,
+  cycle: (v: Float64Array) => Float64Array,
+  pauses: boolean,
+  mostIterations = MOST_ITERATIONS,
+): Generator<void, Float64Array | null> {
   let v = unit(start);
-  for (let iteration = 0; iteration < MOST_ITERATIONS; iteration++) {
+  let change = Infinity;
+  for (let iteration = 0; iteration < mostIterations; iteration++) {
     if (pauses) yield;
     let w = cycle(v);
     let dot = 0;
     for (let i = 0; i < 6; i++) dot += w[i]! * v[i]!;
     if (dot < 0) w = w.map((x) => -x);
-    let change = 0;
+    change = 0;
     for (let i = 0; i < 6; i++) change += (w[i]! - v[i]!) * (w[i]! - v[i]!);
     v = w;
     change = Math.sqrt(change);
     if (change < CONVERGED) return v;
   }
-  return v;
+  return change < ACCEPTED ? v : null;
 }
 
 function largestColumn(matrix: Float64Array): Float64Array {
@@ -962,7 +969,13 @@ function normalized(v: Float64Array): Float64Array {
   return scaled(v, position < 1e-3 * whole ? whole : position);
 }
 
-function* directions(f: Factorization, stable: boolean, sign: number, pauses: boolean): Generator<void, Float64Array[]> {
+function* directions(
+  f: Factorization,
+  stable: boolean,
+  sign: number,
+  pauses: boolean,
+  mostIterations = MOST_ITERATIONS,
+): Generator<void, Float64Array[] | null> {
   const m = f.factors.length;
   const inverses = stable ? f.factors.map(inverse) : [];
   const cycle = (v: Float64Array): Float64Array => {
@@ -971,7 +984,8 @@ function* directions(f: Factorization, stable: boolean, sign: number, pauses: bo
     return v;
   };
   const monodromyMatrix = cyclic(f, 0);
-  const first = yield* iterating(largestColumn(stable ? inverse(monodromyMatrix) : monodromyMatrix), cycle, pauses);
+  const first = yield* iterating(largestColumn(stable ? inverse(monodromyMatrix) : monodromyMatrix), cycle, pauses, mostIterations);
+  if (first === null) return null;
   const nodes = [first];
   if (stable) {
     let v: Float64Array = first.map((x) => sign * x);
@@ -1040,17 +1054,24 @@ export function manifoldStartsStepwise(orbit: PeriodicOrbitLike, options: { coun
   return starting(orbit, options, true);
 }
 
-function* starting(orbit: PeriodicOrbitLike, options: { count?: number; offset?: number }, pauses: boolean): Generator<void, ManifoldStarts> {
+export function* starting(
+  orbit: PeriodicOrbitLike,
+  options: { count?: number; offset?: number },
+  pauses: boolean,
+  mostIterations = MOST_ITERATIONS,
+): Generator<void, ManifoldStarts> {
   const count = options.count ?? 24;
   const offset = options.offset ?? MANIFOLD_OFFSET;
   const f = yield* factorizing(orbit, pauses);
   if (!f.factors.every((m) => symplecticDefect(m) <= SYMPLECTIC_TOLERANCE)) return { status: 'unconverged', multiplier: NaN, period: f.period, starts: [] };
   const { status, multiplier } = dominant(cyclic(f, 0));
-  const none = (status: ManifoldStarts['status']): ManifoldStarts => ({ status, multiplier, period: f.period, starts: [] });
+  const none = (status: ManifoldStarts['status'], value = multiplier): ManifoldStarts => ({ status, multiplier: value, period: f.period, starts: [] });
   if (status !== 'hyperbolic' && status !== 'mobius') return none(status);
   const sign = multiplier < 0 ? -1 : 1;
-  const stableNodes = yield* directions(f, true, sign, pauses);
-  const unstableNodes = yield* directions(f, false, sign, pauses);
+  const stableNodes = yield* directions(f, true, sign, pauses, mostIterations);
+  if (stableNodes === null) return none('stable', Math.abs(multiplier));
+  const unstableNodes = yield* directions(f, false, sign, pauses, mostIterations);
+  if (unstableNodes === null) return none('stable', Math.abs(multiplier));
   const taus = yield* phasing(f, count, pauses);
   const points = taus.map((tau) => at(f, tau));
   const starts: ManifoldStart[] = [];

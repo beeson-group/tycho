@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import pytycho as ty
+from pytycho import cr3bp
 from pytycho.cr3bp import _with_variations, inverse, log_largest_singular_value, multipliers, node_factors, symplectic_defect
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -224,6 +225,18 @@ def test_the_starts_begin_at_the_phase_zero_with_a_positive_x_and_follow_the_orb
     assert result.starts[24].state[0] > recipe["state"][0]
     assert ty.manifold_starts(_orbit("earth-moon-halo-krein")).starts == []
     assert ty.manifold_starts(_orbit("earth-moon-dro")).starts == []
+
+
+@pytest.mark.parametrize("name", ["earth-moon-halo-l1", "sun-earth-halo-l2"])
+def test_a_power_iteration_that_does_not_converge_gives_a_stable_status_and_no_starts(monkeypatch, name):
+    expected = CASES["orbits"][name]
+    recipe = expected["recipe"]
+    monkeypatch.setattr(cr3bp, "_MOST_ITERATIONS", 1)
+    result = ty.manifold_starts(recipe, count=4)
+    assert result.status == "stable"
+    assert result.multiplier == pytest.approx(abs(expected["multiplier"]))
+    assert result.period == pytest.approx(recipe["period"])
+    assert result.starts == []
 
 
 def test_the_starts_at_the_collinear_points_lie_along_the_eigenvectors_and_reflect_in_time():

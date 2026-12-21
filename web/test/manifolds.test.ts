@@ -22,6 +22,7 @@ import {
   multipliers,
   nodeFactors,
   propagate,
+  starting,
   symplecticDefect,
   type ManifoldStart,
   type PeriodicOrbit,
@@ -337,6 +338,25 @@ describe('the starts of the manifolds of a periodic orbit', () => {
     expect(manifoldStarts(orbit('earth-moon-halo-krein')).starts).toEqual([]);
     expect(manifoldStarts(orbit('earth-moon-dro')).starts).toEqual([]);
   });
+
+  it.each(['earth-moon-halo-l1', 'sun-earth-halo-l2'])(
+    'give a stable status with the modulus of the multiplier and no starts when the power iteration does not converge, for %s',
+    (name) => {
+      const expected = cases.orbits[name]!;
+      const recipe = expected.recipe;
+      const first = starting(recipe, { count: 4 }, false, 1).next();
+      if (!first.done) throw new Error('expected synchronous completion');
+      const result = first.value;
+      expect(result.status).toBe('stable');
+      close(result.multiplier, Math.abs(expected.multiplier), name);
+      expect(result.period).toBe(recipe.period);
+      expect(result.starts).toEqual([]);
+      const steps = starting(recipe, { count: 4 }, true, 1);
+      let step = steps.next();
+      while (!step.done) step = steps.next();
+      expect(step.value).toEqual(result);
+    },
+  );
 
   it.each(Object.keys(cases.orbits))('are the same when computed step by step, with a yield after each step of the integrator, for the orbit %s', (name) => {
     const recipe = orbit(name);

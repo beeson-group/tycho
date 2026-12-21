@@ -2435,6 +2435,11 @@ test('dashboard returns launch tickets and index.html redeems a ticket once in o
   assert.equal(res.status, 200);
   assert.equal(res.headers['referrer-policy'], 'no-referrer');
   assert.match(String(res.headers['set-cookie'] ?? ''), new RegExp(`slides_proj_${project.id.replace(/[^A-Za-z0-9_-]/g, '_')}=`));
+  const boot = JSON.parse(/<script type="application\/json" id="beeson-session-boot">([\s\S]*?)<\/script>/.exec(res.text)[1]);
+  assert.match(boot.text, /<script src="tex\.js"><\/script>/);
+  assert.match(boot.text, /src="figures\/figure-dark\.png"/);
+  assert.match(boot.text, /poster="videos\/clip-dark\.png"/);
+  assert.doesNotMatch(boot.text, /data-defer-/);
 
   const reused = await navGet(target, { 'sec-fetch-mode': 'navigate' });
   assert.equal(reused.status, 401);

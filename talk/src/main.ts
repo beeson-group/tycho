@@ -12,7 +12,7 @@ import { mountShapes } from './shapes.ts';
 import { compilingFigure, figuresReady, mountFigures, previewFigure, redrawFigures, reloadFigure } from './tikz.ts';
 import { initScrub } from './scrub.ts';
 import { initOverview } from './overview.ts';
-import { mount as mountSurfaces, onRestore, unmount as unmountSurface } from './surface.ts';
+import { mount as mountSurfaces, onRestore, three, unmount as unmountSurface } from './surface.ts';
 import type { Surface } from './surface.ts';
 import { mount as mountBundles, unmount as unmountBundle, type Bundle } from './bundle.ts';
 import { fly } from './fly.ts';
@@ -200,13 +200,87 @@ function edit(): void {
 
 const still = () => EDITING || Orbits.reduced() || window.Reveal.isPrintView() || /print-pdf/.test(location.search);
 
-function remount(): void {
-  for (const el of document.querySelectorAll<HTMLElement>('.backdrop')) {
+function remount(scope: ParentNode = document): void {
+  for (const el of scope.querySelectorAll<HTMLElement>('.backdrop')) {
     const o = backdropOf(el) ?? drawBackdrop(el);
     if (!backdrops.includes(o)) backdrops.push(o);
   }
-  if (document.querySelector('.surface')) for (const s of [...mountSurfaces(document), ...mountBundles(document)]) if (!surfaces.includes(s)) surfaces.push(s);
-  for (const p of mountPlots(document)) if (!plots.includes(p)) plots.push(p);
+  if (scope.querySelector('.surface') && (!deferred()?.tycho || three())) {
+    for (const s of [...mountSurfaces(scope), ...mountBundles(scope)]) if (!surfaces.includes(s)) surfaces.push(s);
+  }
+  for (const p of mountPlots(scope)) if (!plots.includes(p)) plots.push(p);
+}
+
+function hydrateMedia(scope: ParentNode): void {
+  for (const img of scope.querySelectorAll<HTMLImageElement>('img[data-defer-src]')) {
+    const src = img.getAttribute('data-defer-src');
+    if (src !== null && !img.hasAttribute('src')) img.setAttribute('src', src);
+    img.removeAttribute('data-defer-src');
+  }
+  for (const video of scope.querySelectorAll<HTMLVideoElement>('video[data-defer-poster], video[data-defer-preload]')) {
+    const poster = video.getAttribute('data-defer-poster');
+    if (poster !== null && !video.hasAttribute('poster')) video.setAttribute('poster', poster);
+    video.removeAttribute('data-defer-poster');
+    if (video.hasAttribute('data-defer-preload')) {
+      video.removeAttribute('preload');
+      video.removeAttribute('data-defer-preload');
+    }
+  }
+}
+
+type DeferredScripts = { tycho?: string; mathjaxConfig?: string; mathjax?: string; rest: string[] };
+const deferred = (): DeferredScripts | undefined => (window as { __slidesDefer?: DeferredScripts }).__slidesDefer;
+const loadScript = (src: string): Promise<void> =>
+  new Promise((done, fail) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => done();
+    s.onerror = () => fail(new Error(`could not load ${src}`));
+    document.head.append(s);
+  });
+
+let tychoLoad: Promise<void> | null = null;
+function ensureTycho(): Promise<void> {
+  const src = deferred()?.tycho;
+  if (!src || window.customElements?.get('tycho-viewer')) return Promise.resolve();
+  return (tychoLoad ??= loadScript(src).catch((e) => {
+    tychoLoad = null;
+    console.warn(e);
+  }));
+}
+
+let mathjaxLoad: Promise<void> | null = null;
+function ensureMathJax(): Promise<void> {
+  const d = deferred();
+  if (!d?.mathjax || window.MathJax?.startup?.document) return Promise.resolve();
+  return (mathjaxLoad ??= (async () => {
+    for (const href of [d.mathjaxConfig, d.mathjax!, d.mathjax!.replace(/tex-svg\.js$/, 'mathjax-tex-font/svg.js')]) {
+      if (href) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href }));
+    }
+    if (d.mathjaxConfig) await loadScript(d.mathjaxConfig);
+    await loadScript(d.mathjax!);
+    await window.MathJax?.startup?.promise;
+    document.dispatchEvent(new Event('beeson:math-ready'));
+  })().catch((e) => {
+    mathjaxLoad = null;
+    console.warn(e);
+  }));
+}
+
+const needsMathIn = (root: Element): boolean => {
+  if (root.querySelector('.label, .plot')) return true;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (/\\\(|\\\[/.test(n.nodeValue ?? '') && !n.parentElement?.closest('code, pre, aside.notes, .mathjax_ignore')) return true;
+  }
+  return false;
+};
+
+let warmFn: ((gate?: () => Promise<unknown>) => void) | null = null;
+function warm(gate?: () => Promise<unknown>): void {
+  const run = warmFn;
+  warmFn = null;
+  run?.(gate);
 }
 
 const within = (slide: Element | null | undefined) => (slide ? backdrops.filter((o) => slide.contains(o.el)) : []);
@@ -346,8 +420,8 @@ async function fitWindow(el: HTMLElement, box?: { left: number; top: number; wid
   return b.width && b.height ? fitView(trajectories, b, { width: 1920, height: 1080 }) : null;
 }
 
-function completeAll(): void {
-  remount();
+function completeAll(scope: ParentNode = document): void {
+  remount(scope);
   for (const o of backdrops) { o.fit(); restOrComplete(o); }
   for (const s of surfaces) { s.fit(); s.sync(false); s.draw(); }
   for (const p of plots) { p.fit(); p.syncSteps(); p.still(); }
@@ -365,10 +439,12 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   mountShapes(document);
   numberTheorems();
   mountCitations();
-  void mountFigures(document, get());
+  const lazy = !!deferred() && !/print-pdf/.test(location.search);
+  if (!lazy) void mountFigures(document, get());
   markViewers();
   const slides = new Set(document.querySelectorAll('.reveal .slides section'));
   deck.on('pdf-ready', () => {
+    hydrateMedia(document);
     numberPages(slides);
     completeAll();
     mountShapes(document);
@@ -393,7 +469,25 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   void document.fonts.ready.then(() => syncCitations());
   const { internal } = hooks;
   if (internal) initTimedSteps(deck, forDeck, internal);
-  remount();
+  const current = deck.getCurrentSlide();
+  if (lazy) {
+    warmFn = (gate) => {
+      const mountRest = async () => {
+        await gate?.();
+        hydrateMedia(document);
+        void mountFigures(document, get());
+        completeAll();
+        syncViewers(get());
+        document.dispatchEvent(new Event('beeson:ready'));
+      };
+      void Promise.all([ensureTycho(), ensureMathJax(), ...deferred()!.rest.map((src) => loadScript(src).catch(console.warn))]).then(mountRest);
+    };
+    hydrateMedia(current);
+    void mountFigures(current, get());
+    if (current.querySelector('tycho-viewer, .surface')) await ensureTycho();
+    if (needsMathIn(current)) await ensureMathJax();
+  }
+  remount(lazy ? current : document);
   initCursor(() => backdrops, () => deck.getCurrentSlide(), !EDITING);
   deck.addKeyBinding({ keyCode: 68, key: 'D', description: 'Switch dark and light' }, (ev) => { if (forDeck(ev)) toggle(); });
   deck.addKeyBinding({ keyCode: 80, key: 'P', description: 'Pointer' }, (ev) => { if (forDeck(ev)) togglePointer(); });
@@ -436,8 +530,8 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (!EDITING && !RECEIVER) window.addEventListener('message', fromSpeaker);
   if (PLAYED || TAB) window.addEventListener('pagehide', () => speaker?.close());
 
-  if (still()) completeAll();
-  else show(deck.getCurrentSlide());
+  if (still()) completeAll(lazy ? current : document);
+  else show(current);
   deck.on('slidechanged', (event) => {
     const ev = event as SlideEvent;
     if (!still()) for (const o of within(ev.previousSlide)) if (!ev.currentSlide.contains(o.el)) o.reset();
@@ -529,6 +623,8 @@ const Beeson = {
   preview,
   fitWindow,
   typesetLabel,
+  ensureMathJax,
+  warm,
   refreshChrome: (): void => {
     refreshChrome();
     numberTheorems();

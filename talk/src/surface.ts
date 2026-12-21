@@ -220,12 +220,12 @@ export function onRestore(redraw: () => void): void {
 
 export function renderer(): Three.WebGLRenderer | null {
   if (shared !== undefined) return shared;
-  shared = null;
   const THREE = three();
   if (!THREE) {
     console.error('beeson: a .surface needs three.js, loaded with <script src="theme/vendor/tycho/tycho.js"> or <script src="theme/vendor/three/three.js"> before beeson.js');
     return null;
   }
+  shared = null;
   try {
     const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true });
     r.setPixelRatio(1);

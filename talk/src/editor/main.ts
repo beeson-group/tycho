@@ -1,6 +1,7 @@
 import { App } from './app.ts';
 import { installKeys } from './commands.ts';
 import { install as installTrusted } from '../session/client/trusted.ts';
+import { pair } from './render.ts';
 import { mathReady, mathLookup } from './math.ts';
 import { Navigator } from './navigator/navigator.ts';
 import { Steps } from './steps.ts';
@@ -69,6 +70,7 @@ import { load as loadSession } from './session/load.ts';
 import { install as installObjects } from './navigator/objects.ts';
 import { Doc } from './model/doc.ts';
 import { locateEditor } from './ui/script.ts';
+import { showOver } from './show.ts';
 
 locateEditor((document.currentScript as HTMLScriptElement | null)?.src ?? '');
 
@@ -222,6 +224,13 @@ async function init(): Promise<void> {
     app.relayout();
   }
   await mathReady();
+  document.addEventListener('beeson:math-ready', () => {
+    if (!app.source || !app.pairing) return;
+    if (!app.dirty && !document.activeElement?.closest('[contenteditable="true"]')) {
+      app.pairing = pair(app.source, app.slides(), mathLookup());
+    }
+    app.invalidate('content');
+  });
   const joined = await startSession();
   if (!joined) session.end();
   if (!joined && !(await fetchSource(app))) {
@@ -229,6 +238,16 @@ async function init(): Promise<void> {
     app.report();
   }
   await app.follow.start();
+  const beeson = (window as { Beeson?: { warm?(gate?: () => Promise<unknown>): void; backdrops?: { el: Element; ready: Promise<unknown> }[] } }).Beeson;
+  const current = app.current();
+  const waiting = (beeson?.backdrops ?? []).filter((b) => current?.contains(b.el)).map((b) => b.ready);
+  void Promise.all([document.fonts.ready, ...waiting]).then(() =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        setTimeout(() => beeson?.warm?.(showOver), 80),
+      ),
+    ),
+  );
 }
 
 function status() {

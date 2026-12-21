@@ -166,20 +166,24 @@ export function escape(source: Source, text: string, keepNbsp: boolean): string 
 
 function serializeNew(source: Source, el: Element, math: MathLookup): string {
   const tag = el.localName;
+  const hasDeferPreload = el.hasAttribute('data-defer-preload');
   const attrs = [...el.attributes]
-    .filter((a) => !isRuntimeAttr(el, a.name))
-    .map((a) => ({
-      name: a.name,
-      value:
-        a.name === 'data-fragment-index'
-          ? (fragmentIndex(el) ?? a.value)
-          : a.name === 'class'
-            ? [...el.classList].filter((c) => !isRuntimeClass(c)).join(' ')
-            : a.name === 'src' || a.name === 'poster'
-              ? stripMediaBust(a.value.startsWith('blob:') ? (media.pathOf(a.value) ?? a.value) : a.value)
-              : a.value,
-    }))
-    .filter((a) => a.name !== 'class' || a.value)
+    .filter((a) => !isRuntimeAttr(el, a.name) && !(hasDeferPreload && a.name === 'preload'))
+    .map((a) => {
+      const name = a.name === 'data-defer-src' && !el.hasAttribute('src') ? 'src' : a.name === 'data-defer-poster' && !el.hasAttribute('poster') ? 'poster' : a.name;
+      return {
+        name,
+        value:
+          name === 'data-fragment-index'
+            ? (fragmentIndex(el) ?? a.value)
+            : name === 'class'
+              ? [...el.classList].filter((c) => !isRuntimeClass(c)).join(' ')
+              : name === 'src' || name === 'poster'
+                ? stripMediaBust(a.value.startsWith('blob:') ? (media.pathOf(a.value) ?? a.value) : a.value)
+                : a.value,
+      };
+    })
+    .filter((a) => (a.name !== 'class' || a.value) && a.name !== 'data-defer-src' && a.name !== 'data-defer-poster')
     .map((a) => (a.value === '' ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`))
     .join('');
   if (VOID.has(tag)) return `<${tag}${attrs}>`;
@@ -248,10 +252,27 @@ export const RUNTIME_CLASSES = new Set(['visible', 'current-fragment', 'present'
 export const isRuntimeClass = (c: string): boolean => RUNTIME_PREFIX.test(c) || RUNTIME_CLASSES.has(c);
 const RUNTIME_ATTRS: Record<string, string[]> = { p: ['data-head', 'data-style', 'data-missing'], cite: ['data-n', 'data-missing'], h1: ['data-appendix-letter'], h2: ['data-appendix-letter'] };
 const numbered = (el: Element): boolean => el.matches('cite, p.theorem, h1, h2');
-export const isRuntimeAttr = (el: Element, name: string): boolean => numbered(el) && RUNTIME_ATTRS[el.localName].includes(name);
+const DEFER_ATTRS = new Set(['data-defer-src', 'data-defer-poster', 'data-defer-preload']);
+export const isRuntimeAttr = (el: Element, name: string): boolean => DEFER_ATTRS.has(name) || (numbered(el) && RUNTIME_ATTRS[el.localName].includes(name));
 let inert: Document | undefined;
 export function stripRuntime(root: ParentNode): void {
   for (const el of root.querySelectorAll('cite, p.theorem, h1, h2')) for (const name of RUNTIME_ATTRS[el.localName]) el.removeAttribute(name);
+  for (const el of root.querySelectorAll('[data-defer-src], [data-defer-poster], [data-defer-preload]')) {
+    const src = el.getAttribute('data-defer-src');
+    if (src !== null) {
+      if (!el.hasAttribute('src')) el.setAttribute('src', src);
+      el.removeAttribute('data-defer-src');
+    }
+    const poster = el.getAttribute('data-defer-poster');
+    if (poster !== null) {
+      if (!el.hasAttribute('poster')) el.setAttribute('poster', poster);
+      el.removeAttribute('data-defer-poster');
+    }
+    if (el.hasAttribute('data-defer-preload')) {
+      el.removeAttribute('preload');
+      el.removeAttribute('data-defer-preload');
+    }
+  }
   const linked = [...root.querySelectorAll('img, video, source, link, script')].filter((el) => ['src', 'poster', 'href'].some((name) => /^(?:blob:|@[0-9a-f]{12}\/(?:theme|brand)\/)/.test(el.getAttribute(name) ?? '')));
   if (linked.length && root instanceof Node && !root.parentNode) (inert ??= document.implementation.createHTMLDocument('')).adoptNode(root);
   for (const el of linked) {
@@ -288,7 +309,7 @@ function liveEdit(s: SrcEl, el: Element): TagEdit {
   }
   const attrs: Record<string, string | null> = {};
   for (const name of LIVE_ATTRS) {
-    const raw = el.getAttribute(name);
+    const raw = el.getAttribute(name) ?? (name === 'src' || name === 'poster' ? el.getAttribute(`data-defer-${name}`) : null);
     const before = file.attrs[name] ?? null;
     let now = raw;
     if (raw !== null && (name === 'src' || name === 'poster' || name === 'href')) {

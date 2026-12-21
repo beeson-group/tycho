@@ -196,7 +196,16 @@ export function cloneSlide(slide: Element, scale: number): HTMLElement {
     } catch {}
   });
   stillViewers(slide, clone, scale);
+  clone.querySelectorAll('img[data-defer-src]').forEach((img) => {
+    const src = img.getAttribute('data-defer-src');
+    if (src !== null && !img.hasAttribute('src')) img.setAttribute('src', src);
+    img.removeAttribute('data-defer-src');
+  });
   clone.querySelectorAll('video').forEach((v) => {
+    const poster = v.getAttribute('data-defer-poster');
+    if (poster !== null && !v.hasAttribute('poster')) v.setAttribute('poster', poster);
+    v.removeAttribute('data-defer-poster');
+    v.removeAttribute('data-defer-preload');
     v.removeAttribute('autoplay');
     v.removeAttribute('data-autoplay');
     v.preload = 'none';
@@ -334,9 +343,14 @@ export class Thumbs {
   private readonly seenBy: IntersectionObserver;
   private idle = 0;
   private width = 0;
+  private ready = !('__slidesDefer' in window);
 
   constructor(app: App, scroller: HTMLElement) {
     this.app = app;
+    document.addEventListener('beeson:ready', () => {
+      this.ready = true;
+      this.drawDue();
+    }, { once: true });
     this.seenBy = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
@@ -455,7 +469,7 @@ export class Thumbs {
   }
 
   private drawDue(): void {
-    if (!this.width) return;
+    if (!this.width || !this.ready) return;
     const due = () => [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && host.getClientRects().length > 0);
     const now = due();
     for (const [slide, host] of now) if (this.inView.has(host)) this.draw(slide);

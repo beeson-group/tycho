@@ -201,14 +201,28 @@ function edit(): void {
 const still = () => EDITING || Orbits.reduced() || window.Reveal.isPrintView() || /print-pdf/.test(location.search);
 
 function remount(scope: ParentNode = document): void {
+  const untypeset = !!deferred()?.mathjax && !window.MathJax?.startup?.document;
   for (const el of scope.querySelectorAll<HTMLElement>('.backdrop')) {
+    if (untypeset && el.querySelector('.label')) continue;
     const o = backdropOf(el) ?? drawBackdrop(el);
     if (!backdrops.includes(o)) backdrops.push(o);
   }
-  if (scope.querySelector('.surface') && (!deferred()?.tycho || three())) {
+  if (scope.querySelector('.surface') && (!deferred()?.tycho || three()) && !(untypeset && scope.querySelector('.surface .label'))) {
     for (const s of [...mountSurfaces(scope), ...mountBundles(scope)]) if (!surfaces.includes(s)) surfaces.push(s);
   }
-  for (const p of mountPlots(scope)) if (!plots.includes(p)) plots.push(p);
+  if (!untypeset) for (const p of mountPlots(scope)) if (!plots.includes(p)) plots.push(p);
+}
+
+function mountLate(): void {
+  const before = new Set<unknown>([...backdrops, ...surfaces, ...plots]);
+  remount(document);
+  syncViewers(get());
+  if (still()) return completeAll();
+  const slide = window.Reveal.getCurrentSlide();
+  for (const p of plotsIn(slide)) if (!before.has(p)) { p.fit(); p.syncSteps(); p.start(); }
+  for (const o of within(slide)) if (!before.has(o)) playBackdrop(o, slide);
+  for (const s of surfacesOf(slide)) if (!before.has(s)) { s.fit(); s.sync(false); s.start(); }
+  applySteps(slide);
 }
 
 function hydrateMedia(scope: ParentNode): void {
@@ -243,11 +257,7 @@ let tychoLoad: Promise<void> | null = null;
 function ensureTycho(): Promise<void> {
   const src = deferred()?.tycho;
   if (!src || window.customElements?.get('tycho-viewer')) return Promise.resolve();
-  return (tychoLoad ??= loadScript(src).then(() => {
-    remount(document);
-    syncViewers(get());
-    if (still()) for (const s of surfaces) { s.fit(); s.sync(false); s.draw(); }
-  }).catch((e) => {
+  return (tychoLoad ??= loadScript(src).then(mountLate).catch((e) => {
     tychoLoad = null;
     console.warn(e);
   }));
@@ -261,6 +271,7 @@ function ensureMathJax(): Promise<void> {
     if (d.mathjaxConfig) await loadScript(d.mathjaxConfig);
     await loadScript(d.mathjax!);
     await window.MathJax?.startup?.promise;
+    mountLate();
     document.dispatchEvent(new Event('beeson:math-ready'));
   })().catch((e) => {
     mathjaxLoad = null;
@@ -270,6 +281,7 @@ function ensureMathJax(): Promise<void> {
 
 const needsThreeIn = (root: Element | Document): boolean => !!(root instanceof Element && root.matches('tycho-viewer, .surface')) || !!root.querySelector('tycho-viewer, .surface');
 const needsMathIn = (root: Element | Document): boolean => {
+  if (root.querySelector('.backdrop .label, .surface .label, .plot')) return true;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (/\\\(|\\\[/.test(n.nodeValue ?? '') && !n.parentElement?.closest('code, pre, aside.notes, .mathjax_ignore')) return true;

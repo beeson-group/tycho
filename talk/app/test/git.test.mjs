@@ -305,6 +305,19 @@ test('the diff of the Git drawer leaves out project.json and tex.js before it is
   assert.doesNotMatch(diff, /a\/(project\.json|tex\.js) /);
 });
 
+test('the diff of the Git drawer shows staged files before the first commit', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'slides-diff-unborn-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, 'init', '-q');
+  writeFileSync(join(dir, 'notes.txt'), 'staged\n');
+  writeFileSync(join(dir, 'project.json'), 'one\n');
+  git(dir, 'add', '.');
+  const { diff } = await gitDiff(dir);
+  assert.match(diff, /diff --git a\/notes\.txt /);
+  assert.match(diff, /\+staged/);
+  assert.doesNotMatch(diff, /project\.json/);
+});
+
 async function gitServer(t, dataDir, extra = {}) {
   const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'], allowLocalGitRemotes: true, githubOrg: 'beeson-group', ...extra });
   const srv = await startAppServer(config, { log: () => {} });

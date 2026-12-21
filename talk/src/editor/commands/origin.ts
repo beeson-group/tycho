@@ -162,7 +162,7 @@ export type Step = (app: App, arrival: Arrival) => void | Promise<void>;
 
 function nameTheme(_app: App, arrival: Arrival): void {
   const [there, here] = [arrival.origin.version, themeVersion()];
-  if (there && here && there !== here) arrival.notes.push(`The deck you pasted from has theme version ${there}, and this deck version ${here}, hence what you pasted may be drawn differently.`);
+  if (there && here && there !== here) arrival.notes.push(`The deck you pasted from has theme version ${there}, and this deck version ${here}, hence what you pasted may be displayed differently.`);
 }
 
 export const BEFORE: Step[] = [carryFiles];
@@ -179,7 +179,7 @@ function nameOwnFiles(_app: App, arrival: Arrival): void {
   const text = styles.length
     ? `${named} styled by ${listed(styles)} of the deck that you copied from, which this deck does not load${scripts.length ? `, nor its ${by(scripts)}` : ''}.`
     : `${named} styled by files of the deck that you copied from, and this deck does not load its ${by(scripts)}.`;
-  arrival.notes.push(`${text} Copy these files into the folder of this talk and link them in its head, or the paste is not drawn as in that deck.`);
+  arrival.notes.push(`${text} Copy these files into the folder of this talk and link them in its head, or the paste is not displayed as in that deck.`);
 }
 
 export const AFTER: Step[] = [nameMacros, nameTheme, nameOwnFiles];

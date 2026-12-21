@@ -848,7 +848,7 @@ export function mount(root: ParentNode): Bundle[] {
     const id = el.dataset.bundle ?? '';
     const text = document.getElementById(id)?.textContent ?? null;
     if (REPORTED.has(el) && REPORTED.get(el) === text) continue;
-    const report = (reason: string) => { REPORTED.set(el, text); console.error(`beeson: the bundle ${id} is not drawn, since ${reason}`); };
+    const report = (reason: string) => { REPORTED.set(el, text); console.error(`beeson: the bundle ${id} is not displayed, since ${reason}`); };
     const data = text === null ? `the JSON script with the id "${id}" is not found` : parseBundle(text);
     if (typeof data === 'string') { report(data); continue; }
     const THREE = three();

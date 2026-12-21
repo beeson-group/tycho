@@ -193,7 +193,7 @@ export class Comments {
     const text = withMentions(body.text);
     if (isFailure(text)) return text;
     if (this.locked) return readOnly();
-    if (this.threads.size >= this.maxThreads) return fail(409, `a deck holds at most ${this.maxThreads} threads`);
+    if (this.threads.size >= this.maxThreads) return fail(409, `a deck has at most ${this.maxThreads} threads`);
     if (this.bytes + bytesOf(text) > this.maxBytes) return tooLarge();
     const n = typeof body.base === 'string' ? this.authority.reach(body.base) : null;
     if (n === null) return fail(409, 'base is not in the log, read the deck again');
@@ -225,7 +225,7 @@ export class Comments {
     if (held) return held.author === person ? thread : fail(409, 'the id is taken');
     const text = withMentions(body.text);
     if (isFailure(text)) return text;
-    if (thread.replies.length >= REPLIES_MAX) return fail(409, `a thread holds at most ${REPLIES_MAX} replies`);
+    if (thread.replies.length >= REPLIES_MAX) return fail(409, `a thread has at most ${REPLIES_MAX} replies`);
     if (this.locked) return readOnly();
     const reply: CommentReply = { id: (body.id as string | undefined) ?? newId(), author: person, time: this.now(), text };
     const size = replyBytes(reply);
@@ -425,7 +425,7 @@ export class Comments {
     const tag = startTagAt(text, a.start);
     if (!tag || tag.end !== a.end) return fail(400, 'anchor is not a start tag');
     const holder = slideAnchorAt(slides, tag.start);
-    if (s && (holder?.start !== slideTag!.start)) return fail(400, 'slide does not hold the anchor');
+    if (s && (holder?.start !== slideTag!.start)) return fail(400, 'slide does not contain the anchor');
     return { anchor: tag, slide: holder };
   }
 

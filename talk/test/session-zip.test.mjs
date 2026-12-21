@@ -307,7 +307,7 @@ async function backdropsDrawn(name, deckFile) {
       assert.ok(seen && seen.trajectories > 0 && seen.painted, `in ${name}, the backdrop of ${path} reads ${JSON.stringify(seen)}`);
     }
     if (chrome) {
-      assert.deepEqual((await page.evaluate('window.__warnings')).filter((w) => /is not drawn/.test(w)), []);
+      assert.deepEqual((await page.evaluate('window.__warnings')).filter((w) => /is not displayed/.test(w)), []);
       assert.deepEqual(page.errors, []);
     }
     assert.deepEqual(await page.evaluate(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => !n.startsWith(${JSON.stringify(from)}))`), []);
@@ -674,7 +674,7 @@ test('a guest downloads the single web page through the relay with its last edit
   await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] .beeson-export-mode [aria-checked="true"]')?.dataset.mode === 'light'`, 10_000);
   await press(guest, BUTTON('Download'));
   const single = await downloaded(dir, `${NAME}.html`);
-  const told = `${NAME}.html holds the whole talk. Open it with a double click, without the talk folder and without a network.`;
+  const told = `${NAME}.html contains the whole talk. Open it with a double click, without the talk folder and without a network.`;
   await guest.waitFor(`[...document.querySelectorAll('dialog.beeson-edit-dialog[open]')].some((d) => d.querySelector('h3')?.textContent === 'Single Web Page' && d.querySelector('p').textContent === ${JSON.stringify(told)})`, 60_000);
   assert.deepEqual(await guest.evaluate('window.__saved'), [`${NAME}.html`]);
   const html = single.toString('utf8');

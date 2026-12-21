@@ -294,7 +294,14 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           legend: string;
           current: boolean;
           hits: number;
+          held: string[];
+          own: boolean;
+          banded: number;
+          hidden: boolean;
+          fits: boolean;
         }>(`
+          catalogPage.ui.panel.constructor.envelopeMembers = 8;
+          await set(control('member'), 2);
           const start = places();
           await axis('y', 'local');
           const { panel } = catalogPage.ui;
@@ -327,16 +334,45 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           };
           check(1);
           const slider = control('horizon');
+          const range = () => {
+            const j = panel.hits.members.indexOf(catalogPage.slot.member);
+            return [panel.hits.top[j], panel.hits.bottom[j]].join();
+          };
+          const held = [];
           for (const horizon of [4, 0.25]) {
+            const kept = range();
             slider.value = String(horizon);
             for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type, { bubbles: true }));
             await new Promise((r) => requestAnimationFrame(r));
             moves.push(...moved(before).map((p) => horizon + ': ' + p));
+            while (e.job.computed < e.members.length) {
+              if (range() !== kept) held.push(horizon + ': ' + kept + ' became ' + range());
+              await new Promise((r) => requestAnimationFrame(r));
+            }
             await done();
             moves.push(...moved(before).map((p) => horizon + ', refined: ' + p));
             check(horizon);
           }
+          const banded = Array.from(panel.hits.members).filter((i, k) => !e.members.includes(i) && panel.hits.top[k] < panel.hits.py[k] - 1).length;
+          const press = async (id) => {
+            panel.legend.shadowRoot.querySelector('.row[data-id=' + id + ']').click();
+            await settle();
+          };
+          await press('envelope');
+          await press('floquet');
+          const hidden = !Array.from(panel.hits.top).some(Number.isFinite);
+          await press('envelope');
+          await press('floquet');
+          panel.legend.collapsed = false;
+          await settle();
+          const rows = panel.legend.shadowRoot.querySelector('.rows');
+          const fits = rows.scrollWidth <= rows.clientWidth;
           return {
+            held,
+            own: e.currentJob !== null,
+            banded,
+            hidden,
+            fits,
             moves,
             count: e.members.length,
             shown: shown.length,
@@ -350,12 +386,15 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           };`);
         expect(await errors()).toEqual([]);
         expect(seen.moves).toEqual([]);
-        expect(seen.count).toBe(Math.min(seen.shown, 64));
+        expect(seen.count).toBe(Math.min(seen.shown, 8));
         expect(seen.ends).toBe(true);
         expect(seen.below).toBeGreaterThanOrEqual(-1e-12);
         for (const d of seen.off) expect(d).toBeLessThan(1e-12);
         expect(seen.same).toBe(true);
-        expect(seen.legend).toBe('Envelope,Floquet exponent');
+        expect(seen.legend).toBe('Envelope,Floquet');
+        expect([seen.held, seen.own]).toEqual([[], true]);
+        expect(seen.banded).toBeGreaterThan(seen.shown / 2);
+        expect([seen.hidden, seen.fits]).toEqual([true, true]);
         expect([seen.current, seen.hits]).toEqual([true, seen.shown]);
       }, 120_000);
 

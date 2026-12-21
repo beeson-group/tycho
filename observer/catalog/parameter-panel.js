@@ -369,7 +369,6 @@ const SHADES = 128;
 const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
 const HIDDEN_AT_FIRST = ["tripling", "quadrupling"];
 const SETTLE = 100;
-const ENVELOPE_MEMBERS = 64;
 const ENVELOPE_CHUNK = 4;
 const FLOQUET_DASH = [5, 4];
 const INITIAL_STATE = ["x", "y", "z", "vx", "vy", "vz"];
@@ -1090,6 +1089,7 @@ export class ChartGestures {
 let styled = false;
 
 export class ParameterPanel {
+  static envelopeMembers = 64;
   #data = null;
   #listed = "";
   #fitted = "";
@@ -1105,7 +1105,7 @@ export class ParameterPanel {
   #changedAt = -Infinity;
   #settling = 0;
   #computing = { orbit: null, job: null };
-  #envelope = { family: null, key: "", members: [], job: null, current: -1, currentJob: null };
+  #envelope = { family: null, key: "", members: [], job: null, current: -1, currentJob: null, held: undefined };
   #envelopeShown = false;
   #redraw = 0;
 
@@ -1454,7 +1454,7 @@ export class ParameterPanel {
       const shown = data.shown ?? Array.from({ length: floquets.length }, (_, i) => i);
       const e = this.#envelopes(data, horizon, shown);
       const computed = (job) => (job === null ? [] : [...job.lows, ...job.highs].filter((v) => !Number.isNaN(v)));
-      envelopeValues = [Array.from(shown, (i) => floquets[i]), computed(e.job), computed(e.currentJob)];
+      envelopeValues = [Array.from(shown, (i) => floquets[i]), computed(e.job), this.#currentRange(e) ?? []];
     } else this.#stopEnvelopes();
     const curves = drawn.map((i) => {
       const orbit = data.orbit(i);
@@ -1766,7 +1766,7 @@ export class ParameterPanel {
 
   #envelopes(data, horizon, shown) {
     const e = this.#envelope;
-    const members = sampled(shown, ENVELOPE_MEMBERS);
+    const members = sampled(shown, ParameterPanel.envelopeMembers);
     const key = `${data.massRatio} ${members.join()}`;
     const orbitOf = (i) => ({
       state: INITIAL_STATE.map((id) => columnOf(data.members, id)[i]),
@@ -1778,10 +1778,14 @@ export class ParameterPanel {
       this.#stopEnvelopes();
       Object.assign(e, { family: data.members, key, members, job: job(members.map(orbitOf)) });
     }
-    e.job.periods = horizon;
+    if (e.job.periods !== horizon) {
+      e.held = this.#currentRange(e);
+      e.job.periods = horizon;
+    }
     const current = data.current ?? -1;
     if (e.current !== current) {
       e.currentJob?.cancel();
+      e.held = undefined;
       e.current = current;
       e.currentJob = current >= 0 && !members.includes(current) ? job([orbitOf(current)]) : null;
     }
@@ -1789,11 +1793,17 @@ export class ParameterPanel {
     return e;
   }
 
+  #currentRange(e) {
+    if (e.held !== undefined && e.job.computed < e.members.length) return e.held;
+    const job = e.currentJob;
+    return job === null || Number.isNaN(job.lows[0]) ? null : [job.lows[0], job.highs[0]];
+  }
+
   #stopEnvelopes() {
     const e = this.#envelope;
     e.job?.cancel();
     e.currentJob?.cancel();
-    Object.assign(e, { family: null, key: "", members: [], job: null, current: -1, currentJob: null });
+    Object.assign(e, { family: null, key: "", members: [], job: null, current: -1, currentJob: null, held: undefined });
   }
 
   #later() {
@@ -1821,11 +1831,12 @@ export class ParameterPanel {
     e.members.forEach((i, k) => {
       if (!Number.isNaN(e.job.lows[k])) range.set(i, [e.job.lows[k], e.job.highs[k]]);
     });
-    if (e.currentJob !== null && !Number.isNaN(e.currentJob.lows[0])) range.set(e.current, [e.currentJob.lows[0], e.currentJob.highs[0]]);
+    const own = this.#currentRange(e);
+    if (own !== null) range.set(e.current, own);
     g.lineJoin = "round";
     g.lineWidth = 1.5;
     g.strokeStyle = g.fillStyle = ink;
-    if (!this.hidden.has("family"))
+    if (!this.hidden.has("envelope"))
       for (const run of runs([...e.members].filter((i) => range.has(i)).sort((a, b) => a - b))) {
         g.globalAlpha = 0.18;
         g.beginPath();
@@ -1850,12 +1861,23 @@ export class ParameterPanel {
       g.setLineDash([]);
     }
     const [hx, hy] = [Float32Array.from(shown, xOf), Float32Array.from(shown, (i) => yOf(floquets[i]))];
-    const band = this.hidden.has("family") ? new Map() : range;
+    const band = this.hidden.has("envelope") ? new Map() : range;
     const floquet = !this.hidden.has("floquet");
-    const drawn = (i, k) => {
-      const ys = [...(floquet ? [hy[k]] : []), ...(band.has(i) ? band.get(i).map(yOf) : [])];
-      return ys.length > 0 ? ys : [hy[k]];
+    const known = [...band.keys()].sort((a, b) => a - b);
+    const bandAt = (i) => {
+      if (band.has(i)) return band.get(i);
+      let [lo, hi] = [0, known.length];
+      while (lo < hi) {
+        const m = (lo + hi) >> 1;
+        if (known[m] < i) lo = m + 1;
+        else hi = m;
+      }
+      const [a, b] = [known[lo - 1], known[lo]];
+      if (a === undefined || b === undefined || (data.pieces ?? []).some((p) => a < p && p <= b)) return [];
+      const t = (i - a) / (b - a);
+      return band.get(a).map((v, side) => v + (band.get(b)[side] - v) * t);
     };
+    const drawn = (i, k) => [...(floquet ? [hy[k]] : []), ...bandAt(i).map(yOf)];
     const top = Float32Array.from(shown, (i, k) => Math.min(...drawn(i, k)));
     const bottom = Float32Array.from(shown, (i, k) => Math.max(...drawn(i, k)));
     Object.assign(this.hits, { members: shown, px: hx, py: hy, top, bottom });
@@ -1966,8 +1988,8 @@ export class ParameterPanel {
     const entries = [
       ...(this.#envelopeShown
         ? [
-            { id: "family", label: "Envelope", line: { band: true, opacity: 0.3 } },
-            { id: "floquet", label: "Floquet exponent", line: { dash: FLOQUET_DASH } },
+            { id: "envelope", label: "Envelope", line: { band: true, opacity: 0.3 } },
+            { id: "floquet", label: "Floquet", line: { dash: FLOQUET_DASH } },
           ]
         : [
             {
@@ -1992,7 +2014,7 @@ export class ParameterPanel {
     ]
       .slice(0, 1 + Object.keys(BIFURCATION).length)
       .map((entry) =>
-        (this.#along || this.#envelopeShown) && !["family", "floquet"].includes(entry.id)
+        (this.#along || this.#envelopeShown) && !["family", "envelope", "floquet"].includes(entry.id)
           ? { ...entry, hidden: true, fixed: true }
           : { ...entry, hidden: this.hidden.has(entry.id) },
       );

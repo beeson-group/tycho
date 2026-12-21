@@ -9,6 +9,7 @@ import { canEdit, FULL, isToken, type HelloRequest, type NameRequest, type OpPos
 import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
 import { classesOf, tokenize } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
+import { coldHtml, warmTheme } from './cold.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
 import { Disk, readOwnFile, readText, renameRetried } from './disk.ts';
 import { UNCONFINED } from '../../scripts/figures.mjs';
@@ -1014,7 +1015,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   }
 
   const refused = new Set<string>();
-  function indexHtml(request: Request, caller?: Caller): Response {
+  async function indexHtml(request: Request, caller?: Caller): Promise<Response> {
     let version = authority.version;
     let html = authority.text;
     const names = paramNames(request.query);
@@ -1042,6 +1043,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
     }
     let bootJson: string | null = null;
     let injectHead = '';
+    let editorScripts = '';
+    const cold = !!options.themeFingerprint && warmTheme(request.headers.cookie) !== options.themeFingerprint;
     if (names.has('session')) {
       const mode = request.headers['sec-fetch-mode'];
       const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
@@ -1059,10 +1062,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (managed && caller && names.has('edit') && navigation) {
         const vJson = JSON.stringify(version);
         const themePrefix = options.themeFingerprint ? `@${options.themeFingerprint}/theme` : 'theme';
-        injectHead = `<script>try{const u=new URL(location.href);if(u.searchParams.has('ticket')||u.searchParams.get('v')!==${vJson}){u.searchParams.delete('ticket');u.searchParams.set('v',${vJson});history.replaceState(null,'',u.pathname+u.search.replace(/=(?=&|$)/g,'')+u.hash);}}catch{}</script>\n`
-          + `<script defer src="${themePrefix}/editor-session.js"></script>\n`
+        injectHead = `<script>try{const u=new URL(location.href);if(u.searchParams.has('ticket')||u.searchParams.get('v')!==${vJson}){u.searchParams.delete('ticket');u.searchParams.set('v',${vJson});history.replaceState(null,'',u.pathname+u.search.replace(/=(?=&|$)/g,'')+u.hash);}}catch{}</script>\n`;
+        editorScripts = `<script defer src="${themePrefix}/editor-session.js"></script>\n`
           + `<script defer src="${themePrefix}/session.js" data-slides-session></script>\n`
           + `<script defer src="${themePrefix}/editor.js" data-slides-editor></script>\n`;
+        injectHead += cold ? '<script type="text/plain" data-slides-editor></script>\n' : editorScripts;
         const auth: AuthIdentity = { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role) };
         const joined = people.hello('', undefined, undefined, request.direct, false, auth);
         if (!('taken' in joined) && !('empty' in joined) && !('full' in joined)) {
@@ -1114,11 +1118,12 @@ export function openProject(options: ProjectOptions): ProjectSession {
         html = `${injectHead}${html}`;
       }
     }
-    if (bootJson) {
-      const tag = `<script type="application/json" id="beeson-session-boot">${bootJson}</script>`;
+    const tag = `${bootJson ? `<script type="application/json" id="beeson-session-boot">${bootJson}</script>\n` : ''}${cold ? editorScripts : ''}`;
+    if (tag) {
       const closeBody = html.lastIndexOf('</body>');
-      html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
+      html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}${html.slice(closeBody)}` : `${html}\n${tag}`;
     }
+    if (cold && editorScripts) html = await coldHtml(html, options.themeFingerprint!, root, overlays);
     const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
     return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra, ...guard(html) }, body };
   }

@@ -811,6 +811,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           return { names, titles, days, without, steps };`);
         const along = ['phase', 'local', 'time', 'orbit-x', 'orbit-y', 'orbit-z', 'orbit-vx', 'orbit-vy', 'orbit-vz'];
         const perOrbit = ['jacobi', 'period', 'stability', 'x', 'y', 'z', 'vx', 'vy', 'vz', 'member'];
+        const alongOnly = along.filter((id) => id !== 'local');
         expect(seen.names.slice(-9)).toEqual(['phase', 'local stability', 't', 'x', 'y', 'z', 'ẋ', 'ẏ', 'ż']);
         expect(seen.titles).toEqual([
           'Phase along the orbit, θ [deg]',
@@ -822,11 +823,11 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         expect(seen.days).toEqual(['Local stability [day⁻¹] ×0.5', 'Time along the orbit, t [days] ×2', 'Position along the orbit, y [km] ×3']);
         expect(seen.without).toEqual(perOrbit);
         expect(seen.steps).toEqual([
-          { axes: ['jacobi', 'period'], disabled: [[], along], icon: 'layers' },
+          { axes: ['jacobi', 'period'], disabled: [[], alongOnly], icon: 'layers' },
           { axes: ['phase', 'local'], disabled: [[], perOrbit], icon: 'sheet' },
           { axes: ['phase', 'orbit-x'], disabled: [[], perOrbit], icon: 'sheet' },
           { axes: ['orbit-y', 'orbit-x'], disabled: [[], perOrbit], icon: 'sheet' },
-          { axes: ['jacobi', 'period'], disabled: [[], along], icon: 'layers' },
+          { axes: ['jacobi', 'period'], disabled: [[], alongOnly], icon: 'layers' },
           { axes: ['local', 'orbit-x'], disabled: [[], perOrbit], icon: 'sheet' },
         ]);
       });

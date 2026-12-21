@@ -1,8 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_STABILITY, localStability, type PeriodicOrbit } from '../src/cr3bp';
+import { ENVELOPE_PHASES, LOCAL_STABILITY, localStability, localStabilityEnvelope, monodromy, stabilityIndex, type PeriodicOrbit } from '../src/cr3bp';
 import * as index from '../src/index';
-import { LocalStabilityComputation, localStabilityColor, localStabilityLegend, localStabilityRange } from '../src/runtime/local-stability';
+import {
+  LocalStabilityComputation,
+  LocalStabilityEnvelopeComputation,
+  localStabilityColor,
+  localStabilityLegend,
+  localStabilityRange,
+} from '../src/runtime/local-stability';
 import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { MemoryArrays } from '../src/container';
@@ -192,5 +198,152 @@ describe('a local stability computation', () => {
     expect(c.bytes).toBe(0);
     c.horizon = orbit.period / 2;
     expect(frames.size).toBe(0);
+  });
+});
+
+describe('the envelope of the local stability', () => {
+  const lyapunov = JSON.parse(readFileSync(new URL('../../observer/catalog/sample/earth-moon_lyapunov_L1.json', import.meta.url), 'utf-8')) as {
+    system: { mass_ratio: string };
+    fields: string[];
+    data: (string | number)[][];
+  };
+  const field = (row: (string | number)[], name: string) => Number(row[lyapunov.fields.indexOf(name)]);
+  const first = lyapunov.data[0]!;
+  const orbit: PeriodicOrbit = {
+    state: ['x', 'y', 'z', 'vx', 'vy', 'vz'].map((name) => field(first, name)),
+    period: field(first, 'period'),
+    mass_ratio: Number(lyapunov.system.mass_ratio),
+  };
+  const nu = field(first, 'stability');
+  const floquet = Math.log(nu + Math.sqrt(nu * nu - 1)) / orbit.period;
+  const halo = (
+    JSON.parse(readFileSync(new URL('../../spec/objects/manifolds.json', import.meta.url), 'utf-8')) as { orbits: Record<string, { recipe: PeriodicOrbit }> }
+  ).orbits['earth-moon-halo-l1']!.recipe;
+
+  it('is exported from the runtime', () => {
+    expect([index.localStabilityEnvelope, index.LocalStabilityEnvelopeComputation, index.ENVELOPE_PHASES]).toEqual([
+      localStabilityEnvelope,
+      LocalStabilityEnvelopeComputation,
+      ENVELOPE_PHASES,
+    ]);
+  });
+
+  it('gives the envelope of the first member of the Earth–Moon L1 Lyapunov family of JPL at 240 phases', () => {
+    expect(orbit.period).toBeCloseTo(7.4458, 4);
+    expect(floquet).toBeCloseTo(0.7289, 4);
+    for (const [periods, lo, hi] of [
+      [1, 0.7373, 1.7811],
+      [4, 0.731, 0.9895],
+      [1 / 4, 1.146, 3.736],
+    ] as const) {
+      const [low, high] = localStabilityEnvelope(orbit, { periods });
+      expect(low, `the least value at ${periods} T`).toBeCloseTo(lo, 3);
+      expect(high, `the largest value at ${periods} T`).toBeCloseTo(hi, 3);
+    }
+  });
+
+  it('is never below the Floquet exponent over one period', () => {
+    expect(localStabilityEnvelope(orbit)[0]).toBeGreaterThanOrEqual(floquet);
+    const index = stabilityIndex(monodromy(halo).matrix);
+    expect(localStabilityEnvelope(halo)[0]).toBeGreaterThanOrEqual(Math.log(index + Math.sqrt(index * index - 1)) / halo.period);
+  });
+
+  it('is the least and the largest local stability at the phases', () => {
+    for (const periods of [1 / 16, 1, 2.5]) {
+      const values = localStability(
+        orbit,
+        Array.from({ length: ENVELOPE_PHASES }, (_, i) => (i * orbit.period) / ENVELOPE_PHASES),
+        { horizon: periods * orbit.period },
+      );
+      const [low, high] = localStabilityEnvelope(orbit, { periods });
+      expect(low).toBeCloseTo(Math.min(...values), 10);
+      expect(high).toBeCloseTo(Math.max(...values), 10);
+    }
+  });
+
+  it('throws a RangeError on a horizon below one step between the phases', () => {
+    expect(() => localStabilityEnvelope(orbit, { periods: 0 })).toThrow(RangeError);
+    expect(() => localStabilityEnvelope(orbit, { periods: 1, phases: 16 })).not.toThrow();
+    expect(() => localStabilityEnvelope(orbit, { periods: 1 / 64, phases: 16 })).toThrow(RangeError);
+  });
+
+  describe('computed across frames', () => {
+    let frames: Map<number, () => void>;
+    let last = 0;
+    const flush = (most = 1000000) => {
+      let n = 0;
+      for (; frames.size > 0 && n < most; n++) {
+        const [id, f] = frames.entries().next().value as [number, () => void];
+        frames.delete(id);
+        f();
+      }
+      return n;
+    };
+
+    beforeEach(() => {
+      frames = new Map();
+      globalThis.requestAnimationFrame = (f: FrameRequestCallback) => (frames.set(++last, () => f(0)), last);
+      globalThis.cancelAnimationFrame = (id: number) => void frames.delete(id);
+    });
+
+    afterEach(() => {
+      Reflect.deleteProperty(globalThis, 'requestAnimationFrame');
+      Reflect.deleteProperty(globalThis, 'cancelAnimationFrame');
+      vi.restoreAllMocks();
+    });
+
+    const clock = () => {
+      let t = 0;
+      vi.spyOn(performance, 'now').mockImplementation(() => (t += 1));
+    };
+
+    it('computes the envelope of each orbit in their order, and calls update as they are computed', () => {
+      clock();
+      const counts: number[] = [];
+      const c = new LocalStabilityEnvelopeComputation([orbit, halo], { chunk: 20 }, (e) => counts.push(e.computed));
+      expect([c.computed, Number.isNaN(c.lows[0]), Number.isNaN(c.highs[1])]).toEqual([0, true, true]);
+      flush();
+      expect(counts.at(-1)).toBe(2);
+      expect(counts).toEqual([...counts].sort((a, b) => a - b));
+      expect([c.lows[0], c.highs[0]]).toEqual(localStabilityEnvelope(orbit));
+      expect([c.lows[1], c.highs[1]]).toEqual(localStabilityEnvelope(halo));
+    });
+
+    it('computes the envelopes again when the horizon is set, without integrating the orbits again', () => {
+      clock();
+      const c = new LocalStabilityEnvelopeComputation([orbit, halo], { chunk: 20 }, () => {});
+      const integrated = flush();
+      c.periods = 4;
+      expect([c.computed, c.periods]).toEqual([0, 4]);
+      const ran = flush();
+      expect(ran).toBeLessThan(integrated / 4);
+      expect([c.lows[0], c.highs[0]]).toEqual(localStabilityEnvelope(orbit, { periods: 4 }));
+      expect([c.lows[1], c.highs[1]]).toEqual(localStabilityEnvelope(halo, { periods: 4 }));
+      c.periods = 4;
+      expect(frames.size).toBe(0);
+    });
+
+    it('takes a horizon set while the orbits are integrated', () => {
+      clock();
+      const c = new LocalStabilityEnvelopeComputation([orbit, halo], { chunk: 20 }, () => {});
+      flush(3);
+      c.periods = 1 / 4;
+      expect(frames.size).toBe(1);
+      flush();
+      expect([c.computed, c.lows[1], c.highs[1]]).toEqual([2, ...localStabilityEnvelope(halo, { periods: 1 / 4 })]);
+    });
+
+    it('stops at cancel without calling update, and refuses an invalid horizon', () => {
+      clock();
+      let updates = 0;
+      expect(() => new LocalStabilityEnvelopeComputation([orbit], { periods: 0 }, () => {})).toThrow(RangeError);
+      expect(frames.size).toBe(0);
+      const c = new LocalStabilityEnvelopeComputation([orbit], {}, () => updates++);
+      expect(() => (c.periods = -1)).toThrow(RangeError);
+      flush(2);
+      c.cancel();
+      flush();
+      expect([updates, c.computed]).toEqual([0, 0]);
+    });
   });
 });

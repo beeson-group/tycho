@@ -281,6 +281,117 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
         }, 120_000);
       }
 
+      it('displays the envelope of the local stability over the displayed members against a member parameter, with the Floquet exponent dashed, and moves no other part while it is refined or when the horizon is changed', async () => {
+        await open(size);
+        const seen = await run<{
+          moves: string[];
+          count: number;
+          shown: number;
+          ends: boolean;
+          below: number;
+          off: number[];
+          same: boolean;
+          legend: string;
+          current: boolean;
+          hits: number;
+        }>(`
+          await axis('y', 'local');
+          const { panel } = catalogPage.ui;
+          const before = places();
+          const e = panel.envelope;
+          const job = e.job;
+          const done = async () => {
+            while (e.job.computed < e.members.length || (e.currentJob && e.currentJob.computed < 1)) await new Promise((r) => requestAnimationFrame(r));
+            await settle();
+          };
+          const moves = [];
+          const shown = catalogPage.slot.members;
+          for (let k = 0; k < 3; k++) {
+            await new Promise((r) => requestAnimationFrame(r));
+            moves.push(...moved(before).map((p) => 'refining: ' + p));
+          }
+          await done();
+          moves.push(...moved(before).map((p) => 'refined: ' + p));
+          const branch = catalogPage.slot.branch;
+          const mu = catalogPage.catalog.system(catalogPage.slot.record.system).mass_ratio;
+          const orbitOf = (i) => ({ state: ['x', 'y', 'z', 'vx', 'vy', 'vz'].map((id) => branch.value(id, i)), period: branch.value('period', i), mass_ratio: mu });
+          const floquet = (i) => { const nu = branch.value('stability', i); return nu > 1 ? Math.log(nu + Math.sqrt(nu * nu - 1)) / branch.value('period', i) : 0; };
+          let below = 0;
+          e.members.forEach((i, k) => { below = Math.min(below, e.job.lows[k] - floquet(i)); });
+          const probe = e.members.length >> 1;
+          const off = [];
+          const check = (periods) => {
+            const [lo, hi] = tycho.localStabilityEnvelope(orbitOf(e.members[probe]), { periods });
+            off.push(Math.abs(e.job.lows[probe] - lo), Math.abs(e.job.highs[probe] - hi));
+          };
+          check(1);
+          const slider = control('horizon');
+          for (const horizon of [4, 0.25]) {
+            slider.value = String(horizon);
+            for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type, { bubbles: true }));
+            await new Promise((r) => requestAnimationFrame(r));
+            moves.push(...moved(before).map((p) => horizon + ': ' + p));
+            await done();
+            moves.push(...moved(before).map((p) => horizon + ', refined: ' + p));
+            check(horizon);
+          }
+          return {
+            moves,
+            count: e.members.length,
+            shown: shown.length,
+            ends: e.members[0] === shown[0] && e.members[1] === shown.at(-1) && e.members.every((i) => shown.includes(i)),
+            below,
+            off,
+            same: e.job === job,
+            legend: panel.legend.entries.filter((entry) => !entry.fixed).map((entry) => entry.label).join(),
+            current: panel.hits.members.includes(catalogPage.slot.member),
+            hits: panel.hits.members.length,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.moves).toEqual([]);
+        expect(seen.count).toBe(Math.min(seen.shown, 64));
+        expect(seen.ends).toBe(true);
+        expect(seen.below).toBeGreaterThanOrEqual(-1e-12);
+        for (const d of seen.off) expect(d).toBeLessThan(1e-12);
+        expect(seen.same).toBe(true);
+        expect(seen.legend).toBe('Envelope,Floquet exponent');
+        expect([seen.current, seen.hits]).toEqual([true, seen.shown]);
+      }, 120_000);
+
+      it('cancels the envelope of a family when the family is changed, and selects the nearest member on a click of the envelope', async () => {
+        await open(size);
+        const seen = await run<{ frozen: boolean; other: boolean; computing: boolean }>(`
+          await axis('y', 'local');
+          const { panel } = catalogPage.ui;
+          const old = panel.envelope.job;
+          await new Promise((r) => requestAnimationFrame(r));
+          await set(control('family'), 'lyapunov');
+          const at = old.computed;
+          for (let k = 0; k < 20; k++) await new Promise((r) => requestAnimationFrame(r));
+          const e = panel.envelope;
+          return { frozen: old.computed === at && at < old.lows.length, other: e.job !== old, computing: e.job.computed > 0 };`);
+        expect(seen).toEqual({ frozen: true, other: true, computing: true });
+        const at = await run<{ x: number; y: number; member: number; before: number }>(`
+          const { panel } = catalogPage.ui;
+          panel.canvas.scrollIntoView({ block: 'center' });
+          await settle();
+          const b = panel.canvas.getBoundingClientRect();
+          const third = Math.floor(panel.hits.members.length / 3);
+          const pick = panel.hits.members[third] === catalogPage.slot.member ? third + 1 : third;
+          return { x: b.left + panel.hits.px[pick], y: b.top + (panel.plot.top + panel.plot.bottom) / 2, member: panel.hits.members[pick], before: catalogPage.slot.member };`);
+        if (size.phone) {
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+          await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+        }
+        const member = await run<number>(`await settle(); return catalogPage.slot.member;`);
+        expect(at.member).not.toBe(at.before);
+        expect(member).toBe(at.member);
+        expect(await errors()).toEqual([]);
+      }, 120_000);
+
       it('moves the clock of the viewer to the nearest point of the current member on a click of the panel, and moves its marker with the clock while it plays', async () => {
         await open(size);
         const at = await run<{ x: number; y: number; q: number }>(`

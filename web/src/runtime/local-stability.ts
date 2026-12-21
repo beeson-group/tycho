@@ -1,4 +1,14 @@
-import { LOCAL_STABILITY, factorizationStepwise, localStabilityStepwise, type OrbitFactorization, type PeriodicOrbitLike } from '../cr3bp.js';
+import {
+  ENVELOPE_PHASES,
+  LOCAL_STABILITY,
+  envelopeStepwise,
+  factorizationStepwise,
+  localStabilityStepwise,
+  orbitPhasesStepwise,
+  type OrbitFactorization,
+  type OrbitPhases,
+  type PeriodicOrbitLike,
+} from '../cr3bp.js';
 import type { Color, ColorSpec, Overlay } from '../scene.js';
 import { colormap } from './colormaps.js';
 
@@ -100,6 +110,97 @@ export class LocalStabilityComputation {
     }
     this.done = true;
     this.update(this);
+  }
+}
+
+/**
+ * The {@link localStabilityEnvelope} of each orbit of `orbits` in their order, at the horizon `periods` of each orbit, computed in steps of `chunk` ms per
+ * animation frame. `update` is called after each frame in which the envelope of an orbit is computed. Each orbit is integrated once. When `periods` is set again, the
+ * envelopes are computed again in the same order without integrating the orbits again.
+ */
+export class LocalStabilityEnvelopeComputation {
+  /** The least local stability along each orbit in TU⁻¹, NaN until it is computed. */
+  readonly lows: Float64Array;
+  /** The largest local stability along each orbit in TU⁻¹, NaN until it is computed. */
+  readonly highs: Float64Array;
+  /** The number of orbits, from the first, whose envelopes are computed at `periods`. */
+  computed = 0;
+  private readonly phases: (OrbitPhases | null)[];
+  private readonly orbitSteps: (Generator<void, OrbitPhases> | null)[];
+  private steps: Generator<void, [number, number]> | null = null;
+  private horizon: number;
+  private readonly chunk: number;
+  private canceled = false;
+  private frame = 0;
+
+  constructor(
+    private readonly orbits: readonly PeriodicOrbitLike[],
+    options: { periods?: number; chunk?: number },
+    private readonly update: (computation: LocalStabilityEnvelopeComputation) => void,
+  ) {
+    this.lows = new Float64Array(orbits.length).fill(NaN);
+    this.highs = new Float64Array(orbits.length).fill(NaN);
+    this.phases = orbits.map(() => null);
+    this.orbitSteps = orbits.map(() => null);
+    this.horizon = this.checked(options.periods ?? 1);
+    this.chunk = options.chunk ?? 8;
+    this.frame = requestAnimationFrame(() => this.step());
+  }
+
+  /** The horizon in periods of each orbit. Setting it computes the envelopes again from the first orbit. */
+  get periods(): number {
+    return this.horizon;
+  }
+
+  set periods(periods: number) {
+    const horizon = this.checked(periods);
+    if (this.canceled || horizon === this.horizon) return;
+    const running = this.computed < this.orbits.length;
+    this.horizon = horizon;
+    this.computed = 0;
+    this.steps = null;
+    if (!running) this.frame = requestAnimationFrame(() => this.step());
+  }
+
+  private checked(periods: number): number {
+    if (!(Math.round(periods * ENVELOPE_PHASES) >= 1 && periods < Infinity))
+      throw new RangeError(`the horizon of the envelope is at least 1/${ENVELOPE_PHASES} period, not ${periods}`);
+    return periods;
+  }
+
+  /** Stops the computation. `update` is not called again. */
+  cancel(): void {
+    cancelAnimationFrame(this.frame);
+    this.canceled = true;
+    this.steps = null;
+  }
+
+  private step(): void {
+    if (this.canceled) return;
+    const end = performance.now() + this.chunk;
+    let changed = false;
+    while (this.computed < this.orbits.length && performance.now() < end) {
+      const k = this.computed;
+      const phases = this.phases[k];
+      if (phases === null) {
+        this.orbitSteps[k] ??= orbitPhasesStepwise(this.orbits[k]!);
+        const s = this.orbitSteps[k].next();
+        if (s.done) {
+          this.phases[k] = s.value;
+          this.orbitSteps[k] = null;
+        }
+        continue;
+      }
+      this.steps ??= envelopeStepwise(phases, this.horizon);
+      const s = this.steps.next();
+      if (!s.done) continue;
+      [this.lows[k], this.highs[k]] = s.value;
+      this.steps = null;
+      this.computed++;
+      changed = true;
+    }
+    if (this.computed < this.orbits.length) this.frame = requestAnimationFrame(() => this.step());
+    if (changed) this.update(this);
   }
 }
 

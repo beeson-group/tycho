@@ -6,37 +6,8 @@ import { fileInside, segmentsOf, type Overlays } from './http.ts';
 const INLINE_FONT = /latin-modern-roman-(?:400-normal|400-italic|500-normal)\.woff2$/;
 const FACE = /@font-face\s*\{[^}]*\}/gi;
 const CSS_URL = /url\((["']?)(?![a-z]+:|\/|#)([^"')]+)\1\)/gi;
-const STEP = 1e4;
 const run = (late: string[]): string =>
-  `<script>{const c=window.__slidesCold=()=>{const t=document.querySelector('script[data-cold]'),s=document.createElement('script');for(const a of t.attributes)if(a.name!=='type'&&a.name!=='data-cold')s.setAttribute(a.name,a.value);Object.defineProperty(s,'src',{value:new URL(t.dataset.cold,document.baseURI).href});s.text=t.text.replaceAll('<\\x01','<');t.replaceWith(s)},n=(a)=>{let p=0,d=0;return a.map((v)=>(p+=d+=v)/${STEP})};c.unpack=(o)=>{for(const f of o.families){const[x,y]=f.points.map(n);f.points=x.map((v,i)=>[v,y[i]]);if(f.t)f.t=n(f.t)}return o};c.late=${JSON.stringify(late)}.map((u)=>new URL(u,document.baseURI).href);c.done=new Promise((r)=>c.end=r)}</script>`;
-
-function packed(text: string): string | null {
-  const body = /^\s*Beeson\.trajectories\(([\s\S]*)\);?\s*$/.exec(text)?.[1];
-  if (body === undefined) return null;
-  const steps = (values: number[]): number[] => {
-    let last = 0;
-    let slope = 0;
-    return values.map((v) => {
-      const whole = Math.round(v * STEP);
-      if (whole / STEP !== v) throw new Error('not on the grid');
-      const step = whole - last - slope;
-      slope = whole - last;
-      last = whole;
-      return step;
-    });
-  };
-  try {
-    const data = JSON.parse(body) as { families: { points: number[][]; t?: number[] }[] };
-    for (const f of data.families) {
-      if (!f.points.every((p) => p.length === 2)) return null;
-      f.points = [steps(f.points.map((p) => p[0])), steps(f.points.map((p) => p[1]))];
-      if (f.t) f.t = steps(f.t);
-    }
-    return `Beeson.trajectories(__slidesCold.unpack(${JSON.stringify(data)}))`;
-  } catch {
-    return null;
-  }
-}
+  `<script>{const c=window.__slidesCold=()=>{const t=document.querySelector('script[data-cold]'),s=document.createElement('script');for(const a of t.attributes)if(a.name!=='type'&&a.name!=='data-cold')s.setAttribute(a.name,a.value);Object.defineProperty(s,'src',{value:new URL(t.dataset.cold,document.baseURI).href});s.text=t.text.replaceAll('<\\x01','<');t.replaceWith(s)};c.late=${JSON.stringify(late)}.map((u)=>new URL(u,document.baseURI).href);c.done=new Promise((r)=>c.end=r)}</script>`;
 
 type Piece = { text: string; urls: string[]; faces?: string };
 const pieces = new Map<string, Promise<Piece | null>>();
@@ -53,7 +24,7 @@ export async function coldHtml(html: string, fp: string, root: string, overlays:
   const read = async (url: string): Promise<Piece | null> => {
     const text = (await bytes(url))?.toString('utf8');
     if (text === undefined || text.includes('\x01') || (url.endsWith('.css') && /<\/style/i.test(text))) return null;
-    if (!url.endsWith('.css')) return { text: (packed(text) ?? text).replace(/<(?=!--|\/?script)/gi, '<\x01'), urls: [url] };
+    if (!url.endsWith('.css')) return { text: text.replace(/<(?=!--|\/?script)/gi, '<\x01'), urls: [url] };
     const at = (rel: string) => posix.join(posix.dirname(url), rel);
     const fonts = new Map<string, string>();
     for (const m of text.matchAll(CSS_URL)) {

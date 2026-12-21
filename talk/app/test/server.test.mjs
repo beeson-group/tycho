@@ -2448,6 +2448,21 @@ test('dashboard returns launch tickets and index.html redeems a ticket in one ro
   assert.deepEqual(boot.hello.ops, []);
   assert.equal(boot.hello.text, undefined);
   assert.ok(boot.hello.token);
+  assert.match(html, /<script data-slides-tex>[\s\S]*window\.beesonTex/);
+  assert.doesNotMatch(html, /<script[^>]*src="[^"]*(?:highlight|notes|tycho|mathjax-config|tex-svg)\.js"/);
+  const deferMatch = /window\.__slidesDefer=([^;]+);/.exec(html);
+  assert.ok(deferMatch, 'missing __slidesDefer');
+  const defer = JSON.parse(deferMatch[1]);
+  assert.match(defer.tycho, /^@[0-9a-f]{12}\/theme\/vendor\/tycho\/tycho\.js$/);
+  assert.match(defer.mathjaxConfig, /^@[0-9a-f]{12}\/theme\/mathjax-config\.js$/);
+  assert.match(defer.mathjax, /^@[0-9a-f]{12}\/theme\/vendor\/mathjax\/tex-svg\.js$/);
+  assert.match(html, /data-defer-src="figures\/figure-dark\.png"/);
+  assert.match(html, /data-defer-poster="videos\/clip-dark\.png"/);
+  assert.match(html, /preload="none" data-defer-preload/);
+  assert.match(boot.text, /<script src="tex\.js"><\/script>/);
+  assert.match(boot.text, /src="figures\/figure-dark\.png"/);
+  assert.match(boot.text, /poster="videos\/clip-dark\.png"/);
+  assert.doesNotMatch(boot.text, /data-defer-/);
 
   const reused = await navGet(target, { 'sec-fetch-mode': 'navigate' });
   assert.equal(reused.status, 401);

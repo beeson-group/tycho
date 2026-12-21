@@ -66,7 +66,7 @@ export function tikzPane(app: App): Control[] {
   return [{ el, sync: () => sync() }];
 }
 
-const ownTex = (): boolean => [...document.scripts].some((s) => s.src === new URL('tex.js', location.href).href);
+const ownTex = (): boolean => !!document.querySelector('script[data-slides-tex]') || [...document.scripts].some((s) => s.src === new URL('tex.js', location.href).href);
 
 export function redrawTex(app: App): Promise<void> {
   if (!ownTex()) return Promise.resolve();

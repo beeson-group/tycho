@@ -20,6 +20,12 @@ declare global {
   }
 }
 
+const ensureMath = async (): Promise<MathJaxApi | null> => {
+  const api = (window as { Beeson?: { ensureMathJax?(): Promise<void> } }).Beeson;
+  if (!mathjax() && api?.ensureMathJax) await api.ensureMathJax();
+  return mathjax();
+};
+
 const mathjax = (): MathJaxApi | null => (window.MathJax?.startup?.document ? window.MathJax : null);
 
 function lookupOf(items: MathItem[]): MathLookup {
@@ -40,7 +46,7 @@ export function mathIn(el: Element): MathLookup {
 
 export async function previewTex(tex: string, display: boolean): Promise<{ node: Element | null; error: string | null }> {
   if (!tex.trim()) return { node: null, error: 'The formula is empty' };
-  const mj = mathjax();
+  const mj = await ensureMath();
   if (!mj?.tex2svgPromise) return { node: null, error: null };
   const node = await mj.tex2svgPromise(tex, { display });
   const merror = node.querySelector('[data-mjx-error], mjx-merror');
@@ -117,7 +123,7 @@ export function contentWithInline(host: Element, range: Range, tex: string): { c
 const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\u00a0/g, '&nbsp;');
 
 export async function setContentWithTex(host: Element, content: string): Promise<void> {
-  const mj = mathjax();
+  const mj = /\\\(|\\\[/.test(content) ? await ensureMath() : mathjax();
   if (mj) mj.typesetClear([host]);
   if (!keepCode(host, content)) host.innerHTML = content;
   notePlaced(host);

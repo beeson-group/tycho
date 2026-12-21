@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -274,6 +274,109 @@ const VERSIONED_TAGS = new Map([
   ['link', 'href'],
   ['script', 'src'],
 ]);
+
+function deferEditHtml(html: string, root: string): { html: string; injectDefer: string } {
+  const tokens = tokenize(html);
+  let slideDepth = 0;
+  let slideIndex = -1;
+  let inSlides = false;
+  let firstStart = -1;
+  let firstEnd = -1;
+  for (const t of tokens) {
+    if (t.type === 'start' && t.name === 'div' && classesOf(t).includes('slides')) {
+      inSlides = true;
+      continue;
+    }
+    if (!inSlides) continue;
+    if (t.type === 'start' && t.name === 'section') {
+      if (slideDepth === 0) {
+        slideIndex++;
+        if (slideIndex === 0) firstStart = t.start;
+      }
+      slideDepth++;
+    } else if (t.type === 'end' && t.name === 'section' && slideDepth > 0) {
+      slideDepth--;
+      if (slideDepth === 0 && slideIndex === 0) {
+        firstEnd = t.end;
+        break;
+      }
+    }
+  }
+  const firstSlide = firstStart >= 0 && firstEnd > firstStart ? html.slice(firstStart, firstEnd) : '';
+  const firstClean = firstSlide.replace(/<(code|pre|aside)\b[\s\S]*?<\/\1>/gi, '');
+  const needsMath = /\\\(|\\\[/.test(firstClean);
+  const needsThree = /<tycho-viewer\b|\bclass\s*=\s*["'][^"']*\bsurface\b/i.test(firstSlide);
+  const defer: { tycho?: string; mathjaxConfig?: string; mathjax?: string } = {};
+  const edits: { start: number; end: number; text: string }[] = [];
+  let texInline: string | null = null;
+  try {
+    texInline = readFileSync(join(root, 'tex.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
+  } catch {}
+  slideDepth = 0;
+  slideIndex = -1;
+  inSlides = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.type === 'start' && t.name === 'div' && classesOf(t).includes('slides')) {
+      inSlides = true;
+      continue;
+    }
+    if (t.type === 'start' && t.name === 'script') {
+      const src = t.attrs.find((a) => a.name === 'src')?.value ?? '';
+      let endToken = t.end;
+      for (let j = i + 1; j < tokens.length; j++) {
+        const next = tokens[j];
+        if (next.type === 'end' && next.name === 'script') {
+          endToken = next.end;
+          i = j;
+          break;
+        }
+      }
+      if (/^(?:\.\/)?tex\.js$/.test(src) && texInline !== null) {
+        edits.push({ start: t.start, end: endToken, text: `<script data-slides-tex>${texInline}</script>` });
+      } else if (/(?:^|\/)(?:highlight|notes)\.js$/.test(src)) {
+        edits.push({ start: t.start, end: endToken, text: '' });
+      } else if (!needsThree && /(?:^|\/)tycho\.js$/.test(src)) {
+        defer.tycho = src;
+        edits.push({ start: t.start, end: endToken, text: '' });
+      } else if (!needsMath && /(?:^|\/)mathjax-config\.js$/.test(src)) {
+        defer.mathjaxConfig = src;
+        edits.push({ start: t.start, end: endToken, text: '' });
+      } else if (!needsMath && /(?:^|\/)tex-svg\.js$/.test(src)) {
+        defer.mathjax = src;
+        edits.push({ start: t.start, end: endToken, text: '' });
+      }
+      continue;
+    }
+    if (!inSlides) continue;
+    if (t.type === 'start' && t.name === 'section') {
+      if (slideDepth === 0) slideIndex++;
+      slideDepth++;
+      continue;
+    }
+    if (t.type === 'end' && t.name === 'section' && slideDepth > 0) {
+      slideDepth--;
+      continue;
+    }
+    if (slideIndex <= 0 || t.type !== 'start') continue;
+    if (t.name === 'img') {
+      const srcAttr = t.attrs.find((a) => a.name === 'src' && a.value !== null);
+      if (srcAttr) edits.push({ start: srcAttr.start, end: srcAttr.start + 3, text: 'data-defer-src' });
+    } else if (t.name === 'video') {
+      const posterAttr = t.attrs.find((a) => a.name === 'poster' && a.value !== null);
+      if (posterAttr) edits.push({ start: posterAttr.start, end: posterAttr.start + 6, text: 'data-defer-poster' });
+      const preloadAttr = t.attrs.find((a) => a.name === 'preload');
+      if (!preloadAttr) {
+        const at = html[t.end - 2] === '/' ? t.end - 2 : t.end - 1;
+        edits.push({ start: at, end: at, text: ' preload="none" data-defer-preload' });
+      }
+    }
+  }
+  let out = html;
+  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  const injectDefer = Object.keys(defer).length ? `<script>window.__slidesDefer=${JSON.stringify(defer).replace(/</g, '\\u003c')};</script>\n` : '';
+  return { html: out, injectDefer };
+}
 
 export function rewriteThemeUrls(html: string, fp: string): string {
   const edits: { start: number; end: number; text: string }[] = [];
@@ -1000,6 +1103,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
       html = rewriteThemeUrls(html, options.themeFingerprint);
     }
     if (injectHead) {
+      const deferred = deferEditHtml(html, root);
+      html = deferred.html;
+      injectHead += deferred.injectDefer;
       const headEnd = html.search(/<head(\s[^>]*)?>/i);
       if (headEnd >= 0) {
         const gt = html.indexOf('>', headEnd);

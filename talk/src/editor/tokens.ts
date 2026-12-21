@@ -186,3 +186,31 @@ export function rewriteThemeUrls(html: string, fp: string): string {
   for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return out;
 }
+
+export function deferMedia(html: string): string {
+  const edits: { start: number; end: number; text: string }[] = [];
+  let inSlides = false;
+  let depth = 0;
+  let index = -1;
+  for (const t of tokenize(html)) {
+    if (t.type === 'end' && t.name === 'section' && depth) depth--;
+    if (t.type !== 'start') continue;
+    if (t.name === 'div' && classesOf(t).includes('slides')) inSlides = true;
+    if (inSlides && t.name === 'section' && !depth++) index++;
+    if (index <= 0 || (t.name !== 'img' && t.name !== 'video')) continue;
+    if (t.name === 'img') {
+      const src = t.attrs.find((a) => a.name === 'src' && a.value !== null);
+      if (src) edits.push({ start: src.start, end: src.start + 3, text: 'data-defer-src' });
+      continue;
+    }
+    const poster = t.attrs.find((a) => a.name === 'poster' && a.value !== null);
+    if (poster) edits.push({ start: poster.start, end: poster.start + 6, text: 'data-defer-poster' });
+    if (!t.attrs.some((a) => a.name === 'preload')) {
+      const at = html[t.end - 2] === '/' ? t.end - 2 : t.end - 1;
+      edits.push({ start: at, end: at, text: ' preload="none" data-defer-preload' });
+    }
+  }
+  let out = html;
+  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return out;
+}

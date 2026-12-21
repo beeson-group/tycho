@@ -1,5 +1,5 @@
 import type { App } from './app.ts';
-import { rewriteThemeUrls, tokenize } from './tokens.ts';
+import { deferMedia, rewriteThemeUrls, tokenize } from './tokens.ts';
 import { injectStyle, make } from './ui/dom.ts';
 
 const CSS = `
@@ -52,7 +52,7 @@ const LATER: [string, RegExp][] = [
 const inline = (code: string) => `<script>${code.replace(/<\/script/gi, '<\\/script')}</script>`;
 
 export function shownDeck(source: string, fingerprint: string, version: string, tex: string | null): string {
-  const text = rewriteThemeUrls(source, fingerprint);
+  const text = deferMedia(rewriteThemeUrls(source, fingerprint));
   const tokens = tokenize(text);
   const later: Record<string, string> = {};
   let out = '';

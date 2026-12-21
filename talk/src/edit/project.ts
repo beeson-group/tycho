@@ -7,7 +7,7 @@ import { readPreamble } from '../preamble.ts';
 import { Authority } from '../session/authority.ts';
 import { canEdit, FULL, isToken, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
-import { classesOf, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
+import { classesOf, deferMedia, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
 import { coldHtml, warmTheme } from './cold.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
@@ -308,15 +308,8 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
   try {
     texInline = readFileSync(join(root, 'tex.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
   } catch {}
-  slideDepth = 0;
-  slideIndex = -1;
-  inSlides = false;
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
-    if (t.type === 'start' && t.name === 'div' && classesOf(t).includes('slides')) {
-      inSlides = true;
-      continue;
-    }
     if (t.type === 'start' && t.name === 'script') {
       const src = t.attrs.find((a) => a.name === 'src')?.value ?? '';
       let endToken = t.end;
@@ -345,32 +338,10 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
       }
       continue;
     }
-    if (!inSlides) continue;
-    if (t.type === 'start' && t.name === 'section') {
-      if (slideDepth === 0) slideIndex++;
-      slideDepth++;
-      continue;
-    }
-    if (t.type === 'end' && t.name === 'section' && slideDepth > 0) {
-      slideDepth--;
-      continue;
-    }
-    if (slideIndex <= 0 || t.type !== 'start') continue;
-    if (t.name === 'img') {
-      const srcAttr = t.attrs.find((a) => a.name === 'src' && a.value !== null);
-      if (srcAttr) edits.push({ start: srcAttr.start, end: srcAttr.start + 3, text: 'data-defer-src' });
-    } else if (t.name === 'video') {
-      const posterAttr = t.attrs.find((a) => a.name === 'poster' && a.value !== null);
-      if (posterAttr) edits.push({ start: posterAttr.start, end: posterAttr.start + 6, text: 'data-defer-poster' });
-      const preloadAttr = t.attrs.find((a) => a.name === 'preload');
-      if (!preloadAttr) {
-        const at = html[t.end - 2] === '/' ? t.end - 2 : t.end - 1;
-        edits.push({ start: at, end: at, text: ' preload="none" data-defer-preload' });
-      }
-    }
   }
   let out = html;
   for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  out = deferMedia(out);
   const injectDefer = `<script>window.__slidesDefer=${JSON.stringify(defer).replace(/</g, '\\u003c')};</script>\n`;
   return { html: out, injectDefer };
 }

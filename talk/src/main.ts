@@ -384,6 +384,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (RECEIVER) receiveSteps(deck);
   if (RECEIVER && !/postMessageEvents=true/.test(location.search)) passKeys();
   const editing: Partial<RevealOptions> = EDITING ? { showHiddenSlides: true, focusBodyOnPageVisibilityChange: false } : PLAYED && !RECEIVER ? { postMessageEvents: true } : {};
+  if (EDITING) document.head.append(Object.assign(document.createElement('script'), { src: themeFile('editor.js') }));
   await deck.initialize({ ...DEFAULTS, ...editing, ...options, plugins });
 
   initChrome();
@@ -502,11 +503,7 @@ function syncViewers(theme: string): void {
 initTheme();
 if (!document.querySelector('meta[name="color-scheme"]')) document.head.append(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'light dark' }));
 
-if (EDITING) {
-  const script = document.createElement('script');
-  script.src = themeFile('editor.js');
-  document.head.append(script);
-} else if (exported() && new URLSearchParams(location.search).has('edit')) {
+if (!EDITING && exported() && new URLSearchParams(location.search).has('edit')) {
   const told = document.createElement('dialog');
   told.className = 'beeson-not-editable';
   told.textContent = 'This single web page cannot be edited. To edit the talk, open index.html in its talk folder and add ?edit to its address.';

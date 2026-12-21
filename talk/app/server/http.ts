@@ -673,9 +673,20 @@ export async function startAppServer(
     if (path === '/api/projects') {
       if (method === 'GET') {
         const dashboard = await store.listDashboard(auth.tokenHash);
+        const top = new Set([...dashboard.projects].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 24).map((p) => p.id));
+        const launches: Record<string, { deckOrigin: string; showLinkUrl: string | null; ticket: string }> = {};
+        for (const p of dashboard.projects) {
+          if (!top.has(p.id)) continue;
+          launches[p.id] = {
+            deckOrigin: deckOf(p.id),
+            showLinkUrl: p.role === 'owner' && p.showLinkEnabled && p.showLinkToken ? showUrlOf(p.id, p.showLinkToken) : null,
+            ticket: ticketFor({ user: auth.user, project: p, role: p.role }, auth.tokenHash, 'ticket', TICKET_TTL_MS),
+          };
+        }
         writeJson(res, 200, {
           ...dashboard,
           projects: dashboard.projects.map(forRole),
+          launches,
           currentThemeVersion: config.currentThemeVersion,
           projectWarnBytes: config.projectWarnBytes,
         });
@@ -1680,28 +1691,31 @@ export async function startAppServer(
       const clear = calling.via === 'cookie' || calling.via === 'expired';
       return sendResponse(req, res, clear ? { ...response, headers: { ...response.headers, 'Set-Cookie': cookieHeader(projectCookieName(projectId), '', { maxAge: 0, secure, path: cookiePath }) } } : response);
     };
-    if (rest === '.auth') {
-      const claims = verifyProjectTicket(ticketSecret, url.searchParams.get('ticket') ?? '', projectId, 'ticket');
+    const redeemTicket = async (rawTicket: string): Promise<{ access: ProjectAccess; sid: string; setCookie: string } | { status: 401 | 403; message: string }> => {
+      const claims = verifyProjectTicket(ticketSecret, rawTicket, projectId, 'ticket');
       const now = Date.now();
       for (const [nonce, exp] of usedTickets) if (exp <= now) usedTickets.delete(nonce);
-      if (!claims || usedTickets.has(claims.n)) {
-        await sendResponse(req, res, error(401, 'this link has expired, open the deck again from the dashboard'));
-        return;
-      }
+      if (!claims || usedTickets.has(claims.n)) return { status: 401, message: 'this link has expired, open the deck again from the dashboard' };
       usedTickets.set(claims.n, claims.exp);
       const found = await store.getAccess(claims.sid, projectId).catch(() => null);
       const access = found && found.user.id === claims.uid ? found : null;
-      if (!access) {
-        await sendResponse(req, res, error(403, 'access denied'));
+      if (!access) return { status: 403, message: 'access denied' };
+      const setCookie = cookieHeader(projectCookieName(projectId), ticketFor(access, claims.sid, 'project', config.projectCookieTtlMs), {
+        maxAge: Math.floor(config.projectCookieTtlMs / 1000),
+        secure,
+        path: cookiePath,
+      });
+      return { access, sid: claims.sid, setCookie };
+    };
+    if (rest === '.auth') {
+      const redeemed = await redeemTicket(url.searchParams.get('ticket') ?? '');
+      if ('status' in redeemed) {
+        await sendResponse(req, res, error(redeemed.status, redeemed.message));
         return;
       }
       res.writeHead(302, {
         Location: `${base}/index.html${rawQueryWithout(url.search, 'ticket')}`,
-        'Set-Cookie': cookieHeader(projectCookieName(projectId), ticketFor(access, claims.sid, 'project', config.projectCookieTtlMs), {
-          maxAge: Math.floor(config.projectCookieTtlMs / 1000),
-          secure,
-          path: cookiePath,
-        }),
+        'Set-Cookie': redeemed.setCookie,
         'Referrer-Policy': 'no-referrer',
         'Cache-Control': 'no-store',
       });
@@ -1728,8 +1742,25 @@ export async function startAppServer(
       res.end();
       return;
     }
-    const first = await projectCaller(req, projectId, deck);
+    const directTicket = deck && req.method === 'GET' && rest.toLowerCase() === 'index.html' && url.searchParams.has('ticket') ? url.searchParams.get('ticket') ?? '' : null;
+    let ticketSid: string | null = null;
+    let extraAuthHeaders: Record<string, string> = {};
+    let first: Calling;
+    if (directTicket !== null) {
+      const redeemed = await redeemTicket(directTicket);
+      if ('status' in redeemed) {
+        await sendResponse(req, res, error(redeemed.status, redeemed.message));
+        return;
+      }
+      first = { access: redeemed.access, via: 'cookie' };
+      ticketSid = redeemed.sid;
+      extraAuthHeaders = { 'Set-Cookie': redeemed.setCookie, 'Referrer-Policy': 'no-referrer' };
+    } else {
+      first = await projectCaller(req, projectId, deck);
+      if (!first.access) return deny(first);
+    }
     if (!first.access) return deny(first);
+    const firstAccess = first.access;
     const limit = req.method === 'PUT' ? config.uploadMaxBytes : JSON_MAX;
     let body: Buffer;
     try {
@@ -1739,24 +1770,29 @@ export async function startAppServer(
       return;
     }
     if (/^\.copy(\/|$)/.test(rest)) {
-      const userId = first.access.user.id;
+      const userId = firstAccess.user.id;
       const call = { method: req.method ?? 'GET', rest, body, headers: req.headers, origin: deckOf(projectId), userId, projectId };
       await sendResponse(req, res, await serveCopy(grants, { ...call, canRead: async (id) => !!(await store.getAccessForUser(userId, id)), dirOf: (id) => pool.projectDir(id) }));
       return;
     }
-    const role = first.access.role;
+    const role = firstAccess.role;
     const reading = req.method === 'GET' || req.method === 'HEAD';
-    let pin = first.access.project.themeVersion;
+    let pin = firstAccess.project.themeVersion;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const lease = () => pool.lease(projectId, first.access!.project.slug, pin, async (session): Promise<{ done: true } | { denied: Calling } | { pin: string }> => {
-        const again = await projectCaller(req, projectId, deck);
+      const lease = () => pool.lease(projectId, firstAccess.project.slug, pin, async (session): Promise<{ done: true } | { denied: Calling } | { pin: string }> => {
+        const again: Calling = ticketSid !== null
+          ? await store.getAccess(ticketSid, projectId).then(
+              (found) => ({ access: found && found.user.id === firstAccess.user.id ? found : null, via: 'cookie' as const }),
+              () => ({ access: null, via: 'cookie' as const }),
+            )
+          : await projectCaller(req, projectId, deck);
         if (!again.access || again.access.role !== role) return { denied: again };
         if (again.access.project.themeVersion !== pin) return { pin: again.access.project.themeVersion };
         const caller: Caller = { userId: again.access.user.id, name: again.access.user.name, role: again.access.role, direct: true };
         const query = url.search.startsWith('?') ? url.search.slice(1) : '';
         const response = await session!.handle(toProjectRequest(req, url.pathname, query, body), rest, caller);
         const headers = isolated ? framedBy(response.headers, `'self' ${dashboardOrigin}`) : protect(response.headers);
-        await sendResponse(req, res, { ...response, headers: { ...headers, 'x-edit-command': '1' } });
+        await sendResponse(req, res, { ...response, headers: { ...headers, ...extraAuthHeaders, 'x-edit-command': '1' } });
         return { done: true };
       }, true, reading);
       const outcome = reading ? await lease() : await admit(projectId, lease);

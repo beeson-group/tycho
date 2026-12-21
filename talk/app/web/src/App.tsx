@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, HttpError, onUnauthorized, type AppConfig, type User } from './api.ts';
+import { api, HttpError, onUnauthorized, type AppConfig, type PreloadedProject, type User } from './api.ts';
 import { AdminView } from './components/AdminView.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { LoginView } from './components/LoginView.tsx';
@@ -26,6 +26,7 @@ export function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [preloaded, setPreloaded] = useState<PreloadedProject | null>(null);
 
   useEffect(() => {
     const onPop = () => setRoute(parseRoute(window.location.pathname));
@@ -118,7 +119,7 @@ export function App() {
   }
 
   if (route.name === 'project') {
-    return <WorkspaceView projectId={route.id} onBack={() => navigate('/')} />;
+    return <WorkspaceView projectId={route.id} preloaded={preloaded?.project.id === route.id ? preloaded : undefined} onBack={() => { setPreloaded(null); navigate('/'); }} />;
   }
 
   return (
@@ -126,7 +127,10 @@ export function App() {
       user={user}
       section={route.name === 'dashboard' ? route.section : 'all'}
       onGo={go}
-      onOpenProject={(id) => navigate(`/project/${encodeURIComponent(id)}`)}
+      onOpenProject={(id, next) => {
+        setPreloaded(next ?? null);
+        navigate(`/project/${encodeURIComponent(id)}`);
+      }}
       onLogout={signOut}
     />
   );

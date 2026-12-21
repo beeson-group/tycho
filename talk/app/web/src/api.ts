@@ -36,6 +36,10 @@ export type ListedProject = Pick<Project, 'id' | 'title' | 'kind' | 'ownerId' | 
   sharedWith: { id: string; name: string; login: string }[];
 };
 
+export type ProjectLaunch = { deckOrigin: string; showLinkUrl: string | null; ticket: string };
+
+export type PreloadedProject = { project: Project; deckOrigin: string; showLinkUrl: string | null; ticket: string; issuedAt: number };
+
 export type PendingInvite = {
   projectId: string;
   slug: string;
@@ -179,7 +183,7 @@ export const api = {
   revokeCliToken: (id: string) => request<{ ok: true }>(`/api/auth/cli-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   dashboard: () =>
-    request<{ projects: Project[]; pendingInvites: PendingInvite[]; currentThemeVersion: string; projectWarnBytes: number }>('/api/projects'),
+    request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; currentThemeVersion: string; projectWarnBytes: number }>('/api/projects'),
   createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' }) =>
     request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) =>

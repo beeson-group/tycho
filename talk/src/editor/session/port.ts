@@ -187,7 +187,7 @@ export function install(app: App): Port {
 
   let loading: Promise<Port | null> | null = null;
   load = () =>
-    (loading ??= script('editor-session.js').then(
+    (loading ??= (typeof window.BeesonEditorSession === 'function' ? Promise.resolve() : script('editor-session.js')).then(
       () => {
         const start = window.BeesonEditorSession;
         if (typeof start !== 'function') return null;

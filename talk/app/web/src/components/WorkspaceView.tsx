@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type Project } from '../api.ts';
+import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type PreloadedProject, type Project } from '../api.ts';
 import { kindOf, uncovered } from '../tree.ts';
 import { FileTree } from './FileTree.tsx';
 import { FileView, type Draft } from './FileView.tsx';
@@ -11,6 +11,7 @@ const SERVER_FILES = new Set(['project.json', 'tex.js']);
 
 type Props = {
   projectId: string;
+  preloaded?: PreloadedProject;
   onBack: () => void;
 };
 
@@ -69,14 +70,26 @@ function extractSlides(html: string): { index: number; heading: string; html: st
   }));
 }
 
-export function WorkspaceView({ projectId, onBack }: Props) {
+function directFrameUrl(projectId: string, deckOrigin: string, ticket: string, themeVersion: string): string {
+  return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session&tv=${encodeURIComponent(themeVersion)}`;
+}
+
+export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const slidesRequest = useRef(0);
-  const [deckOrigin, setDeckOrigin] = useState<string | null>(null);
-  const [frameSrc, setFrameSrc] = useState<string | null>(null);
+  const initialLaunch = useRef<string | null | undefined>(undefined);
+  if (initialLaunch.current === undefined) {
+    initialLaunch.current =
+      preloaded && preloaded.ticket && Date.now() - preloaded.issuedAt < 45_000
+        ? directFrameUrl(projectId, new URL(preloaded.deckOrigin).origin, preloaded.ticket, preloaded.project.themeVersion)
+        : null;
+  }
+  const usedInitial = useRef(false);
+  const [deckOrigin, setDeckOrigin] = useState<string | null>(() => (preloaded ? new URL(preloaded.deckOrigin).origin : null));
+  const [frameSrc, setFrameSrc] = useState<string | null>(() => initialLaunch.current ?? null);
   const [slidesLoading, setSlidesLoading] = useState(false);
   const [copying, setCopying] = useState(false);
-  const [project, setProject] = useState<Project | null>(null);
+  const [project, setProject] = useState<Project | null>(() => preloaded?.project ?? null);
   const [upgradeAvailable, setUpgradeAvailable] = useState(false);
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [sizeWarning, setSizeWarning] = useState(false);
@@ -92,7 +105,7 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   const [members, setMembers] = useState<Member[]>([]);
   const [inviteLogin, setInviteLogin] = useState('');
   const [inviteRole, setInviteRole] = useState<'editor' | 'viewer'>('editor');
-  const [showLinkUrl, setShowLinkUrl] = useState<string | null>(null);
+  const [showLinkUrl, setShowLinkUrl] = useState<string | null>(() => preloaded?.showLinkUrl ?? null);
   const [showUpgrade, setShowUpgrade] = useState(false);
   const [upgradeHits, setUpgradeHits] = useState<{ rule: string; count: number }[]>([]);
   const [showTransfer, setShowTransfer] = useState(false);
@@ -142,15 +155,29 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   }, [deckOrigin]);
 
   const themeVersion = project?.themeVersion ?? null;
+  const fallbackTicket = useRef<Promise<{ launchUrl: string; ticket: string }> | null>(null);
+  useEffect(() => {
+    if (!initialLaunch.current) {
+      fallbackTicket.current = api.createProjectTicket(projectId);
+      fallbackTicket.current.catch(() => {});
+    }
+  }, [projectId]);
+
   useEffect(() => {
     if (!themeVersion || !deckOrigin) return;
+    if (frameKey === 0 && !usedInitial.current && initialLaunch.current && preloaded && preloaded.project.themeVersion === themeVersion && new URL(preloaded.deckOrigin).origin === deckOrigin) {
+      usedInitial.current = true;
+      return;
+    }
     let live = true;
     const tv = `&tv=${encodeURIComponent(themeVersion)}`;
     setFrameSrc(null);
     setReady(false);
-    api.createProjectTicket(projectId).then(
-      ({ launchUrl }) => {
-        if (live) setFrameSrc(`${launchUrl}&edit&session${tv}`);
+    const pending = frameKey === 0 && fallbackTicket.current ? fallbackTicket.current : api.createProjectTicket(projectId);
+    fallbackTicket.current = null;
+    pending.then(
+      ({ launchUrl, ticket }) => {
+        if (live) setFrameSrc(ticket ? directFrameUrl(projectId, deckOrigin, ticket, themeVersion) : `${launchUrl}&edit&session${tv}`);
       },
       (err: unknown) => {
         if (!live) return;

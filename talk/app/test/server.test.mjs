@@ -2397,3 +2397,45 @@ test('the server compresses text responses with Brotli or gzip and serves versio
   assert.equal(ranged.headers['content-encoding'], undefined);
   assert.equal(ranged.body.length, 20);
 });
+
+test('dashboard returns launch tickets and index.html redeems a ticket once in one round trip', async (t) => {
+  const { running } = await bootServer(t, { deckPort: 0 });
+  const base = running.url;
+  const deck = running.deckOrigin;
+  const owner = await signIn(base, 'claudio');
+  const viewer = await signIn(base, 'jannik');
+  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Fast', template: 'demo' } })).data.project;
+  await shareAccepted(base, owner.cookie, project.id, 'jannik', viewer.cookie, 'viewer');
+  const link = (await jsonReq(base, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } })).data;
+
+  const ownerDash = (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data;
+  const ownerLaunch = ownerDash.launches[project.id];
+  assert.equal(ownerLaunch.deckOrigin, deck);
+  assert.equal(ownerLaunch.showLinkUrl, link.url);
+  assert.ok(ownerLaunch.ticket);
+
+  const viewerDash = (await jsonReq(base, '/api/projects', { cookie: viewer.cookie })).data;
+  assert.equal(viewerDash.launches[project.id].showLinkUrl, null);
+  assert.ok(viewerDash.launches[project.id].ticket);
+
+  const navGet = (url, headers = {}) =>
+    new Promise((done, fail) => {
+      const u = new URL(url);
+      const req = request({ host: u.hostname, port: u.port, path: u.pathname + u.search, method: 'GET', headers }, async (res) => {
+        const chunks = [];
+        for await (const c of res) chunks.push(c);
+        done({ status: res.statusCode, headers: res.headers, text: Buffer.concat(chunks).toString('utf8') });
+      });
+      req.on('error', fail);
+      req.end();
+    });
+
+  const target = `${deck}/p/${project.id}/index.html?ticket=${encodeURIComponent(ownerLaunch.ticket)}&edit&session`;
+  const res = await navGet(target, { 'sec-fetch-mode': 'navigate' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['referrer-policy'], 'no-referrer');
+  assert.match(String(res.headers['set-cookie'] ?? ''), new RegExp(`slides_proj_${project.id.replace(/[^A-Za-z0-9_-]/g, '_')}=`));
+
+  const reused = await navGet(target, { 'sec-fetch-mode': 'navigate' });
+  assert.equal(reused.status, 401);
+});

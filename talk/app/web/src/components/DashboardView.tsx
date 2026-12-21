@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { api, type PendingInvite, type Project, type User } from '../api.ts';
+import { api, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
 import { Shell, type Section } from './Shell.tsx';
 import { Action, ago, Dialog, failure, Menu, Segmented, Toast, useMenu } from './ui.tsx';
 
@@ -7,7 +7,7 @@ type Props = {
   user: User;
   section: Exclude<Section, 'admin'>;
   onGo: (section: Section) => void;
-  onOpenProject: (id: string) => void;
+  onOpenProject: (id: string, preloaded?: PreloadedProject) => void;
   onLogout: () => void;
 };
 
@@ -20,6 +20,7 @@ function formatBytes(bytes: number): string {
 
 export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
+  const [launches, setLaunches] = useState<Record<string, { launch: ProjectLaunch; issuedAt: number }>>({});
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [warnBytes, setWarnBytes] = useState(2 * 1024 * 1024 * 1024);
@@ -36,7 +37,9 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
   const load = async () => {
     try {
       const data = await api.dashboard();
+      const issuedAt = Date.now();
       setProjects(data.projects);
+      setLaunches(Object.fromEntries(Object.entries(data.launches ?? {}).map(([id, launch]) => [id, { launch, issuedAt }])));
       setInvites(data.pendingInvites);
       setCurrentThemeVersion(data.currentThemeVersion);
       setWarnBytes(data.projectWarnBytes);
@@ -112,6 +115,10 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
   };
 
   const yours = projects.filter((p) => p.ownerId === user.id);
+  const openProject = (p: Project) => {
+    const entry = launches[p.id];
+    onOpenProject(p.id, entry ? { project: p, ...entry.launch, issuedAt: entry.issuedAt } : undefined);
+  };
   const shared = projects.filter((p) => p.ownerId !== user.id);
   const shown = section === 'yours' ? yours : section === 'shared' ? shared : projects;
   const sorted = [...shown].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -124,7 +131,7 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
     ].filter(Boolean) as string[];
 
   const tileItems = (p: Project) => [
-    { label: 'Open', onSelect: () => onOpenProject(p.id) },
+    { label: 'Open', onSelect: () => openProject(p) },
     { label: 'Present', onSelect: () => void window.open(`/p/${encodeURIComponent(p.id)}/index.html`, '_blank', 'noopener') },
     null,
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
@@ -182,7 +189,7 @@ export function DashboardView({ user, section, onGo, onOpenProject, onLogout }: 
             const tile = tileNotes[p.id];
             return (
               <article className="tile" key={p.id}>
-                <Thumb project={p} onOpen={() => onOpenProject(p.id)} />
+                <Thumb project={p} onOpen={() => openProject(p)} />
                 <div className="cap">
                   <span className="title" title={p.title}>
                     {p.title}

@@ -937,18 +937,58 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (found === null) return error(404, 'there is no such version');
       return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', ...extra, ...guard(found) }, body: Buffer.from(disk.bom ? `\ufeff${found}` : found, 'utf8') };
     }
+    let bootJson: string | null = null;
+    let injectHead = '';
     if (names.has('session')) {
       const mode = request.headers['sec-fetch-mode'];
       const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
       const v = new URLSearchParams(request.query).get('v');
       if (navigation && v !== authority.version) {
-        return { status: 302, headers: { Location: `index.html?${withParam(request.query, 'v', authority.version)}`, 'Cache-Control': 'no-store, no-transform', ...extra } };
-      }
-      if (v !== null) {
+        if (!managed) {
+          return { status: 302, headers: { Location: `index.html?${withParam(request.query, 'v', authority.version)}`, 'Cache-Control': 'no-store, no-transform', ...extra } };
+        }
+      } else if (v !== null) {
         const n = authority.reach(v);
         if (n === null) return error(409, `version ${v} is not in the log, the current version is ${authority.version}`);
         html = authority.textAt(n)!;
         version = v;
+      }
+      if (managed && caller && names.has('edit') && navigation) {
+        const vJson = JSON.stringify(version);
+        const themePrefix = options.themeFingerprint ? `@${options.themeFingerprint}/theme` : 'theme';
+        injectHead = `<script>try{const u=new URL(location.href);if(u.searchParams.has('ticket')||u.searchParams.get('v')!==${vJson}){u.searchParams.delete('ticket');u.searchParams.set('v',${vJson});history.replaceState(null,'',u.pathname+u.search.replace(/=(?=&|$)/g,'')+u.hash);}}catch{}</script>\n`
+          + `<script defer src="${themePrefix}/editor-session.js"></script>\n`
+          + `<script defer src="${themePrefix}/session.js" data-slides-session></script>\n`
+          + `<script defer src="${themePrefix}/editor.js" data-slides-editor></script>\n`;
+        const auth: AuthIdentity = { userId: caller.userId, name: caller.name, role: caller.role, host: canEdit(caller.role) };
+        const joined = people.hello('', undefined, undefined, request.direct, false, auth);
+        if (!('taken' in joined) && !('empty' in joined) && !('full' in joined)) {
+          const { member, token } = joined;
+          const boot = {
+            v: version,
+            role: caller.role,
+            managed: true,
+            text: html,
+            hello: {
+              client: member.client,
+              token,
+              person: member.person,
+              name: member.name,
+              color: member.color,
+              host: member.host,
+              role: caller.role,
+              managed: true as const,
+              v: version,
+              people: people.list(),
+              known: people.known(),
+              tex: people.tex(),
+              figures: figures.state(),
+              media: mediaWatcher.snapshot(),
+              ops: [],
+            },
+          };
+          bootJson = JSON.stringify(boot).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+        }
       }
     }
     if (managed && options.liveShow && !names.has('edit') && !names.has('session') && !names.has('print-pdf') && !names.has('version') && !names.has('aside')) {
@@ -958,6 +998,20 @@ export function openProject(options: ProjectOptions): ProjectSession {
     }
     if (managed && options.themeFingerprint && (names.has('session') || names.has('from-editor'))) {
       html = rewriteThemeUrls(html, options.themeFingerprint);
+    }
+    if (injectHead) {
+      const headEnd = html.search(/<head(\s[^>]*)?>/i);
+      if (headEnd >= 0) {
+        const gt = html.indexOf('>', headEnd);
+        html = `${html.slice(0, gt + 1)}\n${injectHead}${html.slice(gt + 1)}`;
+      } else {
+        html = `${injectHead}${html}`;
+      }
+    }
+    if (bootJson) {
+      const tag = `<script type="application/json" id="beeson-session-boot">${bootJson}</script>`;
+      const closeBody = html.lastIndexOf('</body>');
+      html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
     }
     const body = Buffer.from(disk.bom ? `\ufeff${html}` : html, 'utf8');
     return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'x-session-version': version, ...extra, ...guard(html) }, body };

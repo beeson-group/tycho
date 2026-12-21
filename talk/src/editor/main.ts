@@ -182,7 +182,18 @@ const startSession = loadSession(app, session);
 
 const revealReady = (): Promise<void> =>
   new Promise((done) => {
-    const tick = () => (app.deck()?.isReady() ? done() : setTimeout(tick, 50));
+    let over = false;
+    const finish = () => {
+      if (over) return;
+      over = true;
+      done();
+    };
+    const tick = () => {
+      const d = app.deck();
+      if (!d) return void setTimeout(tick, 10);
+      if (d.isReady()) return finish();
+      d.on('ready', finish);
+    };
     tick();
   });
 

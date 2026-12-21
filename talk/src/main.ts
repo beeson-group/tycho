@@ -384,7 +384,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (RECEIVER) receiveSteps(deck);
   if (RECEIVER && !/postMessageEvents=true/.test(location.search)) passKeys();
   const editing: Partial<RevealOptions> = EDITING ? { showHiddenSlides: true, focusBodyOnPageVisibilityChange: false } : PLAYED && !RECEIVER ? { postMessageEvents: true } : {};
-  if (EDITING) document.head.append(Object.assign(document.createElement('script'), { src: themeFile('editor.js') }));
+  if (EDITING && !document.querySelector('script[data-slides-editor]')) document.head.append(Object.assign(document.createElement('script'), { src: themeFile('editor.js') }));
   await deck.initialize({ ...DEFAULTS, ...editing, ...options, plugins });
 
   initChrome();

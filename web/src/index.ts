@@ -17,6 +17,7 @@ export {
   derivative,
   distance,
   equilibriumStarts,
+  ENVELOPE_PHASES,
   factorization,
   factorizationStepwise,
   isCandidate,
@@ -25,6 +26,7 @@ export {
   LIBRATION_POINTS,
   librationLayer,
   localStability,
+  localStabilityEnvelope,
   localStabilityStepwise,
   manifoldArc,
   manifoldArcStepwise,
@@ -113,7 +115,13 @@ export {
   manifoldLegend,
   TychoManifoldsElement,
 } from './runtime/manifolds.js';
-export { LocalStabilityComputation, localStabilityColor, localStabilityLegend, localStabilityRange } from './runtime/local-stability.js';
+export {
+  LocalStabilityComputation,
+  LocalStabilityEnvelopeComputation,
+  localStabilityColor,
+  localStabilityLegend,
+  localStabilityRange,
+} from './runtime/local-stability.js';
 export type { LocalStabilityComputationOptions } from './runtime/local-stability.js';
 export {
   chosenManifoldArcs,

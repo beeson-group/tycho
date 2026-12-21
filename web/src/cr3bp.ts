@@ -882,7 +882,7 @@ export function nodeFactors(orbit: PeriodicOrbitLike): { nodes: number[]; factor
   return { nodes, factors };
 }
 
-function cyclic(f: Factorization, k: number): Float64Array {
+function cyclic(f: Pick<Factorization, 'factors'>, k: number): Float64Array {
   const m = f.factors.length;
   let out = identity();
   for (let j = 0; j < m; j++) out = product(f.factors[(k + j) % m]!, out);
@@ -918,7 +918,15 @@ function horizonOf(orbit: PeriodicOrbitLike | Factorization, options: { horizon?
   return horizon;
 }
 
-function logStretch(f: Factorization, cycles: Float64Array[], start: Float64Array, k: number, end: Float64Array, j: number, turns: number): number {
+function logStretch(
+  f: Pick<Factorization, 'factors'>,
+  cycles: Float64Array[],
+  start: Float64Array,
+  k: number,
+  end: Float64Array,
+  j: number,
+  turns: number,
+): number {
   const m = f.factors.length;
   const count = j - k + m * turns;
   if (count >= m) cycles[k] ??= cyclic(f, k);
@@ -992,6 +1000,64 @@ function* localStabilityComputing(
     out[i] = logStretch(f, cycles, from.values.subarray(6), from.segment, to.values.subarray(6), to.segment, turns) / horizon;
   }
   return out;
+}
+
+/** The number of phases at equal steps over one period at which {@link localStabilityEnvelope} is computed by default. */
+export const ENVELOPE_PHASES = 240;
+
+export interface OrbitPhases {
+  readonly period: number;
+  readonly factors: Float64Array[];
+  readonly matrices: Float64Array[];
+  readonly segments: Int32Array;
+}
+
+export function* orbitPhasesStepwise(orbit: PeriodicOrbitLike | OrbitFactorization, count = ENVELOPE_PHASES): Generator<void, OrbitPhases> {
+  const f = 'factors' in orbit ? orbit : yield* factorizing(orbit, true);
+  const matrices: Float64Array[] = [];
+  const segments = new Int32Array(count);
+  for (let i = 0; i < count; i++) {
+    const { values, segment } = at(f, (i * f.period) / count);
+    matrices.push(values.slice(6));
+    segments[i] = segment;
+  }
+  return { period: f.period, factors: f.factors, matrices, segments };
+}
+
+export function* envelopeStepwise(phases: OrbitPhases, periods: number): Generator<void, [number, number]> {
+  const count = phases.matrices.length;
+  const shift = Math.round(periods * count);
+  if (!(shift >= 1 && shift < Infinity)) throw new RangeError(`the horizon of the local stability envelope is at least 1/${count} period, not ${periods}`);
+  const horizon = (shift * phases.period) / count;
+  const cycles: Float64Array[] = [];
+  let [lo, hi] = [Infinity, -Infinity];
+  for (let i = 0; i < count; i++) {
+    yield;
+    const j = (i + shift) % count;
+    const turns = Math.floor((i + shift) / count);
+    const value = logStretch(phases, cycles, phases.matrices[i]!, phases.segments[i]!, phases.matrices[j]!, phases.segments[j]!, turns) / horizon;
+    lo = Math.min(lo, value);
+    hi = Math.max(hi, value);
+  }
+  return [lo, hi];
+}
+
+/**
+ * The least and the largest {@link localStability} of a periodic orbit at `phases` times at equal steps over one period, in TU⁻¹. The horizon is given in
+ * `periods` of the orbit, 1 by default, and is rounded to a whole number of steps between the phases. With the default of {@link ENVELOPE_PHASES} phases,
+ * every multiple of 1/16 period is a whole number of steps. At one period, the least value is never below the Floquet exponent `ln|lambda_max| / T`. The orbit
+ * is integrated once, over one period. Throws a `RangeError` when the horizon is below one step between the phases.
+ */
+export function localStabilityEnvelope(orbit: PeriodicOrbitLike | OrbitFactorization, options: { periods?: number; phases?: number } = {}): [number, number] {
+  const phases = drain(orbitPhasesStepwise(orbit, options.phases));
+  return drain(envelopeStepwise(phases, options.periods ?? 1));
+}
+
+function drain<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const s = steps.next();
+    if (s.done) return s.value;
+  }
 }
 
 function unit(v: Float64Array): Float64Array {

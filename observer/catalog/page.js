@@ -49,7 +49,7 @@ const HORIZON = {
   min: 1 / 16,
   max: 4,
   step: 1 / 16,
-  info: 'The local stability is computed over Δt, in periods T of the current member.',
+  info: 'The local stability is computed over Δt, in periods T of each member.',
 };
 const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
 const MANIFOLD = {

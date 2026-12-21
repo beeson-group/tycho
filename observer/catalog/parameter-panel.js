@@ -84,6 +84,7 @@ export const PARAMETER = {
     factor: (u) => 1 / u.time,
     along: true,
     costly: true,
+    envelope: true,
     get span() {
       return tycho.LOCAL_STABILITY.span;
     },
@@ -368,6 +369,31 @@ const SHADES = 128;
 const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
 const HIDDEN_AT_FIRST = ["tripling", "quadrupling"];
 const SETTLE = 100;
+const ENVELOPE_CHUNK = 4;
+const FLOQUET_DASH = [5, 4];
+const INITIAL_STATE = ["x", "y", "z", "vx", "vy", "vz"];
+
+function coarseToFine(n) {
+  let bits = 0;
+  while (1 << bits < n) bits++;
+  const reversed = (p) => {
+    let r = 0;
+    for (let b = 0; b < bits; b++) r |= ((p >> b) & 1) << (bits - 1 - b);
+    return r;
+  };
+  const inner = Array.from({ length: Math.max(0, n - 2) }, (_, k) => k + 1).sort((a, b) => reversed(a) - reversed(b));
+  return n < 2 ? Array.from({ length: n }, () => 0) : [0, n - 1, ...inner];
+}
+
+function sampled(shown, most) {
+  const n = Math.min(shown.length, most);
+  const at = (k) => (n === shown.length ? k : Math.round((k * (shown.length - 1)) / (n - 1)));
+  return coarseToFine(n).map((k) => shown[at(k)]);
+}
+
+function floquetOf(index, period) {
+  return index > 1 ? Math.log(index + Math.sqrt(index * index - 1)) / period : 0;
+}
 
 const STYLE = `
 .parameter-panel {
@@ -1063,6 +1089,7 @@ export class ChartGestures {
 let styled = false;
 
 export class ParameterPanel {
+  static envelopeMembers = 64;
   #data = null;
   #listed = "";
   #fitted = "";
@@ -1078,6 +1105,9 @@ export class ParameterPanel {
   #changedAt = -Infinity;
   #settling = 0;
   #computing = { orbit: null, job: null };
+  #envelope = { family: null, key: "", members: [], job: null, current: -1, currentJob: null, held: undefined };
+  #envelopeShown = false;
+  #redraw = 0;
 
   constructor(container, { x, y, onpick, onaxes, onclock } = {}) {
     if (!styled) document.head.prepend(tag("style", { text: STYLE }));
@@ -1204,6 +1234,10 @@ export class ParameterPanel {
     return this.#clock;
   }
 
+  get envelope() {
+    return this.#envelopeShown ? this.#envelope : null;
+  }
+
   set clock(fraction) {
     if (fraction === this.#clock) return;
     this.#clock = fraction;
@@ -1259,16 +1293,17 @@ export class ParameterPanel {
     if (this.#along) return this.#seek([x, y]);
     const { plot } = this;
     const { members, px, py } = this.hits;
+    const [top, bottom] = this.#envelopeShown ? [this.hits.top, this.hits.bottom] : [py, py];
     let best = null;
     for (let k = 0; k < members.length; k++) {
       if (
         px[k] < plot.left ||
         px[k] > plot.right ||
-        py[k] < plot.top ||
-        py[k] > plot.bottom
+        bottom[k] < plot.top ||
+        top[k] > plot.bottom
       )
         continue;
-      const d = (px[k] - x) ** 2 + (py[k] - y) ** 2;
+      const d = (px[k] - x) ** 2 + Math.max(0, top[k] - y, y - bottom[k]) ** 2;
       if (best === null || d < best.d) best = { d, i: members[k] };
     }
     if (best === null || best.d >= 48 ** 2) return false;
@@ -1290,23 +1325,25 @@ export class ParameterPanel {
   #list(parameters) {
     const ids = parameters.map((p) => p.id);
     const along = (id) => parameters.find((p) => p.id === id)?.along === true;
+    const pairs = (x, y) => along(x) === along(y) || (!along(x) && PARAMETER[y]?.envelope === true);
     const fallback = { x: ids[0], y: ids[Math.min(1, ids.length - 1)] };
     for (const key of ["x", "y"]) {
       if (ids.length === 0 || ids.includes(this.axes[key])) continue;
       this.axes[key] = fallback[key];
       this.window[key] = [0, 1];
     }
-    if (ids.length > 0 && along(this.axes.x) !== along(this.axes.y)) {
-      const mode = along(this.axes.x);
-      const kept = this.#kept[mode];
+    const mode = along(this.axes.x);
+    const kept = this.#kept[mode];
+    const switched = mode !== this.#along && along(this.axes.y) !== mode && ids.includes(kept) && kept !== this.axes.y;
+    if (ids.length > 0 && (!pairs(this.axes.x, this.axes.y) || switched)) {
       this.axes.y =
-        ids.includes(kept) && along(kept) === mode
+        ids.includes(kept) && pairs(this.axes.x, kept)
           ? kept
           : (ids.find((id) => along(id) === mode && id !== this.axes.x) ??
             this.axes.x);
       this.window.y = [0, 1];
     }
-    if (ids.length > 0) this.#kept[along(this.axes.y)] = this.axes.y;
+    if (ids.length > 0) this.#kept[along(this.axes.x)] = this.axes.y;
     const listed = JSON.stringify(parameters.map((p) => [p.id, p.name]));
     for (const key of ["x", "y"]) {
       const control = this.menus[key];
@@ -1321,8 +1358,7 @@ export class ParameterPanel {
       if (control.value !== this.axes[key]) control.value = this.axes[key];
     }
     for (const option of this.menus.y.options)
-      option.disabled =
-        ids.length > 0 && along(option.value) !== along(this.axes.x);
+      option.disabled = ids.length > 0 && !pairs(this.axes.x, option.value);
     this.#listed = listed;
     if (this.#fitted !== listed) this.#fit(listed);
   }
@@ -1409,6 +1445,17 @@ export class ParameterPanel {
       this.#computing.job.cancel();
       this.#computing = { orbit: null, job: null };
     }
+    const envelope = !along && PARAMETER[this.axes.y]?.envelope === true && data.massRatio !== undefined;
+    this.#envelopeShown = envelope;
+    let floquets = null;
+    let envelopeValues = [];
+    if (envelope) {
+      floquets = Float64Array.from(columnOf(data.members, "stability"), (index, i) => floquetOf(index, columnOf(data.members, "period")[i]));
+      const shown = data.shown ?? Array.from({ length: floquets.length }, (_, i) => i);
+      const e = this.#envelopes(data, horizon, shown);
+      const computed = (job) => (job === null ? [] : [...job.lows, ...job.highs].filter((v) => !Number.isNaN(v)));
+      envelopeValues = [Array.from(shown, (i) => floquets[i]), computed(e.job), this.#currentRange(e) ?? []];
+    } else this.#stopEnvelopes();
     const curves = drawn.map((i) => {
       const orbit = data.orbit(i);
       return {
@@ -1441,9 +1488,12 @@ export class ParameterPanel {
     const extentOf = (id) => {
       if (data.extents?.[id]) return data.extents[id];
       let [lo, hi, sum, n] = [Infinity, -Infinity, 0, 0];
-      const columns = described(id)?.along
-        ? curves.map((c) => (id === this.axes.x ? c.x : c.y))
-        : [columnOf(data.members, id) ?? []];
+      const columns =
+        envelope && id === this.axes.y
+          ? envelopeValues
+          : described(id)?.along
+            ? curves.map((c) => (id === this.axes.x ? c.x : c.y))
+            : [columnOf(data.members, id) ?? []];
       for (const column of columns)
         for (const v of column) {
           if (v < lo) lo = v;
@@ -1592,6 +1642,12 @@ export class ParameterPanel {
       return;
     }
     this.hits.curve = null;
+    if (envelope) {
+      this.#drawEnvelope(g, { px, py, ax, ay, ink, data, floquets });
+      g.restore();
+      this.#place([]);
+      return;
+    }
     const at = (i) => [
       px(ax.values[i] * ax.factor),
       py(ay.values[i] * ay.factor),
@@ -1708,6 +1764,143 @@ export class ParameterPanel {
     );
   }
 
+  #envelopes(data, horizon, shown) {
+    const e = this.#envelope;
+    const members = sampled(shown, ParameterPanel.envelopeMembers);
+    const key = `${data.massRatio} ${members.join()}`;
+    const orbitOf = (i) => ({
+      state: INITIAL_STATE.map((id) => columnOf(data.members, id)[i]),
+      period: columnOf(data.members, "period")[i],
+      mass_ratio: data.massRatio,
+    });
+    const job = (orbits) => new tycho.LocalStabilityEnvelopeComputation(orbits, { periods: horizon, chunk: ENVELOPE_CHUNK }, () => this.#later());
+    if (e.family !== data.members || e.key !== key) {
+      this.#stopEnvelopes();
+      Object.assign(e, { family: data.members, key, members, job: job(members.map(orbitOf)) });
+    }
+    if (e.job.periods !== horizon) {
+      e.held = this.#currentRange(e);
+      e.job.periods = horizon;
+    }
+    const current = data.current ?? -1;
+    if (e.current !== current) {
+      e.currentJob?.cancel();
+      e.held = undefined;
+      e.current = current;
+      e.currentJob = current >= 0 && !members.includes(current) ? job([orbitOf(current)]) : null;
+    }
+    if (e.currentJob !== null) e.currentJob.periods = horizon;
+    return e;
+  }
+
+  #currentRange(e) {
+    if (e.held !== undefined && e.job.computed < e.members.length) return e.held;
+    const job = e.currentJob;
+    return job === null || Number.isNaN(job.lows[0]) ? null : [job.lows[0], job.highs[0]];
+  }
+
+  #stopEnvelopes() {
+    const e = this.#envelope;
+    e.job?.cancel();
+    e.currentJob?.cancel();
+    Object.assign(e, { family: null, key: "", members: [], job: null, current: -1, currentJob: null, held: undefined });
+  }
+
+  #later() {
+    this.#redraw ||= requestAnimationFrame(() => {
+      this.#redraw = 0;
+      this.draw();
+    });
+  }
+
+  #drawEnvelope(g, { px, py, ax, ay, ink, data, floquets }) {
+    const e = this.#envelope;
+    const shown = data.shown ?? this.#everyMember;
+    const xOf = (i) => px(ax.values[i] * ax.factor);
+    const yOf = (v) => py(v * ay.factor);
+    const runs = (list) => {
+      const out = [];
+      for (const i of list) {
+        const run = out.at(-1);
+        if (run !== undefined && !(data.pieces ?? []).some((p) => run.at(-1) < p && p <= i)) run.push(i);
+        else out.push([i]);
+      }
+      return out;
+    };
+    const range = new Map();
+    e.members.forEach((i, k) => {
+      if (!Number.isNaN(e.job.lows[k])) range.set(i, [e.job.lows[k], e.job.highs[k]]);
+    });
+    const own = this.#currentRange(e);
+    if (own !== null) range.set(e.current, own);
+    g.lineJoin = "round";
+    g.lineWidth = 1.5;
+    g.strokeStyle = g.fillStyle = ink;
+    if (!this.hidden.has("envelope"))
+      for (const run of runs([...e.members].filter((i) => range.has(i)).sort((a, b) => a - b))) {
+        g.globalAlpha = 0.18;
+        g.beginPath();
+        for (const i of run) g.lineTo(xOf(i), yOf(range.get(i)[1]));
+        for (const i of [...run].reverse()) g.lineTo(xOf(i), yOf(range.get(i)[0]));
+        g.closePath();
+        g.fill();
+        g.globalAlpha = 1;
+        for (const side of [0, 1]) {
+          g.beginPath();
+          for (const i of run) g.lineTo(xOf(i), yOf(range.get(i)[side]));
+          g.stroke();
+        }
+      }
+    if (!this.hidden.has("floquet")) {
+      g.setLineDash(FLOQUET_DASH);
+      for (const run of runs(shown)) {
+        g.beginPath();
+        for (const i of run) g.lineTo(xOf(i), yOf(floquets[i]));
+        g.stroke();
+      }
+      g.setLineDash([]);
+    }
+    const [hx, hy] = [Float32Array.from(shown, xOf), Float32Array.from(shown, (i) => yOf(floquets[i]))];
+    const band = this.hidden.has("envelope") ? new Map() : range;
+    const floquet = !this.hidden.has("floquet");
+    const known = [...band.keys()].sort((a, b) => a - b);
+    const bandAt = (i) => {
+      if (band.has(i)) return band.get(i);
+      let [lo, hi] = [0, known.length];
+      while (lo < hi) {
+        const m = (lo + hi) >> 1;
+        if (known[m] < i) lo = m + 1;
+        else hi = m;
+      }
+      const [a, b] = [known[lo - 1], known[lo]];
+      if (a === undefined || b === undefined || (data.pieces ?? []).some((p) => a < p && p <= b)) return [];
+      const t = (i - a) / (b - a);
+      return band.get(a).map((v, side) => v + (band.get(b)[side] - v) * t);
+    };
+    const drawn = (i, k) => [...(floquet ? [hy[k]] : []), ...bandAt(i).map(yOf)];
+    const top = Float32Array.from(shown, (i, k) => Math.min(...drawn(i, k)));
+    const bottom = Float32Array.from(shown, (i, k) => Math.max(...drawn(i, k)));
+    Object.assign(this.hits, { members: shown, px: hx, py: hy, top, bottom });
+    g.lineJoin = "miter";
+    if (floquet) for (const i of data.selected ?? []) g.strokeRect(xOf(i) - 4.5, yOf(floquets[i]) - 4.5, 9, 9);
+    const current = data.current ?? -1;
+    if (current < 0 || current >= floquets.length) return;
+    const x = xOf(current);
+    if (band.has(current)) {
+      const [top, bottom] = range.get(current).map(yOf);
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(x, top);
+      g.lineTo(x, bottom);
+      for (const y of [top, bottom]) {
+        g.moveTo(x - 5, y);
+        g.lineTo(x + 5, y);
+      }
+      g.stroke();
+    }
+    if (floquet) this.#target(g, x, yOf(floquets[current]), ink);
+  }
+
   #target(g, x, y, ink) {
     const { plot } = this;
     g.strokeStyle = ink;
@@ -1793,11 +1986,18 @@ export class ParameterPanel {
       ? { name: data.color.colormap, range: data.color.truncate ?? [0, 1] }
       : undefined;
     const entries = [
-      {
-        id: "family",
-        label: "Family",
-        ...(colormap ? { colormap } : { line: {} }),
-      },
+      ...(this.#envelopeShown
+        ? [
+            { id: "envelope", label: "Envelope", line: { band: true, opacity: 0.3 } },
+            { id: "floquet", label: "Floquet", line: { dash: FLOQUET_DASH } },
+          ]
+        : [
+            {
+              id: "family",
+              label: "Family",
+              ...(colormap ? { colormap } : { line: {} }),
+            },
+          ]),
       ...Object.entries(BIFURCATION).map(([id, { label, marker }]) => ({
         id,
         label,
@@ -1811,11 +2011,13 @@ export class ParameterPanel {
           }),
         },
       })),
-    ].map((entry) =>
-      this.#along && entry.id !== "family"
-        ? { ...entry, hidden: true, fixed: true }
-        : { ...entry, hidden: this.hidden.has(entry.id) },
-    );
+    ]
+      .slice(0, 1 + Object.keys(BIFURCATION).length)
+      .map((entry) =>
+        (this.#along || this.#envelopeShown) && !["family", "envelope", "floquet"].includes(entry.id)
+          ? { ...entry, hidden: true, fixed: true }
+          : { ...entry, hidden: this.hidden.has(entry.id) },
+      );
     const listed = JSON.stringify(entries);
     if (listed === this.#legendListed) return;
     this.#legendListed = listed;

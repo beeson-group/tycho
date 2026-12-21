@@ -270,14 +270,19 @@ function bodyOf(request: Request): Record<string, unknown> | Response {
 
 const isResponse = (x: unknown): x is Response => !!x && typeof (x as Response).status === 'number' && typeof (x as Response).headers === 'object';
 
-const VERSIONED_ATTRS = new Set(['href', 'src', 'poster', 'data-trajectories']);
+const VERSIONED_TAGS = new Map([
+  ['link', 'href'],
+  ['script', 'src'],
+]);
 
 export function rewriteThemeUrls(html: string, fp: string): string {
   const edits: { start: number; end: number; text: string }[] = [];
   for (const token of tokenize(html)) {
     if (token.type !== 'start') continue;
+    const attr = VERSIONED_TAGS.get(token.name);
+    if (!attr) continue;
     for (const a of token.attrs) {
-      if (!VERSIONED_ATTRS.has(a.name) || a.value === null) continue;
+      if (a.name !== attr || a.value === null) continue;
       const m = /^(\.\/)?(theme|brand)\/(?!@)/.exec(a.value);
       if (!m) continue;
       const quoted = html[a.end - 1] === '"' || html[a.end - 1] === "'";

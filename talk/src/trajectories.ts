@@ -1,4 +1,4 @@
-import { deckFile, themeFile } from './files.ts';
+import { assetFile, themeFile } from './files.ts';
 import { FILED } from './backdrop-files.ts';
 import type { Trajectory, Tone } from './orbits.ts';
 
@@ -436,7 +436,7 @@ export function register(data: unknown): void {
 }
 
 function read(url: string, path: string): Promise<unknown> {
-  const src = deckFile(url);
+  const src = assetFile(url);
   if (src === url && !/^(data|blob):/.test(url) && !/\.js$/i.test(new URL(url).pathname)) {
     if (location.protocol === 'file:') {
       return Promise.reject(

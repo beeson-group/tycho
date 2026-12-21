@@ -252,12 +252,13 @@ export const isRuntimeAttr = (el: Element, name: string): boolean => numbered(el
 let inert: Document | undefined;
 export function stripRuntime(root: ParentNode): void {
   for (const el of root.querySelectorAll('cite, p.theorem, h1, h2')) for (const name of RUNTIME_ATTRS[el.localName]) el.removeAttribute(name);
-  const linked = [...root.querySelectorAll('img, video, source')].filter((el) => ['src', 'poster'].some((name) => el.getAttribute(name)?.startsWith('blob:')));
+  const linked = [...root.querySelectorAll('img, video, source, link, script')].filter((el) => ['src', 'poster', 'href'].some((name) => /^(?:blob:|@[0-9a-f]{12}\/(?:theme|brand)\/)/.test(el.getAttribute(name) ?? '')));
   if (linked.length && root instanceof Node && !root.parentNode) (inert ??= document.implementation.createHTMLDocument('')).adoptNode(root);
   for (const el of linked) {
-    for (const name of ['src', 'poster']) {
+    for (const name of ['src', 'poster', 'href']) {
       const value = el.getAttribute(name);
       if (value?.startsWith('blob:')) el.setAttribute(name, media.pathOf(value) ?? value);
+      else if (value && /^@[0-9a-f]{12}\/(?:theme|brand)\//.test(value)) el.setAttribute(name, value.slice(14));
     }
   }
 }
@@ -290,8 +291,9 @@ function liveEdit(s: SrcEl, el: Element): TagEdit {
     const raw = el.getAttribute(name);
     const before = file.attrs[name] ?? null;
     let now = raw;
-    if (raw !== null && (name === 'src' || name === 'poster')) {
-      now = stripMediaBust(raw.startsWith('blob:') ? (media.pathOf(raw) ?? raw) : raw);
+    if (raw !== null && (name === 'src' || name === 'poster' || name === 'href')) {
+      const unversioned = raw.replace(/^@[0-9a-f]{12}\/(?=(?:theme|brand)\/)/, '');
+      now = stripMediaBust(unversioned.startsWith('blob:') ? (media.pathOf(unversioned) ?? unversioned) : unversioned);
       if (before !== null && now === stripMediaBust(before)) now = before;
     }
     if (now !== before) attrs[name] = now;

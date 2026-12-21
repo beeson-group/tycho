@@ -155,12 +155,29 @@ function cachedCompress(key: string, readRaw: () => Promise<Buffer>, enc: 'br' |
   return pending;
 }
 
+const SYNC_COMPRESS_MAX = 64 * 1024;
+
 function writeJson(res: ServerResponse, status: number, data: unknown, extraHeaders: Record<string, string | string[]> = {}): void {
+  const send = (body: Buffer) => {
+    headers['Content-Length'] = String(body.length);
+    res.writeHead(status, headers);
+    res.end(body);
+  };
   let body: Buffer = Buffer.from(JSON.stringify(data), 'utf8');
   const headers: Record<string, string | string[]> = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extraHeaders };
   if (status === 200 && body.length >= COMPRESS_MIN && res.req?.method !== 'HEAD') {
     addVary(headers, 'Accept-Encoding');
     const enc = pickEncoding(res.req?.headers?.['accept-encoding']);
+    if (enc && body.length > SYNC_COMPRESS_MAX) {
+      void compressBytes(body, enc, false).then(
+        (compressed) => {
+          headers['Content-Encoding'] = enc;
+          send(compressed);
+        },
+        () => send(body),
+      );
+      return;
+    }
     if (enc === 'br') {
       body = brotliCompressSync(body, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 4 } });
       headers['Content-Encoding'] = 'br';
@@ -169,9 +186,7 @@ function writeJson(res: ServerResponse, status: number, data: unknown, extraHead
       headers['Content-Encoding'] = 'gzip';
     }
   }
-  headers['Content-Length'] = String(body.length);
-  res.writeHead(status, headers);
-  res.end(body);
+  send(body);
 }
 
 const DEAD_SHOW = `<!doctype html>

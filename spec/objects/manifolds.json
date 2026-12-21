@@ -2,7 +2,7 @@
  "description": [
   "Periodic orbits and libration points of the circular restricted three-body problem, and the answers that the local stability and the starts of the invariant manifolds give for them in pytycho and in the runtime.",
   "The answers were computed with pytycho, and both pytycho and the runtime are checked against them to 1e-12, relative to the larger of 1 and the size of each number.",
-  "The local stability is given at the eight phases, in TU. The starts are computed with a count of 4 and the default offset.",
+  "The local stability is given at the eight phases, in TU, over one period. For each of the horizons, in TU, it is given in one row, which is checked to 1e-9. The starts are computed with a count of 4 and the default offset.",
   "Each arc is the manifold arc of the start at the index start, propagated over the duration, and only its last time, state, and reason of stop are given."
  ],
  "constants": {
@@ -21,7 +21,7 @@
     ]
    },
    "span": 0.05,
-   "info": "The local stability is the finite-time Lyapunov exponent over the next period."
+   "info": "The local stability is the finite-time Lyapunov exponent over the horizon Δt."
   },
   "routh_mass_ratio": 0.03852089650455137,
   "manifold_offset": 1e-05,
@@ -92,16 +92,31 @@
     3.076038431240224,
     3.0581631995585434
    ],
-   "horizon": 0.6857501995310382,
-   "local_stability_at_horizon": [
-    3.784051651537314,
-    3.8694922728627046,
-    4.1338484586921425,
-    4.283860804869931,
-    4.144691581136246,
-    3.8769243854859643,
-    3.7867913771018302,
-    3.799824326645736
+   "horizons": [
+    0.6857501995310382,
+    6.857501995310383
+   ],
+   "local_stability_at_horizons": [
+    [
+     3.784051651537314,
+     3.8694922728627046,
+     4.1338484586921425,
+     4.283860804869931,
+     4.144691581136246,
+     3.8769243854859643,
+     3.7867913771018302,
+     3.799824326645736
+    ],
+    [
+     2.945369890059654,
+     2.948007480052263,
+     2.9486363401293056,
+     2.955618018701949,
+     2.954399621758907,
+     2.9369866492113377,
+     2.926342391382798,
+     2.932242047384807
+    ]
    ],
    "starts": [
     {

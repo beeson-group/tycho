@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import math
 from pathlib import Path
@@ -66,12 +67,8 @@ def test_the_shared_cases_of_periodic_orbits(name):
     values = multipliers(ty.monodromy(recipe)[1])
     _close(np.stack([np.real(values), np.imag(values)], axis=1), expected["multipliers"])
     _close(ty.local_stability(recipe, expected["phases"]), expected["local_stability"])
-    if "horizon" in expected:
-        _close(
-            ty.local_stability(recipe, expected["phases"], horizon=expected["horizon"]),
-            expected["local_stability_at_horizon"],
-            ARC_TOLERANCE,
-        )
+    for horizon, row in zip(expected.get("horizons", []), expected.get("local_stability_at_horizons", []), strict=True):
+        _close(ty.local_stability(recipe, expected["phases"], horizon=horizon), row, ARC_TOLERANCE)
     result = ty.manifold_starts(recipe, count=COUNT)
     assert result.period == recipe["period"]
     _check_starts(result, expected, recipe["mass_ratio"])
@@ -139,11 +136,52 @@ def test_the_local_stability_over_the_period_is_the_default():
     assert np.array_equal(ty.local_stability(recipe, phases, horizon=recipe["period"]), ty.local_stability(recipe, phases))
 
 
-def test_the_local_stability_is_continuous_at_the_period():
+def test_the_shared_cases_have_a_horizon_below_and_a_horizon_above_the_period():
+    expected = CASES["orbits"]["earth-moon-halo-l1"]
+    below, above = expected["horizons"]
+    assert below < expected["recipe"]["period"] < above
+
+
+@pytest.mark.parametrize("side", [-1, 1])
+def test_the_local_stability_is_continuous_at_the_period(side):
     recipe = _orbit("earth-moon-halo-l1")
     phases = np.arange(8) * recipe["period"] / 8
-    below = ty.local_stability(recipe, phases, horizon=(1 - 1e-6) * recipe["period"])
-    assert np.all(np.abs(below / ty.local_stability(recipe, phases) - 1) < 1e-5)
+    beside = ty.local_stability(recipe, phases, horizon=(1 + side * 1e-6) * recipe["period"])
+    assert np.all(np.abs(beside / ty.local_stability(recipe, phases) - 1) < 1e-5)
+
+
+SITNIKOV = {"state": [0, 0, 0.1, 0, 0, 0], "period": 6.813382665320251, "mass_ratio": 0.5}
+
+
+@pytest.mark.parametrize("fraction", [1 / 16, 1 / 4, 3 / 2, 4])
+def test_the_local_stability_is_that_of_the_matrix_integrated_over_the_horizon_at_a_multiplier_of_1e10(fraction):
+    period = SITNIKOV["period"]
+    assert abs(multipliers(ty.monodromy(SITNIKOV)[1])[0]) > 1e10
+    phases = (np.arange(6) + 0.3) * period / 6
+    horizon = fraction * period
+    values = ty.local_stability(SITNIKOV, phases, horizon=horizon)
+    for t, value in zip(phases, values, strict=True):
+        direct = log_largest_singular_value(ty.monodromy((_state(SITNIKOV, t), horizon, SITNIKOV["mass_ratio"]))[1]) / horizon
+        assert abs(value - direct) < 1e-9
+
+
+@pytest.mark.parametrize("name", ["earth-moon-halo-l1", "earth-moon-dro", "earth-moon-lyapunov-l1"])
+def test_the_local_stability_over_a_sixteenth_of_the_period_is_that_of_the_integrated_matrix(name):
+    recipe = _orbit(name)
+    horizon = recipe["period"] / 16
+    phases = (np.arange(6) + 0.3) * recipe["period"] / 6
+    values = ty.local_stability(recipe, phases, horizon=horizon)
+    for t, value in zip(phases, values, strict=True):
+        direct = log_largest_singular_value(ty.monodromy((_state(recipe, t), horizon, recipe["mass_ratio"]))[1]) / horizon
+        assert abs(value - direct) < 1e-8
+
+
+def test_the_local_stability_tends_to_the_floquet_exponent_as_the_horizon_grows():
+    period = SITNIKOV["period"]
+    floquet = math.log(abs(multipliers(ty.monodromy(SITNIKOV)[1])[0])) / period
+    excess = [ty.local_stability(SITNIKOV, [0.3], horizon=turns * period)[0] - floquet for turns in (1, 4, 32, 100)]
+    assert all(later < earlier for earlier, later in itertools.pairwise(excess))
+    assert 0 < excess[-1] < 2e-3
 
 
 def test_the_local_stability_tends_to_the_largest_eigenvalue_of_the_symmetric_part_of_the_jacobian():
@@ -160,8 +198,8 @@ def test_the_local_stability_tends_to_the_largest_eigenvalue_of_the_symmetric_pa
     assert errors[1] < 1e-2 * abs(limit - frozen)
 
 
-@pytest.mark.parametrize("horizon", [0, -1, 1.01, math.nan, math.inf])
-def test_a_horizon_outside_the_period_is_refused(horizon):
+@pytest.mark.parametrize("horizon", [0, -1, math.nan, math.inf])
+def test_a_horizon_that_is_not_above_0_and_finite_is_refused(horizon):
     recipe = _orbit("earth-moon-halo-l1")
     with pytest.raises(ValueError, match="horizon"):
         ty.local_stability(recipe, [0], horizon=horizon * recipe["period"])

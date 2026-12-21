@@ -45,6 +45,12 @@ const PALETTE = {
   light: { dim: '#77756f', truncate: [0, 0.95] },
 };
 const LOCAL = 'local';
+const HORIZON = {
+  min: 1 / 16,
+  max: 4,
+  step: 1 / 16,
+  info: 'The local stability is computed over Δt, in periods T of the current member.',
+};
 const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
 const MANIFOLD = {
   sets: ['manifold-stable', 'manifold-unstable'],
@@ -106,6 +112,7 @@ const themeNow = () => pinnedTheme ?? (preview || darkScheme.matches ? 'dark' : 
 const view = {
   dimensional: false,
   colormapVariable: 'jacobi',
+  horizon: 1,
   count: 30,
   chart: { x: 'jacobi', y: 'x' },
   window: { x: [0, 1], y: [0, 1] },
@@ -126,6 +133,7 @@ const PAGE = 'catalog';
 const KEPT_VIEW = {
   dimensional: 'boolean',
   colormapVariable: 'string',
+  horizon: 'number',
   count: 'number',
   bodies: 'boolean',
   shown: 'object',
@@ -166,6 +174,7 @@ const keptRecord = (() => {
 for (const [key, type] of Object.entries(KEPT_VIEW)) {
   if (keptRecord && typeof remembered.view?.[key] === type && remembered.view[key] !== null) view[key] = remembered.view[key];
 }
+if (!(view.horizon >= HORIZON.min && view.horizon <= HORIZON.max)) view.horizon = 1;
 
 
 const home = { system: homeSystem, family: 'halo', libr: 1, branch: 'N' };
@@ -214,7 +223,7 @@ function extentOf(parameter) {
 
 const memberVariable = () => (view.colormapVariable === LOCAL ? 'stability' : view.colormapVariable);
 
-const loc = { orbit: null, job: null, range: [-1, 1] };
+const loc = { orbit: null, job: null, horizon: null, range: [-1, 1] };
 
 function localValues() {
   return alongCached(boldOrbit(), LOCAL);
@@ -229,24 +238,19 @@ function localRange() {
 function syncLocal() {
   const need = view.colormapVariable === LOCAL && currentMember() !== null;
   const orbit = need ? boldOrbit() : null;
-  if (!need || alongCached(orbit, LOCAL) !== undefined) {
-    loc.job?.cancel();
-    loc.job = null;
-    loc.orbit = null;
-    return;
+  if (need && loc.job !== null && loc.orbit === orbit && loc.horizon === view.horizon) return;
+  const before = loc.job;
+  Object.assign(loc, { orbit: null, job: null });
+  if (need && alongCached(orbit, LOCAL, view.horizon) === undefined) {
+    const job = computeAlong(orbit, LOCAL, system().mass_ratio, view.horizon, () => {
+      if (loc.job !== job) return;
+      Object.assign(loc, { orbit: null, job: null });
+      const sameRange = JSON.stringify(localRange()) === drawn.range;
+      refresh(sameRange ? ORBIT : SCENE);
+    });
+    Object.assign(loc, { orbit, job, horizon: view.horizon });
   }
-  if (loc.orbit === orbit && loc.job !== null) return;
-  loc.job?.cancel();
-  loc.orbit = orbit;
-  const job = computeAlong(orbit, LOCAL, system().mass_ratio, () => {
-    if (loc.job !== job) return;
-    loc.job = null;
-    loc.orbit = null;
-    const sameRange = JSON.stringify(localRange()) === drawn.range;
-    refresh(sameRange ? ORBIT : SCENE);
-  });
-  loc.job = job;
-  if (job === null) loc.orbit = null;
+  before?.cancel();
 }
 
 function coloring() {
@@ -728,6 +732,24 @@ function buildSettings() {
   );
   const localInfo = info(tycho.LOCAL_STABILITY.info, tycho.LOCAL_STABILITY.label.toLowerCase());
   color.field.querySelector('.name').append(localInfo);
+  const horizonInfo = info(HORIZON.info, 'the horizon');
+  horizonInfo.slot = 'info';
+  const horizon = el(
+    'tycho-slider',
+    {
+      name: 'horizon',
+      oninput: () => {
+        view.horizon = horizon.value;
+        syncLocal();
+        refresh(ORBIT);
+      },
+      onchange: () => mark(ORBIT),
+    },
+    horizonInfo,
+  );
+  Object.assign(horizon, { label: 'Horizon, Δt', unit: 'T', min: HORIZON.min, max: HORIZON.max, step: HORIZON.step, decimals: 4 });
+  horizon.stops = [{ value: 1, label: 'T' }];
+  horizon.value = view.horizon;
   const count = select('preview', 'Number of orbits', (n) => {
     view.count = Number(n);
     mark(SCENE);
@@ -763,6 +785,7 @@ function buildSettings() {
     segmented('units', 'Units', units, view.dimensional ? 'km' : 'du', switched),
     color.field,
     count.field,
+    horizon,
     el(
       'div',
       { class: 'field switch', 'data-field': 'bodies' },
@@ -783,7 +806,7 @@ function buildSettings() {
     tycho.icon('settings'),
   );
   popup(toggle, panel);
-  ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies, localInfo };
+  ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies, localInfo, horizon };
   syncColor();
   return el('header', { id: 'title' }, el('h1', { text: document.title }), el('tycho-history-buttons'), buildMenu(), toggle, panel);
 }
@@ -1438,6 +1461,7 @@ function drawChart() {
     selected: selectedMembers,
     orbit: (i) => (i === slot.member ? boldOrbit() : selectedOrbit(i)),
     massRatio: system().mass_ratio,
+    horizon: view.horizon,
     local: view.colormapVariable === LOCAL && currentMember() !== null ? localColors() : undefined,
   });
 }
@@ -1732,6 +1756,7 @@ function pageState() {
     view: {
       dimensional: view.dimensional,
       colormapVariable: view.colormapVariable,
+      horizon: view.horizon,
       count: view.count,
       bodies: view.bodies,
       shown: { ...view.shown },
@@ -1772,6 +1797,7 @@ function restore(state, kept) {
   for (const id of state.hidden) ui.panel.hidden.add(id);
   ui.settings.units.querySelector(`input[value=${view.dimensional ? 'km' : 'du'}]`).checked = true;
   syncColor();
+  ui.settings.horizon.value = view.horizon;
   ui.settings.count.value = String(view.count);
   ui.settings.bodies.checked = view.bodies;
   syncChoice();

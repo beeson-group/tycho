@@ -371,7 +371,8 @@ button[name='play'] .i {
   padding: 12px;
 }
 
-#settings .switch {
+#settings .switch,
+#settings tycho-slider {
   grid-column: 1 / -1;
 }
 

@@ -144,4 +144,53 @@ describe('a local stability computation', () => {
     expect(() => new LocalStabilityComputation(orbit, phases, { horizon: 0 }, () => {})).toThrow(RangeError);
     expect(frames.size).toBe(0);
   });
+
+  it('computes the values again from the kept factorization when the horizon is set, without integrating the orbit again', () => {
+    let t = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (t += 1));
+    let updates = 0;
+    const c = new LocalStabilityComputation(orbit, phases, { chunk: 3 }, () => updates++);
+    expect(c.bytes).toBe(0);
+    const integrated = flush();
+    expect(c.bytes).toBeGreaterThan(0);
+    for (const [k, fraction] of [1 / 16, 4, 1].entries()) {
+      const horizon = fraction * orbit.period;
+      c.horizon = horizon;
+      expect([c.done, c.horizon]).toEqual([false, horizon]);
+      const ran = flush();
+      expect(ran).toBeLessThanOrEqual(Math.ceil((phases.length + 1) / 3) + 1);
+      expect(ran).toBeLessThan(integrated / 4);
+      expect([c.done, updates]).toEqual([true, k + 2]);
+      expect(Array.from(c.values!)).toEqual(Array.from(localStability(orbit, phases, { horizon })));
+    }
+    expect(Array.from(c.values!)).toEqual(Array.from(localStability(orbit, phases)));
+    c.horizon = orbit.period;
+    expect([c.done, frames.size]).toEqual([true, 0]);
+    now.mockRestore();
+  });
+
+  it('takes a horizon set while the orbit is integrated, and calls update once', () => {
+    let t = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => (t += 1));
+    let updates = 0;
+    const c = new LocalStabilityComputation(orbit, phases, { chunk: 3 }, () => updates++);
+    flush(2);
+    c.horizon = 2.5 * orbit.period;
+    expect(frames.size).toBe(1);
+    flush();
+    now.mockRestore();
+    expect([c.done, updates]).toEqual([true, 1]);
+    expect(Array.from(c.values!)).toEqual(Array.from(localStability(orbit, phases, { horizon: 2.5 * orbit.period })));
+  });
+
+  it('refuses an invalid horizon that is set, and drops the factorization at cancel', () => {
+    const c = new LocalStabilityComputation(orbit, phases, {}, () => {});
+    flush();
+    expect(() => (c.horizon = -1)).toThrow(RangeError);
+    expect(c.horizon).toBeUndefined();
+    c.cancel();
+    expect(c.bytes).toBe(0);
+    c.horizon = orbit.period / 2;
+    expect(frames.size).toBe(0);
+  });
 });

@@ -40,6 +40,7 @@ export type Port = {
   end(): void;
   setStatus(text: string | null): void;
   onSave(fn: () => Promise<void> | void): void;
+  onShow(fn: () => string | null): void;
   redrawTex(): Promise<void>;
   reloadFigure(name: string, hash: string): Promise<boolean>;
   figures(link: FigureLink): void;
@@ -67,6 +68,7 @@ export function install(app: App): Port {
   let active = false;
   let status: string | null = null;
   let saver: () => Promise<void> | void = () => {};
+  let shown: () => string | null = () => null;
   let engine: Engine | null = null;
   let live = false;
   const tracked: Tracked = { clean: false, handed: null, live: () => live };
@@ -92,6 +94,9 @@ export function install(app: App): Port {
   const session = {
     get status() {
       return status;
+    },
+    get shown() {
+      return shown();
     },
     save: async () => {
       if (engine) await engine.reported();
@@ -173,6 +178,9 @@ export function install(app: App): Port {
     },
     onSave(fn) {
       saver = fn;
+    },
+    onShow(fn) {
+      shown = fn;
     },
     redrawTex: () => redrawDeckTex(app),
     reloadFigure: async (name, hash) => (await window.Beeson?.figures?.reload?.(name, hash)) ?? false,

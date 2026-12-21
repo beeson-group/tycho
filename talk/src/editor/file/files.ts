@@ -7,8 +7,10 @@ import { make, store, stored } from '../ui/dom.ts';
 import { currentMode, Dialog, host, modePicker } from '../ui/dialog.ts';
 import { display } from '../keymap.ts';
 import { forget, loadRecents, pageOf, recentsOfPage, remember, type Recent } from './recent.ts';
-import { startShow, writeDeck } from '../show.ts';
+import { shownDeck, startShow, writeDeck } from '../show.ts';
 import { withTheme } from '../tokens.ts';
+import { themeUrl } from '../ui/script.ts';
+import { texScript, type Tex } from '../../texfile.ts';
 
 type PickerOptions = { types?: { description: string; accept: Record<string, string[]> }[]; multiple?: boolean; suggestedName?: string };
 type Pickers = {
@@ -677,7 +679,10 @@ export function install(app: App): void {
       show?.end();
       return null;
     }
-    const text = later ? render() : downloaded && !app.handle ? app.saved : null;
+    const fingerprint = /\/@([0-9a-f]{12})\/theme\/$/.exec(themeUrl('.'))?.[1];
+    const version = show && fingerprint ? (app.session?.shown ?? null) : null;
+    const tex = (window as { beesonTex?: Tex }).beesonTex;
+    const text = later ? render() : downloaded && !app.handle ? app.saved : version !== null ? shownDeck(render(), fingerprint!, version, tex ? texScript(tex) : null) : null;
     const url = `${deckAddress(show ? [] : ['from-editor'])}${hash}`;
     if (show) return { win: show.load(url, text) };
     const win = window.open(text === null ? url : '', '_blank');

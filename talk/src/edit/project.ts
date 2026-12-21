@@ -7,7 +7,7 @@ import { readPreamble } from '../preamble.ts';
 import { Authority } from '../session/authority.ts';
 import { canEdit, FULL, isToken, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
-import { classesOf, tokenize } from '../editor/tokens.ts';
+import { classesOf, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
 import { Disk, readOwnFile, readText, renameRetried } from './disk.ts';
@@ -270,11 +270,6 @@ function bodyOf(request: Request): Record<string, unknown> | Response {
 
 const isResponse = (x: unknown): x is Response => !!x && typeof (x as Response).status === 'number' && typeof (x as Response).headers === 'object';
 
-const VERSIONED_TAGS = new Map([
-  ['link', 'href'],
-  ['script', 'src'],
-]);
-
 function deferEditHtml(html: string, root: string): { html: string; injectDefer: string } {
   const tokens = tokenize(html);
   let slideDepth = 0;
@@ -376,27 +371,6 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
   for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
   const injectDefer = Object.keys(defer).length ? `<script>window.__slidesDefer=${JSON.stringify(defer).replace(/</g, '\\u003c')};</script>\n` : '';
   return { html: out, injectDefer };
-}
-
-export function rewriteThemeUrls(html: string, fp: string): string {
-  const edits: { start: number; end: number; text: string }[] = [];
-  for (const token of tokenize(html)) {
-    if (token.type !== 'start') continue;
-    const attr = VERSIONED_TAGS.get(token.name);
-    if (!attr) continue;
-    for (const a of token.attrs) {
-      if (a.name !== attr || a.value === null) continue;
-      const m = /^(\.\/)?(theme|brand)\/(?!@)/.exec(a.value);
-      if (!m) continue;
-      const quoted = html[a.end - 1] === '"' || html[a.end - 1] === "'";
-      const valueStart = a.end - (quoted ? 1 : 0) - a.value.length;
-      const next = `@${fp}/${m[2]}/${a.value.slice(m[0].length)}`;
-      edits.push({ start: valueStart, end: valueStart + a.value.length, text: next });
-    }
-  }
-  let out = html;
-  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.text + out.slice(e.end);
-  return out;
 }
 
 export function openProject(options: ProjectOptions): ProjectSession {

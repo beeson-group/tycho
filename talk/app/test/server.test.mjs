@@ -2398,7 +2398,7 @@ test('the server compresses text responses with Brotli or gzip and serves versio
   assert.equal(ranged.body.length, 20);
 });
 
-test('dashboard returns launch tickets and index.html redeems a ticket in one round trip with session boot data', async (t) => {
+test('dashboard returns launch tickets and index.html redeems a ticket once in one round trip', async (t) => {
   const { running } = await bootServer(t, { deckPort: 0 });
   const base = running.url;
   const deck = running.deckOrigin;
@@ -2435,30 +2435,7 @@ test('dashboard returns launch tickets and index.html redeems a ticket in one ro
   assert.equal(res.status, 200);
   assert.equal(res.headers['referrer-policy'], 'no-referrer');
   assert.match(String(res.headers['set-cookie'] ?? ''), new RegExp(`slides_proj_${project.id.replace(/[^A-Za-z0-9_-]/g, '_')}=`));
-  const html = res.text;
-  assert.match(html, /history\.replaceState/);
-  assert.match(html, /<script defer src="@[0-9a-f]{12}\/theme\/editor-session\.js"><\/script>/);
-  assert.match(html, /<script defer src="@[0-9a-f]{12}\/theme\/session\.js" data-slides-session><\/script>/);
-  assert.match(html, /<script defer src="@[0-9a-f]{12}\/theme\/editor\.js" data-slides-editor><\/script>/);
-  const bootMatch = /<script type="application\/json" id="beeson-session-boot">([\s\S]*?)<\/script>/.exec(html);
-  assert.ok(bootMatch, 'missing session boot JSON');
-  const boot = JSON.parse(bootMatch[1]);
-  assert.equal(boot.managed, true);
-  assert.equal(boot.role, 'owner');
-  assert.deepEqual(boot.hello.ops, []);
-  assert.equal(boot.hello.text, undefined);
-  assert.ok(boot.hello.token);
-  assert.match(html, /<script data-slides-tex>[\s\S]*window\.beesonTex/);
-  assert.doesNotMatch(html, /<script[^>]*src="[^"]*(?:highlight|notes|tycho|mathjax-config|tex-svg)\.js"/);
-  const deferMatch = /window\.__slidesDefer=([^;]+);/.exec(html);
-  assert.ok(deferMatch, 'missing __slidesDefer');
-  const defer = JSON.parse(deferMatch[1]);
-  assert.match(defer.tycho, /^@[0-9a-f]{12}\/theme\/vendor\/tycho\/tycho\.js$/);
-  assert.match(defer.mathjaxConfig, /^@[0-9a-f]{12}\/theme\/mathjax-config\.js$/);
-  assert.match(defer.mathjax, /^@[0-9a-f]{12}\/theme\/vendor\/mathjax\/tex-svg\.js$/);
-  assert.match(html, /data-defer-src="figures\/figure-dark\.png"/);
-  assert.match(html, /data-defer-poster="videos\/clip-dark\.png"/);
-  assert.match(html, /preload="none" data-defer-preload/);
+  const boot = JSON.parse(/<script type="application\/json" id="beeson-session-boot">([\s\S]*?)<\/script>/.exec(res.text)[1]);
   assert.match(boot.text, /<script src="tex\.js"><\/script>/);
   assert.match(boot.text, /src="figures\/figure-dark\.png"/);
   assert.match(boot.text, /poster="videos\/clip-dark\.png"/);

@@ -9,14 +9,11 @@ type Hljs = {
   getLanguage(name: string): { name?: string } | undefined;
 };
 
-let lib: Hljs | null | undefined;
+let lib: Hljs | null = null;
 export function hljsOf(): Hljs | null {
-  if (lib !== undefined) return lib;
   try {
-    lib = (window as { RevealHighlight?: () => { hljs?: Hljs } }).RevealHighlight?.().hljs ?? null;
-  } catch {
-    lib = null;
-  }
+    lib ??= (window as { RevealHighlight?: () => { hljs?: Hljs } }).RevealHighlight?.().hljs ?? null;
+  } catch {}
   return lib;
 }
 
@@ -461,5 +458,6 @@ export function install(app: App): void {
   app.onRefresh(['content', 'slide', 'structure'], refresh);
   app.listen('slide', later);
   document.addEventListener('input', later, true);
+  document.addEventListener('beeson:ready', later);
   later();
 }

@@ -243,10 +243,7 @@ async function init(): Promise<void> {
   void Promise.all([document.fonts.ready, ...waiting]).then(() =>
     requestAnimationFrame(() =>
       requestAnimationFrame(() =>
-        setTimeout(() => {
-          beeson?.warm?.();
-          document.dispatchEvent(new Event('beeson:ready'));
-        }, 80),
+        setTimeout(() => beeson?.warm?.(), 80),
       ),
     ),
   );

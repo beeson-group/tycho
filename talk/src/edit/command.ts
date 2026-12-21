@@ -1,12 +1,14 @@
-import { createReadStream, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { createReadStream, existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Authority } from '../session/authority.ts';
 import type { CommentsOptions } from './comments.ts';
 import { renameRetriedSync } from './disk.ts';
 import type { HistoryOptions } from './history.ts';
-import { error, json, type Request, type Response } from './http.ts';
+import { error, json, serveFile, type Request, type Response } from './http.ts';
 import { hostPolicy } from './policy.ts';
 import { cleanName, GUEST_MEDIA_MAX, MEDIA_MAX, openProject, type ProjectSession } from './project.ts';
 import { ADDRESS_RULE, loadConfig, relayAddress, RelayLink, saveConfig, Taken } from './relay.ts';
@@ -26,6 +28,7 @@ export type StartOptions = {
   log?: (message: string) => void;
   history?: Omit<HistoryOptions, 'now' | 'clock' | 'log'>;
   comments?: Omit<CommentsOptions, 'now' | 'log'>;
+  exportPptx?: (folder: string, mode: 'dark' | 'light') => Promise<void>;
 };
 
 export type Running = {
@@ -99,6 +102,18 @@ function savedPort(root: string): number | null {
   } catch {
     return null;
   }
+}
+
+function exportPptx(folder: string, mode: 'dark' | 'light'): Promise<void> {
+  const script = ['scripts/export-pptx.mjs', '../scripts/export-pptx.mjs'].map((path) => fileURLToPath(new URL(path, import.meta.url))).find((path) => existsSync(path));
+  if (!script) return Promise.reject(new Error('the exporter of PowerPoint files is missing from the theme'));
+  return new Promise((done, fail) => {
+    const child = spawn(process.execPath, [script, '--mode', mode, 'index.html', 'slides.pptx'], { cwd: folder, stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr = (stderr + chunk).slice(-2000)));
+    child.once('error', fail);
+    child.once('exit', (code) => (code === 0 ? done() : fail(new Error(stderr.trim().split('\n').at(-1) || `the export exited with ${code}`))));
+  });
 }
 
 const isJson = (request: Request) => (request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase() === 'application/json';
@@ -187,10 +202,33 @@ export async function start(options: StartOptions = {}): Promise<Running> {
     onShare: share,
   });
 
+  let pptx: { running: boolean; error: string | null } | null = null;
+  async function exportApi(request: Request): Promise<Response> {
+    if (!request.direct) return error(403, 'only the host can export to PowerPoint');
+    if (request.method === 'GET') {
+      if (!pptx) return error(404, 'no export to PowerPoint has started');
+      if (pptx.running) return json(202, { running: true });
+      if (pptx.error) return error(500, pptx.error);
+      const served = await serveFile(join(root, 'slides.pptx'), request);
+      return { ...served, headers: { ...served.headers, 'Content-Type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'Content-Disposition': 'attachment; filename="slides.pptx"' } };
+    }
+    if (request.method !== 'POST') return error(405, 'GET or POST');
+    const mode = new URLSearchParams(request.query).get('mode');
+    if (mode !== 'dark' && mode !== 'light') return error(400, 'mode must be dark or light');
+    if (pptx?.running) return error(409, 'a PowerPoint file is already being written, wait until it is done');
+    const job = (pptx = { running: true, error: null });
+    (options.exportPptx ?? exportPptx)(root, mode).then(
+      () => (job.running = false),
+      (e) => ((job.running = false), (job.error = (e as Error).message)),
+    );
+    return json(202, { running: true });
+  }
+
   async function handle(request: Request): Promise<Response> {
     const prefix = `/${key}/`;
     if (!request.path.startsWith(prefix)) return error(404, 'not found');
-    const response = await project.handle(request, request.path.slice(prefix.length));
+    const rest = request.path.slice(prefix.length);
+    const response = rest === '.session/pptx' ? await exportApi(request) : await project.handle(request, rest);
     const guard: Record<string, string> = request.direct ? { 'Content-Security-Policy': hostPolicy(), ...(response.status < 400 && { 'X-Content-Type-Options': 'nosniff' }) } : {};
     return { ...response, headers: { ...guard, ...response.headers, 'x-edit-command': '1' } };
   }

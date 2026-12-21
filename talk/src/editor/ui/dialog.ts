@@ -40,6 +40,7 @@ dialog.beeson-edit-dialog .beeson-export-mode .seg button[aria-checked="true"] {
 dialog.beeson-edit-dialog .beeson-export-mode .seg button:not(:disabled):not([aria-checked="true"]):hover { background: var(--ed-hover); }
 dialog.beeson-edit-dialog .beeson-export-mode .seg button:disabled { opacity: 0.4; }
 dialog.beeson-edit-dialog .command { margin: 0 0 16px; padding: 8px 10px; border-radius: 6px; background: var(--ed-pressed); }
+dialog.beeson-edit-dialog .status { width: 0; min-width: 100%; height: 1.4em; margin: 0 0 16px; line-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (pointer: coarse), (hover: none) {
   dialog.beeson-edit-dialog .beeson-export-mode .seg button { min-height: 36px; }
 }

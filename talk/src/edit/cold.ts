@@ -4,6 +4,7 @@ import { tokenize } from '../editor/tokens.ts';
 import { fileInside, type Overlays } from './http.ts';
 
 const INLINE_FONT = /latin-modern-roman-(?:400-normal|400-italic|500-normal)\.woff2$/;
+const FACE = /@font-face\s*\{[^}]*\}/gi;
 const CSS_URL = /url\((["']?)(?![a-z]+:|\/|#)([^"')]+)\1\)/gi;
 const STEP = 1e4;
 const run = (late: string[]): string =>
@@ -37,7 +38,7 @@ function packed(text: string): string | null {
   }
 }
 
-type Piece = { text: string; urls: string[] };
+type Piece = { text: string; urls: string[]; faces?: string };
 const pieces = new Map<string, Promise<Piece | null>>();
 
 export const warmTheme = (cookie: string | undefined): string | null => /(?:^|;\s*)slides_tv=([0-9a-f]+)/.exec(cookie ?? '')?.[1] ?? null;
@@ -50,7 +51,7 @@ export async function coldHtml(html: string, fp: string, root: string, overlays:
   };
   const read = async (url: string): Promise<Piece | null> => {
     const text = (await bytes(url))?.toString('utf8');
-    if (text === undefined || text.includes('\x01')) return null;
+    if (text === undefined || text.includes('\x01') || (url.endsWith('.css') && /<\/style/i.test(text))) return null;
     if (!url.endsWith('.css')) return { text: (packed(text) ?? text).replace(/<(?=!--|\/?script)/gi, '<\x01'), urls: [url] };
     const at = (rel: string) => posix.join(posix.dirname(url), rel);
     const fonts = new Map<string, string>();
@@ -58,7 +59,10 @@ export async function coldHtml(html: string, fp: string, root: string, overlays:
       const font = INLINE_FONT.test(m[2]) ? await bytes(at(m[2])) : null;
       if (font) fonts.set(at(m[2]), `data:font/woff2;base64,${font.toString('base64')}`);
     }
-    return { text: text.replace(CSS_URL, (_, quote: string, rel: string) => `url(${quote}${fonts.get(at(rel)) ?? at(rel)}${quote})`), urls: [url, ...fonts.keys()] };
+    const css = (part: string) => part.replace(CSS_URL, (_, quote: string, rel: string) => `url(${quote}${fonts.get(at(rel)) ?? at(rel)}${quote})`);
+    let faces = '';
+    const rest = text.replace(FACE, (face) => ((faces += css(face)), ''));
+    return { text: css(rest), faces, urls: [url, ...fonts.keys()] };
   };
   const piece = (url: string): Promise<Piece | null> => {
     if (!versioned.test(url)) return read(url);
@@ -74,6 +78,7 @@ export async function coldHtml(html: string, fp: string, root: string, overlays:
   let sections = 0;
   let depth = 0;
   let beeson = false;
+  let faces = '';
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t.type === 'end' && t.name === 'section') depth--;
@@ -84,7 +89,8 @@ export async function coldHtml(html: string, fp: string, root: string, overlays:
     if (sections === 1 && depth && /\.js$/.test(data)) backdrops.push(/^(theme|brand)\//.test(data) ? `@${fp}/${data}` : data);
     if (t.name === 'link' && /\bstylesheet\b/i.test(value('rel')) && versioned.test(value('href'))) {
       const got = await piece(value('href'));
-      if (!got || /<\/style/i.test(got.text)) continue;
+      if (!got) continue;
+      faces += got.faces ?? '';
       edits.push({ start: t.start, end: t.end, text: `<style>${got.text}</style>` });
       warm.push(...got.urls);
     } else if (t.name === 'script' && versioned.test(value('src')) && tokens[i + 1]?.type === 'end') {
@@ -98,7 +104,7 @@ export async function coldHtml(html: string, fp: string, root: string, overlays:
   }
   if (!edits.length) return html;
   const late: string[] = [];
-  let data = '';
+  let data = `<style>${faces}</style>`;
   for (const url of beeson ? backdrops : []) {
     const file = await piece(url);
     if (!file) continue;

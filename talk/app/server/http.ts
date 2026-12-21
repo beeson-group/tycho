@@ -278,7 +278,7 @@ async function sendResponse(req: IncomingMessage, res: ServerResponse, response:
     if (enc === 'br' && bytes.length > STREAM_MIN && !head) {
       headers['Content-Encoding'] = enc;
       res.writeHead(response.status, headers);
-      const packed = createBrotliCompress({ params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5, [zlibConstants.BROTLI_PARAM_SIZE_HINT]: bytes.length } });
+      const packed = createBrotliCompress({ params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 7, [zlibConstants.BROTLI_PARAM_SIZE_HINT]: bytes.length } });
       packed.pipe(res);
       packed.end(bytes);
       return;

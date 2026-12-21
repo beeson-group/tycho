@@ -1,7 +1,7 @@
 const PREFIX = 'tycho-talk-';
 const FORMER_PREFIX = 'beeson-slides-';
 const SHELL_CACHE = `${PREFIX}shell-v2`;
-const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/api/config'];
+const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/api/config', '/brand/favicon-192x192.png'];
 
 const noStore = (res) => /no-store/i.test(res.headers.get('Cache-Control') || '');
 const storable = (res) => res.ok && res.type === 'basic' && !noStore(res);

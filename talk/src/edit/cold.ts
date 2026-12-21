@@ -114,7 +114,7 @@ export async function coldHtml(html: string, fp: string, root: string, overlays:
     if (versioned.test(url)) warm.push(url);
   }
   edits[0].text = run(late) + edits[0].text;
-  edits[edits.length - 1].text += `${data}<script>__slidesCold.end();setTimeout(()=>Promise.all(${JSON.stringify(warm)}.map((u)=>fetch(u).then((r)=>r.ok?r.arrayBuffer():Promise.reject()))).then(()=>{document.cookie='slides_tv=${fp}; Path='+location.pathname.replace(/[^/]*$/,'')+'; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'')},()=>{}),0)</script>`;
+  edits[edits.length - 1].text += `${data}<script>__slidesCold.end();setTimeout(()=>Promise.all(${JSON.stringify(warm)}.concat(window.__slidesDefer?.rest??[]).map((u)=>fetch(u).then((r)=>r.ok?r.arrayBuffer():Promise.reject()))).then(()=>{document.cookie='slides_tv=${fp}; Path='+location.pathname.replace(/[^/]*$/,'')+'; Max-Age=31536000; SameSite=Lax'+(location.protocol==='https:'?'; Secure':'')},()=>{}),0)</script>`;
   let out = html;
   for (const e of edits.reverse()) out = out.slice(0, e.start) + e.text + out.slice(e.end);
   return out;

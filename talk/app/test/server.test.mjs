@@ -2367,7 +2367,8 @@ test('the server compresses text responses with Brotli or gzip and serves versio
   const match = /href="@([0-9a-f]{12})\/theme\/beeson\.css"/.exec(editText);
   assert.ok(match, 'versioned theme URL missing in ?edit&session HTML');
   const fp = match[1];
-  assert.match(editText, new RegExp(`data-trajectories="@${fp}/brand/transfer\\.js"`));
+  assert.match(editText, new RegExp(`src="@${fp}/theme/beeson\\.js"`));
+  assert.match(editText, /data-trajectories="brand\/transfer\.js"/);
   const stored = (await jsonReq(base, `/api/projects/${project.id}/files/index.html`, { cookie: owner.cookie })).data.text;
   assert.match(stored, /href="theme\/beeson\.css"/);
   assert.doesNotMatch(stored, new RegExp(`@${fp}/`));

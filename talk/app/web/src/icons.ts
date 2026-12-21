@@ -91,7 +91,7 @@ export const GLYPHS: Record<string, Glyph> = {
   },
   'folder-figures': { tint: 'purple', base: [BADGED], d: [TILE, 'M9 14.5l2.25-2.25 2.5 2.5', 'F13.25 10.5a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6z'] },
   'folder-videos': { tint: 'pink', base: [BADGED], d: ['M10 9.25v5.5a.5.5 0 0 0 .75.43l4.25-2.75a.5.5 0 0 0 0-.86L10.75 8.82a.5.5 0 0 0-.75.43z'] },
-  'folder-tikz': { tint: 'blue', base: [BADGED], d: ['M9.25 15.25l.5-2.25 3.75-3.75a1.06 1.06 0 0 1 1.5 1.5l-3.75 3.75z', 'M12.75 10l1.5 1.5'] },
+  'folder-tikz': { tint: 'blue', base: [BADGED], d: ['M9.25 10.5l.25-1.5h5l.25 1.5', 'M12 9v6.25', 'M10.75 15.25h2.5'] },
   'folder-data': { tint: 'green', base: [BADGED], d: [TILE, 'M8.75 11.5h6.5', 'M12 11.5v3.75'] },
   'folder-src': { tint: 'teal', base: [BADGED], d: ['M10.5 9 8.5 12l2 3', 'M13.5 9l2 3-2 3'] },
   'folder-demos': { tint: 'yellow', base: [BADGED], d: ['M12 8.5l3.25 1.75v3.5L12 15.5l-3.25-1.75v-3.5z', 'M8.75 10.25 12 12l3.25-1.75', 'M12 12v3.5'] },

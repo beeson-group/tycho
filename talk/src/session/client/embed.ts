@@ -76,13 +76,20 @@ export function install(client: Client): void {
   switcher.append(slidesButton, filesButton);
   nav.pane.prepend(switcher);
   let told = '';
+  let framed = 0;
+  const soon = () => (framed ||= requestAnimationFrame(tell));
+  const layers = new MutationObserver(soon);
   const tell = () => {
+    framed = 0;
     const box = nav.pane.getBoundingClientRect();
     const top = switcher.getBoundingClientRect().bottom;
     const laid = nav.pane.getClientRects().length && !switcher.hidden;
     const rect: Rect | null = laid ? { x: box.left + nav.pane.clientLeft, y: top, width: nav.pane.clientWidth, height: Math.max(0, box.bottom - top) } : null;
     const main: Rect | null = laid ? { x: box.right, y: box.top, width: Math.max(0, document.documentElement.clientWidth - box.right), height: box.height } : null;
-    const message = JSON.stringify({ type: 'slides:files', shown: state.files, rect, main });
+    const chrome = +getComputedStyle(client.shell.lead.closest('header')!).zIndex;
+    const above = (el: Element) => el.matches(':modal,.beeson-edit-sorter') || +getComputedStyle(el).zIndex > chrome;
+    const covers = state.files ? [...document.querySelectorAll('body>*,.beeson-edit-menus>*')].filter(above).map((el) => el.getBoundingClientRect()) : [];
+    const message = JSON.stringify({ type: 'slides:files', shown: state.files, rect, main, covers });
     if (message === told) return;
     told = message;
     post(JSON.parse(message));
@@ -93,6 +100,8 @@ export function install(client: Client): void {
     slidesButton.setAttribute('aria-pressed', String(!on));
     filesButton.setAttribute('aria-pressed', String(on));
     if (on && !nav.shown && !state.sheet) nav.toggle();
+    if (on) layers.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+    else layers.disconnect();
     tell();
   };
   for (const [button, on] of [

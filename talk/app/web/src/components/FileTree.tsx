@@ -372,7 +372,7 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
     <aside
       ref={aside}
       className={`file-tree${sheet ? ' sheet' : ''}`}
-      style={style}
+      style={menu && style ? { ...style, clipPath: undefined } : style}
       aria-label="Files"
       onDragOver={dragOver}
       onDragLeave={() => setOver(null)}

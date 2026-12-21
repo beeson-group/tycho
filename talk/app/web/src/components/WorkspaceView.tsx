@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type Project } from '../api.ts';
-import { kindOf } from '../tree.ts';
+import { kindOf, uncovered } from '../tree.ts';
 import { FileTree } from './FileTree.tsx';
 import { FileView, type Draft } from './FileView.tsx';
 import { Action, Dialog, failure, Segmented, Toast } from './ui.tsx';
@@ -20,7 +20,7 @@ type DrawerKind = null | 'exports';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
-type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; ok?: unknown; error?: unknown };
+type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown };
 
 const PHONE = '(max-width: 599.98px)';
 
@@ -83,7 +83,7 @@ export function WorkspaceView({ projectId, onBack }: Props) {
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [folders, setFolders] = useState<string[]>([]);
-  const [tree, setTree] = useState<{ shown: boolean; rect: Rect | null; main: Rect | null }>({ shown: false, rect: null, main: null });
+  const [tree, setTree] = useState<{ shown: boolean; rect: Rect | null; main: Rect | null; covers: Rect[] }>({ shown: false, rect: null, main: null, covers: [] });
   const phone = usePhone();
   const [opened, setOpened] = useState<string | null>(null);
   const drafts = useRef(new Map<string, Draft>());
@@ -398,8 +398,10 @@ export function WorkspaceView({ projectId, onBack }: Props) {
       setReady(true);
       tellDeck();
     } else if (data.type === 'slides:back') onBack();
-    else if (data.type === 'slides:files' && typeof data.shown === 'boolean') setTree({ shown: data.shown, rect: rectOf(data.rect), main: rectOf(data.main) });
-    else if (data.type === 'slides:share') void openShare();
+    else if (data.type === 'slides:files' && typeof data.shown === 'boolean') {
+      const covers = Array.isArray(data.covers) ? data.covers.map(rectOf).filter((r): r is Rect => !!r) : [];
+      setTree({ shown: data.shown, rect: rectOf(data.rect), main: rectOf(data.main), covers });
+    } else if (data.type === 'slides:share') void openShare();
     else if (data.type === 'slides:renew')
       void api.createProjectTicket(projectId).then(
         ({ ticket }) => toDeck({ type: 'slides:ticket', ticket }),
@@ -511,7 +513,7 @@ export function WorkspaceView({ projectId, onBack }: Props) {
           canEdit={canEdit}
           sheet={phone}
           warning={sizeWarning ? 'The project is large. Remove media that the deck does not use.' : undefined}
-          style={phone || !tree.rect ? undefined : frameRect(tree.rect)}
+          style={phone || !tree.rect ? undefined : { ...frameRect(tree.rect), clipPath: uncovered(tree.rect, tree.covers) }}
           onOpen={openFromTree}
           onChanged={loadFiles}
           onClose={() => showTree(false)}
@@ -530,7 +532,7 @@ export function WorkspaceView({ projectId, onBack }: Props) {
           size={openedFile.size}
           canEdit={canEdit}
           sheet={phone}
-          style={phone || !tree.main ? undefined : frameRect(tree.main)}
+          style={phone || !tree.main ? undefined : { ...frameRect(tree.main), clipPath: uncovered(tree.main, tree.covers) }}
           drafts={drafts.current}
           onClose={() => setOpened(null)}
           onSaved={loadFiles}

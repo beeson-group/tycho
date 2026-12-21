@@ -8,7 +8,7 @@ import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { entries } from '../../test/helpers/zip.mjs';
 import { outsideLayout } from '../../src/layout.mjs';
-import { dropped, kindOf, made, moved, renamed, treeOf } from '../web/src/tree.ts';
+import { dropped, kindOf, made, moved, renamed, treeOf, uncovered } from '../web/src/tree.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -202,6 +202,22 @@ test('a drop, a move, and a rename in the tree name the path they make or why th
   assert.deepEqual(made('', 'notes.zip', false), { error: 'Choose a folder for notes.zip' });
 });
 
+test('the tree is cut out where a menu or a dialog of the editor is over it', () => {
+  const box = { x: 0, y: 100, width: 200, height: 600 };
+  assert.equal(uncovered(box, []), undefined);
+  assert.equal(uncovered(box, [{ x: 300, y: 0, width: 50, height: 900 }]), undefined);
+  assert.equal(uncovered(box, [{ x: 0, y: 0, width: 1440, height: 900 }]), 'inset(50%)');
+  assert.equal(uncovered(box, [{ x: 100, y: 400, width: 1, height: 1 }]), undefined);
+  assert.equal(uncovered(box, [{ x: 10, y: 30, width: 240, height: 170 }]), "path('M0 0H10V100H0ZM0 100H200V600H0Z')");
+  assert.equal(
+    uncovered(box, [
+      { x: 10, y: 30, width: 100, height: 170 },
+      { x: 90, y: 150, width: 60, height: 100 },
+    ]),
+    "path('M0 0H10V50H0ZM110 0H200V50H110ZM0 50H10V100H0ZM150 50H200V100H150ZM0 100H90V150H0ZM150 100H200V150H150ZM0 150H200V600H0Z')",
+  );
+});
+
 test('a file opens by its kind, and index.html is the deck', () => {
   const kinds = {
     'index.html': 'deck',
@@ -349,6 +365,26 @@ test(
       `(() => { const n = document.querySelector('.beeson-edit-nav'); const r = n.getBoundingClientRect(); const s = document.querySelector('.beeson-session-switch').getBoundingClientRect(); return [r.x + n.clientLeft, s.bottom, n.clientWidth, r.bottom - s.bottom].map(Math.round); })()`,
     );
     assert.deepEqual(placed, column);
+    await inDeck(`[...document.querySelectorAll('.beeson-edit-titlebar button')].find((b) => b.textContent.trim() === 'File').click()`);
+    await until(() => inDeck(`!!document.querySelector('.beeson-edit-menu')`), 'the File menu of the editor');
+    const inMenu = await inDeck(
+      `(() => { const m = document.querySelector('.beeson-edit-menu').getBoundingClientRect(); return { x: m.left + 24, y: m.bottom - 12 }; })()`,
+    );
+    const UNDER = `(() => { const f = document.querySelector('iframe').getBoundingClientRect(); const e = document.elementFromPoint(f.x + ${inMenu.x}, f.y + ${inMenu.y}); return e.tagName === 'IFRAME' ? 'deck' : e.closest('.file-tree') ? 'tree' : e.tagName; })()`;
+    assert.ok(inMenu.y > placed[1] + 12 && inMenu.x < placed[0] + placed[2], 'the File menu of the editor does not reach over the File Tree');
+    await page.waitFor(`${UNDER} === 'deck'`, 5000).catch(() => assert.fail('the File Tree covers the File menu of the editor'));
+    await inDeck(`document.querySelector('.reveal').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))`);
+    await until(() => inDeck(`!document.querySelector('.beeson-edit-menu')`), 'the File menu of the editor to close');
+    await page.waitFor(`${UNDER} === 'tree'`, 5000).catch(() => assert.fail('the File Tree stays cut out after the File menu of the editor is closed'));
+    await inDeck(`[...document.querySelectorAll('.beeson-edit-titlebar button')].find((b) => b.textContent.trim() === 'View').click()`);
+    const SORTER = `[...document.querySelectorAll('.beeson-edit-menu *')].find((b) => b.children.length === 0 && b.textContent.trim() === 'Slide Sorter')`;
+    await until(() => inDeck(`!!${SORTER}`), 'the View menu of the editor');
+    await inDeck(`${SORTER}.click()`);
+    await until(() => inDeck(`!!document.querySelector('.beeson-edit-sorter:not([hidden])')`), 'the Slide Sorter');
+    await page.waitFor(`${UNDER} === 'deck'`, 5000).catch(() => assert.fail('the File Tree covers the Slide Sorter'));
+    await inDeck(`document.querySelector('.beeson-edit-sorter .done').click()`);
+    await until(() => inDeck(`!document.querySelector('.beeson-edit-sorter:not([hidden])')`), 'the Slide Sorter to close');
+    await page.waitFor(`${UNDER} === 'tree'`, 5000).catch(() => assert.fail('the File Tree stays cut out after the Slide Sorter is closed'));
     if (shots) await page.screenshot().then((png) => writeFileSync(join(SHOT, `desktop-${process.env.TREE_MODE ?? 'light'}.png`), png));
 
     await inDeck(`${SWITCH('Slides')}.click()`);

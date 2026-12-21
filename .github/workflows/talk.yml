@@ -48,7 +48,7 @@ jobs:
 
   pass:
     name: tycho.talk checks pass
-    needs: [test, check, tex, app]
+    needs: [test, check, tex, app, load-time]
     if: ${{ !cancelled() && github.repository == 'beeson-group/tycho' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -161,3 +161,28 @@ jobs:
       - run: npm --prefix app run build
       - run: npm --prefix app run typecheck
       - run: npm test -- app/test/*.test.mjs
+
+  load-time:
+    if: ${{ github.repository == 'beeson-group/tycho' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            talk/package-lock.json
+            talk/app/package-lock.json
+      - run: npm ci
+      - name: Vendor and build theme/, which the app serves to each talk
+        run: npm run vendor && npm run build
+      - run: npm --prefix app ci
+      - run: npm --prefix app run build
+      - name: Measure the time to open a talk and to present, and write the times to the summary of this job
+        run: npm --prefix app run load-time

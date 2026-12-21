@@ -64,7 +64,7 @@ function leaveProfile(profile, error) {
 
 export const sandboxRefused = (text) => /No usable sandbox|Running as root without --no-sandbox|SUID sandbox helper binary was found, but is not configured correctly/.test(text);
 
-export function chromeArgs({ profile, offline = true, wholeFrames = false, proxy = null, sandbox = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
+export function chromeArgs({ profile, offline = true, wholeFrames = false, proxy = null, trust = null, sandbox = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
   return [
     '--headless=new',
     '--remote-debugging-pipe',
@@ -81,6 +81,7 @@ export function chromeArgs({ profile, offline = true, wholeFrames = false, proxy
     ...(platform === 'win32' ? ['--disable-features=TcpPortRandomizationWin'] : []),
     `--host-resolver-rules=MAP * ~NOTFOUND${offline && !proxy ? '' : ', EXCLUDE 127.0.0.1'}`,
     ...(proxy ? [`--proxy-server=${proxy}`, '--proxy-bypass-list=<-loopback>'] : []),
+    ...(trust ? [`--ignore-certificate-errors-spki-list=${trust}`] : []),
     ...(wholeFrames ? ['--run-all-compositor-stages-before-draw'] : []),
     ...(wholeFrames ? ['--disable-lcd-text'] : []),
     'about:blank',
@@ -150,10 +151,10 @@ export async function launch({ probe = 10000, ...options } = {}) {
   }
 }
 
-async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false, proxy = null, sandbox = true } = {}) {
+async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false, proxy = null, trust = null, sandbox = true } = {}) {
   const chrome = findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'beeson-chrome-'));
-  const args = chromeArgs({ profile, offline, wholeFrames, proxy, sandbox });
+  const args = chromeArgs({ profile, offline, wholeFrames, proxy, trust, sandbox });
   const child = spawn(chrome, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.setEncoding('utf8');

@@ -655,6 +655,24 @@ test('an editor of the app typesets the labels of a surface and of a backdrop, o
   assert.deepEqual(editor.errors, []);
 });
 
+test('an editor of the app colors the code of a slide', async (t) => {
+  const { srv, alice } = lab;
+  const created = await write(srv.url, alice.cookie, '/api/projects', { title: 'Colored Code Talk', template: 'demo' });
+  assert.equal(created.status, 201);
+  const { project } = await created.json();
+  const editor = await browser.newPage();
+  t.after(() => editor.close());
+  const at = alice.cookie.indexOf('=');
+  await editor.send('Network.setCookie', { name: alice.cookie.slice(0, at), value: alice.cookie.slice(at + 1), url: srv.url, path: `/p/${project.id}/` });
+  await editor.goto(`${srv.url}/p/${project.id}/index.html?edit&session`);
+  await editor.waitFor(`window.BeesonSession?.client?.()?.connection === 'online'`);
+  await editor.evaluate(`Reveal.slide(...Object.values(Reveal.getIndices(document.querySelector('pre > code').closest('section'))))`);
+  const colored = `(CSS.highlights.get('beeson-code-keyword')?.size ?? 0) > 0`;
+  await editor.waitFor(colored).catch(() => {});
+  assert.equal(await editor.evaluate(colored), true);
+  assert.deepEqual(editor.errors, []);
+});
+
 test('an edit in an editor opened before a sync that changed a stylesheet of the head keeps the synced slides', async (t) => {
   const { srv, alice } = lab;
   const { project, session } = await liveProject('Stale Editor Talk');

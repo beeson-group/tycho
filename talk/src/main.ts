@@ -228,7 +228,7 @@ function hydrateMedia(scope: ParentNode): void {
   }
 }
 
-type DeferredScripts = { tycho?: string; mathjaxConfig?: string; mathjax?: string };
+type DeferredScripts = { tycho?: string; mathjaxConfig?: string; mathjax?: string; rest: string[] };
 const deferred = (): DeferredScripts | undefined => (window as { __slidesDefer?: DeferredScripts }).__slidesDefer;
 const loadScript = (src: string): Promise<void> =>
   new Promise((done, fail) => {
@@ -470,7 +470,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     warmFn = () => {
       hydrateMedia(document);
       void mountFigures(document, get());
-      void Promise.all([ensureTycho(), ensureMathJax()]).then(() => {
+      void Promise.all([ensureTycho(), ensureMathJax(), ...deferred()!.rest.map((src) => loadScript(src).catch(console.warn))]).then(() => {
         completeAll();
         syncViewers(get());
         document.dispatchEvent(new Event('beeson:ready'));

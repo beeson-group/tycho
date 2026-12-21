@@ -306,7 +306,7 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
   const firstClean = firstSlide.replace(/<(code|pre|aside)\b[\s\S]*?<\/\1>/gi, '');
   const needsMath = /\\\(|\\\[/.test(firstClean);
   const needsThree = /<tycho-viewer\b|\bclass\s*=\s*["'][^"']*\bsurface\b/i.test(firstSlide);
-  const defer: { tycho?: string; mathjaxConfig?: string; mathjax?: string } = {};
+  const defer: { tycho?: string; mathjaxConfig?: string; mathjax?: string; rest: string[] } = { rest: [] };
   const edits: { start: number; end: number; text: string }[] = [];
   let texInline: string | null = null;
   try {
@@ -335,6 +335,7 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
       if (/^(?:\.\/)?tex\.js$/.test(src) && texInline !== null) {
         edits.push({ start: t.start, end: endToken, text: `<script data-slides-tex>${texInline}</script>` });
       } else if (/(?:^|\/)(?:highlight|notes)\.js$/.test(src)) {
+        defer.rest.push(src);
         edits.push({ start: t.start, end: endToken, text: '' });
       } else if (!needsThree && /(?:^|\/)tycho\.js$/.test(src)) {
         defer.tycho = src;

@@ -1,4 +1,5 @@
 import { shapePath } from '../../shapes.ts';
+import { TABLE } from '../../table-icon.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -10,7 +11,7 @@ const PATHS: Record<string, string[]> = {
   'add-slide': ['M5 4.5h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z', 'M10 7.25v5.5', 'M7.25 10h5.5'],
   text: ['M4.5 5.5V4h11v1.5', 'M10 4v12', 'M7.5 16h5'],
   formula: ['M14.5 4.5h-9l5 5.5-5 5.5h9'],
-  table: ['M3 4.5h14v11H3z', 'M3 8.25h14', 'M3 11.75h14', 'M8 4.5v11', 'M12.5 8.25v7.25'],
+  table: TABLE.d,
   image: ['M3 4.5h14v11H3z', 'M3.5 14l4-4.25 3.25 3.25 2.25-2.25L16.5 14', 'F13 8.25a1.25 1.25 0 1 1 0-.01z'],
   video: ['M2.5 5.5h10.5v9H2.5z', 'M13 9l4.5-2.5v7L13 11'],
   qr: ['M3.5 3.5h5v5h-5z', 'M11.5 3.5h5v5h-5z', 'M3.5 11.5h5v5h-5z', 'M11.5 11.5h2v2h-2z', 'M14.5 14.5h2v2h-2z', 'F5.25 5.25h1.5v1.5h-1.5z', 'F13.25 5.25h1.5v1.5h-1.5z', 'F5.25 13.25h1.5v1.5h-1.5z'],
@@ -73,7 +74,8 @@ export const itemIcon = (command: string): string | undefined => ITEM_ICONS.get(
 
 export function icon(name: string, size = 20): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
+  const grid = name === 'table' ? TABLE.grid : 20;
+  svg.setAttribute('viewBox', `0 0 ${grid} ${grid}`);
   svg.setAttribute('width', String(size));
   svg.setAttribute('height', String(size));
   svg.setAttribute('aria-hidden', 'true');
@@ -90,7 +92,7 @@ export function icon(name: string, size = 20): SVGSVGElement {
     } else {
       path.setAttribute('fill', 'none');
       path.setAttribute('stroke', 'currentColor');
-      path.setAttribute('stroke-width', '1.5');
+      path.setAttribute('stroke-width', String((1.5 * grid) / 20));
       path.setAttribute('stroke-linecap', 'round');
       path.setAttribute('stroke-linejoin', 'round');
     }

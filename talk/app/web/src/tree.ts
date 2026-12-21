@@ -102,6 +102,25 @@ export function kindOf(path: string): Kind {
   return KINDS.find(([, exts]) => path.includes('.') && exts.includes(ext))?.[0] ?? 'other';
 }
 
+const ICONS: [string, string[]][] = [
+  ['tex', ['tex', 'sty', 'cls']],
+  ['bib', ['bib']],
+  ['table', ['csv', 'tsv']],
+  ['html', ['html', 'htm']],
+  ['css', ['css']],
+  ['js', ['js', 'mjs', 'cjs']],
+  ['python', ['py']],
+  ['code', ['ts', 'sh', 'jl', 'm', 'ipynb', 'json']],
+];
+
+export function iconOf(path: string, folder: boolean): string {
+  if (folder) return FIXED.includes(path) ? `folder-${baseName(path)}` : 'folder';
+  const kind = kindOf(path);
+  if (kind !== 'text' && kind !== 'other') return kind;
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+  return ICONS.find(([, exts]) => path.includes('.') && exts.includes(ext))?.[0] ?? 'file';
+}
+
 export function sizeOf(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   return bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;

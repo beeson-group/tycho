@@ -1,7 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type PointerEvent, type SetStateAction } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type Dispatch,
+  type DragEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  type SetStateAction,
+} from 'react';
 import { placeable } from '../../../../src/layout.mjs';
 import { api, type FileEntry } from '../api.ts';
-import { dropped, made, moved, renamed, treeOf, type Outcome, type TreeNode } from '../tree.ts';
+import { GLYPHS } from '../icons.ts';
+import { dropped, iconOf, made, moved, renamed, treeOf, type Outcome, type TreeNode } from '../tree.ts';
 import { failure, Menu, NOTE_MS, type MenuEntry } from './ui.tsx';
 
 type Props = {
@@ -32,32 +44,35 @@ const HOLD_MS = 450;
 const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 const holder = (node: TreeNode) => (node.folder ? node.path : parentOf(node.path));
 
-export const PATHS = {
-  chevron: 'M6 4l4 4-4 4',
-  back: 'M10 4 6 8l4 4',
-  folder: 'M1.75 3.5h4.5l1.5 1.5h6.5v7.5H1.75z',
-  file: 'M3.5 1.75h6l3 3v9.5h-9z M9.5 1.75v3h3',
-  newFile: 'M3.5 1.75h6l3 3v9.5h-9z M8 7.5v4 M6 9.5h4',
-  newFolder: 'M1.75 3.5h4.5l1.5 1.5h6.5v7.5H1.75z M8 6.75v4 M6 8.75h4',
-  upload: 'M8 11V2.75 M4.75 6 8 2.75 11.25 6 M2.75 10.5v2.75h10.5V10.5',
-  close: 'M4 4l8 8 M12 4l-8 8',
-};
-
-export const Icon = ({ d }: { d: string }) => (
-  <svg
-    viewBox="0 0 16 16"
-    width="16"
-    height="16"
-    aria-hidden="true"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.3"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d={d} />
-  </svg>
-);
+export function Icon({ name }: { name: string }) {
+  const glyph = GLYPHS[name]!;
+  const grid = glyph.grid ?? 16;
+  const tone = glyph.baseTint ? `tint-${glyph.baseTint}` : 'base';
+  const part = (d: string, base: boolean) =>
+    d.startsWith('F') ? (
+      <path key={d} className={base ? tone : undefined} d={`M${d.slice(1)}`} fill="currentColor" stroke="none" />
+    ) : (
+      <path key={d} className={base ? tone : undefined} d={d} />
+    );
+  return (
+    <svg
+      className={glyph.tint && `tint-${glyph.tint}`}
+      data-icon={name}
+      viewBox={`0 0 ${grid} ${grid}`}
+      width="16"
+      height="16"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={((glyph.width ?? 1.25) * grid) / 16}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {glyph.base?.map((d) => part(d, true))}
+      {glyph.d.map((d) => part(d, false))}
+    </svg>
+  );
+}
 
 function download(href: string, name: string) {
   const a = document.createElement('a');
@@ -383,20 +398,20 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
         <header>
           <strong>Files</strong>
           <button type="button" className="icon" aria-label="Close" title="Close" onClick={onClose}>
-            <Icon d={PATHS.close} />
+            <Icon name="close" />
           </button>
         </header>
       )}
       {canEdit && (
         <div className="tools">
           <button type="button" className="icon" aria-label="New file" title="New file" onClick={() => startDraft('file')}>
-            <Icon d={PATHS.newFile} />
+            <Icon name="newFile" />
           </button>
           <button type="button" className="icon" aria-label="New folder" title="New folder" onClick={() => startDraft('folder')}>
-            <Icon d={PATHS.newFolder} />
+            <Icon name="newFolder" />
           </button>
           <button type="button" className="icon" aria-label="Upload" title="Upload" onClick={() => picker.current?.click()}>
-            <Icon d={PATHS.upload} />
+            <Icon name="upload" />
           </button>
           <input
             ref={picker}
@@ -439,8 +454,8 @@ export function FileTree({ projectId, files, folders, canEdit, sheet, warning, s
                 }}
                 onKeyDown={(e) => key(e, node, i)}
               >
-                <span className={`twist${node.folder ? '' : ' none'}`}>{node.folder && <Icon d={PATHS.chevron} />}</span>
-                <Icon d={node.folder ? PATHS.folder : PATHS.file} />
+                <span className={`twist${node.folder ? '' : ' none'}`}>{node.folder && <Icon name="chevron" />}</span>
+                <Icon name={iconOf(node.path, node.folder)} />
                 <span className="name">{node.name}</span>
                 <button
                   type="button"

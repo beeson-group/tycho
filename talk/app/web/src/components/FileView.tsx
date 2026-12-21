@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } f
 import { api, HttpError } from '../api.ts';
 import type { Code } from '../codemirror.ts';
 import { kindOf, sizeOf } from '../tree.ts';
-import { Icon, PATHS } from './FileTree.tsx';
+import { Icon } from './FileTree.tsx';
 import { failure } from './ui.tsx';
 
 export type Draft = { text: string; version: string };
@@ -118,7 +118,7 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, drafts,
       <header>
         {sheet && (
           <button type="button" className="icon back" aria-label="Files" title="Files" onClick={onClose}>
-            <Icon d={PATHS.back} />
+            <Icon name="back" />
           </button>
         )}
         <strong title={path}>{path}</strong>
@@ -134,7 +134,7 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, drafts,
         )}
         {!sheet && (
           <button type="button" className="icon" aria-label="Close" title="Close" onClick={onClose}>
-            <Icon d={PATHS.close} />
+            <Icon name="close" />
           </button>
         )}
       </header>

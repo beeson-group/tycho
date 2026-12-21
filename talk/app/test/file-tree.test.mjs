@@ -8,7 +8,9 @@ import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { entries } from '../../test/helpers/zip.mjs';
 import { outsideLayout } from '../../src/layout.mjs';
-import { dropped, kindOf, made, moved, renamed, treeOf, uncovered } from '../web/src/tree.ts';
+import { dropped, iconOf, kindOf, made, moved, renamed, treeOf, uncovered } from '../web/src/tree.ts';
+import { GLYPHS } from '../web/src/icons.ts';
+import { TABLE } from '../../src/table-icon.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -136,7 +138,14 @@ test('the tree hides the dark and light renders of a PDF figure beside their PDF
   assert.deepEqual(names(['figures/plot.pdf', 'figures/plot-dark.png', 'figures/plot-light.png', 'figures/sky-dark.png']), ['plot.pdf', 'sky-dark.png']);
   assert.deepEqual(names(['figures/plot-dark.png', 'figures/plot-light.png']), ['plot-dark.png', 'plot-light.png']);
   assert.deepEqual(
-    names(['figures/sub/My Plot.pdf', 'figures/my-plot-dark-9vz3.png', 'figures/my-plot-light-trhj.png', 'figures/my-plot-page-2-dark.png', 'figures/my-plot-light-2.png', 'figures/my-plot-darker.png']),
+    names([
+      'figures/sub/My Plot.pdf',
+      'figures/my-plot-dark-9vz3.png',
+      'figures/my-plot-light-trhj.png',
+      'figures/my-plot-page-2-dark.png',
+      'figures/my-plot-light-2.png',
+      'figures/my-plot-darker.png',
+    ]),
     ['sub', 'my-plot-darker.png'],
   );
 });
@@ -216,6 +225,91 @@ test('the tree is cut out where a menu or a dialog of the editor is over it', ()
     ]),
     "path('M0 0H10V50H0ZM110 0H200V50H110ZM0 50H10V100H0ZM150 50H200V100H150ZM0 100H90V150H0ZM150 100H200V150H150ZM0 150H200V600H0Z')",
   );
+});
+
+test('a row has the icon of its kind, and each folder of the layout has an icon of its own', () => {
+  const files = {
+    'index.html': 'deck',
+    'preamble.tex': 'tex',
+    'tikz/ring.sty': 'tex',
+    'tikz/beeson.cls': 'tex',
+    'references.bib': 'bib',
+    'figures/a.PNG': 'image',
+    'figures/a.svg': 'image',
+    'figures/plot.pdf': 'pdf',
+    'videos/clip.mp4': 'video',
+    'data/t.csv': 'table',
+    'data/t.TSV': 'table',
+    'src/demos/orbit.js': 'js',
+    'src/a.mjs': 'js',
+    'src/tycho/halo.html': 'html',
+    'src/look.css': 'css',
+    'src/run.py': 'python',
+    'src/a.ts': 'code',
+    'data/t.json': 'code',
+    'data/notes.txt': 'file',
+    'data/blob.bin': 'file',
+    'src/Makefile': 'file',
+  };
+  for (const [path, icon] of Object.entries(files)) assert.equal(iconOf(path, false), icon, path);
+  const folders = {
+    figures: 'folder-figures',
+    videos: 'folder-videos',
+    tikz: 'folder-tikz',
+    data: 'folder-data',
+    src: 'folder-src',
+    'src/demos': 'folder-demos',
+    'src/backdrops': 'folder-backdrops',
+    'src/tycho': 'folder-tycho',
+    'src/vendor': 'folder-vendor',
+    'figures/logos': 'folder',
+    'data/src': 'folder',
+    'src/demos/orbit': 'folder',
+    'index.html': 'folder',
+  };
+  for (const [path, icon] of Object.entries(folders)) assert.equal(iconOf(path, true), icon, path);
+  for (const icon of [...Object.values(files), ...Object.values(folders)]) assert.ok(GLYPHS[icon], icon);
+});
+
+test('each tint of an icon is set for the light and the dark theme, with a contrast of 3 or more against the panel', () => {
+  const css = readFileSync(join(REPO_ROOT, 'app/web/src/styles.css'), 'utf8');
+  const dark = css.slice(css.indexOf('@media (prefers-color-scheme: dark)'));
+  const themes = { light: css.slice(css.indexOf(':root {'), css.indexOf('@media (prefers-color-scheme: dark)')), dark: dark.slice(0, dark.indexOf('\n}\n')) };
+  const luminance = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const tints = [
+    ...new Set(
+      Object.values(GLYPHS)
+        .flatMap((glyph) => [glyph.tint, glyph.baseTint])
+        .filter(Boolean),
+    ),
+  ];
+  assert.ok(tints.length > 3);
+  assert.ok(GLYPHS.python.baseTint && GLYPHS.python.baseTint !== GLYPHS.python.tint);
+  for (const [theme, block] of Object.entries(themes)) {
+    const value = (name) => block.match(new RegExp(`--${name}: (#[0-9a-f]{3,6});`))?.[1].replace(/^#(.)(.)(.)$/, '#$1$1$2$2$3$3');
+    const panel = luminance(value('panel'));
+    for (const tint of tints) {
+      const color = value(`tint-${tint}`);
+      assert.ok(color, `${tint} in the ${theme} theme`);
+      const [high, low] = [luminance(color), panel].sort((a, b) => b - a);
+      assert.ok((high + 0.05) / (low + 0.05) >= 3, `${tint} in the ${theme} theme`);
+    }
+  }
+  for (const tint of tints) assert.match(css, new RegExp(`\\.tint-${tint} \\{\\s*color: var\\(--tint-${tint}\\);`), tint);
+});
+
+test('a table has one icon, that of the TyCHO runtime, in the File Tree and in the editor', () => {
+  const runtime = readFileSync(join(REPO_ROOT, '..', 'web/src/runtime/icons.ts'), 'utf8');
+  const glyph = runtime.slice(runtime.indexOf('  table: {'), runtime.indexOf('  zoomIn: {'));
+  assert.match(glyph, new RegExp(`grid: ${TABLE.grid},`));
+  assert.equal(glyph.match(/d: \[(.*)\]/)[1], TABLE.d.map((d) => `'${d}'`).join(', '));
+  assert.equal(GLYPHS.table.d, TABLE.d);
+  assert.equal(GLYPHS.table.grid, TABLE.grid);
+  const editor = readFileSync(join(REPO_ROOT, 'src/editor/ui/icons.ts'), 'utf8');
+  assert.match(editor, /table: TABLE\.d,/);
 });
 
 test('a file opens by its kind, and index.html is the deck', () => {
@@ -365,6 +459,32 @@ test(
       `(() => { const n = document.querySelector('.beeson-edit-nav'); const r = n.getBoundingClientRect(); const s = document.querySelector('.beeson-session-switch').getBoundingClientRect(); return [r.x + n.clientLeft, s.bottom, n.clientWidth, r.bottom - s.bottom].map(Math.round); })()`,
     );
     assert.deepEqual(placed, column);
+    await page.waitFor(`!!${ROW('references.bib')}`, 10_000);
+    const shown = await page.evaluate(
+      `Object.fromEntries([...document.querySelectorAll('.file-tree .row')].map((r) => [r.dataset.path, r.querySelector(':scope > svg').dataset.icon]))`,
+    );
+    assert.deepEqual(
+      ['figures', 'videos', 'tikz', 'data', 'src', 'index.html', 'preamble.tex', 'references.bib'].map((path) => shown[path]),
+      ['folder-figures', 'folder-videos', 'folder-tikz', 'folder-data', 'folder-src', 'deck', 'tex', 'bib'],
+    );
+    const tinted = async (value) => {
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+      return page.evaluate(
+        `(() => { const icon = ${ROW('preamble.tex')}.querySelector(':scope > svg'); const base = ${ROW('figures')}.querySelector('.base'); const s = getComputedStyle(document.documentElement); return [getComputedStyle(icon).color, getComputedStyle(base).stroke, s.getPropertyValue('--muted').trim()]; })()`,
+      );
+    };
+    const [lightTint, lightBase] = await tinted('light');
+    const [darkTint, darkBase] = await tinted('dark');
+    await scheme(page);
+    assert.notEqual(lightTint, darkTint);
+    assert.notEqual(lightBase, darkBase);
+    assert.notEqual(lightTint, lightBase);
+    assert.ok(
+      await inDeck(
+        `[...document.querySelectorAll('.beeson-icon')].some((s) => s.getAttribute('viewBox') === '0 0 ${TABLE.grid} ${TABLE.grid}' && s.querySelector('path').getAttribute('d') === '${TABLE.d[0]}')`,
+      ),
+      'the table icon of the editor',
+    );
     await inDeck(`[...document.querySelectorAll('.beeson-edit-titlebar button')].find((b) => b.textContent.trim() === 'File').click()`);
     await until(() => inDeck(`!!document.querySelector('.beeson-edit-menu')`), 'the File menu of the editor');
     const inMenu = await inDeck(
@@ -440,6 +560,11 @@ test(
     await until(() => existsSync(join(running.pool.projectDir(id), 'figures', 'halo.png')), 'a file dropped on the tree to go to the folder of its type');
     await dropFiles(['halo.png', 'run.py'], await centerOf(page, ROW('src')));
     await until(() => ['halo.png', 'run.py'].every((n) => existsSync(join(running.pool.projectDir(id), 'src', n))), 'two files dropped on src to go into src');
+    await page.waitFor(`!!${ROW('src/run.py')}`, 5000);
+    const strokes = await page.evaluate(
+      `[...${ROW('src/run.py')}.querySelectorAll('svg[data-icon="python"] path:not([stroke="none"])')].map((p) => getComputedStyle(p).stroke)`,
+    );
+    assert.equal(new Set(strokes).size, 2, 'the two tints of the icon of a Python file');
 
     await page.evaluate(`${ROW('figures/logos')}.getAttribute('aria-expanded') === 'true' || ${ROW('figures/logos')}.click()`);
     await page.waitFor(`!!${ROW('figures/logos/a.png')}`, 5000);

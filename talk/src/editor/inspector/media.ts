@@ -81,7 +81,7 @@ const pdfSection = (app: App, run: Run, img: HTMLImageElement): Control =>
   section('PDF', [
     row([numberField(app, { label: 'Page', unit: '', min: 1, step: 1, refuse: true, value: () => pageOfFigure(img), enabled: () => img.isConnected, commit: (page) => run('media.pdfPage', { el: img, page }) })]),
     checkbox(app, run, 'media.matchMode', 'Match the Mode, with an image for each mode'),
-    note(() => `Page ${pageOfFigure(img)} of ${fileName(img.getAttribute('data-pdf'))}. With Match the Mode, the black of the PDF is drawn in the color of the text, and its white in the color of the slide.`),
+    note(() => `Page ${pageOfFigure(img)} of ${fileName(img.getAttribute('data-pdf'))}. With Match the Mode, the black of the PDF is displayed in the color of the text, and its white in the color of the slide.`),
   ]);
 
 export function imagePane(app: App, run: Run): Control[] {
@@ -257,10 +257,10 @@ export function qrPane(app: App, run: Run): Control[] {
       commit: (value) => run('figure.qr', { value, el: qr }),
       hint: (text) => {
         const n = bytesOf(text);
-        const plain = n > LOGO_MAX && n <= QR_MAX && !!qr && withLogo(qr) ? ', drawn without the logo' : '';
+        const plain = n > LOGO_MAX && n <= QR_MAX && !!qr && withLogo(qr) ? ', displayed without the logo' : '';
         return { text: !text.trim() ? 'The text cannot be empty.' : `${n} of ${QR_MAX} bytes${plain}`, warn: !text.trim() || n > QR_MAX };
       },
     })]),
-    section(null, [note(() => 'A shorter text is drawn with fewer and larger modules, which are read from farther back in the room.')]),
+    section(null, [note(() => 'A shorter text is displayed with fewer and larger modules, which are read from farther back in the room.')]),
   ];
 }

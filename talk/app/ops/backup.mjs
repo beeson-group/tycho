@@ -237,7 +237,7 @@ export function runRestore(target, options = {}) {
   if (existsSync(dest) && readdirSync(dest).length) throw new Error(`the folder is not empty: ${dest}`);
   const listed = execFileSync('restic', ['-r', resticRepo, 'snapshots', '--json'], { stdio: ['inherit', 'pipe', 'inherit'], env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const newest = JSON.parse(listed).sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
-  if (!newest) throw new Error('the repository does not hold a snapshot');
+  if (!newest) throw new Error('the repository does not contain a snapshot');
   execFileSync('restic', ['-r', resticRepo, 'restore', `${newest.id}:${newest.paths[0]}`, '--target', dest], { stdio: ['inherit', 'ignore', 'inherit'], env });
   const dbSnapshot = join(dest, 'convex', 'backup-snapshot.sqlite3');
   if (existsSync(dbSnapshot)) renameSync(dbSnapshot, join(dest, 'convex', 'db.sqlite3'));

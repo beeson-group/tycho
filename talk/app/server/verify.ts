@@ -345,7 +345,7 @@ export class WarmVerifier {
       const { data } = (await page.send('Page.captureScreenshot', { format: 'jpeg', quality: 80 })) as { data: string };
       return Buffer.from(data, 'base64');
     } catch (e) {
-      throw watch.late() ? new Error(`the thumbnail was not drawn within ${Math.round(this.thumbnailMs / 1000)} s, hence it was stopped`) : e;
+      throw watch.late() ? new Error(`the thumbnail was not displayed within ${Math.round(this.thumbnailMs / 1000)} s, hence it was stopped`) : e;
     } finally {
       watch.stop();
       try {
@@ -610,7 +610,7 @@ export class Thumbs {
         })
         .catch((e) => {
           this.failed.set(name, { stamp, at: Date.now() });
-          this.log(`the thumbnail of ${projectId} was not drawn: ${(e as Error).message}`);
+          this.log(`the thumbnail of ${projectId} was not displayed: ${(e as Error).message}`);
         })
         .finally(() => this.busy.delete(name));
     }

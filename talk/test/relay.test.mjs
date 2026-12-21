@@ -578,7 +578,7 @@ test('the relay refuses a session over its limit of sessions, and a request over
   const host = await fakeHost(relay, key);
   await fakeHost(relay, 'g'.repeat(22));
   const third = await fetch(`${relay.url}/host/${'h'.repeat(22)}`, { method: 'POST', headers: { authorization: `Bearer ${SECRET}` } });
-  assert.deepEqual({ status: third.status, text: await third.text() }, { status: 503, text: 'the relay holds too many sessions' });
+  assert.deepEqual({ status: third.status, text: await third.text() }, { status: 503, text: 'the relay has too many sessions' });
   const guest = () => raw(relay.port, 'GET', `/${key}/index.html`, { host: 'relay' });
   const waiting = [guest(), guest()];
   const items = await host.next(2);

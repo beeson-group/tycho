@@ -296,7 +296,7 @@ export function encode(text: string, logo = false): Code {
   let version = 1;
   while (version <= 40 && (capacity(version, level) < bytes.length || (logo && !logoFits(version)))) version++;
   if (version > 40 && logo) return encode(text);
-  if (version > 40) throw new Error(`the text is ${bytes.length} bytes long, and a QR code at level M holds at most ${capacity(40)}`);
+  if (version > 40) throw new Error(`the text is ${bytes.length} bytes long, and a QR code at level M takes at most ${capacity(40)}`);
   const data = interleave(codewords(bytes, version, level), version, level);
   let best: Grid | null = null, bestMask = 0, bestScore = Infinity;
   for (let mask = 0; mask < 8; mask++) {

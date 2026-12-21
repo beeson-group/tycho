@@ -200,7 +200,7 @@ export function normalizeOrigin(raw, allowInsecureHttp = false) {
   } catch {
     throw new Error(`not a server address: ${raw}`);
   }
-  if (url.username || url.password) throw new Error('the server address must not hold a user name or a password');
+  if (url.username || url.password) throw new Error('the server address must not contain a user name or a password');
   if (url.protocol === 'https:' || (url.protocol === 'http:' && (LOOPBACK.has(url.hostname) || allowInsecureHttp))) return url.origin;
   throw new Error(`the server address must use https, or http on localhost: ${raw}`);
 }
@@ -802,7 +802,7 @@ function mergeJson(root, rel, merge) {
       throw new Error(`${rel} is not valid JSON, the tycho-talk hooks were not added to it`);
     }
   }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(`${rel} does not hold a JSON object, the tycho-talk hooks were not added to it`);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(`${rel} does not contain a JSON object, the tycho-talk hooks were not added to it`);
   writeContained(root, rel, `${JSON.stringify(merge(data), null, 2)}\n`);
 }
 

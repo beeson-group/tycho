@@ -423,9 +423,9 @@ test('a backdrop of a missing or malformed file is left empty after one warning'
     [true, false, false, false, false, false, true, true, true],
   );
   const reasons = [
-    /missing\.js is not drawn, since it was not found/,
-    /trajectories-malformed\.js is not drawn, since it does not have a list "families"/,
-    /broucke-sample\.json is not drawn, since a JSON file cannot be read in a deck opened from the disk/,
+    /missing\.js is not displayed, since it was not found/,
+    /trajectories-malformed\.js is not displayed, since it does not have a list "families"/,
+    /broucke-sample\.json is not displayed, since a JSON file cannot be read in a deck opened from the disk/,
     /data-trajectories-select="family=99" does not match/,
     /data-trajectories-colormap="inferno" is not used, since "inferno" is not viridis, plasma, magma, or Blues_r\. The trajectories are colored from the palette/,
     /data-trajectories-shade="e" is ignored, since data-trajectories-colormap is given/,

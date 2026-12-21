@@ -725,7 +725,7 @@ export function listWhy(app: App, label: string): string | null {
   const el = textTarget(app)?.host ?? app.selection.elements()[0];
   if (!el) return null;
   if (el.matches('h1, h2, h3, h4')) return `${label} is not available on a heading, since only a paragraph or a list item is set as a list`;
-  if (el.matches('td, th')) return `${label} is not available in a table, since a cell of the theme does not hold a list`;
+  if (el.matches('td, th')) return `${label} is not available in a table, since a cell of the theme does not contain a list`;
   if (el.querySelector('li :is(ul, ol)') || itemAt(app)?.item.querySelector(LIST)) return `${label} is not available, since the nested items of the list would be lost`;
   return `${label} is not available on this text element, since only a paragraph or a list item is set as a list`;
 }

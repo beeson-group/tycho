@@ -915,7 +915,7 @@ test('a folder of more files than a zip can take is refused', { skip: !unix && '
   put(talk, 'one more.txt', '');
   const over = await makeZip(port, key, token, 240_000);
   assert.equal(over.status, 413);
-  assert.deepEqual(over.json(), { error: 'The zip of the talk folder would hold more than 65,535 files, the most that a zip holds.' });
+  assert.deepEqual(over.json(), { error: 'The zip of the talk folder would contain more than 65,535 files, the most that a zip allows.' });
 });
 
 test('the edit command answers a page while it builds a zip', { timeout: 120_000 }, async (t) => {

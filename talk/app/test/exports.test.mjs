@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import test from 'node:test';
@@ -558,6 +559,28 @@ test('the staging listener answers only GET and HEAD for a file of a staged deck
   assert.equal(connect, 403);
   deck.cleanup();
   assert.equal((await ask('GET', at('media/x.txt'))).status, 403);
+});
+
+test('the staging listener stays up when a browser resets the connection of a CONNECT that it refused', async () => {
+  const proxy = new URL(await stageProxy());
+  for (let i = 0; i < 20; i++) {
+    await new Promise((done, fail) => {
+      const socket = connect(Number(proxy.port), proxy.hostname, () => socket.write('CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n'));
+      socket.on('error', fail);
+      socket.once('data', () => {
+        socket.write('more');
+        socket.resetAndDestroy();
+        done();
+      });
+    });
+  }
+  await new Promise((done) => setTimeout(done, 200));
+  const answered = await new Promise((done, fail) =>
+    request({ host: proxy.hostname, port: proxy.port, path: '/' }, (res) => done(res.resume().statusCode))
+      .on('error', fail)
+      .end(),
+  );
+  assert.equal(answered, 403);
 });
 
 const CLIP = join(REPO_ROOT, 'test', 'pages', 'clip-a.mp4');

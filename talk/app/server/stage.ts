@@ -73,7 +73,7 @@ async function respond(req: IncomingMessage, res: ServerResponse): Promise<void>
 export function stageProxy(): Promise<string> {
   listening ??= new Promise<string>((done, fail) => {
     const server = createServer((req, res) => void respond(req, res));
-    server.on('connect', (_req, socket) => socket.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n'));
+    server.on('connect', (_req, socket) => socket.on('error', () => socket.destroy()).end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n'));
     server.on('upgrade', (_req, socket) => socket.destroy());
     server.once('error', fail);
     server.listen(0, '127.0.0.1', () => {

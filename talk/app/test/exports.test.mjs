@@ -216,7 +216,7 @@ function posters(file) {
     const start = local + 30 + file.readUInt16LE(local + 26) + file.readUInt16LE(local + 28);
     const data = file.subarray(start, start + size);
     if (name.startsWith('ppt/media/') && name.endsWith('.png')) found.push(method === 8 ? inflateRawSync(data) : data);
-    at += 46 + nameLength;
+    at += 46 + nameLength + file.readUInt16LE(at + 30) + file.readUInt16LE(at + 32);
   }
   return found;
 }

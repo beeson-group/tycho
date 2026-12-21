@@ -472,13 +472,24 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const current = deck.getCurrentSlide();
   if (lazy) {
     warmFn = () => {
-      void Promise.all([ensureTycho(), ensureMathJax(), ...deferred()!.rest.map((src) => loadScript(src).catch(console.warn))]).then(() => {
+      const mountRest = () => {
+        const show = document.querySelector('.beeson-edit-show');
+        if (show) {
+          const gone = new MutationObserver(() => {
+            if (show.isConnected) return;
+            gone.disconnect();
+            mountRest();
+          });
+          gone.observe(show.parentNode!, { childList: true });
+          return;
+        }
         hydrateMedia(document);
         void mountFigures(document, get());
         completeAll();
         syncViewers(get());
         document.dispatchEvent(new Event('beeson:ready'));
-      });
+      };
+      void Promise.all([ensureTycho(), ensureMathJax(), ...deferred()!.rest.map((src) => loadScript(src).catch(console.warn))]).then(mountRest);
     };
     hydrateMedia(current);
     void mountFigures(current, get());

@@ -475,14 +475,14 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (lazy) {
     warmFn = () => {
       const mountRest = () => {
-        const show = document.querySelector('.beeson-edit-show');
-        if (show) {
+        const overlay = document.querySelector('.beeson-edit-show');
+        if (overlay) {
           const gone = new MutationObserver(() => {
-            if (show.isConnected) return;
+            if (overlay.isConnected) return;
             gone.disconnect();
             mountRest();
           });
-          gone.observe(show.parentNode!, { childList: true });
+          gone.observe(overlay.parentNode!, { childList: true });
           return;
         }
         hydrateMedia(document);

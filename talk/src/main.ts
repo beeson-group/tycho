@@ -254,6 +254,9 @@ function ensureMathJax(): Promise<void> {
   const d = deferred();
   if (!d?.mathjax || window.MathJax?.startup?.document) return Promise.resolve();
   return (mathjaxLoad ??= (async () => {
+    for (const href of [d.mathjaxConfig, d.mathjax!, d.mathjax!.replace(/tex-svg\.js$/, 'mathjax-tex-font/svg.js')]) {
+      if (href) document.head.append(Object.assign(document.createElement('link'), { rel: 'preload', as: 'script', href }));
+    }
     if (d.mathjaxConfig) await loadScript(d.mathjaxConfig);
     await loadScript(d.mathjax!);
     await window.MathJax?.startup?.promise;
@@ -468,9 +471,9 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const current = deck.getCurrentSlide();
   if (lazy) {
     warmFn = () => {
-      hydrateMedia(document);
-      void mountFigures(document, get());
       void Promise.all([ensureTycho(), ensureMathJax(), ...deferred()!.rest.map((src) => loadScript(src).catch(console.warn))]).then(() => {
+        hydrateMedia(document);
+        void mountFigures(document, get());
         completeAll();
         syncViewers(get());
         document.dispatchEvent(new Event('beeson:ready'));

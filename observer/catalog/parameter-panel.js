@@ -184,9 +184,15 @@ export function alongCached(orbit, id, horizon) {
 }
 
 export function computeAlong(orbit, id, massRatio, horizon, done) {
-  if (alongCached(orbit, id, horizon) !== undefined) return null;
   const period = periodOf(orbit);
   let entry = JOBS.get(orbit);
+  if (alongCached(orbit, id, horizon) !== undefined) {
+    if (entry !== undefined && entry.horizon !== horizon) {
+      entry.horizon = horizon;
+      entry.job.horizon = horizon * period;
+    }
+    return null;
+  }
   if (entry === undefined) {
     const listeners = new Set();
     const time = alongOrbit(orbit, "time");

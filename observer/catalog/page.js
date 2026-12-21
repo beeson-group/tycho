@@ -241,7 +241,7 @@ function syncLocal() {
   if (need && loc.job !== null && loc.orbit === orbit && loc.horizon === view.horizon) return;
   const before = loc.job;
   Object.assign(loc, { orbit: null, job: null });
-  if (need && alongCached(orbit, LOCAL, view.horizon) === undefined) {
+  if (need) {
     const job = computeAlong(orbit, LOCAL, system().mass_ratio, view.horizon, () => {
       if (loc.job !== job) return;
       Object.assign(loc, { orbit: null, job: null });

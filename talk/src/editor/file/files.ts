@@ -104,8 +104,8 @@ const ASK = {
   },
   pptx: {
     text: 'The PowerPoint file is written from the file. Save the edits into it first, export the saved file without them, or go on editing.',
-    save: ['Save and export', 'Save the edits into the file, then show the command that writes the PowerPoint file'],
-    discard: ['Export the saved file', 'Show the command that writes the PowerPoint file of the deck as saved, and keep the edits here'],
+    save: ['Save and export', 'Save the edits into the file, then export it to a PowerPoint file'],
+    discard: ['Export the saved file', 'Export the deck as saved to a PowerPoint file, and keep the edits here'],
   },
   print: {
     text: 'The slides are printed from the file. Save the edits into it first, print the saved file without them, or go on editing.',
@@ -168,19 +168,56 @@ export function install(app: App): void {
     if (copy) copy.textContent = 'Copy Command';
   };
   const pptxMode = modePicker(currentMode(), updatePptxCommand);
+  const pptxStatus = make('p', 'status');
   const pptxBody = make('div');
-  pptxBody.append(pptxMode.el, pptxLine);
+  pptxBody.append(pptxMode.el, pptxLine, pptxStatus);
+  const copyButton = { label: 'Copy Command', title: 'Put the command on the clipboard', value: 'copy' };
+  const pptxButtons = (edit: boolean) => [
+    ...(edit ? [{ label: 'Export', title: 'Write slides.pptx in the talk folder and download it', value: 'export', primary: true }] : []),
+    { ...copyButton, primary: !edit },
+    { label: 'Close', value: 'close' },
+  ];
+  const showPptx = (text: string) => (pptxStatus.textContent = pptxStatus.title = text);
+  const pptxUrl = () => new URL('.session/pptx', location.href).href;
+  async function runPptx(): Promise<void> {
+    const button = pptxDialog.buttons.get('export');
+    const mode = pptxMode.get();
+    button && (button.disabled = true);
+    pptxMode.setDisabled(true);
+    showPptx(`Writing slides.pptx in the ${mode} mode…`);
+    try {
+      let answer = await fetch(`${pptxUrl()}?mode=${mode}`, { method: 'POST' });
+      while (answer.status === 202) {
+        await sleep(1000);
+        answer = await fetch(pptxUrl(), { cache: 'no-store' });
+      }
+      if (!answer.ok) {
+        const why = ((await answer.json().catch(() => null)) as { error?: string } | null)?.error;
+        showPptx(answer.status === 403 ? 'Only the host can export to PowerPoint. Run the command in a copy of the talk folder' : answer.status === 404 ? 'This editor cannot export to PowerPoint. Run the command in the folder of the deck' : `The export failed: ${why ?? answer.statusText}`);
+        return;
+      }
+      const link = make('a') as HTMLAnchorElement;
+      link.href = URL.createObjectURL(await answer.blob());
+      link.download = 'slides.pptx';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      showPptx(`slides.pptx is written in the ${mode} mode and downloaded`);
+    } catch {
+      showPptx('The edit command could not be reached. Run the command in the folder of the deck');
+    } finally {
+      button && (button.disabled = false);
+      pptxMode.setDisabled(false);
+    }
+  }
   const pptxDialog = new Dialog({
     title: 'Export to PowerPoint',
     text: '',
     body: pptxBody,
-    buttons: [
-      { label: 'Copy Command', title: 'Put the command on the clipboard', value: 'copy', primary: true },
-      { label: 'Close', value: 'close' },
-    ],
+    buttons: pptxButtons(false),
     className: 'pptx',
-    stay: ['copy'],
+    stay: ['copy', 'export'],
     onButton: (value) => {
+      if (value === 'export') return void runPptx().catch(fail);
       if (value !== 'copy') return;
       const button = pptxDialog.buttons.get('copy');
       void navigator.clipboard.writeText(pptxCommand.textContent ?? '').then(
@@ -489,9 +526,14 @@ export function install(app: App): void {
     pptxName = app.handle?.name ?? fileName();
     const where = location.protocol === 'file:' && pptxName === fileName() ? `, i.e. ${folder()}` : '';
     pptxMode.set(currentMode());
+    const edit = !!app.session;
+    if (!pptxDialog.shown) pptxDialog.setButtons(pptxButtons(edit));
     updatePptxCommand();
-    pptxDialog.text.textContent = `Run this command in the folder of the deck${where}. slides.pptx is then written from the saved ${pptxName}, with one click per step.`;
-    await pptxDialog.open('copy');
+    showPptx('');
+    pptxDialog.text.textContent = edit
+      ? `Export writes slides.pptx in the talk folder from the saved ${pptxName}, with one click per step, and downloads it. The command does the same.`
+      : `Run this command in the folder of the deck${where}. slides.pptx is then written from the saved ${pptxName}, with one click per step.`;
+    await pptxDialog.open(edit ? 'export' : 'copy');
   }
 
   async function exportHtml(): Promise<void> {

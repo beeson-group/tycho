@@ -1022,7 +1022,7 @@ test('a lost event stream rejoins while a canceled decision has a full deck pend
   globalThis.location = { href: 'https://slides.test/p/x/index.html?edit&session' };
   globalThis.window = { addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout };
   globalThis.document ??= fakeDocument();
-  const client = new Client({ app: { slides: () => ({}) }, port: { onChange() {}, onSave() {}, onReload() {} } });
+  const client = new Client({ app: { slides: () => ({}) }, port: { onChange() {}, onSave() {}, onShow() {}, onReload() {} } });
   const hellos = [];
   client.transport.hello = async (request) => {
     hellos.push(request);

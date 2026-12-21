@@ -28,7 +28,7 @@ window.MathJax = {
     linebreaks: { inline: false },
   },
   options: {
-    ignoreHtmlClass: 'mathjax_ignore|label',
+    ignoreHtmlClass: 'mathjax_ignore|label|aria-status',
     menuOptions: { settings: { enrich: false, speech: false, braille: false } },
   },
   svg: {

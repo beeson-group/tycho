@@ -143,6 +143,7 @@ export class Client {
     });
     port.onChange(() => this.onChange());
     port.onSave(() => this.flush());
+    port.onShow(() => (this.managed && this.acked() ? this.version : null));
     port.onReload((target) => {
       if (target !== undefined && !this.frozen) this.capture(target);
       this.freeze(null);

@@ -1,4 +1,5 @@
 import type { App } from './app.ts';
+import { rewriteThemeUrls, tokenize } from './tokens.ts';
 import { injectStyle, make } from './ui/dom.ts';
 
 const CSS = `
@@ -41,6 +42,36 @@ export function writeDeck(win: Window, url: string, text: string): void {
   const base = `<base href="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`;
   doc.write(/<base[\s>]/i.test(text) ? text : text.replace(/<head(\s[^>]*)?>/i, (head) => head + base));
   doc.close();
+}
+
+const LATER: [string, RegExp][] = [
+  ['tycho', /(^|\/)tycho\.js$/],
+  ['mathjaxConfig', /(^|\/)mathjax-config\.js$/],
+  ['mathjax', /(^|\/)tex-svg\.js$/],
+];
+const inline = (code: string) => `<script>${code.replace(/<\/script/gi, '<\\/script')}</script>`;
+
+export function shownDeck(source: string, fingerprint: string, version: string, tex: string | null): string {
+  const text = rewriteThemeUrls(source, fingerprint);
+  const tokens = tokenize(text);
+  const later: Record<string, string> = {};
+  let out = '';
+  let at = 0;
+  tokens.forEach((t, i) => {
+    const src = t.type === 'start' && t.name === 'script' ? t.attrs.find((a) => a.name === 'src')?.value : null;
+    if (!src) return;
+    const key = LATER.find(([, file]) => file.test(src))?.[0];
+    const own = tex !== null && /^(\.\/)?tex\.js$/.test(src);
+    if (!key && !own) return;
+    if (key) later[key] = src;
+    out += text.slice(at, t.start) + (own ? inline(tex!) : '');
+    at = tokens.slice(i + 1).find((e) => e.type === 'end' && e.name === 'script')?.end ?? t.end;
+  });
+  out += text.slice(at);
+  const live = `<script async src=".session/live-show.js" data-slides-version="${version.replace(/[^A-Za-z0-9._-]/g, '')}"></script>\n`;
+  const body = out.lastIndexOf('</body>');
+  out = body < 0 ? `${out}\n${live}` : out.slice(0, body) + live + out.slice(body);
+  return out.replace(/<head(\s[^>]*)?>/i, (head) => head + inline(`window.__slidesDefer=${JSON.stringify({ ...later, rest: [] }).replace(/</g, '\\u003c')};`));
 }
 
 export function startShow(app: App, ended?: () => void): Stage {

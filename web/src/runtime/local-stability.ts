@@ -119,15 +119,19 @@ export class LocalStabilityComputation {
  * envelopes are computed again in the same order without integrating the orbits again.
  */
 export class LocalStabilityEnvelopeComputation {
-  /** The least local stability along each orbit in TU⁻¹, NaN until it is computed. */
+  /**
+   * The least local stability along each orbit in TU⁻¹, NaN until it is computed. After a change of `periods`, the values of the former horizon are kept
+   * until every envelope is computed at the new one.
+   */
   readonly lows: Float64Array;
-  /** The largest local stability along each orbit in TU⁻¹, NaN until it is computed. */
+  /** The largest local stability along each orbit in TU⁻¹, kept like `lows`. */
   readonly highs: Float64Array;
   /** The number of orbits, from the first, whose envelopes are computed at `periods`. */
   computed = 0;
   private readonly phases: (OrbitPhases | null)[];
   private readonly orbitSteps: (Generator<void, OrbitPhases> | null)[];
   private steps: Generator<void, [number, number]> | null = null;
+  private next: [Float64Array, Float64Array] | null = null;
   private horizon: number;
   private readonly chunk: number;
   private canceled = false;
@@ -159,6 +163,7 @@ export class LocalStabilityEnvelopeComputation {
     this.horizon = horizon;
     this.computed = 0;
     this.steps = null;
+    this.next = this.lows.some((v) => !Number.isNaN(v)) ? [this.lows.map(() => NaN), this.highs.map(() => NaN)] : null;
     if (!running) this.frame = requestAnimationFrame(() => this.step());
   }
 
@@ -194,9 +199,16 @@ export class LocalStabilityEnvelopeComputation {
       this.steps ??= envelopeStepwise(phases, this.horizon);
       const s = this.steps.next();
       if (!s.done) continue;
-      [this.lows[k], this.highs[k]] = s.value;
+      const [lows, highs] = this.next ?? [this.lows, this.highs];
+      [lows[k], highs[k]] = s.value;
       this.steps = null;
       this.computed++;
+      changed ||= this.next === null;
+    }
+    if (this.next !== null && this.computed === this.orbits.length) {
+      this.lows.set(this.next[0]);
+      this.highs.set(this.next[1]);
+      this.next = null;
       changed = true;
     }
     if (this.computed < this.orbits.length) this.frame = requestAnimationFrame(() => this.step());

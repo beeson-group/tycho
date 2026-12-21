@@ -323,6 +323,24 @@ describe('the envelope of the local stability', () => {
       expect(frames.size).toBe(0);
     });
 
+    it('keeps the envelopes of the former horizon until every envelope is computed at the new one', () => {
+      clock();
+      const seen: number[][] = [];
+      const c = new LocalStabilityEnvelopeComputation([orbit, halo], { chunk: 20 }, (e) => seen.push([...e.lows, ...e.highs]));
+      flush();
+      const before = [...c.lows, ...c.highs];
+      c.periods = 4;
+      seen.length = 0;
+      let steps = 0;
+      for (; frames.size > 0; steps++) {
+        flush(1);
+        if (frames.size > 0) expect([...c.lows, ...c.highs]).toEqual(before);
+      }
+      const [[lo0, hi0], [lo1, hi1]] = [localStabilityEnvelope(orbit, { periods: 4 }), localStabilityEnvelope(halo, { periods: 4 })];
+      expect(steps).toBeGreaterThan(2);
+      expect(seen).toEqual([[lo0, lo1, hi0, hi1]]);
+    });
+
     it('takes a horizon set while the orbits are integrated', () => {
       clock();
       const c = new LocalStabilityEnvelopeComputation([orbit, halo], { chunk: 20 }, () => {});

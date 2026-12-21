@@ -1293,16 +1293,17 @@ export class ParameterPanel {
     if (this.#along) return this.#seek([x, y]);
     const { plot } = this;
     const { members, px, py } = this.hits;
+    const [top, bottom] = this.#envelopeShown ? [this.hits.top, this.hits.bottom] : [py, py];
     let best = null;
     for (let k = 0; k < members.length; k++) {
       if (
         px[k] < plot.left ||
         px[k] > plot.right ||
-        py[k] < plot.top ||
-        py[k] > plot.bottom
+        bottom[k] < plot.top ||
+        top[k] > plot.bottom
       )
         continue;
-      const d = (px[k] - x) ** 2 + (this.#envelopeShown ? 0 : (py[k] - y) ** 2);
+      const d = (px[k] - x) ** 2 + Math.max(0, top[k] - y, y - bottom[k]) ** 2;
       if (best === null || d < best.d) best = { d, i: members[k] };
     }
     if (best === null || best.d >= 48 ** 2) return false;
@@ -1849,13 +1850,21 @@ export class ParameterPanel {
       g.setLineDash([]);
     }
     const [hx, hy] = [Float32Array.from(shown, xOf), Float32Array.from(shown, (i) => yOf(floquets[i]))];
-    Object.assign(this.hits, { members: shown, px: hx, py: hy });
+    const band = this.hidden.has("family") ? new Map() : range;
+    const floquet = !this.hidden.has("floquet");
+    const drawn = (i, k) => {
+      const ys = [...(floquet ? [hy[k]] : []), ...(band.has(i) ? band.get(i).map(yOf) : [])];
+      return ys.length > 0 ? ys : [hy[k]];
+    };
+    const top = Float32Array.from(shown, (i, k) => Math.min(...drawn(i, k)));
+    const bottom = Float32Array.from(shown, (i, k) => Math.max(...drawn(i, k)));
+    Object.assign(this.hits, { members: shown, px: hx, py: hy, top, bottom });
     g.lineJoin = "miter";
-    for (const i of data.selected ?? []) g.strokeRect(xOf(i) - 4.5, yOf(floquets[i]) - 4.5, 9, 9);
+    if (floquet) for (const i of data.selected ?? []) g.strokeRect(xOf(i) - 4.5, yOf(floquets[i]) - 4.5, 9, 9);
     const current = data.current ?? -1;
     if (current < 0 || current >= floquets.length) return;
     const x = xOf(current);
-    if (range.has(current)) {
+    if (band.has(current)) {
       const [top, bottom] = range.get(current).map(yOf);
       g.lineWidth = 2;
       g.beginPath();
@@ -1867,7 +1876,7 @@ export class ParameterPanel {
       }
       g.stroke();
     }
-    this.#target(g, x, yOf(floquets[current]), ink);
+    if (floquet) this.#target(g, x, yOf(floquets[current]), ink);
   }
 
   #target(g, x, y, ink) {
@@ -1980,11 +1989,13 @@ export class ParameterPanel {
           }),
         },
       })),
-    ].map((entry) =>
-      (this.#along || this.#envelopeShown) && !["family", "floquet"].includes(entry.id)
-        ? { ...entry, hidden: true, fixed: true }
-        : { ...entry, hidden: this.hidden.has(entry.id) },
-    );
+    ]
+      .slice(0, 1 + Object.keys(BIFURCATION).length)
+      .map((entry) =>
+        (this.#along || this.#envelopeShown) && !["family", "floquet"].includes(entry.id)
+          ? { ...entry, hidden: true, fixed: true }
+          : { ...entry, hidden: this.hidden.has(entry.id) },
+      );
     const listed = JSON.stringify(entries);
     if (listed === this.#legendListed) return;
     this.#legendListed = listed;

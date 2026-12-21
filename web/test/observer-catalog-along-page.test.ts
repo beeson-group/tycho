@@ -295,6 +295,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           current: boolean;
           hits: number;
         }>(`
+          const start = places();
           await axis('y', 'local');
           const { panel } = catalogPage.ui;
           const before = places();
@@ -304,7 +305,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
             while (e.job.computed < e.members.length || (e.currentJob && e.currentJob.computed < 1)) await new Promise((r) => requestAnimationFrame(r));
             await settle();
           };
-          const moves = [];
+          const moves = moved(start).filter((p) => !p.startsWith('TYCHO-LEGEND')).map((p) => 'local: ' + p);
           const shown = catalogPage.slot.members;
           for (let k = 0; k < 3; k++) {
             await new Promise((r) => requestAnimationFrame(r));
@@ -358,7 +359,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
         expect([seen.current, seen.hits]).toEqual([true, seen.shown]);
       }, 120_000);
 
-      it('cancels the envelope of a family when the family is changed, and selects the nearest member on a click of the envelope', async () => {
+      it('cancels the envelope of a family when the family is changed, and selects the member of the envelope under a click while its Floquet exponent is below the plot', async () => {
         await open(size);
         const seen = await run<{ frozen: boolean; other: boolean; computing: boolean; started: string[] }>(`
           await axis('y', 'local');
@@ -374,14 +375,32 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           const e = panel.envelope;
           return { frozen: old.computed === at && at < old.lows.length, other: e.job !== old, computing: e.job.computed > 0, started: [...new Set(started)].map((m) => m === e.members.join() ? 'final' : m) };`);
         expect(seen).toEqual({ frozen: true, other: true, computing: true, started: ['final'] });
-        const at = await run<{ x: number; y: number; member: number; before: number }>(`
+        const at = await run<{ x: number; y: number; member: number; before: number; below: boolean }>(`
           const { panel } = catalogPage.ui;
+          const e = panel.envelope;
+          while (e.job.computed < e.members.length) await new Promise((r) => requestAnimationFrame(r));
+          await settle();
+          const press = async () => {
+            panel.legend.shadowRoot.querySelector('.row[data-id=floquet]').click();
+            await settle();
+          };
+          await press();
+          const { plot, hits } = panel;
+          const ks = e.members.map((i) => hits.members.indexOf(i)).filter((k) => hits.members[k] !== catalogPage.slot.member);
+          const gap = (k) => hits.py[k] - hits.bottom[k];
+          const k = ks.reduce((a, b) => (gap(b) > gap(a) ? b : a));
+          const fraction = (y) => (plot.bottom - y) / (plot.bottom - plot.top);
+          const [floquet, low, high] = [hits.py[k], hits.bottom[k], hits.top[k]].map(fraction);
+          const w = [(floquet + low) / 2, Math.max(1, high + 0.05)];
+          panel.window.y = w;
+          await press();
           panel.canvas.scrollIntoView({ block: 'center' });
           await settle();
           const b = panel.canvas.getBoundingClientRect();
-          const third = Math.floor(panel.hits.members.length / 3);
-          const pick = panel.hits.members[third] === catalogPage.slot.member ? third + 1 : third;
-          return { x: b.left + panel.hits.px[pick], y: b.top + (panel.plot.top + panel.plot.bottom) / 2, member: panel.hits.members[pick], before: catalogPage.slot.member };`);
+          const j = panel.hits.members.indexOf(hits.members[k]);
+          const pixel = (f) => panel.plot.bottom - ((f - w[0]) / (w[1] - w[0])) * (panel.plot.bottom - panel.plot.top);
+          const y = (pixel(low) + pixel(high)) / 2;
+          return { x: b.left + panel.hits.px[j], y: b.top + y, member: panel.hits.members[j], before: catalogPage.slot.member, below: panel.hits.py[j] > panel.plot.bottom };`);
         if (size.phone) {
           await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
           await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -391,6 +410,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
         }
         const member = await run<number>(`await settle(); return catalogPage.slot.member;`);
         expect(at.member).not.toBe(at.before);
+        expect(at.below).toBe(true);
         expect(member).toBe(at.member);
         expect(await errors()).toEqual([]);
       }, 120_000);

@@ -1428,7 +1428,8 @@ function buildChart() {
     syncPlay();
     syncClock();
   };
-  const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes, onclock });
+  const horizons = Array.from({ length: Math.round((HORIZON.max - HORIZON.min) / HORIZON.step) + 1 }, (_, k) => HORIZON.min + k * HORIZON.step);
+  const panel = new ParameterPanel(section, { ...view.chart, horizons, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes, onclock });
   Object.assign(ui, { panel, chart: panel.canvas, chartBox: panel.box, marks: panel.marks, home: panel.home, plot: panel.plot, hits: panel.hits });
   const kept = view.window;
   view.chart = panel.axes;

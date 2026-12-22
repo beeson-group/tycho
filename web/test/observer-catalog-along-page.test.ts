@@ -83,6 +83,18 @@ const AXES = `
     await new Promise((r) => setTimeout(r, 150));
     await settle();
   };
+  window.toggled = async (id) => {
+    catalogPage.ui.panel.legend.shadowRoot.querySelector('.row[data-id=' + id + ']').click();
+    await settle();
+  };
+  window.enveloped = async () => {
+    const { panel } = catalogPage.ui;
+    for (const end = performance.now() + 20000; panel.hits.envelope === null; ) {
+      if (performance.now() > end) throw new Error('the envelope is not displayed');
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+    await settle();
+  };
   window.panelModule = await import(new URL('parameter-panel.js', location.href).href);
   window.places = () =>
     [...document.querySelectorAll('.observer *, #first *')]
@@ -444,6 +456,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           await axis('y', 'local');
           const { panel } = catalogPage.ui;
           const before = places();
+          await toggled('envelope');
           const e = panel.envelope;
           const job = e.job;
           const done = async () => {
@@ -496,6 +509,8 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
             panel.legend.shadowRoot.querySelector('.row[data-id=' + id + ']').click();
             await settle();
           };
+          const same = e.job === job;
+          const own = e.currentJob !== null;
           await press('envelope');
           await press('floquet');
           const hidden = !Array.from(panel.hits.top).some(Number.isFinite);
@@ -507,7 +522,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           const fits = rows.scrollWidth <= rows.clientWidth;
           return {
             held,
-            own: e.currentJob !== null,
+            own,
             banded,
             hidden,
             fits,
@@ -517,7 +532,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
             ends: e.members[0] === shown[0] && e.members[1] === shown.at(-1) && e.members.every((i) => shown.includes(i)),
             below,
             off,
-            same: e.job === job,
+            same,
             legend: panel.legend.entries.filter((entry) => !entry.fixed).map((entry) => entry.label).join(),
             current: panel.hits.members.includes(catalogPage.slot.member),
             hits: panel.hits.members.length,
@@ -540,6 +555,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
         await open(size);
         const seen = await run<{ frozen: boolean; other: boolean; computing: boolean; started: string[] }>(`
           await axis('y', 'local');
+          await toggled('envelope');
           const { panel } = catalogPage.ui;
           const old = panel.envelope.job;
           const started = [];
@@ -608,6 +624,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           catalogPage.ui.panel.constructor.envelopeMembers = 8;
           await set(control('member'), 2);
           await axis('y', 'local');
+          await toggled('envelope');
           const { panel } = catalogPage.ui;
           const e = panel.envelope;
           const done = async () => {
@@ -677,6 +694,151 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           for (const [c, v] of rgb.entries()) expect(Math.abs(v - seen.wanted[k]![c]!)).toBeLessThan(k === 1 ? 24 : 3);
       }, 120_000);
 
+      it('displays the range of the local stability over the 64 horizons along the current orbit once it is switched on, computes it once per orbit, has the curve of each horizon within it, and moves no other part and no entry of the legend', async () => {
+        await open(size);
+        const seen = await run<{
+          first: { along: boolean; family: boolean; started: number };
+          off: number;
+          outside: Record<string, number>;
+          started: number[];
+          moves: string[];
+          fits: boolean[];
+          passes: Record<string, number>;
+          canceled: boolean;
+          former: number;
+          hidden: { envelope: boolean; fits: boolean };
+        }>(`
+          const { panel } = catalogPage.ui;
+          const started = [];
+          const canceled = new Set();
+          const { step, cancel } = tycho.LocalStabilityHorizonsComputation.prototype;
+          tycho.LocalStabilityHorizonsComputation.prototype.step = function () {
+            if (!started.includes(this)) started.push(this);
+            step.call(this);
+          };
+          tycho.LocalStabilityHorizonsComputation.prototype.cancel = function () {
+            canceled.add(this);
+            cancel.call(this);
+          };
+          let families = 0;
+          const family = tycho.LocalStabilityEnvelopeComputation.prototype;
+          const familyStep = family.step;
+          family.step = function () {
+            families++;
+            familyStep.call(this);
+          };
+          await set(control('family'), 'lyapunov');
+          panel.legend.collapsed = false;
+          await settle();
+          const rows = () =>
+            [...panel.legend.shadowRoot.querySelectorAll('.row')].map((r) => [r.getBoundingClientRect()].map((b) => [b.left, b.top + scrollY, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' '))[0]);
+          const before = [places(), rows()];
+          const moves = [];
+          const check = (what) => {
+            moves.push(...moved(before[0]).map((p) => what + ': ' + p));
+            moves.push(...rows().filter((r, k) => r !== before[1][k]).map((r) => what + ', legend: ' + r));
+          };
+          await axis('x', 'phase');
+          await axis('y', 'local');
+          check('along the orbit');
+          const first = { along: panel.hits.envelope !== null, family: families > 0, started: started.length };
+          const heights = (ys) => [Math.min(...ys), Math.max(...ys)].map((y) => (panel.plot.bottom - y) / (panel.plot.bottom - panel.plot.top));
+          const near = ([lo, hi]) => Math.abs(lo - 0.04) < 1e-3 && Math.abs(hi - 0.96) < 1e-3;
+          const full = (ys) => near([...heights(ys)].reverse());
+          const fits = [full(panel.hits.curve.py)];
+          await toggled('envelope');
+          check('switched on');
+          await enveloped();
+          check('displayed');
+          const { top, bottom } = panel.hits.envelope;
+          fits.push(full([...top, ...bottom]));
+          const orbit = catalogPage.drawn.bold.orbit;
+          const T = orbit.time.at(-1) - orbit.time[0];
+          const mu = catalogPage.catalog.system(catalogPage.slot.record.system).mass_ratio;
+          const time = Array.from(orbit.time, (t) => t - orbit.time[0]);
+          const f = tycho.factorization([orbit.states.slice(0, 6), T, mu]);
+          const values = Array.from({ length: 64 }, (_, k) => tycho.localStability(f, time, { horizon: ((k + 1) / 16) * T }));
+          const { lows, highs } = started[0];
+          let off = 0;
+          for (let r = 0; r < time.length; r++) {
+            const at = values.map((v) => v[r]);
+            off = Math.max(off, Math.abs(lows[r] - Math.min(...at)), Math.abs(highs[r] - Math.max(...at)));
+          }
+          const outside = {};
+          for (const horizon of [0.0625, 0.25, 1, 2.5, 4]) {
+            await set(control('horizon'), horizon);
+            while (panelModule.alongCached(orbit, 'local', horizon) === undefined) await new Promise((r) => requestAnimationFrame(r));
+            await settle();
+            check('horizon ' + horizon);
+            const { curve, envelope } = panel.hits;
+            outside[horizon] = Math.max(...Array.from(curve.py, (y, r) => Math.max(envelope.top[r] - y, y - envelope.bottom[r])));
+          }
+          const counts = [started.length];
+          const passes = { phase: panel.hits.envelope.passes.length };
+          for (const id of ['orbit-x', 'orbit-y', 'orbit-z', 'time', 'phase']) {
+            await axis('x', id);
+            check(id);
+            passes[id] = panel.hits.envelope.passes.length;
+          }
+          counts.push(started.length);
+          await toggled('envelope');
+          check('switched off');
+          const hidden = { envelope: panel.hits.envelope !== null, fits: full(panel.hits.curve.py) };
+          const members = catalogPage.slot.members;
+          const go = async (i) => {
+            await set(control('member'), i);
+            while (started.length < counts.at(-1) + 1) await new Promise((r) => requestAnimationFrame(r));
+            counts.push(started.length);
+          };
+          await toggled('envelope');
+          await go(1);
+          const former = started.at(-1);
+          const unfinished = !former.done;
+          await go(members.length - 2);
+          const stopped = !unfinished || (canceled.has(former) && former.lows === null);
+          await enveloped();
+          check('another member');
+          await axis('x', 'jacobi');
+          check('members, which has its own legend');
+          return {
+            first, off, outside, started: counts, passes, fits, hidden, canceled: stopped, former: panel.hits.envelope === null ? 0 : 1,
+            moves: moves.filter((m) => !m.startsWith('members') || !m.includes('LEGEND') && !m.includes('legend: ')),
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.first).toEqual({ along: false, family: false, started: 0 });
+        expect(seen.moves).toEqual([]);
+        expect(seen.off).toBe(0);
+        for (const [horizon, most] of Object.entries(seen.outside)) expect(most, `outside the envelope at ${horizon}`).toBeLessThan(1e-3);
+        expect(seen.fits).toEqual([true, true]);
+        expect(seen.hidden).toEqual({ envelope: false, fits: true });
+        expect(seen.started).toEqual([1, 1, 2, 3]);
+        expect(seen.canceled).toBe(true);
+        expect(seen.former).toBe(0);
+        expect([seen.passes.phase, seen.passes.time]).toEqual([1, 1]);
+        for (const id of ['orbit-x', 'orbit-y', 'orbit-z']) expect(seen.passes[id]! % 2, id).toBe(0);
+      }, 120_000);
+
+      it('does not compute the envelope of a family while it is hidden, and stops it when it is switched off', async () => {
+        await open(size);
+        const seen = await run<{ hidden: boolean; computing: boolean; stopped: number[]; legend: string }>(`
+          const { panel } = catalogPage.ui;
+          await axis('y', 'local');
+          const hidden = panel.envelope.job === null && panel.envelope.currentJob === null;
+          await toggled('envelope');
+          const { job } = panel.envelope;
+          await toggled('envelope');
+          const at = job.computed;
+          for (let k = 0; k < 20; k++) await new Promise((r) => requestAnimationFrame(r));
+          return {
+            hidden,
+            computing: job !== null,
+            stopped: [job.computed - at, panel.envelope.job === null ? 0 : 1],
+            legend: panel.legend.entries.filter((e) => !e.fixed).map((e) => e.label + (e.hidden ? ' off' : '')).join(),
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen).toEqual({ hidden: true, computing: true, stopped: [0, 0], legend: 'Envelope off,Floquet' });
+      }, 120_000);
+
       it('names the legend entry of the curve along the orbit Member, with a sample in the color of the curve, and moves no entry of the legend and no other part', async () => {
         await open(size);
         const seen = await run<{
@@ -693,7 +855,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           const rows = () =>
             [panel.legend, ...panel.legend.shadowRoot.querySelectorAll('.row')].map((r) => {
               const b = r.getBoundingClientRect();
-              return (r.dataset.id ?? 'legend') + ': ' + [b.left, b.top + scrollY, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' ');
+              return (r.dataset.id?.replace('envelope', 'tangent') ?? 'legend') + ': ' + [b.left, b.top + scrollY, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' ');
             });
           const entry = () => {
             const { label, line, colormap } = panel.legend.entries[0];
@@ -831,17 +993,54 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
       return { before, along, after: rows(), kept, drawn };`);
     expect(await errors()).toEqual([]);
     expect(seen.drawn).toEqual([true, false, true]);
-    expect(seen.kept).toEqual(['quadrupling', 'tripling']);
+    expect(seen.kept).toEqual(['envelope', 'quadrupling', 'tripling']);
     expect(seen.along.map(([id, tag, off]) => [id, tag, off])).toEqual(
-      seen.before.map(([id]) => (id === 'family' ? [id, 'BUTTON', 'on'] : [id, 'DIV', 'off'])),
+      seen.before.map(([id]) => (id === 'family' ? [id, 'BUTTON', 'on'] : id === 'tangent' ? ['envelope', 'BUTTON', 'off'] : [id, 'DIV', 'off'])),
     );
     expect(seen.along.map((r) => r[3])).toEqual(seen.before.map((r) => r[3]));
     expect(seen.after).toEqual(seen.before);
   }, 60_000);
 
+  it('paints each pass of the orbit over x once, without seams, and darker where two passes overlap', async () => {
+    await open(SIZES[0]!);
+    const seen = await run<{ one: number; two: number; seams: number }>(`
+      const { panel } = catalogPage.ui;
+      await set(control('family'), 'lyapunov');
+      await axis('x', 'orbit-x');
+      await axis('y', 'local');
+      await toggled('envelope');
+      await enveloped();
+      const { px, top, bottom, passes } = panel.hits.envelope;
+      const g = panel.canvas.getContext('2d');
+      const rowsAt = (x) => passes.map((pass) => {
+        const r = pass.findIndex((r, k) => k > 0 && Math.min(px[pass[k - 1]], px[r]) <= x && x <= Math.max(px[pass[k - 1]], px[r]));
+        return r < 0 ? null : [Math.max(top[pass[r - 1]], top[pass[r]]), Math.min(bottom[pass[r - 1]], bottom[pass[r]])];
+      }).filter(Boolean);
+      const curves = [panel.hits.curve.py, top, bottom];
+      const clear = (x, y) => !curves.some((ys) => ys.some((v, r) => r > 0 && Math.min(px[r - 1], px[r]) <= x + 4 && Math.max(px[r - 1], px[r]) >= x - 4 && Math.min(ys[r - 1], v) <= y + 4 && Math.max(ys[r - 1], v) >= y - 4));
+      const found = { 1: new Map(), 2: new Map() };
+      for (let x = Math.ceil(panel.plot.left) + 6; x < panel.plot.right - 6; x++)
+        for (let y = Math.ceil(panel.plot.top) + 6; y < panel.plot.bottom - 6; y += 2) {
+          const n = rowsAt(x + 0.5).filter(([a, b]) => a < y && y < b).length;
+          if (n === 0 || n > 2 || !clear(x + 0.5, y + 0.5)) continue;
+          const key = g.getImageData(x, y, 1, 1).data[3];
+          found[n].set(key, (found[n].get(key) ?? 0) + 1);
+        }
+      const most = (m) => [...m].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+      const [one, two] = [most(found[1]), most(found[2])];
+      let seams = 0;
+      for (const [key, n] of found[1]) if (key > one + 2 && key < 250) seams += n;
+      return { one, two, seams };`);
+    expect(await errors()).toEqual([]);
+    expect(seen.two - seen.one).toBeGreaterThan(20);
+    expect(seen.seams).toBe(0);
+  }, 60_000);
+
   it('keeps the quantities along the orbit on the axes after a reload', async () => {
     await open(SIZES[0]!);
-    await run(`await axis('x', 'local'); await axis('y', 'orbit-z'); window.name = 'kept'; await new Promise((r) => setTimeout(r, 300));`);
+    await run(
+      `await axis('x', 'phase'); await axis('y', 'local'); await toggled('envelope'); await enveloped(); await axis('x', 'local'); await axis('y', 'orbit-z'); window.name = 'kept'; await new Promise((r) => setTimeout(r, 300));`,
+    );
     await chrome.send('Page.reload', {});
     await chrome.evaluate(READY);
     const seen = await run<string[]>(`

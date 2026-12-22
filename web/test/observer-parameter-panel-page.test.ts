@@ -858,6 +858,29 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         ]);
       });
 
+      it('has neither an envelope along the orbit nor its legend entry on a page that gives no horizons', async () => {
+        const seen = await run<{ ids: string[]; alternates: number; envelope: boolean }>(`
+          panel.draw(given(20, along({ current: 7 })));
+          await set(panel.menus.x, 'phase');
+          await set(panel.menus.y, 'local');
+          panel.hidden.delete('envelope');
+          while (alongCached(orbitOf(7), 'local', 1) === undefined) await new Promise((r) => setTimeout(r, 50));
+          panel.draw();
+          await frames();
+          const { entries } = panel.legend;
+          const out = { ids: entries.map((e) => e.id), alternates: entries.filter((e) => e.id !== 'family' && e.alternate).length, envelope: panel.hits.envelope !== null };
+          panel.hidden.add('envelope');
+          panel.draw(given(20));
+          await set(panel.menus.x, 'jacobi');
+          await set(panel.menus.y, 'period');
+          return out;`);
+        expect(seen).toEqual({
+          ids: ['family', 'tangent', 'fold', 'doubling', 'tripling', 'quadrupling', 'krein', 'hyperbolic'],
+          alternates: 0,
+          envelope: false,
+        });
+      });
+
       it('computes the phase from 0 to 360 deg over one period, the time, the state, and the local stability along an orbit once, and reads them at the clock', async () => {
         const seen = await run<{ ends: number[]; rising: boolean; off: number; state: boolean; local: number; cached: boolean; at: number[] }>(`
           const o = orbitOf(3);

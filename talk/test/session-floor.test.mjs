@@ -399,7 +399,7 @@ test('an undo of typing in a text element that the person left keeps the text th
   await typeKeys(ben, 'Ben: ');
   await converge(server, [ana, ben]);
   await front(ana);
-  for (let i = 0; i < 2; i++) await ana.evaluate(`${C}.app.commands.run('edit.undo')`);
+  for (let i = 0; i < 10 && (await ana.evaluate(`${C}.app.commands.state('edit.undo').enabled`)); i++) await ana.evaluate(`${C}.app.commands.run('edit.undo')`);
   const text = await converge(server, [ana, ben]);
   assert.match(text, /<h2>Two<\/h2>\s*<p>Ben: Second slide<\/p>/);
   clean(ana);

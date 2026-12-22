@@ -728,7 +728,8 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   await page.waitFor(`!${VIEW('button.save')}.disabled`, 5000);
   for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 2 });
   await until(() => readFileSync(join(dir, 'preamble.tex'), 'utf8').startsWith('%% wp2\n'), 'Ctrl+S to save preamble.tex');
-  await page.waitFor(`${VIEW('button.save')}.disabled`, 5000);
+  await page.waitFor(`${VIEW('.note')}?.textContent === 'Saved preamble.tex'`, 5000);
+  assert.equal(await page.evaluate(`${VIEW('button.save')}.disabled`), true);
   if (shots) await page.screenshot().then((png) => writeFileSync(join(SHOT, `wp2-desktop-text-${MODE}.png`), png));
 
   assert.equal(await put('preamble.tex', b64('changed elsewhere\n')), 200);

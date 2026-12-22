@@ -212,11 +212,18 @@ test('a file is read once under all the spellings of its name, and the inputs st
 });
 
 test('a preamble of unclosed braces or brackets is read in linear time', () => {
-  const sources = ['{\n'.repeat(50_000), '\\newcommand{\n'.repeat(50_000), '\\x{\n}a{\n'.repeat(25_000), '\\newcommand\\x[}\n'.repeat(25_000), `${'\\def\\x\n'.repeat(25_000)}{}`];
+  const sources = [(n) => '{\n'.repeat(2 * n), (n) => '\\newcommand{\n'.repeat(2 * n), (n) => '\\x{\n}a{\n'.repeat(n), (n) => '\\newcommand\\x[}\n'.repeat(n), (n) => `${'\\def\\x\n'.repeat(n)}{}`];
+  const cost = (source) => {
+    const times = [];
+    for (let k = 0; k < 3; k++) {
+      const before = process.cpuUsage();
+      assert.ok(readPreamble(source).skipped.length > 0);
+      times.push(process.cpuUsage(before).user / 1000);
+    }
+    return Math.min(...times);
+  };
   for (const source of sources) {
-    const started = performance.now();
-    const p = readPreamble(source);
-    assert.ok(performance.now() - started < 5000, `${(performance.now() - started).toFixed(0)} ms`);
-    assert.ok(p.skipped.length > 0);
+    const [small, large] = [cost(source(5_000)), cost(source(40_000))];
+    assert.ok(large < 32 * small, `8 times the lines take ${large.toFixed(0)} ms of the processor in place of ${small.toFixed(0)} ms`);
   }
 });

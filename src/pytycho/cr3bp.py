@@ -498,15 +498,18 @@ def stability_index(matrix: Any) -> float:
 LOCAL_STABILITY = MappingProxyType(
     {
         "label": "Local stability",
+        "title": "Local stability (FTLE)",
+        "formula": "ln σₘₐₓ(Φ(t+Δt, t))/Δt",
         "unit": "TU⁻¹",
         "colormap": "magma",
         "truncate": {"dark": [0.2, 1], "light": [0.2, 0.85]},
         "span": 0.05,
-        "info": "The local stability is the finite-time Lyapunov exponent over the horizon Δt.",
+        "info": "The finite-time Lyapunov exponent over the horizon Δt, ln σₘₐₓ(Φ(t+Δt, t))/Δt.\n"
+        "Φ is the state transition matrix, and σₘₐₓ is its largest singular value.",
     }
 )
-"""The label, the unit, the colormap, the part of the colormap used in each theme, the least span of a range as a fraction of the mean, and
-the text of the info tooltip of the local stability.
+"""The label, the title of a section or an axis, the formula, the unit, the colormap, the part of the colormap used in each theme, the least
+span of a range as a fraction of the mean, and the text of the info tooltip of the local stability.
 
 The same values are displayed on every page that colors an orbit by :func:`local_stability`.
 """

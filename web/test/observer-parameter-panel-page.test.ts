@@ -196,7 +196,7 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           { disabled: true, options: ['–'] },
         ]);
         expect(seen.home).toBe(true);
-        expect(seen.labels).toEqual(['Abscissa for chart-x', 'Ordinate for chart-y']);
+        expect(seen.labels).toEqual(['Ordinate for chart-y', 'Abscissa for chart-x']);
         expect(seen.chart).toEqual([Math.min(width, 420), 400]);
         expect(seen.box[0]).toBe(seen.chart[0]);
         if (phone) expect(seen.legend).toBeLessThan(36);
@@ -815,12 +815,16 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         expect(seen.names.slice(-9)).toEqual(['phase', 'local stability', 't', 'x', 'y', 'z', 'ẋ', 'ẏ', 'ż']);
         expect(seen.titles).toEqual([
           'Phase along the orbit, θ [deg]',
-          'Local stability [TU⁻¹]',
+          'Local stability (FTLE), ln σₘₐₓ(Φ(t+Δt, t))/Δt [TU⁻¹]',
           'Time along the orbit, t [TU]',
           'Position along the orbit, x [DU]',
           'Velocity along the orbit, ż [DU/TU]',
         ]);
-        expect(seen.days).toEqual(['Local stability [day⁻¹] ×0.5', 'Time along the orbit, t [days] ×2', 'Position along the orbit, y [km] ×3']);
+        expect(seen.days).toEqual([
+          'Local stability (FTLE), ln σₘₐₓ(Φ(t+Δt, t))/Δt [day⁻¹] ×0.5',
+          'Time along the orbit, t [days] ×2',
+          'Position along the orbit, y [km] ×3',
+        ]);
         expect(seen.without).toEqual(perOrbit);
         expect(seen.steps).toEqual([
           { axes: ['jacobi', 'period'], disabled: [[], alongOnly], icon: 'layers' },

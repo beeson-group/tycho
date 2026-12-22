@@ -10,7 +10,9 @@ export const PARAMETER = {
     factor: (u) => u.time,
   },
   stability: {
-    name: "stability",
+    get name() {
+      return tycho.STABILITY_INDEX.label.toLowerCase();
+    },
     long: "Stability index",
     log: true,
     unit: () => "",
@@ -76,8 +78,11 @@ export const PARAMETER = {
   },
   local: {
     name: "local stability",
-    get long() {
-      return tycho.LOCAL_STABILITY.label;
+    get shorter() {
+      return [tycho.LOCAL_STABILITY.title, tycho.LOCAL_STABILITY.label];
+    },
+    get axis() {
+      return `${tycho.LOCAL_STABILITY.title}, ${tycho.LOCAL_STABILITY.formula}`;
     },
     log: false,
     unit: (u) => (u.dimensional ? "day⁻¹" : tycho.LOCAL_STABILITY.unit),
@@ -260,16 +265,21 @@ export function atClock(time, values, clock) {
   return values[lo] + Math.min(Math.max(f, 0), 1) * (values[hi] - values[lo]);
 }
 
-export function titled(parameter, u, of = "name") {
+function withUnit(text, parameter, u) {
   const name = PARAMETER[parameter].unit(u);
-  return `${PARAMETER[parameter][of]}${name ? ` [${name}]` : ""}`;
+  return `${text}${name ? ` [${name}]` : ""}`;
+}
+
+export function titled(parameter, u, of = "name") {
+  return withUnit(PARAMETER[parameter][of], parameter, u);
 }
 
 export function axisParameters(u, ids = Object.keys(PARAMETER)) {
   return ids.map((id) => ({
     id,
     name: PARAMETER[id].name,
-    title: PARAMETER[id].axis ?? titled(id, u, "long"),
+    title: titled(id, u, "axis" in PARAMETER[id] ? "axis" : "long"),
+    shorter: PARAMETER[id].shorter?.map((text) => withUnit(text, id, u)),
     log: PARAMETER[id].log,
     factor: PARAMETER[id].factor?.(u) ?? 1,
     integer: PARAMETER[id].integer ?? false,
@@ -1210,8 +1220,8 @@ export class ParameterPanel {
         "header",
         {},
         this.mode,
-        axis("x", "Abscissa"),
         axis("y", "Ordinate"),
+        axis("x", "Abscissa"),
         this.strip,
       ),
       this.box,
@@ -1522,6 +1532,7 @@ export class ParameterPanel {
       const {
         id,
         title,
+        shorter = [],
         name,
         log,
         factor = 1,
@@ -1540,7 +1551,7 @@ export class ParameterPanel {
         ends: [from, to].map((w) =>
           scale.from((w - MARGIN) / (1 - 2 * MARGIN)),
         ),
-        title: title ?? name,
+        titles: [title ?? name, ...shorter],
       };
     };
     const [ax, ay] = [axis("x"), axis("y")];
@@ -1606,12 +1617,20 @@ export class ParameterPanel {
         g.fillText(xTicks.text(v), x, plot.bottom + 6);
     });
     g.fillStyle = ink;
-    g.fillText(ax.title, (plot.left + plot.right) / 2, plot.bottom + 22);
+    const fitting = ({ titles }, room) =>
+      titles.find((text) => g.measureText(text).width <= room) ?? titles.at(-1);
+    const middle = (plot.left + plot.right) / 2;
+    g.fillText(
+      fitting(ax, 2 * Math.min(middle, box.width - middle)),
+      middle,
+      plot.bottom + 22,
+    );
     g.save();
     g.translate(10, (plot.top + plot.bottom) / 2);
     g.rotate(-Math.PI / 2);
     g.textBaseline = "middle";
-    g.fillText(ay.title, 0, 0, plot.bottom - plot.top);
+    const height = plot.bottom - plot.top;
+    g.fillText(fitting(ay, height), 0, 0, height);
     g.restore();
 
     g.save();

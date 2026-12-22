@@ -32,6 +32,7 @@ const END = {
   'time limit': 'The continuation stopped at its time limit',
 };
 const SIDE = { min: 440, default: 520, stage: 480 };
+const PLOT = { min: 240, sections: 70, stage: 240 };
 const LINK_LIMIT = 1800;
 const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
@@ -103,6 +104,7 @@ function nameOf(record, joint = ', ') {
 
 const catalog = await Catalog.open(new URL(document.documentElement.dataset.catalog, document.baseURI).href);
 const phone = matchMedia(PHONE);
+const narrow = matchMedia('(max-width: 1000px)');
 const preview = document.documentElement.hasAttribute('data-preview');
 const tiled = (document.documentElement.dataset.preview ?? '') !== '';
 const pinnedTheme = document.documentElement.dataset.theme;
@@ -1143,12 +1145,32 @@ function syncArcSend(object) {
 }
 
 function buildDivider() {
-  ui.divider = el('tycho-divider', { 'aria-label': 'Width of the columns', side: 'after', property: '--side', min: SIDE.min, default: SIDE.default });
+  ui.divider = el('tycho-divider', { grip: '', 'aria-label': 'Width of the columns', side: 'after', property: '--side', min: SIDE.min, default: SIDE.default });
   return ui.divider;
 }
 
-function fitDivider([entry]) {
-  ui.divider.max = Math.max(SIDE.min, entry.contentRect.width - SIDE.stage);
+function buildPlotDivider() {
+  ui.plotDivider = el('tycho-divider', {
+    id: 'above-chart',
+    grip: '',
+    orientation: 'horizontal',
+    'aria-label': 'Height of the plot',
+    side: 'after',
+    property: '--plot',
+    min: PLOT.min,
+    default: 'auto',
+  });
+  return ui.plotDivider;
+}
+
+function fitDividers() {
+  const first = document.querySelector('#first');
+  const height = (selector) => first.querySelector(selector).offsetHeight;
+  ui.divider.max = Math.max(SIDE.min, first.clientWidth - SIDE.stage);
+  const room = narrow.matches
+    ? height('#stage') + height('#chart') - PLOT.stage
+    : first.clientHeight - height('#choose') + height('#sections') - height('#member') - PLOT.sections;
+  ui.plotDivider.max = Math.max(PLOT.min, room);
 }
 
 function buildClock() {
@@ -1839,7 +1861,7 @@ document.body.append(
     { id: 'first' },
     el('div', { id: 'choose' }, buildSettings(), buildMenus(), el('div', { id: 'sections' }, buildFilters(), buildManifolds())),
     el('div', { id: 'stage', class: phone.matches ? 'narrow' : '' }, makeViewer(), buildClock()),
-    el('div', { id: 'look' }, buildMember(), buildChart()),
+    el('div', { id: 'look' }, buildMember(), buildPlotDivider(), buildChart()),
     buildDivider(),
   ),
   buildAbout(),
@@ -1858,7 +1880,9 @@ new ResizeObserver(placeClock).observe(document.querySelector('#stage'));
 const synced = () => requestAnimationFrame(() => requestAnimationFrame(() => (syncPlay(), syncClock())));
 for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointercancel']) document.querySelector('#stage').addEventListener(type, synced, true);
 document.querySelector('#stage').addEventListener('pointermove', (event) => event.buttons !== 0 && synced(), true);
-new ResizeObserver(fitDivider).observe(document.querySelector('#first'));
+ui.plotDivider.target = document.querySelector('#first');
+const fitted = new ResizeObserver(fitDividers);
+for (const part of ['#first', '#menus', '#member']) fitted.observe(document.querySelector(part));
 phone.addEventListener('change', () => {
   makeViewer();
   mark(FIT);

@@ -216,16 +216,16 @@ input[type='checkbox'] {
   white-space: nowrap;
 }
 
-#choose,
 #look {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
+  display: contents;
 }
 
 #choose {
   grid-area: choose;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   gap: 14px;
   padding: 12px 14px 14px;
 }
@@ -307,10 +307,6 @@ button[name='use'] {
   height: 0;
   overflow: hidden;
   visibility: hidden;
-}
-
-#look {
-  grid-area: look;
 }
 
 tycho-viewer {
@@ -450,7 +446,6 @@ button[name='play'] .i {
 
 #chart {
   grid-area: chart;
-  flex: 1;
   border-top: 1px solid var(--line);
 }
 
@@ -494,9 +489,11 @@ button[name='play'] .i {
 @media (min-width: 1001px) {
   #first {
     display: grid;
+    --plot-least: clamp(275px, 38dvh, 345px);
     grid-template:
-      'stage choose' auto
-      'stage look' minmax(0, 1fr)
+      'stage choose' minmax(0, max-content)
+      'stage member' auto
+      'stage chart' minmax(var(--plot, var(--plot-least)), var(--plot, 1fr))
       / minmax(0, 1fr) var(--side);
     height: 100dvh;
     min-height: 640px;
@@ -507,8 +504,19 @@ button[name='play'] .i {
     justify-self: end;
   }
 
-  :is(#choose, #look) {
+  #first::before {
+    content: '';
+    grid-area: 1 / 2 / -1 / 3;
     border-left: 1px solid var(--line);
+    pointer-events: none;
+  }
+
+  :is(#choose, #member, #chart) {
+    border-left: 1px solid transparent;
+  }
+
+  #above-chart {
+    grid-area: chart;
   }
 
   #choose {
@@ -517,7 +525,6 @@ button[name='play'] .i {
   }
 
   #sections {
-    max-height: clamp(120px, calc(100dvh - 590px), 40dvh);
     margin-right: -14px;
     padding-right: 14px;
     overflow-y: auto;
@@ -529,6 +536,7 @@ button[name='play'] .i {
   }
 
   #member {
+    align-self: start;
     padding: 10px 14px;
     border-top: 1px solid var(--line);
   }
@@ -545,7 +553,6 @@ button[name='play'] .i {
   }
 
   #choose,
-  #look,
   #sections {
     display: contents;
   }
@@ -562,8 +569,11 @@ button[name='play'] .i {
 
   #stage {
     order: 2;
-    height: 56dvh;
-    min-height: 320px;
+    height: calc(max(56dvh, 320px) + 340px - var(--plot, 340px));
+  }
+
+  #above-chart {
+    order: 4;
   }
 
   #member {
@@ -574,7 +584,7 @@ button[name='play'] .i {
   #chart {
     order: 4;
     flex: none;
-    height: 340px;
+    height: var(--plot, 340px);
   }
 
   #chart header {
@@ -661,6 +671,10 @@ button[name='play'] .i {
 
 :root[data-preview]:not([data-preview='']) :is(#choose, #look) {
   display: none;
+}
+
+:root[data-preview]:not([data-preview='']) #first::before {
+  content: none;
 }
 
 :root[data-preview]:not([data-preview='']) :is(#first, #stage) {

@@ -1,6 +1,6 @@
 .object {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--side, 22rem));
   grid-template-rows: auto 1fr;
   column-gap: var(--gutter);
   align-items: start;
@@ -8,8 +8,16 @@
   border-bottom: 1px solid var(--line);
 }
 
+.object > tycho-divider {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  justify-self: end;
+  margin-right: calc(var(--gutter) / -2);
+}
+
 .object .stage {
   grid-column: 1;
+  grid-row: 1;
   position: relative;
   width: 100%;
   aspect-ratio: var(--hero-aspect);
@@ -86,6 +94,7 @@
 .send {
   --done: 0;
   grid-column: 1;
+  grid-row: 2;
   display: grid;
   grid-template-columns: minmax(0, 13rem) minmax(0, 13rem) minmax(0, 1fr);
   column-gap: 16px;
@@ -283,6 +292,10 @@
 }
 
 @media (max-width: 760px) {
+  .object > tycho-divider {
+    display: none;
+  }
+
   .object {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
@@ -291,6 +304,7 @@
   }
 
   .object .stage {
+    grid-row: auto;
     aspect-ratio: 1;
   }
 
@@ -300,6 +314,7 @@
   }
 
   .send {
+    grid-row: auto;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 10px;
     column-gap: 12px;

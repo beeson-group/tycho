@@ -3,7 +3,7 @@ import { partStyle } from './tokens.js';
 
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 const LENGTH: FixedFormat = { decimals: 1, integers: 9 };
-const TIME: FixedFormat = { decimals: 6, integers: 2 };
+const TIME: FixedFormat = { decimals: 6, integers: 3 };
 
 const CSS = `
 :host { display: flex; flex-wrap: wrap; column-gap: 1ch; color: var(--dim); font-size: 12px; line-height: 1.4; }

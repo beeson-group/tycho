@@ -639,7 +639,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       await chrome.evaluate(READY);
       if (narrowest)
         await run(`
-          const divider = document.querySelector('tycho-divider');
+          const divider = document.querySelector('#first > tycho-divider');
           for (let k = 0; k < 40; k++) divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
           await settle();`);
       const seen = await run<{ side: number; rows: number[][]; reached: boolean[]; clipped: string[]; wide: number[]; moves: string[] }>(`
@@ -721,6 +721,109 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(seen.moves).toEqual([]);
     }, 120_000);
   }
+
+  for (const { name, width, height, phone, wider } of [
+    { name: 'a desktop', width: 1440, height: 900, phone: false, wider: false },
+    { name: 'a desktop with wider letters', width: 1440, height: 900, phone: false, wider: true },
+    { name: 'a short desktop', width: 1280, height: 720, phone: false, wider: false },
+    { name: 'a phone', width: 390, height: 844, phone: true, wider: false },
+    { name: 'a phone turned sideways', width: 844, height: 390, phone: true, wider: false },
+  ])
+    it(`keeps the plot legible with Filters and Manifolds open, and moves the separation above it by a drag and by the keys, with the other parts in place, on ${name}`, async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      interface Parts {
+        top: Record<string, number>;
+        height: Record<string, number>;
+        scrolled: number;
+        wide: number;
+        now: number;
+        across: string[];
+      }
+      const parts = (): Promise<Parts> =>
+        run(`
+          await settle();
+          const names = ['#title', '#menus', '#stage', '#member', '#above-chart', '#chart', '.chart-box', '#filters', '#manifolds', '#about', '#sections'];
+          const boxes = names.map((s) => [s, document.querySelector(s).getBoundingClientRect()]);
+          const sections = document.querySelector('#sections');
+          return {
+            top: Object.fromEntries(boxes.map(([s, r]) => [s, r.height === 0 && s === '#sections' ? 0 : Math.round(r.top + scrollY)])),
+            height: Object.fromEntries(boxes.map(([s, r]) => [s, Math.round(r.height)])),
+            scrolled: sections.scrollHeight - sections.clientHeight,
+            wide: document.documentElement.scrollWidth - innerWidth,
+            now: Number(document.querySelector('#above-chart').getAttribute('aria-valuenow')),
+            across: boxes.map(([s, r]) => s + ' ' + Math.round(r.left) + ' ' + Math.round(r.width)),
+          };`);
+      const drag = async (by: number): Promise<Parts> => {
+        const [x, y] = await run<[number, number]>(`
+          const d = document.querySelector('#above-chart');
+          d.scrollIntoView({ block: 'center' });
+          const r = d.getBoundingClientRect();
+          return [r.left + r.width / 4, r.top];`);
+        if (phone) await chrome.touchDrag(x, y, by);
+        else {
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+          for (const part of [0.5, 1]) await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: y + by * part, button: 'left', buttons: 1 });
+          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y: y + by, button: 'left', buttons: 0, clickCount: 1 });
+        }
+        return parts();
+      };
+      const key = async (name: string): Promise<Parts> => {
+        await run(`
+          const d = document.querySelector('#above-chart');
+          d.focus();
+          d.dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true }));`);
+        return parts();
+      };
+      const except = (p: Parts, ...names: string[]) => Object.entries(p.top).filter(([s]) => !names.includes(s));
+      const below = ['#member', '#above-chart', '#chart', '.chart-box'];
+
+      if (wider) await run(`document.body.style.letterSpacing = '0.75px';`);
+      const closed = await parts();
+      expect(closed.scrolled).toBe(0);
+      await run(`control('filters').click(); catalogPage.ui.manifolds.shadowRoot.querySelector('.head').click();`);
+      const open = await parts();
+      expect(open.height['.chart-box']).toBeGreaterThanOrEqual(height >= 900 ? 190 : 125);
+      expect(open.now).toBe(open.height['#chart']);
+      if (!phone) {
+        expect(open.scrolled).toBeGreaterThan(0);
+        expect(open.top['#chart']! + open.height['#chart']!).toBe(Math.max(height, 640 + open.top['#title']! - 12));
+        expect(except(open, ...below, '#manifolds')).toEqual(except(closed, ...below, '#manifolds'));
+      }
+
+      const fits = phone ? 80 : 32;
+      const raised = await drag(-fits);
+      expect(raised.top['#chart']).toBe(open.top['#chart']! - fits);
+      expect(raised.height['#chart']).toBe(open.height['#chart']! + fits);
+      expect(raised.across).toEqual(open.across);
+      expect(except(raised, ...below)).toEqual(except(open, ...below));
+      expect(raised.height['#stage']).toBe(open.height['#stage']! - (phone ? fits : 0));
+      const least = await drag(700);
+      expect(least.height['#chart']).toBe(240);
+      expect(except(least, ...below)).toEqual(except(open, ...below));
+      const most = await drag(-700);
+      expect(except(most, ...below)).toEqual(except(open, ...below));
+      expect(phone ? most.height['#stage'] : most.height['#sections']).toBe(phone ? 240 : 70);
+      const lower = await key('ArrowDown');
+      expect(lower.height['#chart']).toBe(most.height['#chart']! - 16);
+      expect((await key('ArrowUp')).height).toEqual(most.height);
+      const home = await key('Home');
+      expect(home).toEqual(open);
+      expect(home.wide).toBeLessThanOrEqual(0);
+
+      if (!phone) {
+        await key('ArrowUp');
+        const held = await parts();
+        await run(`control('filters').click(); catalogPage.ui.manifolds.shadowRoot.querySelector('.head').click();`);
+        const shut = await parts();
+        expect(shut.height['#chart']).toBe(held.height['#chart']);
+        expect(shut.top['#chart']).toBe(held.top['#chart']);
+        await key('Home');
+      }
+      expect(await errors()).toEqual([]);
+    }, 60_000);
 
   describe('colors the current orbit by its local stability, and the members and the member strip by the stability index', () => {
     afterAll(() => {
@@ -1839,7 +1942,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       const url = `${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`;
       const press = (key: string) =>
         run(
-          `for (let k = 0; k < 22; k++) document.querySelector('tycho-divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`,
+          `for (let k = 0; k < 22; k++) document.querySelector('#first > tycho-divider').dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true }));`,
         );
       await at(url, { ...SIZES[0]!, width: 1001 });
       await chrome.evaluate(READY);

@@ -200,6 +200,57 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     ]);
   });
 
+  it('leaves the length to the page with default="auto" until it is moved, measures the part beside it, and gives the length back with Home, a double click, and a cancel', async () => {
+    await open('alone');
+    await call(`
+      const d = document.getElementById('h');
+      const style = document.createElement('style');
+      style.textContent = '#rows { grid-template-rows: var(--top, 250px) auto 1fr }';
+      document.head.append(style);
+      d.remove();
+      d.setAttribute('default', 'auto');
+      document.getElementById('rows').style.removeProperty('--top');
+      window.made = d.cloneNode();
+      for (const type of ['input', 'change']) made.addEventListener(type, (e) => events.push(type + ' ' + e.detail));
+      document.getElementById('below').before(made);
+      document.addEventListener('pointerdown', (e) => (window.pointer = e.pointerId), true);
+      window.seen = () => [made.value, made.getAttribute('aria-valuenow'), document.getElementById('rows').style.getPropertyValue('--top'), box('#cols')[3]];
+      await frames();`);
+    const seen = () => call<unknown[]>(`return seen();`);
+    const free = [250, '250', '', 250];
+    expect(await seen()).toEqual(free);
+    await mouse([600, 250], [600, 250]);
+    expect(await seen()).toEqual(free);
+    await mouse([600, 250], [600, 290]);
+    expect(await seen()).toEqual([290, '290', '290px', 290]);
+    await key('Home', 36);
+    expect(await seen()).toEqual(free);
+    await key('ArrowDown', 40);
+    expect(await seen()).toEqual([266, '266', '266px', 266]);
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 600, y: 266, button: 'left', buttons: 1, clickCount: 2 });
+    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 600, y: 266, button: 'left', buttons: 0, clickCount: 2 });
+    await call('await frames();');
+    expect(await seen()).toEqual(free);
+    expect(await call(`return events;`)).toEqual(expect.arrayContaining(['input 290', 'change 290', 'input 250', 'change 250', 'change 266']));
+    await press([600, 250], [600, 330]);
+    expect(await call(`return made.value;`)).toBe(330);
+    await call(`made.shadowRoot.querySelector('.hit').dispatchEvent(new PointerEvent('pointercancel', { pointerId: pointer })); await frames();`);
+    expect(await seen()).toEqual(free);
+    await release([600, 330]);
+  });
+
+  it('displays a handle of 36 by 4 px at its middle with grip, without a change of the parts', async () => {
+    await open('alone');
+    const seen = await call<unknown[]>(`
+      const d = document.getElementById('h');
+      const parts = () => ['#left', '#right', '#below'].map(box).join();
+      const before = parts();
+      d.toggleAttribute('grip', true);
+      const s = getComputedStyle(d.shadowRoot.querySelector('.hit'), '::before');
+      return [s.width, s.height, parts() === before];`);
+    expect(seen).toEqual(['36px', '4px', true]);
+  });
+
   it('catches a finger within 28 px around its edge on a touch screen, and a drag of the finger does not scroll the page', async () => {
     await open('alone', SIZES[1]);
     expect(

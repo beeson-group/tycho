@@ -274,6 +274,49 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     }, 60_000);
   }
 
+  it('moves the separation between the viewer and the side column by a drag and by the keys, keeps every part inside its column, and hides it in the one column of a phone', async () => {
+    const seen = () =>
+      chrome.evaluate<{ line: number; stage: number[]; side: number[]; send: number[]; cut: string[]; wide: number }>(`(async () => {
+        for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
+        const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right].map(Math.round); };
+        const side = document.querySelector('.side');
+        const cut = [...document.querySelectorAll('.side *, .send *')].filter((e) => {
+          const column = e.closest('.side') ?? e.closest('.send');
+          return e.getBoundingClientRect().right > column.getBoundingClientRect().right + 0.5;
+        });
+        return { line: box('#divider')[0], stage: box('.stage'), side: box('.side'), send: box('.send'), cut: cut.map((e) => e.tagName + ' ' + e.id), wide: document.documentElement.scrollWidth - innerWidth };
+      })()`);
+    const drag = async (from: number, to: number) => {
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from, y: 500, button: 'left', buttons: 1, clickCount: 1 });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to, y: 500, button: 'left', buttons: 1 });
+      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to, y: 500, button: 'left', buttons: 0, clickCount: 1 });
+      return seen();
+    };
+    await open(`#${ADDRESS}`);
+    const first = await seen();
+    expect(first.side[1]! - first.side[0]!).toBe(352);
+    expect(Math.abs(first.line - (first.stage[1]! + first.side[0]!) / 2)).toBeLessThanOrEqual(1);
+    const moved = await drag(first.line, first.line - 100);
+    expect(moved).toEqual({
+      ...first,
+      line: first.line - 100,
+      stage: [first.stage[0], first.stage[1]! - 100],
+      side: [first.side[0]! - 100, first.side[1]],
+      send: [first.send[0], first.send[1]! - 100],
+    });
+    const widest = await drag(moved.line, 0);
+    expect(Math.abs(widest.stage[1]! - widest.stage[0]! - 560)).toBeLessThanOrEqual(1);
+    expect(widest.cut).toEqual([]);
+    const narrowest = await drag(widest.line, 1279);
+    expect(narrowest.side[1]! - narrowest.side[0]!).toBe(300);
+    expect(narrowest.cut).toEqual([]);
+    expect(narrowest.wide).toBeLessThanOrEqual(0);
+    await chrome.evaluate(`document.querySelector('#divider').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
+    expect(await seen()).toEqual(first);
+    await open(`#${ADDRESS}`, SIZES[1]);
+    expect(await chrome.evaluate(`document.querySelector('#divider').getClientRects().length`)).toBe(0);
+  }, 60_000);
+
   it('shows how an object is opened without a fragment', async () => {
     const at = await open('');
     expect(at.viewer).toBe(false);

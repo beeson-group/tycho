@@ -165,7 +165,9 @@ export async function decodeMap(bytes: Uint8Array, limit: number): Promise<Image
   return Math.max(bitmap.width, bitmap.height) <= limit ? bitmap : shrinkOnCanvas(bitmap, limit);
 }
 
-function mapOf(bitmap: ImageBitmap, kind: 'surface' | 'rings'): THREE.Texture {
+type MapKind = 'surface' | 'rings';
+
+function mapOf(bitmap: ImageBitmap, kind: MapKind): THREE.Texture {
   const texture = new THREE.Texture(bitmap as unknown as HTMLImageElement);
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -184,34 +186,40 @@ function freeMap(texture: THREE.Texture): void {
 }
 
 export interface HeldMap {
+  readonly bytes: Uint8Array;
+  readonly kind: MapKind;
+  readonly limit: number;
   users: number;
   texture: THREE.Texture | null;
   decode: Promise<THREE.Texture>;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-const held = new Map<Uint8Array, HeldMap>();
+const held = new Set<HeldMap>();
 
 export function heldMaps(): number {
   return held.size;
 }
 
-export function holdMap(bytes: Uint8Array, kind: 'surface' | 'rings', limit: number): HeldMap {
-  let h = held.get(bytes);
+export function holdMap(bytes: Uint8Array, kind: MapKind, limit: number): HeldMap {
+  let h = [...held].find((m) => m.bytes === bytes && m.kind === kind && m.limit === limit);
   if (h === undefined) {
     const entry: HeldMap = {
+      bytes,
+      kind,
+      limit,
       users: 0,
       texture: null,
       timer: null,
       decode: decodeMap(bytes, limit).then((bitmap) => {
         const texture = mapOf(bitmap, kind);
-        if (held.get(bytes) === entry) entry.texture = texture;
+        if (held.has(entry)) entry.texture = texture;
         else freeMap(texture);
         return texture;
       }),
     };
     entry.decode.catch(() => undefined);
-    held.set(bytes, entry);
+    held.add(entry);
     h = entry;
   }
   h.users++;
@@ -220,11 +228,10 @@ export function holdMap(bytes: Uint8Array, kind: 'surface' | 'rings', limit: num
   return h;
 }
 
-export function releaseMap(bytes: Uint8Array): void {
-  const h = held.get(bytes);
-  if (h === undefined || --h.users > 0) return;
+export function releaseMap(h: HeldMap): void {
+  if (--h.users > 0) return;
   h.timer = setTimeout(() => {
-    held.delete(bytes);
+    held.delete(h);
     if (h.texture !== null) freeMap(h.texture);
   }, MAP_GRACE_MS);
 }

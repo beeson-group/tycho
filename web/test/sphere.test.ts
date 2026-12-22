@@ -135,11 +135,11 @@ describe('the decode of a map', () => {
     const texture = await first.decode;
     let disposed = 0;
     texture.addEventListener('dispose', () => disposed++);
-    releaseMap(map);
+    releaseMap(first);
     for (let k = 0; k < 100; k++) {
       vi.advanceTimersByTime(MAP_GRACE_MS / 10);
       expect(holdMap(map, 'surface', 4096)).toBe(first);
-      releaseMap(map);
+      releaseMap(first);
     }
     expect([made.length, disposed, heldMaps()]).toEqual([1, 0, 1]);
     vi.advanceTimersByTime(MAP_GRACE_MS - 1);
@@ -150,8 +150,33 @@ describe('the decode of a map', () => {
     expect(again).not.toBe(first);
     await again.decode;
     expect(made.length).toBe(2);
-    releaseMap(map);
+    releaseMap(again);
     vi.advanceTimersByTime(MAP_GRACE_MS);
     expect(heldMaps()).toBe(0);
+  });
+
+  it('gives each use of one image its own wrap mode, anisotropy, and size limit, and frees each with its last holder', async () => {
+    vi.useFakeTimers();
+    const made: FakeBitmap[] = [];
+    vi.stubGlobal('createImageBitmap', (_: Blob, o: ImageBitmapOptions) => {
+      made.push(fakeBitmap(o.resizeWidth ?? 8192, o.resizeHeight ?? 4096));
+      return Promise.resolve(made.at(-1));
+    });
+    const map = png(8192, 4096);
+    const uses = [holdMap(map, 'surface', 8192), holdMap(map, 'rings', 8192), holdMap(map, 'surface', 4096)];
+    expect(holdMap(map, 'rings', 8192)).toBe(uses[1]);
+    const textures = await Promise.all(uses.map((h) => h.decode));
+    expect(textures.map((t) => [t.wrapS, t.anisotropy, (t.image as FakeBitmap).width])).toEqual([
+      [THREE.RepeatWrapping, 4, 8192],
+      [THREE.ClampToEdgeWrapping, 1, 8192],
+      [THREE.RepeatWrapping, 4, 4096],
+    ]);
+    expect(made.length).toBe(3);
+    uses.forEach(releaseMap);
+    vi.advanceTimersByTime(MAP_GRACE_MS);
+    expect([made.map((b) => b.closed), heldMaps()]).toEqual([[true, false, true], 1]);
+    releaseMap(uses[1]!);
+    vi.advanceTimersByTime(MAP_GRACE_MS);
+    expect([made[1]!.closed, heldMaps()]).toEqual([true, 0]);
   });
 });

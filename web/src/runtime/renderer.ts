@@ -126,7 +126,7 @@ import { GLYPHS, type IconName } from './icons.js';
 import { clipLiangBarsky, outlineTriangles } from './outline.js';
 import { MorphDraw } from './morph.js';
 import { SurfaceDraw } from './surface.js';
-import { BodySphere, dotFade, holdMap, imageBlob, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
+import { BodySphere, dotFade, type HeldMap, holdMap, imageBlob, MAP_FADE_MS, PHONE_MAP_WIDTH, portraitBasis, releaseMap } from './sphere.js';
 import { GridPlane, PERSPECTIVE_FOV_DEGREES, niceStep } from './grid.js';
 import { StarsDraw, lightBackground } from './stars.js';
 import { LightGlow, lightGlowStrength, lightSeen, sphereOutline, type LightOnScreen } from './light-glow.js';
@@ -2162,6 +2162,7 @@ export class BodyDraw implements Draw {
   private readonly mapOptions: { limit: number; fade: boolean };
   private readonly onImage: () => void;
   private holding = false;
+  private held: HeldMap[] = [];
   private mapsShown: Promise<void> = Promise.resolve();
   private fadeFrom: number | null = null;
   fading = false;
@@ -2272,13 +2273,15 @@ export class BodyDraw implements Draw {
     this.fading = false;
     const sphere = this.sphere;
     if (!on) {
-      for (const m of this.maps) releaseMap(m.bytes);
+      this.held.forEach(releaseMap);
+      this.held = [];
       sphere.setMaps(null, null);
       this.fadeFrom = null;
       this.mapsShown = Promise.resolve();
       return;
     }
     const held = this.maps.map((m) => holdMap(m.bytes, m.kind, this.mapOptions.limit));
+    this.held = held;
     const show = (textures: (THREE.Texture | null)[], from: number) => {
       const surface = this.maps.findIndex((m) => m.kind === 'surface');
       const rings = this.maps.findIndex((m) => m.kind === 'rings');

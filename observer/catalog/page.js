@@ -1,5 +1,5 @@
 import { Catalog, Slot, PARAMETERS, STATE, units, branchName, spread } from './catalog.js';
-import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, BIFURCATION, PHONE, alongOrbit, alongCached, computeAlong } from './parameter-panel.js';
+import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, stabilityExtent, BIFURCATION, PHONE, alongOrbit, alongCached, computeAlong } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -35,7 +35,6 @@ const SIDE = { min: 440, default: 520, stage: 480 };
 const LINK_LIMIT = 1800;
 const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
-const STABILITY_SPAN = 1e-4;
 const AT_LOAD = [{ system: 'earth-moon', family: 'halo', libr: 1, branch: 'N' }];
 const HOME_JACOBI = 3.16330141;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
@@ -217,7 +216,7 @@ function extentOf(parameter) {
     const j = STATE.indexOf(parameter);
     const kind = j < 0 ? [] : STATE.slice(j - (j % 3), j - (j % 3) + 3);
     const widest = Math.max(0, ...kind.map((name) => branch.extent(name)).map(([a, b]) => b - a));
-    if (parameter === 'stability') drawn.extents[parameter] = [lo, Math.max(hi, lo + STABILITY_SPAN * lo)];
+    if (parameter === 'stability') drawn.extents[parameter] = stabilityExtent(lo, hi);
     else drawn.extents[parameter] = hi - lo < ROUNDOFF * widest ? [(lo + hi - widest) / 2, (lo + hi + widest) / 2] : [lo, hi];
   }
   return drawn.extents[parameter];
@@ -1428,7 +1427,8 @@ function buildChart() {
     syncPlay();
     syncClock();
   };
-  const panel = new ParameterPanel(section, { ...view.chart, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes, onclock });
+  const horizons = Array.from({ length: Math.round((HORIZON.max - HORIZON.min) / HORIZON.step) + 1 }, (_, k) => HORIZON.min + k * HORIZON.step);
+  const panel = new ParameterPanel(section, { ...view.chart, horizons, onpick: (i, how) => (how?.toggle ? toggled(i) : picked(i)), onaxes, onclock });
   Object.assign(ui, { panel, chart: panel.canvas, chartBox: panel.box, marks: panel.marks, home: panel.home, plot: panel.plot, hits: panel.hits });
   const kept = view.window;
   view.chart = panel.axes;

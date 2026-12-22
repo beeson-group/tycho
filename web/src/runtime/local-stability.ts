@@ -216,6 +216,68 @@ export class LocalStabilityEnvelopeComputation {
   }
 }
 
+function* overHorizons(orbit: PeriodicOrbitLike, times: ArrayLike<number>, horizons: readonly number[]): Generator<void, [Float64Array, Float64Array]> {
+  const factorization = yield* factorizationStepwise(orbit);
+  const lows = new Float64Array(times.length).fill(Infinity);
+  const highs = new Float64Array(times.length).fill(-Infinity);
+  for (const horizon of horizons) {
+    const values = yield* localStabilityStepwise(factorization, times, { horizon });
+    for (let i = 0; i < values.length; i++) {
+      lows[i] = Math.min(lows[i]!, values[i]!);
+      highs[i] = Math.max(highs[i]!, values[i]!);
+    }
+  }
+  return [lows, highs];
+}
+
+/**
+ * The least and the largest {@link localStability} of a periodic orbit over the horizons `horizons` in TU at each of the times `times` in TU, computed in steps
+ * of `chunk` ms per animation frame. `update` is called once they are computed. The orbit is integrated once.
+ */
+export class LocalStabilityHorizonsComputation {
+  /** The least local stability at each time in TU⁻¹, or null until it is computed. */
+  lows: Float64Array | null = null;
+  /** The largest local stability at each time in TU⁻¹, or null until it is computed. */
+  highs: Float64Array | null = null;
+  /** Whether the values are computed, or the computation was canceled. */
+  done = false;
+  private readonly steps: Generator<void, [Float64Array, Float64Array]>;
+  private readonly chunk: number;
+  private frame = 0;
+
+  constructor(
+    orbit: PeriodicOrbitLike,
+    times: ArrayLike<number>,
+    horizons: readonly number[],
+    options: { chunk?: number },
+    private readonly update: (computation: LocalStabilityHorizonsComputation) => void,
+  ) {
+    for (const horizon of horizons) localStabilityStepwise(orbit, [], { horizon });
+    this.steps = overHorizons(orbit, times, horizons);
+    this.chunk = options.chunk ?? 8;
+    this.frame = requestAnimationFrame(() => this.step());
+  }
+
+  /** Stops the computation. `update` is not called again. */
+  cancel(): void {
+    cancelAnimationFrame(this.frame);
+    this.done = true;
+  }
+
+  private step(): void {
+    const end = performance.now() + this.chunk;
+    do {
+      const s = this.steps.next();
+      if (!s.done) continue;
+      [this.lows, this.highs] = s.value;
+      this.done = true;
+      this.update(this);
+      return;
+    } while (performance.now() < end);
+    this.frame = requestAnimationFrame(() => this.step());
+  }
+}
+
 /**
  * The range of the colormap of the local stability over the values `values`, in TU⁻¹. The range is centered on the middle of the values, and its span is at
  * least 5% of their mean, so that small variations along a nearly uniform orbit are not stretched over the whole colormap. When every value is 0, the range

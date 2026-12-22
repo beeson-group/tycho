@@ -265,8 +265,13 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
         ...['krein', 'stable', 'unconverged', 'empty', 'computing'].map((k) => `tycho.MANIFOLD_STATUS.${k}`),
         `{ ...tycho.MANIFOLD_STATUS.failed, label: 'Failed 003/096' }`,
       ]) {
-        await chrome.evaluate(`m.status = ${status};`);
-        expect((await chrome.evaluate<Row>(row)).whole, status).toBe(true);
+        for (const font of ['', 'Verdana, "DejaVu Sans"']) {
+          await chrome.evaluate(`m.style.setProperty('--tycho-font', '${font}'); m.status = null;`);
+          const width = await chrome.evaluate<number>(`(async () => { ${frames} return m.getBoundingClientRect().width; })()`);
+          await chrome.evaluate(`m.status = ${status};`);
+          expect((await chrome.evaluate<Row>(row)).whole, `${status} ${font}`).toBe(true);
+          expect(await chrome.evaluate<number>('m.getBoundingClientRect().width'), `${status} ${font}`).toBe(width);
+        }
       }
     }, 60000);
 

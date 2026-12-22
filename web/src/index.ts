@@ -119,6 +119,7 @@ export {
 export {
   LocalStabilityComputation,
   LocalStabilityEnvelopeComputation,
+  LocalStabilityHorizonsComputation,
   localStabilityColor,
   localStabilityLegend,
   localStabilityRange,

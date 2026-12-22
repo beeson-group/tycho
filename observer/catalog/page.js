@@ -97,13 +97,6 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-function fixed(value, digits) {
-  if (!Number.isFinite(value)) return '';
-  const size = Math.abs(value);
-  if (size !== 0 && (size < 1e-4 || size >= 10 ** digits)) return value.toExponential(digits - 1);
-  return value.toPrecision(digits);
-}
-
 function nameOf(record, joint = ', ') {
   return [catalog.families.find((f) => f.id === record.family)?.name, record.libr === null ? null : `L${record.libr}`, branchName(record.branch) || null]
     .filter(Boolean)
@@ -198,7 +191,7 @@ if (first === home) {
 }
 if (request?.ref.member !== undefined && request.ref.family !== undefined && slot.record.family === request.ref.family) slot.pick(request.ref.member);
 
-const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), positions: new Int32Array(0), range: '' };
+const drawn = { faint: new Map(), bold: null, selected: new Map(), extents: {}, columns: new WeakMap(), positions: new Int32Array(0), range: '', kinds: '' };
 let selectedMembers = [];
 if (keptRecord) {
   if (typeof remembered.ranges === 'object' && remembered.ranges !== null) slot.filter(remembered.ranges);
@@ -433,6 +426,8 @@ function sceneOf(arrays) {
   const familyColor = local ? palette.dim : { parameter: 'value', colormap: COLORMAP, range, truncate: palette.truncate };
   const orbitRange = local ? localRange() : null;
   drawn.range = JSON.stringify(orbitRange);
+  const kinds = legendKinds();
+  drawn.kinds = String(kinds);
   const orbitColor = local ? { color: tycho.localStabilityColor(orbitRange, view.theme) } : {};
   const sets = {
     family: { ...set('family', drawn.positions.length), parameters: { value, offset: { array: 'family/offset' } } },
@@ -538,7 +533,7 @@ function sceneOf(arrays) {
             align: 'start',
             baseline: 'bottom',
             entries: [
-              ...tycho.manifoldLegend(view.theme, legendKinds()),
+              ...tycho.manifoldLegend(view.theme, kinds),
               local
                 ? tycho.localStabilityLegend(view.theme, LEGEND.member, 'show-member')
                 : { label: LEGEND.member, line: { width: 2.5 }, toggle: 'show-member' },
@@ -1072,8 +1067,13 @@ function shownKind(kind, shown) {
   committed();
 }
 
+function manifoldsOnScreen() {
+  const panels = Object.values(viewer.state?.panels ?? {});
+  return panels.length === 0 || panels.some(({ panel }) => panel === 'rotating');
+}
+
 function legendKinds() {
-  if (man.drawn === null || !(view.manifolds.duration > 0)) return [];
+  if (man.drawn === null || !(view.manifolds.duration > 0) || !manifoldsOnScreen()) return [];
   const kinds = new Set(man.arcs.map((arc) => (arc.branch[1] === 's' ? 'stable' : 'unstable')));
   if (man.drawn.packed.sets['manifold-arc'] !== undefined) kinds.add('picked');
   return [...kinds];
@@ -1159,7 +1159,7 @@ function buildClock() {
     else viewer.pause();
     syncPlay();
   });
-  ui.time = el('span', { class: 'time' });
+  ui.time = el('span', { class: 'time', 'data-widest': clockText(0, 'days') });
   ui.use =
     request === null
       ? null
@@ -1199,6 +1199,10 @@ function follow() {
   requestAnimationFrame(tick);
 }
 
+function clockText(time, timeUnit) {
+  return `t = ${tycho.formatFixed(time, ABOUT.clock[timeUnit])} ${timeUnit}`;
+}
+
 function syncClock() {
   if (!loaded) return;
   const q = viewer.time / CLOCK.seconds;
@@ -1206,7 +1210,7 @@ function syncClock() {
   ui.panel.clock = q;
   const { time } = boldOrbit();
   const u = unit();
-  const text = `t = ${fixed((time[0] + q * (time[time.length - 1] - time[0])) * u.time, 4)} ${u.timeUnit}`;
+  const text = clockText((time[0] + q * (time[time.length - 1] - time[0])) * u.time, u.timeUnit);
   if (ui.time.textContent !== text) ui.time.textContent = text;
 }
 
@@ -1604,6 +1608,7 @@ const ABOUT = (() => {
     point: { du: { decimals: 9, signed: true }, km: { ...sized(lkm, 10), signed: true } },
     count: { decimals: 0, integers: digitsOf(records.flatMap((r) => [r.released, r.count, r.jpl ?? 0, r.added ?? 0])) },
     period: { decimals: 6, integers: range('period', (s) => [1, days(s)]) },
+    clock: { TU: { decimals: 4, integers: periodTu }, days: { decimals: 4, integers: periodDays } },
     memberPeriod: { TU: sized(periodTu, 13), days: sized(periodDays, 13) },
     jacobi: { decimals: 8, integers: range('jacobi', () => [1]), signed: true },
     stability: { digits: 5 },
@@ -1710,6 +1715,9 @@ function makeViewer() {
       : { noexport: '', tools: 'zoom reset table', ...(phone.matches ? { minimal: 'panels' } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
+  made.addEventListener('tycho-panels', () => {
+    if (loaded && String(legendKinds()) !== drawn.kinds) refresh(SCENE);
+  });
   made.addEventListener('pointerdown', () => Object.assign(barDrag, { jump: true, came: 0, by: 0 }), { capture: true });
   made.addEventListener(
     'keydown',

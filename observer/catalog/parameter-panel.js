@@ -78,8 +78,8 @@ export const PARAMETER = {
   },
   local: {
     name: "local stability",
-    get short() {
-      return tycho.LOCAL_STABILITY.title;
+    get shorter() {
+      return [tycho.LOCAL_STABILITY.title, tycho.LOCAL_STABILITY.label];
     },
     get axis() {
       return `${tycho.LOCAL_STABILITY.title}, ${tycho.LOCAL_STABILITY.formula}`;
@@ -265,9 +265,13 @@ export function atClock(time, values, clock) {
   return values[lo] + Math.min(Math.max(f, 0), 1) * (values[hi] - values[lo]);
 }
 
-export function titled(parameter, u, of = "name") {
+function withUnit(text, parameter, u) {
   const name = PARAMETER[parameter].unit(u);
-  return `${PARAMETER[parameter][of]}${name ? ` [${name}]` : ""}`;
+  return `${text}${name ? ` [${name}]` : ""}`;
+}
+
+export function titled(parameter, u, of = "name") {
+  return withUnit(PARAMETER[parameter][of], parameter, u);
 }
 
 export function axisParameters(u, ids = Object.keys(PARAMETER)) {
@@ -275,7 +279,7 @@ export function axisParameters(u, ids = Object.keys(PARAMETER)) {
     id,
     name: PARAMETER[id].name,
     title: titled(id, u, "axis" in PARAMETER[id] ? "axis" : "long"),
-    short: "short" in PARAMETER[id] ? titled(id, u, "short") : undefined,
+    shorter: PARAMETER[id].shorter?.map((text) => withUnit(text, id, u)),
     log: PARAMETER[id].log,
     factor: PARAMETER[id].factor?.(u) ?? 1,
     integer: PARAMETER[id].integer ?? false,
@@ -1528,7 +1532,7 @@ export class ParameterPanel {
       const {
         id,
         title,
-        short,
+        shorter = [],
         name,
         log,
         factor = 1,
@@ -1547,8 +1551,7 @@ export class ParameterPanel {
         ends: [from, to].map((w) =>
           scale.from((w - MARGIN) / (1 - 2 * MARGIN)),
         ),
-        title: title ?? name,
-        short,
+        titles: [title ?? name, ...shorter],
       };
     };
     const [ax, ay] = [axis("x"), axis("y")];
@@ -1614,10 +1617,8 @@ export class ParameterPanel {
         g.fillText(xTicks.text(v), x, plot.bottom + 6);
     });
     g.fillStyle = ink;
-    const fitting = ({ title, short }, room) =>
-      short === undefined || g.measureText(title).width <= room
-        ? title
-        : short;
+    const fitting = ({ titles }, room) =>
+      titles.find((text) => g.measureText(text).width <= room) ?? titles.at(-1);
     const middle = (plot.left + plot.right) / 2;
     g.fillText(
       fitting(ax, 2 * Math.min(middle, box.width - middle)),

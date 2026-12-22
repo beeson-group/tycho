@@ -327,7 +327,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           CanvasRenderingContext2D.prototype.fillText = function (text, x, ...rest) {
             if (this.canvas === panel.canvas && String(text).startsWith('Local stability')) {
               const { left, right, top, bottom } = panel.plot;
-              const room = key === 'y' ? bottom - top : 2 * Math.min(x, panel.box.clientWidth - x);
+              const room = key !== 'x' ? bottom - top : 2 * Math.min(x, panel.box.clientWidth - x);
               titles[key] = { text: String(text), width: this.measureText(text).width, room };
             }
             return fill.call(this, text, x, ...rest);
@@ -336,12 +336,19 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
             await axis(key, 'local');
             await axis(key, key === 'y' ? 'x' : 'jacobi');
           }
+          key = 'low';
+          const g = panel.canvas.getContext('2d');
+          const [short, shortest] = ['Local stability (FTLE) [TU⁻¹]', 'Local stability [TU⁻¹]'].map((text) => g.measureText(text).width);
+          const { top, bottom } = panel.plot;
+          Object.assign(panel.box.style, { flex: 'none', minHeight: '0', height: panel.box.clientHeight - (bottom - top) + (short + shortest) / 2 + 'px' });
+          await axis('y', 'local');
           CanvasRenderingContext2D.prototype.fillText = fill;
           return titles;`);
         expect(await errors()).toEqual([]);
-        for (const key of ['x', 'y']) expect(seen[key]!.width, key).toBeLessThanOrEqual(seen[key]!.room);
+        for (const key of ['x', 'y', 'low']) expect(seen[key]!.width, key).toBeLessThanOrEqual(seen[key]!.room);
         expect(seen.x!.text).toContain('Φ(t+Δt, t)');
-        if (size.phone) expect(seen.y!.text).toBe('Local stability (FTLE) [TU⁻¹]');
+        if (size.phone) expect(seen.y!.text).not.toContain('Φ(t+Δt, t)');
+        expect(seen.low!.text).toBe('Local stability [TU⁻¹]');
       }, 120_000);
 
       for (const color of ['local', 'jacobi']) {

@@ -83,6 +83,50 @@ function directFrameUrl(projectId: string, deckOrigin: string, ticket: string, t
   return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session&tv=${encodeURIComponent(themeVersion)}${far()}`;
 }
 
+const EXPORT_STATES = { queued: 'Waiting', running: 'Building' } as const;
+
+function ExportRow({ job, href, onAgain }: { job: ExportJob; href: string; onAgain: () => Promise<null> }) {
+  const name = (
+    <span className="grow">
+      {job.format.toUpperCase()}, {job.mode}
+    </span>
+  );
+  if (job.status === 'failed')
+    return (
+      <details className="export">
+        <summary className="row">
+          {name}
+          <span className="btn plain danger">Failed…</span>
+        </summary>
+        <p className="error">{job.error}</p>
+      </details>
+    );
+  return (
+    <div className="export">
+      <div className="row">
+        {name}
+        {job.status === 'done' && (
+          <a className="btn primary" href={href}>
+            Download
+          </a>
+        )}
+        {job.status === 'expired' && (
+          <>
+            <span className="muted">Expired</span>
+            <Action run={onAgain}>Export Again</Action>
+          </>
+        )}
+        {(job.status === 'queued' || job.status === 'running') && <span className="muted">{EXPORT_STATES[job.status]}</span>}
+      </div>
+      {job.status === 'running' && (
+        <div className="progress">
+          <div style={{ width: `${Math.round(job.progress)}%` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const slidesRequest = useRef(0);
@@ -362,6 +406,16 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
     return 'Started, see Recent';
   };
 
+  const exportAgain = async (jobId: string) => {
+    try {
+      await api.exportAgain(projectId, jobId);
+      setExportJobs((await api.listExports(projectId)).jobs);
+    } catch (err) {
+      setError(failure(err, 'The export could not be started'));
+    }
+    return null;
+  };
+
   const treeShown = tree.shown && (phone || !!tree.rect);
   useEffect(() => {
     if (treeShown) void loadFiles();
@@ -601,26 +655,12 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
               <h4>Recent</h4>
               <div className="list">
                 {exportJobs.map((job) => (
-                  <div key={job.id} className="stack" style={{ alignItems: 'stretch' }}>
-                    <div className="row">
-                      <span className="grow">
-                        {job.format.toUpperCase()}, {job.mode}
-                      </span>
-                      {job.status === 'done' ? (
-                        <a className="btn primary" href={`/api/projects/${encodeURIComponent(projectId)}/exports/${encodeURIComponent(job.id)}/download`}>
-                          Download
-                        </a>
-                      ) : (
-                        <span className={job.status === 'failed' ? 'error' : 'muted'}>{job.status === 'failed' ? 'Failed' : job.status === 'queued' ? 'Waiting' : 'Building'}</span>
-                      )}
-                    </div>
-                    {job.status === 'running' && (
-                      <div className="progress">
-                        <div style={{ width: `${Math.round(job.progress)}%` }} />
-                      </div>
-                    )}
-                    {job.error && <span className="error">{job.error}</span>}
-                  </div>
+                  <ExportRow
+                    key={job.id}
+                    job={job}
+                    href={`/api/projects/${encodeURIComponent(projectId)}/exports/${encodeURIComponent(job.id)}/download`}
+                    onAgain={() => exportAgain(job.id)}
+                  />
                 ))}
               </div>
             </>

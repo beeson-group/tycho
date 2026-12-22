@@ -423,6 +423,37 @@ textarea.field {
   white-space: nowrap;
 }
 
+.dialog .list > .export {
+  display: block;
+  position: relative;
+}
+
+.export .row {
+  min-height: 28px;
+}
+
+.export .btn {
+  min-width: 124px;
+}
+
+.export > summary {
+  list-style: none;
+}
+
+.export > summary::-webkit-details-marker {
+  display: none;
+}
+
+.export > .error {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.export > .progress {
+  position: absolute;
+  inset: auto 0 0;
+}
+
 .dialog .error {
   color: var(--error);
 }

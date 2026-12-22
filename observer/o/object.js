@@ -88,11 +88,15 @@ const FACTS = [
   { key: "path", label: "Path", chars: 24 },
 ];
 
+const LEAST_STAGE = 560;
+
 const $ = (id) => document.getElementById(id);
 for (const field of document.querySelectorAll("input, textarea"))
   tycho.ignoreAutofill(field);
 const ui = {
   stage: $("stage"),
+  divider: $("divider"),
+  side: document.querySelector(".side"),
   viewer: $("viewer"),
   drop: $("drop"),
   file: $("file"),
@@ -713,6 +717,10 @@ const send = sendRow({
   linkOf,
   fragmentKeys: () => tycho.linkKeys(location.hash),
 });
+new ResizeObserver(() => {
+  const width = ui.stage.offsetWidth + ui.side.offsetWidth;
+  ui.divider.max = Math.max(ui.divider.default, width - LEAST_STAGE);
+}).observe(document.querySelector("main"));
 ui.facts.items = FACTS;
 ui.menu.offers = ["save", "load", "copy-image", "contribute"];
 globalThis.objectPage = page;

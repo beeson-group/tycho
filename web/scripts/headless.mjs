@@ -59,7 +59,7 @@ export async function startChrome(extra = []) {
   let browser = null;
   async function connectBrowser() {
     let version = null;
-    for (let i = 0; i < 100 && version === null; i++) {
+    for (let i = 0; i < 600 && version === null; i++) {
       await sleep(100);
       version = await fetch(`http://127.0.0.1:${port}/json/version`)
         .then((r) => r.json())

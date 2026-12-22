@@ -159,6 +159,30 @@ test('the test command runs every test file only with --all or a shard, and othe
   }
 });
 
+test('the shards together run every test file once, and the shard of a file does not depend on the other files', { timeout: 60000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-runner-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'test'));
+  const names = Array.from({ length: 12 }, (_, k) => `file-${k}`);
+  const add = (name) => writeFileSync(join(root, 'test', `${name}.test.mjs`), `import { test } from 'node:test';\ntest('${name}', () => {});`);
+  const shards = () =>
+    Promise.all(
+      [1, 2, 3].map(async (shard) => {
+        const { code, report } = await run([`--shard=${shard}/3`], {}, root).ended;
+        assert.equal(code, 0);
+        return [...report.matchAll(/^ok \d+ - (\S+)$/gm)].map((row) => row[1]);
+      }),
+    );
+  names.forEach(add);
+  const before = await shards();
+  assert.deepEqual(before.flat().toSorted(), names.toSorted());
+  assert.ok(before.every((shard) => shard.length > 0));
+  add('a-new-file');
+  const after = await shards();
+  assert.deepEqual(after.flat().toSorted(), ['a-new-file', ...names].toSorted());
+  assert.deepEqual(after.map((shard) => shard.filter((name) => name !== 'a-new-file')), before);
+});
+
 test('outside CI, the test files and the processes that they start are run at the lowest priority', { timeout: 60000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-runner-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

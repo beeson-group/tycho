@@ -1,11 +1,13 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { run } from 'node:test';
 import { tap } from 'node:test/reporters';
 import { appendFileSync, globSync } from 'node:fs';
-import { relative } from 'node:path';
+import { basename, relative } from 'node:path';
 import { constants, setPriority } from 'node:os';
 
 const AGAIN = 5;
+const SHARD_SEED = 499581;
 
 const escapeData = (text) => text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 const escapeProperty = (text) => escapeData(text).replaceAll(':', '%3A').replaceAll(',', '%2C');
@@ -18,7 +20,8 @@ if (!named.length && !shard && !args.includes('--all')) {
   process.exit(1);
 }
 if (!process.env.CI) setPriority(constants.priority.PRIORITY_LOW);
-const files = (named.length ? named : globSync('test/*.test.mjs')).sort();
+const shardOf = (file, total) => (createHash('sha256').update(`${SHARD_SEED}${basename(file)}`).digest().readUInt32BE() % total) + 1;
+const files = (named.length ? named : globSync('test/*.test.mjs')).sort().filter((file) => !shard || shardOf(file, Number(shard[2])) === Number(shard[1]));
 const timeout = Number(process.execArgv.find((arg) => arg.startsWith('--test-timeout='))?.split('=')[1]) || undefined;
 
 async function once(options) {
@@ -34,7 +37,7 @@ async function once(options) {
   return failed;
 }
 
-const first = await once({ files, ...(shard && { shard: { index: Number(shard[1]), total: Number(shard[2]) } }) });
+const first = await once({ files });
 if (first.size === 0) process.exit(0);
 if (first.size > AGAIN) {
   console.log(`# ${first.size} test files failed, which are not run again`);

@@ -269,7 +269,7 @@ const CSS = `
 * { box-sizing: border-box; }
 button, select { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--highlight); outline-offset: 1px; }
-.top { display: flex; align-items: center; gap: 8px; height: var(--control); min-width: 0; }
+.top { container-type: inline-size; display: flex; align-items: center; gap: 4px; height: var(--control); min-width: 0; }
 .head { display: flex; flex: none; align-items: center; gap: 6px; height: var(--control); padding: 0 10px 0 6px; border: 1px solid var(--line); border-radius: 4px;
   background: var(--surface); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .head svg { width: 14px; height: 14px; flex: none; }
@@ -280,7 +280,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--highlight)
 .body[hidden] { display: none; }
 .name { display: flex; align-items: center; gap: 2px; min-width: 0; height: 24px; color: var(--dim); white-space: nowrap; }
 .field { display: grid; gap: 2px; min-width: 0; }
-select { width: 100%; min-width: 0; height: var(--control); padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+select { flex: none; height: var(--control); margin: 0 4px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
 select:disabled { opacity: 0.55; }
 .chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .chip { display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; height: var(--control); padding: 0 4px; border: 1px solid var(--line);
@@ -296,10 +296,16 @@ select:disabled { opacity: 0.55; }
 .w { display: inline-flex; align-items: center; font-family: 'Times New Roman', serif; font-size: 15px; font-style: italic; }
 .ix { display: inline-grid; grid-template-rows: 1fr 1fr; width: 0.7em; margin-left: 1px; font-family: inherit; font-size: 10px; line-height: 1; text-align: left; }
 .ix span:last-child { font-style: normal; }
-.status { display: flex; flex: 1 1 0; justify-content: flex-end; align-items: center; gap: 2px; min-width: 0; color: var(--dim); white-space: nowrap; }
-.head[aria-expanded='false'] + .status { visibility: hidden; }
+.status { position: relative; display: flex; flex: 1 1 0; height: 100%; justify-content: flex-end; align-items: center; gap: 2px; min-width: 0; color: var(--dim); white-space: nowrap; }
+.head[aria-expanded='false'] ~ * { visibility: hidden; }
 .status span { overflow: hidden; text-overflow: ellipsis; font-variant-numeric: lining-nums tabular-nums; }
-.status tycho-info[hidden] { display: inline-grid; visibility: hidden; }
+.status tycho-info[hidden] { display: inline-grid; position: absolute; right: 0; visibility: hidden; }
+@container (max-width: 340px) {
+  .head { gap: 4px; padding: 0 6px 0 4px; font-size: 12px; }
+  .head svg { width: 12px; height: 12px; }
+  select { margin: 0; padding: 0 2px; font-size: 11px; }
+  .status { font-size: 11px; }
+}
 .arc { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; padding-top: 6px; border-top: 1px solid var(--line); }
 .arc tycho-readouts { grid-column: 1 / -1; }
 `;
@@ -320,11 +326,11 @@ function info(text: string, label: string): HTMLElement {
 
 /**
  * The class of the `<tycho-manifolds>` element, the section Manifolds of a side panel, closed at first. Its header row holds the button
- * that opens and closes the section, and only what is below the section is moved then. On the right of this row, the status is shown
- * while the section is open, with its info icon after it. The section contains a select Source, four toggles of the branches, the sliders
- * of the arc count and the perturbation offset side by side, the slider of the propagation time below them, and the readout of the selected
- * manifold arc with an Object menu that saves the arc or sends it to a tool, unless {@link pickable} is false. A control that does not apply
- * to the {@link kind} is disabled in its place.
+ * that opens and closes the section, and only what is below the section is moved then. In this row, the select Source is shown after the
+ * button while the section is open, and the status on the right, with its info icon after it. The section contains four toggles of the
+ * branches, the sliders of the arc count and the perturbation offset side by side, the slider of the propagation time below them, and the
+ * readout of the selected manifold arc with an Object menu that saves the arc or sends it to a tool, unless {@link pickable} is false. A
+ * control that does not apply to the {@link kind} is disabled in its place.
  * The readout is blank while no arc is picked and keeps its place. The values are written in the formats of {@link units}.
  *
  * An `input` event is fired at each change by the person at the page, and a `change` event when the change is committed, e.g. at the end
@@ -385,8 +391,6 @@ export class TychoManifoldsElement extends Base {
 
     this.select = document.createElement('select');
     this.select.setAttribute('aria-label', 'Source');
-    const source = stamp('label', 'field');
-    source.append(stamp('span', 'name', 'Source'), this.select);
 
     const chips = stamp('div', 'chips');
     chips.setAttribute('role', 'group');
@@ -440,7 +444,7 @@ export class TychoManifoldsElement extends Base {
     this.statusInfo.hidden = true;
     status.append(this.statusText, this.statusInfo);
     const top = stamp('div', 'top');
-    top.append(this.head, status);
+    top.append(this.head, this.select, status);
 
     this.arcPart = stamp('div', 'arc');
     this.readouts = document.createElement('tycho-readouts') as TychoReadoutsElement;
@@ -449,7 +453,7 @@ export class TychoManifoldsElement extends Base {
     this.menu.offers = ['save'];
     this.arcPart.append(stamp('span', 'name', 'Selected manifold arc'), this.menu, this.readouts);
 
-    this.body.append(source, branches, sliders, this.arcPart);
+    this.body.append(branches, sliders, this.arcPart);
     this.root.append(partStyle(CSS), top, this.body);
     this.listen();
     this.sync();

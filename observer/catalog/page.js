@@ -781,6 +781,7 @@ function buildSettings() {
     segmented('units', 'Units', units, view.dimensional ? 'km' : 'du', switched),
     color.field,
     count.field,
+    (ui.unitValues = el('tycho-units')),
     el(
       'div',
       { class: 'field switch', 'data-field': 'bodies' },
@@ -1666,6 +1667,7 @@ function syncAbout() {
   const point = ABOUT.point[u.dimensional ? 'km' : 'du'];
   const pointChars = 2 * tycho.fixedChars(point) + 2;
   ui.systemName.textContent = s.name;
+  ui.unitValues.values = { length: s.lunit, time: s.tunit };
   ui.aboutSystem.items = [
     { key: 'mu', label: 'μ', format: { decimals: 10 } },
     { key: 'du', label: 'DU', unit: 'km', format: ABOUT.du },

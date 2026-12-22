@@ -92,6 +92,8 @@ export type { ToolDef, ToolDetail } from './runtime/tool-strip.js';
 export { TychoSliderElement, TychoSliderGroupElement } from './runtime/slider.js';
 export { TychoClockElement } from './runtime/clock.js';
 export { TychoDividerElement } from './runtime/divider.js';
+export { TychoUnitsElement } from './runtime/units.js';
+export type { SystemUnits } from './runtime/units.js';
 export type { PlayDetail } from './runtime/clock.js';
 export { TychoTableElement } from './runtime/table.js';
 export type {

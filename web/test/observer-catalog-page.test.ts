@@ -825,6 +825,63 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(await errors()).toEqual([]);
     }, 60_000);
 
+  for (const { name, width, height, phone } of [
+    { name: 'a desktop', width: 1440, height: 900, phone: false },
+    { name: 'a phone', width: 390, height: 844, phone: true },
+    { name: 'a phone 320 px wide', width: 320, height: 640, phone: true },
+  ])
+    it(`shows the values of 1 DU and 1 TU of the system in the cog in both unit systems, whole and with every other part in place for the largest and the smallest system, on ${name}`, async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const seen = await run<{ text: string[]; system: number[]; moves: string[]; outside: string[]; rows: number[] }>(`
+        control('settings').click();
+        const panel = document.querySelector('#settings');
+        const line = panel.querySelector('tycho-units');
+        const spans = [...line.shadowRoot.querySelectorAll('span')];
+        const read = () => spans.map((s) => s.textContent.split(/[^!-~]+/).join(' ')).join(' ');
+        const boxes = () => [...panel.querySelectorAll('*'), ...spans].map((e) => {
+          const r = e.getBoundingClientRect();
+          return e.tagName + ' ' + [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+        });
+        const out = { text: [read()], system: [], moves: [], outside: [], rows: [] };
+        const s = catalogPage.catalog.system(catalogPage.slot.record.system);
+        out.system = [s.lunit, s.tunit / 86400];
+        for (const id of ['km', 'du']) {
+          const unit = panel.querySelector('#units input[value=' + id + ']');
+          unit.checked = true;
+          unit.dispatchEvent(new Event('change', { bubbles: true }));
+          await settle();
+          out.text.push(read());
+        }
+        const { systems } = catalogPage.catalog;
+        const ends = ['lunit', 'tunit'].flatMap((key) => {
+          const sorted = [...systems].sort((a, b) => a[key] - b[key]);
+          return [sorted[0], sorted.at(-1)];
+        });
+        ends.push({ lunit: 227939200, tunit: 9446000 });
+        for (const spacing of ['', '0.75px']) {
+          line.style.letterSpacing = spacing;
+          const before = boxes();
+          for (const { lunit, tunit } of ends) {
+            line.values = { length: lunit, time: tunit };
+            out.moves.push(...boxes().filter((b, k) => b !== before[k]));
+            const edge = panel.getBoundingClientRect().right - 12;
+            for (const s of spans) if (s.getBoundingClientRect().right > edge) out.outside.push(spacing + ' ' + s.textContent);
+          }
+          out.rows.push(new Set(spans.map((s) => s.getBoundingClientRect().top)).size);
+        }
+        control('settings').click();
+        return out;`);
+      expect(await errors()).toEqual([]);
+      expect(seen.text).toHaveLength(3);
+      for (const text of seen.text) expect(text).toBe(`1 DU = ${seen.system[0]!.toFixed(1)} km, 1 TU = ${seen.system[1]!.toFixed(6)} days`);
+      expect(seen.moves).toEqual([]);
+      expect(seen.outside).toEqual([]);
+      if (!phone) expect(seen.rows).toEqual([1, 1]);
+    }, 60_000);
+
   describe('colors the current orbit by its local stability, and the members and the member strip by the stability index', () => {
     afterAll(() => {
       theme = 'dark';

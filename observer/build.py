@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import math
+import os
 import re
 import shutil
 import struct
@@ -74,6 +75,7 @@ PREVIEW = re.compile(r'<section class="preview" data-tool="([\w-]+)"></section>\
 RECORDINGS = '<ul class="recordings"></ul>'
 ACCESS_PAGE = '<main class="access">'
 ICON_LINK = re.compile(r'[ \t]*<link rel="(?:icon|apple-touch-icon)"[^>]*>\n')
+HINT = re.compile(r'<link rel="(?:modulepreload|preload)"[^>]*>\n')
 STYLESHEET = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
 FIRST_STYLE = re.compile(r'<link rel="stylesheet"|<style|</head>')
 SCRIPT = re.compile(r'<script(?=[^>]*\ssrc="([^"]+)")([^>]*)></script>')
@@ -85,6 +87,13 @@ RUNTIME_IMPORT = re.compile(r"\bimport\s*([(.])")
 MODULE_SYNTAX = re.compile(r"^[ \t]*(?:import|export)\b", re.MULTILINE)
 VAR = re.compile(r"\bvar(?=\s+[\w$]|\s*[\[{])")
 JOINED = "joined$"
+OPENS_CATALOG = "Catalog.open("
+LOADS_TEXTURES = "catalog.load("
+DECLARES_AT_LOAD = re.compile(r"^const AT_LOAD = ", re.MULTILINE)
+FETCHED = re.compile(r"\bfetch\w*\('([^'$]+)'\)")
+PREFETCHED_MAP = re.compile(r"\bprefetch\('([\w-]+)'\)")
+SCENE_OF_VIEWER = re.compile(r'<tycho-viewer[^>]*\sscene="([^"]+)" data="([^"]+)"')
+HERO_MEDIA = re.compile(r"^@media ([^{]+) \{\n(?:(?!\}).*\n)*?\s+--hero-scene: ([a-z]+);", re.MULTILINE)
 OBJECT_MAIN = re.compile(r'<main class="object"[^>]*>')
 
 
@@ -266,21 +275,19 @@ def hero_aspects() -> dict[str, float]:
     return aspects
 
 
-def literal(name: str):
-    match = re.search(rf"^const {name} = (.*?);$", (CATALOG / "page.js").read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
+def literal(name: str, script: Path | None = None):
+    script = script or CATALOG / "page.js"
+    file = f"{script.parent.name}/{script.name}"
+    match = re.search(rf"^const {name} = (.*?);$", script.read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
     if match is None:
-        raise SystemExit(f"catalog/page.js does not declare the constant {name} at column zero")
+        raise SystemExit(f"{file} does not declare the constant {name} at column zero")
     if re.search(r'\\|//|/\*|["`]', match[1]):
-        raise SystemExit(
-            f"the constant {name} of catalog/page.js contains a comment, an escape, or a quote other than ', which cannot be read"
-        )
+        raise SystemExit(f"the constant {name} of {file} contains a comment, an escape, or a quote other than ', which cannot be read")
     quoted = re.sub(r"([{,]\s*)([A-Za-z_$][\w$]*)\s*:", r'\1"\2":', match[1]).replace("'", '"')
     try:
         return json.loads(re.sub(r",(\s*[\]}])", r"\1", quoted))
     except json.JSONDecodeError as error:
-        raise SystemExit(
-            f"the constant {name} of catalog/page.js is not a literal of arrays, objects, strings, and numbers: {error}"
-        ) from error
+        raise SystemExit(f"the constant {name} of {file} is not a literal of arrays, objects, strings, and numbers: {error}") from error
 
 
 def sampled(state: np.ndarray, period: float, mu: float, options: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -758,8 +765,8 @@ def maps(out: Path) -> None:
 def catalog_data(
     folder: Path, branches: tuple[str, ...] = ("",), names: tuple[str, ...] | None = None, families: bool = False
 ) -> list[str]:
-    latest = json.loads((folder / "releases.json").read_text(encoding="utf-8"))["releases"][-1]["release"]
-    manifest = json.loads((folder / latest / "manifest.json").read_text(encoding="utf-8"))
+    path, manifest = latest_manifest(folder)
+    latest = path.parent.name
     chosen = [branch for branch in manifest["branches"] if branch["path"].startswith(tuple(branches))]
     blobs = dict.fromkeys(branch["drawn"]["blob"] for branch in chosen)
     listed = manifest.get("bodies", {})
@@ -848,7 +855,7 @@ def save_as_html(out: Path, folder: str, name: str, data: list[str]) -> Path:
             )
         embedded.append(f'<script type="application/octet-stream" data-path="{path}">{encoded}</script>\n')
     shim = inlined(SAVED_PAGE_SCRIPT.name, SAVED_PAGE_SCRIPT.read_text(encoding="utf-8"), "</script")
-    page = ICON_LINK.sub("", page)
+    page = HINT.sub("", ICON_LINK.sub("", page))
     licensed = any(t.licensed for t in TOOLS if t.folder == folder)
     public = {t.folder for t in TOOLS if (licensed or not t.licensed) and (out / t.folder / "index.html").is_file()}
     page = GENERATED.sub(lambda m: observer_header("../", folder, public, logo=False, page=m[1]), page, 1)
@@ -930,8 +937,7 @@ def counted(count: int, noun: str) -> str:
 
 
 def catalog_line(out: Path, line: str) -> str:
-    latest = json.loads((out / "catalog" / "releases.json").read_text(encoding="utf-8"))["releases"][-1]["release"]
-    manifest = json.loads((out / "catalog" / latest / "manifest.json").read_text(encoding="utf-8"))
+    _path, manifest = latest_manifest(out / "catalog")
     orbits = sum(branch["count"] for branch in manifest["branches"])
     return line.format(orbits=counted(orbits, "periodic orbit"), systems=counted(len(manifest["systems"]), "system"))
 
@@ -1083,6 +1089,81 @@ def header(out: Path) -> None:
         page.write_text(text, encoding="utf-8")
 
 
+def relative(file: Path, folder: Path) -> str:
+    return Path(os.path.relpath(file, folder)).as_posix()
+
+
+def latest_manifest(folder: Path) -> tuple[Path, dict]:
+    latest = json.loads((folder / "releases.json").read_text(encoding="utf-8"))["releases"][-1]["release"]
+    path = folder / latest / "manifest.json"
+    return path, json.loads(path.read_text(encoding="utf-8"))
+
+
+def catalog_at_load(folder: Path, wishes: list[dict], *, textures: bool) -> list[Path]:
+    path, manifest = latest_manifest(folder)
+    branches = {branch["path"]: branch for branch in manifest["branches"]}
+    systems = {system["name"]: system["system"] for system in manifest["systems"]}
+    files = [folder / "releases.json", path]
+    maps = []
+    for wish in ({"system": "earth-moon", "libr": None, "branch": None, **wish} for wish in wishes):
+        point = f"L{wish['libr']}" if wish["libr"] else None
+        first = branches.get("/".join(filter(None, (wish["system"], wish["family"], point, wish["branch"]))))
+        if first is None:
+            continue
+        drawn = [first["path"]]
+        if textures:
+            drawn += [into for bifurcation in first["bifurcations"] for into in bifurcation["into"]]
+            bodies = [manifest["bodies"][systems[wish["system"]][body]] for body in ("primary", "secondary")]
+            maps += [part["texture"] for body in bodies for part in (body, body.get("rings")) if part]
+        files += [folder / "blob" / f"{branches[key]['drawn']['blob']}.tyd" for key in drawn]
+    return [*files, *(folder / "map" / f"{texture}.webp" for texture in maps)]
+
+
+def scripts_of(page: Path, text: str) -> tuple[list[Path], list[Path]]:
+    own = [(page.parent / source).resolve() for source, _attributes in SCRIPT.findall(text) if "/" not in source and source != "tycho.js"]
+    scripts = list(own)
+    for script in scripts:
+        imported = ((script.parent / source).resolve() for _names, _quote, source in IMPORT.findall(script.read_text(encoding="utf-8")))
+        scripts += dict.fromkeys(module for module in imported if module not in scripts)
+    return scripts, scripts[len(own) :]
+
+
+def files_at_load(out: Path, page: Path, scripts: list[Path]) -> list[Path]:
+    files, maps = [], []
+    for script in scripts:
+        code = script.read_text(encoding="utf-8")
+        at_load = literal("AT_LOAD", script) if DECLARES_AT_LOAD.search(code) else []
+        at_load = list(at_load.values()) if isinstance(at_load, dict) else at_load
+        if OPENS_CATALOG in code and (out / "catalog" / "releases.json").is_file():
+            files += catalog_at_load(out / "catalog", [w for w in at_load if isinstance(w, dict)], textures=LOADS_TEXTURES in code)
+        files += [page.parent / name for name in (*(n for n in at_load if isinstance(n, str)), *FETCHED.findall(code))]
+        maps += [out / MAPS / f"{name}.webp" for name in PREFETCHED_MAP.findall(code)]
+    return [file for file in dict.fromkeys(file.resolve() for file in (*files, *maps)) if file.is_file()]
+
+
+def scenes_at_load(out: Path, text: str) -> list[tuple[str, str]]:
+    hinted = []
+    for scene, data in SCENE_OF_VIEWER.findall(text):
+        media = {name: query for query, name in HERO_MEDIA.findall((out / "observer.css").read_text(encoding="utf-8"))}
+        folder, default = scene.removesuffix(".tys").rsplit("/", 1)
+        queries = {**media, default: f"not ({' or '.join(f'({query})' for query in media.values())})"}
+        hinted += [(data, ""), *((f"{folder}/{name}.tys", f' media="{query}"') for name, query in queries.items())]
+    return hinted
+
+
+def hints(out: Path) -> None:
+    for page in sorted(out.rglob("index.html")):
+        text = page.read_text(encoding="utf-8")
+        scripts, imported = scripts_of(page, text)
+        files = [(relative(file, page.resolve().parent), "") for file in files_at_load(out.resolve(), page.resolve(), scripts)]
+        links = [f'<link rel="modulepreload" href="{relative(module, page.resolve().parent)}">\n' for module in imported]
+        links += [
+            f'<link rel="preload" href="{file}" as="fetch" crossorigin fetchpriority="low"{media}>\n'
+            for file, media in (*scenes_at_load(out, text), *files)
+        ]
+        page.write_text(text.replace("</head>", f"{''.join(links)}</head>", 1), encoding="utf-8")
+
+
 STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("sources", sources),
     ("icons", icons),
@@ -1095,6 +1176,7 @@ STEPS: tuple[tuple[str, Callable[[Path], None]], ...] = (
     ("tools", tools),
     ("header", header),
     ("save", save),
+    ("hints", hints),
 )
 
 

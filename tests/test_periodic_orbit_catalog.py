@@ -359,6 +359,9 @@ def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build(tmp_
     for bad_catalog, bad_page in (
         ("export default 1;\n", page),
         ("export { a };\n", page),
+        ("export * from './other.js';\n", page),
+        ("export let a = 1;\nexport function b() {}\n", page),
+        ("export const a = 1;\nexport function b() {}\nfor (var i = 0; i < 1; i++);\n", page),
         (catalog, "import * as catalog from './catalog.js';\n"),
         (catalog, "import { a as b } from './catalog.js';\n"),
         (catalog, "import { x } from './other.js';\n"),
@@ -375,12 +378,11 @@ def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build(tmp_
         ("if (true) import('./other.js');", "dynamic import"),
         ("const url = `http://example.org/${import\n('./other.js')}`;", "dynamic import"),
         ("if (true) console.log(import.meta.url);", "import.meta"),
-        ("import { a } from './catalog.js';\nconst a = 2;", r"declare a more than once"),
-        ("import { a } from './catalog.js';\nfunction* a() {}", r"declare a more than once"),
-        ("import { a } from './catalog.js';\nasync function a() {}", r"declare a more than once"),
+        ("import { b } from './catalog.js';", r"page\.js imports b, which catalog\.js does not export"),
+        ("import { a } from './catalog.js';\nlet joined$0;", r"page\.js contains joined\$"),
     ],
 )
-def test_a_join_rejects_unsupported_syntax_or_a_shared_top_level_name(tmp_path, page, message):
+def test_a_join_rejects_unsupported_syntax(tmp_path, page, message):
     with pytest.raises(SystemExit, match=message):
         _join(tmp_path, "export const a = 1;\n", page)
 
@@ -401,6 +403,44 @@ def test_the_joined_module_executes_across_a_semicolonless_boundary(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout == "1\n"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to execute the joined module")
+def test_joined_modules_may_declare_the_same_names_and_a_module_imported_twice_is_evaluated_once(tmp_path):
+    folder = tmp_path / "shared"
+    folder.mkdir()
+    (folder / "count.js").write_text(
+        "console.log('count');\nlet calls = 0;\nexport const next = () => ++calls;\n// the end", encoding="utf-8"
+    )
+    (folder / "panel.js").write_text(
+        "import { next } from './count.js';\nconsole.log('panel');\nconst scale = await Promise.resolve(10);\n"
+        "function sampled() { return scale * next(); }\nexport class Panel { value = sampled(); }\n",
+        encoding="utf-8",
+    )
+    catalog = (
+        "console.log('catalog', sampled());\nimport { next } from './shared/../shared/count.js';\n"
+        "function sampled() { return `catalog ${next()}`; }\nexport function* names() { yield sampled(); }\n"
+    )
+    page = (
+        "import { Panel } from './shared/panel.js';\nimport { names } from './catalog.js';\n"
+        "const scale = 3, calls = 4;\nfunction sampled() { return 'page'; }\n"
+        "console.log(new Panel().value, ...names(), sampled(), scale, calls);\n"
+    )
+    joined = _join(tmp_path, catalog, page)
+    assert joined.count("console.log('count')") == 1
+    expected = "count\npanel\ncatalog catalog 1\n20 catalog 3 page 3 4\n"
+    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    for command, given in ((["node", str(tmp_path / "page.js")], None), (["node", "--input-type=module"], joined)):
+        result = subprocess.run(command, input=given, text=True, capture_output=True, check=False)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == expected
+
+
+def test_modules_that_import_each_other_stop_the_build(tmp_path):
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared" / "panel.js").write_text("import { a } from '../catalog.js';\nexport const b = 1;\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match=r"catalog\.js imports itself"):
+        _join(tmp_path, "import { b } from './shared/panel.js';\nexport const a = 1;\n", "import { a } from './catalog.js';\n")
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to parse the joined module")

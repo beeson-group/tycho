@@ -424,7 +424,7 @@ def test_joined_modules_may_declare_the_same_names_and_a_module_imported_twice_i
     page = (
         "import { Panel } from './shared/panel.js';\nimport { names } from './catalog.js';\n"
         "const scale = 3, calls = 4;\nfunction sampled() { return 'page'; }\n"
-        "console.log(new Panel().value, ...names(), sampled(), scale, calls);\n"
+        "console.log([new Panel().value, ...names(), sampled(), scale, calls].join(' '));\n"
     )
     joined = _join(tmp_path, catalog, page)
     assert joined.count("console.log('count')") == 1

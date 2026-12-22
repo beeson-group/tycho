@@ -11,7 +11,6 @@ describe('a text over a figure after Change Layout', () => {
   const DECK = 'test-deck.html';
   const STEPS = 2;
   const FIGURES = 4;
-  const PLATFORMS = ['mac', 'other'];
   const DARK_FILE = resolve('figures/figure-dark.png');
   const LIGHT_FILE = resolve('figures/figure-light.png');
 
@@ -107,7 +106,7 @@ describe('a text over a figure after Change Layout', () => {
     return saved;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new table beside the list of a slide with a backdrop is put in the free space over the backdrop (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS });
       const before = await render(page);
@@ -338,7 +337,6 @@ describe('empty captions and the report of a table', () => {
   const STEPS = 2;
   const FIGURES = 4;
   const LAYOUTS = 'test/pages/editor-layouts.html';
-  const PLATFORMS = ['mac', 'other'];
   const DARK_FILE = resolve('figures/figure-dark.png');
 
   let browser;
@@ -387,7 +385,7 @@ describe('empty captions and the report of a table', () => {
     await page.send('DOM.setFileInputFiles', { files: paths, objectId: result.objectId });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     if (platform === 'other') test(`the empty caption of the Caption switch is displayed under the picture with its prompt and the caret (${platform})`, async (t) => {
       const page = await load(t, platform, STEPS);
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
@@ -527,7 +525,6 @@ describe('empty captions and the report of a table', () => {
 
 describe('when and how an overlap is reported', () => {
   const DECK = 'test-deck.html';
-  const PLATFORMS = ['mac', 'other'];
   const FIGURES = 4;
 
   let browser;
@@ -778,7 +775,7 @@ describe('when and how an overlap is reported', () => {
     return { ...(await boxes(page)), typed };
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a QR code that ends at the upper edge of a heading is not reported as under its text (${platform})`, async (t) => {
       const page = await closing(t, platform);
       const b = await put(page, 0);

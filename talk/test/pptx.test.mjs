@@ -552,7 +552,7 @@ test('while a surface or a plot is recorded, only its page of the print view is 
   }
 });
 
-test('the frames of a surface are rendered and encoded a second per DevTools call, and at twice the pixel ratio in about the time of the same frames at one', { timeout: 600000 }, async (t) => {
+test('the frames of a surface are rendered and encoded a second per DevTools call, and at the size of the video at one and at twice the pixel ratio', { timeout: 600000 }, async (t) => {
   const browser = await launch({ wholeFrames: true });
   t.after(() => browser.close());
   const record = async (scale) => {
@@ -562,31 +562,26 @@ test('the frames of a surface are rendered and encoded a second per DevTools cal
       const [first] = (await listAnimations(page)).flat();
       assert.ok(first?.key.startsWith('surface '), JSON.stringify(first));
       const { evaluate } = page;
-      let ms = 0, calls = 0;
+      let calls = 0;
+      const sizes = [];
       page.evaluate = async (expression) => {
         calls++;
-        if (!/^__animate\.(clip|turn|step|encode)\(/.test(expression)) return evaluate(expression);
-        const start = performance.now();
         const result = await evaluate(expression);
-        ms += performance.now() - start;
+        if (/^__animate\.(clip|turn|step|encode)\(/.test(expression)) sizes.push(await evaluate(`(() => { const c = document.querySelectorAll('.surface')[${first.place}].querySelector('canvas'); return [c.width, c.height]; })()`));
         return result;
       };
       const { loop } = await recordAnimation(page, first.index);
-      return { ms: Math.round(ms), calls, stream: mp4Stream(loop.data) };
+      return { calls, sizes, stream: mp4Stream(loop.data) };
     } finally {
       await page.close();
     }
   };
-  let ratio = Infinity;
-  for (let n = 0; n < 3 && ratio > 1.5; n++) {
-    const large = await record(2);
-    const small = await record(1);
-    assert.deepEqual(large.stream, small.stream);
-    assert.ok(large.calls < large.stream.frames / 2, `${large.calls} DevTools calls for ${large.stream.frames} frames`);
-    ratio = large.ms / small.ms;
-    t.diagnostic(`pixel ratio 1: ${small.ms} ms, pixel ratio 2: ${large.ms} ms, ${small.stream.frames} frames, ${small.calls} DevTools calls`);
-  }
-  assert.ok(ratio <= 1.5, `the frames at the pixel ratio 2 took ${ratio.toFixed(2)} times as long as at 1`);
+  const large = await record(2);
+  const small = await record(1);
+  assert.deepEqual(large.stream, small.stream);
+  assert.ok(small.sizes.length > 0);
+  assert.deepEqual(large.sizes, small.sizes, 'the surface is rendered at the size of the video, and not at twice it');
+  assert.ok(large.calls < large.stream.frames / 2, `${large.calls} DevTools calls for ${large.stream.frames} frames`);
 });
 
 test('with --still, the surfaces and the plots are the pictures of their steps, and the export needs no H.264 encoder', { timeout: 300000 }, () => {

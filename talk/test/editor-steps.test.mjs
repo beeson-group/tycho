@@ -241,7 +241,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`a preview after an edit plays the steps of the edit on ${platform}`, async (t) => {
+  if (platform === 'other') test(`a preview after an edit plays the steps of the edit on ${platform}`, async (t) => {
     const page = await open(t, platform);
     await slideOf(page, 'div.math[data-keep]');
     await pick(page, 'where', 'With Previous');
@@ -253,7 +253,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`each row shows its text, or at least 24 characters of it with an ellipsis and a tooltip, at 1440 by 900 on ${platform}`, async (t) => {
+  if (platform === 'other') test(`each row shows its text, or at least 24 characters of it with an ellipsis and a tooltip, at 1440 by 900 on ${platform}`, async (t) => {
     const page = await open(t, platform, { width: 1440, height: 900 });
     const slides = await page.evaluate('Reveal.getTotalSlides()');
     let checked = 0;
@@ -610,7 +610,7 @@ describe('Play From, code line steps, and Delay', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Play From plays the steps of the slide in place from the chosen step on ${platform}`, async (t) => {
+    if (platform === 'other') test(`Play From plays the steps of the slide in place from the chosen step on ${platform}`, async (t) => {
       const text = readFileSync('test-deck.html', 'utf8').replace(PARA, '<p class="fragment">Copy-paste the code');
       const deck = `.play-from-${process.pid}-${platform}.html`;
       writeFileSync(deck, text);

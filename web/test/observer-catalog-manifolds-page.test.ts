@@ -403,6 +403,56 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
       expect(await errors()).toEqual([]);
     }, 120_000);
 
+  for (const size of SIZES)
+    it(`leaves the manifolds and the selected manifold arc out of the legend while no panel on screen displays them, and keeps the other entries and the parts of the viewer in place, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      await run(opened);
+      const at = await run<[number, number] | null>(`return findArc('manifold-unstable');`);
+      expect(at).not.toBeNull();
+      await run('legend();');
+      await tap(size, at!);
+      const seen = await run<Record<string, string[]>>(`
+        const v = document.querySelector('tycho-viewer');
+        const show = async (panel) => {
+          v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel } } }));
+          await new Promise((r) => setTimeout(r, 1200));
+          await settle();
+        };
+        const out = { rotating: entries() };
+        let before = places();
+        await show('inertial-secondary');
+        out.inertial = entries();
+        out['moved in the inertial panel'] = moved(before);
+        await show('rotating');
+        out.back = entries();
+        out['moved back'] = moved(before);
+        const other = man.arcs[man.picked].branch[1] === 's' ? 'unstable manifold' : 'stable manifold';
+        await entry(other);
+        out.hidden = [other];
+        await show('inertial-primary');
+        out['inertial with a hidden manifold'] = entries();
+        out['errors before a panel is added'] = __errors.splice(0);
+        v.shadowRoot.querySelector('.add').click();
+        await settle();
+        [...v.shadowRoot.querySelectorAll('.menu button')].find((b) => b.textContent.startsWith('rotating')).click();
+        await settle();
+        out['beside the rotating panel'] = entries();
+        return out;`);
+      const rest = ['Member', 'Family', 'Libration points'];
+      const all = ['selected manifold arc', 'stable manifold', 'unstable manifold', ...rest];
+      expect(seen).toEqual({
+        rotating: all,
+        inertial: rest,
+        'moved in the inertial panel': [],
+        back: all,
+        'moved back': [],
+        'inertial with a hidden manifold': rest,
+        hidden: seen.hidden,
+        'errors before a panel is added': [],
+        'beside the rotating panel': all.map((label) => (label === seen.hidden![0] ? `${label} (off)` : label)),
+      });
+    }, 120_000);
+
   it('shows and hides both branches of a kind from its legend entry, in sync with the chips, through undo and redo, and on the sheets of a Möbius member', async () => {
     await open(SIZES[0], 'light');
     const seen = await run<Record<string, unknown>>(`

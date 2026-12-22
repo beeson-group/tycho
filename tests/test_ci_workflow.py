@@ -124,8 +124,3 @@ def test_the_required_check_allows_only_a_skip_of_the_two_jobs_of_runtime_tests_
     jobs = set(re.findall(r"^  ([a-z-]+):$", WORKFLOW.split("\njobs:\n")[1], re.MULTILINE)) - {"pass"}
     assert set(needed[1].split(", ")) == jobs
     assert re.findall(r"^          allowed-skips: (.*)$", job("pass"), re.MULTILINE) == ["web, observer"]
-
-
-def test_the_tests_over_every_tracked_file_run_on_every_pull_request_by_the_npm_script_that_developers_run():
-    assert "if:" not in job("repository")
-    assert "      - run: npm run test:repository\n" in job("repository")

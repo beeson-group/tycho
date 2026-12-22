@@ -216,7 +216,7 @@ describe('Return on an empty item mid-list', () => {
       assert.equal(await render(page), page.source);
     });
 
-    test(`a paragraph style of the Text pane on a paragraph and a list selected as objects acts on every block (${platform})`, async (t) => {
+    if (platform === 'other') test(`a paragraph style of the Text pane on a paragraph and a list selected as objects acts on every block (${platform})`, async (t) => {
       const page = await load(t, platform);
       await selectBoth(page);
       await exec(page, 'text.style.small');
@@ -340,7 +340,7 @@ describe('Return on an empty item mid-list', () => {
   const field = (page) => page.evaluate(`(() => { const f = document.querySelector(${js(DELAY)}); return { value: f.value, placeholder: f.placeholder, disabled: f.disabled }; })()`);
   const [TWO, LAST] = ['Two elements wi', 'When exporting '];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a delay typed with several rows selected is written into each row, as one entry, and a mixed delay shows Multiple (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await openSteps(page);

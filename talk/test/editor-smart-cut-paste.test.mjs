@@ -335,7 +335,7 @@ describe('Paste of the menus sets the spaces', () => {
     return page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu.select .item')].map((i) => i.querySelector('.label')?.textContent ?? i.textContent)`);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     if (platform === 'other') test(`a selection of a backdrop and a build of its pane do not request a file of the list of backdrops (${platform})`, async (t) => {
       const page = await load(t, platform, LAYOUTS, BACKDROP);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');

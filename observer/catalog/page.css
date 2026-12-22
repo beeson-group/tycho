@@ -296,10 +296,17 @@ button[name='use'] {
 
 #clock .time {
   flex: none;
-  width: 13ch;
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+#clock .time::after {
+  content: attr(data-widest);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
 #look {

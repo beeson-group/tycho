@@ -362,7 +362,8 @@ test('the save state says that an edit made offline is kept only once a copy con
   assert.ok(kept[0].mine.includes('<p>First slide before a crash</p>'));
   crash(a);
   const again = await tab(browser, url);
-  assert.equal(await converge(server, [again], 'the next page to take over the copy of the crashed page', 300_000), TALK.replace('<p>First slide</p>', '<p>First slide before a crash</p>'));
+  await until(() => server.read().includes('before a crash'), 'the next page to take over the copy of the crashed page', 300_000);
+  assert.equal(await converge(server, [again]), TALK.replace('<p>First slide</p>', '<p>First slide before a crash</p>'));
   clean(again);
   clean(probe);
 });

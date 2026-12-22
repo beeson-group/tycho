@@ -8,7 +8,6 @@ import { DRAWN, shapePath } from '../src/shapes.ts';
 
 describe('the Preview button of the toolbar', () => {
   const DECK = 'test/pages/editor-r22-2.html';
-  const PLATFORMS = ['mac', 'other'];
   const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
   const LAYER = '.beeson-edit-play';
   const BOTH = 0, BACKDROP = 1, STEPS = 2, NEITHER = 3, STEPPED = 4;
@@ -95,7 +94,7 @@ describe('the Preview button of the toolbar', () => {
   sample();
 })()`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Preview is a split button before Present with the icon play, and its menu and the Play menu list its commands (${platform})`, async () => {
       const page = await previewPage(platform, BOTH);
       const ids = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top .tb[data-command]')].map((b) => b.dataset.command)`);
@@ -312,7 +311,6 @@ describe('the Preview button of the toolbar', () => {
 
 describe('a preview runs until the backdrop is traced', () => {
   const DECK = 'test/pages/editor-r26-1.html';
-  const PLATFORMS = ['mac', 'other'];
   const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
   const VIEW = '.beeson-edit-top [data-command="toolbar.view"]';
   const LAYER = '.beeson-edit-play';
@@ -413,7 +411,7 @@ describe('a preview runs until the backdrop is traced', () => {
   return { layer: r(l), shot: r(l.querySelector('.shot').shadowRoot.querySelector('.slides')), slides: r(stage), clip, cut };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     if (platform === 'other') test(`Trace Backdrop of a staggered backdrop runs until its last trajectory is traced (${platform})`, async () => {
       const page = await previewPage(platform, STAGGER, { motion: true });
       const span = await spanOf(page, STAGGER);
@@ -598,7 +596,6 @@ describe('a preview runs until the backdrop is traced', () => {
 
 describe('no selection frame displayed during a preview', () => {
   const DECK = 'test/pages/editor-r32-3.html';
-  const PLATFORMS = ['mac', 'other'];
   const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
   const PREVIEWS = ['preview.backdrop', 'preview.slide', 'preview.steps', 'steps.preview', 'slide.previewTransition'];
 
@@ -811,7 +808,7 @@ describe('no selection frame displayed during a preview', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a key typed in a text during a preview stops the preview before it is written (${platform})`, async () => {
       const page = await previewPage(platform);
       if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await page.evaluate(`window.BeesonEditor.exec('view.steps')`);

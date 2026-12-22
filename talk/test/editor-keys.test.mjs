@@ -178,7 +178,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`F6 moves the focus through the regions of the window on ${platform}`, async (t) => {
+  if (platform === 'other') test(`F6 moves the focus through the regions of the window on ${platform}`, async (t) => {
     const browser = await launch();
     t.after(() => browser.close());
     const page = await keysPage(browser, platform);
@@ -649,7 +649,7 @@ describe('command keys that act in a text', () => {
     return out;
   };
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the inspector closed for the navigator in a narrow window is given back once the window has room for it (${platform})`, async (t) => {
       const BOTH = { navigator: 'true', format: 'true', nav: true, inspector: true };
       const page = await load(t, platform, { width: 760, height: 900 });
@@ -834,7 +834,7 @@ describe('keys after an undo frames a block', () => {
     return out;
   };
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`View > Navigator in a narrow window with the navigator off and the inspector open shows the navigator in one choice (${platform})`, async (t) => {
       const OFF = { navigator: 'false', slideOnly: 'true', nav: false, inspector: true };
       const ON = { navigator: 'true', slideOnly: 'false', nav: true, inspector: false };

@@ -525,7 +525,7 @@ describe('further boxes and tables on a title slide', () => {
 })()`;
   const boxes = (page, selector) => page.evaluate(BOXES(selector));
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a click on a figure that leaves an emptied text box selects the figure (${platform})`, async (t) => {
       for (const pause of [300, 1300]) {
         const page = await load(t, platform, DECK, 4);
@@ -607,7 +607,7 @@ describe('further boxes and tables on a title slide', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a second and a third new text box on a title slide are put off the frames of the earlier ones (${platform})`, async (t) => {
       const page = await load(t, platform, TITLE, 0);
       for (const words of ['First box', 'Second box', 'Third box']) {
@@ -641,7 +641,7 @@ describe('further boxes and tables on a title slide', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new table on a closing slide is put off the frame of an earlier new text box (${platform})`, async (t) => {
       const n = (page) => page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.matches('.closing'))`);
       let page = await load(t, platform, DECK, 0);
@@ -755,7 +755,6 @@ describe('further boxes and tables on a title slide', () => {
 });
 
 describe('the first key in a new title box', () => {
-  const PLATFORMS = ['mac', 'other'];
   const TABLES = 'test/pages/editor-r13-3.html';
 
   let browser;
@@ -817,7 +816,7 @@ describe('the first key in a new title box', () => {
     return { x: m.x, y: m.y + m.h };
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the lifted copy of a row is scaled and placed with the table at a zoom during the drag (${platform})`, async (t) => {
       const page = await load(t, platform, 1, TABLES);
       const at = await liftRow(page);

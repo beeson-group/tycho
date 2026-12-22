@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import type { BufferAttribute, BufferGeometry, Object3D, ShaderMaterial } from 'three';
+import { describe, expect, it, vi } from 'vitest';
 import { cDiv as divide, companionSystem, conformalExp, cpx, evalRationalZ, evalTimeResponse, impulseInvariantZ, zeta } from '../src/evaluate/complex.js';
 import { surfaceLayer, type LayerEnv } from '../src/evaluate/layers.js';
 import { readoutPieces, readoutText } from '../src/runtime/readouts.js';
@@ -519,17 +519,19 @@ describe('complex-domain evaluation and 0.6 controls', () => {
   });
 
   it('keeps surface depth prepass materials in the transparent bucket with invariant position and slope offset', () => {
-    const src = readFileSync(new URL('../src/runtime/surface.ts', import.meta.url), 'utf8');
-    const vsMatches = [...src.matchAll(/const SURFACE_(?:RATIONAL|GRID)_VS = `([\s\S]*?)`;/g)];
-    expect(vsMatches.length).toBe(2);
-    for (const m of vsMatches) expect(m[1]).toContain('invariant gl_Position;');
-    const blocks = [...src.matchAll(/this\.depthMat\s*=\s*new THREE\.ShaderMaterial\(\{([\s\S]*?)\}\);/g)];
-    expect(blocks.length).toBe(2);
-    for (const m of blocks) {
-      expect(m[1]).toContain('transparent: true');
-      expect(m[1]).toContain('polygonOffset: true');
-      expect(m[1]).toContain('polygonOffsetFactor: 1');
-      expect(m[1]).toContain('polygonOffsetUnits: 4');
+    const { scene, data } = minimalScene06();
+    const rational = scene.panels.main!.layers[0] as SurfaceLayer;
+    const grid = { ...rational, source: { kind: 'grid', array: 'ref/positions', x: [-2, 2], y: [-2, 2] } } as SurfaceLayer;
+    for (const layer of [rational, grid]) {
+      const draw = new SurfaceDraw(
+        { scene, theme: { background: '#050505', foreground: '#f2f2ef', grid: '#232320' }, geometry: { data } } as never,
+        layer,
+        'k',
+      );
+      const { depthMat, surfaceMat } = draw as unknown as Record<'depthMat' | 'surfaceMat', ShaderMaterial>;
+      expect(depthMat, layer.source.kind).toMatchObject({ transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
+      expect(depthMat.vertexShader).toBe(surfaceMat.vertexShader);
+      expect(depthMat.vertexShader).toContain('invariant gl_Position;');
     }
   });
 
@@ -684,15 +686,27 @@ describe('complex-domain evaluation and 0.6 controls', () => {
   });
 
   it('scales continuous slice and discrete stem grow heights on the GPU without rebuilding geometry', () => {
-    const src = readFileSync(new URL('../src/runtime/surface.ts', import.meta.url), 'utf8');
-    const sliceKeyMatch = src.match(/const sliceKey = ([^;]+);/);
-    expect(sliceKeyMatch).not.toBeNull();
-    expect(sliceKeyMatch![1]).not.toContain('grow');
-    const vsMatch = src.match(/const SLICE_VS = `([\s\S]*?)`;/);
-    expect(vsMatch).not.toBeNull();
-    expect(vsMatch![1]).toContain('uniform float uGrow;');
-    expect(vsMatch![1]).toContain('attribute float aZOffset;');
-    expect(vsMatch![1]).toContain('position.z * uGrow + aZOffset');
-    expect(src).toContain('this.stemDots.points.scale.z = grow;');
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => undefined }) }) });
+    const { scene } = minimalScene06();
+    const layer = { ...scene.panels.main!.layers[0], slices: { continuous: {}, discrete: {} } } as SurfaceLayer;
+    const env = { scope: { scene, state: scene.initial, panel: scene.initial.panels.main! }, clock: scene.clock, q: 0 } as LayerEnv;
+    const draw = new SurfaceDraw({ scene, theme: { background: '#050505', foreground: '#f2f2ef', grid: '#232320' }, geometry: {} } as never, layer, 'k');
+    const parts = draw as unknown as Record<'contCurtainGeo' | 'contLineGeo' | 'stemGeo', BufferGeometry> &
+      Record<'contCurtainMat' | 'contLineMat' | 'stemMat', ShaderMaterial> & { stemDots: { points: Object3D; position: BufferAttribute } };
+    const versions = () => [
+      ...[parts.contCurtainGeo, parts.contLineGeo, parts.stemGeo].map((g) => (g.getAttribute('position') as BufferAttribute).version),
+      parts.stemDots.position.version,
+    ];
+    vi.unstubAllGlobals();
+    draw.update(env, { ...layer, grow: 1 });
+    const built = versions();
+    for (const version of built) expect(version).toBeGreaterThan(0);
+    draw.update(env, { ...layer, grow: 0.25 });
+    expect(versions()).toEqual(built);
+    for (const material of [parts.contCurtainMat, parts.contLineMat, parts.stemMat]) {
+      expect(material.uniforms.uGrow!.value).toBe(0.25);
+      expect(material.vertexShader).toContain('position.z * uGrow');
+    }
+    expect(parts.stemDots.points.scale.z).toBe(0.25);
   });
 });

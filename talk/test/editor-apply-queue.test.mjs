@@ -435,7 +435,7 @@ const HOLD_CHECKS = `(() => {
   const held = new Map();
   let n = 0;
   window.setTimeout = (fn, ms, ...args) => {
-    if (typeof fn !== 'function' || ms !== 500 || !String(fn).includes('.files.render()')) return set(fn, ms, ...args);
+    if (typeof fn !== 'function' || ms !== 500) return set(fn, ms, ...args);
     held.set(--n, () => fn(...args));
     return n;
   };

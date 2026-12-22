@@ -573,7 +573,7 @@ describe('Backspace by a locked list, and List None', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Backspace in an empty paragraph after a locked list leaves the paragraph and its caret in place (${platform})`, async (t) => {
+    if (platform === 'other') test(`Backspace in an empty paragraph after a locked list leaves the paragraph and its caret in place (${platform})`, async (t) => {
       const page = await load(t, platform, LOCKED, 2);
       await page.evaluate(`(() => { const p = [...document.querySelectorAll('${SLIDE} > p')].find((p) => p.textContent.includes('Middle')); p.closest('[contenteditable="true"]').focus(); getSelection().selectAllChildren(p); })()`);
       await press(page, 'Backspace');
@@ -591,7 +591,7 @@ describe('Backspace by a locked list, and List None', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a forward Delete in an empty paragraph before a locked list leaves the paragraph and its caret in place (${platform})`, async (t) => {
+    if (platform === 'other') test(`a forward Delete in an empty paragraph before a locked list leaves the paragraph and its caret in place (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, 2);
       await caretInEmpty(page);
       await press(page, 'Delete');

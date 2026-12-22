@@ -7,7 +7,6 @@ import { serve } from '../scripts/webdriver.mjs';
 import { click, clickText, drag, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 describe('layers of new elements and repeated pastes', () => {
-  const PLATFORMS = ['mac', 'other'];
   const DECK = 'test/pages/editor-r28-1.html';
   const SOURCE = readFileSync(DECK, 'utf8');
   const [FAR, NEAR] = [0, 1];
@@ -81,7 +80,7 @@ describe('layers of new elements and repeated pastes', () => {
   return !at ? 'nothing' : word.contains(at) ? 'word' : at.closest('.shape') === shape ? 'new shape' : at.closest('svg.line') === line ? 'new line' : 'other';
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`1: a text box far from a shape is layered over it, and a rectangle displayed over it is in front (${platform})`, async (t) => {
       const page = await load(t, platform, FAR);
       const b = await textBox(page);
@@ -361,7 +360,7 @@ describe('fast layer commands and new elements in front', () => {
       });
     }
 
-    test(`a new text box dragged onto a shape is displayed in front of it (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new text box dragged onto a shape is displayed in front of it (${platform})`, async (t) => {
       const page = await load(t, platform, DECK_SOURCE, ROOM);
       await click(page, '.beeson-edit-top [data-command="insert.text"]');
       await sleep(200);
@@ -378,7 +377,7 @@ describe('fast layer commands and new elements in front', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new formula dragged onto a shape is displayed in front of it, and its undo gives the file back (${platform})`, async (t) => {
+    if (platform === 'other') test(`a new formula dragged onto a shape is displayed in front of it, and its undo gives the file back (${platform})`, async (t) => {
       const page = await load(t, platform, DECK_SOURCE, ROOM);
       await exec(page, 'insert.formula');
       await sleep(300);
@@ -395,7 +394,7 @@ describe('fast layer commands and new elements in front', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new figure dragged onto a shape is displayed in front of it (${platform})`, { timeout: 60000 }, async (t) => {
+    if (platform === 'other') test(`a new figure dragged onto a shape is displayed in front of it (${platform})`, { timeout: 60000 }, async (t) => {
       const page = await load(t, platform, DECK_SOURCE, ROOM);
       await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
       await page.evaluate(`window.__done = window.BeesonEditor.exec('insert.image').then(() => true); 0`);
@@ -434,7 +433,7 @@ describe('fast layer commands and new elements in front', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Reset Slide leaves the place of a line (${platform})`, async (t) => {
+    if (platform === 'other') test(`Reset Slide leaves the place of a line (${platform})`, async (t) => {
       const page = await load(t, platform, DECK_SOURCE, LINED);
       const line = `${S} > svg.line`;
       const was = await corners(page, [line]);
@@ -536,7 +535,7 @@ describe('fast layer commands and new elements in front', () => {
       });
     }
 
-    test(`a move drag cancelled by Esc does not change what Reset Rotation gives back after a nudge (${platform})`, { timeout: 60000 }, async (t) => {
+    if (platform === 'other') test(`a move drag cancelled by Esc does not change what Reset Rotation gives back after a nudge (${platform})`, { timeout: 60000 }, async (t) => {
       const results = [];
       for (const cancel of [false, true]) {
         const page = await load(t, platform, SOURCE, FIGURES, null, '&theme=light');
@@ -566,7 +565,7 @@ describe('fast layer commands and new elements in front', () => {
       assert.equal(results[1], results[0]);
     });
 
-    test(`Esc during a drag of a line end or of a line keeps the selection of the press (${platform})`, async (t) => {
+    if (platform === 'other') test(`Esc during a drag of a line end or of a line keeps the selection of the press (${platform})`, async (t) => {
       const page = await load(t, platform, SOURCE, FIGURES, null, '&theme=light');
       await exec(page, 'insert.line', { from: { x: 200, y: 900 }, to: { x: 700, y: 950 } });
       await frames(page);

@@ -2787,8 +2787,17 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.capsules).toBe(0);
         expect(seen.readouts).toBe(0);
         const [first, played, changed, paused, scrubbed, sought] = seen.states as [Clock, Clock, Clock, Clock, Clock, Clock];
-        const shown = (clock: Clock): number => Number(/^t = (\S+) TU$/.exec(clock.t)![1]);
-        expect(first).toMatchObject({ playing: false, label: 'Play (k)', title: 'Play (k)', icons: [1, 0], time: 0, scrub: 0, t: 't = 0.000 TU', expected: 0 });
+        const shown = (clock: Clock): number => Number(/^t = \s*(\S+) TU$/.exec(clock.t)![1]);
+        expect(first).toMatchObject({
+          playing: false,
+          label: 'Play (k)',
+          title: 'Play (k)',
+          icons: [1, 0],
+          time: 0,
+          scrub: 0,
+          t: expect.stringMatching(/^t = \s*0\.0000 TU$/),
+          expected: 0,
+        });
         expect(seen.tools).not.toContain('clock');
         expect(seen.tools).not.toContain('play');
         expect(played).toMatchObject({ playing: true, label: 'Pause (k)', title: 'Pause (k)', icons: [0, 1] });

@@ -75,6 +75,7 @@ PREVIEW = re.compile(r'<section class="preview" data-tool="([\w-]+)"></section>\
 RECORDINGS = '<ul class="recordings"></ul>'
 ACCESS_PAGE = '<main class="access">'
 ICON_LINK = re.compile(r'[ \t]*<link rel="(?:icon|apple-touch-icon)"[^>]*>\n')
+HINT = re.compile(r'<link rel="(?:modulepreload|preload)"[^>]*>\n')
 STYLESHEET = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
 FIRST_STYLE = re.compile(r'<link rel="stylesheet"|<style|</head>')
 SCRIPT = re.compile(r'<script(?=[^>]*\ssrc="([^"]+)")([^>]*)></script>')
@@ -854,7 +855,7 @@ def save_as_html(out: Path, folder: str, name: str, data: list[str]) -> Path:
             )
         embedded.append(f'<script type="application/octet-stream" data-path="{path}">{encoded}</script>\n')
     shim = inlined(SAVED_PAGE_SCRIPT.name, SAVED_PAGE_SCRIPT.read_text(encoding="utf-8"), "</script")
-    page = ICON_LINK.sub("", page)
+    page = HINT.sub("", ICON_LINK.sub("", page))
     licensed = any(t.licensed for t in TOOLS if t.folder == folder)
     public = {t.folder for t in TOOLS if (licensed or not t.licensed) and (out / t.folder / "index.html").is_file()}
     page = GENERATED.sub(lambda m: observer_header("../", folder, public, logo=False, page=m[1]), page, 1)

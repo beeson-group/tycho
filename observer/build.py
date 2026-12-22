@@ -69,7 +69,6 @@ TILE = (1600, 1000)
 RECORDING = (1280, 800)
 PLACEHOLDER = re.compile(r'<header class="observer">(.*?)</header>', re.DOTALL)
 GENERATED = re.compile(r'<header class="observer">.*?<div class="observer-page"[^>]*>(.*?)</div>.*?</header>', re.DOTALL)
-TITLE_GAP = "the title of a page, so that the links stay in place on every page"
 TILES = '<ul class="tiles" aria-label="Tools"></ul>'
 PREVIEW = re.compile(r'<section class="preview" data-tool="([\w-]+)"></section>\n')
 RECORDINGS = '<ul class="recordings"></ul>'
@@ -994,7 +993,7 @@ def observer_header(root: str, current: str, present: set[str], *, logo: bool, p
         f'<header class="observer">\n<a class="observer-mark" href="{root or "./"}"{mark}>TyCHO</a>\n'
         f'<span class="observer-logo">{picture}</span>\n{menu}\n'
         f'<div class="observer-links" id="observer-links">\n<nav class="observer-tools" aria-label="Tools"><ul>{entries}</ul></nav>\n'
-        f'<div class="observer-page" data-gap="{TITLE_GAP}">{page}</div>\n{more(root, current, present)}'
+        f'<div class="observer-page">{page}</div>\n{more(root, current, present)}'
         f'<nav class="observer-elsewhere" aria-label="Elsewhere"><ul>{elsewhere}</ul></nav>\n</div>\n</header>'
     )
 

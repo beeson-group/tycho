@@ -855,7 +855,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           const rows = () =>
             [panel.legend, ...panel.legend.shadowRoot.querySelectorAll('.row')].map((r) => {
               const b = r.getBoundingClientRect();
-              return (r.dataset.id?.replace('envelope', 'tangent') ?? 'legend') + ': ' + [b.left, b.top + scrollY, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' ');
+              return (r.dataset.id?.replace('envelope', 'hyperbolic') ?? 'legend') + ': ' + [b.left, b.top + scrollY, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' ');
             });
           const entry = () => {
             const { label, line, colormap } = panel.legend.entries[0];
@@ -995,7 +995,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
     expect(seen.drawn).toEqual([true, false, true]);
     expect(seen.kept).toEqual(['envelope', 'quadrupling', 'tripling']);
     expect(seen.along.map(([id, tag, off]) => [id, tag, off])).toEqual(
-      seen.before.map(([id]) => (id === 'family' ? [id, 'BUTTON', 'on'] : id === 'tangent' ? ['envelope', 'BUTTON', 'off'] : [id, 'DIV', 'off'])),
+      seen.before.map(([id]) => (id === 'family' ? [id, 'BUTTON', 'on'] : id === 'hyperbolic' ? ['envelope', 'BUTTON', 'off'] : [id, 'DIV', 'off'])),
     );
     expect(seen.along.map((r) => r[3])).toEqual(seen.before.map((r) => r[3]));
     expect(seen.after).toEqual(seen.before);

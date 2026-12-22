@@ -2104,7 +2104,7 @@ export class ParameterPanel {
   #legend(data, curve) {
     const family = data.color ? { colormap: { name: data.color.colormap, range: data.color.truncate ?? [0, 1] } } : { line: {} };
     const envelope = { id: "envelope", label: "Envelope", line: { band: true, opacity: 0.3 } };
-    const { tangent, ...others } = BIFURCATION;
+    const { hyperbolic, ...others } = BIFURCATION;
     const entries = [
       ...(this.#envelopeShown
         ? [
@@ -2116,11 +2116,9 @@ export class ParameterPanel {
               ? { id: "family", label: "Member", alternate: "Family", ...curve }
               : { id: "family", label: "Family", alternate: "Member", ...family },
           ]),
-      ...(this.#orbitEnvelopeShown ? [{ ...envelope, alternate: tangent.label }] : []),
       ...Object.entries(this.#orbitEnvelopeShown ? others : BIFURCATION).map(([id, { label, marker }]) => ({
         id,
         label,
-        ...(id === "tangent" && this.#horizons !== null ? { alternate: envelope.label } : {}),
         marker: {
           shape: marker,
           ...(SAMPLE[marker] ?? {
@@ -2131,6 +2129,7 @@ export class ParameterPanel {
           }),
         },
       })),
+      ...(this.#orbitEnvelopeShown ? [{ ...envelope, alternate: hyperbolic.label }] : []),
     ]
       .slice(0, 1 + Object.keys(BIFURCATION).length)
       .map((entry) =>

@@ -337,10 +337,10 @@ input[type=checkbox] { accent-color: var(--accent); }
 .labels, .preadout, .perror, .drop, .cbars { pointer-events: none; }
 .labels { position: absolute; inset: 0; z-index: 1; overflow: hidden; }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; line-height: ${2 * HALF_LINE_HEIGHT}px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
-.cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; }
+.cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; max-width: calc(100% - 20px); }
 .cbars.tight > .cbar { display: none; }
-.cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-height: 100%; font-size: 11px; color: var(--dim); }
-.cbar-t { flex: none; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; max-height: 100%; font-size: 11px; color: var(--dim); }
+.cbar-t { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cbar-b { display: flex; gap: 10px; height: 120px; flex: 0 1 auto; min-height: 0; }
 .cbar-g { position: relative; width: 8px; border: 1px solid var(--line); }
 .cbar-g.live { width: 12px; pointer-events: auto; cursor: ns-resize; touch-action: none; }
@@ -1054,6 +1054,7 @@ export class TychoViewerElement extends Base {
   private readonly onPageHide = () => this.flushSave();
   private unsubscribe: (() => void) | null = null;
   private lastPanels: State['panels'] | null = null;
+  private shownPanels = '';
   private lastLayout: Layout | null = null;
   private refreshExport: (() => void) | null = null;
   private cancelExport: (() => void) | null = null;
@@ -1696,7 +1697,7 @@ export class TychoViewerElement extends Base {
 
   /**
    * The current state (rule `state`), or null before a scene loads. It contains the shown panels, their layout and cameras, the input values,
-   * and the clock channel.
+   * and the clock channel. The event `tycho-panels` is fired when other panels of the scene are shown.
    *
    * The state is kept in local storage under a hash of scene.tys, hence two pages of one scene on one site share it. A stored state is
    * repaired against the scene before use.
@@ -2128,10 +2129,13 @@ export class TychoViewerElement extends Base {
       const st = store.state;
       if (st.panels !== this.lastPanels) this.syncPanels();
       if (st.layout !== this.lastLayout || st.panels !== this.lastPanels) this.layoutDom();
+      const before = this.shownPanels;
+      this.shownPanels = String(Object.values(st.panels).map((p) => p!.panel));
       this.lastPanels = st.panels;
       this.lastLayout = st.layout;
       this.syncWidgets();
       this.save();
+      if (before !== '' && this.shownPanels !== before) this.dispatchEvent(new CustomEvent('tycho-panels', { bubbles: true, composed: true }));
     } else if (change === 'playing') {
       if (this.playback !== null) this.playback.clock.playing = store.playing;
       this.meter.reset();

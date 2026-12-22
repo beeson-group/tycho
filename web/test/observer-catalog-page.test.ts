@@ -807,6 +807,95 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       }
     }
 
+    for (const { name, width, height, phone } of [
+      { name: 'a phone 390 px wide', width: 390, height: 844, phone: true },
+      { name: 'a desktop', width: 1440, height: 900, phone: false },
+    ]) {
+      it(`shows the whole title of the colorbar for every colormap variable in both unit systems, also in letters 20 percent wider, and moves no other part of the viewer, on ${name}`, async () => {
+        await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+        await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+        await chrome.evaluate(READY);
+        const seen = await run<{ cut: string[]; moves: string[]; titles: string[] }>(`
+          const root = document.querySelector('tycho-viewer').shadowRoot;
+          const parts = () =>
+            ['.panel', '.pbody', '.pheader', 'canvas', '.cbar-g', 'tycho-legend', 'tycho-tool-strip', 'footer'].map((s) => {
+              const r = root.querySelector(s)?.getBoundingClientRect();
+              return s + ': ' + [r?.left, r?.top, r?.width, r?.height].map((x) => Math.round(x * 10) / 10).join(' ');
+            });
+          const title = () => root.querySelector('.cbar-t');
+          const before = parts();
+          const [cut, moves, titles] = [[], [], []];
+          for (const id of ['du', 'km']) {
+            const input = document.querySelector('#units input[value=' + id + ']');
+            input.checked = true;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            await settle();
+            for (const variable of [...control('color').options].map((o) => o.value)) {
+              await set(control('color'), variable);
+              titles.push(title().textContent);
+              for (const wider of [1, 1.2]) {
+                title().style.fontSize = 11 * wider + 'px';
+                title().style.lineHeight = '15px';
+                const text = document.createRange();
+                text.selectNodeContents(title());
+                const [t, b, p] = [text, title(), root.querySelector('.pbody')].map((e) => e.getBoundingClientRect());
+                if (t.left < b.left - 0.5 || t.right > b.right + 0.5 || b.left < p.left) cut.push(wider + ': ' + title().textContent);
+              }
+              title().style.fontSize = title().style.lineHeight = '';
+              const now = parts();
+              moves.push(...now.filter((place, k) => place !== before[k]).map((place) => title().textContent + ': ' + place));
+            }
+          }
+          return { cut, moves, titles };`);
+        expect(new Set(seen.titles).size).toBeGreaterThan(5);
+        expect(seen.cut).toEqual([]);
+        expect(seen.moves).toEqual([]);
+      }, 120_000);
+
+      it(`writes the clock with four decimals, and keeps its decimal point, its unit, and the scrubber in place through a loop, for another member, and in both unit systems, on ${name}`, async () => {
+        await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+        await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+        await chrome.evaluate(READY);
+        const seen = await run<{ texts: string[]; points: Record<string, string[]>; bars: string[]; outside: string[] }>(`
+          const v = document.querySelector('tycho-viewer');
+          const time = document.querySelector('#clock .time');
+          const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((x) => Math.round(x * 10) / 10).join(' '); };
+          const [texts, points, bars, outside] = [[], {}, new Set(), []];
+          for (const id of ['du', 'km']) {
+            const input = document.querySelector('#units input[value=' + id + ']');
+            input.checked = true;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            await settle();
+            const at = new Set();
+            for (const member of [0, control('member').count - 1]) {
+              await set(control('member'), member);
+              for (let k = 0; k < 24; k++) {
+                v.seek(k / 2);
+                await new Promise((r) => requestAnimationFrame(r));
+                texts.push(time.textContent);
+                const range = document.createRange();
+                const dot = time.textContent.indexOf('.');
+                range.setStart(time.firstChild, dot);
+                range.setEnd(time.firstChild, dot + 1);
+                at.add(String(Math.round(range.getBoundingClientRect().left * 2) / 2));
+                bars.add(box(time) + ' | ' + box(document.querySelector('#clock tycho-clock')));
+                range.selectNodeContents(time);
+                if (range.getBoundingClientRect().left < time.getBoundingClientRect().left - 0.5) outside.push(time.textContent);
+              }
+            }
+            points[id] = [...at];
+          }
+          return { texts, points, bars: [...bars], outside };`);
+        for (const text of seen.texts) expect(text).toMatch(/^t = \u2007*\d+\.\d{4} (TU|days)$/);
+        expect(new Set(seen.texts.map((t) => t.replace(/\D/g, '').length)).size, 'the period in days passes 10').toBeGreaterThan(1);
+        expect([seen.points.du!.length, seen.points.km!.length]).toEqual([1, 1]);
+        expect(seen.bars).toHaveLength(1);
+        expect(seen.outside).toEqual([]);
+      }, 120_000);
+    }
+
     it('widens the color range of an orbit whose local stability varies by less than 5% to 5% of its mean about its middle, and keeps the own range of an orbit that varies more', async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
       await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });

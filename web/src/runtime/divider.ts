@@ -20,6 +20,9 @@ const CSS = `
 @media (hover: hover) { .hit:hover .line { opacity: var(--tycho-divider-active, 1); } }
 :host(:focus-visible) .line { opacity: 1; }
 :host([dragged]) .line { opacity: var(--tycho-divider-active, 1); }
+:host([grip]) .hit::before { content: ''; position: absolute; inset: 0; margin: auto; border-radius: 2px; background: color-mix(in srgb, var(--highlight) 45%, transparent); }
+:host([grip]:not([orientation=horizontal])) .hit::before { width: 4px; height: 36px; }
+:host([grip][orientation=horizontal]) .hit::before { width: 36px; height: 4px; }
 @media (pointer: coarse) {
   :host(:not([orientation=horizontal])) .hit { left: ${-HIT_COARSE / 2}px; width: ${HIT_COARSE}px; }
   :host([orientation=horizontal]) .hit { top: ${-HIT_COARSE / 2}px; height: ${HIT_COARSE}px; }
@@ -41,6 +44,10 @@ const number = (text: string | null, fallback: number) => {
  * The length is the one of the part before the bar, i.e. to its left or above it, or with `side="after"` the one of the part after it.
  * The attributes `min`, `max`, and `default` are lengths in pixels. The length is clamped to `[min, max]`, also when the page changes
  * either bound, e.g. after a resize of the window. Home and a double click set the length back to `default`.
+ *
+ * With `default="auto"`, the property is not set until the bar is moved, and is removed again by Home and a double click. The part is then
+ * laid out by the page, e.g. in the room that the other parts leave, and the length is measured on the part, which is the element next to
+ * the bar in the document. The attribute `grip` displays a short handle at the middle of the bar.
  *
  * The bar is laid out with a width of zero, or a height of zero when horizontal, and is placed by the page on the edge between the two
  * parts. A pointer is caught within 12 px around this edge, and within 28 px on a touch screen. During a drag, the property is written
@@ -70,6 +77,7 @@ export class TychoDividerElement extends Base {
   private frame = 0;
   private held: HTMLElement | null = null;
   private dragging = false;
+  private sized: ResizeObserver | null = null;
 
   constructor() {
     super();
@@ -81,7 +89,7 @@ export class TychoDividerElement extends Base {
     hit.append(line);
     root.append(partStyle(CSS), hit);
     hit.addEventListener('pointerdown', (e) => this.press(e, hit));
-    hit.addEventListener('dblclick', () => this.settle(this.default));
+    hit.addEventListener('dblclick', () => this.reset());
     this.addEventListener('keydown', (e) => this.key(e));
   }
 
@@ -113,8 +121,9 @@ export class TychoDividerElement extends Base {
     this.setAttribute('max', String(v));
   }
 
-  /** The length at the start, set back by Home and a double click, in pixels, by default `min`. */
+  /** The length at the start, set back by Home and a double click, in pixels, by default `min`. With `default="auto"`, the measured length. */
   get default(): number {
+    if (this.auto) return this.measured();
     return number(this.getAttribute('default'), this.min);
   }
 
@@ -144,7 +153,8 @@ export class TychoDividerElement extends Base {
 
   /** The length, in pixels, clamped to `[min, max]`. A length set by the page is written to the custom property without an event. */
   get value(): number {
-    return Number.isFinite(this.length) ? this.length : this.clamp(this.default);
+    if (Number.isFinite(this.length)) return this.length;
+    return this.auto ? this.measured() : this.clamp(this.default);
   }
 
   set value(v: number) {
@@ -157,6 +167,14 @@ export class TychoDividerElement extends Base {
     if (!this.hasAttribute('tabindex')) this.tabIndex = 0;
     if (!this.hasAttribute('aria-label')) this.setAttribute('aria-label', 'Resize');
     this.sync();
+    if (!this.auto) return;
+    this.sized = new ResizeObserver(() => this.write());
+    requestAnimationFrame(() => this.neighbor && this.sized?.observe(this.neighbor));
+  }
+
+  disconnectedCallback(): void {
+    this.sized?.disconnect();
+    this.sized = null;
   }
 
   attributeChangedCallback(name: string, before: string | null, after: string | null): void {
@@ -167,6 +185,19 @@ export class TychoDividerElement extends Base {
 
   private get vertical(): boolean {
     return this.getAttribute('orientation') !== 'horizontal';
+  }
+
+  private get auto(): boolean {
+    return this.getAttribute('default') === 'auto';
+  }
+
+  private get neighbor(): Element | null {
+    return this.sign < 0 ? this.nextElementSibling : this.previousElementSibling;
+  }
+
+  private measured(): number {
+    const box = this.neighbor?.getBoundingClientRect();
+    return box === undefined ? 0 : Math.round(this.vertical ? box.width : box.height);
   }
 
   private get sign(): number {
@@ -190,19 +221,21 @@ export class TychoDividerElement extends Base {
 
   private sync(): void {
     this.setAttribute('aria-orientation', this.vertical ? 'vertical' : 'horizontal');
-    this.length = this.clamp(Number.isFinite(this.length) ? this.length : this.default);
+    if (Number.isFinite(this.length) || !this.auto) this.length = this.clamp(Number.isFinite(this.length) ? this.length : this.default);
     this.write();
   }
 
   private write(): void {
+    const property = this.getAttribute('property');
+    if (property && this.auto && !Number.isFinite(this.length)) this.target?.style.removeProperty(property);
     const value = this.value;
     this.setAttribute('aria-valuenow', String(value));
     this.setAttribute('aria-valuemin', String(this.min));
     if (Number.isFinite(this.max)) this.setAttribute('aria-valuemax', String(this.max));
     else this.removeAttribute('aria-valuemax');
-    const property = this.getAttribute('property');
     const text = `${value}px`;
-    if (property && this.target && this.target.style.getPropertyValue(property) !== text) this.target.style.setProperty(property, text);
+    if (property && Number.isFinite(this.length) && this.target && this.target.style.getPropertyValue(property) !== text)
+      this.target.style.setProperty(property, text);
   }
 
   private fire(type: 'input' | 'change'): void {
@@ -216,13 +249,27 @@ export class TychoDividerElement extends Base {
     this.fire('change');
   }
 
+  private reset(): void {
+    if (!this.auto) return this.settle(this.default);
+    this.restore(NaN);
+    this.fire('change');
+  }
+
+  private restore(length: number): void {
+    const before = this.value;
+    this.length = this.clamp(length);
+    this.write();
+    if (this.value !== before) this.fire('input');
+  }
+
   private key(e: KeyboardEvent): void {
     const toward: Record<string, number> = this.vertical ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 };
     const step = toward[e.key];
     if (step === undefined && e.key !== 'Home') return;
     e.preventDefault();
     e.stopPropagation();
-    this.settle(step === undefined ? this.default : this.value + this.sign * step * STEP);
+    if (step === undefined) this.reset();
+    else this.settle(this.value + this.sign * step * STEP);
   }
 
   private press(e: PointerEvent, hit: HTMLElement): void {
@@ -230,6 +277,7 @@ export class TychoDividerElement extends Base {
     hit.setPointerCapture(e.pointerId);
     this.toggleAttribute('dragged', true);
     this.dragging = true;
+    const held = this.length;
     const from = this.value;
     const at = (p: PointerEvent) => (this.vertical ? p.clientX : p.clientY);
     const start = at(e);
@@ -251,12 +299,13 @@ export class TychoDividerElement extends Base {
       this.frame = 0;
       this.removeAttribute('dragged');
       this.dragging = false;
-      if (e.type === 'pointercancel') return this.settle(from);
+      if (e.type === 'pointercancel' || wanted === from) {
+        this.restore(held);
+        return this.fire('change');
+      }
       const least = this.endLength(this.sign > 0 ? this.max : this.min);
       if (!this.collapsible || this.endLength(wanted) >= Math.max(SNAP, least / 2)) return this.settle(wanted);
-      const dragged = this.value;
-      this.value = from;
-      if (this.value !== dragged) this.fire('input');
+      this.restore(held);
       this.removed = true;
     };
     hit.addEventListener('pointermove', move);

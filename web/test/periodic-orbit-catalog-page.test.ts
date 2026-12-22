@@ -2550,7 +2550,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             return {
               outside: parts.filter((s) => r(s).top < 0 || r(s).bottom > innerHeight + 1 || r(s).left < 0 || r(s).right > innerWidth + 1 || r(s).height < 30),
               table: r('#about').top,
-              left: Object.fromEntries([...parts, '#choose', '#look'].map((s) => [s, Math.round(r(s).left)])),
+              left: Object.fromEntries([...parts, '#choose'].map((s) => [s, Math.round(r(s).left)])),
               top: Object.fromEntries(parts.map((s) => [s, Math.round(r(s).top)])),
               viewer: [r('#stage').width, r('#stage').height, r('#stage').top, r('#stage').bottom],
               observer: r('.observer').bottom,
@@ -2566,7 +2566,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           const { left, top } = at;
           expect(left['#stage']).toBe(0);
           expect(left['#choose']).toBe(Math.round(at.viewer[0]!));
-          expect(left['#look']).toBe(left['#choose']);
+          expect(left['#member']).toBe(left['#choose']);
           expect(left['#member']).toBe(left['#chart']);
           expect(
             top['#title']! < top['#menus']! && top['#menus']! < top['#filters']! && top['#filters']! < top['#member']! && top['#member']! < top['#chart']!,
@@ -2575,7 +2575,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
 
       if (phone)
         it('has no line to drag between columns in its one column', async () => {
-          expect(await run(`return document.querySelector('tycho-divider').getClientRects().length;`)).toBe(0);
+          expect(await run(`return document.querySelector('#first > tycho-divider').getClientRects().length;`)).toBe(0);
         });
       else
         it('sets the widths of its two columns by a drag of the line between them and by the arrow keys, and paints the viewer and the parameter panel again', async () => {
@@ -2595,11 +2595,11 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
               await new Promise((r) => setTimeout(r, 100));
               await settle();
               const r = (e) => e.getBoundingClientRect();
-              const divider = document.querySelector('tycho-divider');
+              const divider = document.querySelector('#first > tycho-divider');
               return {
                 line: Math.round(r(divider).left + r(divider).width / 2),
                 stage: Math.round(r(document.querySelector('#stage')).width),
-                look: Math.round(r(document.querySelector('#look')).left),
+                look: Math.round(r(document.querySelector('#member')).left),
                 viewer: Math.round(r(document.querySelector('tycho-viewer').shadowRoot.querySelector('canvas')).width),
                 chart: Math.round(r(document.querySelector('#chart canvas')).width),
                 focused: document.activeElement === divider,

@@ -1342,7 +1342,8 @@ export class ParameterPanel {
   #list(parameters) {
     const ids = parameters.map((p) => p.id);
     const along = (id) => parameters.find((p) => p.id === id)?.along === true;
-    const pairs = (x, y) => along(x) === along(y) || (!along(x) && PARAMETER[y]?.envelope === true);
+    const spatial = INITIAL_STATE.every((id) => ids.includes(id));
+    const pairs = (x, y) => along(x) === along(y) || (spatial && !along(x) && PARAMETER[y]?.envelope === true);
     const fallback = { x: ids[0], y: ids[Math.min(1, ids.length - 1)] };
     for (const key of ["x", "y"]) {
       if (ids.length === 0 || ids.includes(this.axes[key])) continue;

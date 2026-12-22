@@ -188,7 +188,10 @@ export function computeAlong(orbit, id, massRatio, horizon, done) {
   const period = periodOf(orbit);
   let entry = JOBS.get(orbit);
   if (entry?.horizon === horizon && entry.job.done && entry.job.values !== null) Object.assign(alongColumns(orbit), { [id]: entry.job.values, horizon });
-  if (alongCached(orbit, id, horizon) !== undefined) return null;
+  if (alongCached(orbit, id, horizon) !== undefined) {
+    if (entry !== undefined && entry.horizon !== horizon) entry.listeners.clear();
+    return null;
+  }
   if (entry === undefined) {
     const listeners = new Set();
     const time = alongOrbit(orbit, "time");

@@ -106,7 +106,7 @@ const set = async (control, value) => {
   await frames();
 };
 Object.assign(globalThis, { COLORMAP, UNITS, axisParameters, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf });
-Object.assign(globalThis, { clocks, MU, orbitOf, along, alongOrbit, alongCached, atClock, PARAMETER });
+Object.assign(globalThis, { clocks, MU, orbitOf, along, alongOrbit, alongCached, computeAlong, atClock, PARAMETER });
 </script>
 </body>
 </html>
@@ -1034,6 +1034,53 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           return { ms, settled };`);
         expect(seen.ms).toBeLessThan(REDRAW_BUDGET_MS);
         expect(seen.settled).toBe(true);
+      });
+
+      it('keeps the local stability of the horizon that is set when the computation of another horizon ends after the horizon returned to it and before the panel is drawn again', async () => {
+        const seen = await run<{ back: boolean; ended: boolean; drawn: boolean; other: boolean }>(`
+          const o = orbitOf(17);
+          const at = (horizon) => given(20, along({ current: 17, horizon }));
+          panel.draw(at(1));
+          await set(panel.menus.x, 'phase');
+          await set(panel.menus.y, 'local');
+          while (alongCached(o, 'local', 1) === undefined) await new Promise((r) => setTimeout(r, 50));
+          await new Promise((r) => setTimeout(r, 150));
+          await frames();
+          const set1 = alongCached(o, 'local', 1);
+          const native = [requestAnimationFrame, cancelAnimationFrame];
+          const queued = new Map();
+          let count = 0;
+          globalThis.requestAnimationFrame = (f) => (queued.set(++count, f), count);
+          globalThis.cancelAnimationFrame = (k) => queued.delete(k);
+          const everyFrame = () => {
+            for (let k = 0; queued.size > 0; k++) {
+              if (k > 1e5) throw new Error('the frames did not end');
+              const now = [...queued.values()];
+              queued.clear();
+              for (const f of now) f(performance.now());
+            }
+          };
+          const seen = {};
+          try {
+            const page = computeAlong(o, 'local', MU, 4, () => {});
+            panel.draw(at(4));
+            seen.back = computeAlong(o, 'local', MU, 1, () => {}) === null;
+            page.cancel();
+            everyFrame();
+            seen.ended = alongCached(o, 'local', 1) === set1;
+            panel.draw(at(1));
+            everyFrame();
+            seen.drawn = alongCached(o, 'local', 1) === set1 && panel.hits.curve?.time === alongOrbit(o, 'time');
+            seen.other = computeAlong(o, 'local', MU, 4, () => {}) === null && alongCached(o, 'local', 4) !== undefined;
+          } finally {
+            [globalThis.requestAnimationFrame, globalThis.cancelAnimationFrame] = native;
+            for (const f of queued.values()) requestAnimationFrame(f);
+          }
+          await set(panel.menus.x, 'jacobi');
+          panel.draw(given(20));
+          await frames();
+          return seen;`);
+        expect(seen).toEqual({ back: true, ended: true, drawn: true, other: true });
       });
 
       it('computes the local stability of 10 members one member per task, and draws them once all are computed', async () => {

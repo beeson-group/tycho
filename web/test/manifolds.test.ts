@@ -380,9 +380,10 @@ describe('the local stability', () => {
     let step = steps.next();
     while (!step.done) {
       yields++;
-      const t0 = performance.now();
+      const before = process.threadCpuUsage();
       step = steps.next();
-      longest = Math.max(longest, performance.now() - t0);
+      const { user, system } = process.threadCpuUsage(before);
+      longest = Math.max(longest, (user + system) / 1000);
     }
     expect(yields).toBeGreaterThan(1000);
     expect(longest).toBeLessThan(8);

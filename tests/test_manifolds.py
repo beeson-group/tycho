@@ -389,12 +389,15 @@ def test_an_arc_stops_at_the_propagation_time_at_the_escape_radius_and_at_the_bo
     ],
     ids=["saturn-enceladus-longp-l4", "sun-earth-longp-l5", "saturn-titan-longp-l4"],
 )
-def test_a_long_period_orbit_about_l4_or_l5_is_stable_as_jpl_gives_it(mass_ratio, state, period):
+def test_a_long_period_orbit_about_l4_or_l5_is_stable_as_jpl_gives_it(monkeypatch, mass_ratio, state, period):
     recipe = {"model": "cr3bp/1", "state": state, "period": period, "mass_ratio": mass_ratio}
+    factorize, factorizations = cr3bp._factorize, []
+    monkeypatch.setattr(cr3bp, "_factorize", lambda orbit: factorizations.append(factorize(orbit)) or factorizations[-1])
     result = ty.manifold_starts(recipe, count=4)
     assert result.status == "stable"
     assert result.starts == []
-    assert all(symplectic_defect(factor) < ty.SYMPLECTIC_TOLERANCE for factor in node_factors(recipe)[1])
+    (factorization,) = factorizations
+    assert all(symplectic_defect(factor) < ty.SYMPLECTIC_TOLERANCE for factor in factorization.factors)
 
 
 def test_the_symplectic_defect_is_near_0_for_a_monodromy_matrix_and_above_the_tolerance_for_a_perturbed_one():

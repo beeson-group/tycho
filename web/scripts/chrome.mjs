@@ -26,6 +26,7 @@ export function chromeArgs(profile, port, platform = process.platform) {
 export async function closeChrome(child, port, wait = 5000) {
   const running = () => child.exitCode === null && child.signalCode === null;
   const exited = new Promise((done) => (running() ? child.once('exit', done) : done(null)));
+  void exited.then(() => child.stderr?.destroy());
   const exitedWithin = async (ms) => {
     let timer;
     await Promise.race([exited, new Promise((done) => (timer = setTimeout(done, ms)))]);

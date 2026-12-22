@@ -97,11 +97,16 @@ def test_the_rule_in_javascript_leaves_out_what_the_python_rule_leaves_out_in_a_
 
 @pytest.mark.skipif(not INPUT.is_file(), reason=f"{INPUT} is missing. Download it with `uv run python observer/build.py --fetch`")
 @pytest.mark.parametrize("key", REAL)
-def test_the_rule_in_javascript_finds_the_marks_of_the_python_rule_on_a_planar_family_of_the_catalog(key):
+def test_the_rule_in_javascript_finds_the_marks_of_the_python_rule_on_a_planar_family_of_the_catalog(processes, key):
     data = Container.read(INPUT)
     branch = next(b for b in data.meta["catalog"]["branches"] if b["key"] == key)
     system = next(s for s in data.meta["catalog"]["systems"] if s["id"] == branch["system"])
-    nu = _in_and_out_of_plane(data.array(f"{key}/state"), data.array(f"{key}/period"), system["mass_ratio"])
+    state, period = data.array(f"{key}/state"), data.array(f"{key}/period")
+    members = [slice(k, None, 4) for k in range(4)]
+    parts = processes.map(_in_and_out_of_plane, [state[k] for k in members], [period[k] for k in members], [system["mass_ratio"]] * 4)
+    nu = np.empty((len(state), 2), dtype=complex)
+    for k, part in zip(members, parts, strict=True):
+        nu[k] = part
     given, marks = _case(nu, data.array(f"{key}/jacobi"), [int(i) for i in branch["pieces"]], data.array(f"{key}/stability"))
     assert _marks_in_javascript([given]) == [marks]
     assert len(marks) > 2

@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -789,15 +790,24 @@ def _label_boxes(solar_system_ephemeris, tmp_path, sizes, flybys=False, **job) -
             | reveal(moon.name)
         )
     scene.write_html(tmp_path / "page.html")
-    path = tmp_path / "job.json"
-    path.write_text(json.dumps({"page": str(tmp_path / "page.html"), "sizes": sizes, "views": jobs, **job}))
     script = ROOT / "tests" / "fixtures" / "solar-system-ephemeris" / "labels-in-panel.ts"
-    run = subprocess.run(["node", str(script), str(path)], capture_output=True, text=True, timeout=900, check=False)
-    assert run.returncode == 0, run.stderr
-    result = json.loads(run.stdout.strip().splitlines()[-1])
-    if "skip" in result:
-        pytest.skip(result["skip"])
-    return result
+    count = 3
+    parts = [([size], jobs) for size in sizes] if len(sizes) > 1 else [(sizes, jobs[k::count]) for k in range(count)]
+
+    def run(k: int) -> subprocess.CompletedProcess[str]:
+        path = tmp_path / f"job-{k}.json"
+        path.write_text(json.dumps({"page": str(tmp_path / "page.html"), "sizes": parts[k][0], "views": parts[k][1], **job}))
+        return subprocess.run(["node", str(script), str(path)], capture_output=True, text=True, timeout=900, check=False)
+
+    with ThreadPoolExecutor(count) as threads:
+        runs = list(threads.map(run, range(len(parts))))
+    results = []
+    for done in runs:
+        assert done.returncode == 0, done.stderr
+        results.append(json.loads(done.stdout.strip().splitlines()[-1]))
+    if "skip" in results[0]:
+        pytest.skip(results[0]["skip"])
+    return {found: [line for result in results for line in result[found]] for found in ("failures", "overlaps")}
 
 
 @NEEDS_EPHEMERIS

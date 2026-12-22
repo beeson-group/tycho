@@ -63,6 +63,13 @@ repos:
         language: pygrep
         entry: PyBind|Numpy|Cmake|CCache|Github|PyTest|PyDyLAN|pyDyLAN|PyDylan|Pydylan|pyDylan|PyTycho|Tycho Talk
         exclude: ^\.pre-commit-config\.yaml$
+      - id: words
+        name: Check the words of tycho.talk that a person reads
+        language: node
+        entry: node .github/check_words.mjs
+        additional_dependencies: ["esbuild@0.28.2"]
+        always_run: true
+        pass_filenames: false
 
   - repo: https://github.com/abravalheri/validate-pyproject
     rev: "0.26"

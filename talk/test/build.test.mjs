@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -141,4 +141,14 @@ test('theme/session-git.js is under 14 kB', () => {
 test('theme/session-history.js is under 40 kB', () => {
   const size = statSync(resolve('theme/session-history.js')).size;
   assert.ok(size < 40 * 1024, `theme/session-history.js is ${Math.round(size / 1024)} kB`);
+});
+
+const BUNDLES = /^theme\/(?:beeson|live-show|editor|editor-tex|editor-pdf|editor-session|session|session-history|session-git)\.js$|^theme\/edit\.mjs$/;
+
+test('each bundle that npm run build writes opens with its legal banner', () => {
+  const bundles = readdirSync('theme')
+    .map((f) => `theme/${f}`)
+    .filter((f) => BUNDLES.test(f));
+  assert.equal(bundles.length, 10);
+  for (const file of bundles) assert.match(readFileSync(file, 'utf8'), /^\/\*! \S+ \d+\.\d+\.\d+\S*, .+ AGPL-3\.0 license, https:\/\/github\.com\/beeson-group\/tycho\/tree\/main\/talk\. /, file);
 });

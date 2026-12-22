@@ -12,14 +12,14 @@
   },
   "views": {
     "full": {
-      "bytes": 3639974,
+      "bytes": 3639896,
       "files": {
         "brand/favicon-32x32.png": 2740,
         "header.css": 6250,
         "header.js": 2482,
         "solar-system-ephemeris/arrays.js": 8552,
         "solar-system-ephemeris/home.tyd": 1879488,
-        "solar-system-ephemeris/index.html": 3820,
+        "solar-system-ephemeris/index.html": 3742,
         "solar-system-ephemeris/page.css": 231,
         "solar-system-ephemeris/scene.tys": 175782,
         "solar-system-ephemeris/views.json": 524,
@@ -187,8 +187,8 @@
     "cpu_throttling": 4,
     "machine": "AMD EPYC 9V74 80-Core Processor",
     "median_ms": {
-      "full": 9.461,
-      "earth": 8.51
+      "full": 9.656,
+      "earth": 8.429
     }
   }
 }

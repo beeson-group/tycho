@@ -1817,13 +1817,14 @@ describe.skipIf(chromePath === null || !built || !previewed || !existsSync(join(
     let origin: string;
     let asked: string[] = [];
     let open = 0;
+    let visits = 0;
 
     beforeAll(async () => {
       server = createServer((req, res) => {
-        const [, side, path] = /^\/(hinted|plain)\/(.*)$/.exec(decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)) ?? [];
+        const [, side, visited, path] = /^\/(hinted|plain)-(\d+)\/(.*)$/.exec(decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)) ?? [];
         let file = join(observer, path ?? '');
         if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-        if (side === undefined || !existsSync(file)) return void res.writeHead(404).end();
+        if (Number(visited) !== visits || !existsSync(file)) return void res.writeHead(404).end();
         asked.push(relative(observer, file).replaceAll('\\', '/'));
         open++;
         res.on('close', () => open--);
@@ -1848,9 +1849,9 @@ describe.skipIf(chromePath === null || !built || !previewed || !existsSync(join(
     });
 
     const visit = async (side: string, page: string) => {
-      const root = `${origin}/${side}/`;
       await chrome.send('Page.navigate', { url: 'about:blank' });
       while (open > 0) await new Promise((r) => setTimeout(r, 20));
+      const root = `${origin}/${side}-${++visits}/`;
       asked = [];
       await chrome.send('Page.navigate', { url: root + page });
       await chrome.evaluate(DISPLAYED);

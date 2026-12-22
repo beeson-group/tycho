@@ -70,6 +70,12 @@ repos:
         additional_dependencies: ["esbuild@0.28.2"]
         always_run: true
         pass_filenames: false
+      - id: comments
+        name: Check that the code has no comments
+        language: system
+        entry: node .github/check_comments.mjs
+        always_run: true
+        pass_filenames: false
 
   - repo: https://github.com/abravalheri/validate-pyproject
     rev: "0.26"

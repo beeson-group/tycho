@@ -23,7 +23,7 @@ const OPERAND_KEYWORDS = new Set([
 const STATEMENT_HEADS = new Set(['if', 'while', 'for', 'with']);
 const BLOCK_KEYWORDS = new Set(['else', 'do', 'try', 'finally', 'static']);
 
-function skipQuoted(text: string, i: number, quote: string): number {
+export function skipQuoted(text: string, i: number, quote: string): number {
   i++;
   while (i < text.length && text[i] !== quote && text[i] !== '\n') i += text[i] === '\\' ? 2 : 1;
   return i + 1;
@@ -54,7 +54,7 @@ function embeddedComments(text: string, from: number, to: number, offset: number
   return [...part.matchAll(/\/\*[\s\S]*?\*\/|(?<=\n)[ \t]*\/\/.*/g)].map((m) => ({ at: offset + from + m.index + m[0].search(/\S/), text: m[0].trim() }));
 }
 
-export function scriptComments(text: string, offset = 0): Comment[] {
+export function scriptComments(text: string, offset = 0, inTemplates = true): Comment[] {
   const found: Comment[] = [];
   const parens: boolean[] = [];
   const braces: string[] = [];
@@ -64,7 +64,7 @@ export function scriptComments(text: string, offset = 0): Comment[] {
   if (i < 0) return found;
   const enterTemplate = (from: number) => {
     i = skipTemplateText(text, from);
-    found.push(...embeddedComments(text, from, i, offset));
+    if (inTemplates) found.push(...embeddedComments(text, from, i, offset));
     if (text[i] === '$') {
       braces.push('template');
       i += 2;

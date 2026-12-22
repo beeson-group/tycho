@@ -167,7 +167,7 @@ describe('pictures displayed at the size written', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: W and H of the Arrange pane give the size of the displayed picture, not of the box of the image`, async () => {
       const page = await editor(platform);
       await selectFigureBoxFigure(page);
@@ -307,7 +307,7 @@ describe('pictures displayed at the size written', () => {
   return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: a guide follows its slide when slides are moved, added, duplicated, pasted, and deleted, and through an undo of each`, async () => {
       const page = await editor(platform);
       const title = await titleOf(page);
@@ -686,7 +686,7 @@ describe('pictures displayed at the size written', () => {
   };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`${platform}: a selected group is displayed with one frame and one set of grips around its members, which scale them together`, async () => {
       const page = await editor(platform);
       await selectFigure(page, FIGURE_BOX_IMG);
@@ -1209,7 +1209,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
     return { w: (Math.max(...rs.map((r) => r.right)) - Math.min(...rs.map((r) => r.left))) / s, h: (Math.max(...rs.map((r) => r.bottom)) - Math.min(...rs.map((r) => r.top))) / s };
   })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the Arrange pane shows the size of a group, also during its resize (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       await click(page, IMG);

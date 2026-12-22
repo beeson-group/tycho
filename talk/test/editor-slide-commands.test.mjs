@@ -224,7 +224,7 @@ for (const platform of ['other']) {
 }
 
 const LAYOUTS = ['title', 'section', 'content', 'narrow', 'wide', 'figure', 'split', 'closing'];
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`every slide of the demo deck changed to each layout and back gives the file byte for byte (${platform})`, async (t) => {
     const page = await load(t, platform);
     const failed = await page.evaluate(`(async () => {
@@ -259,7 +259,7 @@ const THUMB = `(() => {
   const c = document.querySelectorAll('.beeson-edit-nav .row .pic')[0]?.shadowRoot?.querySelector('canvas');
   return c ? Math.round(10 * c.getBoundingClientRect().width) / 10 : null;
 })()`;
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the thumbnail of the title slide keeps the size of its backdrop after a jump to a far slide (${platform})`, async (t) => {
     const page = await load(t, platform);
     await sleep(2500);

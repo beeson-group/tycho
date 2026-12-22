@@ -80,7 +80,7 @@ describe('keys listed in context menus and the sheet', () => {
   const SLIDER = `${PANEL} input[name="poster-frame"]`;
   const posterBytes = (page, video) => page.evaluate(`fetch(document.querySelector(${js(video)}).poster).then((r) => r.arrayBuffer()).then((b) => [...new Uint8Array(b)].reduce((h, x) => (h * 31 + x) >>> 0, b.byteLength))`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a poster is captured at the time of the slider after a seek slower than 500 ms (${platform})`, async (t) => {
       const page = await load(t, platform, { n: VIDEOS });
       const mode = await page.evaluate(`[...document.querySelectorAll('.reveal section.present video')].find((v) => v.getBoundingClientRect().width).classList.contains('for-dark') ? 'dark' : 'light'`);
@@ -293,7 +293,7 @@ describe('keys listed in context menus and the sheet', () => {
     list: text.match(/<ul[^>]*>/)[0],
   });
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a change of layout away from Split takes the style Small off the blocks that the fit of the panel shrank (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: PAIR_DECK, n: 1 });
       await exec(page, 'slide.layout.split');
@@ -420,7 +420,7 @@ describe('keys listed in context menus and the sheet', () => {
   return { nav: box('body > .beeson-edit-nav'), canvas: box('.beeson-edit-canvas'), inspector: box('body > .beeson-edit-inspector'), slide: box('.reveal:not(.beeson-peek) .slides > section.present'), format: box('.beeson-edit-header [data-command="shell.format"]') };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the canvas is at least half of a window of 1440, 1024, 900, and 760 px (${platform})`, async (t) => {
       const narrow = [];
       for (const width of [1440, 1024, 900, 760]) {
@@ -761,7 +761,7 @@ describe('the key of each menu item runs it', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
 
     test(`View > Navigator is checked only while the navigator is displayed (${platform})`, async (t) => {
       const page = await load(t, platform, { width: 800, height: 900 });

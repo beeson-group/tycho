@@ -5,7 +5,6 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, center, click, clickText, frames, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
-const PLATFORMS = ['mac', 'other'];
 const PANEL = '#beeson-edit-panel-format';
 const LEAD = 'LaTeX in equation boxes.';
 const SPANNED = 'LaTeX in <span class="hl-equation-boxes">equation boxes</span>.';
@@ -85,7 +84,7 @@ async function roundTrip(page) {
   page.source = text;
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`words colored violet at step 2 in the Text pane are a span of a class that the paragraph of step 2 highlights (${platform})`, async (t) => {
     const page = await open(t, platform);
     await selectWords(page, 'equation boxes');

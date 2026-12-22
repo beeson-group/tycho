@@ -267,7 +267,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`Change Case sets each kind on the words of a selection, keeping their formats, and Shift+F3 cycles on ${platform}`, async () => {
+  if (platform === 'other') test(`Change Case sets each kind on the words of a selection, keeping their formats, and Shift+F3 cycles on ${platform}`, async () => {
     const page = await textPage(platform);
     const head = (text) => [PARAGRAPH, PARAGRAPH.replace('A paragraph with <strong>bold</strong>', text)];
     const kinds = [

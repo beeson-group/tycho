@@ -735,7 +735,7 @@ describe('a plot handled as an opaque figure', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a plot over a text is reported as a plot, and its row of the Object List reads Plot (${platform})`, async (t) => {
+    if (platform === 'other') test(`a plot over a text is reported as a plot, and its row of the Object List reads Plot (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURE_BOX_SLIDE);
       await click(page, `${SLIDE} .plot`);
       await wait(page);

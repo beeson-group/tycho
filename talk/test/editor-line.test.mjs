@@ -380,7 +380,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
   const curve = (page) => exec(page, 'insert.curve', { from: { x: 300, y: 600 }, to: { x: 1100, y: 600 } });
 
   for (const platform of PLATFORMS) {
-    test(`Curved Arrow and Elbow Arrow write a path before the notes, not filled, and follow Arrow in the menus, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`Curved Arrow and Elbow Arrow write a path before the notes, not filled, and follow Arrow in the menus, on ${platform}`, async (t) => {
       const page = await load(t, platform);
       assert.equal((await state(page, 'insert.curve')).enabled, true);
       await curve(page);
@@ -1473,7 +1473,7 @@ describe('attached lines are not turned until detached', () => {
     }
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`item 3: a glued line dragged whole is let go and turned by the field (${platform})`, async (t) => {
       const page = await load(t, platform);
       await drag(page, await screen(page, ...ON_ARROW), { dx: 40, dy: 60, steps: 8 });

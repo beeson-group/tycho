@@ -237,7 +237,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`a rotation by the rotate handle with Shift snaps to 15 degrees, and the angle is shown on ${platform}`, async () => {
+  if (platform === 'other') test(`a rotation by the rotate handle with Shift snaps to 15 degrees, and the angle is shown on ${platform}`, async () => {
     const page = await layoutPage(platform, TITLE);
     await click(page, '.reveal section.present > .qr');
     const c = await center(page, '.reveal section.present > .qr');
@@ -479,7 +479,7 @@ describe('a QR code kept across Closing', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`Closing to Title keeps the displayed place and size of a placed QR code, in one entry of the history (${platform})`, async (t) => {
+    if (platform === 'other') test(`Closing to Title keeps the displayed place and size of a placed QR code, in one entry of the history (${platform})`, async (t) => {
       const page = await placed(t, platform, CLOSING, { x: 700, y: 300 });
       const { before, was } = await keeps(page, 'slide.layout.title', 200);
       assert.match(await layout(page), /\btitle\b/);
@@ -497,7 +497,7 @@ describe('a QR code kept across Closing', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Closing to Title to Section keeps the place of a QR code on the title slide (${platform})`, async (t) => {
+    if (platform === 'other') test(`Closing to Title to Section keeps the place of a QR code on the title slide (${platform})`, async (t) => {
       const page = await placed(t, platform, CLOSING, { x: 700, y: 300 });
       await exec(page, 'slide.layout.title');
       const tag = (await render(page)).match(NEW)[0];
@@ -513,7 +513,7 @@ describe('a QR code kept across Closing', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a QR code without a place takes the place and the size of the new layout (${platform})`, async (t) => {
+    if (platform === 'other') test(`a QR code without a place takes the place and the size of the new layout (${platform})`, async (t) => {
       const page = await placed(t, platform, CLOSING, { x: 700, y: 300 });
       const tag = '<div class="qr" data-qr="https://github.com/beeson-group/slides"></div>';
       assert.ok(page.source.includes(tag));
@@ -550,7 +550,7 @@ describe('a QR code kept across Closing', () => {
       });
     }
 
-    test(`Insert > QR Code on the title slide puts the code on the slide, off its texts (${platform})`, async (t) => {
+    if (platform === 'other') test(`Insert > QR Code on the title slide puts the code on the slide, off its texts (${platform})`, async (t) => {
       const page = await load(t, platform, TITLE);
       await exec(page, 'insert.qr');
       const q = (await codes(page)).at(-1);

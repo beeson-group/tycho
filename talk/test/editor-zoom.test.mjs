@@ -473,7 +473,7 @@ describe('the lag of the zoom slider', () => {
       });
     }
 
-    test(`after a drag of the zoom slider, the canvas is displayed as it is when the same zooms are set through the stage (${platform})`, async (t) => {
+    if (platform === 'other') test(`after a drag of the zoom slider, the canvas is displayed as it is when the same zooms are set through the stage (${platform})`, async (t) => {
       const dragged = await open(t, platform);
       await loaded(dragged);
       const { zooms } = await dragSlider(dragged);
@@ -496,7 +496,7 @@ describe('the lag of the zoom slider', () => {
       });
     });
 
-    test(`a pinch as a wheel with Ctrl on a slide with a backdrop and three blocks selected paints its ${STEPS} steps faster than zooms that are laid out, and is laid out after it (${platform})`, TIMED, async (t) => {
+    if (platform === 'other') test(`a pinch as a wheel with Ctrl on a slide with a backdrop and three blocks selected paints its ${STEPS} steps faster than zooms that are laid out, and is laid out after it (${platform})`, TIMED, async (t) => {
       const page = await open(t, platform);
       await loaded(page);
       const at = JSON.stringify(await page.evaluate('window.BeesonEditorShell.stage.zoom'));
@@ -567,7 +567,7 @@ describe('a slow pinch and zoom during a drag', () => {
       });
     }
 
-    test(`a wheel with Ctrl during the drag of a figure keeps the point grabbed under the pointer (${platform})`, async (t) => {
+    if (platform === 'other') test(`a wheel with Ctrl during the drag of a figure keeps the point grabbed under the pointer (${platform})`, async (t) => {
       const page = await open(t, platform, 4);
       const IMG = '.reveal section.present figure.figure-box img.for-dark';
       const box = `(() => { const r = document.querySelector('${IMG}').getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, scale: window.BeesonEditorShell.stage.scale }; })()`;

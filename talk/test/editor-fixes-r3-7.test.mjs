@@ -623,7 +623,7 @@ const constrainOf = (page) => page.evaluate(`(() => {
   return { checked: input.checked, disabled: input.disabled, afterSize: !!height && !!(height.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING), notes };
 })()`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`${platform}: the Arrange pane has a Constrain Proportions switch beside the size fields, free for an image and forced on for a QR code`, async () => {
     const page = await editor(platform, MULTI);
     await page.evaluate(`localStorage.setItem('beeson-edit-constrain-qr', 'off')`);

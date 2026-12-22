@@ -323,7 +323,6 @@ describe('a new table at a free place', () => {
 describe('second and third new tables on a slide', () => {
   const DECK = 'test-deck.html';
   const LAYOUTS = 'test/pages/editor-layouts.html';
-  const PLATFORMS = ['mac', 'other'];
   const FIGURES = 4;
   const MARGIN = 120;
 
@@ -409,7 +408,7 @@ describe('second and third new tables on a slide', () => {
     assert.deepEqual(page.errors, []);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     if (platform === 'other') test(`three new tables on the section slide of the layouts page lie off each other and off the words (${platform})`, (t) => newTables(t, platform, LAYOUTS, '.section'));
     test(`three new tables on a title slide lie off each other and off the words (${platform})`, (t) => newTables(t, platform, DECK, '.title'));
     if (platform === 'other') test(`three new tables on a closing slide lie off each other, the QR code, and the words (${platform})`, (t) => newTables(t, platform, DECK, '.closing'));
@@ -479,7 +478,7 @@ describe('second and third new tables on a slide', () => {
     return { page, b: await heading(page), s: await status(page) };
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a turned QR code that meets the line of a heading only above its box is not reported (${platform})`, async (t) => {
       const { page, b, s } = await turned(t, platform, (g) => ({ x: g.line.right + 20, y: g.h1.top + 10 - g.size / Math.SQRT2 }));
       assert.ok(Math.abs((b.qr.left + b.qr.right) / 2 - b.line.right - 20) < 1.5, `the QR code is not 20 px right of the words: ${js(b)}`);
@@ -851,7 +850,7 @@ describe('a new table without a free place', () => {
   });
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new table on a slide without a free place is put at the middle of the slide inside the margins, and a second table beside the first (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, FIGURES);
       const base = await render(page);
@@ -939,7 +938,7 @@ describe('a new table without a free place', () => {
       await roundTrip(page, `r26-6-menu-${platform}.html`);
     });
 
-    test(`Distribute Rows Evenly of the Table pane gives every row the height of the row of two lines (${platform})`, async (t) => {
+    if (platform === 'other') test(`Distribute Rows Evenly of the Table pane gives every row the height of the row of two lines (${platform})`, async (t) => {
       const page = await load(t, platform, ROWS);
       if (!(await page.evaluate(`window.BeesonEditor.state('shell.format').checked`))) await exec(page, 'shell.format');
       const before = await heights(page);

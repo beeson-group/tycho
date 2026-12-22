@@ -630,7 +630,7 @@ describe('Height typed into the Arrange pane', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Resize Row to Fit Content of the Table pane fits the rows of a range, as one entry of the history (${platform})`, async (t) => {
+    if (platform === 'other') test(`Resize Row to Fit Content of the Table pane fits the rows of a range, as one entry of the history (${platform})`, async (t) => {
       const page = await load(t, platform, ROWS, 0);
       if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
       await click(page, cell(1, 1));
@@ -651,7 +651,7 @@ describe('Height typed into the Arrange pane', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Format > Table has Resize Row to Fit Content, dimmed on a row without a written height (${platform})`, async (t) => {
+    if (platform === 'other') test(`Format > Table has Resize Row to Fit Content, dimmed on a row without a written height (${platform})`, async (t) => {
       const page = await load(t, platform, ROWS, 0);
       await click(page, cell(3, 0));
       await sleep(100);

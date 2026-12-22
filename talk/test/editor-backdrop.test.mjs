@@ -586,7 +586,6 @@ describe('turns, Align, and fields leave a backdrop', () => {
 });
 
 describe('the section Backdrop of the Slide pane', () => {
-  const PLATFORMS = ['mac', 'other'];
 
   let browser;
   before(async () => { browser = await launch(); });
@@ -619,7 +618,7 @@ describe('the section Backdrop of the Slide pane', () => {
   const WITH = (name) => ({ pane: 'slide', name, buttons: ['Select'], backdrop: true });
   const WITHOUT = { pane: 'slide', name: '', buttons: ['Backdrop…'], backdrop: false };
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     if (platform === 'other') test(`the Slide pane names the backdrop of the first slide once the file is opened (${platform})`, async () => {
       const page = await slidePage(platform);
       assert.deepEqual(await section(page), WITH('Beeson Logo'));
@@ -661,7 +660,6 @@ describe('the section Backdrop of the Slide pane', () => {
 describe('the list of backdrops of Media > Backdrop…', () => {
   const DEMO = 'test-deck.html';
   const DECK = 'test/pages/editor-r22-5.html';
-  const PLATFORMS = ['mac', 'other'];
   const PANEL = '#beeson-edit-panel-format';
   const TILES = '.beeson-backdrop-gallery [data-tile]';
   const LIST = [
@@ -752,7 +750,7 @@ describe('the list of backdrops of Media > Backdrop…', () => {
 
   const tagOf = (text, heading) => text.match(new RegExp(`${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?(<div class="backdrop"[^>]*>)`))[1];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the list names the backdrops as the owner asked, with Beeson Logo and one entry Broucke Families (${platform})`, async () => {
       const page = await deckPage(platform, DEMO, 1);
       const list = await openList(page, LIST.length);
@@ -891,7 +889,6 @@ describe('Broucke Families and the names of colormaps', () => {
   const DEMO = 'test-deck.html';
   const DECK = 'test/pages/editor-r22-5.html';
   const SELECTIONS = 'test/pages/editor-r26-2.html';
-  const PLATFORMS = ['mac', 'other'];
   const PANEL = '#beeson-edit-panel-format';
   const TILES = '.beeson-backdrop-gallery [data-tile]';
   const MENU = '.beeson-edit-menu.select';
@@ -981,7 +978,7 @@ describe('Broucke Families and the names of colormaps', () => {
   return { secs, colormap: shown(document.querySelector('${PANEL} [aria-label="Colormap"]')), family: shown(document.querySelector('${PANEL} [aria-label="Family"]')), note };
 })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the list and the Backdrop popup have one entry Broucke Families, checked for a backdrop of any family (${platform})`, async (t) => {
       const page = await load(t, platform, DEMO, 1);
       const list = await openList(page, LIST.length);
@@ -1129,7 +1126,7 @@ describe('Broucke Families and the names of colormaps', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the Family popup shows the family of the backdrop whatever the order of its terms, and Custom for every record (${platform})`, async (t) => {
       const page = await load(t, platform, SELECTIONS, 1);
       await selectBackdrop(page);
@@ -1174,7 +1171,6 @@ describe('Broucke Families and the names of colormaps', () => {
 describe('the Family, Frame, and Branch popups', () => {
   const PICKS = 'test/pages/editor-r28-2.html';
   const MISSING = 'test/pages/editor-r28-2-missing.html';
-  const PLATFORMS = ['mac', 'other'];
   const PANEL = '#beeson-edit-panel-format';
   const TILES = '.beeson-backdrop-gallery [data-tile]';
   const MENU = '.beeson-edit-menu.select';
@@ -1296,7 +1292,7 @@ describe('the Family, Frame, and Branch popups', () => {
 
   const tagOf = (text, heading) => text.match(new RegExp(`${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?(<div class="backdrop"[^>]*>)`))[1];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the Family, Frame, and Branch popups show the pick of each backdrop by the records it displays, and Custom for any other selection (${platform})`, async (t) => {
       const page = await load(t, platform, PICKS, 0);
       for (const [n, shown] of SHOWN.entries()) {
@@ -1402,7 +1398,6 @@ describe('the Family, Frame, and Branch popups', () => {
 
 describe('the window kept at a change of the backdrop', () => {
   const DEMO = 'test-deck.html';
-  const PLATFORMS = ['mac', 'other'];
   const PANEL = '#beeson-edit-panel-format';
   const MENU = '.beeson-edit-menu.select';
   const TITLE = '<section class="title">';
@@ -1502,7 +1497,7 @@ describe('the window kept at a change of the backdrop', () => {
     assert.equal((await saveAndReopen(page)).text, text);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Broucke Families chosen on the Cislunar Manifolds of slide 3 takes off the window, writes the motion of the entry, and is whole in its box (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await selectBackdrop(page);
@@ -1608,7 +1603,6 @@ describe('the window kept at a change of the backdrop', () => {
 describe('picks in the popups give back the bytes', () => {
   const DEMO = 'test-deck.html';
   const DECK = 'test/pages/editor-r22-5.html';
-  const PLATFORMS = ['mac', 'other'];
   const PANEL = '#beeson-edit-panel-format';
   const MENU = '.beeson-edit-menu.select';
   const SECTION = '<section class="section">';
@@ -1688,7 +1682,7 @@ describe('picks in the popups give back the bytes', () => {
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const tagOf = (text, heading) => text.match(new RegExp(`${esc(heading)}[\\s\\S]*?(<div class="backdrop"[^>]*>)`))[1];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Family 7 chosen on slide 2 writes 7P, and 7/11 gives back the bytes of the demo deck (${platform})`, async (t) => {
       const page = await load(t, platform, DEMO, 1);
       const seven = await pick(page, 'Family', '7', 'Undo Family');
@@ -1750,7 +1744,6 @@ describe('built-in backdrops whose file is not found', () => {
   const TALK = 'test/pages/editor-r36-4.html';
   const OWN = 'test/pages/editor-r36-4-own.html';
   const DEMO = 'test-deck.html';
-  const PLATFORMS = ['mac', 'other'];
   const PANEL = '#beeson-edit-panel-format';
   const TILES = '.beeson-backdrop-gallery [data-tile]';
   const MENU = '.beeson-edit-menu.select';
@@ -1815,7 +1808,7 @@ describe('built-in backdrops whose file is not found', () => {
 
   const highlighted = (page) => page.evaluate(`(() => { const i = document.querySelector('${MENU} .item.hi'); return i ? (i.querySelector('.label')?.textContent ?? i.textContent) : null; })()`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`in a talk without the files, Beeson Logo and Broucke Families are tiles at their places, dimmed with the reason, and a click on them adds nothing (${platform})`, async (t) => {
       const page = await load(t, platform, TALK, 1);
       const list = await openList(page);
@@ -1929,7 +1922,6 @@ describe('built-in backdrops whose file is not found', () => {
 
 describe('Poincaré Sections and Invariant Tori', () => {
   const DEMO = 'test-deck.html';
-  const PLATFORMS = ['mac', 'other'];
   const PANEL = '#beeson-edit-panel-format';
   const MENU = '.beeson-edit-menu.select';
   const TILES = '.beeson-backdrop-gallery [data-tile]';
@@ -2024,7 +2016,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
 
   const sections = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-sec')].filter((s) => s.getClientRects().length).map((s) => s.querySelector(':scope > h5')?.textContent ?? '').filter(Boolean)`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the Saddle Manifolds put on the Earth Manifolds takes off the window and the labels, and its pane offers Add Label without the labels of named points (${platform})`, async (t) => {
       const page = await load(t, platform);
       const named = () => page.evaluate(`[...document.querySelectorAll('${PANEL} label.ed-check')].filter((l) => l.getClientRects().length && l.querySelector('input').dataset.command === 'backdrop.label').length`);

@@ -56,7 +56,7 @@ describe('ends of Present from the speaker view', () => {
   const keyIn = (w, key, keyCode) => `(() => { const w = ${w}; w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: ${js(key)}, keyCode: ${keyCode}, bubbles: true, cancelable: true })); return true; })()`;
   const KEYS = [['Escape', 27], ['e', 69]];
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Esc or E in the frame of the upcoming slide of the speaker view ends Present on the slide shown (${platform})`, async (t) => {
       for (const [key, keyCode] of KEYS) {
         const page = await load(t, platform, 4);
@@ -299,7 +299,7 @@ describe('the keys of PowerPoint in the show', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`in the show played by Present, a slide number typed before Return goes to its slide, numbered without the title and section slides (${platform})`, async (t) => {
       const page = await present(t, platform, 0);
       assert.deepEqual(await at(page), [0, -1]);

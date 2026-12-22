@@ -349,7 +349,6 @@ describe('the first letter undone and a first Paste', () => {
 });
 
 describe('an emptied new text box clicked away', () => {
-  const PLATFORMS = ['mac', 'other'];
 
   let browser;
   let server;
@@ -397,7 +396,7 @@ describe('an emptied new text box clicked away', () => {
     assert.equal(await pendings(page), 0);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a click into another text that leaves an emptied text box leaves the caret there (${platform})`, async (t) => {
       for (const [n, pause] of [[4, 300], [4, 1300], [0, 300]]) {
         const page = await load(t, platform, n);

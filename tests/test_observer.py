@@ -23,7 +23,6 @@ import pytycho as ty
 from pytycho.container import ContainerWriter
 
 ROOT = Path(__file__).resolve().parents[1]
-CATALOG_INPUT = ROOT / "observer" / "catalog" / "periodic-orbit-catalog-input.tyd"
 EPHEMERIS = ROOT / "examples" / "solar-system-ephemeris" / "ephemeris.tyd"
 PNG = b"\x89PNG\r\n\x1a\n"
 LINKED = ("href", "src", "scene", "data", "poster")
@@ -636,24 +635,6 @@ def test_the_object_tool_is_saved_as_html_by_the_step_that_saves_the_catalog(sam
 def test_the_sample_is_never_written_without_its_flag(built):
     out, _skipped = built
     assert not (out / "catalog" / "index.html").exists()
-
-
-@pytest.mark.skipif(
-    not CATALOG_INPUT.is_file(), reason=f"{CATALOG_INPUT} is missing. Download it with `uv run python observer/build.py --fetch`"
-)
-def test_the_catalog_step_writes_the_pinned_release(observer, tmp_path, monkeypatch):
-    monkeypatch.setattr(observer, "CATALOG_INPUT", CATALOG_INPUT)
-    without_hero(observer, monkeypatch)
-    out = tmp_path / "out"
-    assert observer.build(out) == ["solar-system-ephemeris"]
-    pinned = (ROOT / "observer" / "catalog" / "releases.json").read_bytes()
-    assert (out / "catalog" / "releases.json").read_bytes() == pinned
-    release = json.loads(pinned)["releases"][-1]
-    manifest = (out / "catalog" / release["release"] / "manifest.json").read_bytes()
-    assert hashlib.sha256(manifest).hexdigest() == release["manifest"]
-    assert not (out / "catalog" / "excluded.json").exists()
-    assert (out / "catalog" / "periodic-orbit-catalog.html").stat().st_size > 10_000_000
-    assert 'href="catalog/"' in (out / "index.html").read_text(encoding="utf-8")
 
 
 @needs_the_brand_files

@@ -64,7 +64,7 @@ repos:
         entry: PyBind|Numpy|Cmake|CCache|Github|PyTest|PyDyLAN|pyDyLAN|PyDylan|Pydylan|pyDylan|PyTycho|Tycho Talk
         exclude: ^\.pre-commit-config\.yaml$
       - id: words
-        name: Check the words of tycho.talk that a person reads
+        name: Check the words that a person reads
         language: node
         entry: node .github/check_words.mjs
         additional_dependencies: ["esbuild@0.28.2"]

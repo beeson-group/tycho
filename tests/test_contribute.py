@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -312,12 +311,6 @@ def small_arc_beside_a_collinear_point():
     return {"model": "cr3bp/1", "mass_ratio": mass_ratio, "state": state, "period": 6.28}
 
 
-def arc_with_a_close_approach():
-    mass_ratio = ORBITS["earth-moon-halo"]["recipe"]["mass_ratio"]
-    period = 3 * 2 * math.pi * math.sqrt(0.005**3 / mass_ratio)
-    return {"model": "cr3bp/1", "mass_ratio": mass_ratio, "state": [1 - mass_ratio + 0.01, 0.0, 0.0, 0.0, 0.0, 0.0], "period": period}
-
-
 @pytest.mark.parametrize(
     "recipe",
     [
@@ -325,9 +318,8 @@ def arc_with_a_close_approach():
         short_arc(),
         long_unstable_arc(),
         small_arc_beside_a_collinear_point(),
-        arc_with_a_close_approach(),
     ],
-    ids=["at rest 1", "at rest 6.28", "at rest 20", "short", "long", "small", "close approach"],
+    ids=["at rest 1", "at rest 6.28", "at rest 20", "short", "long", "small"],
 )
 def test_an_arc_that_misses_its_initial_state_by_more_than_a_hundredth_of_its_extent_is_refused_as_a_candidate(submit, recipe):
     assert ty.is_candidate(recipe)

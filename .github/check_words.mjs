@@ -7,7 +7,8 @@ const esbuild = createRequire(import.meta.url)('esbuild');
 const root = join(import.meta.dirname, '..', 'talk');
 const read = (path) => readFileSync(join(root, path), 'utf8');
 const hits = [];
-const hit = (file, line, word, use, text) => hits.push(`talk/${file}:${line}: "${word}", write ${use}: ${text.trim().slice(0, 100)}`);
+const report = (path, line, word, use, text) => hits.push(`${path}:${line}: "${word}", write ${use}: ${text.trim().slice(0, 100)}`);
+const hit = (file, ...rest) => report(`talk/${file}`, ...rest);
 
 const REGEX_BEFORE = /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\breturn|\btypeof|\bcase|\bin|\bof|=>)\s*$/;
 
@@ -420,6 +421,16 @@ try {
 } catch (error) {
   if (error.status !== 1) throw error;
 }
+
+const SCHEMA = 'spec/scene.schema.json';
+readFileSync(join(root, '..', SCHEMA), 'utf8')
+  .split('\n')
+  .forEach((text, i) => {
+    for (const [, description] of text.matchAll(/"description": ("(?:[^"\\]|\\.)*")/g)) {
+      const found = /[;\u2014]/.exec(JSON.parse(description));
+      if (found) report(SCHEMA, i + 1, found[0], 'two sentences, or a comma', JSON.parse(description).slice(Math.max(0, found.index - 40)));
+    }
+  });
 
 if (hits.length) {
   console.error([...new Set(hits)].join('\n'));

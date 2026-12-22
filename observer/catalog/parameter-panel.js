@@ -1244,6 +1244,13 @@ export class ParameterPanel {
     if (this.#along) this.draw();
   }
 
+  set horizon(horizon) {
+    if (this.#data === null || this.#data.horizon === horizon) return;
+    this.#data.horizon = horizon;
+    this.#computing.job?.cancel();
+    this.#computing = { orbit: null, job: null };
+  }
+
   #mode(along) {
     const mode = MODE[along ? "orbit" : "members"];
     this.#along = along;

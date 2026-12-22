@@ -244,7 +244,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
       for (const color of ['local', 'jacobi']) {
         it(`keeps the local stability of the horizon that is set when the horizon returns to it before another horizon is computed, colored by ${color}`, async () => {
           await open(size);
-          const seen = await run<{ off: number; lost: number; range: number[]; wanted: number[] }>(`
+          const seen = await run<{ off: number; lost: number; early: boolean; range: number[]; wanted: number[] }>(`
           await set(control('color'), '${color}');
           await set(control('member'), 0);
           await axis('x', 'phase');
@@ -254,24 +254,46 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           const orbit = catalogPage.drawn.bold.orbit;
           const m = catalogPage.slot.branch.member(catalogPage.slot.member);
           const mu = catalogPage.catalog.system(catalogPage.slot.record.system).mass_ratio;
-          for (const horizon of [4, 1]) {
+          const computation = tycho.LocalStabilityComputation.prototype;
+          const step = computation.step;
+          let chunk = 0;
+          computation.step = function () {
+            this.chunk = chunk;
+            step.call(this);
+          };
+          const shown = catalogPage.ui.panel;
+          const move = (horizon) => {
             slider.value = String(horizon);
             for (const type of ['input', 'change']) slider.dispatchEvent(new Event(type, { bubbles: true }));
-            await new Promise((r) => requestAnimationFrame(r));
-          }
+          };
+          const awaited = new Promise((done) => {
+            shown.draw = function (data) {
+              Object.getPrototypeOf(shown).draw.call(shown, data);
+              if (data?.horizon === 4) done();
+            };
+          });
+          move(4);
+          await awaited;
+          delete shown.draw;
+          const early = panelModule.alongCached(orbit, 'local', 4) !== undefined;
+          chunk = Infinity;
+          move(1);
+          shown.clock = 0.5;
           let lost = 0;
           for (const end = performance.now() + 1500; performance.now() < end; ) {
             await new Promise((r) => requestAnimationFrame(r));
             if (panelModule.alongCached(orbit, 'local', 1) === undefined) lost++;
           }
+          computation.step = step;
           await settle();
           const wanted = tycho.localStability([m.state, m.period, mu], orbit.time);
           const local = panelModule.alongCached(orbit, 'local');
           let off = 0;
           for (let k = 0; k < wanted.length; k++) off = Math.max(off, Math.abs(local[k] - wanted[k]));
           const range = document.querySelector('tycho-viewer').scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color?.range;
-          return { off, lost, range, wanted: tycho.localStabilityRange(wanted) };`);
+          return { off, lost, early, range, wanted: tycho.localStabilityRange(wanted) };`);
           expect(await errors()).toEqual([]);
+          expect(seen.early).toBe(false);
           expect(seen.lost).toBe(0);
           expect(seen.off).toBe(0);
           if (color === 'local') {

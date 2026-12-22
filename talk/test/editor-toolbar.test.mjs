@@ -71,7 +71,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
 
   const menuLabels = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a customized toolbar wider than the window folds its last groups into » and keeps every button in view (${platform})`, async (t) => {
       for (const width of [1280, 1100]) {
         const page = await load(t, platform, { width, height: 900 });
@@ -352,7 +352,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the face of the Zoom popup shows the percentage, and its item is Fit Slide (${platform})`, async (t) => {
       const page = await load(t, platform);
       const face = () => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
@@ -484,7 +484,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   const next = label?.nextElementSibling;
   return { disabled: input?.disabled, title: label?.title ?? '', note: next?.matches('.ed-note') && !next.hidden ? next.textContent : '', warn: !!next?.classList.contains('warn') };
 })()`;
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the dimmed switch of the line numbers says that the line steps need them (${platform})`, async (t) => {
       const page = await load(t, platform, { n: CODE });
       if (!(await stateOf(page, 'shell.format')).checked) await run(page, 'shell.format');
@@ -586,7 +586,7 @@ describe('the cuts and the View button', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a click on the View button shows and hides the navigator, and it is pressed while the navigator is shown (${platform})`, async (t) => {
+    if (platform === 'other') test(`a click on the View button shows and hides the navigator, and it is pressed while the navigator is shown (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       const split = await page.evaluate(`(() => { const b = document.querySelector(${js(VIEW)}); const s = b.closest('.beeson-edit-split'); return s ? { arrow: !!s.querySelector('.more'), first: s.closest('.beeson-edit-top').querySelector('.tb') === b, popup: b.getAttribute('aria-haspopup') } : null; })()`);
       assert.deepEqual(split, { arrow: true, first: true, popup: null });

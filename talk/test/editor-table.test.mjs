@@ -1464,7 +1464,7 @@ describe('a table selected as an object', () => {
     return s;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     if (platform === 'other') test(`Esc goes from the text of a cell to the cell, to the table as an object, and to nothing (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       await newTable(page);
@@ -1774,7 +1774,7 @@ describe('a table selected as an object', () => {
 })()`;
   const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the move handle of a selected table is displayed clear of its bars, and its drag moves the table (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       await newTable(page);

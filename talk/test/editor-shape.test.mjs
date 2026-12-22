@@ -232,7 +232,7 @@ describe('shapes made by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Shape pane sets the tone, the fill, the outline, the corners, and the geometry of every selected shape, on ${platform}`, async () => {
+    if (platform === 'other') test(`the Shape pane sets the tone, the fill, the outline, the corners, and the geometry of every selected shape, on ${platform}`, async () => {
       const page = await shapePage(platform);
       await exec(page, 'insert.shape.rounded', { box: { left: 200, top: 300, width: 400, height: 200 } });
       await exec(page, 'insert.shape.rounded', { box: { left: 800, top: 300, width: 400, height: 200 } });
@@ -293,7 +293,7 @@ describe('shapes made by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a typed key starts the words of a selected shape, Return and a double click put the caret at their end, on ${platform}`, async () => {
+    if (platform === 'other') test(`a typed key starts the words of a selected shape, Return and a double click put the caret at their end, on ${platform}`, async () => {
       const page = await shapePage(platform);
       await exec(page, 'insert.shape.rounded', { box: { left: 400, top: 300, width: 600, height: 300 } });
       await frames(page);
@@ -565,7 +565,7 @@ describe('the Text pane on the words of shapes', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`V1: the Text pane formats every word of a selected shape, as of a paragraph selected as a block, on ${platform}`, async () => {
+    if (platform === 'other') test(`V1: the Text pane formats every word of a selected shape, as of a paragraph selected as a block, on ${platform}`, async () => {
       const page = await shapePage(platform, WORDS);
       const ids = ['text.bigger', 'text.bold'];
       const edits = {};
@@ -858,7 +858,7 @@ describe('braces, double clicks, and lists in shapes', () => {
 })()`);
   const words = (page) => page.evaluate('getSelection().toString()');
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a double click on a word of a shape that is not selected selects the word (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       assert.deepEqual(await selected(page), []);

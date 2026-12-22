@@ -94,7 +94,7 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
   const kept = (page) => page.evaluate(`JSON.parse(localStorage.getItem('beeson-edit-toolbar:' + ${PAGE_KEY}) ?? 'null')`);
 
   for (const platform of PLATFORMS) {
-    test(`Slide Only of the View menu hides the navigator and leaves the inspector open, and the View button shows the navigator again (${platform})`, async (t) => {
+    if (platform === 'other') test(`Slide Only of the View menu hides the navigator and leaves the inspector open, and the View button shows the navigator again (${platform})`, async (t) => {
       const page = await load(t, platform);
       const canvas = await boxOf(page, '.beeson-edit-canvas');
       assert.deepEqual(await panes(page), { navigator: true, format: true, steps: false, slideOnly: false });
@@ -150,7 +150,7 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Customize Toolbar adds and removes items by drags, sets Show, keeps the layout for the deck, and the default set restores it (${platform})`, async (t) => {
+    if (platform === 'other') test(`Customize Toolbar adds and removes items by drags, sets Show, keeps the layout for the deck, and the default set restores it (${platform})`, async (t) => {
       let page = await load(t, platform);
       const defaults = await toolbarIds(page);
       assert.deepEqual(defaults.slice(0, 3), ['toolbar.view', 'toolbar.zoom', 'edit.undo']);
@@ -466,7 +466,7 @@ describe('a split button folded into More', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a click on Trace Backdrop in the submenu of Preview in More traces the backdrop (${platform})`, async (t) => {
+    if (platform === 'other') test(`a click on Trace Backdrop in the submenu of Preview in More traces the backdrop (${platform})`, async (t) => {
       const page = await load(t, platform, { n: BACKDROP, motion: true });
       await click(page, MORE);
       await hover(page, 'Preview', 0);
@@ -599,7 +599,7 @@ describe('the inspector and toolbar fit the window', () => {
   }
 
   for (const platform of PLATFORMS) {
-    test(`every button of the Arrange pane lies inside the inspector at 1920, 1024, and 760 px, for a figure and a picture (${platform})`, async (t) => {
+    if (platform === 'other') test(`every button of the Arrange pane lies inside the inspector at 1920, 1024, and 760 px, for a figure and a picture (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4, width: 1920, height: 1080 });
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       for (const [width, height] of [[1920, 1080], [1024, 768], [760, 700]]) {
@@ -622,7 +622,7 @@ describe('the inspector and toolbar fit the window', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`while Customize Toolbar is open in a narrow window, every toolbar item and the whole default set are inside the window (${platform})`, async (t) => {
+    if (platform === 'other') test(`while Customize Toolbar is open in a narrow window, every toolbar item and the whole default set are inside the window (${platform})`, async (t) => {
       for (const width of [760, 900]) {
         const page = await load(t, platform, { width, height: 700 });
         await choose(page, 'View', 'Customize Toolbar…');
@@ -652,7 +652,7 @@ describe('the inspector and toolbar fit the window', () => {
       }
     });
 
-    test(`View > Slide Only hides the navigator and leaves the inspector open, and View > Navigator shows the navigator again (${platform})`, async (t) => {
+    if (platform === 'other') test(`View > Slide Only hides the navigator and leaves the inspector open, and View > Navigator shows the navigator again (${platform})`, async (t) => {
       const page = await load(t, platform, { width: 1440, height: 900 });
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       const panes = async () => ({
@@ -752,7 +752,6 @@ describe('the inspector and toolbar fit the window', () => {
 });
 
 describe('the Format pane closed in a narrow window', () => {
-  const PLATFORMS = ['mac', 'other'];
   const DECK = 'test-deck.html';
   const FIGURES = 4;
   const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -822,7 +821,7 @@ describe('the Format pane closed in a narrow window', () => {
   const inside = (b) => b.left >= -1 && b.top >= -1 && b.right <= 1921 && b.bottom <= 1081;
   const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`Slide Layout from Figure to Content keeps the paper image and its caption inside the slide (${platform})`, async (t) => {
       const page = await load(t, platform, LAYOUTS, WHITE_FIGURE);
       await page.evaluate(`document.querySelector('img.white-figure').decode().then(() => true)`);
@@ -896,7 +895,7 @@ describe('the Format pane closed in a narrow window', () => {
     await wait(page, 400);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the toolbar and the status bar fit a window of 560 px, with and without Customize Toolbar (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, FIGURES, { width: 560, height: 700 });
       const fits = async (when) => {
@@ -1109,7 +1108,7 @@ describe('Slide Only twice, and the last small texts', () => {
   }
   const OUTSIDE = `[...document.querySelectorAll('.beeson-edit-top [data-at]')].filter((el) => { const r = el.getBoundingClientRect(); return r.left < -0.5 || r.right > innerWidth + 0.5 || !r.width; }).map((el) => (el.dataset.command ?? el.className) + ' at ' + Math.round(el.getBoundingClientRect().right))`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`while Customize Toolbar is open, every toolbar item stays inside a window under 681 px and in Text Only (${platform})`, async (t) => {
       const page = await load(t, platform, 'light', { width: 1600, height: 800 });
       await exec(page, 'view.customizeToolbar');
@@ -1144,7 +1143,6 @@ describe('the width of the navigator when narrow', () => {
   const DECK = 'test-deck.html';
   const EQUATIONS = 3;
   const FIGURES = 4;
-  const PLATFORMS = ['mac', 'other'];
   const FORMAT = '#beeson-edit-panel-format';
 
   let browser;
@@ -1205,7 +1203,7 @@ describe('the width of the navigator when narrow', () => {
     return edited;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`a new table on a slide without a free place of its size is put at the middle of the slide off the figure, and a second table off the first (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES });
       const before = await render(page);

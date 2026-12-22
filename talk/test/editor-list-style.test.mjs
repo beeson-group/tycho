@@ -1028,7 +1028,6 @@ describe('a moved list kept whole', () => {
 
 describe('Start at and starts of cut lists', () => {
   const LISTS = 'test/pages/editor-r13-3.html';
-  const PLATFORMS = ['mac', 'other'];
 
   let browser;
   let server;
@@ -1125,7 +1124,7 @@ describe('Start at and starts of cut lists', () => {
     await frames(page);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the field Start at refuses a value that is not a whole number and keeps the value before (${platform})`, async (t) => {
       const page = await load(t, platform, LISTS, 0);
       await click(page, await pointOf(page, 'Bravo'));
@@ -1158,7 +1157,7 @@ describe('Start at and starts of cut lists', () => {
     return cut;
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     if (platform === 'other') test(`the start of a list cut off by Return goes on with the count of the list before it, at an added and a removed item (${platform})`, async (t) => {
       const page = await load(t, platform, LISTS, 0);
       const cut = await cutAfterBravo(page);

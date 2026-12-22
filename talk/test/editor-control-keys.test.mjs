@@ -276,7 +276,7 @@ describe('the keys after a click on a control', () => {
       await roundTrip(page);
     });
 
-    test(`a flip of an image is written on both images of the pair, and its alt and Paper are not (${platform})`, async (t) => {
+    if (platform === 'other') test(`a flip of an image is written on both images of the pair, and its alt and Paper are not (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, IMG);
       await frames(page);

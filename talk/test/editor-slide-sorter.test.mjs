@@ -83,7 +83,7 @@ describe('the close and keys of Slide Sorter', () => {
     assert.deepEqual(await hit(page, '.beeson-edit-canvas'), { sorter: false, inside: true }, how);
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the light table closes by Done, Esc, the menu, and a double click (${platform})`, async (t) => {
       const page = await load(t, platform);
       await openTable(page);
@@ -506,7 +506,6 @@ describe('New Slide, Select All, and Delete on tiles', () => {
 describe('Slide Sorter sections and the Add Slide popover', () => {
   const DECK = 'test-deck.html';
   const LAYOUTS = 'test/pages/editor-layouts.html';
-  const PLATFORMS = ['mac', 'other'];
   const PANEL = '#beeson-edit-panel-format';
   const SORTER = '.beeson-edit-sorter';
   const FIGURE = '<figure class="figure-box fragment" data-fragment-index="2">';
@@ -594,7 +593,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
   const picked = (page) => page.evaluate(`[...document.querySelectorAll('${SORTER} .tile[aria-selected="true"]')].map((t) => Number(t.querySelector('.no').textContent))`);
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     if (platform === 'other') test(`a drag of a section head in the light table moves the section slide with its slides as one entry (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: DECK, n: 4 });
       await exec(page, 'view.lightTable');

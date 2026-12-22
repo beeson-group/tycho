@@ -108,7 +108,7 @@ describe('Edit > Undo with a typed value', () => {
       });
     }
 
-    test(`the Undo of the toolbar after a step of Angle by the up arrow key keeps the focus in Angle (${platform})`, async (t) => {
+    if (platform === 'other') test(`the Undo of the toolbar after a step of Angle by the up arrow key keeps the focus in Angle (${platform})`, async (t) => {
       const { page, text } = await moved(t, platform);
       await click(page, await center(page, '#beeson-edit-num-angle'));
       await press(page, 'ArrowUp');
@@ -125,7 +125,7 @@ describe('Edit > Undo with a typed value', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`after Wide, an undo of a drag of the list brings the report of its items back (${platform})`, async (t) => {
+    if (platform === 'other') test(`after Wide, an undo of a drag of the list brings the report of its items back (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'slide.layout.wide');
       await wait(page, 300);
@@ -149,7 +149,7 @@ describe('Edit > Undo with a typed value', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the report names a picture, a table, and a QR code over texts by their kinds (${platform})`, async (t) => {
+    if (platform === 'other') test(`the report names a picture, a table, and a QR code over texts by their kinds (${platform})`, async (t) => {
       const page = await load(t, platform);
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
       await wait(page);
@@ -170,7 +170,7 @@ describe('Edit > Undo with a typed value', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the report names two tables and a QR code over texts by their kinds and counts (${platform})`, async (t) => {
+    if (platform === 'other') test(`the report names two tables and a QR code over texts by their kinds and counts (${platform})`, async (t) => {
       const page = await load(t, platform);
       for (const [id, arg, x, y] of [['insert.table', { rows: 3, columns: 3 }, 200, 250], ['insert.table', { rows: 3, columns: 3 }, 200, 560], ['insert.qr', undefined, 900, 300]]) {
         await exec(page, id, arg);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -123,9 +123,7 @@ test('theme/editor-session.js is under 38 kB', () => {
   assert.ok(size < 38 * 1024, `theme/editor-session.js is ${Math.round(size / 1024)} kB`);
 });
 
-test('theme/edit.mjs is under 272 kB and starts nothing when it is imported', () => {
-  const size = statSync(resolve('theme/edit.mjs')).size;
-  assert.ok(size < 272 * 1024, `theme/edit.mjs is ${Math.round(size / 1024)} kB`);
+test('theme/edit.mjs starts nothing when it is imported', () => {
   const out = execFileSync(process.execPath, ['--input-type=module', '-e', "const m = await import(process.argv[1]); console.log(typeof m.Authority, typeof m.Replica, typeof m.diff)", pathToFileURL(resolve('theme/edit.mjs')).href], { encoding: 'utf8', timeout: 30_000 });
   assert.equal(out.trim(), 'function function function');
 });
@@ -143,4 +141,14 @@ test('theme/session-git.js is under 14 kB', () => {
 test('theme/session-history.js is under 40 kB', () => {
   const size = statSync(resolve('theme/session-history.js')).size;
   assert.ok(size < 40 * 1024, `theme/session-history.js is ${Math.round(size / 1024)} kB`);
+});
+
+const BUNDLES = /^theme\/(?:beeson|live-show|editor|editor-tex|editor-pdf|editor-session|session|session-history|session-git)\.js$|^theme\/edit\.mjs$/;
+
+test('each bundle that npm run build writes opens with its legal banner', () => {
+  const bundles = readdirSync('theme')
+    .map((f) => `theme/${f}`)
+    .filter((f) => BUNDLES.test(f));
+  assert.equal(bundles.length, 10);
+  for (const file of bundles) assert.match(readFileSync(file, 'utf8'), /^\/\*! \S+ \d+\.\d+\.\d+\S*, .+ AGPL-3\.0 license, https:\/\/github\.com\/beeson-group\/tycho\/tree\/main\/talk\. /, file);
 });

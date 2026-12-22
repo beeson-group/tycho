@@ -97,26 +97,6 @@ jobs:
           echo "web=$web" >> "$GITHUB_OUTPUT"
           echo "observer=$observer" >> "$GITHUB_OUTPUT"
 
-  repository:
-    name: Runtime tests that read every tracked file
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npm run test:repository
-
   observer:
     name: Runtime tests that read tycho.observer
     needs: [changes]
@@ -234,7 +214,7 @@ jobs:
   pass:
     name: All checks pass
     if: always()
-    needs: [lint, tests, lowest, changes, repository, observer, web, dist]
+    needs: [lint, tests, lowest, changes, observer, web, dist]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}

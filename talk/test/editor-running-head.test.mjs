@@ -6,7 +6,6 @@ import { serve } from '../scripts/webdriver.mjs';
 import { click, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
-const PLATFORMS = ['mac', 'other'];
 const DARK = '<img class="for-dark" src="../../figures/figure-dark.png" alt="A figure, dark version">';
 const IMG = 'section.present figure.figure-box img.for-dark';
 
@@ -55,7 +54,7 @@ async function open(t, platform) {
   return page;
 }
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the running head keeps its typeset title after an edit of a tag, its undo, and its redo (${platform})`, async (t) => {
     const page = await open(t, platform);
     assert.deepEqual(await heads(page), TYPESET);

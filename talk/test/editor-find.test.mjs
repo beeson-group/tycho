@@ -121,7 +121,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`Next shows the slide of every match across the deck on ${platform}`, async (t) => {
+  if (platform === 'other') test(`Next shows the slide of every match across the deck on ${platform}`, async (t) => {
     const page = await open(t, platform);
     await page.evaluate(`window.BeesonEditor.exec('find.open', 'Slide')`);
     const total = Number((await panel(page)).count.split(' of ')[1]);

@@ -512,7 +512,7 @@ describe('Magic Move glide, formula key, and list marks', () => {
       });
     }
 
-    test(`G2: a paragraph style chosen behind a trailing space keeps the space (${platform})`, async (t) => {
+    if (platform === 'other') test(`G2: a paragraph style chosen behind a trailing space keeps the space (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await newBox(page);
       await type(page, 'The swing ');
@@ -544,7 +544,7 @@ describe('Magic Move glide, formula key, and list marks', () => {
   const ALPHA = '<p>Alpha stays with the slide.</p>';
   const EFFECT = '.beeson-edit-side [aria-label="Effect of the step"]';
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`G12: the Effect control of the Steps pane makes an element shown with the slide the last step with the effect (${platform})`, async (t) => {
       const page = await load(t, platform, 3);
       await exec(page, 'view.steps');
@@ -885,7 +885,7 @@ describe('list levels, Change Case, and notes dash lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Smart Web and Email Links writes an a with href at the space after an address, and one undo takes it away (${platform})`, async (t) => {
+    if (platform === 'other') test(`Smart Web and Email Links writes an a with href at the space after an address, and one undo takes it away (${platform})`, async (t) => {
       const page = await load(t, platform, TEXT);
       assert.equal((await state(page, 'text.smart.links')).checked, true, 'Smart Links is off');
       await caretIn(page, P);

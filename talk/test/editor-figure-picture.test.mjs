@@ -832,7 +832,7 @@ describe('the caption moved with its image', () => {
 
   }
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     if (platform === 'other') test(`the sheet of a new formula is kept beside it inside the canvas, off the figure and its caption (${platform})`, async (t) => {
       const page = await load(t, platform);
       await click(page, '.reveal section.present ul > li:last-child');

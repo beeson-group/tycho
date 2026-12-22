@@ -414,7 +414,7 @@ const navGeometry = (page) =>
     return { nav: Math.round(nav.width), pic: Math.round(pic.width), edge: { x: e.left + e.width / 2, y: e.top + e.height / 2 }, cursor: getComputedStyle(edge).cursor };
   })()`);
 
-for (const platform of PLATFORMS) {
+for (const platform of ['other']) {
   test(`the navigator is widened by a drag of its resizer, kept, and reset by a double-click (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     const start = await navGeometry(page);

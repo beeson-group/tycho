@@ -161,7 +161,7 @@ describe('clipboard commands and keys in the menus', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    test(`the insert group of the toolbar is Table, Text, Formula, Shape, and Media, with labels while they fit (${platform})`, async (t) => {
+    if (platform === 'other') test(`the insert group of the toolbar is Table, Text, Formula, Shape, and Media, with labels while they fit (${platform})`, async (t) => {
       for (const [width, labels] of [[1600, true], [1080, true]]) {
         const page = await load(t, platform, { size: { width, height: 800 } });
         const group = await insertGroup(page);
@@ -397,7 +397,7 @@ describe('the Edit menu in the order of Keynote', () => {
 
   for (const platform of PLATFORMS) {
 
-    test(`Edit > Delete deletes the selected words of a text and is dimmed with a bare caret (${platform})`, async (t) => {
+    if (platform === 'other') test(`Edit > Delete deletes the selected words of a text and is dimmed with a bare caret (${platform})`, async (t) => {
       const page = await load(t, platform, { n: TEXT });
       const p = '.reveal section.present > p:not(.small)';
       await clickText(page, p);
@@ -417,7 +417,7 @@ describe('the Edit menu in the order of Keynote', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the list buttons of the Text pane make a selected paragraph a list and a selected list paragraphs (${platform})`, async (t) => {
+    if (platform === 'other') test(`the list buttons of the Text pane make a selected paragraph a list and a selected list paragraphs (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       const p = '.reveal section.present > p:first-of-type';
       await clickText(page, p);

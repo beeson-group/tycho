@@ -109,6 +109,22 @@ test('a call to a closed page fails at once, and a call in flight at the close f
   await assert.rejects(page.send('Page.reload'), /the page is closed/);
 });
 
+test('a call to a page whose process crashed fails at once and names the crash', { timeout: 60000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const crashed = /^the page of Chrome crashed, e\.g\. since the memory was full, before it answered /;
+  const started = Date.now();
+  const inFlight = assert.rejects(page.evaluate('new Promise(() => {})'), (error) => crashed.test(error.message) && /Runtime\.evaluate/.test(error.message));
+  const event = assert.rejects(page.next('Page.loadEventFired'), (error) => crashed.test(error.message) && /Page\.loadEventFired/.test(error.message));
+  page.send('Page.crash').catch(() => {});
+  await Promise.all([inFlight, event]);
+  await assert.rejects(page.screenshot(), (error) => crashed.test(error.message) && /Page\.captureScreenshot/.test(error.message));
+  assert.ok(Date.now() - started < 20000, 'the calls waited for the timeout');
+  const other = await browser.newPage();
+  assert.equal(await other.evaluate('1 + 1'), 2);
+});
+
 test('a page keeps at most 100 of its errors, each cut to 2000 characters', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());

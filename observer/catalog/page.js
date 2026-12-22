@@ -1771,12 +1771,7 @@ function makeViewer() {
     syncPlay();
     syncClock();
   };
-  viewer?.replaceWith(made);
-  viewer?.setClock(null);
   viewer = made;
-  if (ui.scrub) made.setClock(ui.scrub);
-  loaded = false;
-  syncPlay();
   if (ui.status) made.append(ui.status);
   if (ui.use) made.append(ui.use);
   if (ui.table && !tiled) {
@@ -1884,7 +1879,8 @@ ui.plotDivider.target = document.querySelector('#first');
 const fitted = new ResizeObserver(fitDividers);
 for (const part of ['#first', '#menus', '#member']) fitted.observe(document.querySelector(part));
 phone.addEventListener('change', () => {
-  makeViewer();
+  if (phone.matches && !preview) viewer.setAttribute('minimal', 'panels');
+  else viewer.removeAttribute('minimal');
   mark(FIT);
 });
 

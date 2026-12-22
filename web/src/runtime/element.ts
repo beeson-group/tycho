@@ -912,7 +912,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
  * footer, or at the bottom right corner of the first panel of the bottom row when nothing else would be shown in the footer, which is then left out.
  */
 export class TychoViewerElement extends Base {
-  static readonly observedAttributes = ['theme', 'noexport', 'status', 'tools'];
+  static readonly observedAttributes = ['theme', 'noexport', 'status', 'tools', 'minimal'];
 
   private scene: Scene | null = null;
   private sceneText = '';
@@ -947,7 +947,7 @@ export class TychoViewerElement extends Base {
     return isParameterPanel(panels[id]!) || panels[id]!.camera?.kind === '3d' ? null : id;
   }
   private twin: 'kiosk' | 'picture' | null = null;
-  private minimal = false;
+  private phoneKiosk = false;
   private keepPicker = false;
   private keepReplay = false;
   private keepViews = false;
@@ -961,8 +961,6 @@ export class TychoViewerElement extends Base {
   private viewValues = new WeakMap<ViewsControl, Map<string, Record<string, boolean>>>();
   private panelReads = new WeakMap<object, Set<string>>();
   private drawn = false;
-  private keepPanels = false;
-  private slideMode = false;
   private loading = false;
   private loads = 0;
   private readonly warned = new Set<string>();
@@ -1105,6 +1103,10 @@ export class TychoViewerElement extends Base {
       if (this.shadowRoot === null || before === after) return;
       if (this.statusEl.className === 'status') setText(this.statusEl, this.getAttribute('status') || 'loading…');
       this.invalidate();
+    } else if (name === 'minimal') {
+      if (this.shadowRoot === null) return;
+      this.syncMinimal();
+      this.placeEnd();
     } else if (name !== 'noexport') this.applyTheme();
     else if (this.store !== null) {
       this.cancelExport?.();
@@ -1112,15 +1114,20 @@ export class TychoViewerElement extends Base {
     }
   }
 
+  private syncMinimal(): void {
+    const minimal = this.hasAttribute('minimal') && !this.phoneKiosk;
+    const tokens = minimal ? this.getAttribute('minimal')!.split(/\s+/) : [];
+    this.root.classList.toggle('minimal', minimal);
+    this.root.classList.toggle('keep-panels', tokens.includes('panels'));
+    this.root.classList.toggle('slide', tokens.includes('slide'));
+  }
+
   private buildShell(): void {
     const phoneKiosk = this.hasAttribute('kiosk-phone') && onPhone();
     const kiosk = phoneKiosk ? this.getAttribute('kiosk-phone') : this.getAttribute('kiosk');
     this.kiosk = kiosk !== null || this.twin === 'kiosk';
     this.boardPanel = this.getAttribute('board');
-    this.minimal = this.hasAttribute('minimal') && !phoneKiosk;
-    const minTokens = this.minimal ? (this.getAttribute('minimal') ?? '').split(/\s+/) : [];
-    this.keepPanels = minTokens.includes('panels');
-    this.slideMode = minTokens.includes('slide');
+    this.phoneKiosk = phoneKiosk;
     const kept = (kiosk ?? '').split(/\s+/);
     this.keepPicker = kept.includes('picker');
     this.keepReplay = this.kiosk && kept.includes('replay');
@@ -1130,10 +1137,8 @@ export class TychoViewerElement extends Base {
     const style = el('style');
     style.textContent = STYLE;
     shadow.appendChild(style);
-    this.root = el(
-      'div',
-      `root${this.kiosk ? ' kiosk' : ''}${this.twin === 'picture' ? ' picture' : ''}${this.minimal ? ' minimal' : ''}${this.keepPanels ? ' keep-panels' : ''}${this.slideMode ? ' slide' : ''}${this.pageScroll ? ' pagescroll' : ''}`,
-    );
+    this.root = el('div', `root${this.kiosk ? ' kiosk' : ''}${this.twin === 'picture' ? ' picture' : ''}${this.pageScroll ? ' pagescroll' : ''}`);
+    this.syncMinimal();
     for (const part of KIOSK_PARTS) if (kept.includes(part)) this.root.classList.add(`kiosk-${part}`);
     this.header = el('header');
     this.titleEl = el('h1');

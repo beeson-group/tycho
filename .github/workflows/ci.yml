@@ -174,7 +174,6 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-      - run: nproc && free -g
       - run: npm test -- ${{ matrix.tests }}
 
   dist:

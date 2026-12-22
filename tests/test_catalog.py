@@ -682,14 +682,19 @@ def test_each_shared_failure_is_raised_under_its_rule(tmp_path, case):
         run()
 
 
+@pytest.fixture(scope="module")
+def full_release(tmp_path_factory) -> tuple[Path, dict, float]:
+    started = time.perf_counter()
+    root = tmp_path_factory.mktemp("full") / "catalog"
+    summary = builder.build(root)
+    return root, summary, time.perf_counter() - started
+
+
 @pytest.mark.skipif(
     not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python observer/build.py --fetch`"
 )
-def test_the_full_release_reproduces_its_pinned_manifest(tmp_path):
-    started = time.perf_counter()
-    root = tmp_path / "catalog"
-    summary = builder.build(root)
-    elapsed = time.perf_counter() - started
+def test_the_full_release_reproduces_its_pinned_manifest(full_release):
+    root, summary, elapsed = full_release
     manifest = _manifest(root)
     excluded = len(json.loads(builder.EXCLUDED.read_text(encoding="utf-8"))["2026.12"])
     assert len(manifest["systems"]) == 7
@@ -758,25 +763,27 @@ def test_a_member_whose_mirrored_member_is_a_candidate_is_left_out_when_the_corr
 @pytest.mark.skipif(
     not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python observer/build.py --fetch`"
 )
-def test_the_mirrored_member_of_every_corrected_member_is_not_a_candidate():
+def test_the_mirrored_member_of_every_corrected_member_is_not_a_candidate(processes):
     meta = ty.Container(builder.INPUT.read_bytes()).meta["catalog"]
     mass_ratio = {s["id"]: s["mass_ratio"] for s in meta["systems"]}
     branches = {b["key"]: b for b in meta["branches"]}
     negations = {key: [builder.NEGATE[b["mirror"]] for b in branches.values() if b["mirror_of"] == key] for key in branches}
     corrected = [e for e in json.loads(builder.CORRECTED.read_text(encoding="utf-8"))["2026.12"] if negations[e["path"]]]
     assert corrected
-    for member in corrected:
-        orbit = (member["state"], member["period"], mass_ratio[branches[member["path"]]["system"]])
-        for negate in negations[member["path"]]:
-            assert not cr3bp.is_candidate((_mirrored(np.array([member["state"]]), negate)[0], *orbit[1:])), member
+    mirrored = [(member, negate) for member in corrected for negate in negations[member["path"]]]
+    orbits = [
+        (_mirrored(np.array([member["state"]]), negate)[0], member["period"], mass_ratio[branches[member["path"]]["system"]])
+        for member, negate in mirrored
+    ]
+    candidates = processes.map(cr3bp.is_candidate, orbits, chunksize=8)
+    assert [member for (member, _), candidate in zip(mirrored, candidates, strict=True) if candidate] == []
 
 
 @pytest.mark.skipif(
     not builder.INPUT.is_file(), reason=f"{builder.INPUT} is missing. Download it with `uv run python observer/build.py --fetch`"
 )
-def test_the_built_release_has_corrected_stability_indices_for_mars_phobos_and_close_approach_branches(tmp_path):
-    root = tmp_path / "catalog"
-    builder.build(root)
+def test_the_built_release_has_corrected_stability_indices_for_mars_phobos_and_close_approach_branches(full_release):
+    root = full_release[0]
     lpo_e = ty.query("mars-phobos", "lpo", branch="E", catalog=root)
     for row in (726, 747, 761):
         assert lpo_e[row]["parameters"]["stability"] == 1.0

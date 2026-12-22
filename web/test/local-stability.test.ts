@@ -5,6 +5,7 @@ import * as index from '../src/index';
 import {
   LocalStabilityComputation,
   LocalStabilityEnvelopeComputation,
+  LocalStabilityHorizonsComputation,
   localStabilityColor,
   localStabilityLegend,
   localStabilityRange,
@@ -221,9 +222,10 @@ describe('the envelope of the local stability', () => {
   ).orbits['earth-moon-halo-l1']!.recipe;
 
   it('is exported from the runtime', () => {
-    expect([index.localStabilityEnvelope, index.LocalStabilityEnvelopeComputation, index.ENVELOPE_PHASES]).toEqual([
+    expect([index.localStabilityEnvelope, index.LocalStabilityEnvelopeComputation, index.LocalStabilityHorizonsComputation, index.ENVELOPE_PHASES]).toEqual([
       localStabilityEnvelope,
       LocalStabilityEnvelopeComputation,
+      LocalStabilityHorizonsComputation,
       ENVELOPE_PHASES,
     ]);
   });
@@ -349,6 +351,36 @@ describe('the envelope of the local stability', () => {
       expect(frames.size).toBe(1);
       flush();
       expect([c.computed, c.lows[1], c.highs[1]]).toEqual([2, ...localStabilityEnvelope(halo, { periods: 1 / 4 })]);
+    });
+
+    describe('over the horizons at each time of one orbit', () => {
+      const horizons = Array.from({ length: 64 }, (_, k) => ((k + 1) / 16) * orbit.period);
+      const times = Array.from({ length: 41 }, (_, i) => (i * orbit.period) / 40);
+
+      it('is the least and the largest local stability over the 64 horizons, and has the values of each horizon within it', () => {
+        clock();
+        let updates = 0;
+        const c = new LocalStabilityHorizonsComputation(orbit, times, horizons, { chunk: 20 }, () => updates++);
+        expect([c.done, c.lows, c.highs]).toEqual([false, null, null]);
+        expect(flush()).toBeGreaterThan(100);
+        const values = horizons.map((horizon) => localStability(orbit, times, { horizon }));
+        expect([c.done, updates]).toEqual([true, 1]);
+        expect(Array.from(c.lows!)).toEqual(times.map((_, i) => Math.min(...values.map((v) => v[i]!))));
+        expect(Array.from(c.highs!)).toEqual(times.map((_, i) => Math.max(...values.map((v) => v[i]!))));
+        const inner = times.filter((_, i) => c.highs![i]! > Math.max(values[0]![i]!, values.at(-1)![i]!));
+        expect(inner.length).toBeGreaterThan(0);
+      });
+
+      it('stops at cancel without calling update, and refuses an invalid horizon before scheduling a frame', () => {
+        clock();
+        let updates = 0;
+        expect(() => new LocalStabilityHorizonsComputation(orbit, times, [1, 0], {}, () => updates++)).toThrow(RangeError);
+        expect(frames.size).toBe(0);
+        const c = new LocalStabilityHorizonsComputation(orbit, times, horizons, {}, () => updates++);
+        flush(3);
+        c.cancel();
+        expect([frames.size, c.done, c.lows, updates]).toEqual([0, true, null, 0]);
+      });
     });
 
     it('stops at cancel without calling update, and refuses an invalid horizon', () => {

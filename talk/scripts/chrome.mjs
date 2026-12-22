@@ -151,11 +151,14 @@ export async function launch({ probe = 10000, ...options } = {}) {
   }
 }
 
+const WITHOUT_CORE_DUMP = 'ulimit -c 0; exec "$0" "$@"';
+
 async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false, proxy = null, trust = null, sandbox = true } = {}) {
   const chrome = findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'beeson-chrome-'));
   const args = chromeArgs({ profile, offline, wholeFrames, proxy, trust, sandbox });
-  const child = spawn(chrome, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+  const [command, ...rest] = process.platform === 'linux' ? ['/bin/sh', '-c', WITHOUT_CORE_DUMP, chrome, ...args] : [chrome, ...args];
+  const child = spawn(command, rest, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   let networkCrashes = 0;

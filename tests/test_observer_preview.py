@@ -178,3 +178,14 @@ def test_the_pid_file_names_the_server_before_it_listens(preview, tmp_path, monk
     monkeypatch.setattr(preview.Server, "server_activate", listen)
     preview.Server(0, tmp_path, ends_without=pid_file).server_close()
     assert named == [True]
+
+
+def test_the_server_starts_without_a_reverse_lookup_of_its_address_which_takes_half_a_minute_on_a_mac_without_a_name(
+    preview, tmp_path, monkeypatch
+):
+    asked = []
+    monkeypatch.setattr(socket, "getfqdn", lambda host="": asked.append(host) or host)
+    server = preview.Server(0, tmp_path)
+    server.server_close()
+    assert asked == []
+    assert (server.server_name, server.server_port) == server.server_address

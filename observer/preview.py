@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from typing import BinaryIO
 
 OBSERVER = Path(__file__).resolve().parent
@@ -90,6 +91,10 @@ class Server(ThreadingHTTPServer):
         if ends_without is not None:
             ends_without.write_text(str(os.getpid()))
         super().__init__(("127.0.0.1", port), Handler)
+
+    def server_bind(self) -> None:
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.socket.getsockname()
 
     def service_actions(self) -> None:
         if self.ends_without is not None and not names_this_process(self.ends_without):

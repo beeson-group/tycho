@@ -110,6 +110,14 @@ def test_the_job_of_tycho_observer_runs_the_tests_that_read_tycho_observer_by_th
     assert "      - run: npm run test:observer\n" in job("observer")
 
 
+def test_every_runtime_test_is_in_one_part_of_the_job_of_the_runtime():
+    assert "      - run: npm test -- ${{ matrix.tests }}\n" in job("web")
+    parts = re.findall(r"^            tests: (.*)$", job("web"), re.MULTILINE)
+    others = [part.removeprefix("--exclude 'test/layout-shift*' --shard=") for part in parts if part != "test/layout-shift"]
+    assert len(others) == len(parts) - 1
+    assert others == [f"{k}/{len(others)}" for k in range(1, len(others) + 1)]
+
+
 def test_the_required_check_allows_only_a_skip_of_the_two_jobs_of_runtime_tests_and_needs_every_job():
     needed = re.search(r"^    needs: \[(.*)\]$", job("pass"), re.MULTILINE)
     assert needed is not None

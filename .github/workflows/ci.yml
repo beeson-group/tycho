@@ -142,12 +142,22 @@ jobs:
       - run: npm run test:observer
 
   web:
-    name: Runtime
+    name: Runtime, ${{ matrix.part }}
     needs: [changes]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: layout shift
+            tests: test/layout-shift
+          - part: other tests 1 of 2
+            tests: --exclude 'test/layout-shift*' --shard=1/2
+          - part: other tests 2 of 2
+            tests: --exclude 'test/layout-shift*' --shard=2/2
     defaults:
       run:
         working-directory: web
@@ -164,11 +174,8 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-      - run: npm test
-      - name: Pack, which checks the notices and builds the bundles and the types
-        run: npm pack
-      - run: npx --yes publint@0.3 --strict
-      - run: npx --yes @arethetypeswrong/cli@0.18 ./beeson-group-tycho-*.tgz --profile esm-only --exclude-entrypoints ./iife
+      - run: nproc && free -g
+      - run: npm test -- ${{ matrix.tests }}
 
   dist:
     name: Distributions
@@ -217,6 +224,13 @@ jobs:
           page = open("smoke.html", encoding="utf-8").read()
           assert "This bundle contains" in page and "three 0." in page, "the page has no notice banner"
           EOF
+      - name: Pack the runtime, which checks the notices and builds the bundles and the types
+        working-directory: web
+        run: npm pack
+      - run: npx --yes publint@0.3 --strict
+        working-directory: web
+      - run: npx --yes @arethetypeswrong/cli@0.18 ./beeson-group-tycho-*.tgz --profile esm-only --exclude-entrypoints ./iife
+        working-directory: web
 
   pass:
     name: All checks pass

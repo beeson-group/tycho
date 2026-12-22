@@ -26,15 +26,18 @@ server.on('upgrade', (req, socket) => {
   socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + accept + '\\r\\n\\r\\n');
   socket.once('data', (frame) => {
     const message = JSON.parse(Buffer.from(frame.subarray(6).map((byte, i) => byte ^ frame[2 + (i % 4)])).toString());
-    if (message.method === 'Browser.close' && process.argv[1] === 'exits') setTimeout(() => process.exit(0), 300);
+    if (message.method === 'Browser.close' && process.argv[1].startsWith('exits')) setTimeout(() => process.exit(0), 300);
   });
 });
+if (process.argv[1] === 'exits-before-its-helper') {
+  require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)'], { detached: true, stdio: ['ignore', 'ignore', 'inherit'] }).unref();
+}
 if (process.argv[1] === 'ignores-sigterm') process.on('SIGTERM', () => {});
 server.listen(0, '127.0.0.1', () => process.stdout.write(String(server.address().port)));
 `;
 
-async function standIn(mode: 'exits' | 'hangs' | 'ignores-sigterm'): Promise<{ child: ChildProcess; port: number }> {
-  const child = spawn(process.execPath, ['-e', STAND_IN, '--', mode], { stdio: ['ignore', 'pipe', 'inherit'] });
+async function standIn(mode: 'exits' | 'exits-before-its-helper' | 'hangs' | 'ignores-sigterm'): Promise<{ child: ChildProcess; port: number }> {
+  const child = spawn(process.execPath, ['-e', STAND_IN, '--', mode], { stdio: ['ignore', 'pipe', 'pipe'] });
   const port = await new Promise<number>((resolve) => child.stdout!.once('data', (d: Buffer) => resolve(Number(d.toString()))));
   return { child, port };
 }
@@ -97,6 +100,13 @@ describe('closeChrome', () => {
     const { child, port } = await standIn('exits');
     await closeChrome(child, port);
     expect([child.exitCode, child.signalCode]).toEqual([0, null]);
+  });
+
+  it('does not wait for a helper of Chrome that keeps its error stream open, as the updater of Chrome on macOS does', async () => {
+    const { child, port } = await standIn('exits-before-its-helper');
+    await closeChrome(child, port);
+    expect(child.exitCode).toBe(0);
+    expect(child.stderr!.destroyed).toBe(true);
   });
 
   it('ends a Chrome that does not exit after Browser.close', async () => {

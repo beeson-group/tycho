@@ -269,7 +269,8 @@ input[type='checkbox'] {
 #clock,
 #member,
 #filters,
-#manifolds {
+#manifolds,
+#settings {
   --tycho-accent: var(--interaction);
 }
 
@@ -372,8 +373,15 @@ button[name='play'] .i {
 }
 
 #settings .switch,
-#settings tycho-slider {
+#settings section {
   grid-column: 1 / -1;
+}
+
+#settings section {
+  display: grid;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 
 .check {

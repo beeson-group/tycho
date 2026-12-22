@@ -407,7 +407,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(Object.values(seen.spatial.cameras)).toEqual([{ kind: '3d' }, { kind: '3d' }, { kind: '3d' }]);
       });
 
-      it('explains only from info icons, of which the first screen has four, and keeps its sentences for the credits', async () => {
+      it('explains only from info icons, of which the first screen has five, and keeps its sentences for the credits', async () => {
         const text = await run<{ sentences: string[]; untold: string[]; elsewhere: number; first: string[]; icons: number; lu: string[] }>(`
           const infos = [...document.querySelectorAll('.info')];
           return {
@@ -422,7 +422,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           sentences: [],
           untold: [],
           elsewhere: 0,
-          first: ['About local stability', 'About the horizon', 'About C', 'About source'],
+          first: ['About local stability', 'About the horizon', 'About C', 'About stability', 'About source'],
           icons: 0,
           lu: [],
         });
@@ -1712,7 +1712,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           ui.panel.draw = (data) => { if (data !== undefined) current = data.current; return draw(data); };
           const shown = (id) => v.state.inputs?.[id] ?? v.scene.inputs[id].default;
           const look = () => ({
-            readouts: ['jacobi', 'period', 'source'].map((k) => ui.readouts.shadowRoot.querySelector('[data-key=' + k + '] b').textContent !== ''),
+            readouts: ['jacobi', 'period', 'stability', 'source'].map((k) => ui.readouts.shadowRoot.querySelector('[data-key=' + k + '] b').textContent !== ''),
             current: current >= 0,
             selected: ui.table.selected !== null,
             viewer: [shown('show-member'), shown('show-family')],
@@ -1731,9 +1731,9 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
           await settle();
           return { before, empty, moved, after: look() };`);
         expect(await errors()).toEqual([]);
-        const all = { readouts: [true, true, true], current: true, selected: true, viewer: [true, true] };
+        const all = { readouts: [true, true, true, true], current: true, selected: true, viewer: [true, true] };
         expect(seen.before).toEqual(all);
-        expect(seen.empty).toEqual({ readouts: [false, false, false], current: false, selected: false, viewer: [false, false] });
+        expect(seen.empty).toEqual({ readouts: [false, false, false, false], current: false, selected: false, viewer: [false, false] });
         expect(seen.moved).toEqual([]);
         expect(seen.after).toEqual(all);
       });
@@ -2157,7 +2157,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         expect(seen.count[1]).toBe(seen.count[0]);
         expect(seen.expanded).toEqual(['false', 'true']);
         expect(seen.labels).toEqual(['Period, T [TU]', 'Jacobi constant, C', 'Stability index']);
-        expect(seen.axes).toEqual(['Abscissa', 'Ordinate']);
+        expect(seen.axes).toEqual(['Ordinate', 'Abscissa']);
       });
 
       it('hides the Table at first, and docks it at the bottom right corner of the viewer at the current member from the Table button, which moves nothing', async () => {
@@ -2329,14 +2329,29 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
         ]);
       });
 
-      it('writes C, T, the source, and the mass ratio under the slider in fixed formats, and the libration points without subscripts', async () => {
-        const seen = await run<{ terms: string[]; mu: string; c: string; ratio: number; about: string; points: string[]; x: string; head: string }>(`
+      it('writes C, T, the stability index, and the source under the slider and the mass ratio in the detailed information in fixed formats, and the libration points without subscripts', async () => {
+        const seen = await run<{
+          terms: string[];
+          mu: string;
+          system: string[];
+          nu: string;
+          stability: number;
+          c: string;
+          ratio: number;
+          about: string;
+          points: string[];
+          x: string;
+          head: string;
+        }>(`
           const { slot } = catalogPage;
           await set(control('family'), 'halo');
           await set(control('libr'), '1');
           return {
             terms: [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('dt')].map((e) => e.textContent.trim()),
-            mu: catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=mu] dd').textContent,
+            mu: catalogPage.ui.aboutSystem.shadowRoot.querySelector('[data-key=mu] dd').textContent,
+            system: [...catalogPage.ui.aboutSystem.shadowRoot.querySelectorAll('dt')].map((e) => e.textContent.trim()),
+            nu: catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=stability] dd').textContent,
+            stability: slot.branch.member(slot.member).stability,
             c: catalogPage.ui.readouts.shadowRoot.querySelector('[data-key=jacobi] dd').textContent,
             ratio: slot.branch.system.mass_ratio,
             about: [document.querySelector('#about'), ...[...document.querySelectorAll('#about tycho-readouts')].map((g) => g.shadowRoot)].map((e) => e.textContent).join(' '),
@@ -2345,7 +2360,10 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
             head: catalogPage.ui.table.columns.map((c) => c.label).join(' '),
           };`);
         expect(await errors()).toEqual([]);
-        expect(seen.terms).toEqual(['C', 'T [TU]', 'source', 'μ']);
+        expect(seen.terms).toEqual(['C', 'T [TU]', 'stability', 'source']);
+        expect(seen.system[0]).toBe('μ');
+        expect(seen.nu).toMatch(/^\d\.\d{4}e[+−]\d{2}$/);
+        expect(Number(seen.nu) / seen.stability).toBeCloseTo(1, 4);
         expect(Number(seen.mu)).toBeCloseTo(seen.ratio, 10);
         expect(seen.mu).toMatch(/^0\.\d{10}$/);
         expect(seen.c).toMatch(/^[\u2007\u2012]\d\.\d{8}$/);

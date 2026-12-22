@@ -371,7 +371,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         },
       );
 
-      it(`lays the readouts C, T, source, and μ out in ${phone ? 'one column' : 'two rows of two'}, each label and value whole inside its cell`, async () => {
+      it(`lays the readouts C, T, stability, and source out in ${phone ? 'one column' : 'two rows of two'}, each label and value whole inside its cell`, async () => {
         const seen = await run<{ rows: number[][]; inside: boolean }>(`
           const cells = [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('.rgrid > div')];
           const boxes = cells.map((c) => c.getBoundingClientRect());
@@ -646,6 +646,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         const { catalog } = catalogPage;
         const records = [...catalog.records.values()].filter((r) => r.limits);
         const days = (r) => catalog.system(r.system).tunit / 86400;
+        const strongest = records.reduce((a, b) => (b.limits.stability[1] > a.limits.stability[1] ? b : a));
         const longest = records.reduce((a, b) => (b.limits.period[1] * days(b) > a.limits.period[1] * days(a) ? b : a));
         const largest = records.reduce((a, b) => (Math.abs(b.limits.jacobi[1]) > Math.abs(a.limits.jacobi[1]) ? b : a));
         const unit = async (id) => {
@@ -691,7 +692,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           moves: [],
         };
         let before = null;
-        for (const [r, size] of [[longest, (m) => m.period], [largest, (m) => m.jacobi]]) {
+        for (const [r, size] of [[longest, (m) => m.period], [largest, (m) => m.jacobi], [strongest, (m) => m.stability]]) {
           out.reached.push(await go(r, size));
           for (const id of ['km', 'du']) {
             await unit(id);
@@ -714,9 +715,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
               [2, 3],
             ],
       );
-      expect(seen.reached).toEqual([true, true]);
+      expect(seen.reached).toEqual([true, true, true]);
       expect(seen.clipped).toEqual([]);
-      expect(seen.wide).toEqual([0, 0, 0, 0]);
+      expect(seen.wide).toEqual([0, 0, 0, 0, 0, 0]);
       expect(seen.moves).toEqual([]);
     }, 120_000);
   }
@@ -739,7 +740,6 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           await chrome.evaluate(READY);
           const seen = await run<{
             moves: string[];
-            info: string[];
             titles: string[];
             strip: boolean;
             colors: number;
@@ -752,7 +752,6 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             await set(control('branch'), 'N');
             await set(control('color'), 'stability');
             const v = document.querySelector('tycho-viewer');
-            const info = () => getComputedStyle(document.querySelector('[data-field=color] .info')).visibility;
             const title = () => [...v.shadowRoot.querySelectorAll('.cbar-t')].map((t) => t.textContent).join(' | ');
             const strip = () => JSON.stringify(control('member').colormap);
             const legendBox = () => {
@@ -761,7 +760,6 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             };
             const before = places();
             const legendBefore = legendBox();
-            const shown = [info()];
             const colors = strip();
             const out = [];
             const check = (what) => {
@@ -770,7 +768,6 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             };
             await set(control('color'), 'local');
             check('the local stability');
-            shown.push(info());
             const titles = [title()];
             const same = strip() === colors;
             const orbit = [...v.renderer.panels.get('p1').draws.values()].filter((d) => d.layer?.sets?.set === 'orbit').map((d) => d.src.coloring);
@@ -796,11 +793,9 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
             await settle();
             await set(control('color'), 'stability');
             check('the stability index');
-            shown.push(info());
-            return { moves: out, info: shown, titles, strip: same, colors: distinct, muted: layers, legend, magma };`);
+            return { moves: out, titles, strip: same, colors: distinct, muted: layers, legend, magma };`);
           expect(await errors()).toEqual([]);
           expect(seen.moves).toEqual([]);
-          expect(seen.info).toEqual(['hidden', 'visible', 'hidden']);
           expect(seen.titles).toEqual(['Local stability [TU⁻¹]', 'Local stability [day⁻¹]']);
           expect(seen.strip).toBe(true);
           expect(seen.colors).toBeGreaterThan(20);
@@ -1409,10 +1404,10 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
         await set(control('color'), 'jacobi');
         catalogPage.undo.history.undo();
         await settle();
-        out.push(catalogPage.view.colormapVariable, control('color').value, getComputedStyle(document.querySelector('[data-field=color] .info')).visibility);
+        out.push(catalogPage.view.colormapVariable, control('color').value);
         return out;`);
       expect(await errors()).toEqual([]);
-      expect(seen).toEqual(['local', 'local', 'local', 'local', 'visible']);
+      expect(seen).toEqual(['local', 'local', 'local', 'local']);
     }, 60_000);
   });
 

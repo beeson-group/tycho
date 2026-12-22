@@ -112,7 +112,7 @@ export type ExportJob = {
   projectId: string;
   format: 'pdf' | 'pptx' | 'single' | 'zip';
   mode: 'dark' | 'light';
-  status: 'queued' | 'running' | 'done' | 'failed';
+  status: 'queued' | 'running' | 'done' | 'failed' | 'expired';
   progress: number;
   message?: string;
   fileName?: string;
@@ -271,6 +271,8 @@ export const api = {
     ),
 
   listExports: (projectId: string) => request<{ jobs: ExportJob[] }>(`/api/projects/${encodeURIComponent(projectId)}/exports`),
+  exportAgain: (projectId: string, jobId: string) =>
+    request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports/${encodeURIComponent(jobId)}/again`, { method: 'POST' }),
   startExport: (projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light') =>
     request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode }) }),
 

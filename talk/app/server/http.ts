@@ -1214,7 +1214,7 @@ export async function startAppServer(
 
       if (sub === 'exports') {
         if (method === 'GET') {
-          writeJson(res, 200, { jobs: await store.listExportJobs(auth.tokenHash, project.id) });
+          writeJson(res, 200, { jobs: (await store.listExportJobs(auth.tokenHash, project.id)).map((job) => exportsQueue.listed(job)) });
           return;
         }
         if (method === 'POST') {
@@ -1247,9 +1247,9 @@ export async function startAppServer(
           writeJson(res, 404, { error: 'export artifact not ready' });
           return;
         }
-        const filePath = exportsQueue.artifactPath(job.id, job.fileName);
-        if (!existsSync(filePath)) {
-          writeJson(res, 404, { error: 'export file missing on disk' });
+        const filePath = exportsQueue.artifactOf(job);
+        if (!filePath) {
+          writeJson(res, 404, { error: 'this export has expired, export it again' });
           return;
         }
         const info = statSync(filePath);
@@ -1275,6 +1275,26 @@ export async function startAppServer(
         });
         res.on('close', () => stream.destroy());
         stream.pipe(res);
+        return;
+      }
+
+      const exportAgain = /^exports\/([^/]+)\/again$/.exec(sub);
+      if (exportAgain && method === 'POST') {
+        const job = await store.getExportJob(auth.tokenHash, project.id, decodeURIComponent(exportAgain[1]));
+        if (!job) {
+          writeJson(res, 404, { error: 'export not found' });
+          return;
+        }
+        const again = await exportsQueue.exportAgain(job, { projectSlug: project.slug, themeVersion: project.themeVersion });
+        if (again === 'not expired') {
+          writeJson(res, 409, { error: 'this export has not expired' });
+          return;
+        }
+        if (!again) {
+          writeJson(res, 503, { error: 'the server is shutting down' }, { Connection: 'close' });
+          return;
+        }
+        writeJson(res, 202, { job: again });
         return;
       }
 

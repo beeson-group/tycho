@@ -367,6 +367,131 @@ test('export downloads are looked up by project and job, older than the latest 2
   await foreign.arrayBuffer();
 });
 
+async function finishedExport(srv, hash, projectId, format, mode) {
+  const job = await srv.store.enqueueExport(hash, projectId, format, mode);
+  await srv.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName: `talk.${format}` });
+  const path = srv.exportsQueue.artifactPath(job.id, `talk.${format}`);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, 'made');
+  return { job, path };
+}
+
+async function bootTalk(t, extra = {}) {
+  const dataDir = mkdtempSync(join(tmpdir(), 'slides-expired-test-'));
+  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, ...extra });
+  const srv = await startAppServer(config, { log: () => {} });
+  t.after(async () => {
+    await srv.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  const alice = await login(srv.url, 'alice', 'Alice', true);
+  const created = await send(`${srv.url}/api/projects`, {
+    method: 'POST',
+    headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Talk', template: 'blank' }),
+  });
+  assert.equal(created.status, 201);
+  return { srv, alice, project: (await created.json()).project, hash: cookieHash(alice.cookie) };
+}
+
+test('a finished export without its file is listed as expired, and is made again in its place', async (t) => {
+  const { srv, alice, project, hash } = await bootTalk(t);
+  const { job, path } = await finishedExport(srv, hash, project.id, 'single', 'light');
+  const newer = await finishedExport(srv, hash, project.id, 'pdf', 'dark');
+  const url = `${srv.url}/api/projects/${project.id}/exports`;
+  const list = async () => (await (await send(url, { headers: { Cookie: alice.cookie } })).json()).jobs;
+  const again = (id, cookie = alice.cookie) => send(`${url}/${id}/again`, { method: 'POST', headers: { Cookie: cookie } });
+  const states = async () => (await list()).map((j) => [j.id, j.status]);
+
+  assert.deepEqual(await states(), [[newer.job.id, 'done'], [job.id, 'done']]);
+  assert.equal((await again(job.id)).status, 409);
+  rmSync(path);
+  assert.deepEqual(await states(), [[newer.job.id, 'done'], [job.id, 'expired']]);
+  assert.equal((await srv.store.getExportJob(hash, project.id, job.id)).status, 'done');
+  writeFileSync(path, 'restored');
+  assert.deepEqual(await states(), [[newer.job.id, 'done'], [job.id, 'done']]);
+  rmSync(path);
+
+  const bob = await login(srv.url, 'bob', 'Bob', true);
+  assert.equal((await again(job.id, bob.cookie)).status, 404);
+  assert.equal((await again('exp_unknown')).status, 404);
+  assert.deepEqual((await Promise.all([again(job.id), again(job.id)])).map((r) => r.status).sort(), [202, 409]);
+  const done = await waitForExport(srv.url, alice.cookie, project.id, job.id);
+  assert.equal(done.status, 'done', done.error);
+  assert.deepEqual([done.format, done.mode, done.createdAt], ['single', 'light', job.createdAt]);
+  assert.deepEqual((await list()).map((j) => j.id), [newer.job.id, job.id]);
+  const file = await send(`${url}/${job.id}/download`, { headers: { Cookie: alice.cookie } });
+  assert.equal(file.status, 200);
+  assert.match(await file.text(), /<!doctype html>/i);
+});
+
+test('nothing else in the export history moves when an export expires, is made again, or fails', { timeout: 180_000 }, async (t) => {
+  const { srv, project, hash } = await bootTalk(t, { deckPort: 0 });
+  const { job, path } = await finishedExport(srv, hash, project.id, 'single', 'light');
+  await finishedExport(srv, hash, project.id, 'pdf', 'dark');
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const shots = process.env.EXPORT_SHOTS;
+  for (const [size, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
+    await srv.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName: 'talk.single' });
+    writeFileSync(path, 'made');
+    const page = await browser.newPage({ width, height, mobile: size === 'phone' });
+    await page.goto(`${srv.url}/`);
+    await page.evaluate(
+      `fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'alice', name: 'Alice', isOrgMember: true }) })`,
+    );
+    await page.goto(`${srv.url}/project/${encodeURIComponent(project.id)}`);
+    await page.waitFor(`!!document.querySelector('.workspace') && !document.querySelector('.titlebar')`, 60_000);
+    const command = `(() => {
+      const frame = document.querySelector('iframe');
+      dispatchEvent(new MessageEvent('message', { data: { type: 'slides:command', id: 'exports' }, origin: new URL(frame.src).origin, source: frame.contentWindow }));
+    })()`;
+    const row = `document.querySelectorAll('.dialog .export')[1]`;
+    const show = async (text) => {
+      await page.evaluate(`document.querySelector('.dialog .end button')?.click()`);
+      await page.waitFor(`!document.querySelector('.dialog')`);
+      await page.evaluate(command);
+      await page.waitFor(`${row}?.textContent.includes(${JSON.stringify(text)})`);
+    };
+    const places = () =>
+      page.evaluate(`JSON.stringify([...document.querySelectorAll('.dialog, .dialog > *, .dialog .list > *, .dialog .list .grow, .dialog .end button')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return [el.className, r.x, r.y, el.matches('.export .grow') ? 0 : r.width, r.height];
+      }))`);
+    const shoot = async (state) => {
+      if (!shots) return;
+      for (const value of ['light', 'dark']) {
+        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+        writeFileSync(join(shots, `${state}-${size}-${value}.png`), await page.screenshot());
+      }
+    };
+
+    await show('Download');
+    const before = await places();
+    await shoot('done');
+    rmSync(path);
+    await show('Expired');
+    assert.equal(await places(), before);
+    assert.equal(await page.evaluate(`!!${row}.querySelector('a')`), false);
+    await shoot('expired');
+    for (const patch of [{ status: 'queued', progress: 0 }, { status: 'running', progress: 45 }, { status: 'failed', progress: 0, error: 'a reason '.repeat(30) }]) {
+      await srv.store.updateExportJob(job.id, patch);
+      await show({ queued: 'Waiting', running: 'Building', failed: 'Failed' }[patch.status]);
+      assert.equal(await places(), before, patch.status);
+      await shoot(patch.status);
+    }
+    await page.evaluate(`${row}.querySelector('summary').click()`);
+    assert.ok(await page.evaluate(`${row}.querySelector('.error').getBoundingClientRect().height > 0`));
+
+    await srv.store.updateExportJob(job.id, { status: 'done', progress: 100 });
+    await show('Expired');
+    await page.evaluate(`${row}.querySelector('button').click()`);
+    await page.waitFor(`${row}.textContent.includes('Download')`, 60_000);
+    assert.equal(await places(), before);
+    await page.close();
+  }
+});
+
 test('a restart marks exports left queued or running as failed', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'slides-stale-test-'));
   const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'] });

@@ -1,4 +1,4 @@
-import { createWriteStream, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { basename, join } from 'node:path';
 import { finished } from 'node:stream/promises';
@@ -22,6 +22,8 @@ type QueuedTask = {
   themeVersion: string;
   still?: boolean;
 };
+
+export type ListedExport = Omit<ExportJobRecord, 'status'> & { status: ExportJobRecord['status'] | 'expired' };
 
 const LIST_STEPS = (still: boolean) => `[...document.querySelectorAll('.pdf-page')].map((step) => {
   const page = step.getBoundingClientRect();
@@ -262,6 +264,7 @@ export class ExportQueue {
   private closed = false;
   private activePromise = new Set<Promise<void>>();
   private admitting = new Set<Promise<unknown>>();
+  private readonly again = new Set<string>();
 
   constructor(config: ServerConfig, store: AppStore, pool: ProjectPool, log: (message: string) => void = () => {}) {
     this.config = config;
@@ -272,6 +275,33 @@ export class ExportQueue {
 
   artifactPath(jobId: string, fileName: string): string {
     return join(this.config.dataDir, 'exports', basename(jobId), basename(fileName));
+  }
+
+  artifactOf(job: ExportJobRecord): string | null {
+    if (job.status !== 'done' || !job.fileName) return null;
+    const path = this.artifactPath(job.id, job.fileName);
+    return existsSync(path) ? path : null;
+  }
+
+  listed(job: ExportJobRecord): ListedExport {
+    return job.status === 'done' && !this.artifactOf(job) ? { ...job, status: 'expired' } : job;
+  }
+
+  async exportAgain(job: ExportJobRecord, rest: Omit<QueuedTask, 'job'>): Promise<ExportJobRecord | 'not expired' | null> {
+    if (this.again.has(job.id) || this.listed(job).status !== 'expired') return 'not expired';
+    this.again.add(job.id);
+    const queued = { status: 'queued', progress: 0, message: 'Waiting' } as const;
+    try {
+      const admitted = await this.admit(async () => {
+        await this.store.updateExportJob(job.id, queued);
+        return { ...job, ...queued };
+      }, rest);
+      if (!admitted) this.again.delete(job.id);
+      return admitted;
+    } catch (e) {
+      this.again.delete(job.id);
+      throw e;
+    }
   }
 
   private fail(jobId: string, error: string): Promise<void> {
@@ -320,6 +350,7 @@ export class ExportQueue {
       this.running++;
       const p = this.runOne(next).finally(() => {
         this.running--;
+        this.again.delete(next.job.id);
         this.activePromise.delete(p);
         this.pump();
       });

@@ -1747,12 +1747,7 @@ function makeViewer() {
     syncPlay();
     syncClock();
   };
-  viewer?.replaceWith(made);
-  viewer?.setClock(null);
   viewer = made;
-  if (ui.scrub) made.setClock(ui.scrub);
-  loaded = false;
-  syncPlay();
   if (ui.status) made.append(ui.status);
   if (ui.use) made.append(ui.use);
   if (ui.table && !tiled) {
@@ -1858,7 +1853,8 @@ for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointercancel']) doc
 document.querySelector('#stage').addEventListener('pointermove', (event) => event.buttons !== 0 && synced(), true);
 new ResizeObserver(fitDivider).observe(document.querySelector('#first'));
 phone.addEventListener('change', () => {
-  makeViewer();
+  if (phone.matches && !preview) viewer.setAttribute('minimal', 'panels');
+  else viewer.removeAttribute('minimal');
   mark(FIT);
 });
 

@@ -220,7 +220,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     },
   );
 
-  it('makes a new viewer when its width crosses the width of a phone', async () => {
+  it('hides the controls that a phone does not have when its width crosses the width of a phone', async () => {
     await open(1440, 900, false);
     interface Viewer {
       panels: string[];
@@ -249,6 +249,67 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
     expect(await resize(390, 844)).toEqual({ ...wide, minimal: true, capsules: [] });
     expect(await resize(844, 390)).toEqual(wide);
     expect(await errors()).toEqual([]);
+  });
+
+  it('keeps the chosen inertial panel, a panel added beside it, the clock, and the table when a phone is rotated, and puts every part back in its place when it is rotated back', async () => {
+    await open(390, 844, true);
+    interface Kept {
+      same: boolean;
+      panels: string[];
+      time: number;
+      table: boolean;
+      minimal: boolean;
+    }
+    const kept = (): Promise<Kept> =>
+      run(`
+        const v = document.querySelector('tycho-viewer');
+        return {
+          same: v === window.first,
+          panels: Object.values(v.state.panels).map((p) => p.panel),
+          time: Math.round(v.time * 100) / 100,
+          table: v.toolStrip.button('table').getAttribute('aria-pressed') === 'true',
+          minimal: v.shadowRoot.querySelector('.root').classList.contains('minimal'),
+        };`);
+    const rotate = async (width: number, height: number): Promise<Kept> => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 3, mobile: true });
+      await run(`
+        await new Promise((r) => setTimeout(r, 200));
+        while (!document.querySelector('tycho-viewer').state) await new Promise((r) => setTimeout(r, 50));
+        await settle();`);
+      return kept();
+    };
+    const parts = () =>
+      run<string[]>(`
+        scrollTo(0, 0);
+        const v = document.querySelector('tycho-viewer');
+        return [...places(), ...[...v.shadowRoot.querySelectorAll('.panel, .pheader, tycho-legend, footer')].map((e) => {
+          const r = e.getBoundingClientRect();
+          return e.className + ' ' + [r.left, r.top, r.width, r.height].map(Math.round).join(' ');
+        })];`);
+    await run(`
+      const v = (window.first = document.querySelector('tycho-viewer'));
+      v.shadowRoot.querySelector('.add').click();
+      await settle();
+      [...v.shadowRoot.querySelectorAll('.menu button')].find((b) => b.textContent.startsWith('inertial, Moon')).click();
+      await settle();
+      v.store.update((s) => ({ ...s, panels: { ...s.panels, p1: { ...s.panels.p1, panel: 'inertial-primary' } } }));
+      v.seek(2);
+      await openTable();`);
+    const before = await kept();
+    expect(before.panels).toEqual(['inertial-primary', 'inertial-secondary']);
+    expect(before).toMatchObject({ same: true, minimal: true, table: true, time: 2 });
+    const placed = await parts();
+    expect(await rotate(844, 390)).toEqual({ ...before, minimal: false });
+    const buttons = `return [...document.querySelector('tycho-viewer').shadowRoot.querySelectorAll('footer *')].map((e) => {
+      const r = e.getBoundingClientRect();
+      return e.tagName + ' ' + [r.left, r.width, r.height].map(Math.round).join(' ');
+    });`;
+    const turned = await run<string[]>(buttons);
+    expect(await rotate(390, 844)).toEqual(before);
+    expect(await parts()).toEqual(placed);
+    expect(await errors()).toEqual([]);
+    await open(844, 390, true);
+    expect(turned).toEqual(await run<string[]>(buttons));
   });
 
   it.each([

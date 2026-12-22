@@ -105,7 +105,7 @@ const set = async (control, value) => {
   control.dispatchEvent(new Event('change', { bubbles: true }));
   await frames();
 };
-Object.assign(globalThis, { COLORMAP, UNITS, axisParameters, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf });
+Object.assign(globalThis, { COLORMAP, UNITS, axisParameters, PARAMETERS, ParameterPanel, divider, family, given, picked, panel, frames, places, moved, entry, set, bifurcations, scaleOf, stabilityExtent });
 Object.assign(globalThis, { clocks, MU, orbitOf, along, alongOrbit, alongCached, atClock, PARAMETER });
 </script>
 </body>
@@ -375,6 +375,54 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
           ['jacobi', 'period', 'jacobi', 'period'],
           ['0,1', '0,1'],
         ]);
+      });
+
+      it('spans the axis and the colors of the stability index over at least 1e-4 of its least value when no extents are given, and of no other quantity', async () => {
+        const seen = await run<{
+          rule: number[][];
+          noise: [number, string][];
+          real: [number, string][];
+          given: [number, string][];
+          period: [number, string][];
+          height: number;
+        }>(`
+          const proto = CanvasRenderingContext2D.prototype;
+          const { fillRect } = proto;
+          const drawn = (y, column, more = {}) => {
+            const points = [];
+            proto.fillRect = function (x, top, w, h) {
+              if (w === 3) points.push([top + 1.5, this.fillStyle]);
+              return fillRect.call(this, x, top, w, h);
+            };
+            panel.axes.y = y;
+            const members = { ...family(3), [y]: Float64Array.from(column) };
+            panel.draw({ ...given(3), members, color: { parameter: y, colormap: COLORMAP, truncate: [0, 1] }, current: -1, ...more });
+            proto.fillRect = fillRect;
+            return points;
+          };
+          const noise = [1, 1 + 7e-12, 1 + 1.4e-11];
+          const out = {
+            rule: [stabilityExtent(1, 1 + 1.4e-11), stabilityExtent(1, 1), stabilityExtent(2, 2.1), stabilityExtent(500, 500)],
+            noise: drawn('stability', noise),
+            real: drawn('stability', [1, 1.5, 2]),
+            given: drawn('stability', noise, { extents: { stability: [1, 1 + 1.4e-11] } }),
+            period: drawn('period', noise),
+            height: panel.plot.bottom - panel.plot.top,
+          };
+          panel.axes.y = 'period';
+          panel.draw(given(500));
+          return out;`);
+        expect(seen.rule).toEqual([
+          [1, 1 + 1e-4],
+          [1, 1 + 1e-4],
+          [2, 2.1],
+          [500, 500 + 500 * 1e-4],
+        ]);
+        const rise = (points: [number, string][]) => Math.abs(points[0]![0] - points.at(-1)![0]) / seen.height;
+        const colors = (points: [number, string][]) => new Set(points.map(([, color]) => color)).size;
+        expect(seen.noise.length).toBeGreaterThanOrEqual(3);
+        expect([rise(seen.noise) < 1e-3, colors(seen.noise)]).toEqual([true, 1]);
+        for (const points of [seen.real, seen.given, seen.period]) expect([rise(points) > 0.8, colors(points)]).toEqual([true, 3]);
       });
 
       it('displays each member once, colored by the parameter of the colors with the truncated colormap, and marks the current member', async () => {

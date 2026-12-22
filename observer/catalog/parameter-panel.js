@@ -650,6 +650,12 @@ export function bifurcations({
   );
 }
 
+const STABILITY_SPAN = 1e-4;
+
+export function stabilityExtent(lo, hi) {
+  return [lo, Math.max(hi, lo + STABILITY_SPAN * lo)];
+}
+
 export function scaleOf(log, lo, hi) {
   log = Boolean(log) && lo > 0 && hi / lo >= 30;
   const [f, inverse] = log
@@ -1525,6 +1531,7 @@ export class ParameterPanel {
         }
       const span = PARAMETER[id]?.span;
       if (!(lo <= hi)) return [0, 1];
+      if (id === "stability") return stabilityExtent(lo, hi);
       if (span === undefined) return [lo, hi];
       const half = Math.max(hi - lo, (span * sum) / n) / 2;
       return [(lo + hi) / 2 - half, (lo + hi) / 2 + half];

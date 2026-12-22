@@ -1,5 +1,6 @@
 import {
   equilibriumStarts,
+  MANIFOLD_OFFSET,
   manifoldArcStepwise,
   manifoldStartsStepwise,
   ROUTH_MASS_RATIO,
@@ -33,19 +34,32 @@ export function manifoldSources(massRatio: number): ManifoldSource[] {
   return [{ value: 'member', label: 'Member' }, ...MANIFOLD_POINTS.map((k) => ({ value: `L${k}`, label: `L${k}`, disabled: k > 3 && !spiral }))];
 }
 
+/** The least and the largest number of periods of the longest duration of the manifolds. */
+export const MANIFOLD_PERIODS = [6, 15] as const;
+
+/**
+ * The longest duration of the manifolds in whole periods, given the `multiplier` by which an arc grows per period: the periods in which
+ * {@link MANIFOLD_OFFSET} grows to 1 DU, within {@link MANIFOLD_PERIODS}.
+ */
+export function manifoldPeriods(multiplier: number): number {
+  const [least, most] = MANIFOLD_PERIODS;
+  return Math.max(least, Math.min(most, Math.ceil(Math.log(1 / MANIFOLD_OFFSET) / Math.log(Math.abs(multiplier)))));
+}
+
 /** What the manifolds are computed for: a periodic `orbit`, or the libration `point` of the system of mass ratio `massRatio`. */
 export type ManifoldOrigin = { orbit: PeriodicOrbit } | { massRatio: number; point: (typeof MANIFOLD_POINTS)[number] };
 
 /**
  * The options of a {@link ManifoldComputation}: the arc `count` per branch, the `offset` in DU, the `radii` of the primary and the secondary in DU at which an
- * arc stops, the duration in `periods` of the orbit, the time per animation frame in `chunk` ms, the least time between two updates in `push` ms, and the
+ * arc stops, the duration in `periods` of the orbit or a function that gives it
+ * from the multiplier of the largest modulus, e.g. {@link manifoldPeriods}, the time per animation frame in `chunk` ms, the least time between two updates in `push` ms, and the
  * `tolerance` of the integrator of the arcs.
  */
 export interface ManifoldComputationOptions {
   count: number;
   offset: number;
   radii: readonly [number, number];
-  periods?: number;
+  periods?: number | ((multiplier: number) => number);
   chunk?: number;
   push?: number;
   tolerance?: number;
@@ -67,6 +81,8 @@ export class ManifoldComputation {
   kind: ManifoldKind = 'none';
   /** The period of the orbit, or of the linear motion about the point, in TU. */
   period: number;
+  /** The duration of the arcs in periods, final once the starts are computed. */
+  periods: number = MANIFOLD_PERIODS[0];
   /** The status line, or null when every arc is computed. */
   status: ManifoldStatus | null = null;
   /** Whether every arc is computed. */
@@ -81,15 +97,13 @@ export class ManifoldComputation {
   private pushed = performance.now();
   private frame = 0;
   private readonly massRatio: number;
-  private readonly duration: () => number;
 
   constructor(
     private readonly origin: ManifoldOrigin,
     private readonly options: ManifoldComputationOptions,
     private readonly update: (computation: ManifoldComputation) => void,
   ) {
-    const periods = options.periods ?? 6;
-    this.duration = () => periods * this.period;
+    if (typeof options.periods === 'number') this.periods = options.periods;
     if ('point' in origin) {
       this.massRatio = origin.massRatio;
       this.period = 1;
@@ -111,6 +125,7 @@ export class ManifoldComputation {
   private adopt(found: ManifoldStarts, kind?: ManifoldKind): void {
     this.starts = found.starts;
     this.period = found.period;
+    if (typeof this.options.periods === 'function' && found.starts.length > 0) this.periods = this.options.periods(found.multiplier);
     this.kind = kind ?? ({ hyperbolic: 'orbit', mobius: 'mobius' } as Record<string, ManifoldKind>)[found.status] ?? 'none';
     if (found.starts.length === 0) this.status = (MANIFOLD_STATUS as Record<string, ManifoldStatus>)[found.status] ?? null;
     this.arcs = found.starts.map((start) => ({
@@ -136,7 +151,7 @@ export class ManifoldComputation {
     const tolerance = this.options.tolerance ?? 1e-10;
     const options = { radii: this.options.radii, rtol: tolerance, atol: tolerance };
     while (this.next < this.starts.length && performance.now() < end) {
-      this.arc ??= manifoldArcStepwise(this.starts[this.next]!, this.massRatio, this.duration(), options);
+      this.arc ??= manifoldArcStepwise(this.starts[this.next]!, this.massRatio, this.periods * this.period, options);
       try {
         let s;
         do s = this.arc.next();

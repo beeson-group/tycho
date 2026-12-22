@@ -221,6 +221,47 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
       }, 300000);
     }
 
+    it(`has a stop at each period up to the longest duration, with at most six names that do not overlap, moves no part when the longest duration changes, and clamps the duration to it, on ${size.name}`, async () => {
+      await open(size, 'dark');
+      const seen = await chrome.evaluate<{ names: string[]; apart: number; moved: string[]; clamped: number; back: number }[]>(`(async () => {
+        const out = [];
+        const slider = ${part('tycho-slider[data-key=duration]')};
+        for (const periods of [6, 11, 14, 15, 8]) {
+          m.periods = 15;
+          m.value = { ...m.value, duration: 15 };
+          ${frames}
+          audit.snap();
+          m.periods = periods;
+          ${frames}
+          const moved = audit.diff().filter((o) => !o.element.includes('tycho-slider')).map((o) => o.element);
+          const names = [...slider.shadowRoot.querySelectorAll('.below span')].filter((s) => s.textContent !== '');
+          const boxes = names.map((s) => s.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+          const clamped = m.value.duration;
+          m.periods = 15;
+          out.push({
+            names: names.map((s) => s.textContent),
+            apart: Math.min(...boxes.slice(1).map((b, k) => b.left - boxes[k].right)),
+            moved,
+            clamped,
+            back: m.value.duration,
+          });
+        }
+        return out;
+      })()`);
+      expect(seen.map((s) => s.names)).toEqual([
+        ['1T', '2T', '3T', '4T', '5T', '6T'],
+        ['1T', '3T', '5T', '7T', '9T', '11T'],
+        ['2T', '5T', '8T', '11T', '14T'],
+        ['3T', '6T', '9T', '12T', '15T'],
+        ['2T', '4T', '6T', '8T'],
+      ]);
+      expect(seen.map((s) => s.clamped)).toEqual([6, 11, 14, 15, 8]);
+      expect(seen.map((s) => s.back)).toEqual([6, 11, 14, 15, 8]);
+      expect(seen.flatMap((s) => s.moved)).toEqual([]);
+      for (const s of seen) expect(s.apart, s.names.join(' ')).toBeGreaterThan(4);
+      expect(await chrome.evaluate(`[0, 3.2, 40, NaN].map((p) => { m.periods = p; return m.periods; })`)).toEqual([6, 6, 15, 6]);
+    }, 60000);
+
     it(`leaves out the selected manifold arc and its Object menu when not pickable, and moves only what is below, on ${size.name}`, async () => {
       await open(size, 'dark');
       expect(await chrome.evaluate('m.pickable')).toBe(true);

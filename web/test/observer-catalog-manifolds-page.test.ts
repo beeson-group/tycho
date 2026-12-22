@@ -573,6 +573,39 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     expect(await errors()).toEqual([]);
   }, 120_000);
 
+  it('sets the longest duration from the growth of the arcs per period, clamps the duration to it, and gives a longer one back on an undo and after a reload', async () => {
+    await open(SIZES[0], 'dark');
+    const seen = await run<Record<string, number[]>>(`
+      const now = () => [m.periods, m.value.duration, catalogPage.view.manifolds.duration].map((v) => Math.round(v * 1e6) / 1e6);
+      part('.head').click();
+      await settle();
+      await choose('L3');
+      await computed();
+      await press('duration', 'End');
+      await new Promise((r) => setTimeout(r, 1000));
+      const out = { L3: now() };
+      out.reach = [...man.arcs.map((a) => Math.round(Math.abs(a.time.at(-1)) / man.period))];
+      await choose('L1');
+      await computed();
+      out.L1 = now();
+      catalogPage.undo.history.undo();
+      await computed();
+      out.undone = now();
+      catalogPage.undo.history.redo();
+      await computed();
+      catalogPage.undo.history.undo();
+      await computed();
+      await press('count', 'ArrowRight');
+      await new Promise((r) => setTimeout(r, 300));
+      return out;`);
+    expect(seen).toEqual({ L3: [11, 11, 11], reach: [11, 11, 11, 11], L1: [6, 6, 6], undone: [11, 11, 11] });
+    await run(`window.name = 'kept';`);
+    await chrome.send('Page.reload', {});
+    await chrome.evaluate(READY);
+    expect(await run<number[]>(`window.name = ''; await computed(); return [m.periods, m.value.duration];`)).toEqual([11, expect.closeTo(11, 9)]);
+    expect(await errors()).toEqual([]);
+  }, 120_000);
+
   it('exports a picked arc with a duration within the one set, and draws no arc and clears the picked arc at a duration of 0', async () => {
     await open(SIZES[0], 'dark');
     await run(opened);

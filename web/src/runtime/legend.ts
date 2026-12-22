@@ -16,11 +16,13 @@ export type LegendMarkerShape = 'disc' | 'ring' | 'square' | 'diamond' | 'triang
  * `fixed` is not a hide/show button. An entry with a `group`, e.g. "Objects", is shown below a heading with this name, which is written once before the
  * first entry of a run of entries of the same group. A `removable` entry has a remove button, a cross, after its label. A line with `band` is displayed as
  * a round-capped band 8 CSS pixels wide, e.g. for a translucent sketch band, and a line with `heads` gets that many filled arrowheads, 1 or 2, pointing
- * along it at its middle, e.g. to tell orbits apart by their arrowheads.
+ * along it at its middle, e.g. to tell orbits apart by their arrowheads. With an `alternate`, the text that the label has at other times, the label is as
+ * wide as the wider of the two, so that no entry is moved when the label changes to it.
  */
 export interface LegendEntry {
   id: string;
   label: string;
+  alternate?: string;
   detail?: string;
   line?: { color?: string; width?: number; dash?: readonly [number, number]; opacity?: number; band?: boolean; heads?: number };
   marker?: { shape?: LegendMarkerShape; color?: string; size?: number; edge?: string; edgeWidth?: number; opacity?: number };
@@ -80,6 +82,7 @@ button:focus-visible { outline: 2px solid var(--highlight); outline-offset: -1px
 .smp svg { width: 14px; height: 14px; }
 .probe { display: none; }
 .lb { padding: 0 6px 0 var(--pad, ${PAD_PX}px); white-space: nowrap; }
+.lb[data-alternate]::after { content: attr(data-alternate); display: block; height: 0; overflow: hidden; visibility: hidden; }
 .off .smp, .off .lb { color: var(--dim); }
 .grp { display: flex; align-items: center; box-sizing: border-box; min-height: 24px; margin-top: 2px; padding: 0 4px 0 2px; border-top: 1px solid var(--line);
   color: var(--dim); white-space: nowrap; }
@@ -346,6 +349,7 @@ export class TychoLegendElement extends Base {
       const lb = document.createElement('span');
       lb.className = 'lb';
       lb.textContent = e.label;
+      if (e.alternate !== undefined) lb.dataset.alternate = e.alternate;
       if (e.detail === undefined) row.append(smp, lb);
       else {
         const dt = document.createElement('span');

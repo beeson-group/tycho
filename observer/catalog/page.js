@@ -236,6 +236,7 @@ function localRange() {
 }
 
 function syncLocal() {
+  ui.panel.horizon = view.horizon;
   const need = view.colormapVariable === LOCAL && currentMember() !== null;
   const orbit = need ? boldOrbit() : null;
   if (need && loc.job !== null && loc.orbit === orbit && loc.horizon === view.horizon) return;

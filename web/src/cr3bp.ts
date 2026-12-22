@@ -608,17 +608,26 @@ function complexSqrt(re: number, im: number): [number, number] {
   return [a, im < 0 ? -b : b];
 }
 
+/** The label and the text of the info tooltip of the stability index, as displayed on every page that shows a {@link stabilityIndex}. */
+export const STABILITY_INDEX = Object.freeze({
+  label: 'Stability',
+  info: 'ν = ½(|λₘₐₓ| + 1/|λₘₐₓ|), with λₘₐₓ the largest Floquet multiplier',
+} as const);
+
 /**
- * The label, the unit, the colormap, the part of the colormap used in the dark and in the light theme, the least span of a range as a fraction of the mean,
- * and the text of the info tooltip of the local stability, as displayed on every page that colors an orbit by {@link localStability}.
+ * The label, the title of a section or an axis, the formula, the unit, the colormap, the part of the colormap used in the dark and in the light theme, the
+ * least span of a range as a fraction of the mean, and the text of the info tooltip of the local stability, as displayed on every page that colors an orbit
+ * by {@link localStability}.
  */
 export const LOCAL_STABILITY = Object.freeze({
   label: 'Local stability',
+  title: 'Local stability (FTLE)',
+  formula: 'ln σₘₐₓ(Φ(t+Δt, t))/Δt',
   unit: 'TU⁻¹',
   colormap: 'magma',
   truncate: { dark: [0.2, 1], light: [0.2, 0.85] },
   span: 0.05,
-  info: 'The local stability is the finite-time Lyapunov exponent over the horizon Δt.',
+  info: 'The finite-time Lyapunov exponent ln σₘₐₓ(Φ(t+Δt, t))/Δt over the horizon Δt, with Φ the state transition matrix and σₘₐₓ its largest singular value.',
 } as const);
 
 /** The Routh critical mass ratio, `(1 - sqrt(23 / 27)) / 2` or about 0.0385. Above it, L4 and L5 are unstable and their manifolds are spirals. */

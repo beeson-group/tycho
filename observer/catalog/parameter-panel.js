@@ -10,7 +10,9 @@ export const PARAMETER = {
     factor: (u) => u.time,
   },
   stability: {
-    name: "stability",
+    get name() {
+      return tycho.STABILITY_INDEX.label.toLowerCase();
+    },
     long: "Stability index",
     log: true,
     unit: () => "",
@@ -76,8 +78,11 @@ export const PARAMETER = {
   },
   local: {
     name: "local stability",
-    get long() {
-      return tycho.LOCAL_STABILITY.label;
+    get short() {
+      return tycho.LOCAL_STABILITY.title;
+    },
+    get axis() {
+      return `${tycho.LOCAL_STABILITY.title}, ${tycho.LOCAL_STABILITY.formula}`;
     },
     log: false,
     unit: (u) => (u.dimensional ? "day⁻¹" : tycho.LOCAL_STABILITY.unit),
@@ -269,7 +274,8 @@ export function axisParameters(u, ids = Object.keys(PARAMETER)) {
   return ids.map((id) => ({
     id,
     name: PARAMETER[id].name,
-    title: PARAMETER[id].axis ?? titled(id, u, "long"),
+    title: titled(id, u, "axis" in PARAMETER[id] ? "axis" : "long"),
+    short: "short" in PARAMETER[id] ? titled(id, u, "short") : undefined,
     log: PARAMETER[id].log,
     factor: PARAMETER[id].factor?.(u) ?? 1,
     integer: PARAMETER[id].integer ?? false,
@@ -1210,8 +1216,8 @@ export class ParameterPanel {
         "header",
         {},
         this.mode,
-        axis("x", "Abscissa"),
         axis("y", "Ordinate"),
+        axis("x", "Abscissa"),
         this.strip,
       ),
       this.box,
@@ -1522,6 +1528,7 @@ export class ParameterPanel {
       const {
         id,
         title,
+        short,
         name,
         log,
         factor = 1,
@@ -1541,6 +1548,7 @@ export class ParameterPanel {
           scale.from((w - MARGIN) / (1 - 2 * MARGIN)),
         ),
         title: title ?? name,
+        short,
       };
     };
     const [ax, ay] = [axis("x"), axis("y")];
@@ -1606,12 +1614,22 @@ export class ParameterPanel {
         g.fillText(xTicks.text(v), x, plot.bottom + 6);
     });
     g.fillStyle = ink;
-    g.fillText(ax.title, (plot.left + plot.right) / 2, plot.bottom + 22);
+    const fitting = ({ title, short }, room) =>
+      short === undefined || g.measureText(title).width <= room
+        ? title
+        : short;
+    const middle = (plot.left + plot.right) / 2;
+    g.fillText(
+      fitting(ax, 2 * Math.min(middle, box.width - middle)),
+      middle,
+      plot.bottom + 22,
+    );
     g.save();
     g.translate(10, (plot.top + plot.bottom) / 2);
     g.rotate(-Math.PI / 2);
     g.textBaseline = "middle";
-    g.fillText(ay.title, 0, 0, plot.bottom - plot.top);
+    const height = plot.bottom - plot.top;
+    g.fillText(fitting(ay, height), 0, 0, height);
     g.restore();
 
     g.save();

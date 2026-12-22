@@ -49,7 +49,15 @@ const HORIZON = {
   min: 1 / 16,
   max: 4,
   step: 1 / 16,
-  info: 'The local stability is computed over Δt, in periods T of each member.',
+  info: 'Δt is given in periods T of each member.',
+  stops: [
+    { value: 1 / 16, label: 'T/16' },
+    { value: 1 / 4, label: 'T/4' },
+    { value: 1 / 2, label: 'T/2' },
+    { value: 1, label: 'T' },
+    { value: 2, label: '2T' },
+    { value: 4, label: '4T' },
+  ],
 };
 const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
 const MANIFOLD = {
@@ -712,17 +720,9 @@ function buildMenus() {
   );
 }
 
-function syncColor() {
-  ui.settings.color.value = view.colormapVariable;
-  const hidden = view.colormapVariable !== LOCAL;
-  ui.settings.localInfo.style.visibility = hidden ? 'hidden' : '';
-  ui.settings.localInfo.inert = hidden;
-}
-
 function buildSettings() {
   const color = select('color', 'Colormap variable', (id) => {
     view.colormapVariable = id;
-    syncColor();
     syncTable(true);
     mark(SCENE);
   });
@@ -731,14 +731,13 @@ function buildSettings() {
     [...['jacobi', 'period', 'stability'].map((p) => [p, PARAMETER[p].name]), [LOCAL, tycho.LOCAL_STABILITY.label.toLowerCase()]],
     view.colormapVariable,
   );
-  const localInfo = info(tycho.LOCAL_STABILITY.info, tycho.LOCAL_STABILITY.label.toLowerCase());
-  color.field.querySelector('.name').append(localInfo);
   const horizonInfo = info(HORIZON.info, 'the horizon');
   horizonInfo.slot = 'info';
   const horizon = el(
     'tycho-slider',
     {
       name: 'horizon',
+      stacked: '',
       oninput: () => {
         view.horizon = horizon.value;
         syncLocal();
@@ -749,7 +748,7 @@ function buildSettings() {
     horizonInfo,
   );
   Object.assign(horizon, { label: 'Horizon, Δt', unit: 'T', min: HORIZON.min, max: HORIZON.max, step: HORIZON.step, decimals: 4 });
-  horizon.stops = [{ value: 1, label: 'T' }];
+  horizon.stops = HORIZON.stops;
   horizon.value = view.horizon;
   const count = select('preview', 'Number of orbits', (n) => {
     view.count = Number(n);
@@ -786,12 +785,17 @@ function buildSettings() {
     segmented('units', 'Units', units, view.dimensional ? 'km' : 'du', switched),
     color.field,
     count.field,
-    horizon,
     el(
       'div',
       { class: 'field switch', 'data-field': 'bodies' },
       el('span', { class: 'name' }, el('span', { text: 'Bodies' })),
       el('label', { class: 'check' }, bodies, el('span', { text: 'Show bodies' })),
+    ),
+    el(
+      'section',
+      { 'aria-label': tycho.LOCAL_STABILITY.title },
+      el('h2', {}, el('span', { text: tycho.LOCAL_STABILITY.title }), info(tycho.LOCAL_STABILITY.info, tycho.LOCAL_STABILITY.label.toLowerCase())),
+      horizon,
     ),
   );
   const toggle = el(
@@ -807,8 +811,7 @@ function buildSettings() {
     tycho.icon('settings'),
   );
   popup(toggle, panel);
-  ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies, localInfo, horizon };
-  syncColor();
+  ui.settings = { units: panel.querySelector('#units'), color: color.control, count: count.control, bodies, horizon };
   return el('header', { id: 'title' }, el('h1', { text: document.title }), el('tycho-history-buttons'), buildMenu(), toggle, panel);
 }
 
@@ -1239,8 +1242,8 @@ function readoutItems(u) {
   return [
     { key: 'jacobi', label: PARAMETER.jacobi.name, format: ABOUT.jacobi, info: TIP.jacobi },
     { key: 'period', label: PARAMETER.period.name, unit: u.timeUnit, units: ['TU', 'days'], format: ABOUT.memberPeriod[u.timeUnit] },
+    { key: 'stability', label: PARAMETER.stability.name, format: ABOUT.stability, info: tycho.STABILITY_INDEX.info },
     { key: 'source', label: 'source', chars: 6, info: TIP.source },
-    { key: 'mu', label: 'μ', format: { decimals: 10 } },
   ];
 }
 
@@ -1395,7 +1398,7 @@ function currentMember() {
 
 function syncMember() {
   const u = unit();
-  const m = currentMember() === null ? { jacobi: NaN, period: NaN, source: '' } : slot.branch.member(slot.member);
+  const m = currentMember() === null ? { jacobi: NaN, period: NaN, stability: NaN, source: '' } : slot.branch.member(slot.member);
   const n = slot.members.length;
   ui.member.count = n;
   ui.member.value = slot.position;
@@ -1404,8 +1407,8 @@ function syncMember() {
   if (ui.readouts.items[1]?.unit !== u.timeUnit) ui.readouts.items = readoutItems(u);
   ui.readouts.set('jacobi', m.jacobi);
   ui.readouts.set('period', m.period * u.time);
+  ui.readouts.set('stability', m.stability);
   ui.readouts.set('source', m.source);
-  ui.readouts.set('mu', system().mass_ratio);
   syncSend();
 }
 
@@ -1632,6 +1635,7 @@ function syncAbout() {
   const pointChars = 2 * tycho.fixedChars(point) + 2;
   ui.systemName.textContent = s.name;
   ui.aboutSystem.items = [
+    { key: 'mu', label: 'μ', format: { decimals: 10 } },
     { key: 'du', label: 'DU', unit: 'km', format: ABOUT.du },
     { key: 'tu-s', label: 'TU', unit: 's', format: ABOUT.tus },
     { key: 'tu-d', label: 'TU', unit: 'days', format: ABOUT.tud },
@@ -1639,6 +1643,7 @@ function syncAbout() {
     { key: 'r2', label: `${s.secondary} radius`, unit: 'km', format: ABOUT.radius },
     ...s.L.map((_, k) => ({ key: `L${k + 1}`, label: `L${k + 1} (x, y)`, unit: u.lengthUnit, chars: pointChars })),
   ];
+  ui.aboutSystem.set('mu', s.mass_ratio);
   ui.aboutSystem.set('du', s.lunit);
   ui.aboutSystem.set('tu-s', s.tunit);
   ui.aboutSystem.set('tu-d', s.tunit / 86400);
@@ -1797,7 +1802,7 @@ function restore(state, kept) {
   ui.panel.hidden.clear();
   for (const id of state.hidden) ui.panel.hidden.add(id);
   ui.settings.units.querySelector(`input[value=${view.dimensional ? 'km' : 'du'}]`).checked = true;
-  syncColor();
+  ui.settings.color.value = view.colormapVariable;
   ui.settings.horizon.value = view.horizon;
   ui.settings.count.value = String(view.count);
   ui.settings.bodies.checked = view.bodies;

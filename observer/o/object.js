@@ -67,8 +67,9 @@ const FACTS = [
   },
   {
     key: "stability",
-    label: "Stability index",
+    label: tycho.STABILITY_INDEX.label,
     chars: rangeChars(FORMATS.stability),
+    info: tycho.STABILITY_INDEX.info,
   },
   {
     key: "time-of-flight",

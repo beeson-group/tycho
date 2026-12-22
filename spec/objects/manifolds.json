@@ -8,6 +8,8 @@
  "constants": {
   "local_stability": {
    "label": "Local stability",
+   "title": "Local stability (FTLE)",
+   "formula": "ln σₘₐₓ(Φ(t+Δt, t))/Δt",
    "unit": "TU⁻¹",
    "colormap": "magma",
    "truncate": {
@@ -21,7 +23,7 @@
     ]
    },
    "span": 0.05,
-   "info": "The local stability is the finite-time Lyapunov exponent over the horizon Δt."
+   "info": "The finite-time Lyapunov exponent ln σₘₐₓ(Φ(t+Δt, t))/Δt over the horizon Δt, with Φ the state transition matrix and σₘₐₓ its largest singular value."
   },
   "routh_mass_ratio": 0.03852089650455137,
   "manifold_offset": 1e-05,

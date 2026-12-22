@@ -241,6 +241,109 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
         expect(seen.at(-1)!.range).toEqual(seen[0]!.range);
       }, 120_000);
 
+      it('moves no part of the page and of the settings when the colormap variable, the units, the member, and the horizon change', async () => {
+        await open(size);
+        const seen = await run<{ moves: string[]; menus: string[]; left: boolean }>(`
+          document.querySelector('button[name=settings]').click();
+          await settle();
+          const slider = control('horizon');
+          const inside = () =>
+            [...document.querySelectorAll('#settings, #settings *'), ...slider.shadowRoot.querySelectorAll('.name, .label, .box, .rail, .track, .below, .below span, .dk')]
+              .filter((e) => e.tagName !== 'OPTION')
+              .map((e, k) => {
+                const r = e.getBoundingClientRect();
+                return 'settings ' + k + ' ' + e.tagName + ': ' + [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+              });
+          const all = () => [...places(), ...inside()];
+          const before = all();
+          const moves = [];
+          const check = (what) => moves.push(...all().filter((place, k) => place !== before[k]).map((place) => what + ': ' + place));
+          for (const id of ['local', 'period', 'stability', 'jacobi', 'local']) {
+            await set(control('color'), id);
+            check('colored by ' + id);
+          }
+          for (const id of ['km', 'du']) {
+            document.querySelector('#units input[value=' + id + ']').click();
+            await settle();
+            check('in ' + id);
+          }
+          for (const at of [0, Math.floor(control('member').count / 2), control('member').count - 1]) {
+            await set(control('member'), at);
+            check('member ' + at);
+          }
+          for (const horizon of [0.0625, 0.25, 0.5, 2, 4, 1]) {
+            await set(slider, horizon);
+            check('horizon ' + horizon);
+          }
+          const { x, y } = catalogPage.ui.panel.menus;
+          return { moves, menus: [...document.querySelectorAll('#chart select')].map((e) => e.name), left: y.getBoundingClientRect().right <= x.getBoundingClientRect().left };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.moves).toEqual([]);
+        expect(seen.menus).toEqual(['chart-y', 'chart-x']);
+        expect(seen.left).toBe(true);
+      }, 120_000);
+
+      it('names the stops of the horizon in one row without an overlap, reaches every sixteenth of a period, and has the color of the sliders of the manifolds', async () => {
+        await open(size);
+        const seen = await run<{ stops: number[]; gaps: number[]; tops: number; values: number[]; colors: string[] }>(`
+          document.querySelector('button[name=settings]').click();
+          await settle();
+          const slider = control('horizon');
+          const names = [...slider.shadowRoot.querySelectorAll('.below span')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+          const thumb = slider.shadowRoot.querySelector('.thumb');
+          const press = (key) => thumb.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+          press('Home');
+          const values = [slider.value];
+          for (let k = 0; k < 63; k++) {
+            press('ArrowRight');
+            values.push(slider.value);
+          }
+          const fill = (s) => getComputedStyle(s.shadowRoot.querySelector('.fill')).backgroundColor;
+          const colors = [fill(slider), fill(document.querySelector('tycho-manifolds').shadowRoot.querySelector('tycho-slider'))];
+          await settle();
+          return {
+            stops: slider.stops.map((s) => s.value),
+            gaps: names.slice(1).map((r, k) => r.left - names[k].right),
+            tops: new Set(names.map((r) => Math.round(r.top))).size,
+            values,
+            colors,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen.stops).toEqual([1 / 16, 1 / 4, 1 / 2, 1, 2, 4]);
+        expect(seen.gaps).toHaveLength(5);
+        expect(Math.min(...seen.gaps)).toBeGreaterThanOrEqual(6);
+        expect(seen.tops).toBe(1);
+        expect(seen.values).toEqual(Array.from({ length: 64 }, (_, k) => (k + 1) / 16));
+        expect(seen.colors[0]).toBe(seen.colors[1]);
+      }, 120_000);
+
+      it('writes the title of the local stability whole on both axes, with its formula where there is room for it', async () => {
+        await open(size);
+        const seen = await run<Record<string, { text: string; width: number; room: number }>>(`
+          const { panel } = catalogPage.ui;
+          const titles = {};
+          let key = '';
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function (text, x, ...rest) {
+            if (this.canvas === panel.canvas && String(text).startsWith('Local stability')) {
+              const { left, right, top, bottom } = panel.plot;
+              const room = key === 'y' ? bottom - top : 2 * Math.min(x, panel.box.clientWidth - x);
+              titles[key] = { text: String(text), width: this.measureText(text).width, room };
+            }
+            return fill.call(this, text, x, ...rest);
+          };
+          for (key of ['y', 'x']) {
+            await axis(key, 'local');
+            await axis(key, key === 'y' ? 'x' : 'jacobi');
+          }
+          CanvasRenderingContext2D.prototype.fillText = fill;
+          return titles;`);
+        expect(await errors()).toEqual([]);
+        for (const key of ['x', 'y']) expect(seen[key]!.width, key).toBeLessThanOrEqual(seen[key]!.room);
+        expect(seen.x!.text).toContain('Φ(t+Δt, t)');
+        if (size.phone) expect(seen.y!.text).toBe('Local stability (FTLE) [TU⁻¹]');
+      }, 120_000);
+
       for (const color of ['local', 'jacobi']) {
         it(`keeps the local stability of the horizon that is set when the horizon returns to it before another horizon is computed, colored by ${color}`, async () => {
           await open(size);

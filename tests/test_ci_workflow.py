@@ -6,11 +6,13 @@ from pathlib import Path
 
 import pytest
 
-WORKFLOW = (Path(__file__).parents[1] / ".github/workflows/ci.yml").read_text()
+WORKFLOWS = Path(__file__).parents[1] / ".github/workflows"
+WORKFLOW = (WORKFLOWS / "ci.yml").read_text()
+PAGES_WORKFLOW = (WORKFLOWS / "pages.yml").read_text()
 
 
-def job(name):
-    block = re.search(rf"^  {name}:\n((?:    .*\n|\n)+)", WORKFLOW, re.MULTILINE)
+def job(name, workflow=WORKFLOW):
+    block = re.search(rf"^  {name}:\n((?:    .*\n|\n)+)", workflow, re.MULTILINE)
     assert block is not None
     return block[1]
 
@@ -124,3 +126,17 @@ def test_the_required_check_allows_only_a_skip_of_the_two_jobs_of_runtime_tests_
     jobs = set(re.findall(r"^  ([a-z-]+):$", WORKFLOW.split("\njobs:\n")[1], re.MULTILINE)) - {"pass"}
     assert set(needed[1].split(", ")) == jobs
     assert re.findall(r"^          allowed-skips: (.*)$", job("pass"), re.MULTILINE) == ["web, observer"]
+
+
+def test_the_check_of_tycho_observer_fails_unless_every_other_job_succeeds_and_the_deploy_needs_it():
+    check = job("build", PAGES_WORKFLOW)
+    assert check.startswith("    name: Build tycho.observer\n    if: always()\n")
+    needed = re.search(r"^    needs: \[(.*)\]$", check, re.MULTILINE)
+    assert needed is not None
+    jobs = set(re.findall(r"^  ([a-z-]+):$", PAGES_WORKFLOW.split("\njobs:\n")[1], re.MULTILINE)) - {"build", "deploy"}
+    assert set(needed[1].split(", ")) == jobs
+    assert "uses: re-actors/alls-green@" in check
+    assert "allowed-" not in check
+    deploy = job("deploy", PAGES_WORKFLOW)
+    assert "    needs: [build]\n" in deploy
+    assert "always()" not in deploy

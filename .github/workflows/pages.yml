@@ -15,8 +15,8 @@ env:
   OPENBLAS_CORETYPE: Haswell
 
 jobs:
-  build:
-    name: Build tycho.observer
+  pages:
+    name: Test the pages of tycho.observer
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -39,6 +39,45 @@ jobs:
       - name: The landing page, the catalog tool with its release, and the object tool display their viewers under a path prefix, on a desktop and on a phone
         working-directory: web
         run: npx vitest run test/observer-page.test.ts test/observer-catalog-page.test.ts test/periodic-orbit-catalog-release.test.ts test/object-page.test.ts
+      - name: Find whether the push changes the release of the catalog or the rule of a candidate
+        id: release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git fetch --no-tags --depth 1 origin "$BEFORE"
+          if git diff --quiet "$BEFORE" HEAD -- observer/catalog/releases.json observer/catalog/excluded.json observer/catalog/corrected.json observer/catalog/build.py observer/catalog/scan.mjs web/src/cr3bp.ts web/src/catalog.ts; then
+            echo changed=false >> "$GITHUB_OUTPUT"
+          else
+            echo changed=true >> "$GITHUB_OUTPUT"
+          fi
+      - name: No member of the release of the catalog, mirrored branches included, is a candidate
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || steps.release.outputs.changed == 'true')
+        run: node observer/catalog/scan.mjs
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: observer/_build
+
+  record:
+    name: Record the Solar system ephemeris page
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm --prefix web ci && npm --prefix web run build
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: false
+      - name: Download each input of tycho.observer from its GitHub Release, check its SHA-256, and build tycho.observer
+        run: uv run python observer/build.py --fetch
       - name: Build the runtime and the Solar system ephemeris page of the base of the pull request
         if: github.event_name == 'pull_request'
         env:
@@ -60,25 +99,19 @@ jobs:
         with:
           name: solar-system-ephemeris-record
           path: ${{ runner.temp }}/record/record.json
-      - name: Find whether the push changes the release of the catalog or the rule of a candidate
-        id: release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: |
-          git fetch --no-tags --depth 1 origin "$BEFORE"
-          if git diff --quiet "$BEFORE" HEAD -- observer/catalog/releases.json observer/catalog/excluded.json observer/catalog/corrected.json observer/catalog/build.py observer/catalog/scan.mjs web/src/cr3bp.ts web/src/catalog.ts; then
-            echo changed=false >> "$GITHUB_OUTPUT"
-          else
-            echo changed=true >> "$GITHUB_OUTPUT"
-          fi
-      - name: No member of the release of the catalog, mirrored branches included, is a candidate
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || steps.release.outputs.changed == 'true')
-        run: node observer/catalog/scan.mjs
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+
+  build:
+    name: Build tycho.observer
+    if: always()
+    needs: [pages, record]
+    runs-on: ubuntu-slim
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Decide whether the needed jobs succeeded or failed
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35
         with:
-          path: observer/_build
+          jobs: ${{ toJSON(needs) }}
 
   deploy:
     name: Deploy tycho.observer

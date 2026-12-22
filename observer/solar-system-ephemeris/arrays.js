@@ -1,3 +1,4 @@
+const AT_LOAD = ['scene.tys', 'views.json', 'home.tyd'];
 const showArraysByView = async (viewer) => {
   const said = new Map();
   const say = (label, text) => {
@@ -52,7 +53,7 @@ const showArraysByView = async (viewer) => {
   };
   const [scene, files] = await read(
     'The solar system',
-    (cache) => Promise.all([json('scene.tys', cache), json('views.json', cache), arrays('home.tyd', cache)]),
+    (cache) => Promise.all(AT_LOAD.map((name) => (name.endsWith('.tyd') ? arrays : json)(name, cache))),
     ([scene, , home]) => viewer.loadArrays(scene, home),
   );
   const asked = new Set();

@@ -411,7 +411,9 @@ def test_a_tool_of_another_folder_is_saved_as_html_with_the_files_and_the_part_o
         page.replace('<header class="observer"></header>', f'<header class="observer">{single}</header>'), encoding="utf-8"
     )
     (corrector / "tool.js").write_text(
-        "import { branchName } from '../catalog/catalog.js';\nconst named = branchName('N');\n", encoding="utf-8"
+        "import { Catalog, branchName } from '../catalog/catalog.js';\nconst named = branchName('N');\n"
+        "const AT_LOAD = { a: { family: 'lyapunov', libr: 1 } };\nconst catalog = await Catalog.open('../catalog/');\n",
+        encoding="utf-8",
     )
     (corrector / "worker.js").write_text("self.onmessage = () => {};\n", encoding="utf-8")
     (corrector / "start.js").write_text("const started = fetch('worker.js');\n", encoding="utf-8")
@@ -441,6 +443,16 @@ def test_a_tool_of_another_folder_is_saved_as_html_with_the_files_and_the_part_o
         (f"../{f}/", False) for f in ("solar-system-ephemeris", "catalog", "propagator", "corrector", "optimizer")
     ]
     assert not (out / "corrector" / "saved.json").exists()
+    hint = re.compile(r'<link rel="(modulepreload|preload)" href="([^"]+)"')
+    assert hint.findall((out / "corrector" / "index.html").read_text(encoding="utf-8")) == [
+        ("modulepreload", "../catalog/catalog.js"),
+        ("preload", "../catalog/releases.json"),
+        ("preload", "../catalog/2026.12/manifest.json"),
+        ("preload", f"../catalog/blob/{blob}.tyd"),
+        ("preload", "worker.js"),
+    ]
+    assert hint.search(saved) is None
+    assert hint.search((out / "catalog" / "periodic-orbit-catalog.html").read_text(encoding="utf-8")) is None
     assert re.search(r"Save as HTML<span data-bytes>, \d+\.\d MB</span>", (out / "corrector" / "index.html").read_text(encoding="utf-8"))
 
 

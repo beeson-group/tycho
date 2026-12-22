@@ -36,6 +36,7 @@ const LINK_LIMIT = 1800;
 const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
 const STABILITY_SPAN = 1e-4;
+const AT_LOAD = [{ system: 'earth-moon', family: 'halo', libr: 1, branch: 'N' }];
 const HOME_JACOBI = 3.16330141;
 const PYDYLAN = 'https://github.com/beeson-group/pydylan';
 const MAP_CREDITS = 'https://github.com/beeson-group/tycho/blob/main/THIRD_PARTY_NOTICES.md#maps-of-bodies';
@@ -145,7 +146,7 @@ const KEPT_VIEW = {
 const request = tycho.pickRequest();
 const planarOnly = request?.tool === 'optimizer';
 const planar = (family) => catalog.families.find((f) => f.id === family)?.planar === true;
-const homeSystem = catalog.systems.some((s) => s.id === 'earth-moon') ? 'earth-moon' : catalog.systems[0].id;
+const homeSystem = catalog.systems.some((s) => s.id === AT_LOAD[0].system) ? AT_LOAD[0].system : catalog.systems[0].id;
 
 function permitted(wish) {
   const record = catalog.find(wish);
@@ -177,7 +178,7 @@ for (const [key, type] of Object.entries(KEPT_VIEW)) {
 if (!(view.horizon >= HORIZON.min && view.horizon <= HORIZON.max)) view.horizon = 1;
 
 
-const home = { system: homeSystem, family: 'halo', libr: 1, branch: 'N' };
+const home = { ...AT_LOAD[0], system: homeSystem };
 const first = (tiled && catalog.records.get(document.documentElement.dataset.preview)) ||
   (request !== null && pickedFirst(request)) ||
   keptRecord || home;

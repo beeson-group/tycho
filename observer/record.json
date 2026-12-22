@@ -12,14 +12,14 @@
   },
   "views": {
     "full": {
-      "bytes": 3638930,
+      "bytes": 3639225,
       "files": {
         "brand/favicon-32x32.png": 2740,
         "header.css": 6250,
         "header.js": 2482,
-        "solar-system-ephemeris/arrays.js": 8500,
+        "solar-system-ephemeris/arrays.js": 8552,
         "solar-system-ephemeris/home.tyd": 1879488,
-        "solar-system-ephemeris/index.html": 3577,
+        "solar-system-ephemeris/index.html": 3820,
         "solar-system-ephemeris/page.css": 231,
         "solar-system-ephemeris/scene.tys": 175782,
         "solar-system-ephemeris/views.json": 524,

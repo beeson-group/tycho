@@ -1,8 +1,8 @@
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { extname, join } from 'node:path';
+import { extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
@@ -1778,3 +1778,104 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     }, 60_000);
   }
 });
+
+describe.skipIf(chromePath === null || !built || !previewed || !existsSync(join(observer, 'catalog/index.html')))(
+  'the hints of each page of tycho.observer',
+  () => {
+    const WINDOWS = [
+      { name: 'a desktop', width: 1440, height: 900, touch: false },
+      { name: 'a small window', width: 1100, height: 700, touch: false },
+      { name: 'a phone', width: 390, height: 844, touch: true },
+    ];
+    const pages = !built
+      ? []
+      : readdirSync(observer, { recursive: true, encoding: 'utf8' })
+          .map((file) => file.replaceAll('\\', '/'))
+          .filter((file) => /(^|\/)index\.html$/.test(file))
+          .map((file) => file.slice(0, -'index.html'.length))
+          .sort();
+    const HINT = /<link rel="(?:module)?preload"[^>]*>\n?/g;
+
+    const DISPLAYED = `(async () => {
+  const displayed = () => {
+    const viewers = [...document.querySelectorAll('tycho-viewer')].filter((v) => !v.closest('.preview') && !v.hidden && v.getClientRects().length > 0);
+    return document.readyState === 'complete' && document.querySelector('main, #app') !== null && viewers.every((v) => __drawn.has(v));
+  };
+  const t0 = Date.now();
+  while (!displayed()) {
+    if (Date.now() - t0 > 30000) throw new Error('the page was not displayed');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+})()`;
+
+    const HINTED = `[...document.querySelectorAll('link[rel=preload], link[rel=modulepreload]')].filter((l) => l.media === '' || matchMedia(l.media).matches).map((l) => l.href)`;
+    const LINKED = `[...document.querySelectorAll('script[src], link:not([rel$=preload])[href], img[src], video[src]')].flatMap((e) => (e.poster ? [e.poster, e.src] : [e.src || e.href]))`;
+    const PREVIEWED = `[...document.querySelectorAll('.preview tycho-viewer')].map((v) => new URL(v.dataset.arrays, document.baseURI).href)`;
+
+    let chrome: Chrome;
+    let server: Server;
+    let origin: string;
+    let asked: string[] = [];
+    let open = 0;
+
+    beforeAll(async () => {
+      server = createServer((req, res) => {
+        const [, side, path] = /^\/(hinted|plain)\/(.*)$/.exec(decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname)) ?? [];
+        let file = join(observer, path ?? '');
+        if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+        if (side === undefined || !existsSync(file)) return void res.writeHead(404).end();
+        asked.push(relative(observer, file).replaceAll('\\', '/'));
+        open++;
+        res.on('close', () => open--);
+        const body = readFileSync(file);
+        res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' });
+        res.end(side === 'plain' && file.endsWith('index.html') ? body.toString().replace(HINT, '') : body);
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      origin = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+      chrome = await Chrome.launch(chromePath!, ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']);
+      await chrome.send('Page.enable');
+      chrome.on('Page.javascriptDialogOpening', () => void chrome.send('Page.handleJavaScriptDialog', { accept: true }));
+      await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `window.__drawn = new Set(); addEventListener('tycho-drawn', (e) => __drawn.add(e.target), true);`,
+      });
+    }, 60_000);
+
+    afterAll(async () => {
+      await chrome?.close();
+      await new Promise((resolve) => server?.close(resolve));
+    });
+
+    const visit = async (side: string, page: string) => {
+      const root = `${origin}/${side}/`;
+      await chrome.send('Page.navigate', { url: 'about:blank' });
+      while (open > 0) await new Promise((r) => setTimeout(r, 20));
+      asked = [];
+      await chrome.send('Page.navigate', { url: root + page });
+      await chrome.evaluate(DISPLAYED);
+      for (let quiet = 0, seen = -1; quiet < 25; seen = asked.length) {
+        await new Promise((r) => setTimeout(r, 20));
+        quiet = open === 0 && seen === asked.length ? quiet + 1 : 0;
+      }
+      const files = async (expression: string) => (await chrome.evaluate<string[]>(expression)).map((url) => url.replace(root, '').replace(/[?#].*$/, ''));
+      const linked = [`${page}index.html`, ...(await files(LINKED))];
+      const previewed = await files(PREVIEWED);
+      const requests = asked.filter((file) => !previewed.some((folder) => file.startsWith(folder)));
+      for (const file of new Set(linked)) if (requests.includes(file)) requests.splice(requests.indexOf(file), 1);
+      return { requests: requests.sort(), hinted: (await files(HINTED)).sort() };
+    };
+
+    for (const page of pages)
+      for (const { name, width, height, touch } of WINDOWS)
+        it(`name each file that the first display of /${page} asks for, and no other file, and no file is asked for twice, on ${name}`, async () => {
+          await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: touch });
+          await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 5 });
+          const plain = await visit('plain', page);
+          const hinted = await visit('hinted', page);
+          expect(plain.hinted).toEqual([]);
+          expect(hinted.hinted).toEqual(plain.requests);
+          expect(hinted.requests).toEqual(plain.requests);
+        }, 60_000);
+  },
+);

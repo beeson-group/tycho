@@ -77,14 +77,14 @@ ICON_LINK = re.compile(r'[ \t]*<link rel="(?:icon|apple-touch-icon)"[^>]*>\n')
 STYLESHEET = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
 FIRST_STYLE = re.compile(r'<link rel="stylesheet"|<style|</head>')
 SCRIPT = re.compile(r'<script(?=[^>]*\ssrc="([^"]+)")([^>]*)></script>')
-EXPORT = re.compile(r"^export[ \t]+(?=(?:(?:async[ \t]+)?function|class|const|let|var)\b)", re.MULTILINE)
+EXPORT = re.compile(
+    r"^export[ \t]+(?=(?:(?:async[ \t]+)?function(?:[ \t]*\*[ \t]*|[ \t]+)|(?:class|const)[ \t]+)((?:[^\W\d]|\$)[\w$]*))", re.MULTILINE
+)
 IMPORT = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*(['\"])(\.\.?/[\w./-]+\.js)\2[ \t]*;?[ \t]*$", re.MULTILINE)
 RUNTIME_IMPORT = re.compile(r"\bimport\s*([(.])")
 MODULE_SYNTAX = re.compile(r"^[ \t]*(?:import|export)\b", re.MULTILINE)
-DECLARED_NAME = re.compile(
-    r"^(?:(?:async[ \t]+)?function(?:[ \t]*\*[ \t]*|[ \t]+)|(?:class|const|let|var)[ \t]+)((?:[^\W\d]|\$)[\w$]*)",
-    re.MULTILINE,
-)
+VAR = re.compile(r"\bvar(?=\s+[\w$]|\s*[\[{])")
+JOINED = "joined$"
 OBJECT_MAIN = re.compile(r'<main class="object"[^>]*>')
 
 
@@ -778,28 +778,47 @@ def catalog_data(
     ]
 
 
-def module(entry: Path, seen: tuple[Path, ...] = ()) -> str:
-    if not entry.is_file():
-        raise SystemExit(f"{entry.name}, which {seen[-1].name} imports, does not exist")
-    script = entry.read_text(encoding="utf-8")
-    if match := RUNTIME_IMPORT.search(script):
-        syntax = "dynamic import" if match[1] == "(" else "import.meta"
-        raise SystemExit(f"{entry.name}:{script.count(chr(10), 0, match.start()) + 1} uses {syntax}")
-    if entry in seen:
-        raise SystemExit(f"{entry.name} imports itself through {', '.join(p.name for p in seen)}")
-    imports = IMPORT.findall(script)
-    if any(re.search(r"\bas\b", names) for names, _, _ in imports):
-        raise SystemExit(f"{entry.name} imports a name with renaming")
-    joined = [module(entry.parent / path, (*seen, entry)) for path in dict.fromkeys(path for _, _, path in imports)]
-    own = IMPORT.sub(lambda m: "\n" * m[0].count("\n"), EXPORT.sub("", script) if seen else script)
-    for part in (*joined, own):
-        if match := MODULE_SYNTAX.search(part):
-            raise SystemExit(f"{entry.name} or a module that it imports has an unsupported {match[0].strip()}")
-    declared = [set(DECLARED_NAME.findall(part)) for part in (*joined, own)]
-    shared = {name for k, names in enumerate(declared) for name in names if any(name in other for other in declared[k + 1 :])}
-    if shared:
-        raise SystemExit(f"{entry.name} and the modules that it imports declare {', '.join(sorted(shared))} more than once")
-    return "\n;\n".join((*joined, own))
+def module(entry: Path) -> str:
+    parts: list[str] = []
+    exported: dict[Path, tuple[str, list[str]]] = {}
+
+    def add(path: Path, seen: tuple[Path, ...]) -> None:
+        if not path.is_file():
+            raise SystemExit(f"{path.name}, which {seen[-1].name} imports, does not exist")
+        if path in seen:
+            raise SystemExit(f"{path.name} imports itself through {', '.join(p.name for p in seen)}")
+        if path in exported:
+            return
+        script = path.read_text(encoding="utf-8")
+        if match := RUNTIME_IMPORT.search(script):
+            syntax = "dynamic import" if match[1] == "(" else "import.meta"
+            raise SystemExit(f"{path.name}:{script.count(chr(10), 0, match.start()) + 1} uses {syntax}")
+        if JOINED in script:
+            raise SystemExit(f"{path.name} contains {JOINED}, with which the names of the joined modules start")
+        if seen and (match := VAR.search(script)):
+            raise SystemExit(f"{path.name}:{script.count(chr(10), 0, match.start()) + 1} uses var, which is visible in the other modules")
+        bound = []
+        for names, _, source in IMPORT.findall(script):
+            if re.search(r"\bas\b", names):
+                raise SystemExit(f"{path.name} imports a name with renaming")
+            imported = (path.parent / source).resolve()
+            add(imported, (*seen, path))
+            name, known = exported[imported]
+            if unknown := sorted({n.strip() for n in names.split(",")} - {"", *known}):
+                raise SystemExit(f"{path.name} imports {', '.join(unknown)}, which {imported.name} does not export")
+            bound.append(f"const {{{' '.join(names.split())}}} = {name};")
+        own = IMPORT.sub(lambda m: "\n" * m[0].count("\n"), EXPORT.sub("", script) if seen else script)
+        if match := MODULE_SYNTAX.search(own):
+            raise SystemExit(f"{path.name} has an unsupported {match[0].strip()}")
+        own = " ".join((*bound, own))
+        if seen:
+            exported[path] = f"{JOINED}{len(exported)}", EXPORT.findall(script)
+            name, known = exported[path]
+            own = f"let {name}; {{ {own}\n;{name} = {{ {', '.join(known)} }}; }}"
+        parts.append(own)
+
+    add(entry.resolve(), ())
+    return "\n;\n".join(parts)
 
 
 def inlined(name: str, text: str, tag: str) -> str:

@@ -836,6 +836,28 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         ]);
       });
 
+      it('disables the local stability against a member parameter when the spatial state is not among the parameters, and keeps it along the orbit', async () => {
+        const seen = await run<{ axes: string[]; disabled: string[] }[]>(`
+          panel.draw(given(20, along({ parameters: axisParameters(UNITS, ['jacobi', 'period', 'stability', 'x', 'y', 'vx', 'vy', 'member', 'phase', 'time', 'local']) })));
+          const steps = [];
+          for (const [key, id] of [['x', 'jacobi'], ['y', 'period'], ['x', 'phase'], ['y', 'local'], ['x', 'jacobi']]) {
+            await set(panel.menus[key], id);
+            steps.push({ axes: [panel.axes.x, panel.axes.y], disabled: [...panel.menus.y.options].filter((o) => o.disabled).map((o) => o.value) });
+          }
+          panel.draw(given(20));
+          await frames();
+          return [steps[1], steps[3], steps[4]];`);
+        const [along, perOrbit] = [
+          ['phase', 'time', 'local'],
+          ['jacobi', 'period', 'stability', 'x', 'y', 'vx', 'vy', 'member'],
+        ];
+        expect(seen).toEqual([
+          { axes: ['jacobi', 'period'], disabled: along },
+          { axes: ['phase', 'local'], disabled: perOrbit },
+          { axes: ['jacobi', 'period'], disabled: along },
+        ]);
+      });
+
       it('computes the phase from 0 to 360 deg over one period, the time, the state, and the local stability along an orbit once, and reads them at the clock', async () => {
         const seen = await run<{ ends: number[]; rising: boolean; off: number; state: boolean; local: number; cached: boolean; at: number[] }>(`
           const o = orbitOf(3);

@@ -63,7 +63,6 @@ const LOCAL_CHANNEL = tycho.LOCAL_STABILITY.label;
 const MANIFOLD = {
   sets: ['manifold-stable', 'manifold-unstable'],
   moved: 6,
-  periods: 6,
 };
 const hexOf = (rgb) => `#${rgb.map((c) => Math.round(c * 255).toString(16).padStart(2, '0')).join('')}`;
 
@@ -970,6 +969,7 @@ function buildManifolds() {
   const m = el('tycho-manifolds', { id: 'manifolds' });
   ui.manifolds = m;
   const kept = view.manifolds;
+  m.periods = Math.max(m.periods, kept.duration);
   m.value = { ...m.value, ...kept, branches: { ...m.value.branches, ...kept.branches }, open: kept.open === true };
   m.sources = tycho.manifoldSources(system().mass_ratio);
   view.manifolds = m.value;
@@ -1023,7 +1023,7 @@ function syncManifolds() {
   if (key === '') return;
   const s = system();
   const radii = [s.radius_primary / s.lunit, s.radius_secondary / s.lunit];
-  const options = { count: v.count, offset: v.offset, radii, periods: MANIFOLD.periods };
+  const options = { count: v.count, offset: v.offset, radii, periods: tycho.manifoldPeriods };
   if (point !== null) {
     man.parent = tycho.identifier({ kind: 'equilibrium-point', recipe: { model: 'cr3bp/1', mass_ratio: s.mass_ratio, point }, system: { ...s.system } });
     man.planar = true;
@@ -1050,6 +1050,10 @@ function showArcs(job) {
   m.status = job.status;
   man.period = m.period = job.period;
   man.arcs = job.arcs;
+  if (job.arcs.length > 0) {
+    m.periods = job.periods;
+    view.manifolds.duration = Math.min(job.periods, view.manifolds.duration);
+  }
   refresh(ARCS);
 }
 
@@ -1594,8 +1598,8 @@ const ABOUT = (() => {
   const mirrors = records.map((r) => catalog.records.get(r.mirror_of)).filter(Boolean).map((m) => nameOf(m));
   const periodTu = range('period', () => [1]);
   const periodDays = range('period', (s) => [days(s)]);
-  const durationTu = range('period', () => [MANIFOLD.periods]);
-  const durationDays = range('period', (s) => [MANIFOLD.periods * days(s)]);
+  const durationTu = range('period', () => [tycho.MANIFOLD_PERIODS[1]]);
+  const durationDays = range('period', (s) => [tycho.MANIFOLD_PERIODS[1] * days(s)]);
   const phase = Math.max(periodTu, periodDays) + 3;
   const duration = Math.max(durationTu, durationDays) + 3;
   const reach = (s) => tycho.MANIFOLD_ESCAPE ** 2 + (2 * (1 - s.mass_ratio) * s.lunit) / s.radius_primary + (2 * s.mass_ratio * s.lunit) / s.radius_secondary;
@@ -1806,6 +1810,7 @@ function restore(state, kept) {
   selectedMembers = [...state.selected];
   notice = state.notice;
   Object.assign(view, { ...state.view, shown: { ...state.view.shown }, manifolds: structuredClone(state.view.manifolds) });
+  ui.manifolds.periods = Math.max(ui.manifolds.periods, view.manifolds.duration);
   ui.manifolds.value = view.manifolds;
   Object.assign(ui.panel.axes, state.chart);
   ui.panel.hidden.clear();

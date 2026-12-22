@@ -6,6 +6,7 @@ import {
   chosenManifoldArcs,
   MANIFOLD_STATUS,
   ManifoldComputation,
+  manifoldPeriods,
   manifoldSources,
   selectedManifoldArc,
   type ComputedManifoldArc,
@@ -64,6 +65,23 @@ describe('a manifold computation', () => {
       const want = manifoldArc(start, recipe.mass_ratio, 6 * found.period, { radii: RADII, rtol: 1e-10, atol: 1e-10 });
       expect(c.arcs[i]).toEqual(want);
     });
+  });
+
+  it('has a longest duration of the whole periods in which the default offset grows to 1 DU, from 6 to 15', () => {
+    expect([1e9, 2675, 10, 3.02, -3.02, 2.2, 1.01, 1].map(manifoldPeriods)).toEqual([6, 6, 6, 11, 11, 15, 15, 15]);
+    const mu = 0.01215058560962404;
+    const periods = ([1, 2, 3] as const).map((point) => {
+      const c = new ManifoldComputation({ massRatio: mu, point }, { count: 1, offset: 1e-5, radii: RADII, periods: manifoldPeriods }, () => {});
+      flush();
+      const arc = c.arcs[0]!;
+      const longest = Math.abs(arc.time.at(-1)!) / c.period;
+      if (point === 3) expect(longest).toBeCloseTo(11, 9);
+      const base = equilibriumStarts(mu, point, { offset: 0 }).starts[0]!.state;
+      const n = arc.states.length - 6;
+      expect(Math.hypot(arc.states[n]! - base[0]!, arc.states[n + 1]! - base[1]!), `the distance from L${point}`).toBeGreaterThan(0.1);
+      return c.periods;
+    });
+    expect(periods).toEqual([6, 6, 11]);
   });
 
   it('resumes in the next frame an arc that is not done at the end of a chunk', () => {

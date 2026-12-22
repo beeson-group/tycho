@@ -127,9 +127,11 @@ export {
 export type { LocalStabilityComputationOptions } from './runtime/local-stability.js';
 export {
   chosenManifoldArcs,
+  MANIFOLD_PERIODS,
   MANIFOLD_POINTS,
   MANIFOLD_STATUS,
   ManifoldComputation,
+  manifoldPeriods,
   manifoldSources,
   selectedManifoldArc,
 } from './runtime/manifold-computation.js';

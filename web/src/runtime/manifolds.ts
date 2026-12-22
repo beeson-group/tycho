@@ -4,6 +4,7 @@ import type { Layer, Overlay, TrajectorySet } from '../scene.js';
 import { INTERACTION } from './colors.js';
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
 import { icon } from './icons.js';
+import { MANIFOLD_PERIODS } from './manifold-computation.js';
 import type { ObjectMenuTarget, TychoObjectMenuElement } from './object-menu.js';
 import type { TychoReadoutsElement } from './readout-grid.js';
 import type { TychoSliderElement } from './slider.js';
@@ -248,7 +249,7 @@ export function manifoldArrays(
 const BRANCHES: readonly ManifoldBranch[] = ['Ws+', 'Ws-', 'Wu+', 'Wu-'];
 const STOPS: Record<ManifoldArc['stop'], string> = { time: 'Duration', escape: 'Escape', primary: 'Primary', secondary: 'Secondary' };
 const STOP_CHARS = Math.max(...Object.values(STOPS).map((s) => s.length));
-const MOST_PERIODS = 6;
+const MOST_NAMES = 6;
 const OFFSETS: readonly [number, number] = [1e-8, 1e-3];
 const COUNTS: readonly [number, number] = [4, 80];
 const DU: ManifoldUnits = { length: 1, lengthUnit: 'DU', velocity: 1, velocityUnit: 'DU/TU', time: 1, timeUnit: 'TU' };
@@ -370,6 +371,7 @@ export class TychoManifoldsElement extends Base {
   };
   private _sources: ManifoldSource[] = [];
   private _period = 1;
+  private _periods: number = MANIFOLD_PERIODS[0];
   private _units: ManifoldUnits = DU;
   private _kind: ManifoldKind = 'orbit';
   private _status: ManifoldStatus | null = null;
@@ -474,7 +476,7 @@ export class TychoManifoldsElement extends Base {
       branches: { ...v.branches },
       count: Math.round(Math.min(COUNTS[1], Math.max(COUNTS[0], v.count))),
       offset: Math.min(OFFSETS[1], Math.max(OFFSETS[0], v.offset)),
-      duration: Math.min(MOST_PERIODS, Math.max(0, v.duration)),
+      duration: Math.min(this._periods, Math.max(0, v.duration)),
     };
     this.sync();
   }
@@ -496,6 +498,18 @@ export class TychoManifoldsElement extends Base {
 
   set period(v: number) {
     this._period = v > 0 && Number.isFinite(v) ? v : 1;
+    this.sync();
+  }
+
+  /** The longest `duration` of {@link value} in whole periods, within {@link MANIFOLD_PERIODS}, 6 by default. A longer duration is clamped to it. */
+  get periods(): number {
+    return this._periods;
+  }
+
+  set periods(v: number) {
+    const [least, most] = MANIFOLD_PERIODS;
+    this._periods = Math.max(least, Math.min(most, Math.ceil(v) || least));
+    this._value.duration = Math.min(this._periods, this._value.duration);
     this.sync();
   }
 
@@ -668,10 +682,12 @@ export class TychoManifoldsElement extends Base {
     this.duration.units = timeUnits(u.timeUnit);
     this.duration.unit = u.timeUnit;
     this.duration.min = 0;
-    this.duration.max = MOST_PERIODS * t;
-    const stops = Array.from({ length: MOST_PERIODS }, (_, i) => ({ value: (i + 1) * t, label: `${i + 1}T` }));
+    const n = this._periods;
+    this.duration.max = n * t;
+    const every = Math.ceil(n / MOST_NAMES);
+    const stops = Array.from({ length: n }, (_, i) => ({ value: (i + 1) * t, label: (n - i - 1) % every === 0 ? `${i + 1}T` : '' }));
     const before = this.duration.stops;
-    if (before.length !== stops.length || before.some((s, i) => s.value !== stops[i]!.value)) this.duration.stops = stops;
+    if (before.length !== stops.length || before.some((s, i) => s.value !== stops[i]!.value || s.label !== stops[i]!.label)) this.duration.stops = stops;
     this.duration.value = v.duration * t;
   }
 

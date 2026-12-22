@@ -114,6 +114,7 @@ import {
 import { SMALLEST_SHARE, tile, withRatio, type Rect } from './tiles.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 import { defineSlider } from './slider.js';
+import { defineUnits } from './units.js';
 import { defineDivider, type TychoDividerElement } from './divider.js';
 import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js';
 import { TychoTableElement } from './table.js';
@@ -4804,6 +4805,7 @@ export function define(tag = 'tycho-viewer'): void {
   defineSlider();
   defineClock();
   defineDivider();
+  defineUnits();
   defineHistoryButtons();
   defineMemberCount();
   if (typeof customElements === 'undefined') return;

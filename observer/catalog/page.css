@@ -380,6 +380,7 @@ button[name='play'] .i {
 }
 
 #settings .switch,
+#settings tycho-units,
 #settings section {
   grid-column: 1 / -1;
 }
@@ -612,6 +613,10 @@ button[name='play'] .i {
 
   #settings > :first-child {
     grid-column: 1 / -1;
+  }
+
+  #settings tycho-units {
+    grid-row: 2;
   }
 }
 

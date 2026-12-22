@@ -221,6 +221,60 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
       }, 300000);
     }
 
+    it(`shows the select Source between the button and the status only while the section is open, as wide as its widest source, with every status whole and in place, on ${size.name}`, async () => {
+      await open(size, 'dark', '2d', false);
+      const row = `(async () => {
+        ${frames}
+        const box = (q) => { const r = m.shadowRoot.querySelector(q).getBoundingClientRect(); return [r.left, r.right, Math.round(r.top + r.height / 2)]; };
+        const text = ${part('.status span')};
+        const select = ${part('select')};
+        return {
+          shown: select.checkVisibility({ visibilityProperty: true }),
+          head: box('.head'), select: box('select'), status: box('.status'), text: box('.status span'),
+          whole: text.scrollWidth <= text.clientWidth,
+        };
+      })()`;
+      interface Row {
+        shown: boolean;
+        head: number[];
+        select: number[];
+        status: number[];
+        text: number[];
+        whole: boolean;
+      }
+      await chrome.evaluate(`m.status = { label: 'Computing 037/096' };`);
+      const closed = await chrome.evaluate<Row>(row);
+      await chrome.evaluate(`${part('.head')}.click();`);
+      const opened = await chrome.evaluate<Row>(row);
+      await chrome.evaluate(`${part('.head')}.click();`);
+      const again = await chrome.evaluate<Row>(row);
+      expect([closed.shown, opened.shown, again.shown]).toEqual([false, true, false]);
+      expect([closed.status, closed.text, again.status, again.text]).toEqual([opened.status, opened.text, opened.status, opened.text]);
+      const { head, select, status } = opened;
+      expect(select[0]).toBeGreaterThan(head[1]!);
+      expect(status[0]).toBeGreaterThan(select[1]!);
+      expect([select[2], status[2]]).toEqual([head[2], head[2]]);
+      expect(
+        await chrome.evaluate<number>(
+          `(() => { const g = document.createElement('canvas').getContext('2d'); g.font = getComputedStyle(${part('select')}).font; return g.measureText('Member').width; })()`,
+        ),
+      ).toBeGreaterThan(select[1]! - select[0]! - 44);
+      await chrome.evaluate(`${part('.head')}.click();`);
+      for (const status of [
+        `{ label: 'Computing 037/096' }`,
+        ...['krein', 'stable', 'unconverged', 'empty', 'computing'].map((k) => `tycho.MANIFOLD_STATUS.${k}`),
+        `{ ...tycho.MANIFOLD_STATUS.failed, label: 'Failed 003/096' }`,
+      ]) {
+        for (const font of ['', 'Verdana, "DejaVu Sans"']) {
+          await chrome.evaluate(`m.style.setProperty('--tycho-font', '${font}'); m.status = null;`);
+          const width = await chrome.evaluate<number>(`(async () => { ${frames} return m.getBoundingClientRect().width; })()`);
+          await chrome.evaluate(`m.status = ${status};`);
+          expect((await chrome.evaluate<Row>(row)).whole, `${status} ${font}`).toBe(true);
+          expect(await chrome.evaluate<number>('m.getBoundingClientRect().width'), `${status} ${font}`).toBe(width);
+        }
+      }
+    }, 60000);
+
     it(`leaves out the selected manifold arc and its Object menu when not pickable, and moves only what is below, on ${size.name}`, async () => {
       await open(size, 'dark');
       expect(await chrome.evaluate('m.pickable')).toBe(true);
@@ -355,7 +409,7 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
     it(`shows the status in the header row, right of the disclosure, with its info icon after the text, and hides it in place while closed, on ${size.name}`, async () => {
       await open(size, 'dark');
       const rows = await chrome.evaluate<
-        { label: string; row: number[]; head: number[]; text: number[]; icon: number[]; clipped: boolean; right: number }[]
+        { label: string; row: number[]; head: number[]; text: number[]; icon: number[]; clipped: boolean; info: boolean; right: number }[]
       >(`(async () => {
         const out = [];
         const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map((x) => Math.round(x)); };
@@ -378,6 +432,7 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
             text: box(text),
             icon: box(${part('.status tycho-info')}),
             clipped: text.scrollWidth > text.clientWidth,
+            info: st?.info !== undefined,
             right: Math.round(document.querySelector('aside').getBoundingClientRect().right),
           });
         }
@@ -393,7 +448,7 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
         expect(r.row[3] - r.row[1], r.label).toBe(r.head[3] - r.head[1]);
         if (r.label === '') continue;
         expect(r.text[0], r.label).toBeGreaterThan(r.head[2]);
-        expect(r.text[2], r.label).toBeLessThanOrEqual(r.icon[0]);
+        expect(r.text[2], r.label).toBeLessThanOrEqual(r.info ? r.icon[0] : r.row[2]);
         expect(r.text[1], r.label).toBeGreaterThanOrEqual(r.row[1]);
         expect(r.text[3], r.label).toBeLessThanOrEqual(r.row[3]);
       }

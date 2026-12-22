@@ -244,7 +244,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
       for (const color of ['local', 'jacobi']) {
         it(`keeps the local stability of the horizon that is set when the horizon returns to it before another horizon is computed, colored by ${color}`, async () => {
           await open(size);
-          const seen = await run<{ off: number; lost: number; early: boolean; range: number[]; wanted: number[] }>(`
+          const seen = await run<{ off: number; lost: number; early: boolean; displayed: boolean; range: number[]; wanted: number[] }>(`
           await set(control('color'), '${color}');
           await set(control('member'), 0);
           await axis('x', 'phase');
@@ -291,11 +291,17 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           let off = 0;
           for (let k = 0; k < wanted.length; k++) off = Math.max(off, Math.abs(local[k] - wanted[k]));
           const range = document.querySelector('tycho-viewer').scene.panels.rotating.layers.find((l) => l.sets?.set === 'orbit').color?.range;
-          return { off, lost, early, range, wanted: tycho.localStabilityRange(wanted) };`);
+          move(4);
+          await settle();
+          const curve = [...shown.hits.curve.py];
+          shown.draw();
+          const displayed = curve.every((y, k) => y === shown.hits.curve.py[k]);
+          return { off, lost, early, displayed, range, wanted: tycho.localStabilityRange(wanted) };`);
           expect(await errors()).toEqual([]);
           expect(seen.early).toBe(false);
           expect(seen.lost).toBe(0);
           expect(seen.off).toBe(0);
+          expect(seen.displayed).toBe(true);
           if (color === 'local') {
             expect(seen.range[0]!).toBeCloseTo(seen.wanted[0]!, 9);
             expect(seen.range[1]!).toBeCloseTo(seen.wanted[1]!, 9);

@@ -1446,6 +1446,10 @@ export class ParameterPanel {
         });
         this.#computing = { orbit: target, job, horizon };
         before?.cancel();
+        if (job === null) {
+          this.#computing = { orbit: null, job: null };
+          this.draw();
+        }
       }
       return;
     } else if (this.#computing.job !== null) {

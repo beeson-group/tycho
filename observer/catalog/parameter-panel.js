@@ -380,6 +380,7 @@ const SHADES = 128;
 const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
 const HIDDEN_AT_FIRST = ["tripling", "quadrupling", "envelope"];
 const SETTLE = 100;
+const LEGEND_COLUMNS = 4;
 const ENVELOPE_CHUNK = 4;
 const FLOQUET_DASH = [5, 4];
 const ENVELOPE_OPACITY = 0.18;
@@ -1207,7 +1208,7 @@ export class ParameterPanel {
     );
     this.hidden = new Set(HIDDEN_AT_FIRST);
     this.legend = tag("tycho-legend");
-    this.legend.columns = matchMedia("(max-width: 360px)").matches ? 3 : 4;
+    this.legend.columns = LEGEND_COLUMNS;
     this.legend.columnSpacing = 0;
     this.legend.collapsed = matchMedia(
       `${PHONE}, ${tycho.PHONE_SIDEWAYS}`,
@@ -1262,6 +1263,26 @@ export class ParameterPanel {
     );
     this.#list([]);
     this.#legend({});
+    const fitted = new ResizeObserver(() => requestAnimationFrame(() => this.#fitLegend()));
+    for (const part of [container, this.legend]) fitted.observe(part);
+  }
+
+  #fitLegend() {
+    const { legend } = this;
+    const cut = () => {
+      const { left, right } = legend.getBoundingClientRect();
+      return [...legend.shadowRoot.querySelectorAll(".row")].some((row) => {
+        const r = row.getBoundingClientRect();
+        return r.right > right + 0.5 || r.left < left - 0.5;
+      });
+    };
+    for (let n = LEGEND_COLUMNS; n >= 1; n--) {
+      if (legend.columns !== n) {
+        legend.columns = n;
+        legend.repaint();
+      }
+      if (legend.collapsed || !cut()) return;
+    }
   }
 
   #changed() {

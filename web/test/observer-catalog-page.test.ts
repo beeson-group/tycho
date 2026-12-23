@@ -728,6 +728,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     { name: 'a short desktop', width: 1280, height: 720, phone: false, wider: false },
     { name: 'a phone', width: 390, height: 844, phone: true, wider: false },
     { name: 'a phone turned sideways', width: 844, height: 390, phone: true, wider: false },
+    { name: 'a phone with wider letters', width: 390, height: 844, phone: true, wider: true },
     { name: 'a phone 320 px wide', width: 320, height: 700, phone: true, wider: false },
   ])
     it(`keeps the plot legible with Filters and Manifolds open, and moves the separation above it by a drag and by the keys, with the other parts in place, on ${name}`, async () => {

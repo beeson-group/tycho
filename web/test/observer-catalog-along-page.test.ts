@@ -339,7 +339,8 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           CanvasRenderingContext2D.prototype.fillText = function (text, x, ...rest) {
             if (this.canvas === panel.canvas && String(text).startsWith('Local stability')) {
               const { left, right, top, bottom } = panel.plot;
-              const room = key !== 'x' ? bottom - top : 2 * Math.min(x, panel.box.clientWidth - x);
+              const center = (top + bottom) / 2;
+              const room = 2 * (key !== 'x' ? Math.min(center, panel.box.clientHeight - center) : Math.min(x, panel.box.clientWidth - x));
               titles[key] = { text: String(text), width: this.measureText(text).width, room };
             }
             return fill.call(this, text, x, ...rest);
@@ -352,7 +353,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           const g = panel.canvas.getContext('2d');
           const [short, shortest] = ['Local stability (FTLE) [TU⁻¹]', 'Local stability [TU⁻¹]'].map((text) => g.measureText(text).width);
           const { top, bottom } = panel.plot;
-          Object.assign(panel.box.style, { flex: 'none', minHeight: '0', height: panel.box.clientHeight - (bottom - top) + (short + shortest) / 2 + 'px' });
+          Object.assign(panel.box.style, { flex: 'none', minHeight: '0', height: panel.box.clientHeight - bottom - top + (short + shortest) / 2 + 'px' });
           await axis('y', 'local');
           CanvasRenderingContext2D.prototype.fillText = fill;
           return titles;`);
@@ -544,7 +545,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
         expect(seen.below).toBeGreaterThanOrEqual(-1e-12);
         for (const d of seen.off) expect(d).toBeLessThan(1e-12);
         expect(seen.same).toBe(true);
-        expect(seen.legend).toBe('Envelope,Floquet');
+        expect(seen.legend).toBe('Floquet,Envelope');
         expect([seen.held, seen.own]).toEqual([[], true]);
         expect(seen.banded).toBeGreaterThan(seen.shown / 2);
         expect([seen.hidden, seen.fits]).toEqual([true, true]);
@@ -836,7 +837,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
             legend: panel.legend.entries.filter((e) => !e.fixed).map((e) => e.label + (e.hidden ? ' off' : '')).join(),
           };`);
         expect(await errors()).toEqual([]);
-        expect(seen).toEqual({ hidden: true, computing: true, stopped: [0, 0], legend: 'Envelope off,Floquet' });
+        expect(seen).toEqual({ hidden: true, computing: true, stopped: [0, 0], legend: 'Floquet,Envelope off' });
       }, 120_000);
 
       it('names the legend entry of the curve along the orbit Member, with a sample in the color of the curve, and moves no entry of the legend and no other part', async () => {
@@ -855,7 +856,7 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
           const rows = () =>
             [panel.legend, ...panel.legend.shadowRoot.querySelectorAll('.row')].map((r) => {
               const b = r.getBoundingClientRect();
-              return (r.dataset.id?.replace('envelope', 'hyperbolic') ?? 'legend') + ': ' + [b.left, b.top + scrollY, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' ');
+              return (r.dataset.id?.replace('envelope', 'hyperbolic').replace('floquet', 'family') ?? 'legend') + ': ' + [b.left, b.top + scrollY, b.width, b.height].map((v) => Math.round(v * 10) / 10).join(' ');
             });
           const entry = () => {
             const { label, line, colormap } = panel.legend.entries[0];
@@ -889,11 +890,13 @@ describe.skipIf(chromePath === null || !buildable)('the quantities along the orb
             await settle();
           });
           await step('back', () => axis('x', 'jacobi'));
+          await step('envelope of the family', () => axis('y', 'local'));
+          await step('envelope of the member', () => axis('x', 'phase'));
           return { entries, truncate, ends, wanted, moves, shown };`);
         expect(await errors()).toEqual([]);
         expect(seen.moves).toEqual([]);
         expect(seen.shown).toBe(0);
-        expect(seen.entries.map((entry) => entry.label)).toEqual(['Family', 'Member', 'Member', 'Member', 'Member', 'Family']);
+        expect(seen.entries.map((entry) => entry.label)).toEqual(['Family', 'Member', 'Member', 'Member', 'Member', 'Family', 'Floquet', 'Member']);
         expect(seen.entries[1]).toEqual({ label: 'Member', line: {} });
         expect(seen.entries[2]).toEqual({ label: 'Member', colormap: { name: 'magma', range: seen.truncate } });
         expect(seen.entries[3]).toEqual(seen.entries[1]);

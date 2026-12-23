@@ -32,7 +32,7 @@ const END = {
   'time limit': 'The continuation stopped at its time limit',
 };
 const SIDE = { min: 440, default: 520, stage: 480 };
-const PLOT = { min: 240, sections: 70, stage: 240 };
+const PLOT = { box: 130, sections: 70, stage: 240 };
 const LINK_LIMIT = 1800;
 const PLANAR_ONLY = 'The Transfer optimizer fits planar orbits only.';
 const ROUNDOFF = 1e-3;
@@ -1157,7 +1157,6 @@ function buildPlotDivider() {
     'aria-label': 'Height of the plot',
     side: 'after',
     property: '--plot',
-    min: PLOT.min,
     default: 'auto',
   });
   return ui.plotDivider;
@@ -1170,7 +1169,9 @@ function fitDividers() {
   const room = narrow.matches
     ? height('#stage') + height('#chart') - PLOT.stage
     : first.clientHeight - height('#choose') + height('#sections') - height('#member') - PLOT.sections;
-  ui.plotDivider.max = Math.max(PLOT.min, room);
+  const [chart, box] = ['#chart', '.chart-box'].map((selector) => first.querySelector(selector).getBoundingClientRect().height);
+  ui.plotDivider.min = Math.ceil(chart - box + PLOT.box);
+  ui.plotDivider.max = Math.max(ui.plotDivider.min, room);
 }
 
 function buildClock() {
@@ -1876,8 +1877,8 @@ const synced = () => requestAnimationFrame(() => requestAnimationFrame(() => (sy
 for (const type of ['keydown', 'pointerdown', 'pointerup', 'pointercancel']) document.querySelector('#stage').addEventListener(type, synced, true);
 document.querySelector('#stage').addEventListener('pointermove', (event) => event.buttons !== 0 && synced(), true);
 ui.plotDivider.target = document.querySelector('#first');
-const fitted = new ResizeObserver(fitDividers);
-for (const part of ['#first', '#menus', '#member']) fitted.observe(document.querySelector(part));
+const fitted = new ResizeObserver(() => requestAnimationFrame(fitDividers));
+for (const part of ['#first', '#menus', '#member', '#chart header', '#chart tycho-legend']) fitted.observe(document.querySelector(part));
 phone.addEventListener('change', () => {
   if (phone.matches && !preview) viewer.setAttribute('minimal', 'panels');
   else viewer.removeAttribute('minimal');

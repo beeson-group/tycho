@@ -27,6 +27,9 @@ const COUNT_CSS = `
 :host { display: inline-block; box-sizing: content-box; width: calc((2 * var(--digits, 4) + 11) * 1ch); min-height: 1lh; font-size: 12px; color: var(--dim);
   white-space: pre; text-align: right; font-variant-numeric: lining-nums tabular-nums; }
 :host([hidden]) { display: none; }
+.text { display: block; }
+.numbers { display: inline-grid; text-align: right; }
+.numbers::after { content: attr(data-room); height: 0; overflow: hidden; visibility: hidden; }
 @media (max-width: 360px) {
   :host { width: calc((2 * var(--digits, 4) + 4) * 1ch); }
   .word { display: none; }
@@ -63,6 +66,7 @@ function link(count: Element): void {
  * tools. Its parts are the buttons Previous and Next, a slider over the members, and the count `member n of N`, shortened to `n of N` on a
  * phone narrower than 361 px. A press on an end of the slider goes to the first or the last member. The number n is padded with zeros to
  * the digits of N, and the count is given the width of a family of up to 9999 members, so that it keeps its width while the member changes.
+ * The word `member` keeps its place in every family of up to 9999 members.
  * A page that places the count elsewhere, e.g. on a line of its own on a phone, does so with a {@link TychoMemberCountElement}.
  *
  * A page puts buttons of its own at the two ends of the strip, before Previous and after Next, as children with the attribute `slot` set
@@ -233,15 +237,19 @@ export class TychoMemberCountElement extends Base {
     const root = this.attachShadow({ mode: 'open' });
     const word = document.createElement('span');
     word.className = 'word';
-    const numbers = document.createTextNode('');
+    const numbers = document.createElement('span');
+    numbers.className = 'numbers';
     const text = document.createElement('span');
+    text.className = 'text';
     text.append(word, numbers);
     root.append(partStyle(COUNT_CSS), text);
     painters.set(this, (n, index) => {
-      const digits = String(Math.max(RESERVED_DIGITS, String(n).length));
-      if (this.style.getPropertyValue('--digits') !== digits) this.style.setProperty('--digits', digits);
+      const digits = Math.max(RESERVED_DIGITS, String(n).length);
+      if (this.style.getPropertyValue('--digits') !== String(digits)) this.style.setProperty('--digits', String(digits));
+      const room = '0'.repeat(digits);
+      numbers.dataset.room = `${room} of ${room}`;
       const shown = n === 0 ? '' : `${ordinal(index, n)} of ${n}`;
-      if (numbers.data !== shown) numbers.data = shown;
+      if (numbers.textContent !== shown) numbers.textContent = shown;
       const w = n === 0 ? '' : 'member ';
       if (word.textContent !== w) word.textContent = w;
     });

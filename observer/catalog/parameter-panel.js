@@ -380,6 +380,7 @@ const SHADES = 128;
 const INSET = { left: 80, top: 12, right: 16, bottom: 40 };
 const HIDDEN_AT_FIRST = ["tripling", "quadrupling", "envelope"];
 const SETTLE = 100;
+const LEGEND_COLUMNS = 4;
 const ENVELOPE_CHUNK = 4;
 const FLOQUET_DASH = [5, 4];
 const ENVELOPE_OPACITY = 0.18;
@@ -716,6 +717,8 @@ function ticksOf(log, lo, hi, count, integer = false) {
   const values = [];
   for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + 1e-9 * step; k++)
     values.push(k * step || 0);
+  if (values.length < 2 && count < 10 && !(integer && step === 1))
+    return ticksOf(false, lo, hi, Math.max(count, 2) + 1, integer);
   const decimals = Math.min(
     Math.max(0, -Math.floor(Math.log10(step) + 1e-9)),
     12,
@@ -1205,7 +1208,7 @@ export class ParameterPanel {
     );
     this.hidden = new Set(HIDDEN_AT_FIRST);
     this.legend = tag("tycho-legend");
-    this.legend.columns = 4;
+    this.legend.columns = LEGEND_COLUMNS;
     this.legend.columnSpacing = 0;
     this.legend.collapsed = matchMedia(
       `${PHONE}, ${tycho.PHONE_SIDEWAYS}`,
@@ -1260,6 +1263,24 @@ export class ParameterPanel {
     );
     this.#list([]);
     this.#legend({});
+    const fitted = new ResizeObserver(() => requestAnimationFrame(() => this.#fitLegend()));
+    for (const part of [container, this.legend]) fitted.observe(part);
+  }
+
+  #fitLegend() {
+    const { legend } = this;
+    const cut = () => {
+      const rows = [...legend.shadowRoot.querySelectorAll(".row")];
+      const room = rows[0].parentElement.getBoundingClientRect().right;
+      return rows.some((row) => row.getBoundingClientRect().right > room + 0.5);
+    };
+    for (let n = LEGEND_COLUMNS; n >= 1; n--) {
+      if (legend.columns !== n) {
+        legend.columns = n;
+        legend.repaint();
+      }
+      if (legend.collapsed || !cut()) return;
+    }
   }
 
   #changed() {
@@ -1667,7 +1688,8 @@ export class ParameterPanel {
     g.translate(10, (plot.top + plot.bottom) / 2);
     g.rotate(-Math.PI / 2);
     g.textBaseline = "middle";
-    const height = plot.bottom - plot.top;
+    const center = (plot.top + plot.bottom) / 2;
+    const height = 2 * Math.min(center, box.height - center);
     g.fillText(fitting(ay, height), 0, 0, height);
     g.restore();
 
@@ -2110,20 +2132,15 @@ export class ParameterPanel {
 
   #legend(data, curve) {
     const family = data.color ? { colormap: { name: data.color.colormap, range: data.color.truncate ?? [0, 1] } } : { line: {} };
-    const envelope = { id: "envelope", label: "Envelope", line: { band: true, opacity: 0.3 } };
+    const enveloped = this.#envelopeShown || this.#orbitEnvelopeShown;
     const { hyperbolic, ...others } = BIFURCATION;
     const entries = [
-      ...(this.#envelopeShown
-        ? [
-            envelope,
-            { id: "floquet", label: "Floquet", line: { dash: FLOQUET_DASH } },
-          ]
-        : [
-            this.#along
-              ? { id: "family", label: "Member", alternate: "Family", ...curve }
-              : { id: "family", label: "Family", alternate: "Member", ...family },
-          ]),
-      ...Object.entries(this.#orbitEnvelopeShown ? others : BIFURCATION).map(([id, { label, marker }]) => ({
+      this.#envelopeShown
+        ? { id: "floquet", label: "Floquet", alternate: "Member", line: { dash: FLOQUET_DASH } }
+        : this.#along
+          ? { id: "family", label: "Member", alternate: "Family", ...curve }
+          : { id: "family", label: "Family", alternate: "Member", ...family },
+      ...Object.entries(enveloped ? others : BIFURCATION).map(([id, { label, marker }]) => ({
         id,
         label,
         marker: {
@@ -2136,18 +2153,17 @@ export class ParameterPanel {
           }),
         },
       })),
-      ...(this.#orbitEnvelopeShown ? [{ ...envelope, alternate: hyperbolic.label }] : []),
-    ]
-      .slice(0, 1 + Object.keys(BIFURCATION).length)
-      .map((entry) =>
-        (this.#along || this.#envelopeShown) && !["family", "envelope", "floquet"].includes(entry.id)
-          ? { ...entry, hidden: true, fixed: true }
-          : { ...entry, hidden: this.hidden.has(entry.id) },
-      );
+      ...(enveloped ? [{ id: "envelope", label: "Envelope", alternate: hyperbolic.label, line: { band: true, opacity: 0.3 } }] : []),
+    ].map((entry) =>
+      (this.#along || this.#envelopeShown) && !["family", "envelope", "floquet"].includes(entry.id)
+        ? { ...entry, hidden: true, fixed: true }
+        : { ...entry, hidden: this.hidden.has(entry.id) },
+    );
     const listed = JSON.stringify(entries);
     if (listed === this.#legendListed) return;
     this.#legendListed = listed;
     this.legend.entries = entries;
+    this.#fitLegend();
   }
 
   #place(marks) {

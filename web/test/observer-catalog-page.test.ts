@@ -782,7 +782,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       const except = (p: Parts, ...names: string[]) => Object.entries(p.top).filter(([s]) => !names.includes(s));
       const below = ['#member', '#above-chart', '#chart', '.chart-box'];
 
-      if (wider) await run(`document.body.style.letterSpacing = '0.75px';`);
+      if (wider) await run(`document.body.style.letterSpacing = '0.75px'; catalogPage.ui.panel.legend.style.fontFamily = 'Verdana, DejaVu Sans';`);
       const closed = await parts();
       expect(closed.scrolled).toBe(0);
       await run(`control('filters').click(); catalogPage.ui.manifolds.shadowRoot.querySelector('.head').click();`);

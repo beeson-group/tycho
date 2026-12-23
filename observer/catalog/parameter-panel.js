@@ -1270,11 +1270,9 @@ export class ParameterPanel {
   #fitLegend() {
     const { legend } = this;
     const cut = () => {
-      const { left, right } = legend.getBoundingClientRect();
-      return [...legend.shadowRoot.querySelectorAll(".row")].some((row) => {
-        const r = row.getBoundingClientRect();
-        return r.right > right + 0.5 || r.left < left - 0.5;
-      });
+      const rows = [...legend.shadowRoot.querySelectorAll(".row")];
+      const room = rows[0].parentElement.getBoundingClientRect().right;
+      return rows.some((row) => row.getBoundingClientRect().right > room + 0.5);
     };
     for (let n = LEGEND_COLUMNS; n >= 1; n--) {
       if (legend.columns !== n) {
@@ -2165,6 +2163,7 @@ export class ParameterPanel {
     if (listed === this.#legendListed) return;
     this.#legendListed = listed;
     this.legend.entries = entries;
+    this.#fitLegend();
   }
 
   #place(marks) {

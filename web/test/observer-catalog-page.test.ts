@@ -728,6 +728,7 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     { name: 'a short desktop', width: 1280, height: 720, phone: false, wider: false },
     { name: 'a phone', width: 390, height: 844, phone: true, wider: false },
     { name: 'a phone turned sideways', width: 844, height: 390, phone: true, wider: false },
+    { name: 'a phone 320 px wide', width: 320, height: 700, phone: true, wider: false },
   ])
     it(`keeps the plot legible with Filters and Manifolds open, and moves the separation above it by a drag and by the keys, with the other parts in place, on ${name}`, async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
@@ -801,8 +802,42 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
       expect(except(raised, ...below)).toEqual(except(open, ...below));
       expect(raised.height['#stage']).toBe(open.height['#stage']! - (phone ? fits : 0));
       const least = await drag(700);
-      expect(least.height['#chart']).toBe(240);
+      expect(least.height['.chart-box']).toBeGreaterThanOrEqual(130);
+      expect(least.height['.chart-box']).toBeLessThanOrEqual(131);
       expect(except(least, ...below)).toEqual(except(open, ...below));
+      const drawn = await run<{ box: boolean[]; cut: string[]; ticks: number[]; pictures: number }>(`
+        const { panel } = catalogPage.ui;
+        const toggle = async () => { panel.legend.shadowRoot.querySelector('button').click(); await settle(); };
+        const g = panel.canvas.getContext('2d');
+        const ticks = () => {
+          const count = { right: 0, center: 0 };
+          const { fillText } = g;
+          g.fillText = function (text, ...at) { if (!Number.isNaN(Number(text))) count[g.textAlign]++; return fillText.call(this, text, ...at); };
+          panel.draw();
+          delete g.fillText;
+          return Math.min(count.right, count.center);
+        };
+        const out = { box: [], cut: [], ticks: [], pictures: new Set() };
+        for (let k = 0; k < 2; k++) {
+          await toggle();
+          out.box.push(Math.round(panel.box.getBoundingClientRect().height) >= 130);
+          const { left, right } = panel.legend.getBoundingClientRect();
+          out.cut.push(...[...panel.legend.shadowRoot.querySelectorAll('.row')].filter((r) => r.getBoundingClientRect().right > Math.min(right, innerWidth) || left < 0).map((r) => r.dataset.id));
+          for (const id of ['z', 'period', 'x']) {
+            panel.menus.y.value = id;
+            panel.menus.y.dispatchEvent(new Event('change', { bubbles: true }));
+            await settle();
+            out.ticks.push(ticks());
+            out.pictures.add(panel.canvas.toDataURL());
+          }
+        }
+        return { ...out, pictures: out.pictures.size };`);
+      expect(drawn.box).toEqual([true, true]);
+      expect(drawn.cut).toEqual([]);
+      for (const n of drawn.ticks) expect(n).toBeGreaterThanOrEqual(2);
+      expect(drawn.pictures).toBeGreaterThanOrEqual(3);
+      expect((await parts()).height['.chart-box']).toBeGreaterThanOrEqual(130);
+      await drag(700);
       const most = await drag(-700);
       expect(except(most, ...below)).toEqual(except(open, ...below));
       expect(phone ? most.height['#stage'] : most.height['#sections']).toBe(phone ? 240 : 70);

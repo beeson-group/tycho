@@ -176,6 +176,15 @@ describe.skipIf(chromePath === null)('the member strip', () => {
       expect(await moved(`strip.count = 1500;`)).toEqual([]);
       expect(await text('count')).toBe('member 0004 of 1500');
       expect(await chrome.evaluate(`count.getBoundingClientRect().width`)).toBe(width);
+      const ends = () =>
+        chrome.evaluate(
+          `[...count.shadowRoot.querySelectorAll('.word, .numbers')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.right].map(Math.round); })`,
+        );
+      const placed = await ends();
+      for (const n of [775, 18, 9999]) {
+        await chrome.evaluate(`strip.count = ${n};`);
+        expect(await ends()).toEqual(placed);
+      }
       expect(await moved(`strip.count = 0;`)).toEqual([]);
       expect((await text('count')).trim()).toBe('');
       if (s.mobile) {

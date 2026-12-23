@@ -151,11 +151,14 @@ export async function launch({ probe = 10000, ...options } = {}) {
   }
 }
 
+const WITHOUT_CORE_DUMP = 'ulimit -c 0; exec "$0" "$@"';
+
 async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false, proxy = null, trust = null, sandbox = true } = {}) {
   const chrome = findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'beeson-chrome-'));
   const args = chromeArgs({ profile, offline, wholeFrames, proxy, trust, sandbox });
-  const child = spawn(chrome, args, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
+  const [command, ...rest] = process.platform === 'linux' ? ['/bin/sh', '-c', WITHOUT_CORE_DUMP, chrome, ...args] : [chrome, ...args];
+  const child = spawn(command, rest, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.setEncoding('utf8');
   let networkCrashes = 0;
@@ -237,9 +240,20 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
     let errors;
     let onEvent;
     let closed = false;
+    let pageCrashed = false;
+    const waiting = new Set();
+    const crashError = (what) => new Error(`the page of Chrome crashed, e.g. since the memory was full, before it answered ${what}`);
+    const unlessCrashed = (promise, what) => {
+      promise.catch(() => {});
+      if (pageCrashed) return Promise.reject(crashError(what));
+      let onCrashed;
+      const lost = new Promise((_, fail) => waiting.add((onCrashed = () => fail(crashError(what)))));
+      return Promise.race([promise, lost]).finally(() => waiting.delete(onCrashed));
+    };
     for (let n = 0; ; n++) {
       targetId = null;
       errors = [];
+      pageCrashed = false;
       onEvent = null;
       let onCrash;
       try {
@@ -253,7 +267,10 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
         };
         onEvent = ({ method, params, sessionId: from }) => {
           if (from !== sessionId) return;
-          if (method === 'Runtime.exceptionThrown') {
+          if (method === 'Inspector.targetCrashed') {
+            pageCrashed = true;
+            for (const fail of waiting) fail();
+          } else if (method === 'Runtime.exceptionThrown') {
             const details = params.exceptionDetails;
             note(details.exception?.description ?? details.text);
           } else if (method === 'Runtime.consoleAPICalled' && ['error', 'assert'].includes(params.type)) {
@@ -302,7 +319,7 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
         const ask = call;
         call = (method, params = {}, limit = timeout) => (closed
           ? Promise.reject(new Error(`${method} was not sent, since the page is closed`))
-          : ask(method, params, limit));
+          : pageCrashed ? Promise.reject(crashError(method)) : unlessCrashed(ask(method, params, limit), method));
         break;
       } catch (error) {
         if (onEvent) listeners.delete(onEvent);
@@ -343,7 +360,7 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
       send: call,
       next: (method, limit = timeout) => {
         const { heard, stop } = next(method);
-        return answered(heard, method, limit).finally(stop);
+        return unlessCrashed(answered(heard, method, limit), method).finally(stop);
       },
       async goto(url) {
         const once = async (method, params) => {
@@ -351,7 +368,7 @@ async function start({ offline = true, timeout = 120000, setup = 15000, wholeFra
           try {
             const { errorText } = await call(method, params);
             if (errorText) throw new Error(`${url}: ${errorText}`);
-            await answered(heard, `the load of ${url}`).catch(async (error) => {
+            await unlessCrashed(answered(heard, `the load of ${url}`), `the load of ${url}`).catch(async (error) => {
               const state = await answered(evaluate(LOADING), 'the state of the page', 5000).catch((e) => e.message.split('\n')[0]);
               error.message = error.message.replace('\n', `, and the page contains ${JSON.stringify(state)}\n`);
               throw error;

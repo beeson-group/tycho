@@ -109,6 +109,50 @@ test('a call to a closed page fails at once, and a call in flight at the close f
   await assert.rejects(page.send('Page.reload'), /the page is closed/);
 });
 
+function renderersOf(root) {
+  const rows = execFileSync('ps', ['-A', '-ww', '-o', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 })
+    .split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(([, pid, parent, command]) => ({ pid: Number(pid), parent: Number(parent), command }));
+  const below = (pid) => rows.filter((row) => row.parent === pid).flatMap((row) => [row, ...below(row.pid)]);
+  return below(root).filter(({ command }) => command.includes('--type=renderer')).map(({ pid }) => pid);
+}
+
+test('Chrome is run without core dumps on Linux, during which a crashed page would not be reported', { skip: process.platform !== 'linux', timeout: 60000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const pids = renderersOf(process.pid);
+  assert.ok(pids.length > 0, 'the process of the page was not found');
+  for (const pid of pids) assert.match(readFileSync(`/proc/${pid}/limits`, 'utf8'), /^Max core file size\s+0\s+0\s/m);
+});
+
+const crashes = {
+  'crashed': { skip: false, end: (page) => page.send('Page.crash').catch(() => {}) },
+  'was killed': {
+    skip: process.platform === 'win32',
+    end: () => {
+      const pids = renderersOf(process.pid);
+      assert.ok(pids.length > 0, 'the process of the page was not found');
+      for (const pid of pids) process.kill(pid, 'SIGKILL');
+    },
+  },
+};
+for (const [how, { skip, end }] of Object.entries(crashes)) {
+  test(`a call to a page whose process ${how} fails at once and names the crash`, { skip, timeout: 60000 }, async (t) => {
+    const browser = await launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const names = (what) => (error) => error.message === `the page of Chrome crashed, e.g. since the memory was full, before it answered ${what}`;
+    const started = Date.now();
+    const inFlight = assert.rejects(page.evaluate('new Promise(() => {})'), names('Runtime.evaluate'));
+    const event = assert.rejects(page.next('Page.loadEventFired'), names('Page.loadEventFired'));
+    end(page);
+    await Promise.all([inFlight, event]);
+    await assert.rejects(page.screenshot(), names('Page.captureScreenshot'));
+    assert.ok(Date.now() - started < 20000, 'the calls waited for the timeout');
+    const other = await browser.newPage();
+    assert.equal(await other.evaluate('1 + 1'), 2);
+  });
+}
+
 test('a page keeps at most 100 of its errors, each cut to 2000 characters', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());

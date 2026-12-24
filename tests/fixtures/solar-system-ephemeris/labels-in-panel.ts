@@ -22,6 +22,7 @@ type Job = {
 };
 
 const WHEEL_NOTCHES = 400;
+const NOTCHES_PER_EVENT = 5;
 
 const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Job;
 const path = findChrome();
@@ -152,9 +153,9 @@ try {
                 x,
                 y,
                 deltaX: 0,
-                deltaY: 100,
+                deltaY: 100 * NOTCHES_PER_EVENT,
               });
-              notches++;
+              notches += NOTCHES_PER_EVENT;
               m = await measure();
             }
           }

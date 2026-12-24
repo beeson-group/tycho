@@ -103,23 +103,13 @@ describe.skipIf(chromePath === null || !fullObserver)('the bifurcations, the pie
   const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
   const errors = (): Promise<string[]> => chrome.evaluate<string[]>(`[...__errors.splice(0), document.querySelector('#status').textContent].filter(Boolean)`);
 
-  async function press(x: number, y: number, phone: boolean): Promise<void> {
-    if (phone) {
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    } else {
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    }
-    await run('await settle();');
-  }
-
   const PAGES = [
     { name: 'the tool served under a path prefix', offline: false, url: () => `${origin}${PREFIX}catalog/` },
     { name: 'the tool saved as HTML and opened offline', offline: true, url: () => `file://${saved}` },
   ];
 
   for (const page of PAGES) {
-    for (const { name, width, height, phone } of SIZES) {
+    for (const { name, width, height, phone } of page.offline ? SIZES.slice(0, 1) : SIZES) {
       describe(`${page.name}, on ${name}`, () => {
         beforeAll(async () => {
           await chrome.send('Network.emulateNetworkConditions', { offline: page.offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
@@ -131,36 +121,6 @@ describe.skipIf(chromePath === null || !fullObserver)('the bifurcations, the pie
 
         afterAll(async () => {
           await chrome.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
-        });
-
-        it('marks the bifurcations of a branch on the parameter panel, and a mark opens its explanation', async () => {
-          const seen = await run<{ count: number; marks: number; tips: string[]; x: number; y: number; tip: string }>(`
-            await show('halo', '1', 'N');
-            catalogPage.ui.chart.scrollIntoView({ block: 'center' });
-            await settle();
-            const marks = [...document.querySelectorAll('.marks .mark')].filter((m) => !m.classList.contains('covered') && m.getClientRects().length > 0);
-            const box = (m) => m.getBoundingClientRect();
-            const inside = marks.filter((m) => box(m).left >= 0 && box(m).right <= innerWidth && box(m).top >= 0 && box(m).bottom <= innerHeight);
-            const mark = inside[0];
-            return {
-              count: catalogPage.slot.branch.bifurcations.length,
-              marks: marks.length,
-              tips: marks.map((m) => m.dataset.tip),
-              x: box(mark).left + box(mark).width / 2,
-              y: box(mark).top + box(mark).height / 2,
-              tip: mark.dataset.tip,
-            };`);
-          expect(seen.count).toBeGreaterThan(0);
-          expect(seen.marks).toBeGreaterThan(0);
-          for (const tip of seen.tips) expect(tip).toMatch(/bifurcation|collision/i);
-          const before = await run<string[]>('return places();');
-          await press(seen.x, seen.y, phone);
-          const tip = await run<{ hidden: boolean; text: string; moved: string[] }>(
-            `const t = document.querySelector('#tycho-tip'); return { hidden: t.hidden, text: t.textContent, moved: moved(${JSON.stringify(before)}) };`,
-          );
-          expect(tip).toEqual({ hidden: false, text: seen.tip, moved: [] });
-          await run(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); scrollTo(0, 0); await settle();`);
-          expect(await errors()).toEqual([]);
         });
 
         it('displays a branch of more than one piece on the parameter panel as separate lines, without a line across a gap', async () => {

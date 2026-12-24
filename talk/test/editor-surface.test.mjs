@@ -105,7 +105,8 @@ for (const platform of PLATFORMS) {
     await redo(page);
     await click(page, `${PANEL} input[name="azimuth"]`);
     await page.evaluate(`document.querySelector('${PANEL} input[name="azimuth"]').select()`);
-    await type(page, '200');
+    assert.deepEqual(await page.evaluate(`['azimuth', 'zoom'].map((name) => document.querySelector('${PANEL} input[name="' + name + '"]').inputMode)`), ['text', 'decimal'], 'the keyboard of a phone has no minus sign for the azimuth');
+    await type(page, '−160');
     await press(page, 'Enter');
     const field = [tag, tag.replace('>', ` data-azimuth="-160" data-elevation="${el}">`)];
     await roundTrip(page, [field], 'Surface Azimuth', [edit]);

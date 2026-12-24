@@ -275,7 +275,8 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
       const focus = await page.evaluate(`(() => { const p = document.createElement('div'); p.style.color = 'var(--ed-focus)'; document.querySelector('dialog.beeson-grid-sheet').append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
       assert.deepEqual(ring, { style: 'solid', color: focus }, 'the field does not have the ring of the editor');
       await page.evaluate(`document.activeElement.select()`);
-      await type(page, '60');
+      await type(page, '59');
+      await press(page, 'ArrowUp');
       await press(page, 'Enter');
       assert.equal(await open(page, 'dialog.beeson-grid-sheet'), false, 'Return does not close the sheet');
       void run(page, 'view.grid.settings');

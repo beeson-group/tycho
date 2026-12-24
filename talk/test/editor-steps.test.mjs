@@ -439,10 +439,9 @@ describe('Play From, code line steps, and Delay', () => {
   }
 
   const DELAY = `${SIDE} .detail input.delay`;
-  const STEPPER = `${SIDE} .detail .ed-num .stepper button`;
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`the Delay field of a step After Previous has a stepper in steps of 0.1 s on ${platform}`, async (t) => {
+    if (platform === 'other') test(`the Delay field of a step After Previous is typed, and its arrow keys change it in steps of 0.1 s, on ${platform}`, async (t) => {
       const page = await open(t, platform, { at: 'li.fragment', tab: 'steps' });
       const source = page.source;
       await clickText(page, await rowPart(page, 'Two elements', '.chip'));
@@ -452,10 +451,13 @@ describe('Play From, code line steps, and Delay', () => {
       assert.equal(await rendered(page), half);
       const field = () => page.evaluate(`(() => {
       const box = document.querySelector('${SIDE} .detail .ed-num');
-      return { value: box.querySelector('input').value, unit: box.querySelector('.unit').textContent, arrows: [...box.querySelectorAll('.stepper button')].map((b) => b.getAttribute('aria-label') + (b.disabled ? ' (dimmed)' : '')) };
+      return { value: box.querySelector('input').value, unit: box.querySelector('.unit').textContent, buttons: box.querySelectorAll('button').length, disabled: box.querySelector('input').disabled };
     })()`);
-      assert.deepEqual(await field(), { value: '0.5', unit: 's', arrows: ['Increase Delay', 'Decrease Delay'] });
-      await clickText(page, `${STEPPER}:first-child`);
+      assert.deepEqual(await field(), { value: '0.5', unit: 's', buttons: 0, disabled: false });
+      await clickText(page, DELAY);
+      await page.evaluate(`document.querySelector(${js(DELAY)}).select()`);
+      await type(page, '0,6');
+      await press(page, 'Enter');
       await frames(page);
       const more = source.replace(LI1, LI1.replace('>', ' data-autoslide="600">'));
       assert.equal(await rendered(page), more);
@@ -463,10 +465,10 @@ describe('Play From, code line steps, and Delay', () => {
       assert.match((await rows(page)).find((r) => r.text.startsWith('Two elements')).meta, /After Previous, 0\.6 s/);
       assert.equal(await undoLabel(page), 'Undo Set Delay of Step');
       await undoRedo(page, platform, half, more);
-      await clickText(page, `${STEPPER}:last-child`);
+      await clickText(page, DELAY);
+      await press(page, 'ArrowDown');
       await frames(page);
       assert.equal(await rendered(page), half);
-      await clickText(page, DELAY);
       await press(page, 'Shift+ArrowUp');
       await frames(page);
       assert.equal(await rendered(page), source.replace(LI1, LI1.replace('>', ' data-autoslide="1500">')));
@@ -486,7 +488,7 @@ describe('Play From, code line steps, and Delay', () => {
       await undoRedo(page, platform, typed, least);
       await clickText(page, await rowPart(page, 'When exporting'));
       await frames(page);
-      assert.deepEqual(await field(), { value: '', unit: 's', arrows: ['Increase Delay (dimmed)', 'Decrease Delay (dimmed)'] });
+      assert.deepEqual(await field(), { value: '', unit: 's', buttons: 0, disabled: true });
       assert.deepEqual(newProblems(page, least), []);
       await saved(page, least);
       assert.deepEqual(page.errors, []);
@@ -659,7 +661,7 @@ describe('the selected row through undo and redo', () => {
   const PLATFORMS = ['mac', 'other'];
   const SIDE = '.beeson-edit-side';
   const REDO = { mac: 'Mod+Shift+Z', other: 'Mod+Y' };
-  const STEPPER = `${SIDE} .detail .ed-num .stepper button`;
+  const DELAY = `${SIDE} .detail input.delay`;
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const js = (v) => JSON.stringify(v);
   const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
@@ -730,7 +732,8 @@ describe('the selected row through undo and redo', () => {
         assert.equal(await rendered(page), delayed(500));
         const one = [c.row.slice(0, 12)];
         assert.deepEqual(await selectedRows(page), one);
-        await click(page, `${STEPPER}:first-child`);
+        await click(page, DELAY);
+        await press(page, 'ArrowUp');
         await frames(page);
         assert.equal(await rendered(page), delayed(600));
         await press(page, 'Mod+Z');
@@ -741,7 +744,8 @@ describe('the selected row through undo and redo', () => {
         await frames(page);
         assert.equal(await rendered(page), delayed(600));
         assert.deepEqual(await selectedRows(page), one, 'the selected rows after the redo');
-        await click(page, `${STEPPER}:last-child`);
+        await click(page, DELAY);
+        await press(page, 'ArrowDown');
         await frames(page);
         assert.equal(await rendered(page), delayed(500));
         assert.deepEqual(page.errors, []);

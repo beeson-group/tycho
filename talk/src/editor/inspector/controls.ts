@@ -4,6 +4,7 @@ import { matches } from '../keymap.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { commandKeys } from '../ui/menu.ts';
+import { numberInput, parseNumber } from '../ui/number.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -30,7 +31,6 @@ export const GLYPHS: Record<string, string[]> = {
   'mode-both': ['M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z', 'F10 3.5a6.5 6.5 0 0 0 0 13z'],
   'mode-dark': ['F10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z'],
   'mode-light': ['M10 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13z'],
-  'chevron-up': ['M6 12l4-4 4 4'],
 };
 
 export function glyph(name: string, size = 18): SVGSVGElement {
@@ -101,10 +101,6 @@ const CSS = `
 .beeson-edit-inspector .ed-num input:disabled { color: var(--ed-faint); background: transparent; }
 .beeson-edit-inspector .ed-num .unit { color: var(--ed-muted); font-size: 11px; }
 .beeson-edit-inspector .ed-num.off .unit { color: var(--ed-faint); }
-.beeson-edit-inspector .ed-num .stepper { display: flex; flex-direction: column; gap: 1px; }
-.beeson-edit-inspector .ed-num .stepper button { width: 15px; height: 11px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--ed-muted); display: flex; align-items: center; justify-content: center; cursor: default; }
-.beeson-edit-inspector .ed-num .stepper button:not(:disabled):hover { background: var(--ed-hover); color: var(--ed-text); }
-.beeson-edit-inspector .ed-num .stepper button:disabled { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-num > label { text-align: center; font: 600 11px/1.2 var(--ed-font); color: var(--ed-text); }
 .beeson-edit-inspector .ed-num.off > label { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-check { display: flex; align-items: center; gap: 8px; min-height: 22px; color: var(--ed-text); }
@@ -323,7 +319,6 @@ type NumberOptions = {
   max?: number;
   step?: number;
   why?(): string;
-  command?: string;
   refuse?: boolean;
   same?: boolean;
 };
@@ -331,26 +326,10 @@ type NumberOptions = {
 export function numberField(app: App, o: NumberOptions): Control & { input: HTMLInputElement } {
   const el = make('div', 'ed-num');
   const box = make('div', 'box');
-  const input = make('input');
-  input.type = 'text';
-  input.inputMode = 'decimal';
-  input.autocomplete = 'off';
-  input.name = o.label;
+  const input = numberInput(o.label, o.min ?? -Infinity, (by) => commit((Number.isFinite(typed()) ? typed() : (shown ?? 0)) + by * step));
   input.id = `beeson-edit-num-${o.label.toLowerCase().replace(/\s+/g, '-')}`;
   const unit = make('span', 'unit', o.unit ?? 'px');
-  const stepper = make('div', 'stepper');
-  const up = make('button');
-  const down = make('button');
-  for (const [b, name, text] of [[up, 'chevron-up', 'Increase'], [down, 'chevron-down', 'Decrease']] as const) {
-    b.type = 'button';
-    b.tabIndex = -1;
-    b.setAttribute('aria-label', `${text} ${o.label}`);
-    if (o.command) b.dataset.command = o.command;
-    b.append(glyph(name, 12));
-    keepFocus(b);
-  }
-  stepper.append(up, down);
-  box.append(input, unit, stepper);
+  box.append(input, unit);
   const label = make('label', '', o.label);
   label.htmlFor = input.id;
   el.append(box, label);
@@ -367,7 +346,7 @@ export function numberField(app: App, o: NumberOptions): Control & { input: HTML
     show(value);
     return Promise.resolve(o.commit(value)).catch((e) => app.fail(e));
   };
-  const typed = () => (input.value.trim() === '' ? NaN : Number(input.value.trim().replace(/\s*(px|s)$/i, '').replace(',', '.')));
+  const typed = () => parseNumber(input.value);
   const flush = () => {
     if (input.disabled) return;
     const v = typed();
@@ -408,21 +387,13 @@ export function numberField(app: App, o: NumberOptions): Control & { input: HTML
       ev.stopPropagation();
       show(shown);
       input.blur();
-    } else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
-      ev.preventDefault();
-      const base = Number.isFinite(typed()) ? typed() : (shown ?? 0);
-      commit(base + (ev.key === 'ArrowUp' ? 1 : -1) * (ev.shiftKey ? 10 : 1) * step);
-      input.select();
     }
   });
-  for (const [b, sign] of [[up, 1], [down, -1]] as const) {
-    b.addEventListener('click', (ev) => commit((shown ?? 0) + sign * (ev.shiftKey ? 10 : 1) * step));
-  }
   const sync = () => {
     const on = o.enabled();
-    input.disabled = up.disabled = down.disabled = !on;
+    input.disabled = !on;
     el.classList.toggle('off', !on);
-    if (o.why) el.title = up.title = down.title = on ? '' : o.why();
+    if (o.why) el.title = on ? '' : o.why();
     if (document.activeElement === input) {
       const v = o.value();
       if (round(typed()) !== shown || v === null || round(v) === shown) return;

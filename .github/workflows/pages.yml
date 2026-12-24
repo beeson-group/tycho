@@ -9,6 +9,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 env:
   FORCE_COLOR: 3
   NPY_DISABLE_CPU_FEATURES: X86_V4 AVX512_ICL AVX512_SPR

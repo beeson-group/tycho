@@ -283,6 +283,8 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     expect(legs.every((x) => x.drawn <= 2)).toBe(true);
     const span = Math.max(...legs.map((x) => dist(x.b!, legs[0]!.b!)));
     expect(maxStep(legs)).toBeLessThan((1.55 * span) / STEPS);
+    const seams = legs.flatMap((x, i) => (i > 0 && legs[i - 1]!.shown !== x.shown ? [dist(x.b!, legs[i - 1]!.b!)] : []));
+    expect(Math.max(...seams)).toBeLessThan(0.01 * span);
   }, 120000);
 
   it('decodes the map of the planet once over two flights there and back, and frees its texture MAP_GRACE_MS after its sphere was last larger than its dot', async () => {

@@ -16,6 +16,7 @@ import { Dialog } from '../ui/dialog.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { closeMenus, menuOpen, openMenu, type MenuItem } from '../ui/menu.ts';
+import { boundedInput, parseNumber } from '../ui/number.ts';
 import { columnPlace, freeFigureBox, meets, slideBox, takenBox, type Box as SlideBox } from './insert.ts';
 import { FLOW_KIDS, centerPlace, drawnCells, framed, MARGIN, piecesOf, wordBox } from './place.ts';
 import { checkOverlaps } from '../overflow.ts';
@@ -1011,13 +1012,7 @@ let lastSize: Size = { columns: 4, rows: 6 };
 async function askSize(app: App, start: Size = lastSize): Promise<Size | null> {
   const body = make('div', 'fields');
   const field = (label: string, value: number, most: number) => {
-    const input = make('input');
-    input.type = 'number';
-    input.min = '1';
-    input.max = String(most);
-    input.step = '1';
-    input.value = String(value);
-    input.name = label.toLowerCase();
+    const input = boundedInput(label.toLowerCase(), value, 1, most);
     const l = make('label', '', label);
     l.htmlFor = input.id = `beeson-table-${input.name}`;
     input.addEventListener('focus', () => input.select());
@@ -1033,7 +1028,7 @@ async function askSize(app: App, start: Size = lastSize): Promise<Size | null> {
     className: 'beeson-table-size',
     buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'Insert', value: 'insert', primary: true }],
   });
-  const read = (input: HTMLInputElement, most: number) => Math.max(1, Math.min(most, Math.round(Number(input.value)) || 1));
+  const read = (input: HTMLInputElement, most: number) => Math.max(1, Math.min(most, Math.round(parseNumber(input.value)) || 1));
   body.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter') return;
     ev.preventDefault();

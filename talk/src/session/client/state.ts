@@ -12,17 +12,22 @@ export const addStateItem = (item: MenuItem): void => void ITEMS.push(item);
 
 const CSS = `
 @media (min-width: 900px) { .beeson-edit-titlebar:has(.doc:not(.tight) .state) .right button.beeson-session-state .name { display: none; } }
-.beeson-edit-titlebar .right button.beeson-session-state, .beeson-edit-titlebar .right button.beeson-session-action { position: relative; }
-.beeson-edit-titlebar .right button.beeson-session-state::after, .beeson-edit-titlebar .right button.beeson-session-action::after { content: ''; position: absolute; inset: -5px -2px; }
+.beeson-edit-titlebar .right button.beeson-session-state, .beeson-edit-note button.beeson-session-action { position: relative; }
+.beeson-edit-titlebar .right button.beeson-session-state::after, .beeson-edit-note button.beeson-session-action::after { content: ''; position: absolute; inset: -5px -2px; }
 .beeson-edit-titlebar .right button.beeson-session-state svg { flex: none; color: var(--ed-muted); }
 .beeson-edit-titlebar .right button.beeson-session-state.warn svg { color: var(--ed-guide); }
-.beeson-edit-titlebar .right button.beeson-session-action { border: 1px solid var(--ed-control-line); background: var(--ed-control); }
-.beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state.warn { order: 1; flex: 1 0 100%; align-items: flex-start; height: auto; padding: 4px 8px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; text-align: start; }
-.beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state.warn .name { position: relative; z-index: 1; max-height: 5lh; overflow-y: auto; }
+.beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state .name { width: 17ch; overflow: hidden; text-overflow: ellipsis; text-align: start; line-height: normal; }
+@media (max-width: 899px) {
+  .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state { flex-grow: 1; max-width: 27ch; }
+  .beeson-edit-titlebar:not(.narrow) .right button.beeson-session-state .name { flex-grow: 1; }
+}
+.beeson-edit-note button.beeson-session-action { flex: none; height: 22px; margin: 5px 0 5px 8px; padding: 0 8px; border: 1px solid var(--ed-control-line); border-radius: 5px; background: var(--ed-control); color: var(--ed-text); font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
+.beeson-edit-note button.beeson-session-action:hover { background: var(--ed-hover); }
+.beeson-edit-note:not(.own) button.beeson-session-action, .beeson-edit-note button.beeson-session-action[hidden] { display: none; }
 `;
 
 type Action = 'retry' | 'reload' | 'upload' | null;
-type View = { text: string; icon: string; warn: boolean; action: Action; note?: string };
+type View = { text: string; icon: string; warn: boolean; action: Action; key?: string };
 type Compile = { name: string; at: number } | null;
 
 function figuresLine(state: FigureState | null, done: Compile): string | null {
@@ -42,21 +47,19 @@ function view(client: Client, done: Compile): View {
       return { text: 'Joining…', icon: 'cloud', warn: false, action: retry };
     case 'offline': {
       const kept = keptLine(client);
-      if (kept) return { text: kept, icon: 'cloud-off', warn: true, action: retry };
+      if (kept) return { ...kept, icon: 'cloud-off', warn: true, action: retry };
       const left = client.retryAt === null ? 0 : Math.max(0, Math.ceil((client.retryAt - Date.now()) / 1000));
-      if (client.full) return { text: `The session is full. ${left ? `Trying again in ${left} s` : 'Trying again…'}`, icon: 'cloud-off', warn: true, action: retry };
-      return { text: `Offline. ${left ? `Reconnecting in ${left} s` : 'Reconnecting…'}`, icon: 'cloud-off', warn: true, action: retry };
+      if (client.full) return { text: `The session is full. ${left ? `Trying again in ${left} s` : 'Trying again…'}`, icon: 'cloud-off', warn: true, action: retry, key: 'full' };
+      return { text: `Offline. ${left ? `Reconnecting in ${left} s` : 'Reconnecting…'}`, icon: 'cloud-off', warn: true, action: retry, key: 'offline' };
     }
     case 'no-host':
       return { text: "The host's edit command is not running", icon: 'warning', warn: true, action: retry };
     default:
-      const note = client.app.note?.warn ? client.app.note.text : undefined;
-      if (client.warning) return { text: client.warning, icon: 'warning', warn: true, action: null, note };
+      if (client.warning) return { text: client.warning, icon: 'warning', warn: true, action: null };
       const failed = failedLine(client);
-      if (failed) return { text: failed, icon: 'warning', warn: true, action: 'upload', note };
+      if (failed) return { text: failed, icon: 'warning', warn: true, action: 'upload' };
       const lost = lostLine(client);
-      if (lost) return { text: lost, icon: 'warning', warn: true, action: null, note };
-      if (note) return { text: '', icon: 'warning', warn: true, action: null, note };
+      if (lost) return { text: lost, icon: 'warning', warn: true, action: null };
       if (client.saving) return { text: 'Saving…', icon: 'cloud', warn: false, action: null };
       const figures = figuresLine(client.figures, done);
       if (figures) return { text: figures, icon: 'cloud', warn: false, action: null };
@@ -79,7 +82,8 @@ export function install(client: Client): void {
   action.hidden = true;
   const label = make('span');
   action.append(label);
-  client.shell.bar.append(button, action);
+  client.shell.bar.append(button);
+  document.querySelector('.beeson-edit-note')?.append(action);
 
   let shown = '';
   let icon = '';
@@ -101,20 +105,19 @@ export function install(client: Client): void {
     action.hidden = !v.action;
     if (v.action && v.action !== doing) [label.textContent, action.title] = ACTIONS[v.action];
     doing = v.action;
-    const text = v.text && v.note ? `${v.text.replace(/\.$/, '')}. ${v.note}` : v.text || v.note!;
-    if (text === shown) return;
-    shown = text;
-    name.textContent = text;
-    button.setAttribute('aria-label', text);
-    button.title = text;
-    client.port.setStatus(v.text || null);
+    if (v.text === shown) return;
+    shown = v.text;
+    name.textContent = shown;
+    button.setAttribute('aria-label', shown);
+    button.title = shown;
+    client.port.setStatus(shown, v.warn ? { key: v.key ?? shown, text: shown } : null);
   };
   button.setAttribute('aria-haspopup', 'menu');
   let menu: OpenMenu | null = null;
   button.addEventListener('click', (ev) => {
     if (menu) return menu.close();
     const items = client.retryAt === null ? ITEMS : [{ label: 'Try Now', run: () => client.tryNow() }, ...ITEMS];
-    if (client.blocked) client.loadAgain();
+    if (doing === 'reload') client.reloadNow();
     else if (doing === 'upload') retryUpload(client);
     else if (items.length) {
       const m = client.shell.menu(items, {
@@ -147,6 +150,5 @@ export function install(client: Client): void {
     done = null;
     draw();
   });
-  client.app.listen('report', draw);
   draw();
 }

@@ -100,7 +100,7 @@ test('an autosave keeps the reason of an error, and a closed message on a text p
   assert.deepEqual(page.errors, []);
 });
 
-test('the same error is shown again after it was closed, on a phone', { timeout: 120000 }, async (t) => {
+test('the same error is shown again after it was closed, and not at a save, on a phone', { timeout: 120000 }, async (t) => {
   const page = await editorPage(browser, { page: { width: 390, height: 844, mobile: true } });
   t.after(() => page.close());
   const said = `document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent ?? ''`;
@@ -115,6 +115,13 @@ test('the same error is shown again after it was closed, on a phone', { timeout:
       await page.waitFor(`(${said}) === ''`, 5000);
     }
   }
+  await page.evaluate(`Promise.resolve(window.BeesonEditor.open('<div class="reveal"><div class="slides"><section></section></div></div>')).then(() => true)`);
+  await page.waitFor(`(${said}).includes('This file is not the deck on the page')`, 5000);
+  await click(page, '.beeson-edit-note button.close');
+  await page.evaluate(`(window.__saves = 0, window.BeesonEditor.attach({ name: 'deck.html', createWritable: async () => ({ write: async () => {}, close: async () => { window.__saves++; } }) }), window.BeesonEditor.exec('file.save').then(() => true))`);
+  await page.waitFor('window.__saves === 1');
+  await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+  assert.equal(await page.evaluate(said), '', 'the closed message came back at a save');
 });
 
 test('every row of the menus of the editor is at least 24 px tall (#82)', { timeout: 120000 }, async (t) => {

@@ -195,6 +195,9 @@ test('a message of the session stays closed while its countdown runs, and its ac
   await type(page, ' offline');
   await page.waitFor(`${STATE} === 'Offline. Changes on slides 1 and 2 are kept in this browser'`);
   assert.equal(await page.evaluate(note), null, 'the closed message came back with the second slide');
+  await page.evaluate(`(IDBObjectStore.prototype.put = () => { throw new DOMException('The quota was exceeded.', 'QuotaExceededError'); }, true)`);
+  await type(page, ' again');
+  await page.waitFor(`(${note}) === 'Offline. Keep this page open, since your changes cannot be kept in this browser'`);
   clean(page, REFUSED);
 });
 

@@ -334,12 +334,13 @@ export function install(app: App): void {
     if (which && !which.hidden) which.focus();
   }
 
+  let opened = {};
   function line(): Line {
     const plain = (text: string, key?: object): Line => ({ text, state: text, title: '', lasting: key ? [{ key, text }] : [] });
     if (app.state === 'waiting') return plain('Choose the file of this deck to start editing');
     const pairing = app.pairing;
     if (!pairing) return plain(app.note?.text ?? 'Loading', app.note?.warn ? app.note : undefined);
-    if (!pairing.texts.length) return plain('This file is not the deck on the page', pairing);
+    if (!pairing.texts.length) return plain('This file is not the deck on the page', opened);
     const problems = pairing.problems;
     const { note, session } = app;
     const told = note && (session || !app.dirty || note.warn) ? note : null;
@@ -360,6 +361,7 @@ export function install(app: App): void {
   function open(text: string, fresh = true): void {
     app.tagEdits.clear();
     if (fresh) {
+      opened = {};
       app.history.clear();
       app.move.select(null);
     }

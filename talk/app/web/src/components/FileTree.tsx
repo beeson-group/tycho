@@ -12,8 +12,8 @@ import {
 } from 'react';
 import { placeable } from '../../../../src/layout.mjs';
 import { api, type FileEntry } from '../api.ts';
-import { GLYPHS } from '../icons.ts';
-import { dropped, iconOf, made, moved, renamed, treeOf, type Outcome, type TreeNode } from '../tree.ts';
+import { GLYPHS } from '../../../../src/files/glyphs.ts';
+import { dropped, iconOf, made, moved, renamed, treeOf, type Outcome, type TreeNode } from '../../../../src/files/tree.ts';
 import { failure, Menu, NOTE_MS, type MenuEntry } from './ui.tsx';
 
 type Props = {

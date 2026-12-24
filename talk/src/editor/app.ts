@@ -324,7 +324,7 @@ export class App {
     if (active.closest('aside.notes')) return 'notes';
     if (this.caretHost() || (this.hostOf(active) && !(this.selection.kind === 'elements' && this.selection.items.some((el) => el.contains(active))))) return 'text';
     if (active.closest('.beeson-edit-nav')) return 'navigator';
-    if (active.closest('.beeson-edit-inspector, .beeson-edit-side, .beeson-edit-objects')) return 'inspector';
+    if (active.closest('.beeson-edit-inspector, .beeson-edit-side, .beeson-edit-objects, .beeson-file-tree')) return 'inspector';
     return 'canvas';
   }
 }

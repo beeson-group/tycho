@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { lstat, mkdir, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,8 @@ import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } 
 import { Disk, readOwnFile, readText, renameRetried } from './disk.ts';
 import { UNCONFINED } from '../../scripts/figures.mjs';
 import { FigureWatcher, type Box } from './figures.ts';
-import { ROLE_FOLDERS } from '../layout.mjs';
+import { assertSafeProjectPath, deleteProjectFile, deleteProjectSubfolder, editablePath, listProjectTree, makeProjectFolder, normalizeRelPath, ProjectPathError, renameProjectFile, renameProjectFolder, writeProjectFile, writtenFile } from './files.ts';
+import { isWritten, ROLE_FOLDERS } from '../layout.mjs';
 import { History, type HistoryOptions } from './history.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { hostPolicy, refusedScripts } from './policy.ts';
@@ -495,11 +496,24 @@ export function openProject(options: ProjectOptions): ProjectSession {
     return null;
   };
 
+  function folderBelow(path: string): { full: string; name: string } | Response {
+    const rel = editablePath(path);
+    if (!rel) return error(400, 'invalid file path');
+    try {
+      const { full, parts } = assertSafeProjectPath(root, rel);
+      return lstatSync(full).isDirectory() ? { full, name: parts.at(-1)! } : error(404, 'folder not found');
+    } catch (e) {
+      if (!(e instanceof ProjectPathError)) throw e;
+      return error(e.status, e.message);
+    }
+  }
+
   async function zipApi(route: string, request: Request, caller?: Caller): Promise<Response> {
     const query = new URLSearchParams(request.query);
     const client = clientFor(query.get('token'), caller);
     if (client === null || !people.present(client)) return error(404, 'say hello first');
-    if (request.method === 'POST' && (route === 'zip' || route === 'single')) {
+    const folder = route === 'zip' && request.method === 'POST' ? query.get('folder') : null;
+    if (folder === null && request.method === 'POST' && (route === 'zip' || route === 'single')) {
       const external = await externalOf(root, authority.text, overlays);
       if (external.length) return json(422, { error: `The deck needs the network at show time, for ${external.join(', ')}.`, external });
     }
@@ -507,12 +521,15 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (request.method !== 'POST') return error(405, 'POST');
       if (closed) return error(503, 'the edit command is stopping');
       dropZip(client);
+      const below = folder === null ? null : folderBelow(folder);
+      if (isResponse(below)) return below;
       const texOut = deriveTex(root, authority.text);
       const deck = { html: authority.text, bom: disk.bom, tex: texOut.sources && !texOut.unread.length ? texOut.text : null };
       let reserved = 0;
       let zip: Zip | null;
       try {
-        zip = await zipOf(root, zipName, deck, limits.zipMax, (most) => !zipsFull(most) && ((building += reserved = most), true), overlays, managed ? MANAGED_EXCLUDED : []);
+        const admit = (most: number) => !zipsFull(most) && ((building += reserved = most), true);
+        zip = below ? await zipOf(below.full, below.name, null, limits.zipMax, admit) : await zipOf(root, zipName, deck, limits.zipMax, admit, overlays, managed ? MANAGED_EXCLUDED : []);
       } catch (e) {
         if (!(e instanceof TooLarge)) throw e;
         if (e.files > MOST_FILES) return error(413, `The zip of the talk folder would contain more than ${MOST_FILES.toLocaleString('en-US')} files, the most that a zip allows.`);
@@ -526,7 +543,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (!zip || zipsFull(zip.held)) return error(503, 'The edit command is busy with other downloads of the talk folder. Try again in a minute.');
       const id = randomBytes(8).toString('hex');
       zips.set(client, { id, zip, timer: dropAfter(client, id, limits.zipKeptMs / 4) });
-      return json(200, { id, size: zip.size, name: `${zipName}.zip`, external: [] });
+      return json(200, { id, size: zip.size, name: `${below?.name ?? zipName}.zip`, external: [] });
     }
     if (route === 'single') {
       if (request.method !== 'POST') return error(405, 'POST');
@@ -574,6 +591,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
   }
 
   const uploads = { files: 0, bytes: 0 };
+  const uploadsFull = (bytes: number): Response | null => {
+    if (uploads.files >= limits.uploadsMax) return error(413, `the session took ${limits.uploadsMax} new files already, the most that it takes until the host starts it again`);
+    if (uploads.bytes + bytes > limits.uploadsMaxBytes) return error(413, `the session took ${Math.round(uploads.bytes / MB)} MB of new files already, and it takes at most ${Math.round(limits.uploadsMaxBytes / MB)} MB until the host starts it again`);
+    return null;
+  };
   async function media(name: string, request: Request, caller?: Caller): Promise<Response> {
     if (request.method !== 'PUT') return error(405, 'PUT');
     const denied = requireEditor(caller);
@@ -602,8 +624,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const same = await sameFile(real, clean, body.length, sha256(body));
       if (same) return json(200, { path: `${folder}/${same}` });
     }
-    if (uploads.files >= limits.uploadsMax) return error(413, `the session took ${limits.uploadsMax} new files already, the most that it takes until the host starts it again`);
-    if (uploads.bytes + body.length > limits.uploadsMaxBytes) return error(413, `the session took ${Math.round(uploads.bytes / MB)} MB of new files already, and it takes at most ${Math.round(limits.uploadsMaxBytes / MB)} MB until the host starts it again`);
+    const full = uploadsFull(body.length);
+    if (full) return full;
     uploads.files++;
     uploads.bytes += body.length;
     const dot = clean.lastIndexOf('.');
@@ -723,6 +745,57 @@ export function openProject(options: ProjectOptions): ProjectSession {
       }
       figures.changed();
       return json(200, { name });
+    });
+  }
+
+  async function filesApi(route: string, request: Request): Promise<Response> {
+    if (managed) return error(404, 'not found');
+    if (request.method === 'GET' && route === 'files') {
+      const client = clientFor(new URLSearchParams(request.query).get('token'));
+      if (client === null) return error(404, 'say hello first');
+      return json(200, await listProjectTree(root, isWritten));
+    }
+    const write = request.method === 'PUT' && route !== 'files';
+    if (!write && (request.method !== 'POST' || route !== 'files')) return error(405, 'GET, POST, or PUT');
+    if (closed) return error(503, 'the edit command is stopping');
+    const query = new URLSearchParams(request.query);
+    const body = write ? { token: query.get('token'), path: segmentsOf(route.slice('files/'.length))?.join('/') } : bodyOf(request);
+    if (isResponse(body)) return body;
+    const client = clientFor(body.token);
+    if (client === null || !people.present(client)) return error(404, 'say hello first');
+    if (!request.direct) return error(403, 'only the host changes the files of the talk');
+    const { path, to, op, folder } = body as Record<string, unknown>;
+    const named = op === 'rename' ? [path, to] : [path];
+    for (const name of named) {
+      const rel = typeof name === 'string' ? normalizeRelPath(name) : null;
+      if (rel === null) return error(400, 'invalid file path');
+      if (writtenFile(folder === true ? `${rel}/_` : rel)) return error(403, `${rel} is written by tycho.talk, and is not changed by hand`);
+    }
+    const told = { authority, tex, figures, mediaWatcher };
+    return oneAtATime(async () => {
+      if (write) {
+        const fresh = !existsSync(join(root, path as string));
+        if (!fresh && query.has('new')) return error(409, `${path} exists`);
+        const full = fresh ? uploadsFull(request.body.length) : null;
+        if (full) return full;
+        const written = await writeProjectFile(root, path as string, request.body, limits.mediaMax, told, people.personOf(client) ?? undefined);
+        if (!written.ok) return error(written.status, written.error);
+        if (fresh) {
+          uploads.files++;
+          uploads.bytes += request.body.length;
+        }
+        return json(200, { path: written.path });
+      }
+      const from = path as string;
+      const done =
+        op === 'make'
+          ? await makeProjectFolder(root, from)
+          : op === 'rename'
+            ? await (folder === true ? renameProjectFolder : renameProjectFile)(root, from, to as string, told)
+            : op === 'delete'
+              ? await (folder === true ? deleteProjectSubfolder : deleteProjectFile)(root, from, told)
+              : ({ ok: false, status: 400, error: 'op must be make, rename, or delete' } as const);
+      return done.ok ? json(200, done) : error(done.status, done.error);
     });
   }
 
@@ -877,6 +950,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (route === 'comments' || route.startsWith('comments/')) return commentsApi(route, request, caller);
     if (route === 'share') return options.onShare ? options.onShare(request) : error(404, 'not found');
     if (/^(zip|single)(\/|$)/.test(route)) return zipApi(route, request, caller);
+    if (route === 'files' || route.startsWith('files/')) return filesApi(route, request);
     if (route.startsWith('figures/')) return figuresApi(route.slice('figures/'.length), request, caller);
     if (route.startsWith('source/')) return sourceApi(route.slice('source/'.length), request, caller);
     if (route === 'events') {

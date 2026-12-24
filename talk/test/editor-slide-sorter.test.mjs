@@ -31,8 +31,7 @@ describe('the close and keys of Slide Sorter', () => {
     t.after(() => page.close().catch(() => {}));
     await page.send('Page.bringToFront');
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear(); true');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -327,8 +326,7 @@ describe('New Slide, Select All, and Delete on tiles', () => {
   async function load(t, platform) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

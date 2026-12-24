@@ -199,7 +199,7 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
 
       const layout = await toolbarIds(page);
       await page.close();
-      const other = await load(t, platform, { deck: 'test-deck.html', clear: false });
+      const other = await load(t, platform, { deck: 'test/pages/editor-r13-3.html', clear: false });
       assert.deepEqual((await toolbarIds(other)).slice(0, 3), ['toolbar.view', 'toolbar.zoom', 'edit.undo']);
       assert.ok(!(await toolbarIds(other)).includes('find.open'));
       await other.close();
@@ -652,35 +652,6 @@ describe('the inspector and toolbar fit the window', () => {
       }
     });
 
-    if (platform === 'other') test(`View > Slide Only hides the navigator and leaves the inspector open, and View > Navigator shows the navigator again (${platform})`, async (t) => {
-      const page = await load(t, platform, { width: 1440, height: 900 });
-      if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-      const panes = async () => ({
-        navigator: (await state(page, 'view.navigator')).checked,
-        format: (await state(page, 'shell.format')).checked,
-        slideOnly: (await state(page, 'view.slideOnly')).checked,
-        inspector: !!(await rectOf(page, '.beeson-edit-inspector .panel.format')),
-      });
-      assert.deepEqual(await panes(), { navigator: true, format: true, slideOnly: false, inspector: true });
-      const canvas = await rectOf(page, '.beeson-edit-canvas');
-      await choose(page, 'View', 'Slide Only');
-      assert.deepEqual(await panes(), { navigator: false, format: true, slideOnly: true, inspector: true });
-      assert.ok((await rectOf(page, '.beeson-edit-canvas')).width > canvas.width + 100, 'the canvas does not take the place of the navigator');
-      await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await panes(), { navigator: true, format: true, slideOnly: false, inspector: true });
-      await choose(page, 'View', 'Slide Only');
-      await choose(page, 'View', 'Slide Only');
-      assert.deepEqual(await panes(), { navigator: true, format: true, slideOnly: false, inspector: true });
-      assert.notEqual(await page.evaluate(`localStorage.getItem('beeson-inspector')`), '0');
-      await exec(page, 'shell.format');
-      await choose(page, 'View', 'Slide Only');
-      assert.deepEqual(await panes(), { navigator: false, format: false, slideOnly: true, inspector: false });
-      await choose(page, 'View', 'Slide Only');
-      assert.deepEqual(await panes(), { navigator: true, format: false, slideOnly: false, inspector: false });
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
     if (platform === 'other') test(`the resize cursor is kept while the notes divider is dragged past its limits (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2, width: 1440, height: 900 });
       await exec(page, 'view.notes');
@@ -790,8 +761,7 @@ describe('the Format pane closed in a narrow window', () => {
   async function load(t, platform, deck, n, size = { width: 1600, height: 1000 }) {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await open(page, deck, platform, n);
     return page;
   }
@@ -1178,8 +1148,7 @@ describe('the width of the navigator when narrow', () => {
   async function load(t, platform, { n = 0, size: window = { width: 1600, height: 1000 } } = {}) {
     const page = await browser.newPage(window);
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

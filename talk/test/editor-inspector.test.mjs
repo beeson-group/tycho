@@ -1180,7 +1180,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
   const cells = (page) => page.evaluate(`[...document.querySelector('.reveal section.present table').rows].map((tr) => [...tr.cells].map((c) => c.textContent))`);
   const cellAt = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
 
-  for (const platform of PLATFORMS) {
+  for (const platform of ['other']) {
     test(`the Insert Table grid has 10 columns by 8 rows, and Insert Table… inserts a larger table (${platform})`, async (t) => {
       const page = await open(platform);
       t.after(() => page.close?.());

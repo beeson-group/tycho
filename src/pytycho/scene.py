@@ -2195,7 +2195,7 @@ def _camera(value: Mapping[str, Any]) -> dict[str, Any]:
         if "keyframes" in value:
             out["keyframes"] = _camera_keyframes(value["keyframes"], out.get("aspect", "equal"))
     else:
-        allowed = {"kind", "projection", "up", "stretch", "auto_rotate", "keyframes"}
+        allowed = {"kind", "projection", "up", "stretch", "auto_rotate", "keyframes", "wide"}
         if "keyframes" in value:
             if "auto_rotate" in value:
                 raise SceneError("camera-keyframes-3d: a 3d camera has both keyframes and auto_rotate")
@@ -2213,6 +2213,16 @@ def _camera(value: Mapping[str, Any]) -> dict[str, Any]:
                 raise SceneError(f"panel: a camera stretch is {out['stretch']}, not three positive factors")
         if "auto_rotate" in value:
             out["auto_rotate"] = _finite(value["auto_rotate"], "panel: a camera auto_rotate")
+        if "wide" in value:
+            wide = value["wide"]
+            if not isinstance(wide, Mapping) or set(wide) != {"input", "width"}:
+                raise SceneError(f"camera-wide: the wide of a 3d camera is a dict of input and width, not {wide!r}")
+            if "keyframes" not in value:
+                raise SceneError("camera-wide: a 3d camera has a wide without keyframes")
+            out["wide"] = {
+                "input": _input_ref(wide["input"], "camera-wide: the toggle of a wide camera")["input"],
+                "width": _positive(wide["width"], "the width of a wide camera", "camera-wide"),
+            }
     if extra := set(value) - allowed:
         raise SceneError(f"panel: a {kind} camera has unknown keys {sorted(extra)}")
     return out
@@ -2476,6 +2486,7 @@ class TrajectorySet:
         self.positions: list[np.ndarray] = []
         self.channels: list[dict[str, np.ndarray]] = []
         self.parameters: list[dict[str, float]] = []
+        self.labels: list[str] = []
         self.channel_info: dict[str, dict[str, str]] = {}
         self.parameter_info: dict[str, dict[str, str]] = {}
         self.kept: list[np.ndarray] | None = None
@@ -2485,9 +2496,17 @@ class TrajectorySet:
         """The number of trajectories added so far."""
         return len(self.positions)
 
-    def add(self, positions: Any, *, channels: Mapping[str, Any] | None = None, parameters: Mapping[str, float] | None = None) -> int:
+    def add(
+        self,
+        positions: Any,
+        *,
+        channels: Mapping[str, Any] | None = None,
+        parameters: Mapping[str, float] | None = None,
+        label: str | None = None,
+    ) -> int:
         """Adds one trajectory, copying its arrays, and returns its index. Every trajectory must give the same channel and parameter
-        names."""
+        names. The ``label``, e.g. the name of a moon, is shown beside the head of the trajectory after a click or a tap on the head.
+        Either every trajectory of the set has a label or none has."""
         if self.kept is not None:
             raise SceneError(f"trajectory-set: trajectory set {self.id!r} is already thinned")
         p = np.array(positions, dtype=np.float64, copy=True)
@@ -2529,6 +2548,10 @@ class TrajectorySet:
             raise SceneError(
                 f"trajectory-set: trajectory set {self.id!r}: the added trajectory gives other channel or parameter names than the first"
             )
+        if self.positions and (label is None) == bool(self.labels):
+            raise SceneError(f"trajectory-set: trajectory set {self.id!r}: only some of the added trajectories have a label")
+        if label is not None:
+            self.labels.append(_text(label, f"trajectory-set: trajectory set {self.id!r}: a label"))
         self.positions.append(p)
         self.channels.append(chans)
         self.parameters.append(params)
@@ -3231,6 +3254,10 @@ class Scene:
         the plane xy, xz, or yz (rule `camera-switch`). With ``camera_switch=False`` the switch is left out, e.g. for data that have
         only two dimensions.
 
+        A 3d camera with keyframes may have ``"wide": {"input": far, "width": 5e7}``, where ``far`` is a toggle input with the scope
+        shared. While the toggle is true, the view is at least as wide as ``width``, e.g. so that the distant moons that the toggle shows
+        are inside the picture (rule `camera-wide`).
+
         With ``speed``, a number above 0, the clock advances at the playback speed times ``speed`` while the panel is the first shown
         panel, e.g. a slower clock in a panel about a moon than in a panel of the whole system (rule `panel-speed`).
         """
@@ -3856,7 +3883,10 @@ class Scene:
                 spec["tags"] = ts.tags
             if ts.attrs:
                 spec["attrs"] = ts.attrs
-            spec.update({"trajectories": len(ts.positions), "offsets": f"{ts.id}/offsets", "positions": f"{ts.id}/positions"})
+            spec["trajectories"] = len(ts.positions)
+            if ts.labels:
+                spec["labels"] = ts.labels
+            spec.update({"offsets": f"{ts.id}/offsets", "positions": f"{ts.id}/positions"})
             if ts.positions and ts.channels[0]:
                 spec["channels"] = {
                     n: {
@@ -4124,6 +4154,13 @@ class Scene:
                     out.append(f"panel: the frame of {where} can be {value!r}, which is not a frame")
         elif panel["frame"] not in self._frames:
             out.append(f"panel: {where} displays {panel['frame']!r}, which is not a frame")
+        if "wide" in panel.get("camera", {}):
+            iid = panel["camera"]["wide"]["input"]
+            spec = self._inputs.get(iid)
+            if spec is None or spec["kind"] != "toggle":
+                out.append(f"camera-wide: the camera of {where} names {iid!r}, which is not a declared toggle")
+            elif spec.get("scope") == "per_panel":
+                out.append(f"camera-wide: the camera of {where} names toggle {iid!r}, whose scope is per_panel, not shared")
         out += self._check_query(panel["reference"]["sets"], f"set-query: the reference trajectory of {where}")
         if "input" in panel["reference"]["member"]:
             out += self._check_input(panel["reference"]["member"]["input"], "parameter", f"members: the reference trajectory of {where}")

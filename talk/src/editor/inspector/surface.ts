@@ -4,7 +4,8 @@ import { CONTAINER, onCanvas } from '../canvas/hit.ts';
 import { overlay, view as frameView } from '../canvas/frames.ts';
 import { openContextMenu } from '../ui/menu.ts';
 import { injectStyle, make } from '../ui/dom.ts';
-import { button, glyph, keepFocus, note, row, section, type Control, type Run } from './controls.ts';
+import { numberInput, parseNumber } from '../ui/number.ts';
+import { button, note, row, section, type Control, type Run } from './controls.ts';
 
 type Written = { azimuth: number; elevation: number; zoom: number; turn: number; zscale: number };
 type Live = { el: HTMLElement; turn(dx: number, dy: number): void; view(): { azimuth: number; elevation: number; zoom: number; written: Written }; configure(): void };
@@ -137,24 +138,9 @@ function decimalField(app: App, run: Run, el: HTMLElement | null, field: Field):
   const f = FIELDS[field];
   const box = make('div', 'box');
   const wrap = make('div', 'ed-num');
-  const input = make('input');
-  input.type = 'text';
-  input.inputMode = 'decimal';
-  input.autocomplete = 'off';
-  input.name = field;
+  const input = numberInput(field, f.min, (by) => commit((Number.isFinite(typed()) ? typed() : (shown ?? 0)) + by * f.step));
   input.id = `beeson-edit-surface-${field}-${++fieldCount}`;
-  const stepper = make('div', 'stepper');
-  const up = make('button');
-  const down = make('button');
-  for (const [b, name, what] of [[up, 'chevron-up', 'Increase'], [down, 'chevron-down', 'Decrease']] as const) {
-    b.type = 'button';
-    b.tabIndex = -1;
-    b.setAttribute('aria-label', `${what} ${f.label}`);
-    b.append(glyph(name, 12));
-    keepFocus(b);
-  }
-  stepper.append(up, down);
-  box.append(input, make('span', 'unit', f.unit), stepper);
+  box.append(input, make('span', 'unit', f.unit));
   const label = make('label', '', f.label);
   label.htmlFor = input.id;
   wrap.append(box, label);
@@ -174,7 +160,7 @@ function decimalField(app: App, run: Run, el: HTMLElement | null, field: Field):
     show(c);
     void run(`surface.${field}`, { value: c, el });
   };
-  const typed = () => (input.value.trim() === '' ? NaN : Number(input.value.trim().replace(/[°s×x]$/i, '').replace(',', '.').replace(/^−/, '-')));
+  const typed = () => parseNumber(input.value, f.unit);
   const flush = () => {
     if (input.disabled) return;
     const v = typed();
@@ -192,17 +178,11 @@ function decimalField(app: App, run: Run, el: HTMLElement | null, field: Field):
       ev.stopPropagation();
       show(shown);
       input.blur();
-    } else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
-      ev.preventDefault();
-      const base = Number.isFinite(typed()) ? typed() : (shown ?? 0);
-      commit(base + (ev.key === 'ArrowUp' ? 1 : -1) * f.step * (ev.shiftKey ? 10 : 1));
-      input.select();
     }
   });
-  for (const [b, sign] of [[up, 1], [down, -1]] as const) b.addEventListener('click', (ev) => commit((shown ?? 0) + sign * f.step * (ev.shiftKey ? 10 : 1)));
   const sync = () => {
     const on = !!el?.isConnected && !!liveOf(el);
-    input.disabled = up.disabled = down.disabled = !on;
+    input.disabled = !on;
     wrap.classList.toggle('off', !on);
     const unwritten = drag() !== null && clean(field, drag()!) !== written();
     wrap.classList.toggle('turned', unwritten);

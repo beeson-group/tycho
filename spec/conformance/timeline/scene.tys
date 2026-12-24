@@ -8,7 +8,7 @@
   "layers.label",
   "layers.points"
  ],
- "generator": "pytycho 0.6.0",
+ "generator": "pytycho 0.6.1",
  "title": "the timeline",
  "frames": {
   "root": {},
@@ -26,6 +26,10 @@
   "a": {
    "frame": "root",
    "trajectories": 2,
+   "labels": [
+    "lower",
+    "upper"
+   ],
    "offsets": "a/offsets",
    "positions": "a/positions",
    "channels": {

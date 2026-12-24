@@ -101,8 +101,8 @@ jobs:
         run: |
           web=true
           if [ "$EVENT" = pull_request ]; then
-            changed=$(git diff --name-only HEAD^1 HEAD)
-            if ! grep -qE '^(web/|spec/|src/|examples/|docs/|talk/brand/)|^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|hatch_build\.py|LICENSE|NOTICE|AUTHORS|THIRD_PARTY_NOTICES\.md)$' <<< "$changed"; then web=false; fi
+            changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            if ! grep -qE '^(web/|spec/|src/|examples/|docs/|talk/brand/)|^(\.github/workflows/ci\.yml|talk/scripts/webdriver\.mjs|pyproject\.toml|uv\.lock|hatch_build\.py|LICENSE|NOTICE|AUTHORS|THIRD_PARTY_NOTICES\.md)$' <<< "$changed"; then web=false; fi
           fi
           echo "web=$web" >> "$GITHUB_OUTPUT"
 

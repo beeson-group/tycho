@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryArrays } from '../src/container';
 import { TychoError } from '../src/errors';
 import { progress } from '../src/evaluate/clock';
@@ -735,7 +735,9 @@ describe('an axis title at the tip of an axis along the line of sight', () => {
 
 type Disc = { label: string; at: [number, number]; size?: number; radius?: number; moving?: boolean };
 
-function discsPanel(discs: Disc[], box: [number, number], axes = false, more: Layer[] = [], side = 400) {
+type Dot = [label: string, x: number, y: number];
+
+function discsPanel(discs: Disc[], box: [number, number], axes = false, more: Layer[] = [], side = 400, dots: Dot[] = []) {
   const body = (at: [number, number]): [number, number, number] => [at[0], at[1], 0];
   const where = (d: Disc, i: number) => (d.moving ? { trajectory: { set: `m${i}`, member: 0 } } : { position: body(d.at) });
   const base = baseScene();
@@ -765,6 +767,28 @@ function discsPanel(discs: Disc[], box: [number, number], axes = false, more: La
       [box[1], box[1]],
     ])
     .add('time', [0, 1]);
+  if (dots.length > 0) {
+    const labels = dots.map(([label]) => label);
+    scene.trajectory_sets!.dots = {
+      frame: 'a',
+      trajectories: dots.length,
+      labels,
+      offsets: 'dot-off',
+      positions: 'dot-pos',
+      channels: { time: { array: 'dot-time' } },
+    };
+    scene.panels.main!.layers.push({ kind: 'trajectories', sets: { set: 'dots' }, members: 'all', line: false, head: { size: 4 }, fit: false });
+    const each = <T>(value: (d: Dot) => T): T[] => dots.flatMap((d) => [value(d), value(d)]);
+    data.add('dot-off', [0, ...dots.map((_, i) => 2 * i + 2)], 'uint32');
+    data.add(
+      'dot-pos',
+      each(([, x, y]) => [x, y]),
+    );
+    data.add(
+      'dot-time',
+      dots.flatMap(() => [0, 1]),
+    );
+  }
   discs.forEach((d, i) => {
     if (d.moving) data.add(`m${i}`, [d.at, d.at]);
   });
@@ -797,8 +821,8 @@ function discsPanel(discs: Disc[], box: [number, number], axes = false, more: La
   return { stage, p, show, shown };
 }
 
-function pixelPanel(discs: Disc[], axes = false, more: Layer[] = []) {
-  const panel = discsPanel(discs, [-200, 200], axes, more);
+function pixelPanel(discs: Disc[], axes = false, more: Layer[] = [], dots: Dot[] = []) {
+  const panel = discsPanel(discs, [-200, 200], axes, more, 400, dots);
   panel.show(400, 200);
   return panel;
 }
@@ -893,6 +917,87 @@ describe('the label of a body under the label of another body', () => {
     expect(shown()).toEqual(['A', 'B']);
     show(400, 200);
     expect(shown()).toEqual(['A', 'B']);
+  });
+});
+
+describe('the name of a dot, i.e. the label of a trajectory shown as a head without a line', () => {
+  const pen = new Proxy({}, { get: () => () => undefined, set: () => true });
+  beforeEach(() => void vi.stubGlobal('document', { createElement: () => ({ getContext: () => pen }) }));
+  afterEach(() => void vi.unstubAllGlobals());
+  const dots: Dot[] = [
+    ['Ymir', 100, 0],
+    ['Fornjot', 180, 0],
+    ['Loge', 390, 0],
+  ];
+  const named = (discs: Disc[] = []) => {
+    const panel = pixelPanel(discs, false, [], dots);
+    const { stage, p } = panel;
+    const tap = (x: number, y: number, reach = 16): string[] => {
+      stage.tapDot('p1', x, 200 - y, reach);
+      return panel.shown();
+    };
+    const point = (x: number, y: number): string[] => {
+      stage.pointDot('p1', { x, y: 200 - y, reach: 16 });
+      return panel.shown();
+    };
+    return { ...panel, p, tap, point };
+  };
+  it('is shown at a tap within the reach of the dot, moves to another tapped dot, and is removed by a tap on the same dot or on empty space', () => {
+    const { tap, shown } = named();
+    expect(shown()).toEqual([]);
+    expect(tap(110, 8)).toEqual(['Ymir']);
+    expect(tap(180, -15)).toEqual(['Fornjot']);
+    expect(tap(180, 0)).toEqual([]);
+    expect(tap(100, 0)).toEqual(['Ymir']);
+    expect(tap(140, 0)).toEqual([]);
+    expect(tap(120, 0)).toEqual([]);
+    expect(tap(120, 0, 24)).toEqual(['Ymir']);
+  });
+  it('is beside the dot, on its left at the right edge and at the colorbars, and hides the label of a body under it', () => {
+    const { stage, p, tap } = named([{ label: 'Saturn', at: [96, 0], size: 10 }]);
+    const place = (text: string) => {
+      const { x, y, align } = stage.labels('p1').find((l: { text: string }) => l.text === text);
+      return [x, y, align ?? 'start'];
+    };
+    expect(tap(100, 0)).toEqual(['Ymir']);
+    expect(place('Ymir')).toEqual([expect.closeTo(105, 6), expect.closeTo(200, 6), 'start']);
+    expect(tap(390, 0)).toEqual(['Saturn', 'Loge']);
+    expect(place('Loge')).toEqual([expect.closeTo(385, 6), expect.closeTo(200, 6), 'end']);
+    p.clearance = { header: 0, bars: { right: 160, top: 20, width: 50, height: 300 } };
+    expect(tap(180, 0)).toEqual(['Fornjot']);
+    expect(place('Fornjot')).toEqual([expect.closeTo(175, 6), expect.closeTo(200, 6), 'end']);
+  });
+  it('is shown as well while a mouse is over the dot, until the dot is no longer under the mouse or its name is removed by a click', () => {
+    const { stage, point, tap, show, shown } = named();
+    expect([point(100, 0), stage.onDot('p1')]).toEqual([['Ymir'], true]);
+    expect([point(140, 0), stage.onDot('p1')]).toEqual([[], false]);
+    tap(180, 0);
+    expect(point(100, 0)).toEqual(['Ymir', 'Fornjot']);
+    show(400, 260);
+    expect([shown(), stage.onDot('p1')]).toEqual([['Fornjot'], false]);
+    show(400, 200);
+    expect([tap(100, 0), tap(100, 0), stage.onDot('p1')]).toEqual([['Ymir'], [], true]);
+    expect([point(101, 0), point(140, 0), point(100, 0)]).toEqual([[], [], ['Ymir']]);
+  });
+  it('goes away with its layer and stays when the arrays are replaced', () => {
+    const { stage, p, tap, shown } = named();
+    const { scene, geometry } = stage.ctx;
+    const again = (hide: boolean) => {
+      const plan = structuredClone(scene);
+      if (hide) plan.panels.main.layers.pop();
+      Object.assign(stage, { retired: [] });
+      stage.setScene(plan, geometry, true);
+      stage.replan(p, plan.initial);
+      stage.advance(p, plan.initial, 0);
+      return shown();
+    };
+    tap(100, 0);
+    expect([again(false), again(true), again(false)]).toEqual([['Ymir'], [], []]);
+  });
+  it('is found by trajectoryAt too, which finds the head of a trajectory without a line', () => {
+    const { stage } = named();
+    expect(stage.trajectoryAt(181, 203, new Set(['dots']), 16)).toEqual({ set: 'dots', member: 1 });
+    expect(stage.trajectoryAt(140, 200, new Set(['dots']), 16)).toBeNull();
   });
 });
 

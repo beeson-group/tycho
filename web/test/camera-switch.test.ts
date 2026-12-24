@@ -480,3 +480,141 @@ describe('the zoom and the center of a camera through a switch', () => {
     expect(pose(t)).toEqual(close(home3d, 9));
   });
 });
+
+describe('a 3d camera whose switch widens it (rule camera-wide)', () => {
+  const WIDTH = 4;
+  const FAR = 50;
+  const declared = (projection: 'perspective' | 'orthographic', width = WIDTH): Camera => ({
+    kind: '3d',
+    projection,
+    keyframes: [{ at: 0, center: [1, 2, 3], width, azimuth: 20, elevation: 30 }],
+    wide: { input: 'far', width: FAR },
+  });
+  const wide = (camera: Camera, on = false) => {
+    const t = panel(camera, (scene) => (scene.inputs = { far: { kind: 'toggle', default: on } }));
+    let state = t.scene.initial;
+    const draw = (next: State, rect = t.p.rect) => {
+      state = next;
+      t.draw(state, rect);
+      t.stage.keyed3d(t.p, 0);
+    };
+    draw(state);
+    const flip = (value: boolean) => draw({ ...state, inputs: { ...state.inputs, far: value } });
+    return { ...t, flip, choose: (name: CameraName) => draw(withCamera(t.scene, state, 'p1', name)), again: (rect = t.p.rect) => draw({ ...state }, rect) };
+  };
+  const seen = ({ p }: { p: any }) => {
+    const { camera, target } = p;
+    const width =
+      camera instanceof THREE.PerspectiveCamera
+        ? 2 * camera.position.distanceTo(target) * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect
+        : (camera.right - camera.left) / camera.zoom;
+    return { width, from: camera.position.clone().sub(target).normalize().toArray(), center: target.toArray() };
+  };
+  const near = (view: ReturnType<typeof seen>, width = view.width) => ({
+    width: expect.closeTo(width, 6),
+    from: close(view.from, 6),
+    center: close(view.center, 6),
+  });
+  const turnAndZoom = ({ p }: { p: any }, factor: number) => {
+    const offset = p.camera.position
+      .clone()
+      .sub(p.target)
+      .applyAxisAngle(new THREE.Vector3(0, 0, 1), 1);
+    p.target.add(new THREE.Vector3(0.5, 0, 0));
+    if (p.camera instanceof THREE.PerspectiveCamera) offset.multiplyScalar(factor);
+    else p.camera.zoom /= factor;
+    p.camera.position.copy(p.target).add(offset);
+    p.camera.lookAt(p.target);
+    p.camera.updateProjectionMatrix();
+    p.userMoved = true;
+  };
+
+  for (const projection of ['perspective', 'orthographic'] as const) {
+    it(`shows the wide view about the same center and from the same side, and the view before it again (${projection})`, () => {
+      const t = wide(declared(projection));
+      const home = seen(t);
+      expect(home.width).toBeCloseTo(WIDTH, 6);
+      t.flip(true);
+      expect(seen(t)).toEqual(near(home, FAR));
+      t.flip(false);
+      expect(seen(t)).toEqual(near(home));
+
+      turnAndZoom(t, 0.5);
+      const moved = seen(t);
+      t.flip(true);
+      expect(seen(t)).toEqual(near(moved, FAR));
+      expect(zoomed(t)).toBeCloseTo(1, 6);
+      turnAndZoom(t, 0.1);
+      t.flip(false);
+      expect(seen(t)).toEqual(near(moved));
+      t.flip(true);
+      expect(seen(t)).toEqual(near(moved, FAR));
+    });
+    it(`does not zoom in on a view that is already wider (${projection})`, () => {
+      const wider = wide(declared(projection, 2 * FAR));
+      wider.flip(true);
+      expect(seen(wider).width).toBeCloseTo(2 * FAR, 6);
+      const t = wide(declared(projection));
+      turnAndZoom(t, 30);
+      const moved = seen(t);
+      t.flip(true);
+      expect(seen(t)).toEqual(near(moved));
+      t.flip(false);
+      expect(seen(t)).toEqual(near(moved));
+    });
+  }
+  const zoomed = ({ p }: { p: any }) => (p.camera instanceof THREE.PerspectiveCamera ? p.homeDistance / p.camera.position.distanceTo(p.target) : p.camera.zoom);
+
+  it('has the width of its switch at the start, after Reset view, and after a resize', () => {
+    const t = wide(declared('perspective'), true);
+    const home = seen(t);
+    expect(home.width).toBeCloseTo(FAR, 6);
+    turnAndZoom(t, 0.2);
+    t.stage.refit('p1');
+    t.again();
+    expect(seen(t)).toEqual(near(home));
+    t.again({ x: 0, y: 0, w: 390, h: 700 });
+    expect(seen(t)).toEqual(near(home));
+    t.flip(false);
+    expect(seen(t)).toEqual(near(home, WIDTH));
+  });
+  it('returns to the view that belongs to its switch after a camera of a plane, also when the switch was set there', () => {
+    const t = wide(declared('perspective'));
+    turnAndZoom(t, 0.5);
+    const moved = seen(t);
+    t.flip(true);
+    const out = seen(t);
+    t.choose('xy');
+    t.choose('3d');
+    expect(seen(t)).toEqual(near(out));
+    t.flip(false);
+    expect(seen(t)).toEqual(near(moved));
+    t.stage.refit('p1');
+    t.choose('xy');
+    t.flip(true);
+    t.choose('3d');
+    expect(seen(t).width).toBeCloseTo(FAR, 6);
+  });
+  it('follows its switch when the arrays or the keyframes are replaced in the same frame, and keeps the moved view', () => {
+    const t = wide(declared('perspective'));
+    turnAndZoom(t, 0.5);
+    const moved = seen(t);
+    const reload = (width: number) => {
+      const scene = structuredClone(t.stage.ctx.scene);
+      scene.panels.main.camera.keyframes[0].width = width;
+      t.stage.setScene(scene, t.stage.ctx.geometry, true);
+    };
+    t.stage.setScene(t.scene, t.stage.ctx.geometry, true);
+    t.flip(true);
+    expect(seen(t)).toEqual(near(moved, FAR));
+    reload(7);
+    t.again();
+    expect(seen(t)).toEqual(near(moved, FAR));
+    reload(8);
+    t.flip(false);
+    expect(seen(t)).toEqual(near(moved));
+    t.stage.refit('p1');
+    t.again();
+    expect(seen(t).width).toBeCloseTo(8, 6);
+  });
+});

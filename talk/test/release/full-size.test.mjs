@@ -7,11 +7,11 @@ import { join } from 'node:path';
 import { color, stream } from '../helpers/mp4.mjs';
 import { unzip } from '../helpers/pptx.mjs';
 
-test('the demo deck is exported at full size, with its backdrops at 3840 by 2160 px and 60 frames per second', () => {
+test('the template is exported at full size, with its backdrops at 3840 by 2160 px and 60 frames per second', () => {
   const folder = mkdtempSync(join(tmpdir(), 'beeson-full-size-'));
   try {
     const output = join(folder, 'deck.pptx');
-    const run = spawnSync(process.execPath, ['scripts/export-pptx.mjs', 'test-deck.html', output], { encoding: 'utf8' });
+    const run = spawnSync(process.execPath, ['scripts/export-pptx.mjs', 'index.html', output], { encoding: 'utf8' });
     assert.equal(run.status, 0, run.stderr);
     console.log(run.stdout);
     const parts = [...unzip(readFileSync(output))];

@@ -160,7 +160,7 @@ function decimalField(app: App, run: Run, el: HTMLElement | null, field: Field):
     show(c);
     void run(`surface.${field}`, { value: c, el });
   };
-  const typed = () => parseNumber(input.value);
+  const typed = () => parseNumber(input.value, f.unit);
   const flush = () => {
     if (input.disabled) return;
     const v = typed();

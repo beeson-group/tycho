@@ -346,7 +346,7 @@ export function numberField(app: App, o: NumberOptions): Control & { input: HTML
     show(value);
     return Promise.resolve(o.commit(value)).catch((e) => app.fail(e));
   };
-  const typed = () => parseNumber(input.value);
+  const typed = () => parseNumber(input.value, o.unit ?? 'px');
   const flush = () => {
     if (input.disabled) return;
     const v = typed();

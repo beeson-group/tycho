@@ -330,6 +330,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
       assert.equal(await page.evaluate(`document.activeElement.name`), 'percent');
       await page.evaluate(`document.activeElement.select()`);
       await type(page, '140');
+      await type(page, ' pct');
       await press(page, 'Enter');
       await frames(page);
       assert.equal(await percentText(page), '140%', 'the typed percentage is not the zoom');

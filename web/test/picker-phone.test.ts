@@ -134,7 +134,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     [844, 390],
     [390, 844],
   ])(
-    'starts collapsed on a phone of %i by %i, and its toggle opens and collapses it inside the panel area',
+    'starts collapsed on a phone of %i by %i, its toggle opens and collapses it inside the panel area, and the open pad shows its whole canvas with every button and checkbox in reach of a finger',
     async (width, height) => {
       await open(width, height, true);
       const start = await pad();
@@ -149,20 +149,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
         expect(p.toggleOnTop, at).toBe(true);
         expect(Math.min(p.toggle.right - p.toggle.left, p.toggle.bottom - p.toggle.top), at).toBeGreaterThanOrEqual(TOUCH);
       }
-    },
-    60000,
-  );
-
-  it.each([
-    [844, 390],
-    [390, 844],
-  ])(
-    'shows its whole canvas on a phone of %i by %i, and brings every button and checkbox inside the panel area at a height for a finger',
-    async (width, height) => {
-      await open(width, height, true);
-      const opened = await tap((await pad()).toggle).then(pad);
       const at = JSON.stringify(opened);
-      expect(opened.collapsed, at).toBe(false);
       expect(inside(opened.canvas, opened.area), at).toBe(true);
       expect((opened.canvas.right - opened.canvas.left) / (opened.canvas.bottom - opened.canvas.top)).toBeCloseTo(224 / 172, 2);
       expect(opened.controls.map((c) => c.name)).toEqual(['Conjugate', 'Snap', '+Pole', '+Zero', 'Del']);

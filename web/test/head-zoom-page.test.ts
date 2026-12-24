@@ -88,9 +88,9 @@ describe.skipIf(chromePath === null)('the head of a trajectory under a zoom', ()
       const zoomedOutALittle = await sprite();
       expect(zoomedOutALittle).toBeLessThan(AT_HOME - 0.1);
       expect(zoomedOutALittle).toBeGreaterThan(ZOOMED_OUT_FAR + 0.1);
-      await wheel(60, 120);
+      await wheel(6, 1200);
       expect(await sprite()).toBeCloseTo(ZOOMED_OUT_FAR, 5);
-      await wheel(80, -120);
+      await wheel(8, -1200);
       expect(await sprite()).toBeCloseTo(AT_HOME, 5);
     }, 60000);
   }

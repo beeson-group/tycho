@@ -150,7 +150,6 @@ describe.skipIf(chromePath === null)('the legend <tycho-legend>', () => {
     if (size.mobile) {
       await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
       await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await chrome.evaluate('new Promise((r) => setTimeout(r, 300))');
     } else {
       await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
       await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });

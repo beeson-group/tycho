@@ -245,8 +245,8 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
 
   it('zooms out without a cap, keeps both lower ends at 0 or above, and never scrolls the page by the wheel', async () => {
     const spans: number[] = [];
-    for (let k = 0; k < 20; k++) {
-      expect(await run<boolean>('return wheel(260, 230, 400);')).toBe(true);
+    for (let k = 0; k < 4; k++) {
+      expect(await run<boolean>('return wheel(260, 230, 2000);')).toBe(true);
       const w = await shown();
       expect(w.x[0]).toBeGreaterThanOrEqual(0);
       expect(w.y[0]).toBeGreaterThanOrEqual(0);
@@ -254,7 +254,7 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     }
     for (let k = 1; k < spans.length; k++) expect(spans[k]).toBeGreaterThan(spans[k - 1]);
     expect(spans.at(-1)).toBeGreaterThan(100);
-    for (let k = 0; k < 60; k++) expect(await run<boolean>('return wheel(260, 230, -600);')).toBe(true);
+    for (let k = 0; k < 5; k++) expect(await run<boolean>('return wheel(260, 230, -3000);')).toBe(true);
     const deepest = await shown();
     expect(deepest.x[1] - deepest.x[0]).toBeCloseTo(10 / 2000, 6);
     expect(await run<boolean>('return wheel(260, 230, -600);')).toBe(true);
@@ -264,17 +264,16 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
   it('tells a moved view from home, eases back to home over its time, and takes new limits without moving the view', async () => {
     expect(await run<boolean>('return gestures.moved;')).toBe(true);
     expect(await run<boolean>(`return strip.button('reset').disabled;`)).toBe(false);
-    await run(`strip.button('reset').click(); await new Promise((r) => setTimeout(r, 60));`);
-    const halfway = await shown();
+    const halfway = await run<Window>(`strip.button('reset').click(); return { x: [...gestures.window.x], y: [...gestures.window.y] };`);
     expect(halfway.x).not.toEqual([1, 11]);
-    await run('await new Promise((r) => setTimeout(r, 250)); await frames();');
+    await run('for (const t0 = Date.now(); !gestures.atHome && Date.now() - t0 < 10000; ) await frames();');
     expect(await shown()).toEqual({ x: [1, 11], y: [1, 6] });
     expect(await run<boolean>('return gestures.moved;')).toBe(false);
     expect(await run<boolean>('return gestures.atHome;')).toBe(true);
     await run('gestures.limits = { x: [2, 30], y: [1, 9] }; await frames();');
     expect(await shown()).toEqual({ x: [1, 11], y: [1, 6] });
     expect(await run<boolean>('return gestures.atHome || gestures.moved;')).toBe(false);
-    await run('gestures.reset(); await new Promise((r) => setTimeout(r, 300)); await frames();');
+    await run('gestures.reset(); for (const t0 = Date.now(); !gestures.atHome && Date.now() - t0 < 10000; ) await frames();');
     expect(await shown()).toEqual({ x: [2, 30], y: [1, 9] });
   });
 
@@ -349,8 +348,9 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     await run(`strip.button('select').click(); gestures.reset(5000);`);
     await run(`strip.setPressed('zoom', true);`);
     await drag(at(100, 50), at(200, 150));
-    await run('await new Promise((r) => setTimeout(r, 300)); await frames();');
     const boxed = await shown();
+    await run('await frames();');
+    expect(await shown()).toEqual(boxed);
     expect(boxed.x[1] - boxed.x[0]).toBeLessThan(5);
     expect(await run<boolean>('return gestures.moved;')).toBe(true);
     await run('gestures.limits = { x: [1, 11], y: [1, 6] }; gestures.reset(0); await frames(); await wheel(260, 230, -400); gestures.reset(5000);');
@@ -358,12 +358,13 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     const wheeled = await shown();
     await drag(at(200, 100), at(240, 120));
     const panned = await shown();
-    await run('await new Promise((r) => setTimeout(r, 200)); await frames();');
+    await run('await frames();');
     expect(panned).not.toEqual(wheeled);
     expect(await shown()).toEqual(panned);
     expect(await run<boolean>('return gestures.moved;')).toBe(true);
-    await run('gestures.reset(300); await new Promise((r) => setTimeout(r, 60)); gestures.limits = { x: [0, 40], y: [0, 20] };');
-    await run('await new Promise((r) => setTimeout(r, 400)); await frames();');
+    await run(
+      'gestures.reset(300); gestures.limits = { x: [0, 40], y: [0, 20] }; for (const t0 = Date.now(); !gestures.atHome && Date.now() - t0 < 10000; ) await frames();',
+    );
     expect(await shown()).toEqual({ x: [0, 40], y: [0, 20] });
     for (let k = 0; k < 3; k++) await run('return wheel(260, 230, 1e6);');
     const far = await shown();

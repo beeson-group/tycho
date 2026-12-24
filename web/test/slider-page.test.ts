@@ -62,8 +62,8 @@ const frames = `for (let i = 0; i < 3; i++) await new Promise((r) => requestAnim
 const part = (id: string, sel: string) => `document.getElementById('${id}').shadowRoot.querySelector('${sel}')`;
 const key = (id: string, k: string) =>
   `${part(id, '.thumb')}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, composed: true, cancelable: true }));`;
-const type = (id: string, text: string, end = 'Enter') => `{
-  const b = ${part(id, '.box')}; b.focus(); b.value = ${JSON.stringify(text)}; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+const type = (id: string, text: string, end = 'Enter', box = '.box') => `{
+  const b = ${part(id, box)}; b.focus(); b.value = ${JSON.stringify(text)}; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
   ${end === 'blur' ? 'b.blur();' : `b.dispatchEvent(new KeyboardEvent('keydown', { key: '${end}', bubbles: true, cancelable: true }));`}
 }`;
 
@@ -371,6 +371,46 @@ describe.skipIf(chromePath === null)('the slider', () => {
           ['a', 'input', 2.5],
           ['a', 'change', 2.5],
         ]);
+      }, 60000);
+
+      it('keeps a typed value with all its digits when it is exact, and rounds only a drag and a key to the step', async () => {
+        await open(s);
+        const a = `document.getElementById('a')`;
+        const shown = `[${a}.value, ${part('a', '.box')}.value]`;
+        await chrome.evaluate(`Object.assign(${a}, { exact: true, step: 0.001, decimals: 5 });`);
+        expect(await moved(() => chrome.evaluate(type('a', '2.28512')))).toEqual([]);
+        expect(await chrome.evaluate(shown)).toEqual([2.28512, '2.28512']);
+        expect(await moved(() => chrome.evaluate(type('a', '2.285123456')))).toEqual([]);
+        expect(await chrome.evaluate(shown)).toEqual([2.285123456, '2.28512']);
+        await chrome.evaluate('events.length = 0');
+        await chrome.evaluate(type('a', '2.28512', 'blur'));
+        expect(await chrome.evaluate(`[events.length, ...${shown}]`)).toEqual([0, 2.285123456, '2.28512']);
+        await chrome.evaluate(`${a}.max = 6`);
+        expect(await chrome.evaluate(`${a}.value`)).toBe(2.285123456);
+        await chrome.evaluate(key('a', 'ArrowRight'));
+        expect(await chrome.evaluate(shown)).toEqual([2.286, '2.28600']);
+        await chrome.evaluate(`${a}.value = 3.14159265`);
+        expect(await chrome.evaluate(shown)).toEqual([3.14159265, '3.14159']);
+        const b = await rail('a');
+        await drag(xOf(b, 0.3, 1), xOf(b, 0.437, 1), b.y);
+        const dragged = await chrome.evaluate<number>(`${a}.value`);
+        expect(dragged).toBeGreaterThan(2);
+        expect(dragged).toBeLessThan(3);
+        expect(dragged).toBe(Number(dragged.toFixed(3)));
+        const [min, max] = await chrome.evaluate<number[]>(`[${a}.min, ${a}.max]`);
+        for (const [typed, kept] of [
+          [min + 0.000001, min + 0.000001],
+          [max - 0.000001, max - 0.000001],
+          [max + 1, max],
+          [min - 1, min],
+        ]) {
+          await chrome.evaluate(type('a', String(typed)));
+          expect(await chrome.evaluate(`${a}.value`)).toBe(kept);
+        }
+        await chrome.evaluate(`Object.assign(${a}, { range: true, step: 0, decimals: 3 }); ${a}.values = [${min}, ${max}];`);
+        await chrome.evaluate(type('a', '2.1234567', 'Enter', '.box.low'));
+        await chrome.evaluate(type('a', '3.1234567', 'Enter', '.box:not(.low)'));
+        expect(await chrome.evaluate(`${a}.values`)).toEqual([2.1234567, 3.1234567]);
       }, 60000);
 
       it('displays a range with a box for each value, the lower at the left of the track and the upper at the right', async () => {

@@ -1,5 +1,6 @@
 import type { App } from '../app.ts';
 import { injectStyle, make } from '../ui/dom.ts';
+import { boxOf, clamp, fitMargin, fitScale as fitOf, hundredth, MARGIN, MIN_ZOOM } from './places.ts';
 
 export type Stage = {
   readonly scale: number;
@@ -29,30 +30,22 @@ declare module '../app.ts' {
   }
 }
 
-export const MARGIN = 32;
 export const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4];
-export const MIN_ZOOM = 0.1;
 const GRIP = 16;
 export const MAX_ZOOM = 4;
 
-const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-clip'];
+const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
 const CELL = '--ed-cell-clip';
 const CSS = `
 ${[...BOX, CELL].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}
-html.beeson-editor body.reveal-viewport { background: var(--ed-canvas); }
 html.beeson-editor .beeson-edit-canvas { grid-area: canvas; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--ed-canvas); color-scheme: inherit; }
 html.beeson-editor .beeson-edit-canvas.zoomed { overflow: scroll; }
 html.beeson-editor .beeson-edit-canvas > .spacer { width: 1px; height: 1px; pointer-events: none; }
-html.beeson-editor .reveal:not(.beeson-peek) { position: fixed !important; inset: auto !important; left: var(--ed-slide-x, 0px) !important; top: var(--ed-slide-y, 0px) !important; width: var(--ed-slide-w, 100%) !important; height: var(--ed-slide-h, 100%) !important; margin: 0 !important; z-index: 1; overflow: visible; background: var(--bg); box-shadow: 0 0 0 1px var(--ed-edge), 0 2px 6px rgba(0, 0, 0, 0.16), 0 12px 32px rgba(0, 0, 0, 0.18); clip-path: var(--ed-clip, none); }
 html.beeson-editor .beeson-badges { clip-path: var(--ed-cell-clip, none) !important; }
-html.beeson-editor .reveal .progress, html.beeson-editor .reveal .scrub, html.beeson-editor .reveal .slide-number, html.beeson-editor .theme-switch { display: none !important; }
 html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; transition: none !important; }
 html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 html.beeson-editing .reveal .slides section > .refs[data-generated] { pointer-events: none; }
 `;
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const hundredth = (v: number) => Math.floor(v * 100 + 1e-6) / 100;
 
 export function install(app: App): void {
   injectStyle('canvas', CSS);
@@ -89,12 +82,7 @@ export function install(app: App): void {
     const r = el.getBoundingClientRect();
     return new DOMRect(r.left + el.clientLeft + room.left, r.top + el.clientTop + room.top, el.clientWidth - room.left, el.clientHeight - room.top);
   };
-  const fitMargin = (v: DOMRect): number => clamp(8 + (Math.min(v.width, (v.height * size.w) / size.h) - 400) / 10, 8, MARGIN);
-  const fitScale = (): number => {
-    const v = viewport();
-    const m = fitMargin(v);
-    return Math.max(MIN_ZOOM / 4, hundredth(Math.min((v.width - 2 * m) / size.w, (v.height - 2 * m) / size.h)));
-  };
+  const fitScale = (): number => fitOf(viewport(), size);
   const scale = (): number => stale ?? app.deck()?.getScale() ?? (box.w / size.w || 1);
   const origin = (): { x: number; y: number } => {
     const r = app.slides().getBoundingClientRect();
@@ -120,7 +108,7 @@ export function install(app: App): void {
       const v = viewport();
       const w = Math.ceil(size.w * s);
       const h = Math.ceil(size.h * s);
-      const p = zoom === null ? Math.min(pad, fitMargin(v)) : pad;
+      const p = zoom === null ? Math.min(pad, fitMargin(v, size)) : pad;
       const baseW = Math.max(v.width, w + 2 * p);
       const baseH = Math.max(v.height, h + 2 * p);
       const more = (over: number, has: number) => (over > 0 && zoom === null ? Math.max(0, Math.ceil(over * s + GRIP - has)) : 0);
@@ -137,7 +125,7 @@ export function install(app: App): void {
       const y = v.top + add.top + (baseH - h) / 2 - el.scrollTop;
       const resized = w !== box.w || h !== box.h;
       box = { x, y, w, h };
-      write({ '--ed-slide-x': `${x}px`, '--ed-slide-y': `${y}px`, '--ed-slide-w': `${w}px`, '--ed-slide-h': `${h}px` });
+      write(boxOf(x, y, w, h));
       const d = app.deck();
       if ((resized || stale !== null) && d?.isReady()) {
         if (live && s <= 2 * d.getScale()) scaleSlides(s);

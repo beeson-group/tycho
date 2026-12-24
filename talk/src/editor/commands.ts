@@ -88,6 +88,11 @@ export class Commands {
     return command;
   }
 
+  extend(command: Command): Command {
+    const known = this.byId.get(command.id);
+    return known ? Object.assign(known, command) : this.define(command);
+  }
+
   get(id: string): Command | undefined {
     return this.byId.get(id);
   }

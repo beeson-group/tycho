@@ -17,6 +17,7 @@ import { install as installMathPop } from './text/mathpop.ts';
 import { install as installShownTex } from './text/shown-tex.ts';
 import { install as installPlotTexts } from './text/plot-texts.ts';
 import { install as installCanvas } from './shell/canvas.ts';
+import { reserve } from './shell/places.ts';
 import { install as installToolbar } from './shell/toolbar.ts';
 import { install as installStatusbar } from './shell/statusbar.ts';
 import { install as installShell } from './shell/shell.ts';
@@ -74,6 +75,7 @@ import { locateEditor } from './ui/script.ts';
 import { showOver } from './show.ts';
 
 locateEditor((document.currentScript as HTMLScriptElement | null)?.src ?? '');
+reserve();
 
 const app = new App();
 
@@ -203,7 +205,6 @@ const revealReady = (): Promise<void> =>
 
 async function init(): Promise<void> {
   document.body.append(nav.pane, steps.pane, steps.badges);
-  document.documentElement.classList.add('beeson-editor');
   app.report();
   await revealReady();
   const d = app.deck();

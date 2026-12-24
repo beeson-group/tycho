@@ -166,7 +166,7 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
   const inDeck = await deckFrame(page, deck);
   await until(() => inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-session-share:not([hidden])') && !!document.querySelector('.beeson-edit-titlebar .lead .beeson-session-back:not([hidden])')`), 'the Share and back buttons of the deck to appear');
-  assert.equal(await inDeck(`document.querySelector('.beeson-edit-titlebar .file').textContent`), 'Isolated');
+  await until(() => inDeck(`document.querySelector('.beeson-edit-titlebar .file').textContent === 'Isolated'`), 'the title of the talk in the title bar', 10_000);
   assert.deepEqual(await inDeck(`(() => { const b = document.querySelector('.beeson-session-back'); const i = b.querySelector('img'); return [b.textContent.trim(), new URL(i.src).pathname.endsWith('/brand/logo.png'), i.complete && i.naturalWidth > 0]; })()`), ['', true, true]);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('button, a')].filter((b) => b.getClientRects().length).map((b) => b.textContent.trim())`), []);
 

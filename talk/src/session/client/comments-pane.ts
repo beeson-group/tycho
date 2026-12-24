@@ -909,7 +909,6 @@ type Saved = { draft: (Kept & { slide: Spot | null; el: Spot | null }) | null; r
 const nameOf = (client: Client, person: string): string =>
   person === client.person ? client.name || 'You' : client.known.find((k) => k.person === person)?.name ?? 'Someone';
 
-const PANE_KEY = 'beeson-session-comments-pane';
 const TOASTED = `beeson-session-comment-toasted:${pageKey()}`;
 
 const BUTTON_CSS = `
@@ -1009,13 +1008,7 @@ export function install(client: Client): void {
   });
   for (const e of ['known', 'people', 'state', 'applied', 'me', 'tex'] as const) client.on(e, schedule);
   client.app.onRefresh(['structure', 'content'], () => shell.tab.shown() && schedule());
-  try {
-    if (sessionStorage.getItem(PANE_KEY) === '1') shell.tab.set(true);
-  } catch {}
   shell.tab.onShown(() => {
-    try {
-      sessionStorage.setItem(PANE_KEY, shell.tab.shown() ? '1' : '0');
-    } catch {}
     draw();
     badges.schedule();
   });
@@ -1023,12 +1016,11 @@ export function install(client: Client): void {
   const live = () => client.connection !== 'ended';
   client.shell.define({
     id: 'insert.comment',
-    label: 'Comment',
+    label: client.app.commands.label('insert.comment'),
     keys: { mac: ['Mod+Alt+M'], other: ['Shift+F2'] },
     in: ['canvas', 'text', 'navigator', 'inspector'],
     inText: true,
     menu: { bar: 'Insert', group: 'comment', order: 40 },
-    toolbar: { group: 'insert', order: 30, icon: 'comment', label: 'Comment' },
     context: ['element', 'text', 'canvas', 'slide'],
     enabled: live,
     why: () => (live() ? null : ENDED),

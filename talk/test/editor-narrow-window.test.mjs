@@ -854,7 +854,7 @@ describe('the Format pane closed in a narrow window', () => {
   for (const platform of ['other']) {
     test(`a Format pane closed by hand at 760 px stays closed after a widen and after a reopen (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, FIGURES, { width: 760, height: 700 });
-      assert.deepEqual(await panes(page), { nav: false, inspector: true, format: true, stored: '1' });
+      assert.deepEqual(await panes(page), { nav: false, inspector: true, format: true, stored: null }, 'the opening of a talk writes the setting of the inspector');
       await click(page, '.beeson-edit-top [data-command="shell.format"]');
       await wait(page, 300);
       assert.deepEqual(await panes(page), { nav: true, inspector: false, format: false, stored: '0' }, 'Format closed by hand is stored as open');

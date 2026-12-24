@@ -1,3 +1,5 @@
+import { LOGO_ATTRS } from './editor/tokens.ts';
+
 const PARAM = 'slides-v';
 
 function parts(url: string): { path: string; query: string[]; fragment: string } {
@@ -23,3 +25,11 @@ export function addMediaBust(url: string, hash: string): string {
 }
 
 export const mediaPathOf = (url: string): string => parts(url).path.replace(/^(\.\/)+/, '');
+
+export function bustLogos(before: Record<string, string>, now: Record<string, string>): void {
+  for (const name of LOGO_ATTRS) {
+    const file = document.body.getAttribute(name);
+    const path = mediaPathOf(file ?? '');
+    if (file && before[path] !== now[path]) document.body.setAttribute(name, addMediaBust(file, now[path] ?? 'none'));
+  }
+}

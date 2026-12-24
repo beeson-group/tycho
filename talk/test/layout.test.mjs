@@ -11,6 +11,7 @@ test('the root files, the five folders, and the folders of src are fixed', () =>
 test('a writer that knows the role of a file finds its folder', () => {
   assert.deepEqual(ROLE_FOLDERS, {
     image: 'figures',
+    logo: 'figures/logos',
     pdf: 'figures',
     video: 'videos',
     poster: 'videos',

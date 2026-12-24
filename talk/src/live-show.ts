@@ -1,4 +1,5 @@
-import { addMediaBust, mediaPathOf } from './media-bust.ts';
+import { LOGO_ATTRS } from './editor/tokens.ts';
+import { addMediaBust, bustLogos, mediaPathOf } from './media-bust.ts';
 
 type LivePayload = {
   v: string;
@@ -132,7 +133,10 @@ function initLiveShow(): void {
     if (target) await replaceSection(target, req.html, true);
   };
 
+  let listed: Record<string, string> | null = null;
   const refreshMedia = (hashes: Record<string, string>, rev: number) => {
+    if (listed) bustLogos(listed, hashes);
+    listed = hashes;
     const first = lastMedia === null;
     const known = (lastMedia ??= new Map());
     const changed = new Map<string, string>();
@@ -159,6 +163,13 @@ function initLiveShow(): void {
     const container = slidesContainer();
     if (!container) return;
     const parsed = new DOMParser().parseFromString(html, 'text/html');
+    document.body.classList.toggle('no-logo', parsed.body.classList.contains('no-logo'));
+    document.body.classList.toggle('no-lockup', parsed.body.classList.contains('no-lockup'));
+    for (const name of LOGO_ATTRS) {
+      const file = parsed.body.getAttribute(name);
+      if (file === null) document.body.removeAttribute(name);
+      else if (mediaPathOf(document.body.getAttribute(name) ?? '') !== mediaPathOf(file)) document.body.setAttribute(name, file);
+    }
     if (parsed.title && parsed.title !== document.title) document.title = parsed.title;
     const incoming = [...parsed.querySelectorAll<HTMLElement>('.reveal .slides > section')];
     const nextRaw = incoming.map((s) => s.outerHTML);

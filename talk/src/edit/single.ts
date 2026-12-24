@@ -1,6 +1,6 @@
 import { open, readdir, readFile, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { decodeAttr, tokenize, withTheme, type Attr } from '../editor/tokens.ts';
+import { decodeAttr, LOGO_ATTRS, tokenize, withTheme, type Attr } from '../editor/tokens.ts';
 import { dataFileOf } from '../backdrop-files.ts';
 import { ROLE_FOLDERS } from '../layout.mjs';
 import { dirInside, fileInside, MIME, segmentsOf, type Overlays } from './http.ts';
@@ -8,7 +8,7 @@ import { Changed } from './zip.ts';
 
 const AT = 'http://talk.invalid/t/';
 const WHAT = 'the single web page was downloaded';
-const LOADED: Record<string, string[]> = { script: ['src'], img: ['src'], video: ['src', 'poster'], audio: ['src'], source: ['src'], track: ['src'] };
+const LOADED: Record<string, string[]> = { script: ['src'], img: ['src'], video: ['src', 'poster'], audio: ['src'], source: ['src'], track: ['src'], body: LOGO_ATTRS };
 const LINKED = /^(stylesheet|icon|shortcut|apple-touch-icon|apple-touch-icon-precomposed|mask-icon)$/i;
 const MATHJAX = /(^|\/)vendor\/mathjax\/tex-svg\.js$/;
 const OPEN = 'Beeson.trajectories(';
@@ -24,7 +24,7 @@ const ONE_MAX = 384 * 1024 * 1024;
 const LARGE = ' (over 384 MB)';
 const EXTERNAL = /^\s*(?:(?:https?|ftp|wss?):|(?:[a-z][a-z0-9+.-]*:)?\/\/)/i;
 const CSS_IMPORT = /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi;
-const URL_ATTRS = new Set(['src', 'poster', 'data-trajectories', 'data', 'data-src', 'data-background-iframe', 'data-preview-image', 'data-preview-video', 'background']);
+const URL_ATTRS = new Set([...LOGO_ATTRS, 'src', 'poster', 'data-trajectories', 'data', 'data-src', 'data-background-iframe', 'data-preview-image', 'data-preview-video', 'background']);
 const URL_LISTS = /^(srcset|imagesrcset|data-background(-image|-video)?)$/;
 const CSS_ATTRS = /^(style|data-background(-gradient)?)$/;
 const FETCHED = /^(pre(load|fetch|render|connect)|modulepreload|dns-prefetch)$/i;

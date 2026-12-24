@@ -7,6 +7,7 @@ import { initCursor, togglePointer } from './cursor.ts';
 import { initFullscreen, toggleFullscreen } from './fullscreen.ts';
 import { mountPlots, unmountPlot, type PlotView } from './plot.ts';
 import { markViewers, stillViewers } from './print.ts';
+import { mountLogos } from './logos.ts';
 import { mountQr } from './qr.ts';
 import { mountShapes } from './shapes.ts';
 import { compilingFigure, figuresReady, mountFigures, previewFigure, redrawFigures, reloadFigure } from './tikz.ts';
@@ -438,6 +439,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (window.RevealHighlight && !EDITING && !plugins.includes(window.RevealHighlight)) plugins.push(window.RevealHighlight);
   initSwitcher();
   if (!EDITING) markUncounted(document);
+  mountLogos();
   mountQr(document);
   mountShapes(document);
   numberTheorems();

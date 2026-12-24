@@ -14,18 +14,21 @@ html.beeson-editing .reveal [contenteditable="true"] mjx-container { cursor: poi
 html.beeson-editing .reveal [contenteditable="true"] mjx-container:hover, html.beeson-editing .reveal [contenteditable="true"] mjx-container:focus-visible { outline: 1px dashed var(--accent, #f80); outline-offset: 4px; }
 `;
 
-export function changeEnd(before: string, after: string): number | null {
-  if (before === after) return null;
+const breaks = (text: string): boolean => /\n\s*$/.test(text);
+
+export function changeEnd(before: string, after: string): { offset: number | null; inItem: boolean } {
+  if (before === after) return { offset: null, inItem: false };
   let head = 0;
   while (head < before.length && head < after.length && before[head] === after[head]) head++;
   let tail = 0;
   while (tail < before.length - head && tail < after.length - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
-  return after.length - tail;
+  const inItem = !breaks(before.slice(head, before.length - tail)) && !breaks(after.slice(head, after.length - tail));
+  return { offset: after.length - tail, inItem };
 }
 
 const loose = (n: Text): boolean => !n.data.trim() && !!n.parentElement?.matches('ul, ol');
 
-export function placeCaret(host: Element, offset: number | null = null): void {
+export function placeCaret(host: Element, offset: number | null = null, inItem = false): void {
   if (!(host instanceof HTMLElement)) return;
   host.focus({ preventScroll: true });
   const selection = window.getSelection();
@@ -39,7 +42,7 @@ export function placeCaret(host: Element, offset: number | null = null): void {
     for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
       if (left <= node.length) {
         if (loose(node)) {
-          const item = left === node.length ? node.nextElementSibling : null;
+          const item = inItem && left === node.length ? node.nextElementSibling : null;
           const near = (way: 'previousNode' | 'nextNode') => {
             walker.currentNode = node!;
             let n = walker[way]() as Text | null;
@@ -329,7 +332,8 @@ export function install(app: App): void {
     history.track(host);
     app.markDirty();
     const framed = app.selection.kind === 'elements' && app.selection.items.includes(host);
-    if (!framed) placeCaret(host, changeEnd(before, host.textContent ?? ''));
+    const { offset, inItem } = changeEnd(before, host.textContent ?? '');
+    if (!framed) placeCaret(host, offset, inItem);
     app.invalidate('content');
   }
 

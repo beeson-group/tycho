@@ -24,6 +24,9 @@ const DECK = TALK.replace(
             <li></li>
           </ol>
         </li>
+        <li>Copper</li>
+        <li>Silver</li>
+        <li>Gold</li>
       </ul>
     </li>
     <li>Beta</li>
@@ -107,14 +110,13 @@ async function opened(t, url) {
   return page;
 }
 
-const caretAt = (page, place) =>
-  page.evaluate(`(() => {
-  const deck = ${F};
-  const item = deck.document.querySelectorAll('.reveal .slides > section.present li')[${DECK.split(place.replace('|', ''))[0].split('<li>').length - 1}];
+const pointAt = (place) => `(() => {
+  const item = ${F}.document.querySelectorAll('.reveal .slides > section.present li')[${DECK.split(place.replace('|', ''))[0].split('<li>').length - 1}];
   const first = item.firstElementChild?.localName === 'strong' ? item.firstElementChild.firstChild : item.firstChild;
   item.closest('[contenteditable="true"]').focus();
-  deck.getSelection().collapse(first?.nodeType === 3 ? first : item, ${place.replace(/<[^>]*>/g, '').indexOf('|')});
-})()`);
+  return [first?.nodeType === 3 ? first : item, ${place.replace(/<[^>]*>/g, '').indexOf('|')}];
+})()`;
+const select = (page, from, to = from) => page.evaluate(`${F}.getSelection().setBaseAndExtent(...${pointAt(from)}, ...${pointAt(to)})`);
 
 async function key(page, keys, expected, what) {
   if (keys.length === 1) await typeKeys(page, keys);
@@ -133,11 +135,16 @@ for (const [editor, url] of [
     const page = await opened(t, url);
     page.shown = await text(page);
     const source = page.shown;
+    const undoAll = async (name) => {
+      for (let i = 0; i < 6 && (await text(page)) !== source; i++) await press(page, 'Mod+Z').then(() => frames(page));
+      page.shown = await text(page);
+      assert.equal(page.shown, source, `the talk after every undo in ${name}`);
+    };
     for (const [name, place] of Object.entries(PLACES)) {
       assert.equal(source.split(place.replace('|', '')).length, 2, `${place} is not in the talk once`);
       const typed = (letters) => source.replace(place.replace('|', ''), place.replace('|', letters));
       await t.test(name, async () => {
-        await caretAt(page, place);
+        await select(page, place);
         await key(page, 'y', typed('y'), 'the first key');
         await key(page, 'Mod+Z', source, 'the undo');
         await key(page, 'q', typed('q'), 'a key after the undo');
@@ -145,13 +152,11 @@ for (const [editor, url] of [
         await key(page, 'Mod+Shift+Z', typed('q'), 'the redo');
         await key(page, 'z', typed('qz'), 'a key after the redo');
       });
-      for (let i = 0; i < 6 && (await text(page)) !== source; i++) await press(page, 'Mod+Z').then(() => frames(page));
-      page.shown = await text(page);
-      assert.equal(page.shown, source, `the talk after every undo in ${name}`);
+      await undoAll(name);
     }
     await t.test('Return at the end of a nested item', async () => {
       const split = source.replace('<li>Nested one</li>', '<li>Nested one</li>\n        <li></li>');
-      await caretAt(page, '<li>Nested one|</li>');
+      await select(page, '<li>Nested one|</li>');
       await key(page, 'Enter', split, 'the new item');
       await key(page, 'y', split.replace('<li></li>', '<li>y</li>'), 'the first key');
       await key(page, 'Mod+Z', split, 'the undo of the key');
@@ -159,6 +164,40 @@ for (const [editor, url] of [
       await key(page, 'Mod+Z', split, 'the undo of this key');
       await key(page, 'Mod+Z', source, 'the undo of Return');
       await key(page, 'z', source.replace('<li>Nested one</li>', '<li>Nested onez</li>'), 'a key after the undo of Return');
+    });
+    await undoAll('Return');
+    await t.test('a word and a space at the start of a nested item', async () => {
+      await select(page, '<li>|Nested two');
+      await typeKeys(page, 'new ');
+      await frames(page);
+      page.shown = await text(page);
+      assert.ok(page.shown.includes('<li>new Nested two'));
+      await key(page, 'Mod+Z', source, 'the undo');
+      await key(page, 'q', source.replace('<li>Nested two', '<li>qNested two'), 'a key after the undo');
+    });
+    await undoAll('a word');
+    const removed = source.replace(/\s*<li>Silver<\/li>/, '');
+    const remove = async () => {
+      await select(page, '<li>Copper|</li>', '<li>Silver|</li>');
+      await key(page, 'Backspace', removed, 'the removal');
+      await key(page, 'Mod+Z', source, 'the undo');
+    };
+    await t.test('a nested item removed, and the undo', async () => {
+      await remove();
+      await key(page, 'q', source.replace('Silver', 'Silverq'), 'a key after the undo');
+    });
+    await undoAll('a removed item');
+    await t.test('a nested item removed, the undo, and the redo', async () => {
+      await remove();
+      await key(page, 'Mod+Shift+Z', removed, 'the redo');
+      await key(page, 'q', removed.replace('Copper', 'Copperq'), 'a key after the redo');
+    });
+    await undoAll('a removed item and a redo');
+    await t.test('two nested items joined by Delete, and the undo', async () => {
+      await select(page, '<li>Copper|</li>');
+      await key(page, 'Delete', source.replace(/Copper<\/li>\s*<li>/, 'Copper'), 'the join');
+      await key(page, 'Mod+Z', source, 'the undo');
+      await key(page, 'q', source.replace('Copper', 'Copperq'), 'a key after the undo');
     });
     assert.deepEqual(page.errors, []);
   });

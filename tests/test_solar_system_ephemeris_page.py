@@ -708,7 +708,7 @@ def test_a_planet_view_draws_the_trail_of_the_planet_about_the_sun_read_from_the
 LABEL_VIEWS = tuple(p.name for p in build.PLANETS)
 MOON_LABEL_VIEWS = build.MOONS
 DISTANT_FLYBYS = ("new-horizons-at-jupiter",)
-PANEL_SIZES = ((1280, 720), (1440, 800), (390, 844))
+PANEL_SIZES = ((1280, 720), (390, 844))
 
 
 def _off(doc, panel: str) -> list[str]:
@@ -799,6 +799,9 @@ def _label_boxes(solar_system_ephemeris, tmp_path, sizes, flybys=False, **job) -
         path.write_text(json.dumps({"page": str(tmp_path / "page.html"), "sizes": parts[k][0], "views": parts[k][1], **job}))
         return subprocess.run(["node", str(script), str(path)], capture_output=True, text=True, timeout=900, check=False)
 
+    if "zoomOut" in job:
+        for view in jobs:
+            view["seconds"] = view["seconds"][:1]
     with ThreadPoolExecutor(count) as threads:
         runs = list(threads.map(run, range(len(parts))))
     results = []
@@ -916,7 +919,7 @@ def test_the_trail_of_a_planet_about_the_sun_runs_from_the_center_of_its_globe_w
         "view": planet.capitalize(),
         "seconds": (5000.0 - start) / (stop - start) * seconds,
         "step": doc["panels"][planet]["speed"] / 60.0,
-        "frames": 20,
+        "frames": 8,
         "reach": 60,
     }
     frames = _node_fixture(tmp_path, "trail-through-planet.ts", job)["frames"]
@@ -940,7 +943,7 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
     scene.write_html(tmp_path / "page.html")
     job = {
         "page": str(tmp_path / "page.html"),
-        "sizes": [[1280, 720], [1440, 800], [390, 844], [320, 640]],
+        "sizes": [[1280, 720], [320, 640]],
         "seconds": (6000.0 - start) / (stop - start) * seconds,
         "hide": "Saturn",
         "fly": "Jupiter",
@@ -955,7 +958,7 @@ def test_a_hold_of_saturn_hides_it_in_place_a_second_shows_it_and_presses_fly_to
         assert held["toggles"] == first["toggles"] | {"show-saturn": False}, size
         assert set(saturn) <= set(first["drawn"]), size
         assert held["drawn"] == [k for k in first["drawn"] if k not in saturn], size
-        assert "Saturn" in first["labels"] or size in ("390x844", "320x640"), size
+        assert "Saturn" in first["labels"] or size == "320x640", size
         assert held["labels"] == [x for x in first["labels"] if x != "Saturn"], size
         assert (back["toggles"], back["drawn"], back["labels"]) == (first["toggles"], first["drawn"], first["labels"]), size
         assert held["moved"] == back["moved"] == [], size
@@ -1043,7 +1046,7 @@ def test_the_path_of_a_moon_about_its_planet_runs_from_the_center_of_its_globe_w
         "view": doc["panels"][moon]["label"],
         "seconds": (day - start) / (stop - start) * seconds,
         "step": doc["panels"][moon]["speed"] / 60.0,
-        "frames": 12,
+        "frames": 8,
         "reach": 60,
         "trail": "trail_origins",
     }

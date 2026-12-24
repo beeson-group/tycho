@@ -30,7 +30,6 @@ const constant = (file: string, name: string) =>
     ).match(new RegExp(`export const ${name} = (\\d+);`))![1],
   );
 const HOLD_MS = constant("element.ts", "HOLD_MS");
-const FLIGHT_MS = constant("renderer.ts", "FLIGHT_MS");
 const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Job;
 const path = findChrome();
 if (path === null) {
@@ -141,8 +140,8 @@ try {
       await step(async () => {}, 0),
       await step(() => hold(name), 0),
       await step(() => hold(name), 0),
-      await step(() => press(fly), FLIGHT_MS + 300),
-      await step(() => press(inner), FLIGHT_MS + 300),
+      await step(() => press(fly), 300),
+      await step(() => press(inner), 300),
     ];
   }
 } finally {

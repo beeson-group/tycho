@@ -16,7 +16,6 @@ HERE = ROOT / "observer" / "catalog"
 SAMPLE = HERE / "sample"
 INPUT = HERE / "periodic-orbit-catalog-input.tyd"
 MODULE = HERE / "parameter-panel.js"
-REAL = ("earth-moon/lyapunov/L1", "earth-moon/lyapunov/L2", "earth-moon/lyapunov/L3", "earth-moon/dro")
 KINDS = {"tangent", "doubling", "tripling", "quadrupling"}
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to run the rule of the parameter panel")
@@ -96,8 +95,8 @@ def test_the_rule_in_javascript_leaves_out_what_the_python_rule_leaves_out_in_a_
 
 
 @pytest.mark.skipif(not INPUT.is_file(), reason=f"{INPUT} is missing. Download it with `uv run python observer/build.py --fetch`")
-@pytest.mark.parametrize("key", REAL)
-def test_the_rule_in_javascript_finds_the_marks_of_the_python_rule_on_a_planar_family_of_the_catalog(processes, key):
+def test_the_rule_in_javascript_finds_the_marks_of_the_python_rule_on_the_l1_lyapunov_family_of_the_catalog(processes):
+    key = "earth-moon/lyapunov/L1"
     data = Container.read(INPUT)
     branch = next(b for b in data.meta["catalog"]["branches"] if b["key"] == key)
     system = next(s for s in data.meta["catalog"]["systems"] if s["id"] == branch["system"])

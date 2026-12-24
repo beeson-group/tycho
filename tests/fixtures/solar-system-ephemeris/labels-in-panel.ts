@@ -21,7 +21,7 @@ type Job = {
   zoomOut?: string;
 };
 
-const WHEEL_NOTCHES = 400;
+const WHEEL_NOTCHES = 100;
 
 const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Job;
 const path = findChrome();
@@ -37,7 +37,7 @@ const SHOW = `(async (view, seconds) => {
   v.pause();
   v.seek(seconds);
   for (let k = 0; k < 6; k++) await new Promise((r) => requestAnimationFrame(r));
-  await new Promise((r) => setTimeout(r, 200));
+  while (!v.drawn || v.renderer.refineTimer !== null) await new Promise((r) => requestAnimationFrame(r));
 })`;
 
 const MEASURE = `(async () => {
@@ -149,7 +149,7 @@ try {
                 x,
                 y,
                 deltaX: 0,
-                deltaY: 100,
+                deltaY: 400,
               });
               notches++;
               m = await measure();

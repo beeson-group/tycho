@@ -41,6 +41,18 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
         with:
           python-version: "3.15"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci && npm --prefix web run build
+      - name: Download each input of tycho.observer and of the examples from its GitHub Release
+        run: |
+          uv run python -c 'import runpy; runpy.run_path("observer/build.py")["fetch"]()'
+          for example in broucke manifolds; do
+            curl -fsSL --retry 3 -o "examples/$example/$example-input.tyd" "https://github.com/beeson-group/tycho/releases/latest/download/$example-input.tyd"
+          done
       - run: uv run pytest --durations=10
 
   versions:

@@ -2767,7 +2767,7 @@ export interface Points2DPreset {
   gain?: number;
 }
 /**
- * A view of a views control is a declared panel and the body whose image is displayed on its button. (rule `views-control`)
+ * A view of a views control is a declared panel and the body that is displayed on its button. (rule `views-control`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "view".
@@ -2778,7 +2778,7 @@ export interface View {
    */
   panel: Id;
   /**
-   * The button is displayed as the image of the body with this id.
+   * The button is displayed as the image of the body with this id, or as a disc in the color of a body without an image.
    */
   body: Id;
   /**
@@ -2790,14 +2790,27 @@ export interface View {
    */
   off?: Id[];
   /**
-   * The inner views of the view, e.g. one per moon of a planet, are listed in the order of their buttons. (rule `views-control`)
+   * The inner views of the view, e.g. one per moon of a planet, are given in the order of their buttons. (rule `views-control`)
    *
    * @minItems 1
    */
   views?: [InnerView, ...InnerView[]];
+  /**
+   * The last entry of the list of the view, which is opened with the last button of its inner views, is a switch, e.g. of the small moons of a planet. A view without inner views may have one too. (rule `views-control`)
+   */
+  list_toggle?: {
+    /**
+     * The switch flips the toggle input with this id, which has the scope shared and is not the toggle of a view or an inner view of the control. (rule `views-control`)
+     */
+    input: Id;
+    /**
+     * The label of the switch is plain text, e.g. "268 small moons".
+     */
+    label: string;
+  };
 }
 /**
- * An inner view of a view of a views control is a declared panel and the body whose image is displayed on its button, and it does not have inner views. (rule `views-control`)
+ * An inner view of a view of a views control is a declared panel and the body that is displayed on its button, and it does not have inner views. (rule `views-control`)
  *
  * This interface was referenced by `Scene`'s JSON-Schema
  * via the `definition` "inner_view".
@@ -2808,7 +2821,7 @@ export interface InnerView {
    */
   panel: Id;
   /**
-   * The button is displayed as the image of the body with this id.
+   * The button is displayed as the image of the body with this id, or as a disc in the color of a body without an image.
    */
   body: Id;
   /**
@@ -2819,6 +2832,14 @@ export interface InnerView {
    * The toggles of the control with these ids are false when the control first shows the view, and with it the control keeps the values of its toggles per view. (rule `views-control`)
    */
   off?: Id[];
+  /**
+   * With true, the inner view is an entry of the list of its view and does not have a round button. The list is opened with the last button of the inner views. (rule `views-control`)
+   */
+  listed?: boolean;
+  /**
+   * This short text, e.g. "until 2050", is displayed at the right of the entry of a listed inner view. (rule `views-control`)
+   */
+  note?: string;
 }
 /**
  * A readout is a text that shows current values, read at the reference trajectory.

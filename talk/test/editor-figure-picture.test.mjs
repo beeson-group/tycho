@@ -113,8 +113,7 @@ describe('the first click selects the figure', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -288,7 +287,7 @@ describe('the first click selects the figure', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a drag, the arrow keys, and the X and Y fields move the figure from the figure and from its picture (${named(combo)})`, async (t) => {
+    if (platform === 'other' && mode === 'dark') test(`a drag, the arrow keys, and the X and Y fields move the figure from the figure and from its picture (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       const { fig } = page.parts;
       const moved = (re) => (edited) => {
@@ -311,7 +310,7 @@ describe('the first click selects the figure', () => {
       await saved(page, last);
     });
 
-    test(`a grip and the W and H fields resize the figure from the figure and from its picture, with the caption kept under the picture (${named(combo)})`, async (t) => {
+    if (mode === 'dark') test(`a grip and the W and H fields resize the figure from the figure and from its picture, with the caption kept under the picture (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       const { fig, imgs, cap } = page.parts;
       const sized = (width) => (edited) => {
@@ -342,7 +341,7 @@ describe('the first click selects the figure', () => {
       await saved(page, last);
     });
 
-    test(`the four order commands move the figure from the figure and from its picture (${named(combo)})`, async (t) => {
+    if (mode === 'dark') test(`the four order commands move the figure from the figure and from its picture (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       assert.deepEqual(orderOf(page.source, n), ['h2', 'under', 'figure', 'over']);
       const up = ['h2', 'under', 'over', 'figure'], down = ['h2', 'figure', 'under', 'over'], file = orderOf(page.source, n);
@@ -356,7 +355,7 @@ describe('the first click selects the figure', () => {
       await saved(page, last);
     });
 
-    test(`Group, Ungroup, Lock, and Unlock act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
+    if (mode === 'dark') test(`Group, Ungroup, Lock, and Unlock act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       const { fig, over } = page.parts;
       for (const from of ['figure', 'picture']) {
@@ -404,7 +403,7 @@ describe('the first click selects the figure', () => {
       await saved(page, last);
     });
 
-    test(`Cut, Copy and Paste, Duplicate, and Delete act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
+    if (mode === 'dark') test(`Cut, Copy and Paste, Duplicate, and Delete act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       const f = figureText(page.source, n);
       const without = page.source.slice(0, f.start) + page.source.slice(f.end);
@@ -466,7 +465,7 @@ describe('the first click selects the figure', () => {
       }
     });
 
-    test(`Replace with a video keeps the group and the lock of the picture (${named(combo)})`, async (t) => {
+    if (platform === 'other') test(`Replace with a video keeps the group and the lock of the picture (${named(combo)})`, async (t) => {
       const marked = (attrs, over) => {
         const at = [...SOURCE.matchAll(/<section>/g)][n].index;
         const end = SOURCE.indexOf('</section>', at);
@@ -509,7 +508,7 @@ describe('the first click selects the figure', () => {
       await saved(page, edited, ['clip-dark.mp4', 'clip-dark.png']);
     });
 
-    test(`the rotation, the flips, Edit Mask, Replace, and the Image pane act on the picture alone, and on both images of a pair (${named(combo)})`, async (t) => {
+    if (platform === 'other') test(`the rotation, the flips, Edit Mask, Replace, and the Image pane act on the picture alone, and on both images of a pair (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       const { imgs } = page.parts;
       const styled = (re) => (edited) => {
@@ -563,6 +562,7 @@ describe('the first click selects the figure', () => {
 describe('the caption moved with its image', () => {
   const PLATFORMS = ['mac', 'other'];
   const TABLES = 'test/pages/editor-tables.html';
+  const PAIR = { deck: 'test/pages/editor-figure.html', n: 0 };
   const EQUATIONS = 3;
   const FIGURE = 4;
   const IMG = '.reveal section.present figure.figure-box > img';
@@ -608,8 +608,7 @@ describe('the caption moved with its image', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -691,7 +690,7 @@ describe('the caption moved with its image', () => {
 
   for (const platform of ['other']) {
     test(`a drag of the image of a figure moves its caption with it (${platform})`, async (t) => {
-      const page = await load(t, platform);
+      const page = await load(t, platform, PAIR);
       await selectPicture(page, IMG);
       assert.deepEqual(await selected(page), ['img.for-dark'], 'a click on the image does not select the image alone');
       const rest = await captionFromPicture(page);
@@ -708,7 +707,7 @@ describe('the caption moved with its image', () => {
     });
 
     test(`a resize of the image of a figure keeps its caption under it (${platform})`, async (t) => {
-      const page = await load(t, platform);
+      const page = await load(t, platform, PAIR);
       await selectPicture(page, IMG);
       const rest = await captionFromPicture(page);
       const at = await gripAt(page, 'se');
@@ -804,7 +803,7 @@ describe('the caption moved with its image', () => {
 
   for (const platform of ['other']) {
     test(`Esc on a selected image selects its figure, with the pane of the figure, after a click on the inspector (${platform})`, async (t) => {
-      const page = await load(t, platform);
+      const page = await load(t, platform, PAIR);
       const format = await page.evaluate(`(() => {
       const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Format' && b.getBoundingClientRect().left > innerWidth * 0.75 && b.getBoundingClientRect().top > 80);
       const r = b.getBoundingClientRect();

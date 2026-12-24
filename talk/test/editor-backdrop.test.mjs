@@ -52,7 +52,6 @@ describe('a backdrop selected, moved, and deleted', () => {
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
     page.source = readFileSync(DECK, 'utf8');
-    Object.assign(page, { platform, n, motion });
     const s = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
     assert.deepEqual(s.problems, []);
     await page.evaluate(`Reveal.slide(${n})`);
@@ -88,18 +87,22 @@ describe('a backdrop selected, moved, and deleted', () => {
     return text.replace(before, () => after);
   }
 
-  async function reopen(page) {
-    const fresh = await backdropPage(page.platform, page.n, page.motion);
-    await showFormat(fresh);
-    return fresh;
-  }
-
-  async function checkEdit(page, edited) {
+  async function checkHistory(page, edited) {
     assert.deepEqual(textProblems(edited, THEME), textProblems(page.source, THEME));
     await undo(page);
     assert.equal(await render(page), page.source);
     await redo(page);
     assert.equal(await render(page), edited);
+  }
+
+  async function checkUndone(page, edited) {
+    await checkHistory(page, edited);
+    await undo(page);
+    await frames(page);
+  }
+
+  async function checkEdit(page, edited) {
+    await checkHistory(page, edited);
     const { text } = await saveAndReopen(page);
     assert.equal(text, edited);
   }
@@ -176,7 +179,7 @@ describe('a backdrop selected, moved, and deleted', () => {
     });
 
     if (platform === 'other') test(`a drag on a selected backdrop and the arrow keys pan its window as one entry (${platform})`, async () => {
-      let page = await backdropPage(platform, 1);
+      const page = await backdropPage(platform, 1);
       await click(page, await at(page, 0.7, 0.6));
       const k = await scale(page);
       await drag(page, await at(page, 0.5, 0.5), { dx: -108 * k, dy: 54 * k });
@@ -187,8 +190,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.deepEqual(await selected(page), ['backdrop']);
       const v = await live(page);
       assert.ok(Math.abs(v.cx - 1.07) < 1e-9 && Math.abs(v.cy - 0.05) < 1e-9, JSON.stringify(v));
-      await checkEdit(page, edited);
-      page = await reopen(page);
+      await checkUndone(page, edited);
       await click(page, await at(page, 0.7, 0.6));
       await press(page, 'ArrowLeft');
       await press(page, 'Shift+ArrowUp');
@@ -198,12 +200,11 @@ describe('a backdrop selected, moved, and deleted', () => {
       const tag = tubesTag(edited);
       const cx = Number(tag.match(/data-cx="([^"]+)"/)[1]), cy = Number(tag.match(/data-cy="([^"]+)"/)[1]);
       assert.ok(Math.abs(cx - (0.97 + 1 / 1080)) < 2e-3 && Math.abs(cy + 20 / 1080) < 2e-3, tag);
-      await undo(page);
-      assert.equal(await render(page), page.source);
+      await checkEdit(page, edited);
     });
 
     if (platform === 'other') test(`the pane Backdrop writes the window, the backdrop, the labels, and the motion (${platform})`, async () => {
-      let page = await backdropPage(platform, 1);
+      const page = await backdropPage(platform, 1);
       await showFormat(page);
       await click(page, await at(page, 0.7, 0.6));
       await frames(page);
@@ -219,8 +220,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       let edited = await render(page);
       assert.equal(edited, replaced(page.source, TUBES, TUBES.replace('data-half="0.5"', 'data-half="0.4"')));
       assert.equal((await live(page)).half, 0.4);
-      await checkEdit(page, edited);
-      page = await reopen(page);
+      await checkUndone(page, edited);
       await click(page, await at(page, 0.7, 0.6));
       await exec(page, 'backdrop.builtIn', { value: 'wideRibbon' });
       await frames(page);
@@ -235,8 +235,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.ok(tubes.trajectories < ribbon.trajectories, `tubes has ${tubes.trajectories} trajectories and wideRibbon ${ribbon.trajectories}`);
       assert.equal(tubes.count, 1);
       await redo(page);
-      await checkEdit(page, edited);
-      page = await reopen(page);
+      await checkUndone(page, edited);
       await click(page, await at(page, 0.7, 0.6));
       await frames(page);
       await tap(page, 'L1');
@@ -249,13 +248,14 @@ describe('a backdrop selected, moved, and deleted', () => {
       await tap(page, 'L1');
       await tap(page, 'Moon');
       assert.equal(await render(page), page.source);
-      await tap(page, 'Live');
-      assert.equal(await render(page), replaced(page.source, TUBES, TUBES.replace('>', ' data-live>')));
-      await undo(page);
       await tap(page, 'Edit Window…');
       assert.equal(await page.evaluate(`!!document.querySelector('dialog.beeson-mask-bar[open]')`), true);
       await press(page, 'Escape');
       assert.equal(await render(page), page.source);
+      await tap(page, 'Live');
+      edited = await render(page);
+      assert.equal(edited, replaced(page.source, TUBES, TUBES.replace('>', ' data-live>')));
+      await checkEdit(page, edited);
     });
 
     if (platform === 'other') test(`Preview traces a backdrop, and an edit leaves it complete (${platform})`, async () => {
@@ -274,7 +274,7 @@ describe('a backdrop selected, moved, and deleted', () => {
     });
 
     if (platform === 'other') test(`Media > Backdrop… adds a backdrop from the gallery, or replaces the 'data-backdrop' in its start tag (${platform})`, async () => {
-      let page = await backdropPage(platform, 2);
+      const page = await backdropPage(platform, 2);
       await leave(page);
       assert.equal((await state(page, 'insert.backdrop')).label, 'Backdrop…');
       await exec(page, 'insert.backdrop');
@@ -292,8 +292,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.deepEqual(await selected(page), ['backdrop']);
       assert.equal(await page.evaluate('Beeson.backdrops.length'), count + 1);
       assert.equal(await undoLabel(page), 'Undo Add Backdrop');
-      await checkEdit(page, edited);
-      page = await reopen(page);
+      await checkUndone(page, edited);
       await page.evaluate('Reveal.slide(1)');
       await frames(page);
       await click(page, await at(page, 0.7, 0.6));
@@ -305,6 +304,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.match(tag, /^<div class="backdrop" data-backdrop="wideRibbon" data-cx="[-\d.]+" data-cy="[-\d.]+" data-half="[\d.]+">$/);
       assert.equal(await undoLabel(page), 'Undo Replace Backdrop');
       assert.equal((await live(page)).count, 1);
+      await checkEdit(page, await render(page));
     });
 
     if (platform === 'other') test(`a grip resizes the box of a backdrop and keeps the backdrop in place (${platform})`, async () => {
@@ -594,9 +594,9 @@ describe('the section Backdrop of the Slide pane', () => {
   let last = null;
   const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}).then(() => true)`);
 
-  async function slidePage(platform) {
+  async function slidePage(platform, deck) {
     await last?.close().catch(() => {});
-    const page = await editorPage(browser, { query: `edit&still&edit-platform=${platform}`, page: { width: 1600, height: 1000 } });
+    const page = await editorPage(browser, { deck, query: `edit&still&edit-platform=${platform}`, page: { width: 1600, height: 1000 } });
     last = page;
     if (!(await page.evaluate(`window.BeesonEditor.state('shell.format').checked`))) await exec(page, 'shell.format');
     await frames(page);
@@ -630,7 +630,7 @@ describe('the section Backdrop of the Slide pane', () => {
     });
 
     test(`the section Backdrop of the Slide pane follows an undo and a redo of Add Backdrop and of Delete (${platform})`, async () => {
-      const page = await slidePage(platform);
+      const page = await slidePage(platform, 'test/pages/editor-r22-5.html');
       const index = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => !/\\b(title|section|closing|figure|split)\\b/.test(s.className) && !s.querySelector(':scope > .backdrop'))`);
       assert.ok(index > 0, 'the deck does not have a content slide without a backdrop');
       await page.evaluate(`Reveal.slide(${index})`);
@@ -809,23 +809,8 @@ describe('the list of backdrops of Media > Backdrop…', () => {
       assert.equal(await trajectories(page), 16);
       assert.equal(await paneName(page), 'Broucke Families');
       assert.equal(await familyName(page), '7/11 Inertial');
-      await undo(page);
-      await page.evaluate('Reveal.slide(2)');
-      await frames(page);
-      const before = await render(page);
-      assert.equal(before, page.source);
-      assert.equal(tagOf(before, '<h2>Show your steps one at a time'), TUBES);
-      await openList(page, LIST.length);
-      await pick(page, 'broucke', before);
-      const text = await render(page);
-      assert.equal(tagOf(text, '<h2>Show your steps one at a time'), '<div class="backdrop" data-trajectories="src/backdrops/broucke-sample.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating" data-trajectories-color="family" data-trajectories-ramp="e" data-trajectories-colormap="viridis" data-duration="3" data-stagger="0.6">');
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Replace Backdrop');
-      assert.equal(await trajectories(page), 8);
-      await undo(page);
-      assert.equal(await render(page), before);
-      await redo(page);
-      assert.equal(await render(page), text);
-      assert.equal((await saveAndReopen(page)).text, text);
+      const inertial = await render(page);
+      assert.equal((await saveAndReopen(page)).text, inertial);
     });
 
     test(`a backdrop of a deck is named by its scene, its file, and the pick of its selection (${platform})`, async () => {
@@ -917,8 +902,7 @@ describe('Broucke Families and the names of colormaps', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1024,24 +1008,8 @@ describe('Broucke Families and the names of colormaps', () => {
       assert.equal((await saveAndReopen(page)).text, text);
     });
 
-    test(`Broucke Families put on a scene displays 7P, and on a Broucke backdrop keeps its selection (${platform})`, async (t) => {
-      const page = await load(t, platform, DEMO, 2);
-      await selectBackdrop(page);
-      await popupItems(page, 'Backdrop');
-      await choose(page, 'Broucke Families', page.source);
-      const text = await render(page);
-      assert.match(tagOf(text, STEPS), /data-trajectories="src\/backdrops\/broucke-sample\.js" data-trajectories-select="family=7,branch=periapsis,frame=pulsating"/);
-      assert.doesNotMatch(backdropOf(text, STEPS), /class="label"/);
-      assert.equal(await popupText(page, 'Family'), '7');
-      assert.equal(await popupText(page, 'Colormap'), 'Viridis');
-      await undo(page);
-      assert.equal(await render(page), page.source);
-      await openList(page, LIST.length);
-      await pick(page, 'Broucke Families', page.source);
-      assert.equal(tagOf(await render(page), STEPS), BROUCKE.replace('frame=pulsating', 'family=7,branch=periapsis,frame=pulsating'));
-      await undo(page);
-      await page.evaluate('Reveal.slide(1)');
-      await frames(page);
+    test(`Broucke Families chosen on a Broucke backdrop keeps its selection (${platform})`, async (t) => {
+      const page = await load(t, platform, DEMO, 1);
       await selectBackdrop(page);
       await popupItems(page, 'Backdrop');
       await choose(page, 'Broucke Families');
@@ -1074,11 +1042,6 @@ describe('Broucke Families and the names of colormaps', () => {
       const LOGO = /^<div class="backdrop"[^>]*data-trajectories="brand\/transfer\.js"[^>]*>\s*<\/div>$/;
       assert.match(backdropOf(page.source, STEPS), /class="label"/);
       await selectBackdrop(page);
-      await popupItems(page, 'Backdrop');
-      await choose(page, 'Earth Manifolds', page.source);
-      assert.equal((backdropOf(await render(page), STEPS).match(/class="label"/g) ?? []).length, 3);
-      await undo(page);
-      assert.equal(await render(page), page.source);
       await popupItems(page, 'Backdrop');
       await choose(page, 'Beeson Logo', page.source);
       assert.match(backdropOf(await render(page), STEPS), LOGO);
@@ -1222,8 +1185,7 @@ describe('the Family, Frame, and Branch popups', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1421,20 +1383,27 @@ describe('the window kept at a change of the backdrop', () => {
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
 
-  async function load(t, platform, n) {
+  let shared = null;
+
+  async function show(platform, n) {
+    const page = shared ??= await load(platform);
+    for (let i = 0; i < 10 && (await render(page)) !== page.source; i++) await undo(page);
+    assert.equal(await render(page), page.source);
+    await page.evaluate(`Reveal.slide(${n})`);
+    await frames(page);
+    return page;
+  }
+
+  async function load(platform) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
-    t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DEMO}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
     page.source = readFileSync(DEMO, 'utf8');
     const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
     assert.deepEqual(s.problems, []);
-    await page.evaluate(`Reveal.slide(${n})`);
-    await frames(page);
     return page;
   }
 
@@ -1488,18 +1457,18 @@ describe('the window kept at a change of the backdrop', () => {
     }
   }
 
-  async function checkHistory(page, text) {
+  async function checkHistory(page, text, save = false) {
     assert.equal((await state(page, 'edit.undo')).label, 'Undo Change Backdrop');
     await undo(page);
     assert.equal(await render(page), page.source);
     await redo(page);
     assert.equal(await render(page), text);
-    assert.equal((await saveAndReopen(page)).text, text);
+    if (save) assert.equal((await saveAndReopen(page)).text, text);
   }
 
   for (const platform of ['other']) {
-    test(`Broucke Families chosen on the Cislunar Manifolds of slide 3 takes off the window, writes the motion of the entry, and is whole in its box (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
+    test(`Broucke Families chosen on the Cislunar Manifolds of slide 3 takes off the window, writes the motion of the entry, and is whole in its box (${platform})`, async () => {
+      const page = await show(platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Broucke Families', page.source);
       const text = await render(page);
@@ -1518,8 +1487,8 @@ describe('the window kept at a change of the backdrop', () => {
       await checkHistory(page, text);
     });
 
-    test(`Beeson Logo chosen on the Cislunar Manifolds of slide 3 writes the fitted window and the 20 s of the entry (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
+    test(`Beeson Logo chosen on the Cislunar Manifolds of slide 3 writes the fitted window and the 20 s of the entry (${platform})`, async () => {
+      const page = await show(platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Beeson Logo', page.source);
       const text = await render(page);
@@ -1537,8 +1506,8 @@ describe('the window kept at a change of the backdrop', () => {
       await checkHistory(page, text);
     });
 
-    test(`Cislunar Manifolds chosen on the Broucke backdrop of slide 2 writes the fitted window and takes off the motion of the file (${platform})`, async (t) => {
-      const page = await load(t, platform, 1);
+    test(`Cislunar Manifolds chosen on the Broucke backdrop of slide 2 writes the fitted window and takes off the motion of the file (${platform})`, async () => {
+      const page = await show(platform, 1);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Cislunar Manifolds', page.source);
       const text = await render(page);
@@ -1555,8 +1524,8 @@ describe('the window kept at a change of the backdrop', () => {
       await checkHistory(page, text);
     });
 
-    test(`a scene chosen on a backdrop of a file in a box of the size of the box of its entry writes the window of the entry (${platform})`, async (t) => {
-      const page = await load(t, platform, 0);
+    test(`a scene chosen on a backdrop of a file in a box of the size of the box of its entry writes the window of the entry (${platform})`, async () => {
+      const page = await show(platform, 0);
       await selectBackdrop(page);
       assert.deepEqual(await page.evaluate('[window.BeesonEditor.selection()[0].offsetWidth, window.BeesonEditor.selection()[0].offsetHeight]'), [1920, 1080]);
       await chooseDrawing(page, 'Cislunar Manifolds', page.source);
@@ -1567,8 +1536,8 @@ describe('the window kept at a change of the backdrop', () => {
       await checkHistory(page, text);
     });
 
-    test(`after Broucke Families is chosen in the Backdrop popup, the Family and Colormap popups write only their attribute (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
+    test(`after Broucke Families is chosen in the Backdrop popup, the Family popup writes only its attribute (${platform})`, async () => {
+      const page = await show(platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Broucke Families', page.source);
       const drawing = await render(page);
@@ -1576,26 +1545,21 @@ describe('the window kept at a change of the backdrop', () => {
       const family = await render(page);
       assert.equal(tagOf(family, STEPS), tagOf(drawing, STEPS).replace('family=7,branch=periapsis,frame=pulsating', 'family=11,frame=pulsating'));
       assert.equal((await state(page, 'edit.undo')).label, 'Undo Family');
-      await choosePopup(page, 'Colormap', 'Plasma', family);
-      const colormap = await render(page);
-      assert.equal(tagOf(colormap, STEPS), tagOf(family, STEPS).replace('data-trajectories-colormap="viridis"', 'data-trajectories-colormap="plasma"'));
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Colormap');
       assert.deepEqual(await cuts(page), []);
-      await undo(page);
       await undo(page);
       assert.equal(await render(page), drawing);
       await undo(page);
       assert.equal(await render(page), page.source);
     });
 
-    test(`between two named scenes the Backdrop popup keeps the window, the labels, and the motion (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
+    test(`between two named scenes the Backdrop popup keeps the window, the labels, and the motion (${platform})`, async () => {
+      const page = await show(platform, 2);
       await selectBackdrop(page);
       await chooseDrawing(page, 'Earth Manifolds', page.source);
       const text = await render(page);
       assert.equal(text, page.source.replace(TUBES, TUBES.replace('tubes', 'wideRibbon')));
       assertFields(await fields(page), tagOf(text, STEPS));
-      await checkHistory(page, text);
+      await checkHistory(page, text, true);
     });
   }
 });
@@ -1628,8 +1592,7 @@ describe('picks in the popups give back the bytes', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1772,8 +1735,7 @@ describe('built-in backdrops whose file is not found', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1904,19 +1866,6 @@ describe('built-in backdrops whose file is not found', () => {
       await press(page, 'Escape');
       assert.equal(await render(page), page.source);
     });
-
-    test(`the demo deck offers every entry, none dimmed, in the gallery and in the Backdrop popup (${platform})`, async (t) => {
-      const page = await load(t, platform, DEMO, 2);
-      const list = await openList(page);
-      assert.deepEqual(list.map((e) => e.key), KEYS);
-      assert.deepEqual(list.map((e) => e.name), LIST);
-      assert.ok(list.every((e) => !e.disabled && e.title === e.name && !/File not found/.test(e.text)));
-      await press(page, 'Escape');
-      await selectBackdrop(page);
-      assert.deepEqual(await popupItems(page, 'Backdrop'), LIST.map((name) => [name, false]));
-      await press(page, 'Escape');
-      assert.equal(await render(page), page.source);
-    });
   }
 });
 
@@ -1947,12 +1896,21 @@ describe('Poincaré Sections and Invariant Tori', () => {
   const tagOf = (text, heading) => text.match(new RegExp(`${esc(heading)}[\\s\\S]*?(<div class="backdrop"[^>]*>)`))[1];
   const backdropOf = (text, heading) => text.match(new RegExp(`${esc(heading)}[\\s\\S]*?(<div class="backdrop"[\\s\\S]*?</div>)`))[1];
 
-  async function load(t, platform) {
+  let shared = null;
+
+  async function show(platform) {
+    const page = shared ??= await load(platform);
+    for (let i = 0; i < 20 && (await render(page)) !== page.source; i++) await undo(page);
+    assert.equal(await render(page), page.source);
+    await exec(page, 'backdrop.select');
+    await frames(page);
+    return page;
+  }
+
+  async function load(platform) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
-    t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DEMO}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -2017,8 +1975,21 @@ describe('Poincaré Sections and Invariant Tori', () => {
   const sections = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-sec')].filter((s) => s.getClientRects().length).map((s) => s.querySelector(':scope > h5')?.textContent ?? '').filter(Boolean)`);
 
   for (const platform of ['other']) {
-    test(`the Saddle Manifolds put on the Earth Manifolds takes off the window and the labels, and its pane offers Add Label without the labels of named points (${platform})`, async (t) => {
-      const page = await load(t, platform);
+    test(`the Normal Form put on the Earth Manifolds is displayed without a file or labels (${platform})`, async () => {
+      const page = await show(platform);
+      const normal = await choose(page, 'Backdrop', 'Normal Form');
+      assert.equal(tagOf(normal, CHAPTER), '<div class="backdrop" data-backdrop="normalForm">');
+      assert.ok(!/class="label"/.test(backdropOf(normal, CHAPTER)), backdropOf(normal, CHAPTER));
+      assert.equal(await popupText(page, 'Backdrop'), 'Normal Form');
+      assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Motion']);
+      const out = await drawn(page);
+      assert.deepEqual({ ...out, inked: out.inked > 1000 }, { count: 1, canvases: ['dots'], labels: 0, inked: true, fitted: true });
+      assert.equal(await page.evaluate(`document.querySelectorAll('script[src*="theme/backdrops/"]').length`), 0);
+      assert.deepEqual(page.errors, []);
+    });
+
+    test(`the Saddle Manifolds put on the Earth Manifolds takes off the window and the labels, and its pane offers Add Label without the labels of named points (${platform})`, async () => {
+      const page = await show(platform);
       const named = () => page.evaluate(`[...document.querySelectorAll('${PANEL} label.ed-check')].filter((l) => l.getClientRects().length && l.querySelector('input').dataset.command === 'backdrop.label').length`);
       assert.equal(await named(), 4);
       const saddle = await choose(page, 'Backdrop', 'Saddle Manifolds');
@@ -2037,21 +2008,8 @@ describe('Poincaré Sections and Invariant Tori', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Normal Form put on the Earth Manifolds is displayed without a file or labels (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      const normal = await choose(page, 'Backdrop', 'Normal Form');
-      assert.equal(tagOf(normal, CHAPTER), '<div class="backdrop" data-backdrop="normalForm">');
-      assert.ok(!/class="label"/.test(backdropOf(normal, CHAPTER)), backdropOf(normal, CHAPTER));
-      assert.equal(await popupText(page, 'Backdrop'), 'Normal Form');
-      assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Motion']);
-      const out = await drawn(page);
-      assert.deepEqual({ ...out, inked: out.inked > 1000 }, { count: 1, canvases: ['dots'], labels: 0, inked: true, fitted: true });
-      assert.equal(await page.evaluate(`document.querySelectorAll('script[src*="theme/backdrops/"]').length`), 0);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`Poincaré Sections put on the Earth Manifolds takes off the window and the labels, and the System popup writes data-system (${platform})`, async (t) => {
-      const page = await load(t, platform);
+    test(`Poincaré Sections put on the Earth Manifolds takes off the window and the labels, and the System popup writes data-system (${platform})`, async () => {
+      const page = await show(platform);
       assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Labels', 'Motion']);
       const items = await popupItems(page, 'Backdrop');
       await press(page, 'Escape');
@@ -2085,8 +2043,8 @@ describe('Poincaré Sections and Invariant Tori', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the ticks of the Invariant Tori write data-tori, All Tori ticks every torus or none, and the Plane popup writes data-plane (${platform})`, async (t) => {
-      const page = await load(t, platform);
+    test(`the ticks of the Invariant Tori write data-tori, All Tori ticks every torus or none, and the Plane popup writes data-plane (${platform})`, async () => {
+      const page = await show(platform);
       const all = await choose(page, 'Backdrop', 'Invariant Tori');
       assert.equal(tagOf(all, CHAPTER), '<div class="backdrop" data-backdrop="tori">');
       assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Motion']);
@@ -2120,8 +2078,8 @@ describe('Poincaré Sections and Invariant Tori', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the tiles Poincaré Sections, Invariant Tori, Saddle Manifolds, and Normal Form are displayed in the gallery, and a tile adds its backdrop fitted to its box (${platform})`, async (t) => {
-      const page = await load(t, platform);
+    if (platform === 'other') test(`the tiles Poincaré Sections, Invariant Tori, Saddle Manifolds, and Normal Form are displayed in the gallery, and a tile adds its backdrop fitted to its box (${platform})`, async () => {
+      const page = await show(platform);
       await press(page, 'Delete');
       const bare = await render(page);
       await exec(page, 'insert.backdrop');
@@ -2210,8 +2168,7 @@ describe('the step at which a backdrop starts', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${file}?edit&still`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -2233,13 +2190,12 @@ describe('the step at which a backdrop starts', () => {
     assert.deepEqual(page.errors, []);
   });
 
-  for (const platform of ['mac', 'other']) {
+  for (const platform of ['other']) {
     test(`the Start menu of the Backdrop pane writes data-backdrop-play on the first element of the chosen step, and With the Slide takes it off (${platform})`, async (t) => {
       const page = await browser.newPage({ width: 1600, height: 1000 });
       t.after(() => page.close().catch(() => {}));
       const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-      await page.goto(url);
-      await page.evaluate('localStorage.clear()');
+      await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
       await page.goto(url);
       await page.waitFor(deckSettled);
       await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

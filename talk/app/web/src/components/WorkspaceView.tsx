@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, copyText, HttpError, type ExportJob, type FileEntry, type GitPullResult, type Member, type PreloadedProject, type Project } from '../api.ts';
+import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
 import { Files } from './Files.tsx';
@@ -156,6 +157,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   const phone = usePhone();
   const [opened, setOpened] = useState<string | null>(null);
   const drafts = useRef(new Map<string, Draft>());
+  const renames = useRef<Move[]>([]);
   const [openFolders] = useState(() => new Set<string>());
   const [showShare, setShowShare] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
@@ -175,6 +177,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
   const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
+  const [waited, setWaited] = useState(false);
   const fromDeck = useRef<(data: FromDeck) => void>(() => {});
   const inserts = useRef({ asked: 0, waiting: new Map<number, { done(): void; fail(e: Error): void }>() });
 
@@ -229,6 +232,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
     const tv = `&tv=${encodeURIComponent(themeVersion)}${far()}`;
     setFrameSrc(null);
     setReady(false);
+    setWaited(false);
     const pending = frameKey === 0 && fallbackTicket.current ? fallbackTicket.current : api.createProjectTicket(projectId);
     fallbackTicket.current = null;
     pending.then(
@@ -537,6 +541,11 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
         canManage,
       };
     },
+    rename: async ({ path, to, folder }) => {
+      await (folder === true ? api.renameFolder : api.renameFile)(projectId, String(path), String(to));
+      renames.current.push({ from: String(path), to: String(to), folder: folder === true });
+      await loadFiles();
+    },
     diff: () => api.gitDiff(projectId),
     commit: async ({ message, sync }) => {
       const res = await api.gitCommit(projectId, { message: typeof message === 'string' && message ? message : undefined, sync: sync === true });
@@ -560,16 +569,18 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
     },
   };
 
+  const over = !missing && !KEEPS_BAR.test(themeVersion ?? '');
+  const titled = !over || waited;
   const titlebar = (
-    <header className={missing || KEEPS_BAR.test(themeVersion ?? '') ? 'titlebar' : 'titlebar over'}>
+    <header className={over ? 'titlebar over' : 'titlebar'}>
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
         <img src="/brand/favicon-192x192.png" alt="" />
         <svg className="home" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M3.5 9.25 10 3.75l6.5 5.5 M5.25 8v8.25h9.5V8 M8.5 16.25v-4.5h3v4.5" />
         </svg>
       </button>
-      {project && <strong>{project.title}</strong>}
-      {upgradeAvailable && canEdit && (
+      {titled && project && <strong>{project.title}</strong>}
+      {titled && upgradeAvailable && canEdit && (
         <button type="button" className="btn plain" onClick={() => void openUpgrade()}>
           Update theme…
         </button>
@@ -595,7 +606,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
     <div className="workspace">
       {!ready && titlebar}
       {frameSrc ? (
-        <iframe key={frameKey} ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow="fullscreen; clipboard-read; clipboard-write" />
+        <iframe key={frameKey} ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow="fullscreen; clipboard-read; clipboard-write" onLoad={({ currentTarget: frame }) => void setTimeout(() => frame.isConnected && setWaited(true), 5000)} />
       ) : (
         <div className="frame" />
       )}
@@ -612,6 +623,11 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
           onOpen={openFromTree}
           onChanged={loadFiles}
           onClose={() => showTree(false)}
+          onRenamed={(path, to, folder) => {
+            renames.current.push({ from: path, to, folder });
+            toDeck({ type: 'slides:renamed', path, to, folder });
+          }}
+          onHistory={(redo) => toDeck({ type: 'slides:history', redo })}
           onInsert={insertOnSlide}
           onHint={hintOnSlide}
           open={openFolders}
@@ -628,6 +644,7 @@ export function WorkspaceView({ projectId, preloaded, onBack }: Props) {
           sheet={phone}
           style={phone || !tree.main ? undefined : { ...frameRect(tree.main), clipPath: uncovered(tree.main, tree.covers) }}
           drafts={drafts.current}
+          renames={renames.current}
           onClose={() => setOpened(null)}
           onSaved={loadFiles}
         />

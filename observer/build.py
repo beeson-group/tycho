@@ -43,6 +43,7 @@ CATALOG_TOOL = ("index.html", "tool.css", "page.js", "catalog.js", "parameter-pa
 SOLAR_SYSTEM_EPHEMERIS = "solar-system-ephemeris"
 SOLAR_SYSTEM_EPHEMERIS_EXAMPLE = ROOT / "examples" / SOLAR_SYSTEM_EPHEMERIS
 SOLAR_SYSTEM_EPHEMERIS_INPUT = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "ephemeris.tyd"
+SOLAR_SYSTEM_MOONS_INPUT = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "inner-moons.tyd"
 KERNELS = SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "kernels.json"
 HOME_MAP_BYTES = 150_000
 STUB_SAMPLES = 8
@@ -105,6 +106,7 @@ class Input(NamedTuple):
 INPUTS = (
     Input(CATALOG_INPUT, "v0.5.0", "b0003e623ac863114010f43337a226f7bb626e08f3b5c42f11a3e97ce3f935a3"),
     Input(SOLAR_SYSTEM_EPHEMERIS_INPUT, "ephemeris-2026-12", "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b"),
+    Input(SOLAR_SYSTEM_MOONS_INPUT, "ephemeris-2026-12", "e8b3f60e9111f96b8eafa3306182f0bce06e4000648fd642b342a3713007de6c"),
 )
 
 
@@ -126,8 +128,8 @@ TOOLS = (
         SOLAR_SYSTEM_EPHEMERIS,
         "Solar system",
         "Solar system ephemeris",
-        "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
-        "The Sun, the planets, Pluto, Ceres, Halley's comet, 13 moons, and 5 spacecraft, "
+        "79 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
+        "The Sun, the planets, Pluto, Ceres, Halley's comet, 67 moons, and 5 spacecraft, "
         "at the positions of the SPICE kernels of NAIF and of JPL's Horizons. "
         "From 2050, Pioneer 10, Pioneer 11, and New Horizons follow a Kepler orbit about the Sun. "
         "A press of a button flies to its body. "
@@ -499,7 +501,7 @@ def arrays_by_view(
     home, later = dict(whole), {}
     for view in views[1:]:
         inner = [v["panel"] for v in view.get("views", ())]
-        maps = [f"maps/{name}" for name in inner]
+        maps = [f"maps/{name}" for name in inner if f"maps/{name}" in whole]
         if source.stored_size(f"maps/{view['panel']}") > home_map_bytes:
             maps.append(f"maps/{view['panel']}")
         paths = [
@@ -676,7 +678,7 @@ def map_credits() -> dict[str, str]:
 def map_scales() -> dict[str, float]:
     example = load("solar_system_ephemeris_example", SOLAR_SYSTEM_EPHEMERIS_EXAMPLE / "build.py")
     radii = {"sun": example.SUN_RADIUS_KM}
-    radii.update({body.name: body.radius_km for body in (*example.PLANETS, *example.MOONS)})
+    radii.update({body.name: body.radius_km for body in (*example.PLANETS, *example.MOONS, *example.INNER_MOONS)})
     radii.update({name: radius for name, _label, radius, _color in example.SMALL_BODIES if radius is not None})
     scales = {name: 2 * math.pi * radius for name, radius in radii.items()}
     inner, outer = ty.scene._SATURN_RINGS_KM

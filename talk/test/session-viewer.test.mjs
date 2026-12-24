@@ -112,6 +112,9 @@ test('a viewer of a managed project gets no editable text, no Format panel, and 
   assert.equal(await page.evaluate(order), 'One,Two');
 
   assert.equal(await page.evaluate(`${APP}.history.canUndo`), false);
+  await page.evaluate(`${APP}.commands.run('view.comments').then(() => (localStorage.setItem('beeson-inspector', '0'), window.__before = true, location.reload()))`);
+  await page.waitFor(`!window.__before && document.querySelector('[role=tab][aria-selected=true]')?.textContent === 'Comments' && ${APP}.readOnly`, 60_000);
+  assert.equal(await page.evaluate(`localStorage.getItem('beeson-inspector')`), '0', 'the panel that a viewer reads changes the setting of the editor');
   clean(page);
 });
 

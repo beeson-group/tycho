@@ -2,6 +2,7 @@ import type { Client } from './client.ts';
 import { Column } from './column.ts';
 import { make, style } from './dom.ts';
 import type { GitEntry } from './git-pane.ts';
+import { keepRename } from './renames.ts';
 import { loadScript, SCRIPT } from './script.ts';
 import { addStateItem } from './state.ts';
 
@@ -12,7 +13,7 @@ const CSS = `
 .beeson-edit-titlebar .lead button.beeson-session-back svg { flex: none; color: var(--ed-muted); }
 .beeson-edit-titlebar .lead button.beeson-session-back .logo { display: block; width: 18px; height: 18px; border-radius: 50%; }
 .beeson-edit-titlebar .lead button.beeson-session-back:has(.logo) { padding: 0 4px; }
-.beeson-edit-titlebar.narrow .lead button.beeson-session-back { padding: 0 2px; }
+.beeson-edit-titlebar.narrow .lead button.beeson-session-back { padding: 0 2px 0 4px; }
 .beeson-edit-titlebar.narrow .lead button.beeson-session-back .name { display: none; }
 .beeson-edit-titlebar .lead button.beeson-session-back .home { display: none; color: var(--ed-text); }
 .beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .logo { display: none; }
@@ -49,7 +50,6 @@ export function install(client: Client): void {
   back.type = 'button';
   back.title = 'Back to the talks';
   back.setAttribute('aria-label', 'Back to the talks');
-  back.hidden = true;
   const logo = make('img', 'logo');
   logo.alt = '';
   logo.addEventListener('error', () => logo.replaceWith(client.shell.icon('chevron-left', 16), make('span', 'name', 'Talks')), { once: true });
@@ -59,6 +59,9 @@ export function install(client: Client): void {
   back.append(logo, home);
   back.addEventListener('click', () => post({ type: 'slides:back' }));
   client.shell.lead.prepend(back);
+  const named = () => client.port.title(client.connection === 'joining' && client.retryAt === null ? '' : state.title || null);
+  named();
+  client.on('state', named);
   let told = '';
   let framed = 0;
   const soon = () => (framed ||= requestAnimationFrame(tell));
@@ -79,7 +82,6 @@ export function install(client: Client): void {
     else layers.disconnect();
     tell();
   });
-  column.switcher.hidden = true;
   column.start();
   for (const item of ITEMS) {
     client.shell.define({
@@ -150,6 +152,11 @@ export function install(client: Client): void {
       waiting.delete(id as number);
       return ok === true ? w.done(value) : w.fail(new Error(typeof error === 'string' && error ? error : 'That did not work'));
     }
+    if (ev.data?.type === 'slides:renamed') {
+      const { path, to, folder } = ev.data as { path?: unknown; to?: unknown; folder?: unknown };
+      return void keepRename(client.app, (from, to, folder) => call('rename', { path: from, to, folder }), String(path), String(to), folder === true);
+    }
+    if (ev.data?.type === 'slides:history') return void client.app.commands.run(ev.data.redo === true ? 'edit.redo' : 'edit.undo').catch((e: unknown) => client.app.fail(e));
     if (ev.data?.type === 'slides:insert-hint') return client.shell.tree.hint(String(ev.data.path), pointOf(ev.data.at));
     if (ev.data?.type === 'slides:insert') {
       const { id, path, near } = ev.data as { id?: unknown; path?: unknown; near?: unknown };
@@ -177,9 +184,8 @@ export function install(client: Client): void {
       gitItem = true;
       addStateItem({ label: 'Git and GitHub', run: openGit });
     }
-    back.hidden = false;
     column.switcher.hidden = !state.shown.has('files');
-    client.port.title(state.title || null);
+    named();
     tell();
   });
   post({ type: 'slides:ready' });

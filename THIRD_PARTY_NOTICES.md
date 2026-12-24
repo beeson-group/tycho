@@ -69,21 +69,27 @@ SOFTWARE.
 
 ## Maps of bodies
 
-pytycho ships 25 maps in `pytycho/_maps/`, and a scene embeds a map only
+pytycho ships 34 maps in `pytycho/_maps/`, and a scene embeds a map only
 for the bodies that are declared with it. We made each map from a work of
 NASA, the Jet Propulsion Laboratory (JPL), the U.S. Geological Survey (USGS),
 the Planetary Data System (PDS), or the Outer Planet Atmospheres Legacy
 program (OPAL) of the Hubble Space Telescope, and saved it as WebP. We resized
 each map to 2048 by 1024 pixels, or the map of Mars to 8192 by 4096 pixels,
-and kept the maps of Deimos, Titania, Oberon, Uranus, and Neptune at the size
-of their sources. We also rendered a disk of 128 by 128 pixels from each
-map, in `pytycho/_maps/disks/`. We tinted the gray maps of Mercury, Phobos, Deimos, Ceres,
-Europa, Callisto, Titan, Titania, Oberon, and Charon. We turned the maps of
-Europa, Saturn, Enceladus, Titan, Ceres, Ganymede, Callisto, and Pluto by 180
-degrees of longitude, so that longitude 0 is at the center of every map. We
-joined the two halves of the map of Venus, which is in simulated color. In
-its source, the gaps of the radar mosaic were filled with altimetry of the
-Pioneer Venus Orbiter or with a constant color.
+and kept the maps of Deimos, Miranda, Ariel, Umbriel, Titania, Oberon, Uranus,
+and Neptune at the size of their sources. We also rendered a disk of 128 by
+128 pixels from each map, in `pytycho/_maps/disks/`. We tinted the gray maps
+of Mercury, Phobos, Deimos, Ceres, Amalthea, Europa, Callisto, Titan, Miranda,
+Ariel, Umbriel, Titania, Oberon, and Charon. We scaled the brightness of the
+maps of Amalthea, Miranda, Ariel, and Umbriel toward the brightness of these
+moons. We turned the maps of Amalthea, Europa, Saturn, Mimas, Enceladus,
+Tethys, Dione, Rhea, Titan, Iapetus, Ceres, Ganymede, Callisto, and Pluto by
+180 degrees of longitude, so that longitude 0 is at the center of every map.
+We replaced the dark lines at the borders of the sources of Mimas, Tethys,
+Dione, Rhea, Iapetus, Miranda, Ariel, and Umbriel, which are a few pixels
+wide, with the pixels beside them. We joined the two halves of the map of
+Venus, which is in simulated color. In its source, the gaps of the radar
+mosaic were filled with altimetry of the Pioneer Venus Orbiter or with a
+constant color.
 
 We filled the gaps of the maps of Jupiter, Europa, and Saturn, and the parts
 of the other maps that were not imaged, from the nearest imaged latitudes. A
@@ -101,6 +107,9 @@ part, flat, with a soft edge. The filled parts are listed below.
 - The north of Triton, north of a line between 0 and 45 degrees north.
 - The north of Titania and of Oberon, north of a line between 5 and 40
   degrees south.
+- The north of Miranda, north of a line between 5 and 30 degrees south.
+- The north of Ariel, north of a line between 5 and 65 degrees south.
+- The north of Umbriel, north of a line between 0 and 50 degrees south.
 
 | Map | Source | Credit |
 |---|---|---|
@@ -110,11 +119,17 @@ part, flat, with a soft edge. The filled parts are listed below.
 | `mars.webp` | Viking MDIM 2.1 color mosaic, https://astrogeology.usgs.gov/search/map/mars_viking_mdim21_clrmosaic_1km | NASA/JPL/USGS |
 | `phobos.webp` | NASA 3D Resources, https://github.com/nasa/NASA-3D-Resources | NASA |
 | `jupiter.webp` | PIA07782, https://science.nasa.gov/photojournal/cassinis-best-maps-of-jupiter-cylindrical-map | NASA/JPL/Space Science Institute |
+| `amalthea.webp` | Stooke Small Bodies Maps V1.0, the file amalcyl.jpg, https://sbn.psi.edu/pds/resource/stookemaps.html, DOI 10.26033/a1dy-7451 | Philip Stooke, PDS Small Bodies Node, CC0 1.0 |
 | `europa.webp` | Voyager and Galileo SSI global mosaic, https://planetarymaps.usgs.gov/mosaic/Europa_Voyager_GalileoSSI_global_mosaic_500m.tif | NASA/JPL/USGS |
 | `saturn.webp` | Cassini ISS global color map, Li et al. (2023), https://atmos.nmsu.edu/PDS/data/PDS4/co_iss_global-maps/ | NASA/JPL/Space Science Institute, PDS Atmospheres Node |
 | `saturn-rings.webp` | Colors of PIA11142, https://science.nasa.gov/photojournal/a-full-sweep-of-saturns-rings, and opacity of the Voyager 2 PPS occultation of δ Scorpii, https://pds-rings.seti.org/holdings/volumes/VG_28xx/VG_2801/ | NASA/JPL/Space Science Institute, PDS Ring-Moon Systems Node |
+| `mimas.webp` | PIA18437, https://science.nasa.gov/photojournal/color-maps-of-mimas-2014/ | NASA/JPL-Caltech/Space Science Institute/Lunar and Planetary Institute |
 | `enceladus.webp` | PIA18435, https://science.nasa.gov/photojournal/color-maps-of-enceladus-2014 | NASA/JPL-Caltech/Space Science Institute/Lunar and Planetary Institute |
+| `tethys.webp` | PIA18439, https://science.nasa.gov/photojournal/color-maps-of-tethys-2014/ | NASA/JPL-Caltech/Space Science Institute/Lunar and Planetary Institute |
+| `dione.webp` | PIA18434, https://science.nasa.gov/photojournal/color-maps-of-dione-2014/ | NASA/JPL-Caltech/Space Science Institute/Lunar and Planetary Institute |
+| `rhea.webp` | PIA18438, https://science.nasa.gov/photojournal/color-maps-of-rhea-2014/ | NASA/JPL-Caltech/Space Science Institute/Lunar and Planetary Institute |
 | `titan.webp` | PIA22770, https://science.nasa.gov/photojournal/titan-mosaic-the-surface-under-the-haze | NASA/JPL-Caltech/University of Arizona |
+| `iapetus.webp` | PIA18436, https://science.nasa.gov/photojournal/color-maps-of-iapetus-2014/ | NASA/JPL-Caltech/Space Science Institute/Lunar and Planetary Institute |
 | `mercury.webp` | PIA16298, https://science.nasa.gov/photojournal/a-world-view/ | NASA/Johns Hopkins University Applied Physics Laboratory/Carnegie Institution of Washington |
 | `venus.webp` | PIA00256, https://science.nasa.gov/photojournal/venus-simple-cylindrical-map-of-surface-eastern-half/, and PIA00255, https://science.nasa.gov/photojournal/venus-simple-cylindrical-map-of-surface-western-half/ | NASA/JPL |
 | `deimos.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/mar2kuu2.jpg | NASA/JPL-Caltech |
@@ -123,8 +138,11 @@ part, flat, with a soft edge. The filled parts are listed below.
 | `ganymede.webp` | Voyager and Galileo SSI global color mosaic, https://planetarymaps.usgs.gov/mosaic/Ganymede_Voyager_GalileoSSI_Global_ClrMosaic_1435m.tif | NASA/JPL/USGS |
 | `callisto.webp` | Voyager and Galileo SSI global mosaic, https://planetarymaps.usgs.gov/mosaic/Callisto_Voyager_GalileoSSI_global_mosaic_1km.tif | NASA/JPL/USGS |
 | `uranus.webp` | OPAL global map of 2024, https://archive.stsci.edu/missions/hlsp/opal/cycle32/uranus/hlsp_opal_hst_wfc3-uvis_uranus-2024a_f657n-f547m-f467m_v1_globalmap.tif, DOI 10.17909/T9G593 | NASA, ESA, A.A. Simon, M.H. Wong, CC BY 4.0 |
-| `titania.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura3vuu2.jpg | NASA/JPL-Caltech |
-| `oberon.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura4vuu2.jpg | NASA/JPL-Caltech |
+| `miranda.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura5vuu2.jpg | NASA/JPL-Caltech/USGS |
+| `ariel.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura1vuu2.jpg | NASA/JPL-Caltech/USGS |
+| `umbriel.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura2vuu2.jpg | NASA/JPL-Caltech/USGS |
+| `titania.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura3vuu2.jpg | NASA/JPL-Caltech/USGS |
+| `oberon.webp` | JPL Solar System Simulator map, https://maps.jpl.nasa.gov/tmaps/pix/ura4vuu2.jpg | NASA/JPL-Caltech/USGS |
 | `neptune.webp` | OPAL global map of 2025, https://archive.stsci.edu/missions/hlsp/opal/cycle32/neptune/hlsp_opal_hst_wfc3-uvis_neptune-2025b_f467m-f547m-f657n_v1_globalmap.tif, DOI 10.17909/T9G593 | NASA, ESA, A.A. Simon, M.H. Wong, CC BY 4.0 |
 | `triton.webp` | PIA18668, https://science.nasa.gov/photojournal/map-of-triton/ | NASA/JPL-Caltech/Lunar & Planetary Institute |
 | `pluto.webp` | PIA11707, https://science.nasa.gov/photojournal/pluto-color-map/ | NASA/JHUAPL/SwRI |
@@ -141,10 +159,13 @@ Uranus and Neptune, and their disks of 128 by 128 pixels, are used under the
 Creative Commons Attribution 4.0 International license,
 https://creativecommons.org/licenses/by/4.0/, and we resampled them, joined
 the columns at longitude -180 and 180, filled their unimaged parts, and
-rendered the disks from them.
+rendered the disks from them. The map of Amalthea
+was released under the Creative Commons Zero v1.0 Universal dedication,
+https://creativecommons.org/publicdomain/zero/1.0/, as stated at
+https://sbn.psi.edu/pds/resource/doi/stookemaps_1.0.html.
 
-The Photojournal pages of PIA16298, PIA11707, PIA21860, and PIA18668 credit
-NASA together with the institutions named in the table and do not name a
+The Photojournal pages of PIA16298, PIA11707, PIA21860, PIA18668, PIA18434,
+PIA18436, PIA18437, PIA18438, and PIA18439 credit NASA together with the institutions named in the table and do not name a
 copyright holder. NASA marks third-party works on its sites with the name of
 their copyright holder, as stated at
 https://www.nasa.gov/nasa-brand-center/images-and-media/, and JPL notes in the

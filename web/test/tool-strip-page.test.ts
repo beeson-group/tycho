@@ -152,8 +152,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
         `const r = tool('zoom').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };`,
       );
       if (s.mobile) {
-        await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
-        await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await chrome.touchTap(at.x, at.y);
       } else {
         await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
         await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
@@ -422,8 +421,7 @@ describe.skipIf(chromePath === null)('the tool strip of a viewer', () => {
   it('shows a tapped tool by its color alone, with no background left by the hover of the tap', async () => {
     await open('few', SIZES[1]);
     const at = await call<{ x: number; y: number }>(`const b = tool('zoom').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 };`);
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await chrome.touchTap(at.x, at.y);
     await call(`for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));`);
     expect(await call(`return [tool('zoom').getAttribute('aria-pressed'), getComputedStyle(tool('zoom')).backgroundColor];`)).toEqual([
       'true',

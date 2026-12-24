@@ -505,12 +505,12 @@ dev = [
     { name = "jsonschema", specifier = ">=4.18" },
     { name = "nox", specifier = ">=2025.5" },
     { name = "pytest", specifier = ">=9" },
-    { name = "spiceypy", specifier = ">=6" },
+    { name = "spiceypy", specifier = ">=8" },
 ]
 test = [
     { name = "jsonschema", specifier = ">=4.18" },
     { name = "pytest", specifier = ">=9" },
-    { name = "spiceypy", specifier = ">=6" },
+    { name = "spiceypy", specifier = ">=8" },
 ]
 
 [[package]]

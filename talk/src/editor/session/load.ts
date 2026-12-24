@@ -61,7 +61,7 @@ export function load(app: App, port: Port): () => Promise<boolean> {
     }
     const bar = document.querySelector<HTMLElement>('.beeson-edit-titlebar .right') ?? document.body;
     const lead = document.querySelector<HTMLElement>('.beeson-edit-titlebar .lead') ?? document.body;
-    return entry.start({ app, port, dialog: (o) => new Dialog(o), modePicker, icon, bar, lead, download: (text) => void downloadFull(app, text), define: (command) => (app.commands.define(command), app.invalidate()), menu: (items, options) => openMenu(app, items, options), slidesAt, changedSlides, onSlides, media, tree: treeHooks(app), presence: hooks(app), slides: slideHooks(app), groups: (els) => groups(app, els), history: historyShell(app), comments: commentsShell(app) });
+    return entry.start({ app, port, dialog: (o) => new Dialog(o), modePicker, icon, bar, lead, download: (text) => void downloadFull(app, text), define: (command) => (app.commands.extend(command), app.invalidate()), menu: (items, options) => openMenu(app, items, options), slidesAt, changedSlides, onSlides, media, tree: treeHooks(app), presence: hooks(app), slides: slideHooks(app), groups: (els) => groups(app, els), history: historyShell(app), comments: commentsShell(app) });
   };
 }
 

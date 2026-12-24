@@ -47,6 +47,13 @@ const editor = await build({
 
 await build({
   ...common,
+  entryPoints: [fileURLToPath(new URL('src/editor/places.ts', root))],
+  outfile: fileURLToPath(new URL('theme/editor-places.js', root)),
+  banner: { js: `/*! editor-places.js ${version}, the places of the parts of the beeson editor before it is loaded. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. */` },
+});
+
+await build({
+  ...common,
   entryPoints: [fileURLToPath(new URL('src/editor/tex/sheets.ts', root))],
   outfile: fileURLToPath(new URL('theme/editor-tex.js', root)),
   banner: { js: `/*! editor-tex.js ${version}, the sheets of the preamble and the bibliography of the beeson editor. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. */` },

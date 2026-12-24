@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sys
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from pytycho.container import Container
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "solar-system-ephemeris"
 EPHEMERIS = ROOT / "examples" / "solar-system-ephemeris" / "ephemeris.tyd"
+MOONS = EPHEMERIS.with_name("inner-moons.tyd")
 
 
 def _load(name: str):
@@ -28,6 +31,8 @@ def _load(name: str):
 
 fetch = _load("fetch")
 build = _load("build")
+sys.modules["fetch"] = fetch
+fetch_moons = _load("fetch_moons")
 
 
 def test_the_parser_reads_the_states_and_the_target_of_a_recorded_answer():
@@ -200,6 +205,99 @@ def test_the_written_ephemeris_holds_every_body_in_km_and_days_from_j2000():
     assert all("kepler_from" in bodies[name] for name in ("pioneer-10", "pioneer-11", "new-horizons"))
 
 
+def test_the_kernels_of_the_moons_hold_54_inner_and_393_small_moons_each_once():
+    listed = json.loads((EPHEMERIS.parent / "moon-kernels.json").read_text(encoding="utf-8"))
+    inner = [str(target) for targets in listed["inner_moons"].values() for target in targets]
+    small = [target for moons in listed["small_moons"].values() for target in moons]
+    from_horizons = {b.target for b in fetch_moons.INNER_MOONS if b.name in fetch_moons.HORIZONS_STEP_MINUTES}
+    assert sorted([*inner, *from_horizons]) == sorted(b.target for b in fetch_moons.INNER_MOONS)
+    assert len(fetch_moons.INNER_MOONS) == 54
+    assert Counter(target[0] for target in small) == {"5": 107, "6": 268, "7": 10, "8": 8}
+    today = {b.target for b in fetch.BODIES}
+    assert len({*inner, *from_horizons, *small, *today}) == 54 + 393 + len(today)
+    named = {
+        k["name"] for path in ("kernels.json", "moon-kernels.json") for k in json.loads((EPHEMERIS.parent / path).read_text())["kernels"]
+    }
+    assert {*listed["inner_moons"], *listed["small_moons"]} <= named
+
+
+def test_the_page_shows_each_inner_moon_that_is_sampled_about_its_planet():
+    planets = {b.name: f"{b.target[0]}99" for b in fetch.BODIES}
+    shown = {m.name: planets[m.planet] for m in build.INNER_MOONS}
+    assert shown == {b.name: b.center for b in fetch_moons.INNER_MOONS}
+
+
+NEEDS_MOONS = pytest.mark.skipif(
+    not EPHEMERIS.is_file() or not MOONS.is_file(),
+    reason="needs examples/solar-system-ephemeris/ephemeris.tyd and inner-moons.tyd, which observer/build.py --fetch downloads",
+)
+
+
+@NEEDS_MOONS
+def test_the_54_inner_moons_are_written_within_a_thousandth_of_their_distance_and_turn_in_their_periods():
+    container = Container.read(MOONS)
+    moons = container.meta["bodies"]
+    assert list(moons) == [b.name for b in fetch_moons.INNER_MOONS]
+    for body in fetch_moons.INNER_MOONS:
+        meta = moons[body.name]
+        assert container.array(f"{body.name}/positions").shape == (meta["samples"], 3)
+        assert meta["largest_error_km"] <= meta["target_km"] == body.tolerance_km
+        assert meta["start"] - 1e-6 <= fetch.days_of(fetch.START) - 3 * meta["step"]
+        assert meta["start"] + (meta["samples"] - 4) * meta["step"] + 1e-6 >= fetch.days_of(body.stop)
+        assert build.sidereal_period(meta["frame"]) == pytest.approx(body.period_days, rel=2e-3), body.name
+    assert sum(body.stop < fetch.STOP for body in fetch_moons.INNER_MOONS) == 11
+
+
+HORIZONS = json.loads((FIXTURES / "moons.json").read_text(encoding="utf-8"))
+MOON_OF_TARGET = {b.target: b for b in (*fetch.BODIES, *fetch_moons.INNER_MOONS)}
+
+
+@NEEDS_MOONS
+@pytest.mark.parametrize("target", HORIZONS)
+def test_a_moon_is_where_horizons_places_it_and_moves_and_tilts_as_in_horizons(target):
+    source, body = build.read_input(EPHEMERIS), MOON_OF_TARGET[target]
+    states = np.array(HORIZONS[target])
+    t, r, v = states[:, 0] - 2451545.0, states[:, 1:4], states[:, 4:7] * fetch.SECONDS_PER_DAY
+    distance = np.linalg.norm(r, axis=1)
+    half = 1e-3 * body.period_days
+    before, at, after = (build.positions_at(source, body.name, t + dt) for dt in (-half, 0.0, half))
+    velocity = (after - before) / (2 * half)
+    assert np.all(np.linalg.norm(at - r, axis=1) <= 1.05 * fetch_moons.ORBIT_SHARE * distance)
+    turn = np.einsum("ij,ij->i", velocity, v) / np.linalg.norm(velocity, axis=1) / np.linalg.norm(v, axis=1)
+    assert np.all(np.degrees(np.arccos(np.clip(turn, -1.0, 1.0))) < 0.5)
+    ours, theirs = np.cross(at, velocity), np.cross(r, v)
+    inclinations = [np.degrees(np.arccos(h[:, 2] / np.linalg.norm(h, axis=1))) for h in (ours, theirs)]
+    np.testing.assert_allclose(inclinations[0], inclinations[1], atol=0.1)
+
+
+IAU_MERIDIANS_AT_URANUS = {
+    "cordelia": (127.69, -1074.520573),
+    "ophelia": (130.35, -956.406815),
+    "bianca": (105.46, -828.391476),
+    "cressida": (59.16, -776.581632),
+    "desdemona": (95.08, -760.053169),
+    "juliet": (302.56, -730.125366),
+    "portia": (25.03, -701.486587),
+    "rosalind": (314.90, -644.631126),
+    "belinda": (297.46, -577.362817),
+    "puck": (91.24, -472.545069),
+}
+
+
+@NEEDS_MOONS
+@pytest.mark.parametrize("name", IAU_MERIDIANS_AT_URANUS)
+def test_an_inner_moon_of_uranus_is_where_voyager_2_saw_it_in_january_1986(name):
+    days = fetch.days_of(datetime(1986, 1, 24)) + np.linspace(-1.5, 1.5, 1501)
+    axis = build.pole((257.31, -15.18))
+    node = np.cross(build.rotation_matrix("x", np.array(-build.OBLIQUITY)) @ np.array([0.0, 0.0, 1.0]), axis)
+    node /= np.linalg.norm(node)
+    toward = -build.positions_at(build.read_input(EPHEMERIS), name, days)
+    seen = np.degrees(np.arctan2(toward @ np.cross(axis, node), toward @ node))
+    at_epoch, rate = IAU_MERIDIANS_AT_URANUS[name]
+    apart = np.degrees(np.angle(np.exp(1j * np.radians(seen - at_epoch - rate * days)).mean()))
+    assert abs(apart) < 2.0
+
+
 KERNELS = ROOT / "examples" / "solar-system-ephemeris" / "data" / "kernels"
 NEEDS_KERNELS = pytest.mark.skipif(
     not all((KERNELS / k["name"]).is_file() for k in json.loads(fetch.KERNELS.read_text(encoding="utf-8"))["kernels"]),
@@ -257,6 +355,6 @@ def test_a_kernel_with_another_sha_256_is_refused_and_not_kept(tmp_path, monkeyp
     kernel = {"name": "k.bsp", "url": served.as_uri(), "sha256": "0" * 64, "bytes": 14}
     listing.write_text(json.dumps({"kernels": [kernel]}), encoding="utf-8")
     monkeypatch.setattr(fetch, "KERNELS", listing)
-    with pytest.raises(fetch.KernelError, match=r"kernels\.json names 0{64}"):
+    with pytest.raises(fetch.KernelError, match=r"the list of kernels names 0{64}"):
         fetch.load_kernels(tmp_path / "kernels")
     assert list((tmp_path / "kernels").iterdir()) == []

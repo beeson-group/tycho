@@ -96,6 +96,7 @@ const plots: PlotView[] = [];
 
 if (exported()) unpackLarge();
 const EDITING = !exported() && new URLSearchParams(location.search).has('edit');
+if (EDITING && !window.BeesonPlaces && document.readyState === 'loading') document.write(`<script src="${themeFile('editor-places.js')}"></script>`);
 const PLAYED = !EDITING && window.parent !== window && new URLSearchParams(location.search).has('from-editor');
 const RECEIVER = window.parent !== window && /receiver/i.test(location.search);
 const TAB = !EDITING && window.parent === window && !!window.opener && new URLSearchParams(location.search).has('from-editor');
@@ -470,7 +471,10 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (RECEIVER && !/postMessageEvents=true/.test(location.search)) passKeys();
   const editing: Partial<RevealOptions> = EDITING ? { showHiddenSlides: true, focusBodyOnPageVisibilityChange: false } : PLAYED && !RECEIVER ? { postMessageEvents: true } : {};
   if (EDITING && !document.querySelector('script[data-slides-editor]')) document.head.append(Object.assign(document.createElement('script'), { src: themeFile('editor.js') }));
-  await deck.initialize({ ...DEFAULTS, ...editing, ...options, plugins });
+  const config = { ...DEFAULTS, ...editing, ...options, plugins };
+  const size = { w: Number(config.width), h: Number(config.height) };
+  if (size.w > 0 && size.h > 0) window.BeesonPlaces?.(size);
+  await deck.initialize(config);
 
   initChrome();
   initSteps(deck);
@@ -674,6 +678,7 @@ const Beeson = {
 declare global {
   interface Window {
     Beeson: typeof Beeson;
+    BeesonPlaces?: (size: { w: number; h: number }) => void;
   }
 }
 

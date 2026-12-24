@@ -65,9 +65,11 @@ class Body(NamedTuple):
     target: str
     center: str
     period_days: float
-    uncertainty_km: float
+    uncertainty_km: float | None
     source: str
     turning: bool
+    tolerance_km: float | None = None
+    stop: datetime = STOP
 
 
 BODIES = (
@@ -361,23 +363,28 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
+def kernel_file(folder: Path, kernel: dict) -> Path:
+    path = folder / kernel["name"]
+    if path.is_file() and path.stat().st_size == kernel["bytes"] and sha256_of(path) == kernel["sha256"]:
+        return path
+    print(f"downloading {kernel['url']} ({kernel['bytes'] / 1e6:,.0f} MB)", flush=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    pending = path.with_name(f"{path.name}.download")
+    request = urllib.request.Request(kernel["url"], headers={"User-Agent": AGENT})
+    with urllib.request.urlopen(request, timeout=600) as response, pending.open("wb") as file:
+        while chunk := response.read(1 << 24):
+            file.write(chunk)
+    if (found := sha256_of(pending)) != kernel["sha256"]:
+        pending.unlink()
+        raise KernelError(f"{kernel['url']} has the SHA-256 {found}, and the list of kernels names {kernel['sha256']}")
+    pending.replace(path)
+    return path
+
+
 def load_kernels(folder: Path) -> list[dict]:
     kernels = json.loads(KERNELS.read_text(encoding="utf-8"))["kernels"]
-    folder.mkdir(parents=True, exist_ok=True)
     for kernel in kernels:
-        path = folder / kernel["name"]
-        if not (path.is_file() and path.stat().st_size == kernel["bytes"] and sha256_of(path) == kernel["sha256"]):
-            print(f"downloading {kernel['url']} ({kernel['bytes'] / 1e6:,.0f} MB)", flush=True)
-            pending = path.with_name(f"{path.name}.download")
-            request = urllib.request.Request(kernel["url"], headers={"User-Agent": AGENT})
-            with urllib.request.urlopen(request, timeout=600) as response, pending.open("wb") as file:
-                while chunk := response.read(1 << 24):
-                    file.write(chunk)
-            if (found := sha256_of(pending)) != kernel["sha256"]:
-                pending.unlink()
-                raise KernelError(f"{kernel['url']} has the SHA-256 {found}, and kernels.json names {kernel['sha256']}")
-            pending.replace(path)
-        spiceypy.furnsh(str(path))
+        spiceypy.furnsh(str(kernel_file(folder, kernel)))
     return kernels
 
 
@@ -389,13 +396,19 @@ def rotation(axis: str, angle: np.ndarray | float) -> np.ndarray:
 
 
 def position(body: Body, t: np.ndarray) -> np.ndarray:
-    p, _ = spiceypy.spkpos(body.target, np.asarray(t, dtype=np.float64).ravel() * SECONDS_PER_DAY, "ECLIPJ2000", "NONE", body.center)
-    return np.asarray(p, dtype=np.float64).reshape((*np.shape(t), 3))
+    seconds = np.asarray(t, dtype=np.float64).ravel() * SECONDS_PER_DAY
+    order = np.argsort(seconds, kind="stable")
+    p = np.empty((len(seconds), 3))
+    p[order] = spiceypy.cyice.spkpos_v(body.target, seconds[order], "ECLIPJ2000", "NONE", body.center)[0]
+    return p.reshape((*np.shape(t), 3))
 
 
 def turning_frame(body: Body) -> dict[str, float]:
-    t = np.arange(days_of(START), days_of(STOP), body.period_days / 6)
-    r = position(body, t)
+    t = np.arange(days_of(START), days_of(body.stop), body.period_days / 6)
+    return frame_through(t, position(body, t))
+
+
+def frame_through(t: np.ndarray, r: np.ndarray) -> dict[str, float]:
     pole = np.cross(r[:-1], r[1:]).sum(axis=0)
     pole /= np.linalg.norm(pole)
     pole_node, pole_tilt = float(np.arctan2(pole[0], -pole[1])), float(np.arccos(np.clip(pole[2], -1.0, 1.0)))
@@ -460,15 +473,15 @@ def quantum(target_km: float) -> float:
     return float(2.0 ** np.floor(np.log2(target_km / 4)))
 
 
-def check_dates(step: float, count: int) -> np.ndarray:
-    first, last = days_of(START), days_of(STOP)
+def check_dates(body: Body, step: float, count: int) -> np.ndarray:
+    first, last = days_of(START), days_of(body.stop)
     dates = np.random.default_rng(count).uniform(first, last, count)
     return np.concatenate([dates, [first, first + step / 2, last - step / 2, last]])
 
 
 def largest_error(body: Body, frame: dict[str, float] | None, step: float, q: float, count: int) -> float:
     start = days_of(START) - PAD_STEPS * step
-    dates = check_dates(step, count)
+    dates = check_dates(body, step, count)
     k = np.floor((dates - start) / step)
     nodes = start + (k[:, None] + WINDOW[None, :]) * step
     y = np.round(into_frame(frame, nodes, position(body, nodes)) / q) * q
@@ -476,10 +489,15 @@ def largest_error(body: Body, frame: dict[str, float] | None, step: float, q: fl
     return float(np.linalg.norm(out_of_frame(frame, dates, read) - position(body, dates), axis=1).max())
 
 
+def normal_of(frame: dict[str, float]) -> list[float]:
+    pole = rotation("z", frame["pole_node"]) @ rotation("x", frame["pole_tilt"]) @ np.array([0.0, 0.0, 1.0])
+    return [float(x) for x in pole]
+
+
 def sampled(body: Body) -> tuple[np.ndarray, dict]:
-    target_km = max(FLOOR_KM, body.uncertainty_km)
+    target_km = body.tolerance_km or max(FLOOR_KM, body.uncertainty_km or 0.0)
     frame = turning_frame(body) if body.turning else None
-    span = days_of(STOP) - days_of(START)
+    span = days_of(body.stop) - days_of(START)
     q = quantum(target_km)
     for per_revolution in STEP_GRID[16 * body.period_days / span <= STEP_GRID]:
         step = body.period_days / float(per_revolution)
@@ -511,8 +529,7 @@ def sampled(body: Body) -> tuple[np.ndarray, dict]:
         "last": float(t[-1]),
     }
     if frame is not None:
-        pole = rotation("z", frame["pole_node"]) @ rotation("x", frame["pole_tilt"]) @ np.array([0.0, 0.0, 1.0])
-        meta.update(frame=frame, normal=[float(x) for x in pole])
+        meta.update(frame=frame, normal=normal_of(frame))
     print(
         f"{body.name}: {count} samples, {per_revolution:g} per revolution, largest error {error:.3g} km of {target_km:g} km",
         flush=True,

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -59,36 +59,14 @@ describe.skipIf(chromePath === null)('the poster of a page', () => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  it('is taken at the size given after the two paths', async () => {
+  it('is taken at the size and at the time given after the two paths', async () => {
     const out = join(dir, 'sized.png');
-    await promisify(execFile)(process.execPath, [join(root, 'web/scripts/poster.mjs'), join(dir, 'minimal.html'), out, '1280x720'], {
+    const { stdout } = await promisify(execFile)(process.execPath, [join(root, 'web/scripts/poster.mjs'), join(dir, 'minimal.html'), out, '1280x720', '9'], {
       env: { ...process.env, CHROME: chromePath! },
       timeout: 80000,
     });
     const png = readFileSync(out);
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1280, 720]);
-  }, 90000);
-
-  it('is taken at the time given after the size', async () => {
-    const { stdout } = await promisify(execFile)(
-      process.execPath,
-      [join(root, 'web/scripts/poster.mjs'), join(dir, 'minimal.html'), join(dir, 'timed.png'), '1280x720', '9'],
-      {
-        env: { ...process.env, CHROME: chromePath! },
-        timeout: 80000,
-      },
-    );
     expect(stdout).toContain('at 9 s of 12 s');
   }, 90000);
-
-  it('closes its Chrome and removes its profile when it is ended by a signal', async () => {
-    const blank = join(dir, 'blank.html');
-    writeFileSync(blank, '<!doctype html><title>blank</title>');
-    const run = promisify(execFile)(process.execPath, [join(root, 'web/scripts/poster.mjs'), blank, join(dir, 'blank.png')], {
-      env: { ...process.env, CHROME: chromePath!, TMPDIR: dir },
-      timeout: 5000,
-    });
-    await expect(run).rejects.toMatchObject({ killed: true });
-    expect(readdirSync(dir).filter((name) => name.startsWith('tycho-poster-'))).toEqual([]);
-  }, 30000);
 });

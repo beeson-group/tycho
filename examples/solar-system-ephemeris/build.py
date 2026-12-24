@@ -16,6 +16,8 @@ import pytycho as ty
 
 HERE = Path(__file__).resolve().parent
 INPUT_SHA256: str | None = "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b"
+MOONS_INPUT = "inner-moons.tyd"
+MOONS_SHA256: str | None = "e8b3f60e9111f96b8eafa3306182f0bce06e4000648fd642b342a3713007de6c"
 TITLE = "Solar system ephemeris, 1972 to 2062"
 AU_KM = 1.495978707e8
 GM_SUN_AU3_PER_DAY2 = 2.959122082855911e-4
@@ -60,6 +62,7 @@ SUN_SIZE = 14.0
 PLANET_SIZE = 10.0
 DOT_SIZE = 5.0
 MOON_SIZE = 7.0
+LISTED_MOON_SIZE = 3.0
 L_POINT_SIZE = 4.0
 PASSAGE_TOLERANCE_SHARE = 0.0025
 PASSAGE_TOLERANCE_PX = 0.5
@@ -114,6 +117,18 @@ class Moon(NamedTuple):
     meridian_deg: tuple[float, float]
 
 
+class InnerMoon(NamedTuple):
+    name: str
+    label: str
+    planet: str
+    radius_km: float
+    gm: float | None
+    color: str
+    pole_deg: tuple[float, float] | None
+    meridian_deg: tuple[float, float] | None
+    mapped: bool = False
+
+
 PLANETS = (
     Planet("mercury", "Mercury", 2439.7, 22031.868551, "#B7A897", (281.0103, 61.4155), (329.5988, 6.1385108)),
     Planet("venus", "Venus", 6051.8, 324858.592, "#D5A870", (272.76, 67.16), (160.20, -1.4813688)),
@@ -140,6 +155,63 @@ MOONS = (
     Moon("triton", "Triton", "neptune", 1353.4, 1428.495, "#d8c8c0", (299.36, 41.17), (296.53, -61.2572637)),
     Moon("charon", "Charon", "pluto", 606.0, 105.88, "#a8a098", (132.993, -6.163), (122.695, 56.3625225)),
 )
+INNER_MOONS = (
+    InnerMoon("metis", "Metis", "jupiter", 21.5, None, "#8f5f4c", (268.05, 64.49), None),
+    InnerMoon("adrastea", "Adrastea", "jupiter", 8.2, None, "#93644f", (268.05, 64.49), None),
+    InnerMoon("amalthea", "Amalthea", "jupiter", 83.5, 0.1645635, "#a86c54", (268.05, 64.49), None, mapped=True),
+    InnerMoon("thebe", "Thebe", "jupiter", 49.3, None, "#8a7060", (268.05, 64.49), None),
+    InnerMoon("s-2009-s-2", "S/2009 S 2", "saturn", 7.5, None, "#c0b49c", None, None),
+    InnerMoon("pan", "Pan", "saturn", 13.7, 0.00028, "#cabda8", (40.6, 83.5), None),
+    InnerMoon("daphnis", "Daphnis", "saturn", 3.9, 4.54e-06, "#c9bda9", None, None),
+    InnerMoon("atlas", "Atlas", "saturn", 14.9, 0.0003706118, "#c8bca8", (40.58, 83.53), None),
+    InnerMoon("prometheus", "Prometheus", "saturn", 42.8, 0.01070896, "#d6cebf", (40.58, 83.53), None),
+    InnerMoon("pandora", "Pandora", "saturn", 40.0, 0.009257607, "#d3ccbf", (40.58, 83.53), None),
+    InnerMoon("epimetheus", "Epimetheus", "saturn", 58.6, 0.03513574, "#b6b1a8", (40.58, 83.52), None),
+    InnerMoon("janus", "Janus", "saturn", 89.0, 0.1266171, "#bab5ac", (40.58, 83.52), None),
+    InnerMoon("aegaeon", "Aegaeon", "saturn", 0.33, None, "#8c877f", None, None),
+    InnerMoon("mimas", "Mimas", "saturn", 198.2, 2.503489, "#d2d1cd", (40.66, 83.52), None, mapped=True),
+    InnerMoon("methone", "Methone", "saturn", 1.45, None, "#c2bfb8", None, None),
+    InnerMoon("anthe", "Anthe", "saturn", 0.5, None, "#c0bdb6", None, None),
+    InnerMoon("pallene", "Pallene", "saturn", 2.23, None, "#bfbcb5", None, None),
+    InnerMoon("tethys", "Tethys", "saturn", 531.1, 41.21353, "#dddcd8", (40.66, 83.52), None, mapped=True),
+    InnerMoon("telesto", "Telesto", "saturn", 12.3, None, "#dcdbd7", (50.51, 84.06), None),
+    InnerMoon("calypso", "Calypso", "saturn", 9.5, None, "#e8e7e4", (36.41, 85.04), None),
+    InnerMoon("helene", "Helene", "saturn", 18.1, 0.000475742, "#e3e2de", (40.85, 83.34), None),
+    InnerMoon("polydeuces", "Polydeuces", "saturn", 1.53, None, "#c6c3bc", None, None),
+    InnerMoon("dione", "Dione", "saturn", 561.4, 73.11607, "#cdcbc5", (40.66, 83.52), None, mapped=True),
+    InnerMoon("rhea", "Rhea", "saturn", 763.5, 153.9418, "#d0cdc6", (40.38, 83.55), None, mapped=True),
+    InnerMoon("hyperion", "Hyperion", "saturn", 135.0, 0.3704914, "#b39a80", None, None),
+    InnerMoon("iapetus", "Iapetus", "saturn", 734.3, 120.5151, "#a3988a", (318.16, 75.03), None, mapped=True),
+    InnerMoon("cordelia", "Cordelia", "uranus", 21.0, 0.00406, "#75716c", (257.31, -15.18), None),
+    InnerMoon("ophelia", "Ophelia", "uranus", 23.0, 0.00238, "#75716c", (257.31, -15.18), None),
+    InnerMoon("s-2025-u-1", "S/2025 U 1", "uranus", 5.0, None, "#74706c", None, None),
+    InnerMoon("bianca", "Bianca", "uranus", 27.0, None, "#75716c", (257.31, -15.18), None),
+    InnerMoon("cressida", "Cressida", "uranus", 41.0, 0.01227, "#75716c", (257.31, -15.18), None),
+    InnerMoon("desdemona", "Desdemona", "uranus", 35.0, None, "#75716c", (257.31, -15.18), None),
+    InnerMoon("juliet", "Juliet", "uranus", 53.0, None, "#75716c", (257.31, -15.18), None),
+    InnerMoon("portia", "Portia", "uranus", 70.0, None, "#75716c", (257.31, -15.18), None),
+    InnerMoon("rosalind", "Rosalind", "uranus", 36.0, None, "#7a6e65", (257.31, -15.18), None),
+    InnerMoon("cupid", "Cupid", "uranus", 8.9, None, "#75716c", None, None),
+    InnerMoon("belinda", "Belinda", "uranus", 45.0, None, "#75716c", (257.31, -15.18), None),
+    InnerMoon("perdita", "Perdita", "uranus", 13.3, None, "#75716c", None, None),
+    InnerMoon("puck", "Puck", "uranus", 81.0, None, "#7b7b7a", (257.31, -15.18), None),
+    InnerMoon("mab", "Mab", "uranus", 12.4, None, "#8b99a6", None, None),
+    InnerMoon("miranda", "Miranda", "uranus", 235.8, 4.105527, "#b9bbbb", (257.43, -15.08), None, mapped=True),
+    InnerMoon("ariel", "Ariel", "uranus", 578.9, 83.43075, "#c2beb7", (257.43, -15.1), None, mapped=True),
+    InnerMoon("umbriel", "Umbriel", "uranus", 584.7, 85.403, "#8f8b86", (257.43, -15.1), None, mapped=True),
+    InnerMoon("naiad", "Naiad", "neptune", 33.0, 0.008530281, "#74726f", (299.36, 43.36), None),
+    InnerMoon("thalassa", "Thalassa", "neptune", 41.0, 0.02358873, "#74726f", (299.36, 43.45), None),
+    InnerMoon("despina", "Despina", "neptune", 75.0, None, "#74726f", (299.36, 43.45), None),
+    InnerMoon("galatea", "Galatea", "neptune", 88.0, None, "#74726f", (299.36, 43.43), None),
+    InnerMoon("larissa", "Larissa", "neptune", 97.0, None, "#74726f", (299.36, 43.41), None),
+    InnerMoon("hippocamp", "Hippocamp", "neptune", 17.4, None, "#74726f", None, None),
+    InnerMoon("proteus", "Proteus", "neptune", 210.0, None, "#7a7875", (299.27, 42.91), None),
+    InnerMoon("styx", "Styx", "pluto", 5.2, None, "#c0beba", (196.0, 61.0), (0.0, 360.0 / 3.24)),
+    InnerMoon("nix", "Nix", "pluto", 18.0, None, "#b8b5b1", (350.0, 42.0), (0.0, 360.0 / 1.829)),
+    InnerMoon("kerberos", "Kerberos", "pluto", 6.0, None, "#b7b4b0", (222.0, 72.0), (0.0, 360.0 / 5.31)),
+    InnerMoon("hydra", "Hydra", "pluto", 18.5, None, "#cdd0d3", (257.0, -24.0), (0.0, 360.0 / 0.4295)),
+)
+ALL_MOONS = (*MOONS, *INNER_MOONS)
 TRITON_N7 = (177.85, 52.316 / DAYS_PER_CENTURY)
 MARS_SLOW_RATE = 0.5042615 / DAYS_PER_CENTURY
 PERIODIC_TERMS = {
@@ -189,6 +261,13 @@ LEGEND_AT = (0.99, 0.99)
 SUN_POLE_DEG = (286.13, 63.87)
 SUN_MERIDIAN_DEG = (84.176, 14.1844000)
 OBLIQUITY = inspect.signature(ty.Scene.body_fixed_frame).parameters["obliquity"].default
+ROUND_MOONS = 6
+FITTED_INNER_MOONS = ("hydra",)
+LIBRATION_STEP_DAYS = 10.0
+LIBRATION_TOLERANCE_DEG = 1.0
+POSES_PER_ORBIT = 16
+UNTIL = "until 2050"
+ASSUMED_SPIN = "assumed spin"
 L_POINTS = ("L1", "L2", "L3", "L4", "L5")
 WINDOW = np.arange(-3, 5)
 
@@ -197,18 +276,30 @@ class OlderInput(SystemExit):
     pass
 
 
-def read_input(path: Path) -> ty.Container:
+class Ephemeris:
+    def __init__(self, *containers: ty.Container) -> None:
+        self.meta = {"bodies": {name: meta for container in containers for name, meta in container.meta["bodies"].items()}}
+        self.holder = {name: container for container in containers for name in container.names}
+
+    def array(self, name: str) -> np.ndarray:
+        return self.holder[name].array(name)
+
+
+def read_input(path: Path) -> Ephemeris:
     if not path.is_file():
         raise SystemExit(
             f"{path} does not exist. Download ephemeris.tyd from the GitHub Release or write it with fetch.py, as README.md says"
         )
-    data = path.read_bytes()
-    source = ty.Container(data)
+    source = ty.Container(path.read_bytes())
     if "kernels" not in source.meta:
         raise OlderInput(f"{path} was written by a fetch.py without SPICE kernels. Download it again, or write it with fetch.py")
-    if INPUT_SHA256 is not None and (digest := hashlib.sha256(data).hexdigest()) != INPUT_SHA256:
-        raise SystemExit(f"{path} has SHA-256 {digest}, not the {INPUT_SHA256} of the released input")
-    return source
+    moons = path.with_name(MOONS_INPUT)
+    if not moons.is_file():
+        raise OlderInput(f"{moons} does not exist. Download it from the GitHub Release, or write it with fetch_moons.py")
+    for file, expected in ((path, INPUT_SHA256), (moons, MOONS_SHA256)):
+        if expected is not None and (digest := hashlib.sha256(file.read_bytes()).hexdigest()) != expected:
+            raise SystemExit(f"{file} has SHA-256 {digest}, not the {expected} of the released input")
+    return Ephemeris(source, ty.Container.read(moons))
 
 
 def collinear_points(mu: float) -> tuple[float, float, float]:
@@ -263,7 +354,7 @@ def out_of_frame(frame: dict[str, float] | None, t: np.ndarray, y: np.ndarray) -
     return np.einsum("...ji,...j->...i", turn, y)
 
 
-def positions_at(source: ty.Container, name: str, at: np.ndarray) -> np.ndarray:
+def positions_at(source: Ephemeris, name: str, at: np.ndarray) -> np.ndarray:
     meta = source.meta["bodies"][name]
     at = np.asarray(at, dtype=np.float64)
     y = source.array(f"{name}/positions").astype(np.float64)
@@ -280,7 +371,7 @@ def sidereal_period(frame: dict[str, float]) -> float:
     return float(2 * np.pi / abs(frame["phase_rate"] + frame["node_rate"]))
 
 
-def center_of_pluto(source: ty.Container) -> tuple[np.ndarray, float, float]:
+def center_of_pluto(source: Ephemeris) -> tuple[np.ndarray, float, float]:
     pluto = next(p for p in PLANETS if p.name == "pluto")
     charon = next(m for m in MOONS if m.name == "charon")
     share = charon.gm / (pluto.gm + charon.gm)
@@ -313,7 +404,7 @@ def period_days(positions_au: np.ndarray, velocity: np.ndarray) -> float:
     return float(2 * np.pi * np.sqrt(a**3 / GM_SUN_AU3_PER_DAY2))
 
 
-def state_at_j2000(source: ty.Container, name: str) -> tuple[np.ndarray, np.ndarray]:
+def state_at_j2000(source: Ephemeris, name: str) -> tuple[np.ndarray, np.ndarray]:
     before, at, after = positions_at(source, name, np.array([-0.5, 0.0, 0.5]))
     return at, after - before
 
@@ -333,7 +424,7 @@ def view_rotation(normal: np.ndarray) -> np.ndarray:
     return rotation_matrix("x", np.array(tilt)) @ rotation_matrix("z", np.array(node))
 
 
-def sun_in_view(source: ty.Container, planet: Planet, normal: np.ndarray, day: np.ndarray) -> np.ndarray:
+def sun_in_view(source: Ephemeris, planet: Planet, normal: np.ndarray, day: np.ndarray) -> np.ndarray:
     sun = -positions_at(source, planet.name, day)
     return sun @ view_rotation(normal).T / np.linalg.norm(sun, axis=1, keepdims=True)
 
@@ -413,13 +504,56 @@ def pole_error_deg(moon: Planet | Moon) -> float:
     return float(np.degrees(np.arccos(np.clip(poles @ held, -1.0, 1.0)).max()))
 
 
-def spin_frame(scene: ty.Scene, id: str, parent: Any, pole_deg: tuple[float, float], meridian_deg: tuple[float, float]) -> Any:
+def thinned(t: np.ndarray, y: np.ndarray, tolerance: float) -> np.ndarray:
+    kept, stack = {0, len(t) - 1}, [(0, len(t) - 1)]
+    while stack:
+        i, j = stack.pop()
+        off = np.abs(y[i : j + 1] - np.interp(t[i : j + 1], t[[i, j]], y[[i, j]]))
+        if off.max() > tolerance:
+            k = i + int(off.argmax())
+            kept.add(k)
+            stack += [(i, k), (k, j)]
+    return np.array(sorted(kept))
+
+
+def spin_of(source: Ephemeris, moon: InnerMoon) -> dict[str, Any]:
+    meta = source.meta["bodies"][moon.name]
+    pole_deg = moon.pole_deg
+    if pole_deg is None:
+        x, y, z = rotation_matrix("x", np.array(OBLIQUITY)) @ np.array(meta["normal"])
+        pole_deg = float(np.degrees(np.arctan2(y, x)) % 360), float(np.degrees(np.arcsin(z)))
+    if moon.meridian_deg is not None:
+        return {"pole_deg": pole_deg, "meridian_deg": moon.meridian_deg}
+    axis = pole(pole_deg)
+    node = np.cross(rotation_matrix("x", np.array(-OBLIQUITY)) @ np.array([0.0, 0.0, 1.0]), axis)
+    node /= np.linalg.norm(node)
+    period = sidereal_period(meta["frame"])
+    rate = float(np.sign(axis @ np.array(meta["normal"])) * 360.0 / period)
+    days = np.arange(START_DAY + period / 2, min(STOP_DAY, meta["last"]) - period / 2, LIBRATION_STEP_DAYS)
+    around = days[:, None] + period * ((np.arange(POSES_PER_ORBIT) + 0.5) / POSES_PER_ORBIT - 0.5)
+    toward = -positions_at(source, moon.name, around.ravel())
+    turned = np.arctan2(toward @ np.cross(axis, node), toward @ node) - np.radians(rate * around.ravel())
+    ahead = np.degrees(np.unwrap(np.angle(np.exp(1j * turned).reshape(around.shape).mean(axis=1))))
+    kept = thinned(days, ahead, LIBRATION_TOLERANCE_DEG)
+    return {"pole_deg": pole_deg, "meridian_deg": (0.0, rate), "libration_deg": (days[kept], ahead[kept])}
+
+
+def spin_frame(
+    scene: ty.Scene,
+    id: str,
+    parent: Any,
+    pole_deg: tuple[float, float],
+    meridian_deg: tuple[float, float],
+    libration_deg: tuple[np.ndarray, np.ndarray] | None = None,
+    stop: float = STOP_DAY,
+) -> Any:
     return scene.body_fixed_frame(
         id,
         parent=parent,
         pole=tuple(np.radians(pole_deg)),
         prime_meridian=tuple(np.radians(meridian_deg)),
-        clock_span=(START_DAY, STOP_DAY),
+        clock_span=(START_DAY, stop),
+        libration=None if libration_deg is None else (libration_deg[0], np.radians(libration_deg[1])),
         clock_channel="t",
     )
 
@@ -428,7 +562,7 @@ def trail_fraction(revolutions: float, period: float, span: float) -> float:
     return float(min(1.0, revolutions * period / span))
 
 
-def declare_sun_bodies(scene: ty.Scene, source: ty.Container) -> tuple[dict[str, float], np.ndarray]:
+def declare_sun_bodies(scene: ty.Scene, source: Ephemeris) -> tuple[dict[str, float], np.ndarray]:
     ecliptic = scene.frame("ecliptic", label="inertial, Sun", unit="AU")
     in_km = scene.frame("ecliptic-km", parent=ecliptic, scale=AU_KM, unit="km")
     scene.array(STARS, ty.bright_stars("ecliptic"))
@@ -530,6 +664,10 @@ def full_panel(scene: ty.Scene, periods: dict[str, float], planet_orbits: np.nda
     return scene.panel("full", frame="ecliptic", label="Solar system", reference=reference, layers=layers, camera=camera)
 
 
+def ends_early(source: Ephemeris, moon: Moon | InnerMoon) -> bool:
+    return source.meta["bodies"][moon.name]["last"] < STOP_DAY
+
+
 def moon_frames(scene: ty.Scene, moon: str, parent: Any, frame: dict[str, float]) -> str:
     pole_node = scene.frame(f"{moon}-pole-node", parent=parent, rotation=ty.rotation("z", -frame["pole_node"]))
     pole = scene.frame(f"{moon}-pole", parent=pole_node, rotation=ty.rotation("x", -frame["pole_tilt"]))
@@ -550,11 +688,10 @@ def libration_points(mu: float) -> np.ndarray:
     return np.array([[r1 - mu, 0, 0], [r2 - mu, 0, 0], [r3 - mu, 0, 0], [0.5 - mu, side, 0], [0.5 - mu, -side, 0]])
 
 
-def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet, parent: Any) -> dict[str, Any]:
+def declare_moon(scene: ty.Scene, source: Ephemeris, moon: Moon | InnerMoon, planet: Planet, parent: Any) -> dict[str, Any]:
     meta = source.meta["bodies"][moon.name]
     frame = meta["frame"]
     y = source.array(f"{moon.name}/positions")
-    mu = mass_ratio(planet.gm, moon.gm)
     mean = moon_frames(scene, moon.name, parent, frame)
     start, step = meta["start"], meta["step"]
     uniform = {
@@ -565,29 +702,39 @@ def declare_moon(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Plan
         moon.name, frame=mean, label=moon.label, dtype=stored_dtype(y), interpolation="lagrange-8", uniform_channels=uniform
     )
     orbit.add(y)
+    ends = ends_early(source, moon)
     scene.body(moon.name, trajectory=(orbit, 0), color=moon.color)
-    scene.frame(f"pair-{moon.name}", parent=parent, pair=ty.pair(planet.name, moon.name, mu=mu))
+    if ends:
+        scene.body(f"{moon.name}-path", trajectory=(orbit, 0), after="hidden", color=moon.color)
     center = scene.frame(f"{moon.name}-center", parent=parent, origin={"body": moon.name})
-    spin = spin_frame(scene, f"{moon.name}-fixed", center, *held_rotation(moon))
+    turning: dict[str, Any] = (
+        spin_of(source, moon) if isinstance(moon, InnerMoon) else dict(zip(("pole_deg", "meridian_deg"), held_rotation(moon), strict=True))
+    )
+    spin = spin_frame(scene, f"{moon.name}-fixed", center, **turning, stop=min(STOP_DAY, meta["last"]))
+    maps: dict[str, Any] = {"texture": moon.name, "image": moon.name} if isinstance(moon, Moon) or moon.mapped else {}
     scene.body(
         f"{moon.name}-globe",
         trajectory=spin,
+        after="hidden" if ends else None,
         frame=f"{moon.name}-fixed",
         label=moon.label,
         color=moon.color,
         radius=moon.radius_km,
-        texture=moon.name,
-        image=moon.name,
+        **maps,
     )
-    r1, r2, r3 = collinear_points(mu)
     period = sidereal_period(frame)
-    orbit = positions_at(source, moon.name, np.linspace(START_DAY, START_DAY + period, REVOLUTION_POINTS))
-    return {
+    found = {
         "period": period,
         "distance": float(np.median(np.linalg.norm(y, axis=1))),
-        "gap": r2 - r1,
-        "reach": np.vstack([orbit * r for r in (1.0, r1, r2, r3)]),
+        "turn": planet_day(moon) if isinstance(moon, Moon) else 360.0 / abs(turning["meridian_deg"][1]),
     }
+    path = positions_at(source, moon.name, np.linspace(START_DAY, START_DAY + period, REVOLUTION_POINTS))
+    if moon.gm is None:
+        return found | {"reach": path}
+    mu = mass_ratio(planet.gm, moon.gm)
+    scene.frame(f"pair-{moon.name}", parent=parent, pair=ty.pair(planet.name, moon.name, mu=mu))
+    r1, r2, r3 = collinear_points(mu)
+    return found | {"gap": r2 - r1, "reach": np.vstack([path * r for r in (1.0, r1, r2, r3)])}
 
 
 def path_about_the_sun(planet: Planet, periods: dict[str, float]) -> dict[str, Any]:
@@ -604,9 +751,27 @@ def far_planets(near: str, periods: dict[str, float], shown: dict[str, Any]) -> 
     return layers
 
 
+def trail_span(source: Ephemeris, moon: Moon | InnerMoon) -> float:
+    meta = source.meta["bodies"][moon.name]
+    return meta["step"] * (meta["samples"] - 1)
+
+
+def path_body(source: Ephemeris, moon: Moon | InnerMoon) -> str:
+    return f"{moon.name}-path" if ends_early(source, moon) else moon.name
+
+
+def round_moons(planet: str) -> list[Moon | InnerMoon]:
+    return sorted((moon for moon in ALL_MOONS if moon.planet == planet), key=lambda moon: -moon.radius_km)[:ROUND_MOONS]
+
+
+def moon_globe(moon: Moon | InnerMoon, visible: Any = None) -> dict[str, Any]:
+    size = MOON_SIZE if moon in round_moons(moon.planet) else LISTED_MOON_SIZE
+    return ty.body(f"{moon.name}-globe", size=size, true_size=True, visible=visible)
+
+
 def planet_panel(
-    scene: ty.Scene, source: ty.Container, planet: Planet, periods: dict[str, float], shown: dict[str, Any]
-) -> tuple[str, list[str]]:
+    scene: ty.Scene, source: Ephemeris, planet: Planet, periods: dict[str, float], shown: dict[str, Any]
+) -> tuple[str, list[dict[str, Any]]]:
     span = STOP_DAY - START_DAY
     centered = scene.frame(
         planet.name, label=f"{planet.label}, ecliptic", parent="ecliptic", origin={"body": planet.name}, scale=AU_KM, unit="km"
@@ -632,11 +797,13 @@ def planet_panel(
         ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),
     ]
     moons = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in MOONS if moon.planet == planet.name]
+    inner = [(moon, declare_moon(scene, source, moon, planet, centered)) for moon in INNER_MOONS if moon.planet == planet.name]
     r, v = state_at_j2000(source, planet.name)
     normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
     plane = pole(held_rotation(planet)[0]) if planet.rings or not moons else np.array(source.meta["bodies"][moons[-1][0].name]["normal"])
     azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0], view_rotation(normal) @ plane)
-    seen = [found["reach"] @ view_rotation(normal).T for _, found in moons] or [
+    fitted = [found["reach"] for moon, found in [*moons, *inner] if isinstance(moon, Moon) or moon.name in FITTED_INNER_MOONS]
+    seen = [reach @ view_rotation(normal).T for reach in fitted] or [
         MOONLESS_VIEW_RADII * planet.radius_km * np.vstack([np.eye(3), -np.eye(3)])
     ]
     width = fitted_width(np.vstack(seen), azimuth, elevation)
@@ -646,7 +813,11 @@ def planet_panel(
     for moon, found in moons:
         trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], span)
         layers.append(ty.body(moon.name, size=1.0, trail=trail, visible=shown[moon.name]))
-        layers.append(ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True, visible=shown[moon.name]))
+        layers.append(moon_globe(moon, shown[moon.name]))
+    for moon, found in inner:
+        trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, found["period"], trail_span(source, moon))
+        layers.append(ty.body(path_body(source, moon), size=1.0, trail=trail, visible=shown[moon.name]))
+        layers.append(moon_globe(moon, shown[moon.name]))
     for moon, found in moons:
         collinear = found["gap"] * found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
         far = len(moons) == 1 and found["distance"] / width * PHONE_WIDTH_PX >= LABEL_SEPARATION_PX
@@ -692,58 +863,89 @@ def planet_panel(
         "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
     }
     reference = ty.reference({"set": planet.name}, {"index": 0})
-    speed = view_speed(planet, moons[0][1]["period"] if moons else None)
+    speed = view_speed(planet_day(planet), moons[0][1]["period"] if moons else None)
     scene.panel(planet.name, frame=view, label=planet.label, reference=reference, layers=layers, camera=camera, speed=speed)
-    return planet.name, [moon_panel(scene, source, moon, planet, periods, shown) for moon, _ in moons]
+    around = sorted([*moons, *inner], key=lambda pair: pair[1]["distance"])
+    for moon, found in around:
+        moon_panel(scene, source, moon, planet, found, periods, shown)
+    largest = round_moons(planet.name)
+    return planet.name, [
+        {"panel": moon.name} | ({} if moon in largest else {"listed": True} | ({"note": UNTIL} if ends_early(source, moon) else {}))
+        for moon, _ in around
+    ]
 
 
-def moon_panel(scene: ty.Scene, source: ty.Container, moon: Moon, planet: Planet, periods: dict[str, float], shown: dict[str, Any]) -> str:
+def libration_layers(scene: ty.Scene, source: Ephemeris, moon: Moon | InnerMoon, planet: Planet) -> list[dict[str, Any]]:
+    if moon.gm is None:
+        return []
+    frame, positions = f"pair-{moon.name}", libration_points(mass_ratio(planet.gm, moon.gm))
+    points = [f"{moon.name}-view-{name.lower()}" for name in L_POINTS]
+    if isinstance(moon, Moon):
+        for point, name, position in zip(points, L_POINTS, positions, strict=True):
+            scene.body(point, frame=frame, position=position, label=name, color=L_POINT_COLOR)
+    else:
+        still = scene.trajectory_set(f"{moon.name}-points", frame=frame, label=f"libration points of {moon.label}")
+        span = np.array([START_DAY, min(STOP_DAY, source.meta["bodies"][moon.name]["last"])])
+        for point, name, position in zip(points, L_POINTS, positions, strict=True):
+            member = still.add(np.array([position, position]), channels={"t": span})
+            scene.body(point, trajectory=(still, member), after="hidden", label=name, color=L_POINT_COLOR)
+    return [ty.body(point, size=L_POINT_SIZE, opacity=0.8) for point in points]
+
+
+def assumed_spin(source: Ephemeris, moon: Moon | InnerMoon) -> list[dict[str, Any]]:
+    if isinstance(moon, Moon) or moon.pole_deg is not None:
+        return []
+    end = (source.meta["bodies"][moon.name]["last"] - START_DAY) / DAYS_PER_YEAR * SECONDS_PER_YEAR
+    opacity = ty.keyframes((0.0, 1.0), (end, 1.0), (end, 0.0)) if ends_early(source, moon) else None
+    return [ty.label(ASSUMED_SPIN, ty.at_screen(0.0, 1.0), offset=(8.0, -26.0), baseline="bottom", size=12.0, opacity=opacity)]
+
+
+def moon_panel(
+    scene: ty.Scene,
+    source: Ephemeris,
+    moon: Moon | InnerMoon,
+    planet: Planet,
+    found: dict[str, Any],
+    periods: dict[str, float],
+    shown: dict[str, Any],
+) -> None:
     r, v = state_at_j2000(source, moon.name)
     normal = np.cross(r, v) / np.linalg.norm(np.cross(r, v))
     azimuth, elevation = day_side_camera(sun_in_view(source, planet, normal, np.array([START_DAY]))[0], np.array([0.0, 0.0, 1.0]))
     view = plane_frame(scene, f"{moon.name}-view", f"{moon.name}-center", normal, f"inertial, {moon.label}")
-    siblings = [m for m in MOONS if m.planet == planet.name and m != moon]
+    siblings = [m for m in ALL_MOONS if m.planet == planet.name and m != moon]
     layers = [
         ty.grid(opacity=GRID_OPACITY),
         ty.stars(STARS, frame="ecliptic"),
         *far_planets(planet.name, periods, shown),
         ty.body(f"{planet.name}-globe", size=PLANET_SIZE, true_size=True, visible=shown[planet.name]),
         ty.body("sun", size=SUN_SIZE, true_size=True, visible=shown["sun"]),
-        *(ty.body(f"{m.name}-globe", size=MOON_SIZE, true_size=True, visible=shown[m.name]) for m in siblings),
-        ty.body(f"{moon.name}-globe", size=MOON_SIZE, true_size=True),
+        *(moon_globe(m, shown[m.name]) for m in siblings),
+        moon_globe(moon),
         path_about_the_planet(source, moon),
+        *libration_layers(scene, source, moon, planet),
+        *assumed_spin(source, moon),
     ]
-    for name, position in zip(L_POINTS, libration_points(mass_ratio(planet.gm, moon.gm)), strict=True):
-        point = scene.body(
-            f"{moon.name}-view-{name.lower()}",
-            frame=f"pair-{moon.name}",
-            position=position,
-            label=name,
-            color=L_POINT_COLOR,
-        )
-        layers.append(ty.body(point, size=L_POINT_SIZE, opacity=0.8))
     width = MOON_VIEW_GLOBES * 2 * moon.radius_km * MOON_VIEW_ASPECT
     camera = {
         "kind": "3d",
         "keyframes": [ty.camera_keyframe_3d(0.0, center=(0.0, 0.0, 0.0), width=width, azimuth=azimuth, elevation=elevation)],
     }
     reference = ty.reference({"set": planet.name}, {"index": 0})
-    speed = view_speed(moon, None)
-    return scene.panel(moon.name, frame=view, label=moon.label, reference=reference, layers=layers, camera=camera, speed=speed)
+    speed = view_speed(found["turn"], None)
+    scene.panel(moon.name, frame=view, label=moon.label, reference=reference, layers=layers, camera=camera, speed=speed)
 
 
-def path_about_the_planet(source: ty.Container, moon: Moon) -> dict[str, Any]:
-    meta = source.meta["bodies"][moon.name]
-    span = meta["step"] * (len(source.array(f"{moon.name}/positions")) - 1)
-    trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, sidereal_period(meta["frame"]), span)
-    return ty.body(moon.name, size=1.0, trail=trail, trail_origins="clock")
+def path_about_the_planet(source: Ephemeris, moon: Moon | InnerMoon) -> dict[str, Any]:
+    trail = trail_fraction(MOON_TRAIL_REVOLUTIONS, sidereal_period(source.meta["bodies"][moon.name]["frame"]), trail_span(source, moon))
+    return ty.body(path_body(source, moon), size=1.0, trail=trail, trail_origins="clock")
 
 
-def view_speed(planet: Planet | Moon, innermost_period: float | None) -> float:
+def view_speed(day: float, innermost_period: float | None) -> float:
     days_per_second = DAYS_PER_YEAR / SECONDS_PER_YEAR
     if innermost_period is None:
-        return planet_day(planet) / SECONDS_PER_TURN_WITHOUT_MOONS / days_per_second
-    return min(innermost_period / SECONDS_PER_MOON_REVOLUTION, planet_day(planet) / SECONDS_PER_PLANET_TURN) / days_per_second
+        return day / SECONDS_PER_TURN_WITHOUT_MOONS / days_per_second
+    return min(innermost_period / SECONDS_PER_MOON_REVOLUTION, day / SECONDS_PER_PLANET_TURN) / days_per_second
 
 
 def planet_day(planet: Planet | Moon) -> float:
@@ -754,7 +956,7 @@ def date(day: float) -> str:
     return (J2000 + timedelta(days=day)).strftime("%Y-%m-%d")
 
 
-def perihelia(source: ty.Container, name: str) -> list[float]:
+def perihelia(source: Ephemeris, name: str) -> list[float]:
     t = source.array(f"{name}/time")
     r = np.linalg.norm(source.array(f"{name}/positions"), axis=1)
     inner = np.flatnonzero((r[1:-1] < r[:-2]) & (r[1:-1] <= r[2:])) + 1
@@ -762,7 +964,7 @@ def perihelia(source: ty.Container, name: str) -> list[float]:
     return [float(x) for x in t[inner] + shift * (t[inner + 1] - t[inner - 1]) / 2]
 
 
-def steps(scene: ty.Scene, source: ty.Container) -> None:
+def steps(scene: ty.Scene, source: Ephemeris) -> None:
     found = []
     labels = {name: label for name, label, _ in SPACECRAFT} | {p.name: p.label for p in PLANETS}
     for name, label, _ in SPACECRAFT:
@@ -795,7 +997,7 @@ def pair(primary: str, secondary: str, gm: tuple[float, float], period: float, p
     }
 
 
-def pairs(source: ty.Container) -> list[dict[str, Any]]:
+def pairs(source: Ephemeris) -> list[dict[str, Any]]:
     gm_sun = GM_SUN_AU3_PER_DAY2 * AU_KM**3 / SECONDS_PER_DAY**2
     found = []
     for planet in PLANETS:
@@ -811,7 +1013,7 @@ def pairs(source: ty.Container) -> list[dict[str, Any]]:
     return found
 
 
-def solar_system_ephemeris(source: ty.Container, show: str = "full") -> ty.Scene:
+def solar_system_ephemeris(source: Ephemeris, show: str = "full") -> ty.Scene:
     span = STOP_DAY - START_DAY
     scene = ty.Scene(title=TITLE, theme=THEME, light="sun")
     periods, planet_orbits = declare_sun_bodies(scene, source)
@@ -823,19 +1025,24 @@ def solar_system_ephemeris(source: ty.Container, show: str = "full") -> ty.Scene
         range=(START_DAY, STOP_DAY),
         seconds=SECONDS_PER_YEAR * span / DAYS_PER_YEAR,
     )
-    names = ["sun", *(p.name for p in PLANETS), *(m.name for m in MOONS), "spacecraft", "halley", "ceres"]
+    names = ["sun", *(p.name for p in PLANETS), *(m.name for m in ALL_MOONS), "spacecraft", "halley", "ceres"]
     shown = {name: scene.toggle(f"show-{name}", default=True) for name in names}
     home = full_panel(scene, periods, planet_orbits, shown)
     views = [planet_panel(scene, source, planet, periods, shown) for planet in PLANETS]
-    panels = [home] + [id for planet, moons in views for id in (planet, *moons)]
+    panels = [home] + [id for planet, moons in views for id in (planet, *(moon["panel"] for moon in moons))]
     if show not in panels:
         raise SystemExit(f"--show is one of {', '.join(panels)}, not {show!r}")
     scene.show("view", panel=show)
 
-    def view(panel: str, body: str, inner: Sequence[str] = (), off: Sequence[str] = ()) -> dict[str, Any]:
+    def view(panel: str, body: str, inner: Sequence[dict[str, Any]] = (), off: Sequence[str] = ()) -> dict[str, Any]:
         toggle = shown["sun" if panel == home else panel]
-        nested = {"views": [view(moon, f"{moon}-globe", off=[*off, *(m for m in inner if m != moon)]) for moon in inner]} if inner else {}
-        return {"panel": panel, "body": body, "toggle": toggle} | ({"off": [shown[name] for name in off]} if off else {}) | nested
+        names = [moon["panel"] for moon in inner]
+        nested = [
+            view(name, f"{name}-globe", off=[*off, *(m for m in names if m != name)]) | moon
+            for name, moon in zip(names, inner, strict=True)
+        ]
+        hidden = {"off": [shown[name] for name in off]} if off else {}
+        return {"panel": panel, "body": body, "toggle": toggle} | hidden | ({"views": nested} if nested else {})
 
     others = {planet: [p.name for p in PLANETS if p.name != planet] for planet, _ in views}
     scene.views_control([view(home, "sun")] + [view(planet, planet, moons, others[planet]) for planet, moons in views])

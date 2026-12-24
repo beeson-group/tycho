@@ -1,7 +1,7 @@
 import type { MediaFile } from '../../editor/media/store.ts';
 import type { SrcEl } from '../../editor/source.ts';
 import { type Attr, LOGO_ATTRS, tokenize } from '../../editor/tokens.ts';
-import { addMediaBust, bustLogos, mediaPathOf } from '../../media-bust.ts';
+import { bustLogos, bustMedia, renewal } from '../../media-bust.ts';
 import { diff } from '../patch.ts';
 import type { Client } from './client.ts';
 import { Failure } from './transport.ts';
@@ -248,6 +248,7 @@ export function install(client: Client): void {
     if (given.size && !client.ended) lose(unsaved(client.port.text()));
   });
   const lastMedia = new Map<string, string>();
+  const reused = new Map<string, string>();
   let listed: Record<string, string> = {};
   let based = false;
   client.on('media', (hashes) => {
@@ -260,24 +261,15 @@ export function install(client: Client): void {
       const prev = lastMedia.get(path);
       lastMedia.set(path, hash);
       if (!based || prev === hash) continue;
-      changed.set(path, hash);
+      changed.set(path, renewal(hash));
       if (prev === undefined) added.add(path);
+      else reused.set(path, changed.get(path)!);
     }
     based = true;
     if (!changed.size) return;
-    for (const el of client.app.slides().querySelectorAll('img, video, source')) {
-      for (const attr of ['src', 'poster']) {
-        const val = el.getAttribute(attr);
-        if (!val || val.startsWith('blob:') || val.startsWith('data:')) continue;
-        const path = mediaPathOf(val);
-        const hash = changed.get(path);
-        if (!hash || (added.has(path) && !broken(el))) continue;
-        el.setAttribute(attr, addMediaBust(val, hash));
-        if (el.localName === 'source' && el.parentElement instanceof HTMLVideoElement) el.parentElement.load();
-        else if (el instanceof HTMLVideoElement) el.load();
-      }
-    }
+    bustMedia(client.app.slides(), changed, (el, path) => !added.has(path) || broken(el));
   });
+  client.app.onRefresh(['content', 'structure'], () => reused.size && bustMedia(client.app.slides(), reused));
   let was = client.connection;
   client.on('state', () => {
     const now = client.connection;

@@ -35,7 +35,7 @@ const READY = `(async () => {
     const scrub = document.querySelector('tycho-viewer').clock.shadowRoot.querySelector('input');
     scrub.value = String(Math.floor(Number(scrub.max) * fraction));
     scrub.dispatchEvent(new Event('input'));
-    await new Promise((r) => setTimeout(r, 800));
+    for (let k = 0; k < 5; k++) await new Promise((r) => requestAnimationFrame(r));
   };
 })()`;
 
@@ -66,8 +66,7 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
 
   async function press(x: number, y: number, phone: boolean): Promise<void> {
     if (phone) {
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await chrome.touchTap(x, y);
     } else {
       await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     }

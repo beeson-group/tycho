@@ -1,5 +1,5 @@
 import { LOGO_ATTRS } from './editor/tokens.ts';
-import { addMediaBust, bustLogos, mediaPathOf } from './media-bust.ts';
+import { bustLogos, bustMedia, mediaPathOf, renewal } from './media-bust.ts';
 
 type LivePayload = {
   v: string;
@@ -105,7 +105,9 @@ function initLiveShow(): void {
     return imported;
   };
 
+  const renewed = new Map<string, string>();
   const settle = async (sections: HTMLElement[], state: unknown) => {
+    for (const sec of sections) bustMedia(sec, renewed);
     const reveal = win.Reveal;
     if (reveal?.isReady()) {
       reveal.sync();
@@ -143,20 +145,10 @@ function initLiveShow(): void {
     for (const [path, hash] of Object.entries(hashes)) {
       const prev = known.get(path);
       known.set(path, hash);
-      if (prev === undefined ? !first || (!Number.isNaN(servedMediaRev) && rev !== servedMediaRev) : prev !== hash) changed.set(path, hash);
+      if (prev === undefined ? !first || (!Number.isNaN(servedMediaRev) && rev !== servedMediaRev) : prev !== hash) changed.set(path, renewal(hash));
     }
-    if (!changed.size) return;
-    for (const el of document.querySelectorAll('img, video, source')) {
-      for (const attr of ['src', 'poster', 'data-defer-src', 'data-defer-poster']) {
-        const val = el.getAttribute(attr);
-        if (!val || val.startsWith('data:') || val.startsWith('blob:')) continue;
-        const hash = changed.get(mediaPathOf(val));
-        if (!hash) continue;
-        el.setAttribute(attr, addMediaBust(val, hash));
-        if (el.localName === 'source' && el.parentElement instanceof HTMLVideoElement) el.parentElement.load();
-        else if (el instanceof HTMLVideoElement) el.load();
-      }
-    }
+    for (const [path, version] of changed) renewed.set(path, version);
+    bustMedia(document, changed);
   };
 
   const reconcileDeck = async (html: string, base?: string) => {
@@ -170,6 +162,7 @@ function initLiveShow(): void {
       if (file === null) document.body.removeAttribute(name);
       else if (mediaPathOf(document.body.getAttribute(name) ?? '') !== mediaPathOf(file)) document.body.setAttribute(name, file);
     }
+    bustMedia(document.body, renewed, (el) => el === document.body);
     if (parsed.title && parsed.title !== document.title) document.title = parsed.title;
     const incoming = [...parsed.querySelectorAll<HTMLElement>('.reveal .slides > section')];
     const nextRaw = incoming.map((s) => s.outerHTML);

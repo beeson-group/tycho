@@ -2,6 +2,7 @@ import { ignoreAutofill } from './autofill.js';
 import { colormapCss, isColormap, type ColormapId } from './colormaps.js';
 import { formatNumber, sliderDecimals } from './readouts.js';
 import { partStyle } from './tokens.js';
+import { keepNextTap } from './touch.js';
 
 /**
  * A marked value of a `<tycho-slider>`, on which the thumb snaps, with a docking dot on the track and its label printed under the track. A
@@ -1035,6 +1036,7 @@ export class TychoSliderElement extends Base {
       this.dragged = null;
       if (dragged) this.emit('change');
     };
+    keepNextTap(rail, { sideways: true });
     rail.addEventListener('pointerup', up);
     rail.addEventListener('pointercancel', up);
     for (const side of [0, 1] as const) {

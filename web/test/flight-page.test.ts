@@ -17,7 +17,7 @@ if (chromePath === null && process.env.CI) throw new Error('the flight test need
 
 const FRAME_COUNT = 100000;
 const SECONDS = 100;
-const STEPS = (60 * FLIGHT_MS) / 1000;
+const STEPS = (10 * FLIGHT_MS) / 1000;
 
 async function flightScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   const dir = join(root, 'spec/conformance/views');
@@ -197,7 +197,7 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
       const cutAt = (await chrome.evaluate<Sample>('where()')).b!;
       await open(s);
       const before = (await chrome.evaluate<Sample>('where()')).b!;
-      const samples = await chrome.evaluate<Sample[]>(`fly(1, ${STEPS + 1})`);
+      const samples = await chrome.evaluate<Sample[]>(`fly(1, ${6 * STEPS + 1}, 1 / 6)`);
       const flying = samples.filter((x) => x.s !== null);
       expect(flying.length).toBeGreaterThanOrEqual(30);
       expect(samples.every((x) => x.b !== null && x.drawn <= 2)).toBe(true);
@@ -205,7 +205,7 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
       const span = dist(p0, p1);
       const off = (p: [number, number]) => Math.abs((p1[0] - p0[0]) * (p0[1] - p[1]) - (p0[0] - p[0]) * (p1[1] - p0[1])) / span;
       expect(Math.max(...samples.map((x) => off(x.b!)))).toBeLessThan(1);
-      expect(maxStep(samples)).toBeLessThan((1.55 * span) / STEPS);
+      expect(maxStep(samples)).toBeLessThan((1.55 * span) / (6 * STEPS));
       expect(dist(samples[0]!.b!, before)).toBeLessThan(0.5);
       expect(Math.max(...flying.map((x) => dist(x.a!, x.b!)))).toBeLessThan(0.5);
       expect(samples.at(-1)!.s).toBe(null);
@@ -283,11 +283,13 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
     expect(legs.every((x) => x.drawn <= 2)).toBe(true);
     const span = Math.max(...legs.map((x) => dist(x.b!, legs[0]!.b!)));
     expect(maxStep(legs)).toBeLessThan((1.55 * span) / STEPS);
+    const seams = legs.flatMap((x, i) => (i > 0 && legs[i - 1]!.shown !== x.shown ? [dist(x.b!, legs[i - 1]!.b!)] : []));
+    expect(Math.max(...seams)).toBeLessThan(0.01 * span);
   }, 120000);
 
   it('decodes the map of the planet once over two flights there and back, and frees its texture MAP_GRACE_MS after its sphere was last larger than its dot', async () => {
     await open(SIZES[0]);
-    const stride = 15;
+    const stride = 2.5;
     const steps = STEPS / stride + 2;
     const got = await chrome.evaluate<Record<string, number>>(`(async () => {
       const maps = new Set();
@@ -314,27 +316,20 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
       await v.renderer.ready();
       ${frames}
       out.again = textures();
+      const later = window.setTimeout;
+      let free;
+      window.setTimeout = (run, ms, ...a) => (ms === ${MAP_GRACE_MS} ? ((free = run), 0) : later(run, ms, ...a));
       await fly(0, ${steps}, ${stride});
       out.decodes = decodes - first;
       out.kept = textures();
-      await new Promise((r) => setTimeout(r, ${MAP_GRACE_MS + 300}));
+      window.setTimeout = later;
+      free();
       ${frames}
       out.left = textures();
       return out;
     })()`);
     expect(got).toEqual({ home: 0, there: 1, thereDecodes: 1, back: 1, again: 1, decodes: 1, kept: 1, left: 0 });
   }, 120000);
-
-  it('flies there and back between a panel with an empty static scene and the home view without a message on the console', async () => {
-    await open(SIZES[0]);
-    const got = await chrome.evaluate<{ empty: boolean; logs: string[] }>(`(async () => {
-      await fly(1, ${STEPS + 2});
-      const empty = [...v.renderer.panels.values()][0].staticScene.children.length === 0;
-      await fly(0, ${STEPS + 2});
-      return { empty, logs: window.logs };
-    })()`);
-    expect(got).toEqual({ empty: true, logs: [] });
-  }, 60000);
 
   it('writes the rate of the export info to six significant digits once, when the flight ends, and does not move the other parts', async () => {
     await open(SIZES[0]);
@@ -351,7 +346,7 @@ describe.skipIf(chromePath === null)('the flight between two views', () => {
       const flying = () => v.renderer.flightOf(Object.keys(v.state.panels)[0]) !== null;
       let during = 0;
       for (let k = 0; k < 400 && flying(); k++) {
-        window.fake += 16;
+        window.fake += ${FLIGHT_MS / STEPS};
         await new Promise((r) => requestAnimationFrame(r));
         if (flying()) during = writes;
       }

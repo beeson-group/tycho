@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { progress, TrajectoryClock } from '../src/evaluate/clock';
 import { evaluate } from '../src/evaluate/index';
-import { bodyLayer, type LayerEnv } from '../src/evaluate/layers';
+import { bodyLayer, trailTail, TRACK_TRAIL_POINTS, type LayerEnv } from '../src/evaluate/layers';
 import type { BodyLayerResult, Vec3 } from '../src/evaluate/types';
 import { sceneTheme } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
@@ -53,7 +53,7 @@ describe('the segment of a body with a trajectory (body-trajectory)', () => {
 });
 
 describe('a body with a trajectory is displayed as the evaluator body (body-layer)', () => {
-  it('displays the point and the trail of the evaluator, and hides both while the body is hidden', () => {
+  it('displays the point of the evaluator and a trail with its ends on its curve, and hides both while the body is hidden', () => {
     const scene = structuredClone(corpus.scene);
     scene.panels.ecl!.layers = scene.panels.ecl!.layers.map((l) => ({ ...l, trail: { fraction: 0.25 } }) as BodyLayer);
     const geo = new GeometryCache(scene, corpus.data);
@@ -81,13 +81,49 @@ describe('a body with a trajectory is displayed as the evaluator body (body-laye
         expect(draw.at!.toArray()).toEqual(w.position);
         const range = trail.geometry.drawRange;
         expect(range.start).toBe(0);
-        expect(range.count).toBe(w.trail!.length);
+        const env = envAt(scene, geo, scene.initial, 'ecl', 'ecl', i);
+        const track = geo.frames.track(layer.body, 't')!;
+        const head = track.clock.reading(scene.clock, env.q);
+        const step = 0.25 / (TRACK_TRAIL_POINTS - 1);
+        const tail = trailTail(env, track, head, 0.25);
+        const between = Array.from({ length: Math.ceil(1 / step) }, (_, k) => k * step).filter((u) => u > tail && u < head);
         const drawn = (trail.geometry.getAttribute('position') as THREE.BufferAttribute).array as Float32Array;
-        expect(Array.from(drawn.subarray(0, 3 * range.count))).toEqual(Array.from(Float32Array.from((w.trail as Vec3[]).flat())));
+        const ends = [w.trail![0]!, w.trail!.at(-1)!] as [Vec3, Vec3];
+        const expected = [ends[0], ...between.map((u) => geo.frames.trackPosition(track, 'ecl', u)), ends[1]];
+        expect(Array.from(drawn.subarray(0, 3 * range.count))).toEqual(Array.from(Float32Array.from(expected.flat())));
       });
     }
     expect(seen.hidden).toBeGreaterThan(0);
     expect(seen.shown).toBeGreaterThan(0);
     for (const d of draws) d.dispose();
+  });
+
+  it('evaluates only the ends and the new points of a trail while the clock runs, and every point again with trail_origins clock', () => {
+    const geo = new GeometryCache(corpus.scene, corpus.data);
+    const ctx = {
+      scene: corpus.scene,
+      geometry: geo,
+      shared: new Shared(),
+      theme: sceneTheme(corpus.scene),
+      disc: new THREE.Texture(),
+    } as unknown as DrawContext;
+    const evaluated = (layer: BodyLayer): number[] => {
+      const draw = new BodyDraw(ctx, layer, 'body');
+      const calls = vi.spyOn(geo.frames, 'trackPosition');
+      const counts = [0.5, 0.5005, 0.501, 0.6, 0.5].map((q) => {
+        calls.mockClear();
+        draw.update({ ...envAt(corpus.scene, geo, corpus.scene.initial, 'ecl', 'ecl', 1), q }, layer, null);
+        return calls.mock.calls.length;
+      });
+      calls.mockRestore();
+      draw.dispose();
+      return counts;
+    };
+    const layer: BodyLayer = { kind: 'body', body: 'moon', trail: { fraction: 0.25 } };
+    const [first, second, third, jump, back] = evaluated(layer);
+    expect(first).toBeGreaterThan(30);
+    expect(Math.max(second!, third!)).toBeLessThanOrEqual(4);
+    expect(Math.min(jump!, back!)).toBeGreaterThan(4);
+    expect(Math.min(...evaluated({ ...layer, trail_origins: 'clock' }))).toBeGreaterThanOrEqual(TRACK_TRAIL_POINTS);
   });
 });

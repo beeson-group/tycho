@@ -61,6 +61,10 @@ describe('axisTicks', () => {
     const u = axisTicks(false, -1, 1, 8);
     expect(u.values.map(u.text)).toEqual(['−1.0', '−0.5', '0.0', '0.5', '1.0']);
   });
+  it('writes large numbers without a comma, as the axes of the other panels', () => {
+    const t = axisTicks(false, -400000, 400000, 4);
+    expect(t.values.map(t.text)).toEqual(['−400000', '−200000', '0', '200000', '400000']);
+  });
   it('writes two or more ticks on a short axis', () => {
     expect(axisTicks(false, 0.5, 6.6, 3).values).toEqual([2, 4, 6]);
     expect(axisTicks(false, 0.2, 0.9, 2).values.map((v) => Number(v.toFixed(1)))).toEqual([0.2, 0.4, 0.6, 0.8]);
@@ -68,7 +72,7 @@ describe('axisTicks', () => {
   it('writes the powers of ten on a logarithmic axis that shows two or more of them', () => {
     const t = axisTicks(true, 0.5, 2000, 5);
     expect(t.values).toEqual([1, 10, 100, 1000]);
-    expect(t.values.map(t.text)).toEqual(['1', '10', '100', '1,000']);
+    expect(t.values.map(t.text)).toEqual(['1', '10', '100', '1000']);
   });
   it('writes the powers of ten below 0.0001 and from 1,000,000 with an exponent', () => {
     const t = axisTicks(true, 2e-14, 4.5e-8, 8);

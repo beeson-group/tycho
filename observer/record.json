@@ -1,572 +1,86 @@
 {
-  "page": "solar-system-ephemeris/index.html",
-  "screen": {
-    "width": 390,
-    "height": 844,
-    "device_pixel_ratio": 3
+  "bytes_limit": {
+    "runtime": 1650000,
+    "opening": 4400000,
+    "view": 7000000
   },
-  "date": "2026-01-01 00:00 TDB",
-  "runtime": {
-    "file": "tycho.js",
-    "bytes": 1588237
-  },
-  "views": {
-    "full": {
-      "bytes": 4242424,
-      "files": {
-        "brand/favicon-32x32.png": 2740,
-        "header.css": 6250,
-        "header.js": 2482,
-        "solar-system-ephemeris/arrays.js": 8552,
-        "solar-system-ephemeris/home.tyd": 1961968,
-        "solar-system-ephemeris/index.html": 3742,
-        "solar-system-ephemeris/page.css": 231,
-        "solar-system-ephemeris/scene.tys": 665628,
-        "solar-system-ephemeris/views.json": 1860,
-        "tokens.css": 734,
-        "tycho.js": 1588237
-      },
-      "draw_calls": 32
-    },
-    "mercury": {
-      "bytes": 500616,
-      "files": {
-        "solar-system-ephemeris/mercury.tyd": 500616
-      },
-      "draw_calls": 6
-    },
-    "venus": {
-      "bytes": 268816,
-      "files": {
-        "solar-system-ephemeris/venus.tyd": 268816
-      },
-      "draw_calls": 7
-    },
-    "earth": {
-      "bytes": 591120,
-      "files": {
-        "solar-system-ephemeris/earth.tyd": 591120
-      },
-      "draw_calls": 14
-    },
-    "moon": {
-      "bytes": 591120,
-      "files": {
-        "solar-system-ephemeris/earth.tyd": 591120
-      },
-      "draw_calls": 11
-    },
-    "mars": {
-      "bytes": 6954888,
-      "files": {
-        "solar-system-ephemeris/mars.tyd": 6954888
-      },
-      "draw_calls": 22
-    },
-    "phobos": {
-      "bytes": 6954888,
-      "files": {
-        "solar-system-ephemeris/mars.tyd": 6954888
-      },
-      "draw_calls": 11
-    },
-    "deimos": {
-      "bytes": 6954888,
-      "files": {
-        "solar-system-ephemeris/mars.tyd": 6954888
-      },
-      "draw_calls": 11
-    },
-    "jupiter": {
-      "bytes": 2889128,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2889128
-      },
-      "draw_calls": 50
-    },
-    "metis": {
-      "bytes": 2889128,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2889128
-      },
-      "draw_calls": 7
-    },
-    "adrastea": {
-      "bytes": 2889128,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2889128
-      },
-      "draw_calls": 7
-    },
-    "amalthea": {
-      "bytes": 2889128,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2889128
-      },
-      "draw_calls": 11
-    },
-    "thebe": {
-      "bytes": 2889128,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2889128
-      },
-      "draw_calls": 7
-    },
-    "io": {
-      "bytes": 2889128,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2889128
-      },
-      "draw_calls": 11
-    },
-    "europa": {
-      "bytes": 2889128,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2889128
-      },
-      "draw_calls": 11
-    },
-    "ganymede": {
-      "bytes": 2889128,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2889128
-      },
-      "draw_calls": 11
-    },
-    "callisto": {
-      "bytes": 2889128,
-      "files": {
-        "solar-system-ephemeris/jupiter.tyd": 2889128
-      },
-      "draw_calls": 11
-    },
-    "saturn": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 88
-    },
-    "s-2009-s-2": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 9
-    },
-    "pan": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 13
-    },
-    "daphnis": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 13
-    },
-    "atlas": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 13
-    },
-    "prometheus": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 13
-    },
-    "pandora": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 13
-    },
-    "janus": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 13
-    },
-    "epimetheus": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 13
-    },
-    "aegaeon": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 8
-    },
-    "mimas": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 11
-    },
-    "methone": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 6
-    },
-    "anthe": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 6
-    },
-    "pallene": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 9
-    },
-    "enceladus": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 11
-    },
-    "telesto": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 6
-    },
-    "calypso": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 6
-    },
-    "tethys": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 11
-    },
-    "dione": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 11
-    },
-    "helene": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 13
-    },
-    "polydeuces": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 6
-    },
-    "rhea": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 11
-    },
-    "titan": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 11
-    },
-    "hyperion": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 11
-    },
-    "iapetus": {
-      "bytes": 6126208,
-      "files": {
-        "solar-system-ephemeris/saturn.tyd": 6126208
-      },
-      "draw_calls": 11
-    },
-    "uranus": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 73
-    },
-    "cordelia": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 11
-    },
-    "ophelia": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 11
-    },
-    "s-2025-u-1": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 6
-    },
-    "bianca": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 6
-    },
-    "cressida": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 11
-    },
-    "desdemona": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 6
-    },
-    "juliet": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 6
-    },
-    "portia": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 6
-    },
-    "rosalind": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 6
-    },
-    "cupid": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 6
-    },
-    "belinda": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 7
-    },
-    "perdita": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 6
-    },
-    "puck": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 6
-    },
-    "mab": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 6
-    },
-    "miranda": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 11
-    },
-    "ariel": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 11
-    },
-    "umbriel": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 11
-    },
-    "titania": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 11
-    },
-    "oberon": {
-      "bytes": 2602440,
-      "files": {
-        "solar-system-ephemeris/uranus.tyd": 2602440
-      },
-      "draw_calls": 11
-    },
-    "neptune": {
-      "bytes": 2487504,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 2487504
-      },
-      "draw_calls": 35
-    },
-    "naiad": {
-      "bytes": 2487504,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 2487504
-      },
-      "draw_calls": 11
-    },
-    "thalassa": {
-      "bytes": 2487504,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 2487504
-      },
-      "draw_calls": 11
-    },
-    "despina": {
-      "bytes": 2487504,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 2487504
-      },
-      "draw_calls": 7
-    },
-    "galatea": {
-      "bytes": 2487504,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 2487504
-      },
-      "draw_calls": 6
-    },
-    "larissa": {
-      "bytes": 2487504,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 2487504
-      },
-      "draw_calls": 6
-    },
-    "hippocamp": {
-      "bytes": 2487504,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 2487504
-      },
-      "draw_calls": 7
-    },
-    "proteus": {
-      "bytes": 2487504,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 2487504
-      },
-      "draw_calls": 6
-    },
-    "triton": {
-      "bytes": 2487504,
-      "files": {
-        "solar-system-ephemeris/neptune.tyd": 2487504
-      },
-      "draw_calls": 11
-    },
-    "pluto": {
-      "bytes": 392608,
-      "files": {
-        "solar-system-ephemeris/pluto.tyd": 392608
-      },
-      "draw_calls": 26
-    },
-    "charon": {
-      "bytes": 392608,
-      "files": {
-        "solar-system-ephemeris/pluto.tyd": 392608
-      },
-      "draw_calls": 12
-    },
-    "styx": {
-      "bytes": 392608,
-      "files": {
-        "solar-system-ephemeris/pluto.tyd": 392608
-      },
-      "draw_calls": 6
-    },
-    "nix": {
-      "bytes": 392608,
-      "files": {
-        "solar-system-ephemeris/pluto.tyd": 392608
-      },
-      "draw_calls": 6
-    },
-    "kerberos": {
-      "bytes": 392608,
-      "files": {
-        "solar-system-ephemeris/pluto.tyd": 392608
-      },
-      "draw_calls": 6
-    },
-    "hydra": {
-      "bytes": 392608,
-      "files": {
-        "solar-system-ephemeris/pluto.tyd": 392608
-      },
-      "draw_calls": 6
-    }
-  },
-  "frame_time": {
-    "cpu_throttling": 4,
-    "machine": "AMD EPYC 9V74 80-Core Processor",
-    "median_ms": {
-      "full": 9.245,
-      "earth": 8.4
-    }
+  "draw_calls": {
+    "full": 32,
+    "mercury": 6,
+    "venus": 7,
+    "earth": 14,
+    "moon": 11,
+    "mars": 22,
+    "phobos": 11,
+    "deimos": 11,
+    "jupiter": 50,
+    "metis": 7,
+    "adrastea": 7,
+    "amalthea": 11,
+    "thebe": 7,
+    "io": 11,
+    "europa": 11,
+    "ganymede": 11,
+    "callisto": 11,
+    "saturn": 88,
+    "s-2009-s-2": 9,
+    "pan": 13,
+    "daphnis": 13,
+    "atlas": 13,
+    "prometheus": 13,
+    "pandora": 13,
+    "janus": 13,
+    "epimetheus": 13,
+    "aegaeon": 8,
+    "mimas": 11,
+    "methone": 6,
+    "anthe": 6,
+    "pallene": 9,
+    "enceladus": 11,
+    "telesto": 6,
+    "calypso": 6,
+    "tethys": 11,
+    "dione": 11,
+    "helene": 13,
+    "polydeuces": 6,
+    "rhea": 11,
+    "titan": 11,
+    "hyperion": 11,
+    "iapetus": 11,
+    "uranus": 73,
+    "cordelia": 12,
+    "ophelia": 11,
+    "s-2025-u-1": 6,
+    "bianca": 6,
+    "cressida": 11,
+    "desdemona": 6,
+    "juliet": 6,
+    "portia": 6,
+    "rosalind": 6,
+    "cupid": 6,
+    "belinda": 7,
+    "perdita": 6,
+    "puck": 6,
+    "mab": 6,
+    "miranda": 11,
+    "ariel": 11,
+    "umbriel": 11,
+    "titania": 11,
+    "oberon": 11,
+    "neptune": 35,
+    "naiad": 11,
+    "thalassa": 11,
+    "despina": 7,
+    "galatea": 6,
+    "larissa": 6,
+    "hippocamp": 7,
+    "proteus": 6,
+    "triton": 11,
+    "pluto": 26,
+    "charon": 12,
+    "styx": 6,
+    "nix": 6,
+    "kerberos": 6,
+    "hydra": 6
   }
 }

@@ -301,6 +301,34 @@ def test_a_moon_is_where_horizons_places_it_and_moves_and_tilts_as_in_horizons(t
     np.testing.assert_allclose(inclinations[0], inclinations[1], atol=0.1)
 
 
+IAU_MERIDIANS_AT_URANUS = {
+    "cordelia": (127.69, -1074.520573),
+    "ophelia": (130.35, -956.406815),
+    "bianca": (105.46, -828.391476),
+    "cressida": (59.16, -776.581632),
+    "desdemona": (95.08, -760.053169),
+    "juliet": (302.56, -730.125366),
+    "portia": (25.03, -701.486587),
+    "rosalind": (314.90, -644.631126),
+    "belinda": (297.46, -577.362817),
+    "puck": (91.24, -472.545069),
+}
+
+
+@NEEDS_MOONS
+@pytest.mark.parametrize("name", IAU_MERIDIANS_AT_URANUS)
+def test_an_inner_moon_of_uranus_is_where_voyager_2_saw_it_in_january_1986(name):
+    days = fetch.days_of(datetime(1986, 1, 24)) + np.linspace(-1.5, 1.5, 1501)
+    axis = build.pole((257.31, -15.18))
+    node = np.cross(build.rotation_matrix("x", np.array(-build.OBLIQUITY)) @ np.array([0.0, 0.0, 1.0]), axis)
+    node /= np.linalg.norm(node)
+    toward = -build.positions_at(build.read_input(EPHEMERIS), name, days)
+    seen = np.degrees(np.arctan2(toward @ np.cross(axis, node), toward @ node))
+    at_epoch, rate = IAU_MERIDIANS_AT_URANUS[name]
+    apart = np.degrees(np.angle(np.exp(1j * np.radians(seen - at_epoch - rate * days)).mean()))
+    assert abs(apart) < 2.0
+
+
 KERNELS = ROOT / "examples" / "solar-system-ephemeris" / "data" / "kernels"
 NEEDS_KERNELS = pytest.mark.skipif(
     not all((KERNELS / k["name"]).is_file() for k in json.loads(fetch.KERNELS.read_text(encoding="utf-8"))["kernels"]),

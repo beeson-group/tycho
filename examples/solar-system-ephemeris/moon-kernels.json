@@ -19,10 +19,10 @@
    "bytes": 12621824
   },
   {
-   "name": "ura184_part-1.bsp",
-   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/satellites/ura184_part-1.bsp",
-   "sha256": "6f4cc44f49d56202f93a0fcb5d0dc1422f4c897e095172256a494eb837fd7b7c",
-   "bytes": 2062529536
+   "name": "ura091-rocks-merge.bsp",
+   "url": "https://naif.jpl.nasa.gov/pub/naif/generic_kernels/spk/satellites/a_old_versions/ura091-rocks-merge.bsp",
+   "sha256": "3829d873d474d824e460d545ba587abb557bc91697f29e7f94ab8e9f6cc2a4a2",
+   "bytes": 9896960
   },
   {
    "name": "ura184_part-2.bsp",
@@ -103,8 +103,8 @@
   "sat415.bsp": [618, 615, 616, 617, 611, 610, 653, 649, 633],
   "sat393_daphnis.bsp": [635],
   "sat480.bsp": [65304],
-  "ura184_part-1.bsp": [706, 707, 708, 709, 710, 711, 712],
-  "ura184_part-2.bsp": [75052, 713, 727, 714, 725, 715, 726],
+  "ura091-rocks-merge.bsp": [706, 707, 708, 709, 710, 711, 712, 713, 727, 714, 725, 715, 726],
+  "ura184_part-2.bsp": [75052],
   "ura184_part-3.bsp": [705, 701, 702],
   "nep098_part-1.bsp": [803],
   "nep098_part-3.bsp": [807, 814, 808],

@@ -17,7 +17,7 @@ import pytycho as ty
 HERE = Path(__file__).resolve().parent
 INPUT_SHA256: str | None = "275b4633ae19e3eaea9006a24137815f3c468fc6d2a62137a1893f7d9785f15b"
 MOONS_INPUT = "inner-moons.tyd"
-MOONS_SHA256: str | None = "ed42f9a0b7341ff655431e5e99a1a9e03bb08140a37755dfb4275d50a7c2b194"
+MOONS_SHA256: str | None = "e8b3f60e9111f96b8eafa3306182f0bce06e4000648fd642b342a3713007de6c"
 SMALL_MOONS_INPUT = "small-moons.tyd"
 SMALL_MOONS_SHA256: str | None = "be90d420b5e3c0208e2746d2797a94d41599ed792e4f72498ba39cbd0e0ccfd2"
 TITLE = "Solar system ephemeris, 1972 to 2062"

@@ -278,7 +278,7 @@ describe('a figure resized by each of its grips', () => {
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
       for (const n of mode === 'dark' ? FIGURES : PAIRS) {
-        if (platform === 'other') test(`each grip resizes ${NAMES[n]} from the figure and from the picture, with the frame around the picture and its caption at the pointer, on ${platform} in ${mode} mode`, async (t) => {
+        if (platform === 'other' || (mode === 'dark' && n === FIGURE_BOX_ONE)) test(`each grip resizes ${NAMES[n]} from the figure and from the picture, with the frame around the picture and its caption at the pointer, on ${platform} in ${mode} mode`, async (t) => {
           const page = await load(t, platform, mode, n);
           let last = null;
           for (const from of ['figure', 'picture']) {

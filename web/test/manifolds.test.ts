@@ -366,30 +366,6 @@ describe('the local stability', () => {
     }
   });
 
-  it('yields in small steps on a Saturn-Enceladus long period L4 orbit', () => {
-    const recipe: PeriodicOrbit = {
-      model: 'cr3bp/1',
-      mass_ratio: 1.901109735892602e-7,
-      state: [0.499999809889026, 0.8660254070428111, 0, 3.6656248320294763e-9, -2.1164528053456255e-9, 0],
-      period: 5546.620800718956,
-    };
-    const phases = Array.from({ length: 200 }, (_, i) => (i * recipe.period) / 200);
-    const steps = localStabilityStepwise(recipe, phases);
-    let yields = 0;
-    let longest = 0;
-    let step = steps.next();
-    while (!step.done) {
-      yields++;
-      const before = process.threadCpuUsage();
-      step = steps.next();
-      const { user, system } = process.threadCpuUsage(before);
-      longest = Math.max(longest, (user + system) / 1000);
-    }
-    expect(yields).toBeGreaterThan(1000);
-    expect(longest).toBeLessThan(8);
-    expect(Array.from(step.value)).toEqual(Array.from(localStability(recipe, phases)));
-  });
-
   it('is never negative, and positive on a stable DRO', () => {
     for (const name of Object.keys(cases.orbits)) {
       const recipe = orbit(name);

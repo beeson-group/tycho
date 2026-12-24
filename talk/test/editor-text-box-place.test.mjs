@@ -745,10 +745,10 @@ describe('further boxes and tables on a title slide', () => {
       const base = await render(page);
       await menu(page, 'Edit', 'Paste');
       assert.equal(await render(page), base);
-      const state = await page.evaluate(`document.querySelector('.beeson-edit-titlebar .state').textContent`);
+      const state = await page.evaluate(`document.querySelector('.beeson-edit-note:not([hidden])')?.textContent ?? ''`);
       const key = platform === 'mac' ? '⌘V' : 'Ctrl+V';
-      assert.match(state, /browser/i, `the state does not say that the browser refused the read: ${state}`);
-      assert.ok(state.includes(key), `the state does not name ${key}: ${state}`);
+      assert.match(state, /browser/i, `the message does not say that the browser refused the read: ${state}`);
+      assert.ok(state.includes(key), `the message does not name ${key}: ${state}`);
       assert.deepEqual(page.errors, []);
     });
   }

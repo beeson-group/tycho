@@ -38,8 +38,9 @@ const SEEN = (text, scroll = false) => `[...document.body.querySelectorAll('*')]
   }
   return true;
 }).length`;
-const BAR = `document.querySelector('.beeson-edit-titlebar').getBoundingClientRect().height`;
 const TITLE = `document.querySelector('.beeson-edit-titlebar .doc .state').textContent`;
+const NOTE = `document.querySelector('.beeson-edit-note:not([hidden])')`;
+const SAID = `${NOTE}?.querySelector('span').textContent ?? null`;
 
 function file(server, dir, name, bytes) {
   mkdirSync(join(server.root, dir), { recursive: true });
@@ -627,7 +628,7 @@ for (const how of ['left the session', 'edits another deck of the talk folder'])
   });
 }
 
-test('the reason why a dropped file is not added is shown in full on a phone of 390 px and on a screen of 1280 px, and once in the title of a screen of 1440 px', { timeout: 360_000 }, async (t) => {
+test('the reason why a dropped file is not added is shown in full and once on a phone of 390 px, and on screens of 1280 px and 1440 px', { timeout: 360_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -641,12 +642,8 @@ test('the reason why a dropped file is not added is shown in full on a phone of 
       await page.waitFor(`(${C}.app.note?.text ?? '').startsWith(${JSON.stringify(start)})`);
       const reason = await page.evaluate(`${C}.app.note.text`);
       await page.waitFor(`${SEEN(reason)} > 0`).catch(async () => assert.fail(`the reason is not seen in full at ${width} px: ${reason}. the save state reads ${await page.evaluate(STATE)}`));
-      if (width === 1440) {
-        const title = await page.evaluate(TITLE);
-        assert.equal(title.split(reason).length - 1, 1, title);
-        assert.doesNotMatch(title, /\.\./);
-        assert.equal(await page.evaluate(`document.querySelector('.beeson-session-state .name').getClientRects().length > 0`), await page.evaluate(`document.querySelector('.beeson-edit-titlebar .doc').classList.contains('tight')`));
-      }
+      assert.equal(await page.evaluate(SAID), reason);
+      assert.equal(await page.evaluate(TITLE), 'Saved to index.html');
       assert.equal(await page.evaluate(IMAGES), 0);
     }
     assert.ok(!(await converge(server, [page])).includes('<img'));
@@ -655,24 +652,59 @@ test('the reason why a dropped file is not added is shown in full on a phone of 
   }
 });
 
-test('the reason why a dropped file is not added is no longer shown after the next edit, and the title bar has its height again', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann', width: 390, height: 844, mobile: true });
-  await show(ann, 'Two');
-  const bar = await ann.evaluate(BAR);
-  await dropFiles(ann, [file(server, 'a', 'IMG_2041.heic', Buffer.alloc(16))]);
-  await ann.waitFor(`(${C}.app.note?.text ?? '').startsWith('IMG_2041.heic')`);
-  const reason = await ann.evaluate(`${C}.app.note.text`);
-  await ann.waitFor(`${STATE} === ${JSON.stringify(reason)}`);
-  await edit(ann, 1, 'p', ' typed');
-  await ann.waitFor(`${C}.app.note === null && ${SEEN(reason)} === 0`);
-  assert.notEqual(await ann.evaluate(STATE), reason);
-  await ann.waitFor(`${BAR} === ${bar}`);
-  assert.match(await converge(server, [ann]), /<p>Second slide typed<\/p>/);
-  clean(ann);
-});
+const PLACES = `[...document.querySelectorAll('.beeson-edit-titlebar, .beeson-edit-titlebar .file, .beeson-edit-titlebar .right button:not([hidden]), .beeson-edit-menubar [role=menuitem], .beeson-edit-top, .beeson-edit-top button, .beeson-edit-nav, .beeson-edit-nav .row, .reveal:not(.beeson-peek), .beeson-edit-bottom, .beeson-edit-bottom button')].map((el) => {
+  const r = el.getBoundingClientRect();
+  return [el.matches('.beeson-session-state') ? 'state' : (el.getAttribute('aria-label') ?? el.classList[0]), ...[r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10)].join(' ');
+})`;
+
+for (const [width, height, mobile] of [[390, 844, true], [768, 1024, true], [1280, 800, false]]) {
+  test(`at ${width} px, a message moves no part of the editor, is read in full below the slide, and is closed with × or by the next edit`, { timeout: 120_000 }, async (t) => {
+    const browser = await launch({ offline: false });
+    t.after(() => browser.close());
+    const server = await talk(t);
+    const p = await proxy(t, server.edit);
+    const ann = await open(browser, p.url, { name: 'Ann', width, height, mobile });
+    await show(ann, 'Two');
+    await ann.waitFor(`${STATE} === 'Saved to index.html'`);
+    const places = await ann.evaluate(PLACES);
+    const refused = async () => {
+      await dropFiles(ann, [file(server, 'a', 'IMG_2041.heic', Buffer.alloc(16))]);
+      await ann.waitFor(`(${C}.app.note?.text ?? '').startsWith('IMG_2041.heic') && !!${NOTE}`);
+      const reason = await ann.evaluate(`${C}.app.note.text`);
+      assert.equal(await ann.evaluate(SAID), reason);
+      assert.equal(await ann.evaluate(SEEN(reason)), 1);
+      assert.equal(await ann.evaluate(STATE), 'Saved to index.html');
+      if (mobile) assert.ok(await ann.evaluate(`${NOTE}.getBoundingClientRect().top >= Reveal.getCurrentSlide().getBoundingClientRect().bottom`), 'the message covers the slide');
+      assert.deepEqual(await ann.evaluate(PLACES), places);
+      return reason;
+    };
+    await refused();
+    await click(ann, await middle(ann, '.beeson-edit-canvas, .reveal .slides'));
+    assert.ok(await ann.evaluate(`!!${NOTE}`), 'a click beside the message closed it');
+    await click(ann, '.beeson-edit-note button.close');
+    assert.equal(await ann.evaluate(`${NOTE} === null && ${C}.app.note === null`), true);
+    assert.deepEqual(await ann.evaluate(PLACES), places);
+    const reason = await refused();
+    await edit(ann, 1, 'p', ' typed');
+    await ann.waitFor(`${C}.app.note === null && ${NOTE} === null && ${SEEN(reason)} === 0`);
+    assert.match(await converge(server, [ann]), /<p>Second slide typed<\/p>/);
+    p.next('refuse');
+    await show(ann, 'One');
+    await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
+    await ann.waitFor(`${ACTION} === 'Try again' && !!${NOTE}`, 15_000);
+    assert.equal(await ann.evaluate(SAID), FAILED('figures/plot.png'));
+    assert.deepEqual(await ann.evaluate(PLACES), places);
+    await dropFiles(ann, [file(server, 'a', 'IMG_2041.heic', Buffer.alloc(16))]);
+    await ann.waitFor(`(${SAID} ?? '').startsWith('Could not send figures/plot.png. Try again. IMG_2041.heic')`);
+    assert.deepEqual(await ann.evaluate(PLACES), places);
+    await click(ann, '.beeson-edit-note button.close');
+    assert.equal(await ann.evaluate(`${NOTE} === null && ${C}.app.note === null`), true);
+    await dropFiles(ann, [file(server, 'a', 'scan.tiff', Buffer.alloc(16))]);
+    await ann.waitFor(`(${SAID} ?? '').startsWith('scan.tiff')`);
+    assert.equal(await ann.evaluate(`document.querySelector('.beeson-session-action').getClientRects().length`), 0, 'the button of the closed message is beside the reason of another one');
+    clean(ann, PROXIED);
+  });
+}
 
 test('the save state in the narrow title bar of a phone is on a line as tall as its letters', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
@@ -686,7 +718,7 @@ test('the save state in the narrow title bar of a phone is on a line as tall as 
   clean(ann);
 });
 
-test('a warning of the editor is shown in full at every width of the window, from 900 px up to the widths at which the title has room for it', { timeout: 300_000 }, async (t) => {
+test('a warning of the editor is shown in full over the bottom edge at every width of the window from 900 px', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -694,21 +726,16 @@ test('a warning of the editor is shown in full at every width of the window, fro
   await show(ben, 'Two');
   const reason = 'scan.tiff cannot be sent to the others, since a session does not take .tiff files. Save it as a PNG or a JPEG.';
   await ben.evaluate(`(${C}.app.note = { text: ${JSON.stringify(reason)}, warn: true }, ${C}.app.report(), true)`);
-  const cut = [];
-  let roomy = 0;
-  for (let width = 900; width <= 2600 && roomy < 40; width++) {
+  for (const width of [900, 1000, 1280, 1800, 2600]) {
     await ben.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
     await ben.waitFor(`innerWidth === ${width}`);
-    const [seen, tight] = await ben.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done([${SEEN(reason)}, document.querySelector('.beeson-edit-titlebar .doc').classList.contains('tight')]))))`);
-    if (!seen) cut.push(width);
-    roomy = tight ? 0 : roomy + 1;
+    const seen = await ben.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(${SEEN(reason)}))))`);
+    assert.equal(seen, 1, `the warning at ${width} px`);
   }
-  assert.equal(roomy, 40, 'the title did not have room for the warning up to 2600 px');
-  assert.deepEqual(cut, [], 'the widths at which the warning is cut');
   clean(ben);
 });
 
-test('a long reason in a narrow title bar scrolls inside its line, and the current slide stays inside the window of a phone of 320 px', { timeout: 120_000 }, async (t) => {
+test('a long reason scrolls inside the message over the bottom edge of a phone of 320 px, below the current slide', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -717,13 +744,9 @@ test('a long reason in a narrow title bar scrolls inside its line, and the curre
   const names = ['IMG_2041.heic', 'pic.tiff', 'saved.jfif', 'anim.apng', 'song.ogg', 'clip.mkv', 'doc.pdf', 'data.json', 'a.b.heic', 'PHOTO.HEIC', 'photo.', 'scan'];
   const note = names.map((n) => `figs/${n} was not copied: ${n} cannot be sent to the others, since a session does not take this file. Save an image as a PNG or a JPEG, and a video as an MP4 or a WebM.`).join(' ');
   await ann.evaluate(`(${C}.app.note = { text: ${JSON.stringify(note)}, warn: true }, ${C}.app.report(), true)`);
-  const NAME = `document.querySelector('.beeson-session-state .name')`;
+  const NAME = `document.querySelector('.beeson-edit-note span')`;
   await ann.waitFor(`${NAME}.textContent === ${JSON.stringify(note)}`);
-  const inside = await ann.evaluate(`(() => {
-    const r = Reveal.getCurrentSlide().getBoundingClientRect();
-    return r.height > 0 && r.top >= document.querySelector('.beeson-edit-titlebar').getBoundingClientRect().bottom && r.bottom <= innerHeight;
-  })()`);
-  assert.ok(inside, `the current slide is not inside the window under a title bar of ${await ann.evaluate(BAR)} px`);
+  assert.ok(await ann.evaluate(`Reveal.getCurrentSlide().getBoundingClientRect().bottom <= document.querySelector('.beeson-edit-note').getBoundingClientRect().top`), 'the message covers the slide');
   const LAST = `(() => {
     const el = ${NAME};
     const range = document.createRange();
@@ -864,7 +887,7 @@ for (const who of ['host', 'guest']) {
   });
 }
 
-test('the reason why a dropped file is not added follows the line of a file given up, in the save state of a phone of 390 px and in the title of a screen of 1440 px', { timeout: 180_000 }, async (t) => {
+test('the reason why a dropped file is not added follows the line of a file given up, in the message of a phone of 390 px and of a screen of 1440 px', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   for (const [width, height, mobile] of [[390, 844, true], [1440, 900, false]]) {
@@ -878,14 +901,8 @@ test('the reason why a dropped file is not added follows the line of a file give
     await dropFiles(ann, [file(server, 'b', 'IMG_2041.heic', Buffer.alloc(16))]);
     await ann.waitFor(`(${C}.app.note?.text ?? '').startsWith('IMG_2041.heic')`);
     const reason = await ann.evaluate(`${C}.app.note.text`);
-    if (mobile) {
-      await ann.waitFor(`${SEEN(LOST.host, true)} > 0 && ${SEEN(reason, true)} > 0`).catch(async () => assert.fail(`the line and the reason are not both read at ${width} px. the save state reads ${await ann.evaluate(STATE)}`));
-    } else {
-      await ann.waitFor(`${TITLE}.includes('IMG_2041.heic')`);
-      const title = await ann.evaluate(TITLE);
-      for (const part of [LOST.host, reason]) assert.equal(title.split(part.replace(/\.$/, '')).length - 1, 1, title);
-      assert.doesNotMatch(title, /\.\./);
-    }
+    assert.equal(await ann.evaluate(SAID), `${LOST.host.replace(/\.$/, '')}. ${reason}`);
+    assert.equal(await ann.evaluate(SEEN(reason, true)), 1, `the reason at ${width} px`);
     assert.equal(await ann.evaluate(ACTION), null);
     clean(ann, [/status of 413/]);
     await ann.close();

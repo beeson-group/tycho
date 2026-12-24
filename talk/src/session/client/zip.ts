@@ -1,4 +1,3 @@
-import type { ExportMode } from '../../editor/ui/dialog.ts';
 import type { Client } from './client.ts';
 import { make } from './dom.ts';
 import { mayRetry } from './transport.ts';
@@ -33,12 +32,12 @@ async function sent(client: Client): Promise<void> {
   }
 }
 
-async function fetchZip(client: Client, kind: Kind, outer: AbortSignal, progress: (made: Made, read: number) => void, mode?: ExportMode): Promise<{ made: Made; blob: Blob }> {
+async function fetchZip(client: Client, kind: Pick<Kind, 'route' | 'type'>, outer: AbortSignal, progress: (made: Made, read: number) => void, more: Record<string, string> = {}): Promise<{ made: Made; blob: Blob }> {
   const stopped = new AbortController();
   const signal = stopped.signal;
   outer.addEventListener('abort', () => stopped.abort(), { once: true });
   const query = { token: client.token };
-  const built = await fetch(client.url(kind.route, mode ? { ...query, mode } : query), { method: 'POST', cache: 'no-store', signal });
+  const built = await fetch(client.url(kind.route, { ...query, ...more }), { method: 'POST', cache: 'no-store', signal });
   const answer = (await built.json().catch(() => null)) as (Partial<Made> & { error?: string }) | null;
   if ([413, 422, 503].includes(built.status) && typeof answer?.error === 'string' && /^[A-Z]/.test(answer.error)) throw new Told(answer.error);
   if (!built.ok || !answer || typeof answer.id !== 'string' || typeof answer.size !== 'number' || typeof answer.name !== 'string') throw new Error(`the zip was answered with ${built.status}`);
@@ -83,6 +82,15 @@ const KINDS: Kind[] = [
   { route: 'zip', id: 'file.export.folder', label: 'Talk Folder…', order: 43, title: 'Talk Folder', built: 'The zip is being built', type: 'application/zip' },
   { route: 'single', id: 'file.export.single', label: 'Single Web Page…', order: 44, title: 'Single Web Page', built: 'The single web page is being built', type: 'text/html' },
 ];
+
+export async function folderZip(client: Client, folder: string): Promise<{ name: string; blob: Blob }> {
+  try {
+    const { made, blob } = await fetchZip(client, KINDS[0], new AbortController().signal, () => {}, { folder });
+    return { name: made.name, blob };
+  } catch (e) {
+    throw e instanceof Told ? e : new Error(`${folder}/ could not be downloaded. Try again.`);
+  }
+}
 
 export function install(client: Client): void {
   for (const kind of KINDS) offer(client, kind);
@@ -140,7 +148,7 @@ function offer(client: Client, kind: Kind): void {
         if (stop.signal.aborted) return;
         tell(`${kind.built}${client.host ? '' : ' on the host machine'}…`);
         const mb = (bytes: number) => (bytes / MB).toFixed(1);
-        const { made, blob } = await fetchZip(client, kind, stop.signal, (made, read) => tell(`Downloading ${made.name}: ${mb(read)} of ${mb(made.size)} MB`), picker?.get());
+        const { made, blob } = await fetchZip(client, kind, stop.signal, (made, read) => tell(`Downloading ${made.name}: ${mb(read)} of ${mb(made.size)} MB`), picker ? { mode: picker.get() } : {});
         if (stop.signal.aborted) return;
         const url = URL.createObjectURL(blob);
         const a = make('a');

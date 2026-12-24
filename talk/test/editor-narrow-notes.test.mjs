@@ -115,7 +115,7 @@ test('the same error is shown again after it was closed, and not at a save, on a
       await page.waitFor(`(${said}) === ''`, 5000);
     }
   }
-  await page.evaluate(`Promise.resolve(window.BeesonEditor.open('<div class="reveal"><div class="slides"><section></section></div></div>')).then(() => true)`);
+  await page.evaluate(`(document.querySelector('.reveal .slides').innerHTML = '<section></section>', Reveal.sync(), Reveal.slide(0), window.BeesonEditor.open('<div class="reveal"><div class="slides"><section></section></div></div>'), true)`);
   await page.waitFor(`(${said}).includes('This file is not the deck on the page')`, 5000);
   await click(page, '.beeson-edit-note button.close');
   await page.evaluate(`(window.__saves = 0, window.BeesonEditor.attach({ name: 'deck.html', createWritable: async () => ({ write: async () => {}, close: async () => { window.__saves++; } }) }), window.BeesonEditor.exec('file.save').then(() => true))`);

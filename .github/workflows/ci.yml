@@ -102,7 +102,7 @@ jobs:
           web=true
           if [ "$EVENT" = pull_request ]; then
             changed=$(git diff --name-only --no-renames HEAD^1 HEAD)
-            if ! grep -qE '^(web/|spec/|src/|examples/|docs/|talk/brand/)|^(\.github/workflows/ci\.yml|pyproject\.toml|uv\.lock|hatch_build\.py|LICENSE|NOTICE|AUTHORS|THIRD_PARTY_NOTICES\.md)$' <<< "$changed"; then web=false; fi
+            if ! grep -qE '^(web/|spec/|src/|examples/|docs/|talk/brand/)|^(\.github/workflows/ci\.yml|talk/scripts/webdriver\.mjs|pyproject\.toml|uv\.lock|hatch_build\.py|LICENSE|NOTICE|AUTHORS|THIRD_PARTY_NOTICES\.md)$' <<< "$changed"; then web=false; fi
           fi
           echo "web=$web" >> "$GITHUB_OUTPUT"
 
@@ -134,6 +134,38 @@ jobs:
       - run: npm run build
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
       - run: npx vitest run --project runtime --shard=${{ matrix.part }}/2
+
+  browsers:
+    name: One offline page in ${{ matrix.browser }}
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: Firefox
+            runs-on: ubuntu-latest
+            check: xvfb-run -a -s "-screen 0 1920x1080x24" node web/scripts/check-page.mjs firefox
+          - browser: Safari
+            runs-on: macos-latest
+            check: sudo safaridriver --enable && node web/scripts/check-page.mjs safari
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      - run: npm --prefix web run build
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - run: ${{ matrix.check }}
 
   dist:
     name: Distributions
@@ -193,7 +225,7 @@ jobs:
   pass:
     name: All checks pass
     if: always()
-    needs: [lint, tests, versions, lowest, changes, web, dist]
+    needs: [lint, tests, versions, lowest, changes, web, browsers, dist]
     runs-on: ubuntu-slim
     timeout-minutes: 2
     permissions: {}
@@ -201,5 +233,5 @@ jobs:
       - name: Decide whether the needed jobs succeeded or failed
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35
         with:
-          allowed-skips: versions, web
+          allowed-skips: versions, web, browsers
           jobs: ${{ toJSON(needs) }}

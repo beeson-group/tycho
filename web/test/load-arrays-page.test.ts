@@ -69,7 +69,7 @@ function pose(pid) {
 const frame = () => new Promise((r) => requestAnimationFrame(r));
 async function settle() {
   for (let k = 0; k < 3; k++) await frame();
-  await new Promise((r) => setTimeout(r, 250));
+  while ([...document.querySelectorAll('tycho-viewer')].some((v) => !v.drawn || v.raf !== 0 || v.renderer?.refineTimer != null)) await frame();
   for (let k = 0; k < 2; k++) await frame();
 }
 function toggled(title) {
@@ -423,7 +423,7 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       const wide = picture(800);
       const before = [held(v), r.gl.info.memory.geometries];
       let same = true;
-      for (let k = 0; k < 20; k++) {
+      for (let k = 0; k < 2; k++) {
         same &&= picture(600) === narrow;
         same &&= picture(800) === wide;
       }

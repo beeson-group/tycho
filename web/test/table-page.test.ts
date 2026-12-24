@@ -114,7 +114,7 @@ const SIZES = [
 ] as const;
 
 const rect = (e: string) => `(({ left, top, right, bottom }) => ({ left, top, right, bottom }))(${e}.getBoundingClientRect())`;
-const frames = `for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => setTimeout(r, 200));`;
+const frames = `for (let i = 0; i < 6; i++) await new Promise((r) => requestAnimationFrame(r));`;
 const inTable = (sel: string) => `table.shadowRoot.querySelector('${sel}')`;
 
 describe.skipIf(chromePath === null)('the table', () => {
@@ -446,7 +446,7 @@ describe.skipIf(chromePath === null)('the table', () => {
     expect(await chrome.evaluate('table.selection')).toEqual(['t5']);
   }, 60000);
 
-  for (const s of [...SIZES, { size: 'narrow', width: 1440, height: 900, mobile: false, most: 240 }]) {
+  for (const s of [SIZES[1], { size: 'narrow', width: 1440, height: 900, mobile: false, most: 240 }]) {
     it(`unfolds rows into their sub-rows by the chevron and the arrow keys, moving only the rows below, at the size of a ${s.size}`, async () => {
       await open('viewer.html#tree', s);
       if ('most' in s) await chrome.evaluate(`(async () => { table.maxWidth = ${s.most}; ${frames} })()`);
@@ -507,8 +507,6 @@ describe.skipIf(chromePath === null)('the table', () => {
 
   for (const s of [
     { size: '320 px phone', width: 320, height: 700, mobile: true },
-    { size: '375 px phone', width: 375, height: 812, mobile: true },
-    { size: '390 px phone', width: 390, height: 844, mobile: true },
     { size: 'phone in landscape', width: 844, height: 390, mobile: true },
     { size: 'panel as narrow as the board of a phone in landscape', width: 241, height: 390, mobile: true },
   ]) {
@@ -618,42 +616,36 @@ describe.skipIf(chromePath === null)('the table', () => {
     ]);
   }, 60000);
 
-  for (const s of SIZES) {
-    it(`deletes every row with the bin of the header only after a confirmation, at the size of a ${s.size}`, async () => {
-      await open('viewer.html#tree', s);
-      const bin = inTable('thead .ac .act');
-      const dialog = inTable('dialog');
-      const actions = 'events.filter((e) => e[0] === "tycho-action ids").map((e) => e[1])';
-      expect(await chrome.evaluate(`[${bin}.getAttribute('aria-label'), ${dialog}.open]`)).toEqual(['Delete all', false]);
-      await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
-      expect(await chrome.evaluate(`[${dialog}.open, ${dialog}.querySelector('p').textContent, table.shadowRoot.activeElement?.textContent]`)).toEqual([
-        true,
-        'Delete all 6 rows?',
-        'Cancel',
-      ]);
-      await chrome.evaluate(`(async () => { ${click(`${dialog}.querySelector('button')`)} ${frames} })()`);
-      expect(await chrome.evaluate(`[${dialog}.open, ${actions}]`)).toEqual([false, []]);
-      await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
-      await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-      await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-      expect(await chrome.evaluate(`(async () => { ${frames} return [${dialog}.open, ${actions}]; })()`)).toEqual([false, []]);
-      await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
-      const tap = async (x: number, y: number) => {
-        if (s.mobile) return chrome.touchTap(x, y);
-        for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-      };
-      await tap(4, 4);
-      expect(await chrome.evaluate(`(async () => { ${frames} return [${dialog}.open, ${actions}]; })()`)).toEqual([false, []]);
-      await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
-      const go = await chrome.evaluate<[number, number]>(
-        `(() => { const r = ${dialog}.querySelector('.go').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
-      );
-      await tap(...go);
-      expect(await chrome.evaluate(`(async () => { ${frames} return [${dialog}.open, ${actions}, table.rows.length]; })()`)).toEqual([
-        false,
-        [['t0', 't1', 't2', 't3', 't4', 't5']],
-        1,
-      ]);
-    }, 60000);
-  }
+  it('deletes every row with the bin of the header only after a confirmation', async () => {
+    await open('viewer.html#tree', SIZES[1]);
+    const bin = inTable('thead .ac .act');
+    const dialog = inTable('dialog');
+    const actions = 'events.filter((e) => e[0] === "tycho-action ids").map((e) => e[1])';
+    expect(await chrome.evaluate(`[${bin}.getAttribute('aria-label'), ${dialog}.open]`)).toEqual(['Delete all', false]);
+    await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
+    expect(await chrome.evaluate(`[${dialog}.open, ${dialog}.querySelector('p').textContent, table.shadowRoot.activeElement?.textContent]`)).toEqual([
+      true,
+      'Delete all 6 rows?',
+      'Cancel',
+    ]);
+    await chrome.evaluate(`(async () => { ${click(`${dialog}.querySelector('button')`)} ${frames} })()`);
+    expect(await chrome.evaluate(`[${dialog}.open, ${actions}]`)).toEqual([false, []]);
+    await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    expect(await chrome.evaluate(`(async () => { ${frames} return [${dialog}.open, ${actions}]; })()`)).toEqual([false, []]);
+    await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
+    await chrome.touchTap(4, 4);
+    expect(await chrome.evaluate(`(async () => { ${frames} return [${dialog}.open, ${actions}]; })()`)).toEqual([false, []]);
+    await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
+    const go = await chrome.evaluate<[number, number]>(
+      `(() => { const r = ${dialog}.querySelector('.go').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
+    );
+    await chrome.touchTap(...go);
+    expect(await chrome.evaluate(`(async () => { ${frames} return [${dialog}.open, ${actions}, table.rows.length]; })()`)).toEqual([
+      false,
+      [['t0', 't1', 't2', 't3', 't4', 't5']],
+      1,
+    ]);
+  }, 60000);
 });

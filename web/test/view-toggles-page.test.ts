@@ -347,21 +347,22 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
 
   it('fills a ring in the color of the body around a pressed button, from 120 ms after it went down until the long press takes effect', async () => {
     await open(SIZES[0]);
-    await chrome.evaluate(`watch('Planet')`);
+    const times = [0, HOLD_SHOWN_AFTER_MS - 1, HOLD_SHOWN_AFTER_MS + 1, HOLD_MS - 100, HOLD_MS - 1];
+    await chrome.evaluate(`button('Planet').addEventListener('pointerdown', () => {
+      const circle = button('Planet').querySelector('.hold circle');
+      const fills = circle.getAnimations();
+      window.ring = ${JSON.stringify(times)}.map((t) => {
+        for (const a of fills) a.currentTime = t;
+        return [getComputedStyle(circle).opacity, parseFloat(getComputedStyle(circle).strokeDashoffset)];
+      });
+    }, { once: true })`);
     await hold('click', 'Planet');
-    const samples = await chrome.evaluate<Sample[]>('watched');
-    const length = 2 * Math.PI * 14.5;
-    const early = samples.filter((x) => x.t < HOLD_SHOWN_AFTER_MS - 30);
-    const filling = samples.filter((x) => x.t > HOLD_SHOWN_AFTER_MS + 40 && x.t < HOLD_MS - 30);
-    expect(early.length).toBeGreaterThan(0);
-    expect(early.map((x) => x.opacity)).toEqual(early.map(() => '0'));
-    expect(filling.length).toBeGreaterThan(3);
-    expect(filling.map((x) => x.opacity)).toEqual(filling.map(() => '1'));
-    filling.forEach((x, i) => {
-      expect(x.offset).toBeGreaterThan(0);
-      expect(x.offset).toBeLessThan(i === 0 ? length : filling[i - 1]!.offset);
-    });
-    expect(samples.at(-1)!.opacity).toBe('0');
+    const ring = await chrome.evaluate<[string, number][]>('ring');
+    expect(ring.map(([opacity]) => opacity)).toEqual(['0', '0', '1', '1', '1']);
+    expect(ring[1]![1]).toBeCloseTo(2 * Math.PI * 14.5, 3);
+    for (let i = 2; i < ring.length; i++) expect(ring[i]![1]).toBeLessThan(ring[i - 1]![1]);
+    expect(ring.at(-1)![1]).toBeGreaterThan(0);
+    expect(await chrome.evaluate(`getComputedStyle(button('Planet').querySelector('.hold circle')).opacity`)).toBe('0');
     expect(await chrome.evaluate(`getComputedStyle(button('Planet').querySelector('.hold circle')).stroke`)).toBe(COLORS.planet);
   });
 
@@ -525,7 +526,7 @@ describe.skipIf(chromePath === null)('the toggles of the views of a views contro
       const pressed = async (what: string, name: string, ms: number) => {
         await chrome.evaluate('audit.snap()');
         await press(how, name);
-        await wait(ms);
+        await chrome.evaluate(`void (performance.now = ((now) => () => now() + ${ms})(performance.now.bind(performance)))`);
         note(what, await moved());
       };
       const boxes = await chrome.evaluate<Record<string, Marks>>('marks()');

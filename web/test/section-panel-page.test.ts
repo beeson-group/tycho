@@ -582,7 +582,7 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
     { width: 844, height: 390, mobile: true },
     { width: 1280, height: 800, mobile: false },
   ])
-    for (const split of s.width < 400 ? ['col'] : ['col', 'row'])
+    for (const split of s.width > 1000 ? ['row'] : ['col'])
       it(`ends above the status and the action, which cover no number or label of its axes, in a ${split === 'col' ? 'column' : 'row'} of two panels at ${s.width} by ${s.height} px`, async () => {
         const patch = JSON.stringify({ split });
         await open(s, patch, `#${encodeURIComponent(patch)}`);

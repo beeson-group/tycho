@@ -79,7 +79,7 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function boxes(width: number, height: number, index: number): Promise<PanelBoxes[]> {
+  async function measured(width: number, height: number, index: number): Promise<PanelBoxes[]> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
     return chrome.evaluate(`(async () => {
@@ -113,6 +113,12 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       }));
     })()`);
   }
+
+  const cache = new Map<string, Promise<PanelBoxes[]>>();
+  const boxes = (...at: [width: number, height: number, index: number]): Promise<PanelBoxes[]> => {
+    if (!cache.has(String(at))) cache.set(String(at), measured(...at));
+    return cache.get(String(at))!;
+  };
 
   const sizes: [number, number][] = [
     [1200, 675],

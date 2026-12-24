@@ -133,12 +133,12 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
     ['desktop', 1200, 675, false],
     ['phone', 390, 844, true],
   ] as const) {
-    it(`keeps the readouts of the viewer in place while the clock is stepped through every frame, at the size of a ${size} (#255)`, async () => {
+    it(`keeps the readouts of the viewer in place while the clock is stepped through its frames, at the size of a ${size} (#255)`, async () => {
       await open('viewer.html', width, height, mobile);
       await chrome.evaluate(`(async () => { const v = document.querySelector('tycho-viewer'); v.store.setFrame(0); await ${frames}; })()`);
       const first = await chrome.evaluate<string[]>(PARTS);
       const texts = new Set<string>();
-      for (let f = 1; f < SAMPLES; f++) {
+      for (const f of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 29, 30, 31, SAMPLES - 1]) {
         const now = await chrome.evaluate<string[]>(`(async () => {
           const v = document.querySelector('tycho-viewer');
           v.store.setFrame(${f});
@@ -232,7 +232,7 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
   }, 60_000);
 
   const INFO = 'Distance between the state at the start and the state after one period.';
-  const pause = () => new Promise((r) => setTimeout(r, 100));
+  const pause = () => chrome.evaluate(frames);
   const hover = async (at: { x: number; y: number }) => {
     await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
     await pause();

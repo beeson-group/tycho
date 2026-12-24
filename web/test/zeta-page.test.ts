@@ -35,7 +35,7 @@ const READY = `(async () => {
     const scrub = document.querySelector('tycho-viewer').clock.shadowRoot.querySelector('input');
     scrub.value = String(Math.floor(Number(scrub.max) * fraction));
     scrub.dispatchEvent(new Event('input'));
-    await new Promise((r) => setTimeout(r, 800));
+    for (let k = 0; k < 5; k++) await new Promise((r) => requestAnimationFrame(r));
   };
 })()`;
 

@@ -1,5 +1,5 @@
 import type { FigureState } from '../../session/protocol.ts';
-import type { App } from '../app.ts';
+import type { App, Warning } from '../app.ts';
 import { setApp, setServed } from '../commands/origin.ts';
 import { refreshHeads } from '../history.ts';
 import { mathIn, mathLookup, setContentWithTex } from '../math.ts';
@@ -38,7 +38,7 @@ export type Port = {
   managed(on: boolean): void;
   title(text: string | null): void;
   end(): void;
-  setStatus(text: string | null): void;
+  setStatus(text: string | null, warning?: Warning | null): void;
   onSave(fn: () => Promise<void> | void): void;
   onShow(fn: () => string | null): void;
   redrawTex(): Promise<void>;
@@ -67,6 +67,7 @@ export const loadEngine = (): Promise<Port | null> => load();
 export function install(app: App): Port {
   let active = false;
   let status: string | null = null;
+  let warning: Warning | null = null;
   let saver: () => Promise<void> | void = () => {};
   let shown: () => string | null = () => null;
   let engine: Engine | null = null;
@@ -82,10 +83,7 @@ export function install(app: App): Port {
   });
   const changed = (): void => {
     if (engine) return;
-    if (active && app.note) {
-      app.note = null;
-      app.report();
-    }
+    if (active) app.edited();
     tracked.clean = false;
   };
   app.listen('dirty', changed);
@@ -94,6 +92,9 @@ export function install(app: App): Port {
   const session = {
     get status() {
       return status;
+    },
+    get warning() {
+      return warning;
     },
     get shown() {
       return shown();
@@ -173,8 +174,9 @@ export function install(app: App): Port {
       app.emit('session');
       app.report();
     },
-    setStatus(text) {
+    setStatus(text, told = null) {
       status = text;
+      warning = told;
       if (active) app.report();
     },
     onSave(fn) {

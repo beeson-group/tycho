@@ -1,11 +1,13 @@
-import type { App } from '../app.ts';
-import { canWrite, fileName } from '../file/files.ts';
+import type { App, Warning } from '../app.ts';
+import { canWrite, fileName, sentences } from '../file/files.ts';
+import { keepFocus } from '../inspector/controls.ts';
 import { injectStyle, make, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { closeMenus, menuItems, menuOpen, openMenu, type OpenMenu } from '../ui/menu.ts';
 import { TITLE_H, TWO_ROWS } from './places.ts';
 
 const MIN_TITLE = 40;
+const MIN_STATE = 120;
 const GAP = 12;
 
 export const MENUS = ['File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'View', 'Help'];
@@ -23,10 +25,8 @@ const CSS = `
 .beeson-edit-titlebar .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .beeson-edit-titlebar .doc.tight .state { display: none; }
 .beeson-edit-titlebar .doc.gone { visibility: hidden; }
-.beeson-edit-titlebar .state { position: absolute; left: calc(100% + ${GAP}px); color: var(--ed-muted); }
+.beeson-edit-titlebar .state { position: absolute; top: 0; left: calc(100% + ${GAP}px); overflow: hidden; text-overflow: ellipsis; color: var(--ed-muted); }
 .beeson-edit-titlebar .file:empty + .state { display: none; }
-.beeson-edit-titlebar .doc.pair { gap: ${GAP}px; }
-.beeson-edit-titlebar .doc.pair .state { position: static; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .beeson-edit-titlebar .state.warn { color: var(--ed-guide); }
 .beeson-edit-titlebar .right { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
 .beeson-edit-titlebar .right button { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
@@ -48,7 +48,11 @@ const CSS = `
 .beeson-edit-titlebar.narrow { overflow: hidden; }
 .beeson-edit-titlebar.narrow .beeson-edit-menubar [role=menuitem] { padding: 0 4px; }
 .beeson-edit-titlebar.narrow .right .name { display: none; }
-.beeson-edit-note { grid-area: canvas; align-self: end; justify-self: center; position: relative; z-index: 56; max-width: min(480px, calc(100% - 16px)); margin: 0 8px 8px; padding: 6px 10px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); overflow-wrap: anywhere; }
+.beeson-edit-note { grid-area: canvas; align-self: end; justify-self: center; position: relative; z-index: 56; display: flex; align-items: flex-start; max-width: min(480px, calc(100% - 16px)); max-height: 30%; margin: 0 8px 8px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
+.beeson-edit-note > span { min-width: 0; max-height: 100%; padding: 8px 0 8px 10px; box-sizing: border-box; align-self: stretch; overflow-y: auto; overflow-wrap: anywhere; }
+.beeson-edit-note button.close { flex: none; order: 1; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ed-muted); cursor: default; }
+.beeson-edit-note button.close:hover { background: var(--ed-hover); }
+.beeson-edit-note button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-edit-note[hidden] { display: none; }
 `;
 
@@ -171,59 +175,73 @@ export function install(app: App): void {
   }
   bar.addEventListener('focusin', dim);
 
+  const isCut = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
   function fit(): void {
-    doc.classList.remove('tight', 'gone', 'pair');
+    doc.classList.remove('tight', 'gone');
     const two = row.classList.contains('beeson-session-bar') && matchMedia(TWO_ROWS).matches;
     row.classList.toggle('narrow', two);
     if (two) return;
-    const cut = () => [fileEl, stateEl].some((el) => el.scrollWidth > el.clientWidth);
-    const edge = [...right.children].find((el) => (el as HTMLElement).offsetWidth)?.getBoundingClientRect().left ?? right.getBoundingClientRect().right;
-    const room = edge - doc.getBoundingClientRect().right - 2 * GAP;
-    doc.classList.toggle('pair', stateEl.offsetWidth > room);
-    if (cut()) {
-      doc.classList.remove('pair');
-      doc.classList.add('tight');
-      if (cut() && doc.clientWidth < MIN_TITLE) doc.classList.add('gone');
-    }
+    const next = [...right.children].find((el) => el.getClientRects().length) ?? right;
+    const room = next.getBoundingClientRect().left - doc.getBoundingClientRect().right - 2 * GAP;
+    stateEl.style.maxWidth = `${Math.max(0, room)}px`;
+    if (!isCut(fileEl) && room >= MIN_STATE) return;
+    doc.classList.add('tight');
+    if (isCut(fileEl) && doc.clientWidth < MIN_TITLE) doc.classList.add('gone');
     if (row.scrollWidth > row.clientWidth) row.classList.add('narrow');
   }
 
   const note = make('div', 'beeson-edit-note');
   note.setAttribute('aria-live', 'polite');
   note.hidden = true;
-  let noted = '';
-  const hide = () => {
-    note.hidden = true;
-    removeEventListener('keydown', hide, true);
-    removeEventListener('pointerdown', hide, true);
-  };
+  const reason = make('span');
+  const shut = make('button', 'close');
+  shut.type = 'button';
+  shut.title = 'Close';
+  shut.setAttribute('aria-label', 'Close');
+  shut.append(icon('close', 16));
+  note.append(reason, shut);
+  let closed = new Set<Warning['key']>();
+  let told: Warning[] = [];
   function warn(): void {
-    const text = app.line.warn ? app.line.text : '';
-    if (text === noted) return;
-    noted = text;
-    if (!text || (getComputedStyle(stateEl).display !== 'none' && !doc.classList.contains('gone'))) return hide();
-    note.textContent = text;
-    note.hidden = false;
-    addEventListener('keydown', hide, true);
-    addEventListener('pointerdown', hide, true);
+    const { session, line } = app;
+    const said = app.note?.warn ? app.note : null;
+    const all = [session?.warning, said && { key: said, text: said.text }, ...line.lasting].filter((w) => !!w);
+    closed = new Set(all.map((w) => w.key).filter((k) => closed.has(k)));
+    const read = !!app.pairing && stateEl.getClientRects().length > 0 && !isCut(stateEl);
+    told = all.filter((w) => !closed.has(w.key) && !(read && line.lasting.includes(w)));
+    const text = sentences(told.map((w) => w.text));
+    note.hidden = !text;
+    note.classList.toggle('own', !!session?.warning && told.includes(session.warning));
+    if (text && reason.textContent !== text) reason.textContent = text;
+  }
+  function close(): void {
+    for (const w of told) closed.add(w.key);
+    if (app.note?.warn && app.pairing) app.note = null;
+    app.report();
   }
 
   const fail = (e: unknown) => app.fail(e);
   wire(which, () => app.files.showProblems(), fail);
   wire(autosave, () => app.commands.run('file.autosave'), fail);
+  keepFocus(shut);
+  wire(shut, close, fail);
   app.listen('report', () => {
     fileEl.textContent = app.title ?? app.handle?.name ?? fileName();
     autosave.hidden = !!app.session;
     autosave.setAttribute('aria-pressed', String(app.autosave));
     autosave.classList.toggle('on', app.autosave);
     which.hidden = !app.pairing?.problems.length;
-    stateEl.textContent = app.line.text;
-    stateEl.title = app.line.title;
-    stateEl.classList.toggle('warn', app.line.warn);
+    stateEl.setAttribute('aria-live', app.session?.warning ? 'off' : 'polite');
+    stateEl.textContent = app.line.state;
+    stateEl.classList.toggle('warn', app.line.lasting.length > 0 || !!app.session?.warning);
     fit();
+    stateEl.title = app.line.title || (isCut(stateEl) ? app.line.state : '');
     warn();
   });
-  new ResizeObserver(fit).observe(row);
+  new ResizeObserver(() => {
+    fit();
+    warn();
+  }).observe(row);
   app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], dim);
   const header = document.querySelector('.beeson-edit-header');
   if (header) header.prepend(row);

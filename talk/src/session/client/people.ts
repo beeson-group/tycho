@@ -35,7 +35,7 @@ html[data-theme="light"] .beeson-edit-titlebar .right button.beeson-session-avat
 .beeson-edit-titlebar .right button.beeson-session-avatar.more[data-fit="narrow"] { display: none; }
 .beeson-edit-titlebar.narrow .right button.beeson-session-avatar.more[data-fit="wide"], .beeson-edit-titlebar.narrow .right button.beeson-session-avatar.extra { display: none; }
 .beeson-edit-titlebar.narrow .right button.beeson-session-avatar.more[data-fit="narrow"] { display: inline-flex; }
-.beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state { flex: 0 1 auto; min-width: 32px; line-height: normal; }
+.beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state { flex: 1 1 32px; min-width: 32px; line-height: normal; }
 .beeson-edit-titlebar.beeson-session-bar.narrow .right button.beeson-session-state .name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .beeson-session-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 `;

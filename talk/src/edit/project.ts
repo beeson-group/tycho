@@ -1183,7 +1183,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const closeBody = html.lastIndexOf('</body>');
       html = closeBody >= 0 ? `${html.slice(0, closeBody)}${tag}\n${html.slice(closeBody)}` : `${html}\n${tag}\n`;
     }
-    if (managed && options.themeFingerprint && (names.has('session') || names.has('from-editor'))) {
+    if (managed && options.themeFingerprint && ((shown && navigation) || names.has('session') || names.has('from-editor'))) {
       html = rewriteThemeUrls(html, options.themeFingerprint);
     }
     if (injectHead || (recent && shown && navigation)) {

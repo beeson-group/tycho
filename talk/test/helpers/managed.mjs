@@ -8,7 +8,7 @@ export async function managed(t, deck, { before = async () => {}, files = {} } =
   const root = mkdtempSync(join(tmpdir(), 'slides-managed-'));
   const file = join(root, 'index.html');
   writeFileSync(file, deck);
-  const session = openProject({ root, managed: true, overlays: { theme: resolve('theme'), brand: resolve('brand') }, liveShow: resolve('theme/live-show.js') });
+  const session = openProject({ root, managed: true, overlays: { theme: resolve('theme'), brand: resolve('brand') }, liveShow: resolve('theme/live-show.js'), themeFingerprint: 'a1b2c3d4e5f6' });
   const asked = [];
   const server = createServer(async (req, res) => {
     const chunks = [];

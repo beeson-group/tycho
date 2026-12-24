@@ -1,5 +1,5 @@
 import { Catalog, Slot, PARAMETERS, STATE, units, branchName, spread } from './catalog.js';
-import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, stabilityExtent, BIFURCATION, PHONE, alongOrbit, alongCached, computeAlong } from './parameter-panel.js';
+import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, stabilityExtent, BIFURCATION, phoneQuery, alongOrbit, alongCached, computeAlong } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -103,7 +103,7 @@ function nameOf(record, joint = ', ') {
 }
 
 const catalog = await Catalog.open(new URL(document.documentElement.dataset.catalog, document.baseURI).href);
-const phone = matchMedia(PHONE);
+const phone = phoneQuery();
 const sideways = matchMedia(tycho.PHONE_SIDEWAYS);
 const narrow = matchMedia('(max-width: 1000px)');
 const preview = document.documentElement.hasAttribute('data-preview');

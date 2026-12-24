@@ -1,16 +1,18 @@
-import type { App } from '../app.ts';
-import { canWrite, fileName } from '../file/files.ts';
+import type { App, Warning } from '../app.ts';
+import { canWrite, fileName, sentences } from '../file/files.ts';
 import { keepFocus } from '../inspector/controls.ts';
 import { injectStyle, make, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { closeMenus, menuItems, menuOpen, openMenu, type OpenMenu } from '../ui/menu.ts';
 
 const MIN_TITLE = 40;
+const MIN_STATE = 120;
+const GAP = 12;
 
 export const MENUS = ['File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'View', 'Help'];
 
 const CSS = `
-.beeson-edit-titlebar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); align-items: center; column-gap: 12px; height: 28px; padding: 0 8px 0 6px; box-sizing: border-box; font: 13px/1 var(--ed-font); color: var(--ed-text); user-select: none; -webkit-user-select: none; }
+.beeson-edit-titlebar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); align-items: center; column-gap: ${GAP}px; height: 28px; padding: 0 8px 0 6px; box-sizing: border-box; font: 13px/1 var(--ed-font); color: var(--ed-text); user-select: none; -webkit-user-select: none; }
 .beeson-edit-titlebar .lead { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .beeson-edit-menubar { display: flex; align-items: center; }
 .beeson-edit-menubar [role=menuitem] { height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: default; white-space: nowrap; }
@@ -18,11 +20,11 @@ const CSS = `
 .beeson-edit-menubar [role=menuitem]:hover, .beeson-edit-menubar [role=menuitem][aria-expanded="true"] { background: var(--ed-pressed); }
 .beeson-edit-menubar [role=menuitem][aria-disabled="true"] { color: var(--ed-faint); }
 .beeson-edit-menubar [role=menuitem]:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
-.beeson-edit-titlebar .doc { min-width: 0; display: flex; gap: 12px; align-items: baseline; overflow: hidden; white-space: nowrap; line-height: normal; }
+.beeson-edit-titlebar .doc { position: relative; min-width: 0; display: flex; white-space: nowrap; line-height: normal; }
 .beeson-edit-titlebar .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .beeson-edit-titlebar .doc.tight .state { display: none; }
 .beeson-edit-titlebar .doc.gone { visibility: hidden; }
-.beeson-edit-titlebar .state { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ed-muted); }
+.beeson-edit-titlebar .state { position: absolute; top: 0; left: calc(100% + ${GAP}px); overflow: hidden; text-overflow: ellipsis; color: var(--ed-muted); }
 .beeson-edit-titlebar .state.warn { color: var(--ed-guide); }
 .beeson-edit-titlebar .right { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
 .beeson-edit-titlebar .right button { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
@@ -41,8 +43,8 @@ const CSS = `
 .beeson-edit-titlebar.narrow .right .name { display: none; }
 .beeson-edit-note { grid-area: canvas; align-self: end; justify-self: center; position: relative; z-index: 56; display: flex; align-items: flex-start; max-width: min(480px, calc(100% - 16px)); max-height: 30%; margin: 0 8px 8px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
 .beeson-edit-note span { min-width: 0; max-height: 100%; padding: 8px 0 8px 10px; box-sizing: border-box; align-self: stretch; overflow-y: auto; overflow-wrap: anywhere; }
-.beeson-edit-note button { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ed-muted); cursor: default; }
-.beeson-edit-note button:hover { background: var(--ed-hover); }
+.beeson-edit-note button.close { flex: none; order: 1; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ed-muted); cursor: default; }
+.beeson-edit-note button.close:hover { background: var(--ed-hover); }
 .beeson-edit-note button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-edit-note[hidden] { display: none; }
 `;
@@ -169,10 +171,12 @@ export function install(app: App): void {
   function fit(): void {
     doc.classList.remove('tight', 'gone');
     row.classList.remove('narrow');
-    const cut = () => doc.scrollWidth > doc.clientWidth || isCut(fileEl) || (isCut(stateEl) && !(app.line.warning && stateEl.clientWidth >= MIN_TITLE));
-    if (!cut()) return;
+    const next = [...right.children].find((el) => el.getClientRects().length) ?? right;
+    const room = next.getBoundingClientRect().left - doc.getBoundingClientRect().right - 2 * GAP;
+    stateEl.style.maxWidth = `${Math.max(0, room)}px`;
+    if (!isCut(fileEl) && room >= MIN_STATE) return;
     doc.classList.add('tight');
-    if (cut() && doc.clientWidth < MIN_TITLE) doc.classList.add('gone');
+    if (isCut(fileEl) && doc.clientWidth < MIN_TITLE) doc.classList.add('gone');
     if (row.scrollWidth > row.clientWidth) row.classList.add('narrow');
   }
 
@@ -180,28 +184,31 @@ export function install(app: App): void {
   note.setAttribute('aria-live', 'polite');
   note.hidden = true;
   const reason = make('span');
-  const shut = make('button');
+  const shut = make('button', 'close');
   shut.type = 'button';
   shut.title = 'Close';
   shut.setAttribute('aria-label', 'Close');
   shut.append(icon('close', 16));
   note.append(reason, shut);
-  let closed = '';
+  let closed = new Set<string>();
+  function warnings(): Warning[] {
+    const read = stateEl.getClientRects().length > 0 && !isCut(stateEl);
+    const lasting = app.pairing && read ? [] : app.line.lasting;
+    return [app.session?.warning, ...(app.note?.warn ? [app.note.text] : []), ...lasting].flatMap((w) => (typeof w === 'string' ? { key: w, text: w } : (w ?? [])));
+  }
   function warn(): void {
-    const text = app.line.warning;
-    if (text !== closed) closed = '';
-    const inTitle = stateEl.getClientRects().length > 0 && !doc.classList.contains('gone') && !isCut(stateEl);
-    note.hidden = !text || text === closed || inTitle;
-    if (!note.hidden && reason.textContent !== text) reason.textContent = text;
+    const all = warnings();
+    closed = new Set(all.map((w) => w.key).filter((k) => closed.has(k)));
+    const open = all.filter((w) => !closed.has(w.key));
+    const text = sentences(open.map((w) => w.text));
+    note.hidden = !text;
+    note.classList.toggle('own', !!app.session?.warning && open.some((w) => w.key === app.session?.warning?.key));
+    if (text && reason.textContent !== text) reason.textContent = text;
   }
   function close(): void {
-    if (note.hidden) return;
-    if (app.note?.warn) {
-      app.note = null;
-      app.report();
-    }
-    closed = app.line.warning;
-    warn();
+    for (const w of warnings()) closed.add(w.key);
+    if (app.note?.warn && app.pairing) app.note = null;
+    app.report();
   }
 
   const fail = (e: unknown) => app.fail(e);
@@ -209,18 +216,16 @@ export function install(app: App): void {
   wire(autosave, () => app.commands.run('file.autosave'), fail);
   keepFocus(shut);
   wire(shut, close, fail);
-  app.listen('dirty', close);
-  app.listen('history', close);
   app.listen('report', () => {
     fileEl.textContent = app.title ?? app.handle?.name ?? fileName();
     autosave.hidden = !!app.session;
     autosave.setAttribute('aria-pressed', String(app.autosave));
     autosave.classList.toggle('on', app.autosave);
     which.hidden = !app.pairing?.problems.length;
-    stateEl.textContent = app.line.text;
-    stateEl.title = app.line.title;
-    stateEl.classList.toggle('warn', app.line.warn);
+    stateEl.textContent = app.line.state;
+    stateEl.classList.toggle('warn', app.line.lasting.length > 0 || !!app.session?.warning);
     fit();
+    stateEl.title = app.line.title || (isCut(stateEl) ? app.line.state : '');
     warn();
   });
   new ResizeObserver(() => {

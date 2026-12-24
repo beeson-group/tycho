@@ -31,6 +31,7 @@ export class History {
   private still = false;
   private queue: Promise<void> = Promise.resolve();
   private open: Entry[] | null = null;
+  private closing: Entry[] | null = null;
   private closed: Promise<void> = Promise.resolve();
   private readonly known = new WeakMap<Element, string>();
   private readonly parts = new WeakMap<Entry, Entry[]>();
@@ -94,6 +95,10 @@ export class History {
 
   get settled(): boolean {
     return !this.open && !this.busy;
+  }
+
+  get transaction(): object | null {
+    return this.open ?? this.closing;
   }
 
   settle(): Promise<void> {
@@ -173,9 +178,11 @@ export class History {
             this.parts.set(entry, entries);
             this.done.push(entry);
             this.undone = [];
+            this.closing = entries;
             this.onChange();
           }
         } finally {
+          this.closing = null;
           close();
           this.calm();
         }

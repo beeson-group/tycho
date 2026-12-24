@@ -14,7 +14,7 @@ after(() => browser?.close());
 
 const PARTS = `(() => {
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
-  const selector = 'button, [role=tab], [role=menuitem], input, select, .beeson-handle, .beeson-grip, .beeson-rotor, .beeson-edit-nav .row, .reveal:not(.beeson-peek)';
+  const selector = '.beeson-edit-titlebar .file, button, [role=tab], [role=menuitem], input, select, .beeson-handle, .beeson-grip, .beeson-rotor, .beeson-edit-nav .row, .reveal:not(.beeson-peek)';
   return [...document.querySelectorAll(selector)].filter((el) => !el.closest('.beeson-edit-note') && shown(el)).map((el) => {
     const r = el.getBoundingClientRect();
     return { name: (el.getAttribute('aria-label') || el.textContent || el.className).trim().slice(0, 40), tab: el.matches('[role=tab], .beeson-edit-top .tb, .beeson-edit-inspector button'), box: [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * 10) / 10) };
@@ -59,7 +59,7 @@ for (const [name, width, height] of [
           'no tab was found',
         );
         for (const part of shown) assert.ok(!meets(note.box, part.box), `the note at ${note.box} covers ${part.name} at ${part.box}`);
-        await click(page, '.beeson-edit-note button');
+        await click(page, '.beeson-edit-note button.close');
         await frames(page);
         assert.equal(await page.evaluate(NOTE), null, '× closes the note');
         assert.deepEqual(await page.evaluate(PARTS), shown);

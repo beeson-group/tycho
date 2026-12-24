@@ -32,7 +32,9 @@ export type Platform = 'mac' | 'other';
 
 export type State = 'starting' | 'waiting' | 'loaded' | 'error';
 
-export type Line = { text: string; warn: boolean; title: string; warning: string };
+export type Note = { text: string; warn: boolean };
+export type Warning = { key: string; text: string };
+export type Line = { text: string; state: string; title: string; lasting: string[] };
 
 export type Event = 'report' | 'history' | 'dirty' | 'slide' | 'resize' | 'open' | 'session' | 'sheet';
 
@@ -145,13 +147,12 @@ export class App {
   title: string | null = null;
   state: State = 'starting';
   dirty = false;
-  note: { text: string; warn: boolean } | null = null;
-  session: { status: string | null; warning: string | null; shown: string | null; save(): Promise<void> | void; sent(): Promise<void> } | null = null;
+  session: { status: string | null; warning: Warning | null; shown: string | null; save(): Promise<void> | void; sent(): Promise<void> } | null = null;
   autosave = false;
   readOnly = false;
   overflow = 0;
   overFigure = 0;
-  line: Line = { text: '', warn: false, title: '', warning: '' };
+  line: Line = { text: '', state: '', title: '', lasting: [] };
   readonly platform: Platform = detectPlatform();
   readonly safari: boolean = detectSafari();
   menuItem: DOMRect | null = null;
@@ -175,6 +176,8 @@ export class App {
   private readonly refreshers: { flags: Flag[]; refresh(flags: ReadonlySet<Flag>): void }[] = [];
   private pending = new Set<Flag>();
   private scheduled = false;
+  private noted: Note | null = null;
+  private notedIn: object | null = null;
 
   constructor() {
     this.history = new History({
@@ -278,12 +281,27 @@ export class App {
     for (const fn of this.listeners.get(event) ?? []) fn();
   }
 
+  get note(): Note | null {
+    return this.noted;
+  }
+
+  set note(note: Note | null) {
+    this.noted = note;
+    this.notedIn = note && this.history.transaction;
+  }
+
+  edited(): boolean {
+    if (!this.noted || (this.notedIn && this.notedIn === this.history.transaction)) return false;
+    this.note = null;
+    this.report();
+    return true;
+  }
+
   markDirty(): void {
-    if (!this.dirty) {
-      this.dirty = true;
-      this.note = null;
-      this.report();
-    }
+    const first = !this.dirty;
+    this.dirty = true;
+    const told = (first || !this.session) && this.edited();
+    if (first && !told) this.report();
     this.emit('dirty');
   }
 

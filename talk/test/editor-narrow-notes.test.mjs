@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch } from '../scripts/chrome.mjs';
-import { center, editorPage, press } from './helpers/editor.mjs';
+import { center, click, editorPage, press } from './helpers/editor.mjs';
 
 let browser;
 let dir;
@@ -41,17 +41,32 @@ for (const [label, size, name] of [
   ['a window narrower than 900 px', { width: 899, height: 800 }, 'orbit.xyz'],
   ['a window where the title bar cuts the note', { width: 1000, height: 800 }, 'a-figure-of-the-transfer-from-the-l1-halo-orbit-to-the-l2-halo-orbit-of-the-earth-and-the-moon.xyz'],
 ]) {
-  test(`a warning note is shown in full in ${label}, and the next key or tap hides it (#57)`, { timeout: 120000 }, async (t) => {
+  test(`a warning note is shown in full in ${label}, and × closes it (#57)`, { timeout: 120000 }, async (t) => {
     const page = await editorPage(browser, { page: size });
     t.after(() => page.close());
     await dropRefused(page, name);
     await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
     assert.match((await shown(page, `${name} is not`)) ?? '', new RegExp(`${name.replace(/\./g, '\\.')} is not an image`));
     await press(page, 'Escape');
+    assert.ok(await shown(page, `${name} is not`), 'a key that edits nothing closes the note');
+    await click(page, '.beeson-edit-note button.close');
     await page.waitFor(`![...document.querySelectorAll('[aria-live]')].some((e) => e.textContent.includes(${js(name)}) && e.checkVisibility())`);
     assert.deepEqual(page.errors, []);
   });
 }
+
+test('an edit and an undo each close the reason of an error outside a session', { timeout: 120000 }, async (t) => {
+  const page = await editorPage(browser, { page: { width: 1280, height: 800 } });
+  t.after(() => page.close());
+  const reason = `document.querySelector('.beeson-edit-note:not([hidden])')?.textContent ?? ''`;
+  for (const command of ['slide.duplicate', 'edit.undo']) {
+    await dropRefused(page, 'orbit.xyz');
+    await page.waitFor(`(${reason}).includes('orbit.xyz is not an image')`);
+    await page.evaluate(`window.BeesonEditor.exec('${command}')`);
+    await page.waitFor(`!(${reason}).includes('orbit.xyz')`, 5000);
+  }
+  assert.deepEqual(page.errors, []);
+});
 
 test('every row of the menus of the editor is at least 24 px tall (#82)', { timeout: 120000 }, async (t) => {
   const page = await editorPage(browser, { page: { width: 390, height: 844, mobile: true } });

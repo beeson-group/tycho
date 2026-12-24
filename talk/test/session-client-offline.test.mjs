@@ -174,6 +174,6 @@ test('Present on a page that is offline ends its show and says that the changes 
   await press(page, 'Mod+Enter');
   await page.waitFor(`!!document.querySelector('body > .beeson-edit-show')`);
   await page.waitFor(`!document.querySelector('body > .beeson-edit-show')`, 10_000);
-  assert.match(await page.evaluate(`document.querySelector('.beeson-edit-titlebar .state').textContent`), /Your last changes are not sent yet/);
+  assert.match(await page.evaluate(`document.querySelector('.beeson-edit-note:not([hidden]) span').textContent`), /Your last changes are not sent yet/);
   clean(page, REFUSED);
 });

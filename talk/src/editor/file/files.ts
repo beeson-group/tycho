@@ -131,6 +131,11 @@ export function fileActions(): FileActions {
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+export function sentences(list: (string | null | undefined)[]): string {
+  const said = [...new Set(list.filter((p) => !!p))] as string[];
+  return said.map((p, i) => (i < said.length - 1 ? p.replace(/\.$/, '') : p)).join('. ');
+}
+
 export function install(app: App): void {
   const fail = (e: unknown) => app.fail(e);
   const later = (action: () => unknown) => Promise.resolve().then(action).catch(fail);
@@ -330,28 +335,26 @@ export function install(app: App): void {
   }
 
   function line(): Line {
-    const plain = (text: string, warn = false): Line => ({ text, warn, title: '', warning: warn ? text : '' });
+    const plain = (text: string, warn = false): Line => ({ text, state: text, title: '', lasting: warn ? [text] : [] });
     if (app.state === 'waiting') return plain('Choose the file of this deck to start editing');
     const pairing = app.pairing;
     if (!pairing) return plain(app.note?.text ?? 'Loading', app.note?.warn ?? false);
     if (!pairing.texts.length) return plain('This file is not the deck on the page', true);
     const problems = pairing.problems;
-    const first = app.session ? app.session.status : app.dirty ? 'Unsaved changes' : app.note?.text ?? 'No unsaved changes';
-    const parts = first ? [first] : [];
-    const warn = app.note?.warn ?? false;
-    if (app.note && (app.session || (app.dirty && warn))) parts.push(app.note.text);
+    const { note, session } = app;
+    const told = note && (session || !app.dirty || note.warn) ? note : null;
+    const first = session ? session.status : app.dirty ? 'Unsaved changes' : told ? null : 'No unsaved changes';
     const lasting: string[] = [];
     if (problems.length) lasting.push(`${plural(problems.length, 'text')} cannot be edited`);
     const past = app.overflow - app.overFigure;
     if (past) lasting.push(`${plural(past, 'text')} run${past === 1 ? 's' : ''} past the slide or into its footnote`);
     if (app.overFigure) lasting.push(...coverSentences());
-    parts.push(...lasting);
-    if (app.autosave && !app.handle && canWrite() && !app.session) parts.push('autosave starts after the first save');
+    const rest = [...lasting];
+    if (app.autosave && !app.handle && canWrite() && !session) rest.push('autosave starts after the first save');
     const changed = app.follow?.line();
-    if (changed) parts.push(changed);
-    const sentences = (list: string[]) => list.map((p, i) => (i < list.length - 1 ? p.replace(/\.$/, '') : p)).join('. ');
-    const warnings = [app.session?.warning, warn ? app.note?.text : null, ...lasting].filter((p): p is string => !!p);
-    return { text: sentences(parts), warn: warn || problems.length > 0 || app.overflow > 0, title: problems.map(problemText).join('\n'), warning: sentences(warnings) };
+    if (changed) rest.push(changed);
+    const state = [first ?? (told?.warn && !session ? 'No unsaved changes' : null), told?.warn ? null : told?.text, ...rest];
+    return { text: sentences([first, told?.text, ...rest]), state: sentences(state), title: problems.map(problemText).join('\n'), lasting };
   }
 
   function open(text: string, fresh = true): void {
@@ -565,7 +568,7 @@ export function install(app: App): void {
     app.report();
   }
 
-  async function save(): Promise<void> {
+  async function save(quiet = false): Promise<void> {
     if (app.session) return app.session.save();
     if (saving) {
       again = true;
@@ -574,18 +577,18 @@ export function install(app: App): void {
     saving = true;
     app.follow.begin();
     try {
-      await doSave();
+      await doSave(quiet);
     } finally {
       saving = false;
       app.follow.end();
     }
     if (again) {
       again = false;
-      if (app.dirty) await save();
+      if (app.dirty) await save(quiet);
     }
   }
 
-  async function doSave(): Promise<void> {
+  async function doSave(quiet: boolean): Promise<void> {
     if (!app.source || !app.pairing) {
       app.note = { text: 'Choose the file of this deck first', warn: true };
       app.report();
@@ -614,7 +617,7 @@ export function install(app: App): void {
     app.saved = rendered.text;
     app.history.break();
     const warnings = rendered.warnings.length ? `, ${rendered.warnings.join(', ')}` : '';
-    app.note = { text: `${text}${warnings}`, warn: rendered.warnings.length > 0 };
+    if (!quiet || !app.note?.warn || rendered.warnings.length) app.note = { text: `${text}${warnings}`, warn: rendered.warnings.length > 0 };
     if (render() === rendered.text) {
       open(rendered.text, false);
       app.drafts.drop();
@@ -661,7 +664,7 @@ export function install(app: App): void {
     window.clearTimeout(autosaveTimer);
     if (!app.autosave || !app.handle || app.session) return;
     autosaveTimer = window.setTimeout(() => {
-      if (app.dirty && !saving) void save().catch((e) => app.fail(e));
+      if (app.dirty && !saving) void save(true).catch((e) => app.fail(e));
     }, AUTOSAVE_DELAY);
   }
 

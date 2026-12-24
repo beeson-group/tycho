@@ -298,6 +298,11 @@ def test_an_inner_moon_of_uranus_is_where_voyager_2_saw_it_in_january_1986(name)
     assert abs(apart) < 2.0
 
 
+def test_de440s_is_the_last_ephemeris_kernel_loaded_so_that_the_sun_and_the_earth_are_read_from_it():
+    kernels = json.loads((EPHEMERIS.parent / "kernels.json").read_text(encoding="utf-8"))["kernels"]
+    assert [kernel["name"] for kernel in kernels if kernel["name"].endswith(".bsp")][-1] == "de440s.bsp"
+
+
 def test_a_kernel_with_another_sha_256_is_refused_and_not_kept(tmp_path, monkeypatch):
     served = tmp_path / "served.bsp"
     served.write_bytes(b"not the kernel")

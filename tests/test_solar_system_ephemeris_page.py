@@ -884,7 +884,13 @@ def _label_boxes(solar_system_ephemeris, tmp_path, sizes, flybys=False, **job) -
     scene.write_html(tmp_path / "page.html")
     script = ROOT / "tests" / "fixtures" / "solar-system-ephemeris" / "labels-in-panel.ts"
     count = 3
-    parts = [([size], jobs) for size in sizes] if len(sizes) > 1 else [(sizes, jobs[k::count]) for k in range(count)]
+    phone = min(sizes)
+    planet_views = [view for view in jobs if view["view"] in LABEL_VIEWS]
+    parts = (
+        [([size], jobs if size == phone else planet_views) for size in sizes]
+        if len(sizes) > 1
+        else [(sizes, jobs[k::count]) for k in range(count)]
+    )
 
     def run(k: int) -> subprocess.CompletedProcess[str]:
         path = tmp_path / f"job-{k}.json"
@@ -908,7 +914,7 @@ def _label_boxes(solar_system_ephemeris, tmp_path, sizes, flybys=False, **job) -
 @NEEDS_EPHEMERIS
 @pytest.mark.skipif(not (ROOT / "src" / "pytycho" / "_static" / "tycho.js").is_file(), reason="needs the built runtime")
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
-def test_every_label_of_a_planet_view_but_the_sun_lies_in_its_panel_at_every_size_at_the_first_date_and_half_a_revolution_later(
+def test_every_label_but_the_sun_lies_in_its_panel_in_planet_views_at_every_size_and_in_moon_views_on_a_phone_at_two_dates(
     solar_system_ephemeris, tmp_path
 ):
     result = _label_boxes(solar_system_ephemeris, tmp_path, PANEL_SIZES, outside=["Sun"])

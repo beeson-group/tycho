@@ -74,6 +74,9 @@ const out: Record<string, Seen[]> = {};
 const chrome = await Chrome.launch(path, ["--use-angle=swiftshader"]);
 try {
   await chrome.send("Page.enable");
+  await chrome.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: "localStorage.clear();",
+  });
   await chrome.send("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-reduced-motion", value: "reduce" }],
   });
@@ -85,10 +88,6 @@ try {
       mobile: w < 600,
     });
     await chrome.send("Page.navigate", { url: "about:blank" });
-    await chrome.send("Storage.clearDataForOrigin", {
-      origin: "file://",
-      storageTypes: "local_storage",
-    });
     await chrome.send("Page.navigate", { url: pathToFileURL(job.page).href });
     await chrome.evaluate(`(async () => {
       const t0 = Date.now();

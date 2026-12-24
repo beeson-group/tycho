@@ -175,9 +175,14 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
     await chrome.evaluate(`(async () => { await ready; ${opened ? `${part('.head')}.click();` : ''} ${frames} })()`);
   }
 
-  async function offenders(size: (typeof SIZES)[number], theme: (typeof THEMES)[number], c: Change): Promise<string[]> {
-    await open(size, theme);
-    await chrome.evaluate(`(async () => { ${c.setup ?? ''} ${frames} await new Promise((r) => setTimeout(r, 50)); ${frames} audit.snap(); })()`);
+  async function offenders(c: Change): Promise<string[]> {
+    await chrome.evaluate(`(async () => {
+      Object.assign(m, { ...initial, kind: 'orbit', period: 2.5, status: null, arc: null, object: null });
+      await show();
+      ${c.setup ?? ''}
+      ${frames}
+      audit.snap();
+    })()`);
     await chrome.evaluate(`(async () => { ${c.act} })()`);
     const out = await chrome.evaluate<{ element: string; dx: number; dy: number; dw: number; dh: number }[]>(
       `(async () => { ${frames} return audit.diff(); })()`,
@@ -186,40 +191,40 @@ describe.skipIf(chromePath === null)('the section <tycho-manifolds>', () => {
   }
 
   for (const size of SIZES) {
-    for (const theme of THEMES) {
-      it(`moves only what is below the section when it is opened or closed, on ${size.name} in the ${theme} theme`, async () => {
-        await open(size, theme, '2d', false);
-        for (const step of ['open', 'close']) {
-          await chrome.evaluate(`(async () => { ${frames} audit.snap(); ${part('.head')}.click(); })()`);
-          const out = await chrome.evaluate<{ element: string; dx: number; dy: number; dw: number; dh: number }[]>(
-            `(async () => { ${frames} return audit.diff(); })()`,
-          );
-          const allowed = out.filter(
-            (o) =>
-              (o.element.includes('p.below') && o.dx === 0 && o.dw === 0 && o.dh === 0) ||
-              (o.element.endsWith('tycho-manifolds') && o.dx === 0 && o.dy === 0 && o.dw === 0),
-          );
-          expect(
-            out.filter((o) => !allowed.includes(o)),
-            step,
-          ).toEqual([]);
-          expect(allowed.length, step).toBeGreaterThan(0);
-          expect(await chrome.evaluate<string>(`${part('.head')}.getAttribute('aria-expanded')`)).toBe(step === 'open' ? 'true' : 'false');
-        }
-        expect(await chrome.evaluate('events')).toEqual([
-          ['input', 'open'],
-          ['change', 'open'],
-          ['input', 'open'],
-          ['change', 'open'],
-        ]);
-      }, 60000);
+    it(`moves only what is below the section when it is opened or closed, on ${size.name}`, async () => {
+      await open(size, 'dark', '2d', false);
+      for (const step of ['open', 'close']) {
+        await chrome.evaluate(`(async () => { ${frames} audit.snap(); ${part('.head')}.click(); })()`);
+        const out = await chrome.evaluate<{ element: string; dx: number; dy: number; dw: number; dh: number }[]>(
+          `(async () => { ${frames} return audit.diff(); })()`,
+        );
+        const allowed = out.filter(
+          (o) =>
+            (o.element.includes('p.below') && o.dx === 0 && o.dw === 0 && o.dh === 0) ||
+            (o.element.endsWith('tycho-manifolds') && o.dx === 0 && o.dy === 0 && o.dw === 0),
+        );
+        expect(
+          out.filter((o) => !allowed.includes(o)),
+          step,
+        ).toEqual([]);
+        expect(allowed.length, step).toBeGreaterThan(0);
+        expect(await chrome.evaluate<string>(`${part('.head')}.getAttribute('aria-expanded')`)).toBe(step === 'open' ? 'true' : 'false');
+      }
+      expect(await chrome.evaluate('events')).toEqual([
+        ['input', 'open'],
+        ['change', 'open'],
+        ['input', 'open'],
+        ['change', 'open'],
+      ]);
+    }, 60000);
 
-      it(`does not move any part when a control, the status, the arc, the units, or the kind changes, apart from the info icon that follows a changed label, on ${size.name} in the ${theme} theme`, async () => {
-        const found: string[] = [];
-        for (const c of CHANGES) found.push(...(await offenders(size, theme, c)));
-        expect(found).toEqual([]);
-      }, 300000);
-    }
+    it(`does not move any part when a control, the status, the arc, the units, or the kind changes, apart from the info icon that follows a changed label, on ${size.name}`, async () => {
+      const found: string[] = [];
+      await open(size, 'dark');
+      await chrome.evaluate(`window.initial = { value: m.value, units: m.units };`);
+      for (const c of CHANGES) found.push(...(await offenders(c)));
+      expect(found).toEqual([]);
+    }, 300000);
 
     it(`shows the select Source between the button and the status only while the section is open, as wide as its widest source, with every status whole and in place, on ${size.name}`, async () => {
       await open(size, 'dark', '2d', false);

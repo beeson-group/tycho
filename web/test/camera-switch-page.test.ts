@@ -218,9 +218,9 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   it('moves the camera in a transition, and does not under reduced motion', async () => {
     await open();
     expect(await call(`[v.renderer.transitions, matchMedia('(prefers-reduced-motion: reduce)').matches]`)).toEqual([true, false]);
-    await call(`choose('p1', '3d')`);
-    await frames(1);
-    expect(await call(`[moving('p1'), moving('p2')]`)).toEqual([true, false]);
+    expect(
+      await chrome.evaluate(`(async () => { choose('p1', '3d'); await new Promise((r) => requestAnimationFrame(r)); return [moving('p1'), moving('p2')]; })()`),
+    ).toEqual([true, false]);
     await chrome.evaluate(`new Promise((r) => setTimeout(r, 500))`);
     await frames();
     expect(await call(`moving('p1')`)).toBe(false);

@@ -53,7 +53,12 @@ interface Shown {
 const SETTLED = `(async () => {
   const t0 = Date.now();
   const page = () => globalThis.objectPage;
-  while (!page() || (page().shown.some((s) => !s.refused) && !page().drawn) || (page().shown.length === 0 && document.getElementById('status').textContent === '' && location.hash !== '')) {
+  const pending = () => {
+    const { shown, drawn } = page();
+    if (shown.some((s) => !s.refused)) return !drawn || window.__drawn === 0;
+    return shown.length > 0 ? document.getElementById('menu').refusal === null : document.getElementById('status').textContent === '' && location.hash !== '';
+  };
+  while (!page() || pending()) {
     if (Date.now() - t0 > 30000) throw new Error('the page did not settle');
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -506,12 +511,12 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     async (_, older) => {
       await open('');
       const system = await linkOf(SYSTEM);
-      delay = 1000;
+      delay = 500;
       try {
         await chrome.evaluate(`(location.hash = ${JSON.stringify(older)}, 0)`);
         await new Promise((resolve) => setTimeout(resolve, 100));
         await go(system);
-        while (Date.now() - answered < 2000) await new Promise((resolve) => setTimeout(resolve, 100));
+        while (Date.now() - answered < 1000) await new Promise((resolve) => setTimeout(resolve, 100));
       } finally {
         delay = 0;
       }
@@ -544,9 +549,9 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     async (_, content) => {
       await open('');
       const system = await linkOf(SYSTEM);
-      await drop(content, 1500);
+      await drop(content, 500);
       await go(system);
-      await new Promise((resolve) => setTimeout(resolve, 2500));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
       const at = await chrome.evaluate<Shown>(SETTLED);
       expect(await chrome.evaluate<string>('location.hash')).toBe(system);
       expect(at.kind).toBe('system');
@@ -1207,7 +1212,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         [mimas, TEXT.pair],
       ] as const) {
         await go(await linkOf(object));
-        await new Promise((r) => setTimeout(r, 300));
+        await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(reason)}`);
         expect(await row(), reason).toMatchObject({ disabled: true, fields: true, info: reason });
         expect(await places()).toEqual(empty);
       }

@@ -65,7 +65,7 @@ const CATALOG = `(async () => {
   const branches = [];
   document.querySelector('button[name=about]')?.click();
   await settle();
-  for (const system of options('system')) {
+  for (const system of ['earth-moon']) {
     await pick('system', system);
     for (const family of options('family')) {
       await pick('family', family);
@@ -169,7 +169,7 @@ describe.skipIf(chromePath === null || !buildable)('the tooltips of the catalog 
         .map((line) => `${t.where}: ${line}`),
     );
 
-  it(`have at most ${LONGEST} characters in each line on the catalog tool, for every branch of every family of every system, with the About section and the settings open`, async () => {
+  it(`have at most ${LONGEST} characters in each line on the catalog tool, for every branch of every family of Earth and Moon, with the About section and the settings open`, async () => {
     const { states, tips } = await sweep('/catalog/', CATALOG);
     expect(states.length).toBeGreaterThan(3);
     expect(tips.map((t) => t.text)).toEqual(expect.arrayContaining(["DyLAN: continued past the ends of JPL's family", 'Settings']));

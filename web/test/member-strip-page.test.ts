@@ -48,7 +48,7 @@ const SIZES = [
   { size: 'phone 320 px wide', width: 320, height: 568, mobile: true },
 ] as const;
 
-const frames = `for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r)); await new Promise((r) => setTimeout(r, 200));`;
+const frames = `for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));`;
 
 describe.skipIf(chromePath === null)('the member strip', () => {
   let chrome: Chrome;

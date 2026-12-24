@@ -117,7 +117,6 @@ describe.skipIf(chromePath === null)('the room of an open legend in a short pane
     const [x, y] = await center(expr);
     if (size.touch) {
       await chrome.touchTap(x, y);
-      await chrome.evaluate('new Promise((r) => setTimeout(r, 300))');
     } else {
       await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
       await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
@@ -129,7 +128,14 @@ describe.skipIf(chromePath === null)('the room of an open legend in a short pane
     const [x, y] = await center(expr);
     if (size.touch) await chrome.touchDrag(x, y + 20, -60);
     else await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 120 });
-    await chrome.evaluate('new Promise((r) => setTimeout(r, 400))');
+    await chrome.evaluate(`(async () => {
+      const list = ${expr};
+      let last = -1;
+      for (const t0 = Date.now(); (list.scrollTop === 0 || list.scrollTop !== last) && Date.now() - t0 < 10000; ) {
+        last = list.scrollTop;
+        await frame();
+      }
+    })()`);
     await frames();
   }
 

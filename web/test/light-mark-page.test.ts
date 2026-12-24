@@ -46,7 +46,7 @@ async function show(view, lit = true) {
   await v.loadArrays(scene(view, lit), arrays);
   v.pause();
   for (let k = 0; k < 3; k++) await frame();
-  await new Promise((r) => setTimeout(r, 250));
+  while (!v.drawn || v.raf !== 0 || v.renderer.refineTimer !== null) await frame();
   for (let k = 0; k < 2; k++) await frame();
   return v;
 }

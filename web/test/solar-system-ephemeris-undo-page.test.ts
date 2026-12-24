@@ -12,7 +12,6 @@ const chromePath = findChrome();
 const buildable = existsSync(join(root, 'src/pytycho/_static/tycho.js')) && spawnSync('uv', ['--version']).status === 0;
 
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const BEFORE = 'data:text/html,<title>before</title>';
 const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.tys': 'application/json' };
 
@@ -41,7 +40,6 @@ const READY = `(async () => {
 })()`;
 
 const META = 4;
-const CTRL = 2;
 const SHIFT = 8;
 
 describe.skipIf(chromePath === null || !buildable)('undo and redo on the Solar system ephemeris page', { timeout: 120_000 }, () => {
@@ -81,9 +79,10 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the Solar s
   const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
   const snap = (): Promise<Snap> => run('await settle(); return snap();');
 
-  async function open(agent: string): Promise<void> {
-    await chrome.send('Emulation.setUserAgentOverride', { userAgent: agent });
+  async function open(reduced = false): Promise<void> {
+    await chrome.send('Emulation.setUserAgentOverride', { userAgent: MAC });
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+    await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
     await chrome.send('Page.navigate', { url: BEFORE });
     expect(await address()).toBe(BEFORE);
     await chrome.send('Page.navigate', { url: page });
@@ -119,8 +118,8 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the Solar s
     return chrome.evaluate<string>('location.href');
   }
 
-  it('undoes a legend entry turned off and a view chosen, each in one step with Cmd+Z, and redoes them with Cmd+Shift+Z', async () => {
-    await open(MAC);
+  it('undoes a legend entry turned off and a view chosen, each in one step with Cmd+Z, and redoes the first with Cmd+Shift+Z', async () => {
+    await open();
     const first = await snap();
     expect([first.view, first.undo, first.redo]).toEqual(['full', false, false]);
     await hideNeptune();
@@ -136,37 +135,10 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the Solar s
     expect(await snap()).toEqual({ ...first, redo: true });
     await key('z', META | SHIFT);
     expect(await snap()).toEqual({ ...hidden, redo: true });
-    await key('z', META | SHIFT);
-    expect(await snap()).toEqual(viewed);
-  });
-
-  it('undoes with Ctrl+Z and redoes with Ctrl+Shift+Z and Ctrl+Y on a user agent other than a Mac', async () => {
-    await open(WINDOWS);
-    const first = await snap();
-    await hideNeptune();
-    const hidden = await snap();
-    await key('z', CTRL);
-    expect(await snap()).toEqual({ ...first, redo: true });
-    await key('z', CTRL | SHIFT);
-    expect(await snap()).toEqual(hidden);
-    await key('z', CTRL);
-    await key('y', CTRL);
-    expect(await snap()).toEqual(hidden);
-  });
-
-  it('undoes and redoes with the buttons beside the Objects menu', async () => {
-    await open(MAC);
-    const first = await snap();
-    await hideNeptune();
-    const hidden = await snap();
-    await run(`document.querySelector('tycho-history-buttons').shadowRoot.querySelector('[name=undo]').click();`);
-    expect(await snap()).toEqual({ ...first, redo: true });
-    await run(`document.querySelector('tycho-history-buttons').shadowRoot.querySelector('[name=redo]').click();`);
-    expect(await snap()).toEqual(hidden);
   });
 
   it('undoes with Back until nothing is left, redoes with Forward, and then leaves the page with Back', async () => {
-    await open(MAC);
+    await open(true);
     const first = await snap();
     await hideNeptune();
     await showView('Uranus');

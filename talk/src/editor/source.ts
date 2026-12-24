@@ -27,7 +27,7 @@ export type SrcEl = {
 };
 export type SrcNode = SrcText | SrcComment | SrcEl;
 
-export type Source = { text: string; crlf: boolean; doc: Document; slides: SrcEl; fragment?: { home: Element | null } };
+export type Source = { text: string; crlf: boolean; doc: Document; slides: SrcEl; body?: SrcEl; fragment?: { home: Element | null } };
 
 export const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
 const PRE_LIKE = new Set(['pre', 'textarea', 'listing']);
@@ -59,6 +59,8 @@ export function parseSource(text: string): Source {
   const source = { text, crlf: text.includes('\r\n'), doc } as Source;
   const root: SrcEl = { kind: 'element', node: slides, tag: slides.localName, open: tokens[at], attrs: [], close: null, children: [], parent: null, source };
   source.slides = root;
+  const body = tokens.find((t) => t.type === 'start' && t.name === 'body');
+  if (body?.type === 'start') source.body = { kind: 'element', node: doc.body, tag: 'body', open: body, attrs: body.attrs, close: null, children: [], parent: null, source };
   const cursor = { i: at + 1 };
   walkChildren(slides, root, cursor, tokens, text);
   const end = tokens[cursor.i];

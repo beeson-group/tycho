@@ -1,6 +1,8 @@
 import type { Client } from './client.ts';
+import { Column } from './column.ts';
 import { make, style } from './dom.ts';
 import type { GitEntry } from './git-pane.ts';
+import { loadScript, SCRIPT } from './script.ts';
 import { addStateItem } from './state.ts';
 
 const CSS = `
@@ -15,19 +17,10 @@ const CSS = `
 .beeson-edit-titlebar .lead button.beeson-session-back .home { display: none; color: var(--ed-text); }
 .beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .logo { display: none; }
 .beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .home { display: block; }
-.beeson-edit-nav .beeson-session-switch { flex: none; display: flex; margin: 8px 8px 2px; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
-.beeson-edit-nav .beeson-session-switch[hidden] { display: none; }
-.beeson-edit-nav .beeson-session-switch button { flex: 1; min-width: 0; padding: 3px 0; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); font: 500 12px/1.3 var(--ed-font); cursor: default; }
-.beeson-edit-nav .beeson-session-switch button[aria-pressed="true"] { background: var(--ed-segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.2); }
-.beeson-edit-nav .beeson-session-switch button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
-.beeson-edit-nav.beeson-session-files > :not(.beeson-session-switch) { visibility: hidden; }
 .beeson-session-file :is(.beeson-edit-top, .beeson-edit-bottom) { opacity: 0.4; }
 `;
 
-type Rect = { x: number; y: number; width: number; height: number };
-
 const RENEW_WAIT = 15_000;
-const SCRIPT = (document.currentScript as HTMLScriptElement | null)?.src ?? '';
 
 type Item = { id: string; label: string; order: number; group?: string; submenu?: string };
 
@@ -38,7 +31,7 @@ const ITEMS: Item[] = [
   { id: 'exports', label: 'On the Server…', order: 45, group: 'server', submenu: 'Export To' },
 ];
 
-type State = { title: string; shown: Set<string>; files: boolean; sheet: boolean };
+type State = { title: string; shown: Set<string> };
 
 const pointOf = (v: unknown): { x: number; y: number } | null => {
   const p = v as { x?: unknown; y?: unknown } | null;
@@ -50,7 +43,7 @@ const strings = (value: unknown): Set<string> => new Set(Array.isArray(value) ? 
 export function install(client: Client): void {
   if (!client.managed || window.parent === window) return;
   style('embed', CSS);
-  const state: State = { title: '', shown: new Set(), files: false, sheet: false };
+  const state: State = { title: '', shown: new Set() };
   const post = (message: object) => window.parent.postMessage(message, '*');
   const back = make('button', 'beeson-session-back');
   back.type = 'button';
@@ -66,55 +59,28 @@ export function install(client: Client): void {
   back.append(logo, home);
   back.addEventListener('click', () => post({ type: 'slides:back' }));
   client.shell.lead.prepend(back);
-  const nav = client.app.nav;
-  const switcher = make('div', 'beeson-session-switch');
-  switcher.setAttribute('role', 'group');
-  switcher.setAttribute('aria-label', 'Show');
-  switcher.hidden = true;
-  const slidesButton = make('button', '', 'Slides');
-  const filesButton = make('button', '', 'Files');
-  switcher.append(slidesButton, filesButton);
-  nav.pane.prepend(switcher);
   let told = '';
   let framed = 0;
   const soon = () => (framed ||= requestAnimationFrame(tell));
   const layers = new MutationObserver(soon);
   const tell = () => {
     framed = 0;
-    const box = nav.pane.getBoundingClientRect();
-    const top = switcher.getBoundingClientRect().bottom;
-    const laid = nav.pane.getClientRects().length && !switcher.hidden;
-    const rect: Rect | null = laid ? { x: box.left + nav.pane.clientLeft, y: top, width: nav.pane.clientWidth, height: Math.max(0, box.bottom - top) } : null;
-    const main: Rect | null = laid ? { x: box.right, y: box.top, width: Math.max(0, document.documentElement.clientWidth - box.right), height: box.height } : null;
+    const { rect = null, main = null } = column.rects() ?? {};
     const chrome = +getComputedStyle(client.shell.lead.closest('header')!).zIndex;
     const above = (el: Element) => el.matches(':modal,.beeson-edit-sorter') || +getComputedStyle(el).zIndex > chrome;
-    const covers = state.files ? [...document.querySelectorAll('body>*,.beeson-edit-menus>*')].filter(above).map((el) => el.getBoundingClientRect()) : [];
-    const message = JSON.stringify({ type: 'slides:files', shown: state.files, rect, main, covers });
+    const covers = column.files ? [...document.querySelectorAll('body>*,.beeson-edit-menus>*')].filter(above).map((el) => el.getBoundingClientRect()) : [];
+    const message = JSON.stringify({ type: 'slides:files', shown: column.files, rect, main, covers });
     if (message === told) return;
     told = message;
     post(JSON.parse(message));
   };
-  const showFiles = (on: boolean) => {
-    state.files = on;
-    nav.pane.classList.toggle('beeson-session-files', on);
-    slidesButton.setAttribute('aria-pressed', String(!on));
-    filesButton.setAttribute('aria-pressed', String(on));
-    if (on && !nav.shown && !state.sheet) nav.toggle();
-    if (on) layers.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+  const column = new Column(client, () => {
+    if (column.files) layers.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
     else layers.disconnect();
     tell();
-  };
-  for (const [button, on] of [
-    [slidesButton, false],
-    [filesButton, true],
-  ] as const) {
-    button.type = 'button';
-    button.addEventListener('click', () => showFiles(on));
-  }
-  showFiles(false);
-  const watch = new ResizeObserver(tell);
-  watch.observe(nav.pane);
-  watch.observe(document.documentElement);
+  });
+  column.switcher.hidden = true;
+  column.start();
   for (const item of ITEMS) {
     client.shell.define({
       id: `app.${item.id}`,
@@ -122,7 +88,7 @@ export function install(client: Client): void {
       get menu() {
         return state.shown.has(item.id) ? { bar: 'File', group: item.group ?? 'project', order: item.order, submenu: item.submenu } : undefined;
       },
-      run: () => (item.id === 'files' ? showFiles(!state.files) : post({ type: 'slides:command', id: item.id })),
+      run: () => (item.id === 'files' ? column.show(!column.files) : post({ type: 'slides:command', id: item.id })),
     });
   }
   let asked = 0;
@@ -135,13 +101,7 @@ export function install(client: Client): void {
     });
   let git: Promise<{ open(): void }> | null = null;
   const loadGit = () =>
-    (git ??= new Promise<void>((done, fail) => {
-      const s = make('script');
-      s.src = SCRIPT ? new URL('session-git.js', SCRIPT).href : new URL('theme/session-git.js', document.baseURI).href;
-      s.onload = () => done();
-      s.onerror = () => fail(new Error('theme/session-git.js is not found next to theme/session.js'));
-      document.head.append(s);
-    }).then(() => {
+    (git ??= loadScript('session-git.js').then(() => {
       const entry = (window as { BeesonGit?: GitEntry }).BeesonGit;
       if (!entry) throw new Error('theme/session-git.js did not start');
       return entry.install({ call, relayout: () => client.app.relayout(), back: () => document.querySelector('.beeson-session-state') });
@@ -205,20 +165,20 @@ export function install(client: Client): void {
         document.documentElement.classList.toggle('beeson-session-file', ev.data.open);
         for (const part of document.querySelectorAll<HTMLElement>('.beeson-edit-top, .beeson-edit-bottom')) part.inert = ev.data.open;
       }
-      if (typeof ev.data.shown === 'boolean') showFiles(ev.data.shown);
+      if (typeof ev.data.shown === 'boolean') column.show(ev.data.shown);
       return;
     }
     if (ev.data?.type !== 'slides:app') return;
     const { title, shown, sheet } = ev.data as { title?: unknown; shown?: unknown; sheet?: unknown };
     state.title = typeof title === 'string' ? title : '';
-    state.sheet = sheet === true;
+    column.sheet = sheet === true;
     state.shown = strings(shown);
     if (state.shown.has('git') && !gitItem) {
       gitItem = true;
       addStateItem({ label: 'Git and GitHub', run: openGit });
     }
     back.hidden = false;
-    switcher.hidden = !state.shown.has('files');
+    column.switcher.hidden = !state.shown.has('files');
     client.port.title(state.title || null);
     tell();
   });

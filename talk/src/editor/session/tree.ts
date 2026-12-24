@@ -97,7 +97,7 @@ type StartTag = Extract<Token, { type: 'start' }>;
 
 export function startTag(source: Source, el: SrcEl, text: string): StartTag | null {
   const open = el.open;
-  if (!open || !el.parent) return null;
+  if (!open || (!el.parent && el !== source.body)) return null;
   const bytes = text.slice(open.start, open.end + text.length - source.text.length);
   const tokens = tokenize(bytes);
   const t = tokens[0];
@@ -106,7 +106,7 @@ export function startTag(source: Source, el: SrcEl, text: string): StartTag | nu
 
 export function retag(source: Source, el: SrcEl, text: string, t = startTag(source, el, text)): boolean {
   const open = el.open;
-  if (!t || !open || !el.parent) return false;
+  if (!t || !open || (!el.parent && el !== source.body)) return false;
   const d = text.length - source.text.length;
   move(t, open.start);
   for (const a of t.attrs) move(a, open.start);
@@ -114,7 +114,8 @@ export function retag(source: Source, el: SrcEl, text: string, t = startTag(sour
   el.attrs = t.attrs;
   for (const c of el.children) shiftNode(c, d);
   move(el.close, d);
-  shiftAfter(el.parent, el.parent.children.indexOf(el), d);
+  if (el.parent) shiftAfter(el.parent, el.parent.children.indexOf(el), d);
+  else shiftNode(source.slides, d);
   source.text = text;
   return true;
 }
@@ -182,6 +183,8 @@ function inRaw(el: SrcEl, start: number, end: number): boolean {
 export function locate(source: Source, pairing: Pairing, start: number, end: number): Spot {
   let el = source.slides;
   let live = pairing.root;
+  const tag = source.body?.open;
+  if (tag && start > tag.start && end < tag.end) return { kind: 'tag', el: source.body!, live: document.body };
   const range = contentRange(el);
   if (!live || !range || start < range.start || end > range.end || inRaw(el, start, end)) return { kind: 'reload' };
   for (;;) {

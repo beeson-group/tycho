@@ -12,11 +12,20 @@ import { groupOf } from '../model/groups.ts';
 import { icon } from '../ui/icons.ts';
 import { openMenu } from '../ui/menu.ts';
 import { script } from '../ui/script.ts';
+import { fetchedText } from '../scenes.ts';
 import { commentsShell } from './comments-shell.ts';
 import { historyShell } from './history-mode.ts';
 import { hooks, type Shape } from './presence.ts';
 import { slideHooks } from './slides.ts';
 import { loadEngine, type Port } from './port.ts';
+
+async function downloadFull(app: App, text: string): Promise<void> {
+  try {
+    download(fileName(), await fetchedText(text));
+  } catch (e) {
+    app.fail(new Error(`The scenes of the deck could not be read, hence it was not downloaded: ${(e as Error).message}`));
+  }
+}
 
 export function load(app: App, port: Port): () => Promise<boolean> {
   if (!new URLSearchParams(location.search).has('session')) return async () => false;
@@ -52,7 +61,7 @@ export function load(app: App, port: Port): () => Promise<boolean> {
     }
     const bar = document.querySelector<HTMLElement>('.beeson-edit-titlebar .right') ?? document.body;
     const lead = document.querySelector<HTMLElement>('.beeson-edit-titlebar .lead') ?? document.body;
-    return entry.start({ app, port, dialog: (o) => new Dialog(o), modePicker, icon, bar, lead, download: (text) => void download(fileName(), text), define: (command) => (app.commands.define(command), app.invalidate()), menu: (items, options) => openMenu(app, items, options), slidesAt, changedSlides, onSlides, media, tree: treeHooks(app), presence: hooks(app), slides: slideHooks(app), groups: (els) => groups(app, els), history: historyShell(app), comments: commentsShell(app) });
+    return entry.start({ app, port, dialog: (o) => new Dialog(o), modePicker, icon, bar, lead, download: (text) => void downloadFull(app, text), define: (command) => (app.commands.define(command), app.invalidate()), menu: (items, options) => openMenu(app, items, options), slidesAt, changedSlides, onSlides, media, tree: treeHooks(app), presence: hooks(app), slides: slideHooks(app), groups: (els) => groups(app, els), history: historyShell(app), comments: commentsShell(app) });
   };
 }
 

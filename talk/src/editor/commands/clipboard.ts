@@ -10,6 +10,7 @@ import { dissolve, fieldOf, settleCopies, freshGroup } from './order.ts';
 import { copiedGroups, groupsOf } from '../model/groups.ts';
 import { relink } from '../model/attach.ts';
 import { withTwins } from '../canvas/hit.ts';
+import { fullText, LOADING, unloaded } from '../scenes.ts';
 import { VOID } from '../source.ts';
 import { tokenize } from '../tokens.ts';
 import { keepBeside } from './place.ts';
@@ -38,7 +39,7 @@ export function clipText(app: App, els: Element[]): string {
   const doc = docOf(app);
   const eol = app.source?.crlf ? '\r\n' : '\n';
   const texts = els.map((el) => doc.elementText(el));
-  return [MARK, originComment(texts.join(eol)), ...texts].join(eol);
+  return fullText([MARK, originComment(texts.join(eol)), ...texts].join(eol));
 }
 
 export function elementsIn(text: string): string[] | null {
@@ -92,6 +93,10 @@ function copy(app: App, els: Element[], data: DataTransfer | null, plain?: strin
   const text = clipText(app, els);
   clip = { text, sources: els, paths: els.map(pathOf), pasted: 0, boxes: els.map((el) => boxOf(app, el)), plain };
   write(data, plain ?? text, text);
+  if (unloaded(text)) {
+    app.note = { text: LOADING, warn: true };
+    app.report();
+  }
 }
 
 function write(data: DataTransfer | null, plain: string, html: string): void {

@@ -1,7 +1,7 @@
 import type { MediaFile } from '../../editor/media/store.ts';
 import type { SrcEl } from '../../editor/source.ts';
-import { type Attr, tokenize } from '../../editor/tokens.ts';
-import { addMediaBust, mediaPathOf } from '../../media-bust.ts';
+import { type Attr, LOGO_ATTRS, tokenize } from '../../editor/tokens.ts';
+import { addMediaBust, bustLogos, mediaPathOf } from '../../media-bust.ts';
 import { diff } from '../patch.ts';
 import type { Client } from './client.ts';
 import { Failure } from './transport.ts';
@@ -107,10 +107,10 @@ export function install(client: Client): void {
       return ranges.some(([from, to]) => a.start >= from && a.end <= to);
     };
     const out: { el: Element; name: string; path: string }[] = [];
-    for (const el of client.app.slides().querySelectorAll('img, video, source, [data-trajectories]')) {
+    for (const el of [document.body, ...client.app.slides().querySelectorAll('img, video, source, [data-trajectories]')]) {
       const s = pairing.elements.get(el) ?? pairing.inner.get(el);
       if (!s || stuck.has(el)) continue;
-      for (const name of ['src', 'poster', 'data-pdf', 'data-trajectories']) {
+      for (const name of ['src', 'poster', 'data-pdf', 'data-trajectories', ...LOGO_ATTRS]) {
         const live = el.getAttribute(name);
         const path = name === 'data-trajectories' ? (live && former.get(live)?.path) || null : name === 'data-pdf' ? pdfOf(el, live) : store.pathOf(live);
         if (!path || path === live) continue;
@@ -248,10 +248,14 @@ export function install(client: Client): void {
     if (given.size && !client.ended) lose(unsaved(client.port.text()));
   });
   const lastMedia = new Map<string, string>();
+  let listed: Record<string, string> = {};
   let based = false;
   client.on('media', (hashes) => {
     const changed = new Map<string, string>();
     const added = new Set<string>();
+    if (based) bustLogos(listed, hashes);
+    listed = hashes;
+    store.listed = Object.keys(hashes);
     for (const [path, hash] of Object.entries(hashes)) {
       const prev = lastMedia.get(path);
       lastMedia.set(path, hash);

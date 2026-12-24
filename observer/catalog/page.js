@@ -1,5 +1,5 @@
 import { Catalog, Slot, PARAMETERS, STATE, units, branchName, spread } from './catalog.js';
-import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, stabilityExtent, BIFURCATION, PHONE, alongOrbit, alongCached, computeAlong } from './parameter-panel.js';
+import { ParameterPanel, PARAMETER, axisParameters, titled, scaleOf, stabilityExtent, BIFURCATION, phoneQuery, alongOrbit, alongCached, computeAlong } from './parameter-panel.js';
 
 const FAINT = { rtol: 1e-9, atol: 1e-9, maxSamples: 160, minSamples: 96 };
 const BOLD = { maxSamples: 2048, minSamples: 256 };
@@ -103,7 +103,8 @@ function nameOf(record, joint = ', ') {
 }
 
 const catalog = await Catalog.open(new URL(document.documentElement.dataset.catalog, document.baseURI).href);
-const phone = matchMedia(PHONE);
+const phone = phoneQuery();
+const sideways = matchMedia(tycho.PHONE_SIDEWAYS);
 const narrow = matchMedia('(max-width: 1000px)');
 const preview = document.documentElement.hasAttribute('data-preview');
 const tiled = (document.documentElement.dataset.preview ?? '') !== '';
@@ -1879,11 +1880,13 @@ document.querySelector('#stage').addEventListener('pointermove', (event) => even
 ui.plotDivider.target = document.querySelector('#first');
 const fitted = new ResizeObserver(() => requestAnimationFrame(fitDividers));
 for (const part of ['#first', '#menus', '#member', '#chart header', '#chart tycho-legend']) fitted.observe(document.querySelector(part));
-phone.addEventListener('change', () => {
-  if (phone.matches && !preview) viewer.setAttribute('minimal', 'panels');
-  else viewer.removeAttribute('minimal');
-  mark(FIT);
-});
+for (const query of [phone, sideways]) {
+  query.addEventListener('change', () => {
+    if (phone.matches && !preview) viewer.setAttribute('minimal', 'panels');
+    else viewer.removeAttribute('minimal');
+    mark(FIT);
+  });
+}
 
 globalThis.catalogPage = {
   END,

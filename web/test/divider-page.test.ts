@@ -15,7 +15,7 @@ const SIZES = [
   { name: 'desktop', width: 1200, height: 700, mobile: false },
   { name: 'phone', width: 390, height: 844, mobile: true },
 ] as const;
-type Size = (typeof SIZES)[number];
+type Size = { name: string; width: number; height: number; mobile: boolean };
 
 const ALONE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 html, body { margin: 0; background: #000; color: #fff; }
@@ -52,9 +52,11 @@ function viewer(dir: 'row' | 'col' = 'row', attributes = ''): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 html, body { margin: 0; height: 100%; background: #000; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
-</style><script src="tycho.js"></script><script>
+</style><script>
+window.drawn = false;
+addEventListener('tycho-drawn', () => (window.drawn = true));
 window.frames = async (n = 3) => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)); };
-</script></head><body>
+</script><script src="tycho.js"></script></head><body>
 <tycho-viewer theme="dark"${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', readFileSync(join(corpus, 'data.tyd')))}</tycho-viewer>
 </body></html>`;
 }
@@ -68,6 +70,8 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     copyFileSync(inject('tychoBundle'), join(dir, 'tycho.js'));
     writeFileSync(join(dir, 'alone.html'), ALONE);
     writeFileSync(join(dir, 'viewer.html'), viewer());
+    writeFileSync(join(dir, 'viewer-col.html'), viewer('col'));
+    writeFileSync(join(dir, 'viewer-kiosk.html'), viewer('row', ' kiosk'));
     writeFileSync(join(dir, 'collapsible-row.html'), viewer('row', ' collapsible minimal'));
     writeFileSync(join(dir, 'collapsible-col.html'), viewer('col', ' collapsible minimal'));
     chrome = await Chrome.launch(chromePath!);
@@ -86,7 +90,7 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     await chrome.send('Page.navigate', { url: `file://${join(dir, `${name}.html`)}` });
     await call(`
       const t0 = Date.now();
-      while (!customElements.get('tycho-divider') || (document.querySelector('tycho-viewer') && !document.querySelector('tycho-viewer').state)) {
+      while (!customElements.get('tycho-divider') || window.drawn === false) {
         if (Date.now() - t0 > 20000) throw new Error('the page did not load');
         await new Promise((r) => setTimeout(r, 50));
       }
@@ -200,6 +204,26 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     ]);
   });
 
+  it('keeps the chosen length while a bound cuts what is displayed, and displays it again with every part in its place when the bound allows it', async () => {
+    await open('alone');
+    const cut = (max: number) =>
+      call<number[]>(`document.getElementById('v').max = ${max}; await frames(); return [box('#left')[2], document.getElementById('v').value];`);
+    const places = () => call<string>(`return ['#left', '#right', '#below'].map(box).join();`);
+    await mouse([200, 150], [280, 150]);
+    const chosen = await places();
+    expect(await cut(150)).toEqual([150, 150]);
+    await key('ArrowRight', 39);
+    await mouse([150, 150], [150, 150]);
+    expect(await cut(300)).toEqual([280, 280]);
+    expect(await places()).toBe(chosen);
+    await cut(150);
+    await mouse([150, 150], [130, 150]);
+    expect(await cut(300)).toEqual([130, 130]);
+    await cut(150);
+    await key('Home', 36);
+    expect(await cut(300)).toEqual([200, 200]);
+  });
+
   it('leaves the length to the page with default="auto" until it is moved, measures the part beside it, and gives the length back with Home, a double click, and a cancel', async () => {
     await open('alone');
     await call(`
@@ -293,7 +317,7 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
   });
 
   for (const s of SIZES)
-    it(`displays the border between the panels of a viewer on a ${s.name} as a 1 px line in the color of lines, and its grip only on hover and focus`, async () => {
+    it(`displays the border between the panels of a viewer on a ${s.name} as a 1 px line in the color of lines, and its highlight only on hover and focus`, async () => {
       await open('viewer', s);
       for (const theme of ['dark', 'light']) {
         const look = await call<{ width: number; band: string; line: string; hit: number; centered: boolean; grip: string }>(`
@@ -338,6 +362,46 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
       await call(`document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').focus({ focusVisible: true }); await frames();`);
       expect(await grip()).toBe('1');
     }, 60000);
+
+  for (const s of [...SIZES, { name: 'phone turned sideways', width: 844, height: 390, mobile: true }])
+    for (const page of ['viewer', 'viewer-col'])
+      it(`displays the handle of the other dividers at the middle of the border of ${page} on a ${s.name}, off the labels, colorbars, and tools, with every part in its place`, async () => {
+        await open(page, s);
+        const seen = await call<{ grip: string; middle: number; covered: string[]; moved: string[]; parts: number }>(`
+          const root = document.querySelector('tycho-viewer').shadowRoot;
+          const d = root.querySelector('.gutter tycho-divider');
+          const hit = d.shadowRoot.querySelector('.hit');
+          const row = d.getAttribute('orientation') === 'vertical';
+          const { width, height } = getComputedStyle(hit, '::before');
+          const grip = width + ' ' + height;
+          const h = hit.getBoundingClientRect();
+          const [w, t] = row ? [4, 36] : [36, 4];
+          const g = { left: h.left + (h.width - w) / 2, top: h.top + (h.height - t) / 2 };
+          const b = d.parentElement.getBoundingClientRect();
+          const parts = [...root.querySelectorAll('.labels > span, .cbar, .cbar *, .preadout, tycho-tool-strip, .pheader button, .pheader select, .pheader .handle')]
+            .filter((e) => e.getClientRects().length > 0);
+          const covered = parts.filter((e) => {
+            const r = e.getBoundingClientRect();
+            return r.width > 0 && r.left < g.left + w && r.right > g.left && r.top < g.top + t && r.bottom > g.top;
+          }).map((e) => e.tagName + '.' + e.className + ' ' + e.textContent);
+          const places = () => [...root.querySelectorAll('*')].map((e) => { const r = e.getBoundingClientRect(); return e.tagName + ' ' + [r.left, r.top, r.width, r.height].join(' '); });
+          const withGrip = places();
+          d.removeAttribute('grip');
+          await frames();
+          const without = places();
+          return { grip, middle: Math.abs(row ? g.top + 18 - b.top - b.height / 2 : g.left + 18 - b.left - b.width / 2),
+            covered, moved: withGrip.filter((p, k) => p !== without[k]), parts: parts.length };`);
+        expect(seen.grip).toBe(page === 'viewer' ? '4px 36px' : '36px 4px');
+        expect(seen.middle).toBeLessThanOrEqual(0.5);
+        expect(seen.parts).toBeGreaterThan(5);
+        expect(seen.covered).toEqual([]);
+        expect(seen.moved).toEqual([]);
+      }, 60000);
+
+  it('does not display a handle between the panels of a kiosk viewer, where the controls are not displayed', async () => {
+    await open('viewer-kiosk');
+    expect(await call(`return document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').hasAttribute('grip');`)).toBe(false);
+  });
 
   for (const s of SIZES)
     it(`resizes the two panels of a viewer on a ${s.name} by a drag of the border between them and by the keys, and keeps every other part, the camera, and the clock`, async () => {

@@ -3,6 +3,7 @@ import { frameRect } from '../canvas/hit.ts';
 import { MAX_ZOOM, MIN_ZOOM } from '../shell/canvas.ts';
 import { ask } from '../ui/dialog.ts';
 import { make } from '../ui/dom.ts';
+import { boundedInput, parseNumber } from '../ui/number.ts';
 
 const CANVAS_ZOOM: Region[] = ['canvas', 'text', 'navigator', 'inspector', 'notes'];
 
@@ -75,18 +76,13 @@ export function install(app: App): void {
     label: 'Zoom…',
     menu: menu('step', 25),
     run: async (a) => {
-      const field = make('input');
-      field.type = 'number';
-      field.name = 'percent';
-      field.min = String(MIN_ZOOM * 100);
-      field.max = String(MAX_ZOOM * 100);
-      field.value = String(Math.round((a.stage.zoom ?? a.stage.fitScale()) * 100));
+      const field = boundedInput('percent', Math.round((a.stage.zoom ?? a.stage.fitScale()) * 100), MIN_ZOOM * 100, MAX_ZOOM * 100);
       const body = make('label');
       body.append(make('span', '', 'Percent'), field, make('span', '', '%'));
       const asked = ask({ title: 'Zoom', body, className: 'form', buttons: [{ label: 'Cancel', value: 'cancel' }, { label: 'OK', value: 'ok', primary: true }] }, 'input[name="percent"]');
       field.select();
       const answer = await asked;
-      const typed = parseFloat(field.value);
+      const typed = parseNumber(field.value);
       if (answer === 'ok' && Number.isFinite(typed)) a.stage.setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, typed / 100)));
     },
   });

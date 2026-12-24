@@ -1737,12 +1737,14 @@ function applyTheme() {
   mark(SCENE);
 }
 
+const PHONE_PARTS = 'panels reset';
+
 function makeViewer() {
   const kept = tiled
     ? { kiosk: '' }
     : preview
       ? { kiosk: 'panels' }
-      : { noexport: '', tools: 'zoom reset table', ...(phone.matches ? { minimal: 'panels' } : {}) };
+      : { noexport: '', tools: 'zoom reset table', ...(phone.matches ? { minimal: PHONE_PARTS } : {}) };
   const made = el('tycho-viewer', { theme: view.theme, ...kept });
   made.addEventListener('tycho-input', pickedOnBar);
   made.addEventListener('tycho-panels', () => {
@@ -1882,7 +1884,7 @@ const fitted = new ResizeObserver(() => requestAnimationFrame(fitDividers));
 for (const part of ['#first', '#menus', '#member', '#chart header', '#chart tycho-legend']) fitted.observe(document.querySelector(part));
 for (const query of [phone, sideways]) {
   query.addEventListener('change', () => {
-    if (phone.matches && !preview) viewer.setAttribute('minimal', 'panels');
+    if (phone.matches && !preview) viewer.setAttribute('minimal', PHONE_PARTS);
     else viewer.removeAttribute('minimal');
     mark(FIT);
   });

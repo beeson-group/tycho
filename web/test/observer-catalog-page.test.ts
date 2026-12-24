@@ -2009,20 +2009,27 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           const clock = document.querySelector('#clock').getBoundingClientRect();
           const v = document.querySelector('tycho-viewer').getBoundingClientRect();
           const r = use?.getBoundingClientRect();
+          const root = document.querySelector('tycho-viewer').shadowRoot;
+          const reset = root.querySelector('[aria-label="Reset scene"]').getBoundingClientRect();
           return {
             use: use ? [use.textContent, use.assignedSlot?.name === 'action' && r.right <= v.right && r.left > v.left + v.width / 2, r.height >= 24, r.bottom <= v.bottom && (r.right <= clock.left || r.left >= clock.right || r.bottom <= clock.top || r.top >= clock.bottom)] : null,
             scrubber: document.querySelector('#clock tycho-clock').shadowRoot.querySelector('input').getBoundingClientRect().width / clock.width,
+            clear: [use, root.querySelector('tycho-legend')].every((e) => {
+              const b = e?.getBoundingClientRect();
+              return b === undefined || b.right <= reset.left || b.left >= reset.right || b.bottom <= reset.top || b.top >= reset.bottom;
+            }),
             wide: document.documentElement.scrollWidth - innerWidth,
           };`;
         await at(`${origin}${PREFIX}catalog/`, size);
         await chrome.evaluate(READY);
-        const plain = await run<{ use: unknown; scrubber: number; wide: number }>(look);
+        const plain = await run<{ use: unknown; scrubber: number; clear: boolean; wide: number }>(look);
         await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
         await chrome.evaluate(READY);
-        const picking = await run<{ use: unknown; scrubber: number; wide: number }>(look);
+        const picking = await run<{ use: unknown; scrubber: number; clear: boolean; wide: number }>(look);
         expect(plain.use).toBeNull();
         expect(picking.use).toEqual(['Use as departure', true, true, true]);
         expect(picking.scrubber).toBeGreaterThan(0.3);
+        expect(picking.clear).toBe(true);
         expect(picking.wide).toBeLessThanOrEqual(0);
         const moved = await run<string[][]>(`
           const before = places();
@@ -2102,6 +2109,43 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           };`);
         expect(seen).toEqual({ row: true, clear: true, inside: true, wide: 0 });
         expect(await errors()).toEqual([]);
+      }, 60_000);
+    }
+
+    for (const size of [SIZES[1]!, { name: 'a phone turned sideways', width: 844, height: 390, phone: true }]) {
+      it(`shows Reset scene in a corner of the picture on ${size.name}, off the legend and the colorbar, and removes an added panel with it`, async () => {
+        await at(`${origin}${PREFIX}catalog/`, size);
+        await chrome.evaluate(READY);
+        const seen = await run<{ panels: number[]; whole: boolean; inside: boolean; covered: string[] }>(`
+          await settle();
+          const v = document.querySelector('tycho-viewer');
+          const root = v.shadowRoot;
+          const count = () => root.querySelectorAll('.panel').length;
+          const reset = root.querySelector('[aria-label="Reset scene"]');
+          const r = reset.getBoundingClientRect();
+          const box = v.getBoundingClientRect();
+          const area = root.querySelector('.panel-area').getBoundingClientRect();
+          const covered = [...root.querySelectorAll('tycho-legend, .cbar, tycho-tool-strip, .pheader button')].filter((e) => {
+            const b = e.getBoundingClientRect();
+            return b.width > 0 && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
+          }).map((e) => e.tagName + '.' + e.className);
+          const panels = [count()];
+          root.querySelector('button.add').click();
+          await settle();
+          root.querySelector('.menu [role=menuitem]').click();
+          await settle();
+          panels.push(count());
+          reset.click();
+          await settle();
+          panels.push(count());
+          return {
+            panels,
+            whole: Math.abs(area.width - box.width) <= 0.5 && Math.abs(area.height - box.height) <= 0.5,
+            inside: r.width > 0 && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom,
+            covered,
+          };`);
+        expect(await errors()).toEqual([]);
+        expect(seen).toEqual({ panels: [1, 2, 1], whole: true, inside: true, covered: [] });
       }, 60_000);
     }
 

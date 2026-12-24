@@ -977,7 +977,13 @@ export class TychoSliderElement extends Base {
       box.value = shown;
       return;
     }
-    const fitted = seen === this.text(this._min) ? this._min : seen === this.text(this._max) ? this._max : this.shown(this.taken(typed));
+    const fitted = this.exact
+      ? this.taken(typed)
+      : seen === this.text(this._min)
+        ? this._min
+        : seen === this.text(this._max)
+          ? this._max
+          : this.shown(this.taken(typed));
     const v = !this.range ? fitted : side ? Math.max(fitted, this._low) : Math.min(fitted, this._value);
     this.active = side;
     if (side) [this._value, this.q] = [v, this.tr.pos(v)];

@@ -62,8 +62,8 @@ const frames = `for (let i = 0; i < 3; i++) await new Promise((r) => requestAnim
 const part = (id: string, sel: string) => `document.getElementById('${id}').shadowRoot.querySelector('${sel}')`;
 const key = (id: string, k: string) =>
   `${part(id, '.thumb')}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, composed: true, cancelable: true }));`;
-const type = (id: string, text: string, end = 'Enter') => `{
-  const b = ${part(id, '.box')}; b.focus(); b.value = ${JSON.stringify(text)}; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+const type = (id: string, text: string, end = 'Enter', box = '.box') => `{
+  const b = ${part(id, box)}; b.focus(); b.value = ${JSON.stringify(text)}; b.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
   ${end === 'blur' ? 'b.blur();' : `b.dispatchEvent(new KeyboardEvent('keydown', { key: '${end}', bubbles: true, cancelable: true }));`}
 }`;
 
@@ -397,6 +397,20 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(dragged).toBeGreaterThan(2);
         expect(dragged).toBeLessThan(3);
         expect(dragged).toBe(Number(dragged.toFixed(3)));
+        const [min, max] = await chrome.evaluate<number[]>(`[${a}.min, ${a}.max]`);
+        for (const [typed, kept] of [
+          [min + 0.000001, min + 0.000001],
+          [max - 0.000001, max - 0.000001],
+          [max + 1, max],
+          [min - 1, min],
+        ]) {
+          await chrome.evaluate(type('a', String(typed)));
+          expect(await chrome.evaluate(`${a}.value`)).toBe(kept);
+        }
+        await chrome.evaluate(`Object.assign(${a}, { range: true, step: 0, decimals: 3 }); ${a}.values = [${min}, ${max}];`);
+        await chrome.evaluate(type('a', '2.1234567', 'Enter', '.box.low'));
+        await chrome.evaluate(type('a', '3.1234567', 'Enter', '.box:not(.low)'));
+        expect(await chrome.evaluate(`${a}.values`)).toEqual([2.1234567, 3.1234567]);
       }, 60000);
 
       it('displays a range with a box for each value, the lower at the left of the track and the upper at the right', async () => {

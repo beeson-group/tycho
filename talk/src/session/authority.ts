@@ -1,3 +1,4 @@
+import type { Move } from '../references.ts';
 import type { AppliedOp, OpAnswer, OpRequest, Patch, RefusalReason, Version } from './protocol.ts';
 import { formatVersion, parseVersion } from './protocol.ts';
 import { apply, applyEach, checksum, invert, shift, unsliced, valid } from './patch.ts';
@@ -108,7 +109,7 @@ export class Authority {
     return () => this.observers.delete(fn);
   }
 
-  submit(request: OpRequest, author: string): Submission {
+  submit(request: OpRequest, author: string, moves?: Move[]): Submission {
     const { client, seq } = request ?? ({} as OpRequest);
     if (typeof client !== 'string' || !Number.isSafeInteger(seq) || seq < 1) return { answer: this.refuse('invalid') };
     if (!parseVersion(request.base)) return { answer: this.refuse('stale') };
@@ -127,6 +128,7 @@ export class Authority {
     if (answers.size > ANSWERS_PER_CLIENT) answers.delete(Math.min(...answers.keys()));
     if (submission.op) {
       submission.op.author = author;
+      if (moves) submission.op.moves = moves;
       this.notify(submission.op);
     }
     return submission;

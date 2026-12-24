@@ -1,3 +1,4 @@
+import type { Move } from '../references.ts';
 import type { Kept } from './anchor.ts';
 
 export type Version = string;
@@ -42,6 +43,7 @@ export type AppliedOp = {
   time: number;
   patches: Patch[];
   sum: string;
+  moves?: Move[];
 };
 
 export type HelloRequest = { name: string; person?: string; token?: Token; v?: Version; claim?: boolean; was?: string; retire?: Token[] };

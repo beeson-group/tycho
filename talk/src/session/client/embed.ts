@@ -2,6 +2,7 @@ import type { Client } from './client.ts';
 import { Column } from './column.ts';
 import { make, style } from './dom.ts';
 import type { GitEntry } from './git-pane.ts';
+import { keepRename } from './renames.ts';
 import { loadScript, SCRIPT } from './script.ts';
 import { addStateItem } from './state.ts';
 
@@ -150,6 +151,11 @@ export function install(client: Client): void {
       waiting.delete(id as number);
       return ok === true ? w.done(value) : w.fail(new Error(typeof error === 'string' && error ? error : 'That did not work'));
     }
+    if (ev.data?.type === 'slides:renamed') {
+      const { path, to, folder } = ev.data as { path?: unknown; to?: unknown; folder?: unknown };
+      return void keepRename(client.app, (from, to, folder) => call('rename', { path: from, to, folder }), String(path), String(to), folder === true);
+    }
+    if (ev.data?.type === 'slides:history') return void client.app.commands.run(ev.data.redo === true ? 'edit.redo' : 'edit.undo').catch((e: unknown) => client.app.fail(e));
     if (ev.data?.type === 'slides:insert-hint') return client.shell.tree.hint(String(ev.data.path), pointOf(ev.data.at));
     if (ev.data?.type === 'slides:insert') {
       const { id, path, near } = ev.data as { id?: unknown; path?: unknown; near?: unknown };

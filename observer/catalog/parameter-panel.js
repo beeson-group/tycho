@@ -1,4 +1,4 @@
-export const PHONE = "(max-width: 760px)";
+export const PHONE = `(max-width: 760px), ${tycho.PHONE_SIDEWAYS}`;
 
 export const PARAMETER = {
   jacobi: { name: "C", long: "Jacobi constant, C", log: false, unit: () => "" },
@@ -1210,9 +1210,7 @@ export class ParameterPanel {
     this.legend = tag("tycho-legend");
     this.legend.columns = LEGEND_COLUMNS;
     this.legend.columnSpacing = 0;
-    this.legend.collapsed = matchMedia(
-      `${PHONE}, ${tycho.PHONE_SIDEWAYS}`,
-    ).matches;
+    this.legend.collapsed = matchMedia(PHONE).matches;
     this.legend.addEventListener("tycho-legend-toggle", ({ detail }) => {
       if (detail.hidden) this.hidden.add(detail.id);
       else this.hidden.delete(detail.id);

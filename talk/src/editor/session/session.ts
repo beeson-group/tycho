@@ -178,10 +178,7 @@ export function install(app: App, tracked: Tracked): Engine {
 
   const changed = (): void => {
     if (mine) return;
-    if (app.session && app.note) {
-      app.note = null;
-      app.report();
-    }
+    if (app.session) app.edited();
     clean = false;
     if (!listeners.size) return;
     pending = true;

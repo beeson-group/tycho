@@ -99,7 +99,8 @@ test('Insert > TikZ Figure tells that TeX is not found on the host machine', { t
   for (const id of ['insert.tikzData', 'insert.tikzFile', 'insert.tikzBlank']) {
     await page.evaluate(`${E}.exec(${JSON.stringify(id)})`);
     await wait(page);
-    assert.equal(await message(page), 'TeX with latex and dvisvgm is not found on the host machine');
+    assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent`), 'TeX with latex and dvisvgm is not found on the host machine');
+    await click(page, '.beeson-edit-note button.close');
   }
   assert.equal(read('tikz/figure.tex'), null);
 });

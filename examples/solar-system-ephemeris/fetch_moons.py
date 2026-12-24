@@ -170,11 +170,12 @@ def small_moons(kernels: Path, listed: dict, horizons: fetch.Horizons) -> tuple[
         targets, _, errors, positions, labels = zip(*sorted(members, key=lambda member: member[0]), strict=True)
         name = f"{planet}-small-{step:g}"
         stored[name] = np.stack(positions)
+        sampled = [target for target in targets if target in SMALL_MOONS_OF_HORIZONS]
         sets[name] = {
-            "source": "SPICE",
+            "source": "SPICE and Horizons" if sampled else "SPICE",
             "planet": planet,
             "targets": targets,
-            "targets_of_horizons": [target for target in targets if target in SMALL_MOONS_OF_HORIZONS],
+            "targets_of_horizons": sampled,
             "labels": labels,
             "largest_error_share": max(errors),
             "start": fetch.days_of(fetch.START) - fetch.PAD_STEPS * step,

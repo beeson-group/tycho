@@ -385,7 +385,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .panel-area > tycho-legend { position: absolute; z-index: 2; }
 .perror { position: absolute; inset: max(34px, calc(var(--header-height, 30px) + 4px)) 12px auto 12px; z-index: 1; color: var(--error); white-space: pre-wrap; }
 .perror.said { color: var(--dim); }
-.panel:has(> tycho-tool-strip:not([hidden])) .perror.said { left: 48px; }
+.root:not(.kiosk) .panel:has(> tycho-tool-strip:not([hidden])) .perror.said { left: 48px; }
 .drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; background: var(--accent-2-tint); border: 2px solid var(--accent-2); }
 .pbody .follow { position: absolute; left: 50%; top: calc(var(--header-height, 30px) + 6px); transform: translateX(-50%); z-index: 2; white-space: nowrap; padding: 3px 10px 3px 8px; font: inherit; font-size: 12px; cursor: pointer; }
 .pbody .follow[hidden] { display: none; }

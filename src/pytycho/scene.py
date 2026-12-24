@@ -75,14 +75,23 @@ _SHIPPED_MAPS = (
     "deimos",
     "ceres",
     "jupiter",
+    "amalthea",
     "io",
     "europa",
     "ganymede",
     "callisto",
     "saturn",
+    "mimas",
     "enceladus",
+    "tethys",
+    "dione",
+    "rhea",
     "titan",
+    "iapetus",
     "uranus",
+    "miranda",
+    "ariel",
+    "umbriel",
     "titania",
     "oberon",
     "neptune",
@@ -97,11 +106,20 @@ _PORTRAITS = {
     "mars": {"longitude": math.radians(-70.0), "latitude": 0.0},
     "ceres": {"longitude": math.radians(-121.0), "latitude": math.radians(10.0)},
     "jupiter": {"longitude": math.radians(-48.7), "latitude": 0.0},
+    "amalthea": {"longitude": math.radians(-90.0), "latitude": 0.0},
     "io": {"longitude": math.radians(75.0), "latitude": 0.0},
     "ganymede": {"longitude": math.radians(-145.0), "latitude": math.radians(10.0)},
     "callisto": {"longitude": math.radians(-56.0), "latitude": math.radians(10.0)},
     "saturn": {"longitude": 0.0, "latitude": math.radians(27.0)},
+    "mimas": {"longitude": math.radians(-100.0), "latitude": 0.0},
+    "tethys": {"longitude": math.radians(-110.0), "latitude": math.radians(15.0)},
+    "dione": {"longitude": math.radians(90.0), "latitude": 0.0},
+    "rhea": {"longitude": math.radians(75.0), "latitude": 0.0},
+    "iapetus": {"longitude": math.radians(160.0), "latitude": 0.0},
     "uranus": {"longitude": 0.0, "latitude": math.radians(35.0)},
+    "miranda": {"longitude": math.radians(10.0), "latitude": math.radians(-50.0)},
+    "ariel": {"longitude": math.radians(20.0), "latitude": math.radians(-40.0)},
+    "umbriel": {"longitude": math.radians(-40.0), "latitude": math.radians(-40.0)},
     "titania": {"longitude": math.radians(30.0), "latitude": math.radians(-40.0)},
     "oberon": {"longitude": math.radians(35.0), "latitude": math.radians(-40.0)},
     "neptune": {"longitude": 0.0, "latitude": math.radians(-20.0)},
@@ -2832,9 +2850,9 @@ class Scene:
         Its surface is fixed in ``frame``, with the north pole on +z and longitude 0 on +x.
         ``texture`` is the equirectangular map of the surface, with longitude 0 at its center and north at its top. It is the name
         of a map that TyCHO ships ("sun", "mercury", "venus", "earth", "moon", "mars", "phobos", "deimos", "ceres", "jupiter",
-        "io", "europa", "ganymede", "callisto", "saturn", "enceladus", "titan", "uranus", "titania", "oberon", "neptune",
-        "triton", "pluto", or "charon"), or the path or the bytes of a PNG, JPEG, or WebP file. Without a texture, the sphere is
-        shaded in ``color``.
+        "amalthea", "io", "europa", "ganymede", "callisto", "saturn", "mimas", "enceladus", "tethys", "dione", "rhea", "titan",
+        "iapetus", "uranus", "miranda", "ariel", "umbriel", "titania", "oberon", "neptune", "triton", "pluto", or "charon"),
+        or the path or the bytes of a PNG, JPEG, or WebP file. Without a texture, the sphere is shaded in ``color``.
         ``rings`` are "saturn", the shipped rings of Saturn scaled to ``radius``, or a dict with ``inner`` and ``outer`` radii and a
         ``texture``, the path or the bytes of a PNG or WebP strip from the inner edge on the left to the outer edge on the right, whose
         alpha is the opacity of the rings. The rings lie in the xy plane of ``frame``.
@@ -2937,6 +2955,7 @@ class Scene:
         pole: Sequence[float],
         prime_meridian: Sequence[float],
         clock_span: Sequence[float],
+        libration: tuple[Any, Any] | None = None,
         clock_channel: str | None = None,
         obliquity: float = _OBLIQUITY_J2000,
         spin_set: str = "spin",
@@ -2953,13 +2972,18 @@ class Scene:
         the IAU values go in directly, e.g. the Earth has the pole (0, pi/2) and the prime meridian (190.147 degrees, 360.9856235
         degrees per day), both in radians. The pole is kept at its value of J2000.
 
+        ``libration`` is a pair of clock values in increasing order and angles in radians, e.g. for a moon that runs ahead of its mean
+        motion and behind it over the years. These angles are added to ``W``, linearly between the clock values and as the first or the
+        last angle outside them.
+
         The frame is the last of the frames ``id + "_node"``, ``id + "_equator"``, and ``id``, each turned about one axis against the
-        one before, the last one by the channel ``spin``. The angle of the frame is linear in the clock value, hence it is stored at
-        the two ends of ``clock_span``, the first and the last clock value of the page, as one trajectory of the trajectory set
-        ``spin_set``, which this method declares at its first call and which all bodies of a scene share. Its positions are zeros,
-        and its channels are ``spin`` and ``clock_channel``, the first clock channel of the scene by default. The return value is the
-        trajectory set and the index of the trajectory, as ``trajectory`` of :meth:`body` takes them. A body with this trajectory, the
-        frame ``id``, and a ``radius`` is the globe of the planet, at its center and turning at its true rate.
+        one before, the last one by the channel ``spin``. The angle of the frame is piecewise linear in the clock value, hence it is
+        stored at the two ends of ``clock_span``, the first and the last clock value of the page, and at the clock values of the
+        ``libration`` between them, as one trajectory of the trajectory set ``spin_set``, which this method declares at its first call
+        and which all bodies of a scene share. Its positions are zeros, and its channels are ``spin`` and ``clock_channel``, the first
+        clock channel of the scene by default. The return value is the trajectory set and the index of the trajectory, as
+        ``trajectory`` of :meth:`body` takes them. A body with this trajectory, the frame ``id``, and a ``radius`` is the globe of the
+        planet, at its center and turning at its true rate.
         """
         if isinstance(pole, (str, bytes)) or len(pole) != 2:
             raise SceneError(f"transform: the pole of frame {id!r} is a right ascension and a declination, not {pole!r}")
@@ -2972,6 +2996,16 @@ class Scene:
         start, stop = (_finite(x, f"the clock span of frame {id!r}") for x in clock_span)
         if not start < stop:
             raise SceneError(f"body-trajectory: the clock span of frame {id!r} goes from {start} to {stop}, not forward")
+        values = np.array([start, stop])
+        angles = w_rate * values
+        if libration is not None:
+            at, swing = (np.array(x, dtype=np.float64) for x in libration)
+            if at.ndim != 1 or at.shape != swing.shape or len(at) == 0 or not (np.isfinite(at).all() and np.isfinite(swing).all()):
+                raise SceneError(f"transform: the libration of frame {id!r} is not a pair of clock values and as many angles")
+            if not np.all(np.diff(at) > 0):
+                raise SceneError(f"transform: the clock values of the libration of frame {id!r} do not increase")
+            values = np.concatenate([[start], at[(at > start) & (at < stop)], [stop]])
+            angles = w_rate * values + np.interp(values, at, swing)
         eps = _finite(obliquity, "the obliquity")
         if clock_channel is None:
             if self._clock is None:
@@ -3006,8 +3040,7 @@ class Scene:
             root = next(fid for fid, f in self._frames.items() if "parent" not in f)
             self.trajectory_set(spin_set, frame=root, dtype="float64")
         ts = self._sets[spin_set]
-        values = np.array([start, stop])
-        member = ts.add(np.zeros((2, 3)), channels={clock_channel: values, "spin": -(w0 + offset + w_rate * values)})
+        member = ts.add(np.zeros((len(values), 3)), channels={clock_channel: values, "spin": -(w0 + offset + angles)})
         return ts, member
 
     def trajectory_set(

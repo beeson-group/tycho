@@ -52,6 +52,17 @@ def test_the_prime_meridian_of_the_earth_faces_the_sun_at_noon_of_j2000_and_turn
     assert np.cross(noon, later) @ north == pytest.approx(1.0)
 
 
+def test_a_libration_is_added_to_the_prime_meridian_between_its_clock_values_and_held_outside_them():
+    steady, _ = globe("moon", pole=(0.4, 1.2), prime_meridian=(0.3, 0.1))
+    swinging, _ = globe("moon", pole=(0.4, 1.2), prime_meridian=(0.3, 0.1), libration=([-200.0, -40.0, 0.0, 60.0], [0.0, 0.8, -0.6, 0.2]))
+    north = ecliptic(0.4, 1.2)
+    for days, angle in ((-100.0, 0.5), (-70.0, 0.65), (-40.0, 0.8), (-20.0, 0.1), (0.0, -0.6), (30.0, -0.2), (60.0, 0.2), (90.0, 0.2)):
+        before, after = (to_ecliptic(scene, "moon", [1.0, 0.0, 0.0], days) for scene in (steady, swinging))
+        assert np.arctan2(np.cross(before, after) @ north, before @ after) == pytest.approx(angle), days
+    assert len(steady._sets["spin"].positions[0]) == 2
+    assert swinging._sets["spin"].channels[0]["t"].tolist() == [-100.0, -40.0, 0.0, 60.0, 100.0]
+
+
 def test_a_planet_and_its_moon_share_one_spin_set_and_pass_the_checks():
     scene = ty.Scene()
     ecl = scene.frame("ecl")
@@ -100,6 +111,8 @@ def test_a_planet_and_its_moon_share_one_spin_set_and_pass_the_checks():
         ({"clock_span": (5.0, 5.0)}, "the clock span of frame 'f' goes from 5.0 to 5.0, not forward"),
         ({"pole": (0.0,)}, "transform: the pole of frame 'f' is a right ascension and a declination"),
         ({"prime_meridian": "W"}, "transform: the prime meridian of frame 'f' is"),
+        ({"libration": ([0.0, 0.5], [0.1])}, "transform: the libration of frame 'f' is not a pair of clock values and as many angles"),
+        ({"libration": ([0.5, 0.5], [0.1, 0.2])}, "transform: the clock values of the libration of frame 'f' do not increase"),
     ],
 )
 def test_the_rotation_model_is_checked(kwargs, message):

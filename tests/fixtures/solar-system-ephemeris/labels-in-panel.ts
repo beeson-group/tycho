@@ -21,7 +21,8 @@ type Job = {
   zoomOut?: string;
 };
 
-const WHEEL_NOTCHES = 100;
+const WHEEL_NOTCHES = 400;
+const NOTCHES_PER_EVENT = 5;
 
 const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Job;
 const path = findChrome();
@@ -32,12 +33,11 @@ if (path === null) {
 
 const SHOW = `(async (view, seconds) => {
   const v = document.querySelector('tycho-viewer');
-  const b = [...v.shadowRoot.querySelectorAll('.views button')].find((x) => x.getAttribute('aria-label') === view);
-  b.click();
+  v.showView(view);
   v.pause();
   v.seek(seconds);
   for (let k = 0; k < 6; k++) await new Promise((r) => requestAnimationFrame(r));
-  while (!v.drawn || v.renderer.refineTimer !== null) await new Promise((r) => requestAnimationFrame(r));
+  await new Promise((r) => setTimeout(r, 200));
 })`;
 
 const MEASURE = `(async () => {
@@ -54,9 +54,13 @@ const MEASURE = `(async () => {
   const anchors = [];
   for (const d of p.draws.values()) {
     if (d.layer?.kind === 'label') {
-      const a = v.renderer.labelAnchor(p, d, d.at.clone().set(1, 1, 1));
+      const a = v.renderer.labelAnchor(p, d, p.camera.position.clone().set(1, 1, 1));
       anchors.push(a === null ? { text: text(d.layer.text), outside: true } : { text: text(d.layer.text), left: x0 + a[0] + d.box[0], top: y0 + a[1] + d.box[1], right: x0 + a[0] + d.box[2], bottom: y0 + a[1] + d.box[3] });
     } else if (d.label != null && d.at != null && d.group.visible) {
+      if (d.at.clone().applyMatrix4(p.camera.matrixWorldInverse).z >= 0) {
+        anchors.push({ text: text(d.label), outside: true, distance: d.at.length() });
+        continue;
+      }
       const s = d.at.clone().project(p.camera);
       const x = x0 + ((s.x + 1) / 2) * p.rect.w;
       const y = y0 + ((1 - s.y) / 2) * p.rect.h;
@@ -149,9 +153,9 @@ try {
                 x,
                 y,
                 deltaX: 0,
-                deltaY: 400,
+                deltaY: 100 * NOTCHES_PER_EVENT,
               });
-              notches++;
+              notches += NOTCHES_PER_EVENT;
               m = await measure();
             }
           }

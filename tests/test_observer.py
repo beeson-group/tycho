@@ -510,7 +510,7 @@ def test_the_table_of_tools_holds_the_names_and_the_texts_of_the_landing_page(ob
         ("o", "Single object", "Single object", False, False, ""),
     ]
     assert [t.line for t in observer.TOOLS if t.folder != "catalog"] == [
-        "25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
+        "79 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062",
         "5 models, 5 integrators",
         "4 models, 1 periodic orbit",
         "2 models, 1 impulsive transfer",
@@ -723,7 +723,7 @@ def test_the_landing_page_shows_the_solar_system_ephemeris_page_as_a_preview_wit
     )
     assert landing.count('<script src="solar-system-ephemeris/arrays.js" defer></script>') == 1
     assert '<a href="solar-system-ephemeris/">Solar system ephemeris</a>' in landing
-    assert "<p>25 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062</p>" in landing
+    assert "<p>79 bodies, 5 spacecraft, real ephemeris data, from 1972 to 2062</p>" in landing
     assert "tiles/solar-system-ephemeris" not in landing
     assert landing.index('<section class="tools"') < landing.index('<section class="preview"') < landing.index('<section class="install"')
     assert ("solar-system-ephemeris/", "Solar system", False) in entries(header_of(out / "index.html"))
@@ -888,7 +888,7 @@ def test_the_maps_page_shows_every_shipped_map_from_its_own_bytes_with_its_size_
         assert notices.count(f" | {unescape(card['credit'])} |") >= 1
         assert card["captured"]
     page = (out / "maps" / "index.html").read_text(encoding="utf-8")
-    assert "25 maps of 24 bodies" in page
+    assert "34 maps of 33 bodies" in page
     [items] = re.findall(r'<ul class="maps" data-items="([^"]+)">', page)
     assert [(item["key"], item["label"], item.get("unit"), item["chars"]) for item in json.loads(unescape(items))] == [
         (key, label, unit or None, max(len(card[key]) for card in shown)) for key, label, unit in observer.MAP_FACTS
@@ -900,7 +900,7 @@ def test_a_map_is_real_enhanced_or_artwork_and_its_info_names_the_finer_imagery_
     kinds = {"Real": "real", "Enhanced": "enhanced", "Artwork": "artwork"}
     assert kinds == load_observer().KINDS
     real = {"earth", "moon", "jupiter", "saturn", "saturn-rings"}
-    artwork = {"phobos", "deimos"}
+    artwork = {"phobos", "deimos", "amalthea"}
     assert {e["map"]: e["kind"] for e in listed} == {
         e["map"]: "Real" if e["map"] in real else "Artwork" if e["map"] in artwork else "Enhanced" for e in listed
     }

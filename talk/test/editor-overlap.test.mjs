@@ -44,8 +44,7 @@ describe('a text over a figure after Change Layout', () => {
   async function load(t, platform, { deck = DECK, n = 0, size = { width: 1600, height: 1000 }, query = '' } = {}) {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}${query}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -122,8 +121,8 @@ describe('a text over a figure after Change Layout', () => {
     });
 
     test(`a text laid over the figure of its slide by a change of the layout is marked and named in the status (${platform})`, async (t) => {
+      const page = await load(t, platform, { n: FIGURES });
       for (const [id, said] of [['slide.layout.wide', /\d+ texts? (is|are) under a picture/], ['slide.layout.title', /\d+ texts? (is|are) under a picture/], ['slide.layout.closing', /\d+ texts? (is|are) over a picture/]]) {
-        const page = await load(t, platform, { n: FIGURES });
         assert.equal((await page.evaluate('window.BeesonEditor.status()')).overflow, 0, 'the slide is reported before the change');
         await exec(page, id);
         await frames(page);
@@ -297,25 +296,27 @@ describe('a text over a figure after Change Layout', () => {
       assert.deepEqual(page.errors, []);
     });
     if (platform === 'other') test(`a duplicate or a layout change of a slide with an unsaved new picture does not ask the server for its file (${platform})`, async (t) => {
+      const page = await load(t, platform, { n: STEPS });
+      const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
+      await choose(page, [DARK_FILE]);
+      await insert;
+      await waitText(page, 'figures/figure-dark-2.png');
+      await frames(page);
+      const inserted = await render(page);
       for (const how of ['edit.duplicate', 'slide.duplicate', 'slide.layout.split']) {
-        const page = await load(t, platform, { n: STEPS });
-        const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
-        await choose(page, [DARK_FILE]);
-        await insert;
-        await waitText(page, 'figures/figure-dark-2.png');
-        await frames(page);
         if (how === 'slide.layout.split') await exec(page, 'slide.duplicate');
         await exec(page, how);
         await page.evaluate('new Promise((d) => setTimeout(d, 500))');
         const asked = await page.evaluate(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.includes('figures/figure-dark-2'))`);
         assert.deepEqual(asked, [], `after ${how}`);
         assert.deepEqual(page.errors, [], `after ${how}`);
-        await page.close();
+        while ((await render(page)) !== inserted) await undo(page);
+        await frames(page);
       }
     });
     if (platform === 'other') test(`a new table in the empty slot of a new Figure slide takes the width of the slot (${platform})`, async (t) => {
+      const page = await load(t, platform, { n: STEPS });
       for (const how of ['new', 'change']) {
-        const page = await load(t, platform, { n: STEPS });
         await exec(page, how === 'new' ? 'slide.new.figure' : 'slide.new.content');
         if (how === 'change') await exec(page, 'slide.layout.figure');
         await frames(page);
@@ -367,8 +368,7 @@ describe('empty captions and the report of a table', () => {
   async function load(t, platform, n, query = '', deck = DECK) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}${query}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -448,8 +448,9 @@ describe('empty captions and the report of a table', () => {
     });
 
     test(`a display formula whose glyphs end left of the picture is not reported over it (${platform})`, async (t) => {
+      const page = await load(t, platform, 'Math, an ordered list, and a zone', '', LAYOUTS);
+      const source = await render(page);
       for (const id of ['slide.layout.wide', 'slide.layout.title']) {
-        const page = await load(t, platform, 'Math, an ordered list, and a zone', '', LAYOUTS);
         await exec(page, id);
         await frames(page);
         await frames(page);
@@ -462,8 +463,11 @@ describe('empty captions and the report of a table', () => {
       })()`);
         assert.deepEqual([m.clear, m.wide], [true, true], `the slide does not show the case of D19 after ${id}: ${js(m)}`);
         assert.equal(m.marked, false, `after ${id}, the formula is reported over the figure`);
-        assert.deepEqual(page.errors, []);
+        await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
+        await frames(page);
+        assert.equal(await render(page), source);
       }
+      assert.deepEqual(page.errors, []);
     });
 
     if (platform === 'other') test(`a caption beside the end of the footnote text is not reported as running into it (${platform})`, async (t) => {
@@ -551,8 +555,7 @@ describe('when and how an overlap is reported', () => {
   async function load(t, platform, n) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(`${server.origin}/${DECK}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

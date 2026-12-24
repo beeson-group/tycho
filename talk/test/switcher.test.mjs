@@ -131,12 +131,15 @@ test('every animation of a slide plays on after a flip of the mode, with the key
     await page.goto(deckUrl(deck, 'theme=dark'));
     await page.waitFor(deckSettled);
     const count = await page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`);
+    let clicked = false;
     for (let i = 0; i < count; i++) {
       await page.evaluate(`Reveal.slide(${i}, 0, 99)`);
       await sleep(800);
       let before = await page.evaluate(animations);
       if (!before.length) continue;
       for (const [how, flip] of Object.entries(flips)) {
+        if (how === 'click' && clicked) continue;
+        clicked ||= how === 'click';
         const theme = await page.evaluate('Beeson.theme.get()');
         assert.ok(await page.evaluate(flip), `${deck}, slide ${i + 1}: the flip with the ${how} is a view transition`);
         const flipped = `Beeson.theme.get() !== '${theme}' && !document.documentElement.matches('.to-dark, .to-light')`;

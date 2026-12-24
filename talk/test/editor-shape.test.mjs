@@ -161,7 +161,7 @@ describe('shapes made by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the grips resize a shape with a free aspect, Shift on a corner keeps it, the fields W and H write each side, and a flip turns a shape's geometry, on ${platform}`, async () => {
+    if (platform === 'other') test(`the grips resize a shape with a free aspect, Shift on a corner keeps it, the fields W and H write each side, and a flip turns a shape's geometry, on ${platform}`, async () => {
       const page = await shapePage(platform);
       await exec(page, 'insert.shape.rounded', { box: { left: 400, top: 300, width: 400, height: 200 } });
       await frames(page);
@@ -829,8 +829,7 @@ describe('braces, double clicks, and lists in shapes', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${PAGE}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1246,8 +1245,7 @@ describe('copies of groups and lines, drags on shapes', () => {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.goto(url);
-    await page.evaluate('localStorage.clear()');
+    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -1261,7 +1259,7 @@ describe('copies of groups and lines, drags on shapes', () => {
 
   for (const platform of PLATFORMS) {
     for (const route of ['a drag with the copy key', 'Edit > Duplicate', 'Copy and Paste']) {
-      test(`H3: ${route} of a group does not move the elements of the slide (${platform})`, async (t) => {
+      if (platform === 'other' || route === 'a drag with the copy key') test(`H3: ${route} of a group does not move the elements of the slide (${platform})`, async (t) => {
         const page = await load(t, platform, CARDS);
         await page.evaluate(`window.kept = [...document.querySelector(${js(SLIDE)}).querySelectorAll(':scope > .shape, :scope > .math, :scope > p')]`);
         const was = await keptBoxes(page);

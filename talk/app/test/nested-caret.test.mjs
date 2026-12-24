@@ -27,6 +27,7 @@ const DECK = TALK.replace(
         <li>Copper</li>
         <li>Silver</li>
         <li>Gold</li>
+        <li>Iron</li> <li>Lead</li> <li>Zinc</li>
       </ul>
     </li>
     <li>Beta</li>
@@ -40,6 +41,7 @@ const PLACES = {
   'the first item of a list two levels down': '<li>|Third one</li>',
   'the second item of a list two levels down, in bold': '<li><strong>|Third</strong> two</li>',
   'an empty nested item': '<li>|</li>',
+  'a nested item after a space on the same line': '<li>|Lead</li>',
   'the middle of a nested item': '<li>Nes|ted one</li>',
   'the end of a nested item': '<li>Third one|</li>',
   'the end of an item above a nested list': '<li>Alpha|\n',
@@ -176,29 +178,35 @@ for (const [editor, url] of [
       await key(page, 'q', source.replace('<li>Nested two', '<li>qNested two'), 'a key after the undo');
     });
     await undoAll('a word');
-    const removed = source.replace(/\s*<li>Silver<\/li>/, '');
-    const remove = async () => {
-      await select(page, '<li>Copper|</li>', '<li>Silver|</li>');
-      await key(page, 'Backspace', removed, 'the removal');
-      await key(page, 'Mod+Z', source, 'the undo');
-    };
-    await t.test('a nested item removed, and the undo', async () => {
-      await remove();
-      await key(page, 'q', source.replace('Silver', 'Silverq'), 'a key after the undo');
-    });
-    await undoAll('a removed item');
-    await t.test('a nested item removed, the undo, and the redo', async () => {
-      await remove();
-      await key(page, 'Mod+Shift+Z', removed, 'the redo');
-      await key(page, 'q', removed.replace('Copper', 'Copperq'), 'a key after the redo');
-    });
-    await undoAll('a removed item and a redo');
-    await t.test('two nested items joined by Delete, and the undo', async () => {
-      await select(page, '<li>Copper|</li>');
-      await key(page, 'Delete', source.replace(/Copper<\/li>\s*<li>/, 'Copper'), 'the join');
-      await key(page, 'Mod+Z', source, 'the undo');
-      await key(page, 'q', source.replace('Copper', 'Copperq'), 'a key after the undo');
-    });
+    for (const [first, second, where] of [
+      ['Copper', 'Silver', 'on lines of their own'],
+      ['Iron', 'Lead', 'on one line'],
+    ]) {
+      const removed = source.replace(new RegExp(`\\s*<li>${second}</li>`), '');
+      const remove = async () => {
+        await select(page, `<li>${first}|</li>`, `<li>${second}|</li>`);
+        await key(page, 'Backspace', removed, 'the removal');
+        await key(page, 'Mod+Z', source, 'the undo');
+      };
+      await t.test(`a nested item removed, and the undo, ${where}`, async () => {
+        await remove();
+        await key(page, 'q', source.replace(second, `${second}q`), 'a key after the undo');
+      });
+      await undoAll('a removed item');
+      await t.test(`a nested item removed, the undo, and the redo, ${where}`, async () => {
+        await remove();
+        await key(page, 'Mod+Shift+Z', removed, 'the redo');
+        await key(page, 'q', removed.replace(first, `${first}q`), 'a key after the redo');
+      });
+      await undoAll('a removed item and a redo');
+      await t.test(`two nested items joined by Delete, and the undo, ${where}`, async () => {
+        await select(page, `<li>${first}|</li>`);
+        await key(page, 'Delete', source.replace(new RegExp(`${first}</li>\\s*<li>`), first), 'the join');
+        await key(page, 'Mod+Z', source, 'the undo');
+        await key(page, 'q', source.replace(first, `${first}q`), 'a key after the undo');
+      });
+      await undoAll('two joined items');
+    }
     assert.deepEqual(page.errors, []);
   });
 }

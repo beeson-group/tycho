@@ -14,16 +14,13 @@ html.beeson-editing .reveal [contenteditable="true"] mjx-container { cursor: poi
 html.beeson-editing .reveal [contenteditable="true"] mjx-container:hover, html.beeson-editing .reveal [contenteditable="true"] mjx-container:focus-visible { outline: 1px dashed var(--accent, #f80); outline-offset: 4px; }
 `;
 
-const breaks = (text: string): boolean => /\n\s*$/.test(text);
-
-export function changeEnd(before: string, after: string): { offset: number | null; inItem: boolean } {
-  if (before === after) return { offset: null, inItem: false };
+export function changeEnd(before: string, after: string): number | null {
+  if (before === after) return null;
   let head = 0;
   while (head < before.length && head < after.length && before[head] === after[head]) head++;
   let tail = 0;
   while (tail < before.length - head && tail < after.length - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
-  const inItem = !breaks(before.slice(head, before.length - tail)) && !breaks(after.slice(head, after.length - tail));
-  return { offset: after.length - tail, inItem };
+  return after.length - tail;
 }
 
 const loose = (n: Text): boolean => !n.data.trim() && !!n.parentElement?.matches('ul, ol');
@@ -326,14 +323,14 @@ export function install(app: App): void {
     app.showSlide(host);
     if (host.matches('aside.notes') && !app.notes.shown()) app.notes.toggle();
     const before = host.textContent ?? '';
+    const items = host.querySelectorAll('li').length;
     await setContentWithTex(host, content);
     (window as { Beeson?: { refreshChrome?(): void } }).Beeson?.refreshChrome?.();
     markMath(host);
     history.track(host);
     app.markDirty();
     const framed = app.selection.kind === 'elements' && app.selection.items.includes(host);
-    const { offset, inItem } = changeEnd(before, host.textContent ?? '');
-    if (!framed) placeCaret(host, offset, inItem);
+    if (!framed) placeCaret(host, changeEnd(before, host.textContent ?? ''), host.querySelectorAll('li').length === items);
     app.invalidate('content');
   }
 

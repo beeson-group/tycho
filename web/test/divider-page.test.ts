@@ -398,9 +398,22 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
         expect(seen.moved).toEqual([]);
       }, 60000);
 
-  it('does not display a handle between the panels of a kiosk viewer, where the controls are not displayed', async () => {
+  it('displays a handle between the panels of a kiosk viewer, where the divider can be moved as well', async () => {
     await open('viewer-kiosk');
-    expect(await call(`return document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').hasAttribute('grip');`)).toBe(false);
+    expect(await call(`return document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').hasAttribute('grip');`)).toBe(true);
+  });
+
+  it('prints the panels of a viewer without the handle between them', async () => {
+    await open('viewer-kiosk');
+    const handle = () =>
+      call<string>(`
+        const divider = document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider');
+        return getComputedStyle(divider.shadowRoot.querySelector('.hit'), '::before').display;`);
+    expect(await handle()).toBe('block');
+    await chrome.send('Emulation.setEmulatedMedia', { media: 'print' });
+    const printed = await handle();
+    await chrome.send('Emulation.setEmulatedMedia', { media: '' });
+    expect(printed).toBe('none');
   });
 
   for (const s of SIZES)

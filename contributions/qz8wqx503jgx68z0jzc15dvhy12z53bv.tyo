@@ -1,0 +1,1 @@
+{"format":"tycho-objects","version":"1.0","objects":[{"kind":"periodic-orbit","recipe":{"mass_ratio":0.5,"model":"cr3bp/1","period":14.021721488834475,"state":[0.028879506202782693,0.023902463121805197,0,0.22676912297451976,-0.30641313387699665,0]}}]}

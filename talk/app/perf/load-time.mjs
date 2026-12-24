@@ -1,33 +1,42 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash, X509Certificate } from 'node:crypto';
+import { createCipheriv, createHash, X509Certificate } from 'node:crypto';
 import { once } from 'node:events';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { createSecureServer } from 'node:http2';
 import { connect, createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { crc32, deflateSync } from 'node:zlib';
 import { launch } from '../../scripts/chrome.mjs';
 
 const APP_HOST = 'talk.test';
 const DECK_HOSTS = '-deck.talk.test';
 const APP = `https://${APP_HOST}`;
-const TALKS = 6;
-const OPENED = 'Talk 4';
+const TALKS = 4;
+const OPENED = 'Talk 1';
 const DWELL = 1000;
 const LIMIT = 120_000;
 const SLICE = 16 * 1024;
 
+const SLIDES = 116;
+const VIEWERS = 29;
+const LARGEST_BLOCK = 7_000_000;
+const BLOCK_RATIO = 0.74;
+const FIGURES = 35;
+const FIGURE = { width: 640, height: 460 };
+
+const LINK = { rtt: 170, streamMbit: 50, mbit: 100 };
+
 export const CONDITIONS = {
-  laptop: { rtt: 450, mbit: 20, cpu: 1, width: 1440, height: 900, mobile: false, scale: 1, limit: 1000 },
-  phone: { rtt: 150, mbit: 10, cpu: 4, width: 390, height: 844, mobile: true, scale: 3, limit: 2000 },
-  production: { cpu: 1, width: 1440, height: 900, mobile: false, scale: 1, limit: 1000 },
+  laptop: { cpu: 1, width: 1440, height: 900, mobile: false, scale: 1, loads: ['dashboard', 'editor', 'present'] },
+  phone: { cpu: 4, width: 390, height: 844, mobile: true, scale: 3, loads: ['show'] },
 };
 
-const EMULATED = ['laptop', 'phone'];
-
 export const VISITS = ['first', 'later'];
+export const LIMITS = { first: 2000, later: 1000 };
+const LOADS = { dashboard: 'Dashboard', editor: 'Editor', present: 'Present', show: 'Show link' };
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -59,11 +68,13 @@ function certificate(dir) {
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'host']);
 
 async function startFront({ key, cert, appPort, deckPort }) {
-  const link = { rtt: 0, bytesPerMs: Infinity, free: 0, requests: 0, bytes: 0 };
-  const pass = (bytes) => {
+  const link = { rtt: 0, bytesPerMs: Infinity, streamBytesPerMs: Infinity, free: 0, requests: 0, bytes: 0 };
+  const pass = (stream, bytes) => {
     const now = performance.now();
     link.free = Math.max(link.free, now) + bytes / link.bytesPerMs;
-    return link.free - now >= 1 ? sleep(link.free - now) : null;
+    stream.free = Math.max(stream.free, now) + bytes / link.streamBytesPerMs;
+    const wait = Math.max(link.free, stream.free) - now;
+    return wait >= 1 ? sleep(wait) : null;
   };
   async function forward(req, res) {
     const host = String(req.headers[':authority'] ?? req.headers.host ?? '');
@@ -81,11 +92,12 @@ async function startFront({ key, cert, appPort, deckPort }) {
     try {
       const [answer] = await once(up, 'response');
       res.writeHead(answer.statusCode, Object.fromEntries(Object.entries(answer.headers).filter(([k]) => !HOP.has(k))));
+      const stream = { free: 0 };
       for await (const chunk of answer) {
         for (let at = 0; at < chunk.length; at += SLICE) {
           const part = chunk.subarray(at, at + SLICE);
           link.bytes += part.length;
-          await pass(part.length);
+          await pass(stream, part.length);
           if (res.destroyed) return;
           if (!res.write(part)) await Promise.race([once(res, 'drain'), once(res, 'close')]);
         }
@@ -101,9 +113,10 @@ async function startFront({ key, cert, appPort, deckPort }) {
   const proxy = await startProxy(() => ['127.0.0.1', front.address().port]);
   return {
     proxy: proxy.url,
-    emulate({ rtt, mbit }) {
+    emulate({ rtt, streamMbit, mbit }) {
       link.rtt = rtt;
       link.bytesPerMs = (mbit * 1e6) / 8 / 1000;
+      link.streamBytesPerMs = (streamMbit * 1e6) / 8 / 1000;
     },
     count() {
       const { requests, bytes } = link;
@@ -207,25 +220,98 @@ function call(port, path, { method = 'GET', cookie, body } = {}) {
 
 const LOGIN = { login: 'claudio', name: 'Claudio', isOrgMember: true };
 
-async function prepare(appPort) {
-  const signedIn = await call(appPort, '/api/auth/dev-login', { method: 'POST', body: LOGIN });
-  const cookie = signedIn.setCookie.map((c) => c.split(';')[0]).find((c) => /slides_session=/.test(c));
-  if (!cookie) throw new Error(`the sign-in was answered with ${signedIn.status}`);
-  const ids = [];
-  for (let n = 1; n <= TALKS; n++) {
-    const made = await call(appPort, '/api/projects', { method: 'POST', cookie, body: { title: `Talk ${n}`, kind: 'talk', template: 'demo' } });
-    if (!made.data?.project?.id) throw new Error(`Talk ${n} was not made: ${made.status}`);
-    ids.push(made.data.project.id);
+function noise(seed, length) {
+  const key = createHash('sha256').update(seed).digest();
+  return createCipheriv('aes-256-ctr', key, Buffer.alloc(16)).update(Buffer.alloc(length));
+}
+
+function pngOf(seed) {
+  const { width, height } = FIGURE;
+  const row = width * 3;
+  const pixels = noise(seed, (row + 1) * height);
+  for (let y = 0; y < height; y++) pixels[y * (row + 1)] = 0;
+  const chunk = (type, data) => {
+    const out = Buffer.alloc(data.length + 12);
+    out.writeUInt32BE(data.length, 0);
+    out.write(type, 4, 'latin1');
+    data.copy(out, 8);
+    out.writeUInt32BE(crc32(out.subarray(4, data.length + 8)), data.length + 8);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(pixels, { level: 1 })), chunk('IEND', Buffer.alloc(0))]);
+}
+
+export function largeDeck(demo) {
+  const viewer = /<tycho-viewer[\s\S]*?<\/tycho-viewer>/.exec(demo)?.[0];
+  const end = demo.lastIndexOf('</section>') + '</section>'.length;
+  if (!viewer || end < 20) throw new Error('the demo deck has no viewer or no slide');
+  const [, container] = /data-tycho="data"[^>]*>([^<]*)</.exec(viewer);
+  const large = (n) => {
+    const own = Buffer.from(container, 'base64');
+    const padding = Math.max(0, Math.round((LARGEST_BLOCK * BLOCK_RATIO ** n * 3) / 4) - own.length);
+    return viewer.replace(container, () => Buffer.concat([own, noise(`block ${n}`, padding)]).toString('base64'));
+  };
+  const own = demo.match(/<\/section>/g).length;
+  const ownViewers = demo.match(/<tycho-viewer/g).length;
+  const added = [];
+  for (let n = 0; n < SLIDES - own; n++) {
+    const [turn, at] = [n % 3, Math.floor(n / 3)];
+    const figure = turn === 0 && at < VIEWERS - ownViewers
+      ? large(at)
+      : turn === 1 && at < FIGURES
+        ? `<figure class="figure-box"><img class="for-dark" src="figures/large-${at}-dark.png" alt="Figure ${at}, for dark mode"><img class="for-light" src="figures/large-${at}-light.png" alt="Figure ${at}, for light mode"></figure>`
+        : `<ul><li class="fragment" data-fragment-index="1">A trajectory of period \\(T = ${n}\\).</li></ul>`;
+    added.push(`\n\n<section>\n  <h2>Slide ${own + n + 1}</h2>\n  <p>One paragraph of the slide.</p>\n  ${figure}\n  <aside class="notes">The notes of the slide.</aside>\n</section>`);
   }
-  const end = Date.now() + LIMIT;
-  const session = cookie.slice(cookie.indexOf('=') + 1);
-  for (const address of ids.flatMap((id) => ['light', 'dark'].map((mode) => `/api/projects/${encodeURIComponent(id)}/thumb?mode=${mode}&at=0`))) {
-    while ((await call(appPort, address, { cookie })).status !== 200) {
-      if (Date.now() > end) throw new Error('the thumbnails of the talks were not made');
-      await sleep(500);
+  return demo.slice(0, end) + added.join('') + demo.slice(end);
+}
+
+function enlarge(dir) {
+  const index = join(dir, 'index.html');
+  writeFileSync(index, largeDeck(readFileSync(index, 'utf8')));
+  mkdirSync(join(dir, 'figures'), { recursive: true });
+  for (let n = 0; n < FIGURES; n++) for (const mode of ['dark', 'light']) writeFileSync(join(dir, 'figures', `large-${n}-${mode}.png`), pngOf(`figure ${n} ${mode}`));
+}
+
+function folderOf(dataDir, id) {
+  const found = readdirSync(join(dataDir, 'projects')).filter((name) => name.includes(id) && existsSync(join(dataDir, 'projects', name, 'index.html')));
+  if (found.length !== 1) throw new Error(`the folder of the project ${id} was not found`);
+  return join(dataDir, 'projects', found[0]);
+}
+
+async function prepare(settings) {
+  const { appPort, dataDir } = settings;
+  let server = await startServer(settings);
+  try {
+    const signedIn = await call(appPort, '/api/auth/dev-login', { method: 'POST', body: LOGIN });
+    const cookie = signedIn.setCookie.map((c) => c.split(';')[0]).find((c) => /slides_session=/.test(c));
+    if (!cookie) throw new Error(`the sign-in was answered with ${signedIn.status}`);
+    const ids = [];
+    for (let n = 1; n <= TALKS; n++) {
+      const made = await call(appPort, '/api/projects', { method: 'POST', cookie, body: { title: `Talk ${n}`, kind: 'talk', template: 'demo' } });
+      if (!made.data?.project?.id) throw new Error(`Talk ${n} was not made: ${made.status}`);
+      ids.push(made.data.project.id);
     }
+    await server.stop();
+    enlarge(folderOf(dataDir, ids[0]));
+    server = await startServer(settings);
+    const shown = await call(appPort, `/api/projects/${encodeURIComponent(ids[0])}/show-link`, { method: 'POST', cookie, body: { enabled: true } });
+    if (!shown.data?.url) throw new Error(`the show link was not made: ${shown.status}`);
+    const end = Date.now() + LIMIT;
+    for (const address of ids.flatMap((id) => ['light', 'dark'].map((mode) => `/api/projects/${encodeURIComponent(id)}/thumb?mode=${mode}&at=0`))) {
+      while ((await call(appPort, address, { cookie })).status !== 200) {
+        if (Date.now() > end) throw new Error('the thumbnails of the talks were not made');
+        await sleep(500);
+      }
+    }
+    return { session: cookie.slice(cookie.indexOf('=') + 1), show: shown.data.url };
+  } finally {
+    await server.stop();
   }
-  return session;
 }
 
 const tileOf = (talk) => `[...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === ${JSON.stringify(`Open ${talk}`)})`;
@@ -301,22 +387,62 @@ async function settled(page, frames, probe, what) {
   }
 }
 
-async function visit(browser, { origin, talk, condition, count }) {
+const DASHBOARD_SHOWN = `async () => {
+  const tick = () => new Promise((done) => setTimeout(done, 5));
+  for (;;) {
+    const tiles = [...document.querySelectorAll('button[aria-label^="Open "]')];
+    const images = tiles.flatMap((tile) => [...tile.querySelectorAll('img')]);
+    if (tiles.length && images.length && images.every((image) => image.complete && image.naturalWidth)) return;
+    await tick();
+  }
+}`;
+
+const fromStart = (shown) => `if (window === top && location.protocol === 'https:') window.__tychoLoadTime = (${shown})().then(() => performance.now());`;
+const SINCE_START = `window.__tychoLoadTime ? Promise.race([window.__tychoLoadTime, new Promise((done) => setTimeout(done, 250))]) : null`;
+
+async function openPage(browser, condition, shown) {
   const page = await browser.newPage({ width: condition.width, height: condition.height, mobile: condition.mobile, scale: condition.scale });
+  if (condition.cpu > 1) await page.send('Emulation.setCPUThrottlingRate', { rate: condition.cpu });
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: fromStart(shown) });
+  return page;
+}
+
+async function loadOf(page, url, count, what) {
+  count();
+  await page.goto(url);
+  const end = Date.now() + LIMIT;
+  for (;;) {
+    const ms = await page.evaluate(SINCE_START);
+    if (ms) return { ms, ...count() };
+    if (Date.now() > end) throw new Error(`${what} was not reached within ${LIMIT} ms\n${page.errors.join('\n')}`);
+  }
+}
+
+async function visitTalk(browser, { origin, talk, condition, count }) {
+  const page = await openPage(browser, condition, DASHBOARD_SHOWN);
   const tile = tileOf(talk);
   try {
-    if (condition.cpu > 1) await page.send('Emulation.setCPUThrottlingRate', { rate: condition.cpu });
-    await page.goto(`${origin}/`);
+    const dashboard = await loadOf(page, `${origin}/`, count, 'the dashboard with its thumbnails');
     await page.waitFor(`!!${tile}`, LIMIT);
     await sleep(DWELL);
     count();
     const clicked = await page.evaluate(`(() => { const tile = ${tile}; const at = Date.now(); tile.click(); return at; })()`);
     const editor = await settled(page, ['iframe'], EDITOR_USABLE, 'a usable editor');
-    const { requests, bytes } = count();
+    const opened = { ms: editor.at - clicked, ...count() };
     await sleep(DWELL);
+    count();
     const asked = await inDocument(page, editor.doc, PRESENT);
     const slide = await settled(page, ['iframe', '.beeson-edit-show iframe'], FIRST_SLIDE, 'the first slide of Present');
-    return { editor: editor.at - clicked, present: slide.at - asked, requests, bytes, errors: [...page.errors] };
+    return { dashboard, editor: opened, present: { ms: slide.at - asked, ...count() }, errors: [...page.errors] };
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+async function visitShow(browser, { show, condition, count }) {
+  const page = await openPage(browser, condition, SLIDE_SHOWN);
+  try {
+    return { show: await loadOf(page, show, count, 'the first slide of the show link'), errors: [...page.errors] };
   } finally {
     await page.close().catch(() => {});
   }
@@ -329,28 +455,45 @@ async function signIn(browser, origin, session) {
   await page.close();
 }
 
-async function visits(browser, settings, runLabel, results, log) {
-  for (const which of VISITS) {
-    const result = await visit(browser, settings);
-    results[which].push(result);
-    log(`${runLabel}, ${which} visit: editor ${seconds(result.editor)} s, Present ${seconds(result.present)} s, ${result.requests ?? '-'} requests, ${megabytes(result.bytes)} MB`);
-    for (const error of result.errors) log(`  error of the page: ${error}`);
+async function run({ origin, session, talk, show, name, label, proxy, trust, count, ready = () => {} }, results, log) {
+  const condition = CONDITIONS[name];
+  const browser = await launch({ offline: false, proxy, trust });
+  try {
+    if (name === 'laptop') await signIn(browser, origin, session);
+    ready();
+    for (const which of VISITS) {
+      const result = name === 'laptop' ? await visitTalk(browser, { origin, talk, condition, count }) : await visitShow(browser, { show, condition, count });
+      results[name][which].push(result);
+      log(`${name}, ${label}, ${which} visit: ${condition.loads.map((load) => `${LOADS[load]} ${seconds(result[load].ms)} s, ${megabytes(result[load].bytes)} MB`).join(', ')}`);
+      for (const error of result.errors) log(`  error of the page: ${error}`);
+    }
+  } finally {
+    await browser.close();
   }
 }
 
-export async function measureLive({ url, session, talk, runs, log = () => {} }) {
+const empty = (conditions) => Object.fromEntries(conditions.map((name) => [name, { first: [], later: [] }]));
+
+async function showLinkOf(origin, session, talk) {
+  const headers = { authorization: `Bearer ${session}` };
+  const answer = await fetch(`${origin}/api/projects`, { headers });
+  if (!answer.ok) throw new Error(`the list of the talks was answered with ${answer.status}`);
+  const { projects, launches } = await answer.json();
+  const found = projects.filter((project) => project.title === talk);
+  if (found.length !== 1) throw new Error(`${found.length} talks have the title given with --talk`);
+  return launches[found[0].id]?.showLinkUrl ?? null;
+}
+
+export async function measureLive({ url, session, talk, runs, conditions, log = () => {} }) {
   const origin = new URL(url).origin;
+  const show = conditions.includes('phone') ? await showLinkOf(origin, session, talk) : null;
+  if (conditions.includes('phone') && !show) log('the show link is not timed, since the talk has none that this account can read');
+  const timed = conditions.filter((name) => name !== 'phone' || show);
   const proxy = await startProxy(named);
-  const results = { production: { first: [], later: [] } };
+  const results = empty(timed);
   try {
-    for (let run = 1; run <= runs; run++) {
-      const browser = await launch({ offline: false, proxy: proxy.url });
-      try {
-        await signIn(browser, origin, session);
-        await visits(browser, { origin, talk, condition: CONDITIONS.production, count: proxy.count }, `production, run ${run} of ${runs}`, results.production, log);
-      } finally {
-        await browser.close();
-      }
+    for (let n = 1; n <= runs; n++) {
+      for (const name of timed) await run({ origin, session, talk, show, name, label: `run ${n} of ${runs}`, proxy: proxy.url, count: proxy.count }, results, log);
     }
   } finally {
     await proxy.close();
@@ -364,29 +507,21 @@ export async function measure({ repo, runs, conditions, log = () => {} }) {
   const { key, cert, trust } = certificate(dir);
   const front = await startFront({ key, cert, appPort, deckPort });
   const settings = { repo, dataDir: join(dir, 'data'), appPort, deckPort };
-  let server = await startServer(settings);
-  const results = {};
+  const results = empty(conditions);
   try {
-    const session = await prepare(appPort);
-    for (const name of conditions) {
-      const condition = CONDITIONS[name];
-      results[name] = { first: [], later: [] };
-      for (let run = 1; run <= runs; run++) {
-        await server.stop();
-        server = await startServer(settings);
-        front.emulate({ rtt: 0, mbit: Infinity });
-        const browser = await launch({ offline: false, proxy: front.proxy, trust });
+    const { session, show } = await prepare(settings);
+    for (let n = 1; n <= runs; n++) {
+      for (const name of conditions) {
+        const server = await startServer(settings);
         try {
-          await signIn(browser, APP, session);
-          front.emulate(condition);
-          await visits(browser, { origin: APP, talk: OPENED, condition, count: front.count }, `${name}, run ${run} of ${runs}`, results[name], log);
+          front.emulate({ rtt: 0, streamMbit: Infinity, mbit: Infinity });
+          await run({ origin: APP, session, talk: OPENED, show, name, label: `run ${n} of ${runs}`, proxy: front.proxy, trust, count: front.count, ready: () => front.emulate(LINK) }, results, log);
         } finally {
-          await browser.close();
+          await server.stop();
         }
       }
     }
   } finally {
-    await server.stop();
     await front.close();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -399,16 +534,19 @@ const megabytes = (bytes) => (bytes / 1e6).toFixed(2);
 export function rows(results) {
   const out = [];
   for (const [name, visits] of Object.entries(results)) {
-    for (const which of VISITS) {
-      const list = visits[which];
-      const range = (key) => `${seconds(median(list.map((r) => r[key])))} (${seconds(Math.min(...list.map((r) => r[key])))} to ${seconds(Math.max(...list.map((r) => r[key])))})`;
-      out.push([name, which, range('editor'), seconds(CONDITIONS[name].limit), range('present'), list[0].requests === null ? '-' : String(median(list.map((r) => r.requests))), megabytes(median(list.map((r) => r.bytes)))]);
+    for (const load of CONDITIONS[name].loads) {
+      for (const which of VISITS) {
+        const list = visits[which].map((result) => result[load]);
+        const times = list.map((r) => r.ms);
+        const range = `${seconds(median(times))} (${seconds(Math.min(...times))} to ${seconds(Math.max(...times))})`;
+        out.push([LOADS[load], which, name, range, seconds(LIMITS[which]), list[0].requests === null ? '-' : String(median(list.map((r) => r.requests))), megabytes(median(list.map((r) => r.bytes)))]);
+      }
     }
   }
   return out;
 }
 
-const HEAD = ['Condition', 'Visit', 'Editor [s]', 'Limit [s]', 'Present [s]', 'Requests', 'Transferred [MB]'];
+const HEAD = ['Load', 'Visit', 'Condition', 'Time [s]', 'Limit [s]', 'Requests', 'Transferred [MB]'];
 
 export function table(results) {
   const all = [HEAD, ...rows(results)];
@@ -430,16 +568,18 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
       json: { type: 'string' },
       url: { type: 'string' },
       'token-file': { type: 'string' },
+      'token-stdin': { type: 'boolean', default: false },
       talk: { type: 'string' },
     },
   });
-  const conditions = values.only ? [values.only] : EMULATED;
-  for (const name of conditions) if (!EMULATED.includes(name)) throw new Error(`--only is one of ${EMULATED.join(', ')}`);
+  const conditions = values.only ? [values.only] : Object.keys(CONDITIONS);
+  for (const name of conditions) if (!Object.hasOwn(CONDITIONS, name)) throw new Error(`--only is one of ${Object.keys(CONDITIONS).join(', ')}`);
   const runs = Math.max(1, Math.floor(Number(values.runs)) || 1);
   const log = (text) => process.stderr.write(`${text}\n`);
-  if (values.url && !(values['token-file'] && values.talk)) throw new Error('--url needs --token-file, a file with a CLI token of the app, and --talk, the title of the talk to open');
+  const tokenFrom = values['token-stdin'] ? 0 : values['token-file'];
+  if (values.url && (tokenFrom === undefined || !values.talk)) throw new Error('--url needs a CLI token of the app, on stdin with --token-stdin or in the file given by --token-file, and --talk, the title of the talk to open');
   const results = values.url
-    ? await measureLive({ url: values.url, session: readFileSync(values['token-file'], 'utf8').trim(), talk: values.talk, runs, log })
+    ? await measureLive({ url: values.url, session: readFileSync(tokenFrom, 'utf8').trim(), talk: values.talk, runs, conditions, log })
     : await measure({ repo: resolve(values.repo), runs, conditions, log });
   const title = `Load time of tycho.talk, the median of ${runs} ${runs === 1 ? 'run' : 'runs'} with the least and the greatest in parentheses`;
   process.stdout.write(`${title}\n${table(results)}\n`);

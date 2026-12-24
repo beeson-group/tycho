@@ -10,6 +10,10 @@ export type User = {
 
 export type CliToken = { id: string; name: string; expired: boolean; createdAt: number; lastUsedAt?: number };
 
+export type LogoName = keyof typeof import('../../../src/layout.mjs').LOGO_LABELS;
+
+export type Logos = Record<LogoName, string>;
+
 export type ProjectRole = 'owner' | 'editor' | 'viewer';
 
 export type Project = {
@@ -173,6 +177,9 @@ export async function copyText(text: string): Promise<void> {
 }
 
 export const api = {
+  getLogos: () => request<{ logos: Logos }>('/api/logos').then((r) => r.logos),
+  setLogo: (name: LogoName, choice: 'default' | 'none') => request<{ logos: Logos }>(`/api/logos/${name}`, { method: 'POST', body: JSON.stringify({ choice }) }).then((r) => r.logos),
+  uploadLogo: (name: LogoName, file: File) => request<{ logos: Logos }>(`/api/logos/${name}?name=${encodeURIComponent(file.name)}`, { method: 'PUT', body: file }).then((r) => r.logos),
   config: () => request<AppConfig>('/api/config'),
   me: () => request<{ user: User | null }>('/api/auth/me'),
   devLogin: (body: { login: string; name?: string; inviteToken?: string; isOrgMember?: boolean }) =>

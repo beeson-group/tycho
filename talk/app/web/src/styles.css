@@ -308,6 +308,27 @@ textarea.field {
   min-width: 0;
 }
 
+.logo {
+  height: 72px;
+  padding: 11px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+.logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.dialog .logo-error {
+  flex: 1;
+  height: 2lh;
+  overflow: auto;
+}
+
 .choices {
   display: grid;
   grid-template-columns: auto auto;

@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { api, copyText, type CliToken, type User } from '../api.ts';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { LOGO_LABELS } from '../../../../src/layout.mjs';
+import { api, copyText, type CliToken, type LogoName, type Logos, type User } from '../api.ts';
 import { Action, ago, Dialog, failure, initials, Menu, useMenu } from './ui.tsx';
 
 export type Section = 'all' | 'yours' | 'shared' | 'admin';
@@ -23,6 +24,7 @@ type Props = {
 export function Shell({ user, section, counts, onGo, onLogout, tools, children }: Props) {
   const me = useMenu();
   const [tokens, setTokens] = useState(false);
+  const [logos, setLogos] = useState(false);
   const item = (key: Section) => (
     <button key={key} type="button" className="item" aria-current={section === key ? 'page' : undefined} onClick={() => onGo(key)}>
       {LABELS[key]}
@@ -52,7 +54,7 @@ export function Shell({ user, section, counts, onGo, onLogout, tools, children }
             anchor={me.anchor}
             label="Account"
             onClose={me.close}
-            items={[{ label: 'CLI tokens…', onSelect: () => setTokens(true) }, null, { label: 'Sign out', onSelect: onLogout }]}
+            items={[{ label: 'Logos…', onSelect: () => setLogos(true) }, { label: 'CLI tokens…', onSelect: () => setTokens(true) }, null, { label: 'Sign out', onSelect: onLogout }]}
           />
         )}
       </aside>
@@ -63,7 +65,78 @@ export function Shell({ user, section, counts, onGo, onLogout, tools, children }
         </header>
         <div className="content">{children}</div>
       </main>
+      {logos && <LogosDialog onClose={() => setLogos(false)} />}
       {tokens && <CliTokens onClose={() => setTokens(false)} />}
+    </div>
+  );
+}
+
+function LogosDialog({ onClose }: { onClose: () => void }) {
+  const [logos, setLogos] = useState<Logos | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api.getLogos().then(setLogos, (err) => setError(failure(err, 'The logos could not be loaded')));
+  }, []);
+  const save = (change: Promise<Logos>) => {
+    setError('');
+    change.then(setLogos, (err) => setError(failure(err, 'The logo could not be saved')));
+  };
+  return (
+    <Dialog title="Logos of new talks" onClose={onClose}>
+      {(Object.keys(LOGO_LABELS) as LogoName[]).map((name) => (
+        <LogoRow key={name} name={name} choice={logos?.[name]} save={save} />
+      ))}
+      <div className="end">
+        <p className="error logo-error" role="alert">
+          {error}
+        </p>
+        <button type="button" className="btn" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+function LogoRow({ name, choice, save }: { name: LogoName; choice?: string; save: (change: Promise<Logos>) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const label = LOGO_LABELS[name];
+  const own = choice !== undefined && choice !== 'default' && choice !== 'none';
+  return (
+    <div className="stack">
+      <label htmlFor={`logo-${name}`}>{label}</label>
+      <div className="logo">
+        {own && <img src={`/api/logos/${name}?v=${encodeURIComponent(choice)}`} alt="" />}
+        {choice === 'default' && name === 'logo' && <img src="/brand/logo.png" alt="" />}
+        {choice === 'default' && name === 'lockup' && (
+          <picture>
+            <source srcSet="/brand/lockup-dark.png" media="(prefers-color-scheme: dark)" />
+            <img src="/brand/lockup-light.png" alt="" />
+          </picture>
+        )}
+      </div>
+      <div className="row">
+        <select id={`logo-${name}`} className="field" value={choice ?? ''} disabled={choice === undefined} onChange={(e) => save(api.setLogo(name, e.target.value === 'none' ? 'none' : 'default'))}>
+          {choice === undefined && <option value="" />}
+          <option value="default">Default</option>
+          <option value="none">None</option>
+          {own && <option value={choice}>Your image</option>}
+        </select>
+        <button type="button" className="btn" disabled={choice === undefined} aria-label={`Choose Image for ${label}`} onClick={() => input.current?.click()}>
+          Choose Image…
+        </button>
+        <input
+          ref={input}
+          type="file"
+          accept="image/*,.svg"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) save(api.uploadLogo(name, file));
+          }}
+        />
+      </div>
     </div>
   );
 }

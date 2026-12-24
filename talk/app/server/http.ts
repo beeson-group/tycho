@@ -10,7 +10,7 @@ import { STYLE } from '../../scripts/figures.mjs';
 import { error, MIME, rangeOf, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
-import { cleanStem, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
+import { cleanStem, LOGO_CSP, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
   apiWriteAllowed,
@@ -55,6 +55,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { authorizeRepoLink, flushSession, GitAutoBackup, gitCommit, gitCommitAndSync, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, linkGitRepo, redact, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback } from './git.ts';
+import { isLogoName, LOGO_MAX, LogoFiles, logosOf } from './logos.ts';
 import { ProjectPool } from './pool.ts';
 import { createStore, type AppStore, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
@@ -526,6 +527,7 @@ export async function startAppServer(
 
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, log);
   const verifier = new WarmVerifier(config, pool, log);
+  const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
   const thumbs = new Thumbs(join(config.dataDir, 'thumbs'), (root, themeVersion, mode, poster) => verifier.thumbnail(root, themeVersion, mode, poster), log);
   pool.onEvict((projectId) => verifier.evictProject(projectId));
   const touched = new Map<string, number>();
@@ -657,6 +659,33 @@ export async function startAppServer(
       return;
     }
 
+    const logoMatch = /^\/api\/logos(?:\/([a-z]+))?$/.exec(path);
+    if (logoMatch) {
+      const name = logoMatch[1];
+      if (name === undefined && method === 'GET') return writeJson(res, 200, { logos: logosOf(auth.user) });
+      if (name === undefined || !isLogoName(name)) return writeJson(res, 404, { error: 'not found' });
+      if (method === 'GET') {
+        const choice = logosOf(auth.user)[name];
+        const bytes = choice === 'default' || choice === 'none' ? null : await readFile(logoFiles.pathOf(auth.user.id, choice)).catch(() => null);
+        if (!bytes) return writeJson(res, 404, { error: 'not found' });
+        res.writeHead(200, { 'Content-Type': MIME[extname(choice)] ?? 'application/octet-stream', 'Content-Length': String(bytes.length), 'Cache-Control': 'private, no-cache', 'Content-Security-Policy': LOGO_CSP, 'Content-Disposition': 'attachment' });
+        res.end(bytes);
+        return;
+      }
+      if (method !== 'PUT' && method !== 'POST') return writeJson(res, 405, { error: 'GET, POST, or PUT' });
+      if (Number(req.headers['content-length']) > LOGO_MAX) return writeJson(res, 413, { error: `a logo may have at most ${LOGO_MAX / 1024 / 1024} MB` });
+      const bytes = method === 'PUT' ? await readBody(req, LOGO_MAX) : null;
+      const chosen = bytes ? '' : String((await readJsonBody(req)).choice);
+      if (!bytes && chosen !== 'default' && chosen !== 'none') return writeJson(res, 400, { error: 'choice must be default or none' });
+      return withFileLock(`logos of ${auth.user.id}`, async () => {
+        const choice = bytes ? logoFiles.write(auth.user.id, name, url.searchParams.get('name') ?? '', bytes) : chosen;
+        if (!choice) return writeJson(res, 415, { error: 'a logo must be an image' });
+        await store.setLogo(auth.tokenHash, name, choice);
+        logoFiles.keepOnly(auth.user.id, name, choice);
+        writeJson(res, 200, { logos: { ...logosOf(auth.user), [name]: choice } });
+      });
+    }
+
     if (path === '/api/auth/cli-tokens') {
       if (method === 'GET') {
         const tokens = await store.listCliTokens(auth.tokenHash);
@@ -715,8 +744,9 @@ export async function startAppServer(
         });
         let dir: string | null = null;
         try {
+          const logos = await withFileLock(`logos of ${auth.user.id}`, async () => logoFiles.forNewTalk((await store.whoami(auth.tokenHash)) ?? auth.user));
           dir = pool.projectDir(project.id);
-          initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, repoRoot: config.repoRoot });
+          initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, repoRoot: config.repoRoot, logos });
         } catch (e) {
           log(`could not create the folder of ${project.id}: ${(e as Error).message}`);
           await rollbackCreation(project.id, dir && (e as NodeJS.ErrnoException).code !== 'EEXIST' ? dir : null);

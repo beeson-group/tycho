@@ -115,7 +115,7 @@ export type ProjectSession = {
   close: (options?: CloseOptions) => Promise<number>;
 };
 
-const LOGO_CSP = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox";
+export const LOGO_CSP = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox";
 
 export function cleanName(raw: string): string | null {
   let name: string;

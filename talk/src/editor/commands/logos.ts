@@ -1,4 +1,4 @@
-import { ROLE_FOLDERS } from '../../layout.mjs';
+import { LOGO_LABELS, ROLE_FOLDERS } from '../../layout.mjs';
 import { stripMediaBust } from '../../media-bust.ts';
 import type { App } from '../app.ts';
 import { chooseFiles, taken } from '../media/actions.ts';
@@ -7,14 +7,14 @@ import { currentMode, Dialog } from '../ui/dialog.ts';
 import { button, injectStyle, make, wire } from '../ui/dom.ts';
 import { themeUrl } from '../ui/script.ts';
 
-type Name = 'lockup' | 'logo';
+type Name = keyof typeof LOGO_LABELS;
 type Choice = { none: true } | { file: string | null };
 
 const DEFAULT = ':default';
 const NONE = ':none';
 const LOGOS: { name: Name; label: string }[] = [
-  { name: 'lockup', label: 'Title and closing slides' },
-  { name: 'logo', label: 'Other slides and QR codes' },
+  { name: 'lockup', label: LOGO_LABELS.lockup },
+  { name: 'logo', label: LOGO_LABELS.logo },
 ];
 
 const CSS = `

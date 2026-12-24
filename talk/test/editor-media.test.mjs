@@ -244,7 +244,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`${platform}: a video from the file chooser gets a poster of its first frame`, async () => {
+  test(`${platform}: a video from the file chooser gets a poster of its first frame`, async () => {
     const page = await mediaPage(platform);
     const before = await emptyFigureBox(page);
     if (platform === 'mac') {

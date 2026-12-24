@@ -1020,7 +1020,7 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  if (platform === 'other') test(`Auto-Align sets a word at the right at the left again, as the theme sets a text (${platform})`, async (t) => {
+  test(`Auto-Align sets a word at the right at the left again, as the theme sets a text (${platform})`, async (t) => {
     const page = await open(platform, TABLES_DECK);
     t.after(() => page.close?.());
     await show(page, 2);

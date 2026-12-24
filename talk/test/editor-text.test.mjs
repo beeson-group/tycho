@@ -246,7 +246,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`superscript, subscript, code, the tones, and Clear Formatting on the words of a selection on ${platform}`, async () => {
+  test(`superscript, subscript, code, the tones, and Clear Formatting on the words of a selection on ${platform}`, async () => {
     const page = await textPage(platform);
     const word = (html) => [PARAGRAPH, PARAGRAPH.replace('paragraph', html)];
     await select(page, '.reveal section.present > p', 'A paragraph', 2, 11);
@@ -287,7 +287,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`the paragraph styles, and Bigger and Smaller along them on ${platform}`, async () => {
+  test(`the paragraph styles, and Bigger and Smaller along them on ${platform}`, async () => {
     const page = await textPage(platform);
     const as = (open, close) => [PARAGRAPH, PARAGRAPH.replace(/^<p>/, open).replace(/<\/p>$/, close)];
     const block = () => select(page, '.reveal section.present > :is(p, h3, div)', 'A paragraph', 3);

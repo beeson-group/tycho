@@ -5,13 +5,15 @@ import { tmpdir } from 'node:os';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { readPreamble } from '../preamble.ts';
 import { Authority } from '../session/authority.ts';
-import { canEdit, FULL, isToken, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
+import { FOLDER, NAMED } from '../embedded.ts';
+import { canEdit, FULL, isToken, type Comment, type HelloRequest, type NameRequest, type OpPost, type OpRequest, type Role } from '../session/protocol.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../session/trajectory.ts';
 import { classesOf, deferMedia, rewriteThemeUrls, tokenize } from '../editor/tokens.ts';
 import { AppliedTable, readApplied } from './applied.ts';
 import { coldHtml, warmTheme } from './cold.ts';
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
 import { Disk, readOwnFile, readText, renameRetried } from './disk.ts';
+import { Files, Shared, toFull, toShort } from './embedded.ts';
 import { UNCONFINED } from '../../scripts/figures.mjs';
 import { FigureWatcher, type Box } from './figures.ts';
 import { assertSafeProjectPath, deleteProjectFile, deleteProjectSubfolder, editablePath, listProjectTree, makeProjectFolder, normalizeRelPath, ProjectPathError, renameProjectFile, renameProjectFolder, writeProjectFile, writtenFile } from './files.ts';
@@ -100,6 +102,7 @@ export type CloseOptions = {
 export type ProjectSession = {
   root: string;
   authority: Authority;
+  shared: Authority;
   people: People;
   disk: Disk;
   history: History;
@@ -116,6 +119,8 @@ export type ProjectSession = {
   close: (options?: CloseOptions) => Promise<number>;
 };
 
+const LOGO_CSP = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; sandbox";
+
 export function cleanName(raw: string): string | null {
   let name: string;
   try {
@@ -130,7 +135,7 @@ export function cleanName(raw: string): string | null {
   const ext = name.slice(dot + 1).toLowerCase();
   const role = MEDIA_ROLES[ext];
   if (!role) return null;
-  const folder = role === 'image' && parts.join('/') === ROLE_FOLDERS.poster ? ROLE_FOLDERS.poster : ROLE_FOLDERS[role];
+  const folder = [ROLE_FOLDERS.poster, ROLE_FOLDERS.logo].find((f) => role === 'image' && parts.join('/') === f) ?? ROLE_FOLDERS[role];
   return `${folder}/${cleanStem(name.slice(0, dot), 'media')}.${ext}`;
 }
 
@@ -347,6 +352,14 @@ function deferEditHtml(html: string, root: string): { html: string; injectDefer:
   return { html: out, injectDefer };
 }
 
+function servesFiles(overlays: Overlays | undefined): boolean {
+  try {
+    return !!overlays?.theme && readFileSync(join(overlays.theme, 'beeson.js'), 'utf8').includes(NAMED);
+  } catch {
+    return false;
+  }
+}
+
 export function openProject(options: ProjectOptions): ProjectSession {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const root = realpathSync.native(resolve(options.root));
@@ -384,6 +397,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const zipName = exportName(options.name ?? basename(root));
   const appliedFile = join(sessionDir, 'applied.json');
   const authority = new Authority(text, { applied: readApplied(appliedFile) });
+  const files = new Files();
+  const short = managed && !text.includes(NAMED) && servesFiles(overlays) ? files.short(text) : text;
+  const split = short === text ? null : new Shared(authority, files, short);
+  const shared = split?.authority ?? authority;
   const appliedTable = new AppliedTable(appliedFile, log);
   let lastActive = Date.now();
   const touch = () => {
@@ -405,7 +422,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     },
     onWriteError: (e) => people.writeFailed(e),
   });
-  const people = new People(authority, join(sessionDir, 'people.json'), log);
+  const people = new People(shared, join(sessionDir, 'people.json'), log);
   const figures = new FigureWatcher(root, text, { log, isolated: managed, onChange: () => people.news() });
   const mediaWatcher = new MediaWatcher(root, () => people.news());
   people.feed({
@@ -452,7 +469,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
   people.feed({
     rev: () => comments.v,
     write: (answer, seen) => {
-      answer.comments = comments.since(seen);
+      const event = comments.since(seen);
+      answer.comments = event.changed ? { ...event, changed: event.changed.map(placedComment) } : event;
     },
   });
   people.feed({
@@ -462,6 +480,19 @@ export function openProject(options: ProjectOptions): ProjectSession {
       answer.comments = { ...(answer.comments ?? { v: comments.v, changed: [], removed: [] }), ...comments.times(person) };
     },
   });
+  const placedComment = (c: Comment): Comment => {
+    const regions = split?.regions() ?? [];
+    const placed = <T extends { start: number; end: number } | null>(a: T): T => a && { ...a, start: toShort(regions, a.start), end: toShort(regions, a.end) };
+    return regions.length ? { ...c, anchor: placed(c.anchor), slide: placed(c.slide) } : c;
+  };
+  const shortOf = (full: string): string => (split && !full.includes(NAMED) ? files.short(full) : full);
+  const recall = (hashes: string[]): void => {
+    if (!split || !hashes.length) return;
+    for (const v of history.list().versions) {
+      if (!hashes.some((hash) => !files.bytes(hash))) return;
+      files.short(history.textOf(v.id) ?? '');
+    }
+  };
   disk.start();
 
   let closed = false;
@@ -856,6 +887,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (clientFor(new URLSearchParams(request.query).get('token'), caller) === null) return error(404, 'say hello first');
       if (route === 'history') return json(200, history.list());
       const v = parts.length === 2 && parts[0] === 'history' ? history.get(parts[1]) : null;
+      if (v && split) {
+        const regions = files.regions(shortOf(history.textOf(v.id)!));
+        const at = (i: number) => toShort(regions, i);
+        return json(200, { ...v, marks: v.marks.map((m) => ({ ...m, start: at(m.start), end: at(m.end) })), removals: v.removals.map((r) => ({ ...r, at: at(r.at) })) });
+      }
       return v ? json(200, v) : error(404, 'there is no such version');
     }
     if (request.method !== 'POST') return error(405, 'GET or POST');
@@ -869,7 +905,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (person === null) return error(404, 'say hello first');
     if (route === 'aside') {
       if (typeof body.text !== 'string') return error(400, 'text is missing');
-      const aside = history.setAside(body.text, person);
+      const aside = history.setAside(files.full(body.text), person);
       return aside ? json(200, aside) : error(413, 'the text is larger than 8 MB');
     }
     if (parts.length !== 3 || parts[0] !== 'history') return error(404, 'not found');
@@ -885,13 +921,30 @@ export function openProject(options: ProjectOptions): ProjectSession {
     return error(404, 'not found');
   }
 
+  function listed(person: string): object {
+    const all = comments.list(person);
+    return { ...all, comments: all.comments.map(placedComment) };
+  }
+
+  function placedBody(body: Record<string, unknown>): Record<string, unknown> {
+    const n = split && typeof body.base === 'string' ? shared.reach(body.base) : null;
+    if (!split) return body;
+    if (n === null) return { ...body, base: null };
+    const regions = split.regions(shared.textAt(n)!);
+    const placed = (a: unknown) => {
+      const { start, end } = (a ?? {}) as { start?: unknown; end?: unknown };
+      return Number.isInteger(start) && Number.isInteger(end) ? { ...(a as object), start: toFull(regions, start as number), end: toFull(regions, end as number) } : a;
+    };
+    return { ...body, anchor: placed(body.anchor), slide: placed(body.slide) };
+  }
+
   function commentsApi(route: string, request: Request, caller?: Caller): Response {
     const parts = route.split('/');
     if (request.method === 'GET') {
       const client = clientFor(new URLSearchParams(request.query).get('token'), caller);
       const person = client === null ? null : people.personOf(client);
       if (route !== 'comments') return error(404, 'not found');
-      return person === null ? error(404, 'say hello first') : json(200, comments.list(person));
+      return person === null ? error(404, 'say hello first') : json(200, listed(person));
     }
     if (request.method !== 'POST') return error(405, 'GET or POST');
     if (closed) return error(503, 'the edit command is stopping');
@@ -900,8 +953,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const client = clientFor(body.token, caller);
     const person = client === null ? null : people.personOf(client);
     if (person === null) return error(404, 'say hello first');
-    const answer = (x: unknown) => (isFailure(x) ? error((x as Failure).status, (x as Failure).error) : json(200, x));
-    if (route === 'comments') return answer(comments.add(person, body));
+    const answer = (x: unknown) => (isFailure(x) ? error((x as Failure).status, (x as Failure).error) : json(200, x && typeof x === 'object' && 'anchor' in x ? placedComment(x as Comment) : x));
+    if (route === 'comments') return answer(comments.add(person, placedBody(body)));
     if (route === 'comments/seen') {
       const seen = body.thread === undefined ? comments.seen(person, body.time) : comments.seenThread(person, body.thread, body.time);
       return isFailure(seen) ? answer(seen) : json(200, comments.times(person));
@@ -935,13 +988,13 @@ export function openProject(options: ProjectOptions): ProjectSession {
         const query = new URLSearchParams(request.query);
         const since = query.get('since') ?? '';
         const media = mediaWatcher.snapshot();
-        const text = caller.role === 'show' ? withoutNotes(authority.text) : authority.text;
-        if (since && since === authority.version) {
-          return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, unchanged: true, ...(query.has('base') ? { base: text } : {}) });
+        const text = caller.role === 'show' ? withoutNotes(shared.text) : shared.text;
+        if (since && since === shared.version) {
+          return json(200, { v: shared.version, mediaRev: mediaWatcher.rev, media, unchanged: true, ...(query.has('base') ? { base: text } : {}) });
         }
-        const at = since && query.has('base') && caller.role !== 'show' ? authority.reach(since) : null;
-        const base = at === null ? null : authority.textAt(at);
-        return json(200, { v: authority.version, mediaRev: mediaWatcher.rev, media, text, ...(base === null ? {} : { base }) });
+        const at = since && query.has('base') && caller.role !== 'show' ? shared.reach(since) : null;
+        const base = at === null ? null : shared.textAt(at);
+        return json(200, { v: shared.version, mediaRev: mediaWatcher.rev, media, text, ...(base === null ? {} : { base }) });
       }
       if (caller.role === 'show') return error(403, 'this show link is view only');
     }
@@ -993,7 +1046,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         color: member.color,
         host: member.host,
         ...(managed && caller ? { role: caller.role, managed: true as const } : {}),
-        v: authority.version,
+        v: shared.version,
         people: people.list(),
         known: people.known(),
         tex: people.tex(),
@@ -1001,8 +1054,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
         media: mediaWatcher.snapshot(),
         ...(applied === undefined ? {} : { applied }),
       };
-      const ops = typeof hello.v === 'string' ? authority.since(hello.v) : null;
-      return json(200, ops ? { ...answer, ops } : { ...answer, text: authority.text });
+      const ops = typeof hello.v === 'string' ? shared.since(hello.v) : null;
+      return json(200, ops ? { ...answer, ops } : { ...answer, text: shared.text });
     }
     const client = clientFor(body.token, caller);
     if (route === 'op') {
@@ -1012,7 +1065,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (client === null || person === null) return json(200, { ok: false, reason: 'unknown', v: authority.version });
       if (Array.isArray(body.patches) && body.patches.length > 100_000) return json(200, { ok: false, reason: 'invalid', v: authority.version });
       const { seq, base, patches } = body as Partial<OpPost>;
-      return json(200, authority.submit({ client, seq, base, patches } as OpRequest, person).answer);
+      const post = { client, seq, base, patches } as OpRequest;
+      if (!split) return json(200, authority.submit(post, person).answer);
+      if (Array.isArray(patches)) recall(patches.flatMap((p) => files.missing(String(p?.text ?? ''))));
+      return json(200, split.submit(post, person));
     }
     if (!isToken(body.token)) return error(400, 'token is missing');
     if (route === 'bye') {
@@ -1036,9 +1092,12 @@ export function openProject(options: ProjectOptions): ProjectSession {
 
   const refused = new Set<string>();
   async function indexHtml(request: Request, caller?: Caller): Promise<Response> {
-    let version = authority.version;
-    let html = authority.text;
     const names = paramNames(request.query);
+    let version = shared.version;
+    const mode = request.headers['sec-fetch-mode'];
+    const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
+    const whole = names.has('print-pdf') || (!names.has('session') && (names.has('edit') || !navigation));
+    let html = whole ? authority.text : shared.text;
     if (managed && caller?.role === 'show' && (names.has('edit') || names.has('session') || names.has('version') || names.has('aside'))) {
       return error(403, 'this show link is view only');
     }
@@ -1057,7 +1116,8 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (names.has('version') || names.has('aside')) {
       if (names.has('edit') || names.has('session')) return error(400, 'a version is shown without edit and session');
       const query = new URLSearchParams(request.query);
-      const found = names.has('version') ? history.textOf(query.get('version')) : history.asideText(query.get('aside'));
+      const full = names.has('version') ? history.textOf(query.get('version')) : history.asideText(query.get('aside'));
+      const found = full === null ? null : shortOf(full);
       if (found === null) return error(404, 'there is no such version');
       return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store, no-transform', ...extra, ...guard(found) }, body: Buffer.from(disk.bom ? `\ufeff${found}` : found, 'utf8') };
     }
@@ -1066,17 +1126,15 @@ export function openProject(options: ProjectOptions): ProjectSession {
     let editorScripts = '';
     const cold = names.has('far') && !!options.themeFingerprint && warmTheme(request.headers.cookie) !== options.themeFingerprint;
     if (names.has('session')) {
-      const mode = request.headers['sec-fetch-mode'];
-      const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
       const v = new URLSearchParams(request.query).get('v');
-      if (navigation && v !== authority.version) {
+      if (navigation && v !== shared.version) {
         if (!managed) {
-          return { status: 302, headers: { Location: `index.html?${withParam(request.query, 'v', authority.version)}`, 'Cache-Control': 'no-store, no-transform', ...extra } };
+          return { status: 302, headers: { Location: `index.html?${withParam(request.query, 'v', shared.version)}`, 'Cache-Control': 'no-store, no-transform', ...extra } };
         }
       } else if (v !== null) {
-        const n = authority.reach(v);
-        if (n === null) return error(409, `version ${v} is not in the log, the current version is ${authority.version}`);
-        html = authority.textAt(n)!;
+        const n = shared.reach(v);
+        if (n === null) return error(409, `version ${v} is not in the log, the current version is ${shared.version}`);
+        html = shared.textAt(n)!;
         version = v;
       }
       if (managed && caller && names.has('edit') && navigation) {
@@ -1157,6 +1215,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const segments = segmentsOf(rest);
     if (!segments) return error(404, 'not found');
     if (segments.length === 1 && segments[0].toLowerCase() === 'index.html') return indexHtml(request, caller);
+    if (segments.length === 2 && segments[0] === FOLDER) {
+      const bytes = files.bytes(segments[1]);
+      if (!bytes) return error(404, 'not found');
+      return { status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, max-age=31536000, immutable, no-transform', 'X-Content-Type-Options': 'nosniff' }, body: bytes };
+    }
     const versioned = !!options.themeFingerprint && segments.length >= 3 && segments[0] === `@${options.themeFingerprint}` && (segments[1] === 'theme' || segments[1] === 'brand');
     const effective = versioned ? segments.slice(1) : segments;
     if (managed && caller?.role === 'show' && !shownToShowLink(effective)) return error(404, 'not found');
@@ -1166,6 +1229,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const mountDir = overlays?.[effective[0]];
     const immutable = Boolean(versioned && mountDir && file.startsWith(mountDir + sep));
     const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY, immutable);
+    if (relative(root, file).split(sep).join('/').toLowerCase().startsWith(`${ROLE_FOLDERS.logo}/`)) return { ...served, headers: { ...served.headers, 'Content-Security-Policy': LOGO_CSP } };
     if (managed || !request.direct || !/\.html?$/i.test(file)) return served;
     return { ...served, headers: { ...served.headers, 'Content-Security-Policy': hostPolicy(await readFile(file, 'utf8'), true) } };
   }
@@ -1177,6 +1241,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   return {
     root,
     authority,
+    shared,
     people,
     disk,
     history,

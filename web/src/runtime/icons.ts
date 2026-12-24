@@ -160,6 +160,21 @@ export const GLYPHS = {
     d: ['M15 18a3 3 0 1 0 6 0a3 3 0 1 0-6 0', 'M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0', 'M13 6h3a2 2 0 0 1 2 2v7', 'M6 9v12'],
   },
   eraser: { grid: 24, fill: false, d: ['M10.5 21 3 13.5 12.5 4 20 11.5z', 'M6.8 9.7l7.5 7.5', 'M10.5 21H21'] },
+  circleDotDashed: {
+    grid: 24,
+    fill: false,
+    d: [
+      'M10.1 2.18a9.93 9.93 0 0 1 3.8 0',
+      'M17.6 3.71a9.95 9.95 0 0 1 2.69 2.7',
+      'M21.82 10.1a9.93 9.93 0 0 1 0 3.8',
+      'M20.29 17.6a9.95 9.95 0 0 1-2.7 2.69',
+      'M13.9 21.82a9.94 9.94 0 0 1-3.8 0',
+      'M6.4 20.29a9.95 9.95 0 0 1-2.69-2.7',
+      'M2.18 13.9a9.93 9.93 0 0 1 0-3.8',
+      'M3.71 6.4a9.95 9.95 0 0 1 2.7-2.69',
+      dot(12, 12),
+    ],
+  },
   lasso: {
     grid: 24,
     fill: false,
@@ -190,6 +205,7 @@ export const GLYPHS = {
  * frame, and `contribute`, two joined nodes, are meant for the entries of the Object menu that load from the catalog, open a page, and
  * contribute an object. The icons `eraser`, `lasso`, `arrowLeftRight`, `toFirst`, an arrow to a bar at the left, and `toLast`, an
  * arrow to a bar at the right, are meant for the tools of a page, e.g. for the first and the last member of a family.
+ * The icon `circleDotDashed`, a dot in a dashed ring, is meant for a tool of a page that shows a Poincaré section.
  * The icon `image`, a framed picture, is shown on the Copy image button of the footer. The icon `sun`, a disc with rays, is shown on the
  * button of a panel header that turns the camera toward the light, and at the edge of a panel whose light is outside it. The icons
  * `sheet`, one flat sheet, and `layers`, a stack of three sheets, tell whether a parameter panel plots quantities along an orbit or one

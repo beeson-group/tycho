@@ -240,7 +240,7 @@ export function videoPane(app: App, run: Run): Control[] {
 const LOGO_MAX = capacity(40, 'H');
 
 const withLogo = (qr: Element) => {
-  const image = getComputedStyle(qr).getPropertyValue('--qr-logo').trim();
+  const image = getComputedStyle(qr).getPropertyValue('--logo').trim();
   return image !== '' && image !== 'none';
 };
 

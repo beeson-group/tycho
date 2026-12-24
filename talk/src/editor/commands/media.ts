@@ -75,7 +75,8 @@ export function install(app: App): void {
   installSave(app);
   installDrop(app);
   installBackdrop(app);
-  void media.load(app.drafts.hasDraft()).then((n) => n && media.resolve(app.slides()));
+  void media.load(app.drafts.hasDraft()).then((n) => n && media.resolve(document.body));
+  media.resolve(document.body);
   new MutationObserver((records) => {
     for (const r of records) {
       if (r.type === 'attributes') media.resolve(r.target as Element);

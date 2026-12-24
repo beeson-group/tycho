@@ -544,5 +544,129 @@
     }
    }
   }
+ },
+ {
+  "name": "parameter-panel: axes with a range of the scene, and a forbidden region between a lower and an upper curve",
+  "source": "analytic",
+  "state": {
+   "inputs": {},
+   "clock": {
+    "channel": "@index"
+   },
+   "panels": {
+    "section": {
+     "panel": "section"
+    }
+   },
+   "layout": {
+    "kind": "panel",
+    "id": "section"
+   }
+  },
+  "frame_index": 0,
+  "tolerance": 1e-12,
+  "expected": {
+   "panels": {
+    "section": {
+     "kind": "parameters",
+     "x": {
+      "parameter": "period",
+      "log": false,
+      "range": [
+       0.5,
+       9.0
+      ]
+     },
+     "y": {
+      "parameter": "ecc",
+      "log": false,
+      "range": [
+       0.0,
+       1.0
+      ]
+     },
+     "forbidden_region": {
+      "x": [
+       0.0,
+       2.0,
+       6.0,
+       10.0
+      ],
+      "lower": [
+       0.0,
+       0.125,
+       0.25,
+       0.5
+      ],
+      "upper": [
+       1.0,
+       0.75,
+       0.5,
+       0.5
+      ]
+     },
+     "layers": [
+      {
+       "sets": [
+        {
+         "set": "fam-b",
+         "x": [
+          3.0,
+          5.0,
+          7.0
+         ],
+         "y": [
+          0.1875,
+          0.3125,
+          0.4375
+         ],
+         "current": null
+        }
+       ]
+      },
+      {
+       "sets": [
+        {
+         "set": "fam-a",
+         "x": [
+          1.0,
+          2.0,
+          4.0,
+          8.0
+         ],
+         "y": [
+          0.125,
+          0.25,
+          0.375,
+          0.5
+         ],
+         "current": null
+        }
+       ]
+      },
+      {
+       "sets": [
+        {
+         "set": "fam-a",
+         "x": [
+          1.0,
+          2.0,
+          4.0,
+          8.0
+         ],
+         "y": [
+          0.125,
+          0.25,
+          0.375,
+          0.5
+         ],
+         "current": null
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
  }
 ]

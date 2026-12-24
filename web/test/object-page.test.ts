@@ -954,6 +954,32 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       expect(sent).toEqual({ kind: 'transfer', burns: 2, unit: unit * DAY });
     }, 60_000);
 
+    it('takes a decimal number for the duration from a text field without arrows, and sets any other text back to the duration at the start', async () => {
+      propagator = fake();
+      await open(`#${ADDRESS}`);
+      await enabled();
+      const { duration: atStart } = await row();
+      expect(
+        await chrome.evaluate(
+          `(() => { const d = document.getElementById('duration'); return [d.type, d.inputMode, getComputedStyle(d).fontVariantNumeric]; })()`,
+        ),
+      ).toEqual(['text', 'decimal', 'tabular-nums']);
+      for (const [typed, kept] of [
+        ['12.5', '12.5'],
+        [' -10 ', '-10'],
+        ['\u221210,25', '-10.25'],
+        ['1e1', '1e1'],
+        ['', atStart],
+        ['ten', atStart],
+        ['0x10', atStart],
+        ['Infinity', atStart],
+        ['0', atStart],
+      ] as const) {
+        await enter('duration', typed);
+        expect((await row()).duration, typed).toBe(kept);
+      }
+    });
+
     it('keeps the start date and the duration inside the span of the worker, so that the epoch and its end both lie in it', async () => {
       propagator = fake({ span: JSON.stringify([secondsOf('2026-01-01'), secondsOf('2027-01-01')]) });
       await open(`#${ADDRESS}&epoch=2026-06-01&duration=30`);

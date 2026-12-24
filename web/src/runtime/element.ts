@@ -94,7 +94,7 @@ import { FLIGHT_MS, GUTTER, HALF_LINE_HEIGHT, layoutAt, PanelAreaRenderer, type 
 import { imageType } from './sphere.js';
 import { viewerContexts } from './contexts.js';
 import { paintPanelArea, staticRuns } from './paint.js';
-import { ParameterPlot, plotData, type PlotData, type PlotView } from './parameters.js';
+import { ParameterPlot, plotData, type PlotData, type PlotView, type ShownPlane, type TapDetail } from './parameters.js';
 import { rasterize } from './raster.js';
 import { loopSeconds as timelineSeconds, opacityAt, planeAxes, sizeAt } from '../evaluate/timeline.js';
 import {
@@ -340,6 +340,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .labels > span { position: absolute; left: 0; top: 0; white-space: nowrap; color: var(--fg); font-size: 12px; line-height: ${2 * HALF_LINE_HEIGHT}px; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .cbars { position: absolute; right: 10px; top: calc(var(--header-height, 30px) + 10px); bottom: max(40px, var(--end-room, 0px)); z-index: 1; display: flex; align-items: flex-start; gap: 12px; max-width: calc(100% - 20px); }
 .cbars.tight > .cbar { display: none; }
+.cbars.beside .cbar-n { min-width: 6ch; }
 .cbar { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; max-height: 100%; font-size: 11px; color: var(--dim); }
 .cbar-t { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cbar-b { display: flex; gap: 10px; height: 120px; flex: 0 1 auto; min-height: 0; }
@@ -355,7 +356,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .panel-area > .end { position: absolute; right: var(--end-right, 8px); bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
-  gap: 6px; width: min(var(--end-width, calc(100% - 16px)), 360px); white-space: nowrap; pointer-events: none; }
+  gap: 6px; min-height: 20px; width: min(var(--end-width, calc(100% - 16px)), 360px); white-space: nowrap; pointer-events: none; }
 .panel-area > .end > slot::slotted(*) { pointer-events: auto; }
 .panel-area > .end > slot[name="status"]::slotted(*) { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 6px; line-height: 20px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; border-radius: 6px; background: var(--bg); }
@@ -428,8 +429,8 @@ ${GRID_CSS}
   .picker-body { display: grid; grid-template-columns: auto 224px; grid-template-rows: repeat(3, max-content) 68px; gap: 6px 8px;
     justify-content: center; }
   .pz-canvas { grid-row: 1 / span 4; }
-  .root:not(.kiosk, .picture) { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto auto auto 1fr; overflow: hidden auto; }
-  .root:not(.kiosk, .picture) > .panel-area { grid-area: 1 / 1 / -1; position: sticky; top: 0; height: var(--root-height, 100%); }
+  .root.beside:not(.kiosk, .picture) { grid-template-columns: minmax(0, 1fr) 240px; grid-template-rows: auto auto auto 1fr; overflow: hidden auto; }
+  .root.beside:not(.kiosk, .picture) > .panel-area { grid-area: 1 / 1 / -1; position: sticky; top: 0; height: var(--root-height, 100%); }
   .pheader .handle { flex: 1 1 6em; max-width: max-content; }
   .pheader .sp { display: none; }
 }
@@ -858,7 +859,14 @@ function panelLabels(scene: Scene): string {
 function controlsKey(scene: Scene): string {
   const panels = Object.entries(scene.panels).map(([id, p]) => [
     id,
-    { ...p, label: null, layers: null, camera: p !== undefined && 'camera' in p ? { ...p.camera, keyframes: null } : null },
+    {
+      ...p,
+      label: null,
+      layers: null,
+      range: p !== undefined && 'range' in p,
+      forbidden_region: null,
+      camera: p !== undefined && 'camera' in p ? { ...p.camera, keyframes: null } : null,
+    },
   ]);
   const inputs = Object.entries(scene.inputs ?? {}).map(([id, input]) => [id, { ...input, default: null }]);
   const overlays = (scene.overlays ?? []).map((o) => (o.kind === 'legend' ? null : o));
@@ -969,6 +977,7 @@ export class TychoViewerElement extends Base {
   private root!: HTMLDivElement;
   private header!: HTMLElement;
   private titleEl!: HTMLHeadingElement;
+  private titleSlotted = false;
   private varsEl!: HTMLDivElement;
   private panelArea!: HTMLDivElement;
   private panelsEl!: HTMLDivElement;
@@ -1148,6 +1157,10 @@ export class TychoViewerElement extends Base {
     const titled = el('div', 'ttl');
     const menu = el('slot');
     menu.name = 'title';
+    menu.addEventListener('slotchange', () => {
+      this.titleSlotted = menu.assignedNodes().length > 0;
+      this.placeEnd();
+    });
     titled.append(this.titleEl, menu);
     this.header.append(titled, this.varsEl);
     const strip = document.createElement('tycho-tool-strip');
@@ -1386,6 +1399,7 @@ export class TychoViewerElement extends Base {
       this.buildFooter();
     } else if (scene !== old) {
       setText(this.titleEl, scene.title ?? '');
+      this.placeEnd();
       if (panelLabels(scene) !== panelLabels(old!)) this.closeMenu(false);
     }
     if (fresh) {
@@ -1936,7 +1950,7 @@ export class TychoViewerElement extends Base {
    * @throws A RangeError for a panel that is not shown.
    */
   panelView(panel: string): PanelView | null {
-    const plane = this.board.view(panel);
+    const plane = this.board.view(panel) ?? this.plotPlane(panel);
     return plane === null ? null : this.viewOf(plane);
   }
 
@@ -2089,7 +2103,7 @@ export class TychoViewerElement extends Base {
     if (shown.axes === null) throw new RangeError(`the panel "${panel}" has a 3d camera, and needs a 2d camera`);
   }
 
-  private viewOf(plane: PanelPlane, [dx, dy] = this.areaOffset()): PanelView {
+  private viewOf(plane: ShownPlane, [dx, dy] = this.areaOffset()): PanelView {
     const { x0, x1, y0, y1 } = plane.view;
     return { x0, x1, y0, y1, left: dx + plane.rect.x, top: dy + plane.rect.y, width: plane.rect.w, height: plane.rect.h };
   }
@@ -2112,7 +2126,19 @@ export class TychoViewerElement extends Base {
     return out;
   }
 
-  private tellViews(planes: [string, PanelPlane][]): void {
+  private plotPlane(pid: string): ShownPlane | null {
+    const dom = this.panelDom.get(pid);
+    return dom?.plot?.plane(parseFloat(dom.host.style.left), parseFloat(dom.host.style.top)) ?? null;
+  }
+
+  private plotPlanes(): [string, ShownPlane][] {
+    return [...this.panelDom.keys()].flatMap((pid): [string, ShownPlane][] => {
+      const plane = this.plotPlane(pid);
+      return plane === null ? [] : [[pid, plane]];
+    });
+  }
+
+  private tellViews(planes: [string, ShownPlane][]): void {
     const seen = new Set<string>();
     let offset: [number, number] | null = null;
     for (const [pid, plane] of planes) {
@@ -2296,7 +2322,6 @@ export class TychoViewerElement extends Base {
     const errors = renderer.renderAt(st, q, w, h, ratio);
     this.continueRoute();
     this.paint(q, w, h, ratio);
-    if (this.twin === null) this.tellViews(this.planes());
     if (this.animatedLayout) this.layoutDom(q);
     const status = this.getAttribute('status') ?? '';
     const said = this.panelDom.get(this.firstPanel() ?? '');
@@ -2311,7 +2336,7 @@ export class TychoViewerElement extends Base {
       for (const r of dom.readouts) fillReadout(r, this.pieces(pid, r.parts, q));
       if (dom.barsFor !== st) {
         if (dom.plot === null) this.syncBars(pid, dom);
-        else this.syncPlot(pid, dom);
+        else if (this.syncPlot(pid, dom)) this.measureOverlay(pid, dom);
         dom.barsFor = st;
       }
       if (dom.plot === null) for (const d of dom.barDom) if (d.seek !== null) this.trackBar(d, q);
@@ -2323,6 +2348,7 @@ export class TychoViewerElement extends Base {
       }
       dom.plot?.draw(ratio);
     }
+    if (this.twin === null) this.tellViews([...this.planes(), ...this.plotPlanes()]);
     const first = captionPanel(scene, st);
     for (const r of this.captions) fillReadout(r, this.pieces(first, r.parts, q));
     if (this.playback) {
@@ -2891,6 +2917,9 @@ export class TychoViewerElement extends Base {
     this.footer.hidden = alone;
     if (alone) this.moveEnd(this.panelArea);
     else if (!this.keepReplay) this.moveEnd(this.footer);
+    const title = this.titleSlotted || this.titleEl.textContent !== '';
+    const inFooter = !alone && [...this.footer.children].some(shown);
+    this.root.classList.toggle('beside', title || this.varsEl.children.length + this.statsEl.children.length > 0 || inFooter);
   }
 
   private moveEnd(to: HTMLElement): void {
@@ -4066,6 +4095,7 @@ export class TychoViewerElement extends Base {
       if (this.hovered === pid) this.hovered = null;
     });
     body.addEventListener('dblclick', () => {
+      if (this.panelDom.get(pid)?.plot?.tapsOnly === true) return;
       if (this.board.mode(pid) === 'off' || this.board.mode(pid) === 'show') this.fitPanel(pid);
     });
     if (this.pageScroll && plotted === null) {
@@ -4112,7 +4142,7 @@ export class TychoViewerElement extends Base {
     const home = iconButton(
       'house',
       'Reset view',
-      `Reset view: ${plotted !== null ? 'show every member' : 'fit to what this panel displays'} (F resets every panel)`,
+      `Reset view: ${plotted !== null ? (plotted.range === undefined ? 'show every member' : 'show the whole axes') : 'fit to what this panel displays'} (F resets every panel)`,
       'icon reset',
     );
     home.addEventListener('click', () => this.fitPanel(pid));
@@ -4120,11 +4150,16 @@ export class TychoViewerElement extends Base {
     if (plotted !== null) {
       const kept = this.plotViews.get(pid);
       plot = new ParameterPlot(
-        { pick: (input, value) => this.byControl(() => this.store!.update((s) => withInput(scene, s, input, value))), invalidate: () => this.invalidate() },
+        {
+          pick: (input, value) => this.byControl(() => this.store!.update((s) => withInput(scene, s, input, value))),
+          tap: (x, y) => this.dispatchEvent(new CustomEvent<TapDetail>('tycho-tap', { detail: { panel: pid, x, y }, bubbles: true, composed: true })),
+          invalidate: () => this.invalidate(),
+        },
         home,
         kept?.panel === panel.panel ? kept.view : undefined,
       );
       body.prepend(plot.canvas);
+      bars.classList.add('beside');
     }
     const close = iconButton('x', 'Close panel', 'Close panel');
     close.addEventListener('click', () => this.store!.update((s) => withoutPanel(s, pid)));
@@ -4199,13 +4234,13 @@ export class TychoViewerElement extends Base {
     return { el: field, sync: (scope) => void (select.value = String(this.panelValue(scope, id))) };
   }
 
-  private syncPlot(pid: string, dom: PanelDom): void {
+  private syncPlot(pid: string, dom: PanelDom): boolean {
     const scene = this.scene!;
     const state = this.store!.state;
     const panel = state.panels[pid];
-    if (dom.plot === null || panel === undefined || this.theme === null) return;
+    if (dom.plot === null || panel === undefined || this.theme === null) return false;
     const declared = scene.panels[panel.panel]!;
-    if (!isParameterPanel(declared)) return;
+    if (!isParameterPanel(declared)) return false;
     let data: PlotData | null = null;
     dom.plotError = '';
     try {
@@ -4215,6 +4250,9 @@ export class TychoViewerElement extends Base {
       dom.plotError = e.message;
     }
     dom.plot.set(data, this.theme);
+    const shown = dom.barDom.length;
+    this.syncBars(pid, dom, data?.colorbars ?? []);
+    return dom.barDom.length !== shown;
   }
 
   private observeOverlay(dom: PanelDom): void {
@@ -4338,7 +4376,11 @@ export class TychoViewerElement extends Base {
     bars.classList.toggle('tight', bars.clientHeight < MIN_COLORBAR_ROOM);
     let height = 0;
     for (const c of bars.children) height = Math.max(height, (c as HTMLElement).offsetHeight);
-    if (dom.plot !== null) return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header, inset);
+    if (dom.plot !== null) {
+      const column = height > 0 ? dom.barDom[0]!.grad.parentElement! : null;
+      const [end, titleEnd] = column === null ? [undefined, undefined] : [bars.offsetLeft + column.offsetLeft, bars.offsetLeft];
+      return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header, inset, end, titleEnd, endRoom);
+    }
     const width = bars.offsetWidth;
     const right = dom.body.clientWidth - bars.offsetLeft - width;
     const readout = Math.max(endRoom, dom.preadout.offsetHeight > 0 ? dom.body.clientHeight - dom.preadout.offsetTop : 0);
@@ -4530,6 +4572,7 @@ export class TychoViewerElement extends Base {
         const path = g.path;
         const divider = document.createElement('tycho-divider');
         divider.setAttribute('aria-label', 'Size of the panels');
+        if (!this.kiosk) divider.setAttribute('grip', '');
         divider.addEventListener('input', () => {
           const extent = Number(divider.dataset.extent);
           if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));
@@ -4572,9 +4615,8 @@ export class TychoViewerElement extends Base {
     }
   }
 
-  private syncBars(pid: string, dom: PanelDom): void {
+  private syncBars(pid: string, dom: PanelDom, bars: Colorbar[] = this.renderer!.colorbars(pid)): void {
     const scene = this.scene!;
-    const bars = this.renderer!.colorbars(pid);
     if (dom.barDom.length !== bars.length) {
       dom.barDom = bars.map(() => this.makeBar(pid));
       dom.bars.replaceChildren(...dom.barDom.map((d) => d.root));

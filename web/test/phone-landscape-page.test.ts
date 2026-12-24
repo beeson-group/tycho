@@ -77,15 +77,27 @@ describe.skipIf(chromePath === null)('a viewer on a phone in landscape', () => {
     const { scene, data } = await testScene();
     const block = (kind: string, bytes: Uint8Array) =>
       `<script type="application/octet-stream" data-tycho="${kind}" data-encoding="base64">${Buffer.from(bytes).toString('base64')}</script>`;
-    writeFileSync(
-      join(dir, 'page.html'),
-      `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+    const write = (name: string, shown: Scene, attributes = '', inside = '') =>
+      writeFileSync(
+        join(dir, `${name}.html`),
+        `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
 html, body { margin: 0; height: 100%; background: #000; font-family: "Helvetica Neue", Arial, sans-serif; }
 tycho-viewer { display: block; width: 100%; height: 100%; }
 </style><script src="tycho.js"></script></head><body>
-<tycho-viewer theme="dark">${block('scene', new TextEncoder().encode(JSON.stringify(scene)))}${block('data', data)}</tycho-viewer>
+<tycho-viewer theme="dark"${attributes}>${block('scene', new TextEncoder().encode(JSON.stringify(shown)))}${block('data', data)}${inside}</tycho-viewer>
 </body></html>`,
-    );
+      );
+    write('page', scene);
+    const bare: Scene = { ...scene, title: '', controls: [], readouts: [] };
+    const status = '<span slot="status" role="status"></span>';
+    write('bare', bare, ' minimal="panels" noexport');
+    write('status', bare, ' minimal="panels" noexport', status);
+    write('titled', { ...bare, title: scene.title! }, ' minimal="panels" noexport');
+    write('slotted', bare, ' minimal="panels" noexport', '<button slot="title">Undo</button>');
+    write('controls', { ...bare, controls: scene.controls!.filter((c) => c.kind !== 'playback') }, ' minimal="panels" noexport');
+    write('readouts', { ...bare, readouts: scene.readouts! }, ' minimal="panels" noexport');
+    write('clock', { ...bare, controls: [{ kind: 'playback' }] }, ' minimal="panels" noexport', status);
+    write('footer', bare, ' noexport', status);
     chrome = await Chrome.launch(chromePath!);
   }, 60000);
 
@@ -94,10 +106,10 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function open(width: number, height: number, touch: boolean): Promise<void> {
+  async function open(width: number, height: number, touch: boolean, page = 'page'): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: touch });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: touch, maxTouchPoints: 5 });
-    await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
+    await chrome.send('Page.navigate', { url: `file://${join(dir, `${page}.html`)}` });
     await chrome.evaluate(`(async () => {
       const t0 = Date.now();
       while (!document.querySelector('tycho-viewer')?.state) {
@@ -177,4 +189,65 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
       expect(header.bottom).toBeLessThanOrEqual(area.top + 0.5);
     }
   }, 60000);
+
+  const PLACES = `[...v.shadowRoot.querySelectorAll('*')].map((e) => { const r = e.getBoundingClientRect(); return e.tagName + '.' + e.className + ' ' + [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(' '); })`;
+  const settle = `for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));`;
+
+  for (const page of ['bare', 'status'])
+    it(`gives the panels the whole width where nothing is placed beside them, in the page ${page}`, async () => {
+      await open(844, 390, true, page);
+      const area = await chrome.evaluate<Box>(box('.panel-area'));
+      expect([area.left, area.right]).toEqual([0, 844]);
+    }, 60000);
+
+  for (const page of ['titled', 'slotted', 'controls', 'readouts', 'clock', 'footer'])
+    it(`keeps the column of 240 px where a part is placed in it, in the page ${page}`, async () => {
+      await open(844, 390, true, page);
+      const area = await chrome.evaluate<Box>(box('.panel-area'));
+      expect([area.left, area.right]).toEqual([0, 604]);
+    }, 60000);
+
+  it('shows the column when a part is placed in it on purpose, and drops it again with this part', async () => {
+    await open(844, 390, true, 'bare');
+    const widths = await chrome.evaluate<number[]>(`(async () => {
+      const width = async () => { ${settle} return v.shadowRoot.querySelector('.panel-area').getBoundingClientRect().width; };
+      const out = [await width()];
+      const button = Object.assign(document.createElement('button'), { slot: 'title', textContent: 'Undo' });
+      v.append(button);
+      out.push(await width());
+      button.remove();
+      out.push(await width());
+      v.removeAttribute('minimal');
+      out.push(await width());
+      v.setAttribute('minimal', 'panels');
+      out.push(await width());
+      return out;
+    })()`);
+    expect(widths).toEqual([844, 604, 844, 604, 844]);
+  }, 60000);
+
+  for (const page of ['status', 'readouts', 'clock'])
+    it(`keeps every part in its place when a value or the text of the status is changed, or the clock is moved, in the page ${page}`, async () => {
+      await open(844, 390, true, page);
+      const { moved, area } = await chrome.evaluate<{ moved: string[]; area: number[] }>(`(async () => {
+        const area = () => v.shadowRoot.querySelector('.panel-area').getBoundingClientRect().width;
+        const places = () => ${PLACES}.filter((p) => !/^(SPAN|DIV.end |FOOTER)/.test(p));
+        const status = v.querySelector('[slot=status]');
+        ${settle}
+        const before = places();
+        const widths = [area()];
+        const moved = [];
+        for (const text of ['computing', 'a status with a text that is long', '']) {
+          if (status) status.textContent = text;
+          v.setInput('e', 0.4 + text.length / 1000);
+          v.seek(text.length / 20);
+          ${settle}
+          widths.push(area());
+          moved.push(...places().filter((p, k) => p !== before[k]));
+        }
+        return { moved, area: widths };
+      })()`);
+      expect(new Set(area).size).toBe(1);
+      expect(moved).toEqual([]);
+    }, 60000);
 });

@@ -2,6 +2,8 @@ import { mp4 } from './mp4.mjs';
 
 const DESIGN = { width: 1920, height: 1080 };
 
+export const FULL_SIZE = { scale: 2, fps: 60 };
+
 const H264_HIGH_5_2 = 'avc1.640034';
 const config = (fps, scale, hardwareAcceleration) => ({
   codec: H264_HIGH_5_2,
@@ -312,7 +314,7 @@ async function check(browser, fps, scale) {
   }
 }
 
-export async function recorder(browser, { fps = 60, scale = 2 } = {}) {
+export async function recorder(browser, { fps, scale } = FULL_SIZE) {
   const acceleration = await check(browser, fps, scale);
 
   const ready = async (page) => {

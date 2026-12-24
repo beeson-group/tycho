@@ -17,9 +17,16 @@ export interface PlottedLayer {
   sets: PlottedSet[];
 }
 
+export interface ForbiddenRegion {
+  x: TypedArray;
+  lower: TypedArray;
+  upper: TypedArray;
+}
+
 export interface Plotted {
   x: ParameterAxis;
   y: ParameterAxis;
+  forbidden: ForbiddenRegion | null;
   layers: PlottedLayer[];
 }
 
@@ -33,7 +40,29 @@ export function parameterAxis(scope: PanelScope, panel: ParameterPanel, key: 'x'
     name = inputValue(scope, id);
   }
   if (typeof name !== 'string') fail('parameter-panel', `${where} is ${JSON.stringify(name)}, not the name of a parameter`);
-  return { parameter: name, log: (panel.log ?? []).includes(name) };
+  const range = panel.range?.[key];
+  return { parameter: name, log: (panel.log ?? []).includes(name), ...(range === undefined ? {} : { range }) };
+}
+
+function forbiddenRegion(pid: string, panel: ParameterPanel, log: boolean, sets: SetCache): ForbiddenRegion | null {
+  const spec = panel.forbidden_region;
+  if (spec === undefined) return null;
+  const curve = (key: 'x' | 'lower' | 'upper'): TypedArray => {
+    if (!sets.data.has(spec[key])) fail('parameter-panel', `array ${JSON.stringify(spec[key])} of the forbidden region of panel ${pid} is missing`);
+    const array = sets.data.array(spec[key]);
+    if (array.shape.length !== 1 || array.shape[0]! < 2)
+      fail('parameter-panel', `array ${spec[key]} of the forbidden region of panel ${pid} has shape (${array.shape.join(', ')}), not two or more numbers`);
+    return array.data;
+  };
+  const [x, lower, upper] = [curve('x'), curve('lower'), curve('upper')];
+  if (lower.length !== x.length || upper.length !== x.length)
+    fail('parameter-panel', `the forbidden region of panel ${pid} has ${x.length} values of x, ${lower.length} of lower, and ${upper.length} of upper`);
+  for (let i = 0; i < x.length; i++) {
+    if (!Number.isFinite(x[i]!) || (i > 0 && !(x[i]! > x[i - 1]!)) || (log && !(x[i]! > 0)))
+      fail('parameter-panel', `the values of x of the forbidden region of panel ${pid} are not finite and increasing${log ? ', from above zero' : ''}`);
+    if (lower[i]! > upper[i]!) fail('parameter-panel', `the lower curve of the forbidden region of panel ${pid} is above the upper one at x = ${x[i]}`);
+  }
+  return { x, lower, upper };
 }
 
 export function layerInput(scope: Pick<PanelScope, 'scene'>, pid: string, layer: ParameterLayer): string | undefined {
@@ -85,7 +114,7 @@ export function plotted(scope: PanelScope, panel: ParameterPanel, sets: SetCache
       }),
     };
   });
-  return { x, y, layers };
+  return { x, y, forbidden: forbiddenRegion(pid, panel, x.log, sets), layers };
 }
 
 export function parameterPanel(scope: PanelScope, panel: ParameterPanel, sets: SetCache): ParameterPanelResult {
@@ -94,6 +123,9 @@ export function parameterPanel(scope: PanelScope, panel: ParameterPanel, sets: S
     kind: 'parameters',
     x: p.x,
     y: p.y,
+    ...(p.forbidden === null
+      ? {}
+      : { forbidden_region: { x: Array.from(p.forbidden.x), lower: Array.from(p.forbidden.lower), upper: Array.from(p.forbidden.upper) } }),
     layers: p.layers.map((l) => ({ sets: l.sets.map((s) => ({ set: s.set.id, x: Array.from(s.x), y: Array.from(s.y), current: s.current })) })),
   };
 }

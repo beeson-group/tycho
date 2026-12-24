@@ -375,7 +375,7 @@ export function mountQr(root: ParentNode): void {
     const text = el.dataset.qr ?? '';
     try {
       if (!text) throw new Error('data-qr is empty');
-      const image = getComputedStyle(el).getPropertyValue('--qr-logo').trim();
+      const image = getComputedStyle(el).getPropertyValue('--logo').trim();
       const code = encode(text, image !== '' && image !== 'none');
       el.append(svgOf(code, `QR code of ${text}`));
       if (code.logo) {
@@ -391,4 +391,9 @@ export function mountQr(root: ParentNode): void {
       el.append(box);
     }
   }
+}
+
+export function redrawQr(root: ParentNode): void {
+  for (const old of root.querySelectorAll('.qr[data-qr] > :is(svg, .qr-error, .qr-logo)')) old.remove();
+  mountQr(root);
 }

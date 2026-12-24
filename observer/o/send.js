@@ -8,6 +8,7 @@ const PERIODS = 4;
 const FLOWN = { model: "cr3bp/1", kinds: ["periodic-orbit", "trajectory", "transfer"] };
 const STAGES = { kernels: "SPICE kernels", propagation: "Propagation" };
 const LABEL = "Send to ephemeris";
+const DECIMAL = /^-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
 const TEXT = {
   duration:
     "The duration is the time in days over which the object is propagated in the ephemeris model from the start date. A negative duration propagates it backward in time. By default, the duration is four periods of a periodic orbit, the time of flight of a trajectory, or the time from the departure state of a transfer to its arrival.",
@@ -350,6 +351,8 @@ export function sendRow({ main, say, linkOf, fragmentKeys }) {
     bounds();
   });
   ui.duration.addEventListener("change", () => {
+    const typed = ui.duration.value.trim().replace("−", "-").replace(",", ".");
+    ui.duration.value = DECIMAL.test(typed) ? typed : "";
     if (!clamp(ui.duration, Number, String) || Number(ui.duration.value) === 0)
       defaults({ epoch: ui.start.value });
     bounds();

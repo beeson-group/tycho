@@ -2919,7 +2919,7 @@ export class TychoViewerElement extends Base {
     const kept = this.root.classList.contains('keep-reset');
     this.footerEnd.hidden = !kept && this.endSlotted.size === 0;
     if (this.scene === null || this.viewCap === null) return;
-    if (kept) this.footerEnd.append(this.viewCap);
+    if (kept) this.footerEnd.insertBefore(this.viewCap, this.footerEnd.lastElementChild);
     else if (this.viewCap.parentElement === this.footerEnd)
       this.footer.append(this.viewCap, ...(this.footerEnd.parentElement === this.footer ? [this.footerEnd] : []));
     const shown = (e: Element) => !e.classList.contains('copynote') && getComputedStyle(e).display !== 'none';
@@ -4583,7 +4583,7 @@ export class TychoViewerElement extends Base {
         const path = g.path;
         const divider = document.createElement('tycho-divider');
         divider.setAttribute('aria-label', 'Size of the panels');
-        divider.setAttribute('grip', '');
+        if (this.twin === null) divider.setAttribute('grip', '');
         divider.addEventListener('input', () => {
           const extent = Number(divider.dataset.extent);
           if (extent > 0) this.store!.update((s) => withLayout(s, withRatio(s.layout, path, divider.value / extent)));

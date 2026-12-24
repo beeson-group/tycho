@@ -2009,20 +2009,27 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
           const clock = document.querySelector('#clock').getBoundingClientRect();
           const v = document.querySelector('tycho-viewer').getBoundingClientRect();
           const r = use?.getBoundingClientRect();
+          const root = document.querySelector('tycho-viewer').shadowRoot;
+          const reset = root.querySelector('[aria-label="Reset scene"]').getBoundingClientRect();
           return {
             use: use ? [use.textContent, use.assignedSlot?.name === 'action' && r.right <= v.right && r.left > v.left + v.width / 2, r.height >= 24, r.bottom <= v.bottom && (r.right <= clock.left || r.left >= clock.right || r.bottom <= clock.top || r.top >= clock.bottom)] : null,
             scrubber: document.querySelector('#clock tycho-clock').shadowRoot.querySelector('input').getBoundingClientRect().width / clock.width,
+            clear: [use, root.querySelector('tycho-legend')].every((e) => {
+              const b = e?.getBoundingClientRect();
+              return b === undefined || b.right <= reset.left || b.left >= reset.right || b.bottom <= reset.top || b.top >= reset.bottom;
+            }),
             wide: document.documentElement.scrollWidth - innerWidth,
           };`;
         await at(`${origin}${PREFIX}catalog/`, size);
         await chrome.evaluate(READY);
-        const plain = await run<{ use: unknown; scrubber: number; wide: number }>(look);
+        const plain = await run<{ use: unknown; scrubber: number; clear: boolean; wide: number }>(look);
         await at(`${origin}${PREFIX}catalog/?pick=departure&tool=optimizer`, size);
         await chrome.evaluate(READY);
-        const picking = await run<{ use: unknown; scrubber: number; wide: number }>(look);
+        const picking = await run<{ use: unknown; scrubber: number; clear: boolean; wide: number }>(look);
         expect(plain.use).toBeNull();
         expect(picking.use).toEqual(['Use as departure', true, true, true]);
         expect(picking.scrubber).toBeGreaterThan(0.3);
+        expect(picking.clear).toBe(true);
         expect(picking.wide).toBeLessThanOrEqual(0);
         const moved = await run<string[][]>(`
           const before = places();

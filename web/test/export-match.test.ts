@@ -66,6 +66,7 @@ tycho-viewer { position: absolute; left: 0; top: 0; width: 480px; height: 360px;
   async function compare(index: number): Promise<{ mean: number; far: number; width: number; height: number; titles: [string, number][] }> {
     await chrome.evaluate(`(async () => {
       const v = document.querySelector('tycho-viewer');
+      for (const divider of v.shadowRoot.querySelectorAll('tycho-divider')) divider.removeAttribute('grip');
       await document.fonts.ready;
       v.pause();
       v.seek(${index} / 64 * 8);

@@ -403,6 +403,19 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     expect(await call(`return document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').hasAttribute('grip');`)).toBe(true);
   });
 
+  it('prints the panels of a viewer without the handle between them', async () => {
+    await open('viewer-kiosk');
+    const handle = () =>
+      call<string>(`
+        const divider = document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider');
+        return getComputedStyle(divider.shadowRoot.querySelector('.hit'), '::before').display;`);
+    expect(await handle()).toBe('block');
+    await chrome.send('Emulation.setEmulatedMedia', { media: 'print' });
+    const printed = await handle();
+    await chrome.send('Emulation.setEmulatedMedia', { media: '' });
+    expect(printed).toBe('none');
+  });
+
   for (const s of SIZES)
     it(`resizes the two panels of a viewer on a ${s.name} by a drag of the border between them and by the keys, and keeps every other part, the camera, and the clock`, async () => {
       await open('viewer', s);

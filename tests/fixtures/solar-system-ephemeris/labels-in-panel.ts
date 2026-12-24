@@ -37,7 +37,6 @@ const SHOW = `(async (view, seconds) => {
   v.pause();
   v.seek(seconds);
   for (let k = 0; k < 6; k++) await new Promise((r) => requestAnimationFrame(r));
-  await new Promise((r) => setTimeout(r, 200));
 })`;
 
 const MEASURE = `(async () => {

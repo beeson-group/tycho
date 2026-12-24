@@ -30,7 +30,6 @@ const constant = (file: string, name: string) =>
     ).match(new RegExp(`export const ${name} = (\\d+);`))![1],
   );
 const HOLD_MS = constant("element.ts", "HOLD_MS");
-const FLIGHT_MS = constant("renderer.ts", "FLIGHT_MS");
 const job = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as Job;
 const path = findChrome();
 if (path === null) {
@@ -75,6 +74,9 @@ const out: Record<string, Seen[]> = {};
 const chrome = await Chrome.launch(path, ["--use-angle=swiftshader"]);
 try {
   await chrome.send("Page.enable");
+  await chrome.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: "localStorage.clear();",
+  });
   await chrome.send("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-reduced-motion", value: "reduce" }],
   });
@@ -86,10 +88,6 @@ try {
       mobile: w < 600,
     });
     await chrome.send("Page.navigate", { url: "about:blank" });
-    await chrome.send("Storage.clearDataForOrigin", {
-      origin: "file://",
-      storageTypes: "local_storage",
-    });
     await chrome.send("Page.navigate", { url: pathToFileURL(job.page).href });
     await chrome.evaluate(`(async () => {
       const t0 = Date.now();
@@ -104,12 +102,11 @@ try {
       await new Promise((r) => setTimeout(r, 300));
       ${frames}
     })()`);
-    const step = async (act: () => Promise<unknown>, wait: number) => {
+    const step = async (act: () => Promise<unknown>) => {
       await chrome.evaluate("audit.snap()");
       await act();
       return chrome.evaluate<Seen>(`(async () => {
         ${frames}
-        await new Promise((r) => setTimeout(r, ${wait}));
         ${frames}
         return { ...seen(), moved: audit.diff() };
       })()`);
@@ -138,11 +135,11 @@ try {
     const fly = JSON.stringify(job.fly);
     const inner = JSON.stringify(job.inner);
     out[`${w}x${h}`] = [
-      await step(async () => {}, 0),
-      await step(() => hold(name), 0),
-      await step(() => hold(name), 0),
-      await step(() => press(fly), FLIGHT_MS + 300),
-      await step(() => press(inner), FLIGHT_MS + 300),
+      await step(async () => {}),
+      await step(() => hold(name)),
+      await step(() => hold(name)),
+      await step(() => press(fly)),
+      await step(() => press(inner)),
     ];
   }
 } finally {

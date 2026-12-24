@@ -1132,6 +1132,44 @@ describe.skipIf(chromePath === null)('the parameter panel of tycho.observer, alo
         expect(seen).toEqual({ computed: 0, settled: true });
       });
 
+      if (!phone)
+        it('paints 500 members with one square each and one stroke per shade, and moves the marker of the clock with one stroke per orbit', async () => {
+          const seen = await run<Record<'members' | 'clock', Record<'stroke' | 'lineTo' | 'fillRect', number>> & { samples: number }>(`
+            const canvas = CanvasRenderingContext2D.prototype;
+            const { stroke, lineTo, fillRect } = canvas;
+            const calls = (step) => {
+              const count = { stroke: 0, lineTo: 0, fillRect: 0 };
+              for (const [name, call] of Object.entries({ stroke, lineTo, fillRect }))
+                canvas[name] = function (...args) {
+                  count[name]++;
+                  return call.apply(this, args);
+                };
+              step();
+              Object.assign(canvas, { stroke, lineTo, fillRect });
+              return count;
+            };
+            const data = given(500, { marks: [{ type: 'tangent', at: 120.4 }, { type: 'doubling', at: 200.2 }] });
+            panel.draw(data);
+            const members = calls(() => panel.draw({ ...data, current: 250 }));
+            const shown = [7, 1, 2, 3, 4, 5, 6, 8, 9, 10];
+            panel.draw(given(500, along({ current: shown[0], selected: shown.slice(1) })));
+            await set(panel.menus.x, 'phase');
+            await set(panel.menus.y, 'orbit-x');
+            const clock = calls(() => (panel.clock = 0.4));
+            await set(panel.menus.x, 'jacobi');
+            panel.clock = 0;
+            panel.draw(given(20));
+            await frames();
+            return { members, clock, samples: shown.reduce((sum, i) => sum + alongOrbit(orbitOf(i), 'time').length, 0) };`);
+          const grid = 30;
+          expect(seen.members.fillRect).toBe(500);
+          expect(seen.members.lineTo).toBeLessThan(500 + grid);
+          expect(seen.members.stroke).toBeLessThan(129 + grid);
+          expect(seen.clock.lineTo).toBeGreaterThanOrEqual(seen.samples);
+          expect(seen.clock.lineTo).toBeLessThan(seen.samples + grid);
+          expect(seen.clock.stroke).toBeLessThan(10 + grid);
+        });
+
       it('computes the local stability of 10 members one member per task, and draws them once all are computed', async () => {
         const seen = await run<{ cold: number; shown: boolean }>(`
           globalThis.splits = (globalThis.splits ?? 0) + 1;

@@ -160,8 +160,7 @@ describe.skipIf(chromePath === null)('the views control, which cuts between view
     const at = await chrome.evaluate<{ x: number; y: number }>(
       `(() => { const r = ${buttons}[1].getBoundingClientRect(); return { x: r.left + 16, y: r.top + 16 }; })()`,
     );
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await chrome.touchTap(at.x, at.y);
     await chrome.evaluate(`(async () => { ${frames} })()`);
     expect(await chrome.evaluate(shown)).toBe('planet');
   });

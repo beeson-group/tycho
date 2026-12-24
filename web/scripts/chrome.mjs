@@ -12,18 +12,19 @@ export function findChrome() {
   return CANDIDATES.find((p) => p !== undefined && p !== '' && existsSync(p)) ?? null;
 }
 
-export function chromeArgs(profile, port, platform = process.platform) {
+export function chromeArgs(profile, port) {
   return [
     '--headless=new',
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${profile}`,
     '--no-first-run',
     '--no-default-browser-check',
-    ...(platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone'] : []),
+    ...(process.platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone'] : []),
   ];
 }
 
-export async function closeChrome(child, port, wait = 5000) {
+export async function closeChrome(child, port) {
+  const wait = 5000;
   const running = () => child.exitCode === null && child.signalCode === null;
   const exited = new Promise((done) => (running() ? child.once('exit', done) : done(null)));
   void exited.then(() => child.stderr?.destroy());

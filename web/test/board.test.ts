@@ -3418,8 +3418,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     expect(box.bottom <= beside.top || beside.bottom <= box.top || box.right <= beside.left || beside.right <= box.left).toBe(true);
     const my = (box.top + box.bottom) / 2;
     const at: [number, number] = [(box.left + box.right) / 2, my];
-    await touch('touchStart', [at]);
-    await touch('touchEnd', []);
+    await chrome.touchTap(...at);
     await frames();
     expect(await pressed()).toBe('true');
     const [cx, cy] = center(await view());
@@ -3433,8 +3432,7 @@ ${head}</script><script src="tycho.js"></script></head><body>
     await frames();
     const drawn = await events<SketchEvent>();
     expect(drawn[drawn.length - 1]).toMatchObject({ panel: 'p1', change: 'add', live: false });
-    await touch('touchStart', [at]);
-    await touch('touchEnd', []);
+    await chrome.touchTap(...at);
     await frames();
     expect(await pressed()).toBe('false');
   }, 60000);

@@ -169,10 +169,8 @@ describe.skipIf(chromePath === null || !buildable)('the page of the periodic orb
   const errors = (): Promise<string[]> => chrome.evaluate<string[]>(`[...__errors.splice(0), document.querySelector('#status').textContent].filter(Boolean)`);
 
   async function press(x: number, y: number, phone: boolean): Promise<void> {
-    if (phone) {
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    } else {
+    if (phone) await chrome.touchTap(x, y);
+    else {
       await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
       await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
     }

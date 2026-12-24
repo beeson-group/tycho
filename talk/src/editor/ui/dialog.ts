@@ -30,7 +30,7 @@ dialog.beeson-edit-dialog .row button[hidden] { display: none; }
 dialog.beeson-edit-dialog button:focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 1px; }
 dialog.beeson-edit-dialog :is(input, select, textarea):focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 0; }
 dialog.beeson-edit-dialog.form label { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
-dialog.beeson-edit-dialog.form input[type="number"] { width: 7ch; font: inherit; padding: 2px 6px; border: 1px solid var(--ed-control-line, var(--ed-line)); border-radius: 5px; background: var(--ed-control); color: var(--ed-text); }
+dialog.beeson-edit-dialog.form input[inputmode="decimal"] { width: 7ch; font: inherit; font-variant-numeric: tabular-nums; padding: 2px 6px; border: 1px solid var(--ed-control-line, var(--ed-line)); border-radius: 5px; background: var(--ed-control); color: var(--ed-text); }
 dialog.beeson-edit-dialog .beeson-export-mode { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; }
 dialog.beeson-edit-dialog .beeson-export-mode[hidden] { display: none; }
 dialog.beeson-edit-dialog .beeson-export-mode .label { flex: 0 0 auto; font-weight: 500; color: var(--ed-text); }

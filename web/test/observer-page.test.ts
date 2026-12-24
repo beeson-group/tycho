@@ -443,9 +443,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
     for (const type of ['keyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code });
   };
   const tap = async ({ x, y }: { x: number; y: number }) => {
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await new Promise((r) => setTimeout(r, 100));
+    await chrome.touchTap(x, y);
   };
   const hover = async ({ x, y }: { x: number; y: number }) => {
     await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });

@@ -128,8 +128,7 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     await frames();
   };
   const tap = async ([x, y]: [number, number]) => {
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }] });
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await chrome.touchTap(x, y);
     await frames();
   };
   const press = async (key: string) => {

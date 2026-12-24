@@ -243,8 +243,7 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
       const at = await chrome.evaluate<{ x: number; y: number }>(
         `(() => { const r = button(${JSON.stringify(name)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
       );
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await chrome.touchTap(at.x, at.y);
     } else {
       const tabbable = await chrome.evaluate<string[]>(`[...outer(), ...inner()].map((b) => b.getAttribute('aria-label'))`);
       const at = tabbable.indexOf(name);

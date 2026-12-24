@@ -93,10 +93,7 @@ describe.skipIf(chromePath === null)('the member strip', () => {
   const ownCount = `document.querySelector('tycho-member-strip').shadowRoot.querySelector('.count')`;
 
   async function press(at: { x: number; y: number }, touch: boolean): Promise<void> {
-    if (touch) {
-      for (const type of ['touchStart', 'touchEnd']) await chrome.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [at] });
-      return;
-    }
+    if (touch) return chrome.touchTap(at.x, at.y);
     for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
   }
 

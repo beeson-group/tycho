@@ -500,7 +500,7 @@ export class ParameterPlot {
   private theme: Theme | null = null;
   private window: PlotWindow = { x: [0, 1], y: [0, 1] };
   private shown: PlotView['shown'] = {};
-  private size = { w: 0, h: 0, header: 0, inset: 0, end: 0, titleEnd: 0 };
+  private size = { w: 0, h: 0, header: 0, inset: 0, end: 0, titleEnd: 0, foot: 0 };
   private box: Box = plotBox(0, 0, 0);
   private hits: Hits[] = [];
   private readonly members = document.createElement('canvas');
@@ -537,10 +537,11 @@ export class ParameterPlot {
     this.stale = true;
   }
 
-  place(width: number, height: number, header: number, inset = 0, end = width, titleEnd = width): void {
+  place(width: number, height: number, header: number, inset = 0, end = width, titleEnd = width, foot = 0): void {
     const s = this.size;
-    if (width === s.w && height === s.h && header === s.header && inset === s.inset && end === s.end && titleEnd === s.titleEnd) return;
-    this.size = { w: width, h: height, header, inset, end, titleEnd };
+    const next = { w: width, h: height, header, inset, end, titleEnd, foot };
+    if (Object.entries(next).every(([key, value]) => s[key as keyof typeof s] === value)) return;
+    this.size = next;
     this.stale = this.repaint = true;
   }
 
@@ -759,7 +760,7 @@ export class ParameterPlot {
     this.stale = false;
     this.ratio = ratio;
     const c = this.canvas;
-    const { w, h, header, inset, end } = this.size;
+    const { w, h, header, inset, end, foot } = this.size;
     const [bw, bh] = [Math.max(1, Math.round(w * ratio)), Math.max(1, Math.round(h * ratio))];
     if (c.width !== bw || c.height !== bh) {
       c.width = bw;
@@ -773,7 +774,7 @@ export class ParameterPlot {
     this.hits = [];
     const whole = [...this.window.x, ...this.window.y].join() === '0,1,0,1';
     if (this.home.disabled !== whole) this.home.disabled = whole;
-    const box = (this.box = plotBox(w, h, header, inset, end));
+    const box = (this.box = plotBox(w, h - foot, header, inset, end));
     if (data === null || theme === null || box.right - box.left < 8 || box.bottom - box.top < 8) return this.describe('Parameter panel');
     if (this.repaint) this.paintMembers(data, theme, box, ratio);
     this.repaint = false;

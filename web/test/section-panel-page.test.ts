@@ -22,7 +22,7 @@ const viewer = document.querySelector('tycho-viewer');
 const RANGE = { x: [0, 10], y: [-4, 4] };
 const CURVE = { x: [1, 4, 5, 6, 8, 9], upper: [0, 3, Infinity, 3, 2, NaN] };
 function make(patch = {}) {
-  const { count = 40, bar = [0, 60], input = false, range = RANGE, late = true } = patch;
+  const { count = 40, bar = [0, 60], input = false, range = RANGE, late = true, split = null } = patch;
   const sets = {}, arrays = {};
   const put = (id, x, y, t) => {
     const n = x.length;
@@ -59,7 +59,11 @@ function make(patch = {}) {
         ],
       },
     },
-    initial: { clock: { channel: '@index' }, panels: { p1: { panel: 'section' } }, layout: { kind: 'panel', id: 'p1' } },
+    initial: {
+      clock: { channel: '@index' },
+      panels: { p1: { panel: 'section' }, ...(split === null ? {} : { p2: { panel: 'section' } }) },
+      layout: split === null ? { kind: 'panel', id: 'p1' } : { kind: 'split', dir: split, ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } },
+    },
   };
   return [scene, arrays];
 }
@@ -81,10 +85,47 @@ function pixel(x, y) {
 }
 const shade = (x, y) => { const p = at(x, y); return pixel(p.x, p.y)[3]; };
 const rect = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+const fillText = CanvasRenderingContext2D.prototype.fillText;
+let written = null;
+CanvasRenderingContext2D.prototype.fillText = function (text, x, y, most = Infinity) {
+  if (written !== null) {
+    const m = this.measureText(text), k = Math.min(1, most / m.width);
+    written.push({ text, left: x - k * m.actualBoundingBoxLeft, right: x + k * m.actualBoundingBoxRight, top: y - m.actualBoundingBoxAscent, bottom: y + m.actualBoundingBoxDescent });
+  }
+  return most === Infinity ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, most);
+};
+function look(pid) {
+  const { plot, body } = viewer.panelDom.get(pid), c = plot.canvas.getBoundingClientRect();
+  written = [];
+  plot.stale = plot.repaint = true;
+  plot.draw(1);
+  const texts = written;
+  written = null;
+  const slots = [...viewer.children].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+  const within = (r) => r.left >= c.left && r.right <= c.right && r.top >= c.top && r.bottom <= c.bottom;
+  const over = (t, r) => c.left + t.left < r.right && r.left < c.left + t.right && c.top + t.top < r.bottom && r.top < c.top + t.bottom;
+  return {
+    box: plot.box,
+    foot: body.clientHeight - plot.box.bottom,
+    slots: slots.filter(within).length,
+    texts: texts.map((t) => t.text),
+    covered: texts.filter((t) => slots.some((r) => over(t, r))).map((t) => t.text),
+    picture: plot.canvas.toDataURL(),
+  };
+}
+function fill(...names) {
+  viewer.replaceChildren(...names.map((name) => {
+    const e = document.createElement(name === 'action' ? 'button' : 'span');
+    e.slot = name;
+    e.textContent = name === 'action' ? 'Propagate' : '';
+    return e;
+  }));
+}
+const say = async (text) => { viewer.querySelector('[slot=status]').textContent = text; await frames(4); };
 const load = async (patch, options) => { await viewer.loadArrays(...make(patch), options); await frames(); };
 const ready = (async () => {
   localStorage.clear();
-  await load({});
+  await load(JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}'));
   await document.fonts.ready;
   await frames();
   window.audit = ${AUDIT};
@@ -99,6 +140,14 @@ const SIZES = [
 interface Point {
   x: number;
   y: number;
+}
+interface Look {
+  box: Record<string, number>;
+  foot: number;
+  slots: number;
+  texts: string[];
+  covered: string[];
+  picture: string;
 }
 type Tap = { panel: string; x: number; y: number; bubbles: boolean; composed: boolean };
 
@@ -125,11 +174,11 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  async function open(s: { width: number; height: number; mobile: boolean }, patch = '{}'): Promise<void> {
+  async function open(s: { width: number; height: number; mobile: boolean }, patch = '{}', first = ''): Promise<void> {
     await chrome.send('Emulation.setDeviceMetricsOverride', { width: s.width, height: s.height, deviceScaleFactor: 1, mobile: s.mobile });
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: s.mobile, maxTouchPoints: 5 });
     await chrome.send('Page.navigate', { url: 'about:blank' });
-    await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}` });
+    await chrome.send('Page.navigate', { url: `file://${join(dir, 'page.html')}${first}` });
     await chrome.evaluate(`(async () => {
       const t0 = Date.now();
       while (typeof ready === 'undefined') {
@@ -459,6 +508,43 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
       });
     });
   }
+
+  for (const s of [
+    { width: 390, height: 844, mobile: true },
+    { width: 844, height: 390, mobile: true },
+    { width: 1280, height: 800, mobile: false },
+  ])
+    for (const split of s.width < 400 ? ['col'] : ['col', 'row'])
+      it(`ends above the status and the action, which cover no number or label of its axes, in a ${split === 'col' ? 'column' : 'row'} of two panels at ${s.width} by ${s.height} px`, async () => {
+        const patch = JSON.stringify({ split });
+        await open(s, patch, `#${encodeURIComponent(patch)}`);
+        await chrome.evaluate(`viewer.setAttribute('minimal', ''); frames(4)`);
+        const look = () => chrome.evaluate<Record<'p1' | 'p2', Look>>(`({ p1: look('p1'), p2: look('p2') })`);
+        const bare = await look();
+        for (const l of Object.values(bare)) expect(l).toMatchObject({ foot: 40, slots: 0, texts: expect.arrayContaining(['x [DU]']), covered: [] });
+        for (const names of [['status', 'action'], ['status']]) {
+          await chrome.evaluate(`fill(...${JSON.stringify(names)}); frames(4)`);
+          const quiet = await look();
+          for (const text of ['Done', 'Converged after 12 iterations, with 1234 crossings of the section', '']) {
+            await chrome.evaluate(`say('${text}')`);
+            const said = await look();
+            const host = said.p2.slots > 0 ? 'p2' : 'p1';
+            const other = host === 'p2' ? 'p1' : 'p2';
+            if (split === 'col') expect(host === 'p2' || text === '').toBe(true);
+            if (text !== '') expect(said[host].slots).toBe(names.length);
+            for (const pid of ['p1', 'p2'] as const) {
+              expect(said[pid].covered, `${names.join(' and ')}: ${text}`).toEqual([]);
+              expect(said[pid].texts).toContain('x [DU]');
+              expect(said[pid].box, `${names.join(' and ')}: ${text}`).toEqual(quiet[pid].box);
+              expect(said[pid].picture === quiet[pid].picture).toBe(true);
+            }
+            if (text !== '') expect(said[other].foot).toBe(40);
+          }
+        }
+        await chrome.evaluate(`fill(); frames(4)`);
+        const after = await look();
+        for (const pid of ['p1', 'p2'] as const) expect(after[pid].picture === bare[pid].picture).toBe(true);
+      });
 
   it('stays fast with twenty thousand members on a slow machine', { timeout: 30000, retry: 1 }, async () => {
     await open(SIZES[0], '{ count: 20000 }');

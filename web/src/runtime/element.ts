@@ -356,7 +356,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .preadout { position: absolute; left: 8px; bottom: 6px; z-index: 2; display: flex; flex-direction: column; gap: 6px;
   text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
 .panel-area > .end { position: absolute; right: var(--end-right, 8px); bottom: var(--end-bottom, 6px); z-index: 3; display: flex; align-items: center; justify-content: flex-end;
-  gap: 6px; width: min(var(--end-width, calc(100% - 16px)), 360px); white-space: nowrap; pointer-events: none; }
+  gap: 6px; min-height: 20px; width: min(var(--end-width, calc(100% - 16px)), 360px); white-space: nowrap; pointer-events: none; }
 .panel-area > .end > slot::slotted(*) { pointer-events: auto; }
 .panel-area > .end > slot[name="status"]::slotted(*) { flex: 0 1 auto; min-width: 0; margin: 0; padding: 0 6px; line-height: 20px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; border-radius: 6px; background: var(--bg); }
@@ -4370,7 +4370,7 @@ export class TychoViewerElement extends Base {
     if (dom.plot !== null) {
       const column = height > 0 ? dom.barDom[0]!.grad.parentElement! : null;
       const [end, titleEnd] = column === null ? [undefined, undefined] : [bars.offsetLeft + column.offsetLeft, bars.offsetLeft];
-      return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header, inset, end, titleEnd);
+      return dom.plot.place(dom.body.clientWidth, dom.body.clientHeight, header, inset, end, titleEnd, endRoom);
     }
     const width = bars.offsetWidth;
     const right = dom.body.clientWidth - bars.offsetLeft - width;

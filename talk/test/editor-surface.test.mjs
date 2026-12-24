@@ -105,6 +105,13 @@ for (const platform of PLATFORMS) {
     await redo(page);
     await click(page, `${PANEL} input[name="azimuth"]`);
     await page.evaluate(`document.querySelector('${PANEL} input[name="azimuth"]').select()`);
+    assert.deepEqual(await page.evaluate(`['azimuth', 'zoom'].map((name) => document.querySelector('${PANEL} input[name="' + name + '"]').inputMode)`), ['text', 'decimal'], 'the keyboard of a phone has no minus sign for the azimuth');
+    await type(page, '−20');
+    await press(page, 'Enter');
+    assert.equal(await page.evaluate(`document.querySelector('${PANEL} input[name="azimuth"]').value`), '-20');
+    await undo(page);
+    await click(page, `${PANEL} input[name="azimuth"]`);
+    await page.evaluate(`document.querySelector('${PANEL} input[name="azimuth"]').select()`);
     await type(page, '200');
     await press(page, 'Enter');
     const field = [tag, tag.replace('>', ` data-azimuth="-160" data-elevation="${el}">`)];

@@ -6,6 +6,7 @@ import { kindOf, listKind, type ListKind, selectedTextElements, startList, style
 import { around, FORMATS, inlineTargets, isTone, type FormatName } from '../text/inline.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { closeMenus, menuOpen, openMenu, type MenuItem } from '../ui/menu.ts';
+import { parseNumber } from '../ui/number.ts';
 import { GLYPHS, button, entering, glyph, keepFocus, note, numberField, row, section, segmented, textField, type Control, type Run } from './controls.ts';
 import { COLOR_CSS, coloredItem, openSteps, stepButton, toneName } from './formula.ts';
 
@@ -196,7 +197,6 @@ function startField(app: App, run: Run): Control {
     value: () => startList(app)?.start ?? null,
     enabled: () => app.commands.enabled('text.list.start'),
     why: () => 'Start at is set only on a numbered list',
-    command: 'text.list.start',
     commit: (n) => run('text.list.start', { start: n }),
   });
   const input = field.input;
@@ -204,7 +204,7 @@ function startField(app: App, run: Run): Control {
   input.addEventListener('focus', () => (typed = false));
   input.addEventListener('input', () => (typed = true));
   const read = (leave: boolean) => {
-    const v = Number(input.value.trim().replace(',', '.'));
+    const v = parseNumber(input.value);
     if (input.disabled || !input.value.trim()) return false;
     if (!Number.isInteger(v)) input.value = '';
     else if (leave && typed && v === startList(app)?.start) void run('text.list.start', { start: v });
